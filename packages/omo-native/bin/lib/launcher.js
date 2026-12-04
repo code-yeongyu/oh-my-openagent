@@ -3,29 +3,23 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { isEngineCommand } from "./engine-commands.js"
-import { spawnNode } from "./child-process.js"
-import { privateFdHandoff } from "./private-fds.js"
+import { observedLaunch, operatorHostLaunch, withProductLaunchSpec } from "./host-launch.js"
+import { propagateResult, runChild, spawnNode } from "./child-process.js"
+import { capturedStdoutHandoff, privateFdHandoff } from "./private-fds.js"
 import { launchClaimsMemorySyncAtBoot } from "./memory-sync-boot.js"
-import { doctorCoverageLines } from "./category-coverage.js"
 import { runDoctorModels } from "./model-chains.js"
-import { doctorComputerUseLines } from "./computer-use-doctor.js"
-import { doctorConfigLines } from "./config-doctor.js"
 import { runDaemonCommand } from "./daemon.js"
 import { runThreadCommand } from "./thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./host-status.js"
-import { runDoctor } from "./doctor.js"
-import { reflectionLockFix, reflectionLockReport } from "./doctor-reflection-lock.js"
-import {
-  memoryRuntimeDiscardResolver,
-  memoryRuntimeMaxBytesResolver,
-  memoryRuntimeReport,
-} from "./doctor-memory-runtime.js"
+import { printDoctorFix, printDoctorReap, printDoctorReport } from "./doctor.js"
+import { engineHostCall, preparedSenpi } from "./engine-host-call.js"
 import { ensureEnginePrepared, preparePluginLaunchSpec } from "./engine-prepare.js"
 import { migrateLegacyBunGlobalManifest } from "./legacy-bun-global-migration.js"
 import { removeLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
+import { withPinnedColdStart } from "./pinned-session-host.js"
 import { packageManifest, packageRoot, readJson, releaseBanner, resolveSenpi, updateTarget } from "./package-paths.js"
 import { runSelfUpdate } from "./self-update.js"
 import { isSelfUpdate } from "./update-args.js"
@@ -40,17 +34,6 @@ function engineVersion() {
   } catch {
     return "unknown"
   }
-}
-
-function preparedSenpi() {
-  preparePluginLaunchSpec({ pluginRoot: join(packageRoot, "plugin") })
-  const senpi = resolveSenpi()
-  ensureEnginePrepared({
-    senpiRoot: senpi.packageRoot,
-    omoVersion: packageManifest().version,
-    reinstallCommand: updateTarget().command,
-  })
-  return senpi
 }
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
@@ -72,13 +55,14 @@ async function bootsWithMemorySyncClaim(args, env) {
   }
 }
 
-async function spawnSenpi(args, withExtension) {
+async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
   const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
-  const env = senpiEnvironment(senpi.packageRoot)
+  const engineEnv = senpiEnvironment(senpi.packageRoot)
+  const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
   if (withExtension) withHerdrAgentHint(env, args)
   const handoff = privateFdHandoff(env)
-  if (handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
+  if (!captureStdout && handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
     try {
       process.execve(process.execPath, [process.execPath, senpi.cliPath, ...finalArgs], env)
       return
@@ -86,11 +70,17 @@ async function spawnSenpi(args, withExtension) {
       // A failed replacement still uses the signal-aware child path below.
     }
   }
-  if (handoff !== undefined && (await bootsWithMemorySyncClaim(finalArgs, handoff.env))) {
-    await spawnNode(ENGINE_BOOT_ENTRY, [senpi.cliPath, ...finalArgs], handoff)
-    return
+  const childArgs =
+    handoff !== undefined && (await bootsWithMemorySyncClaim(finalArgs, handoff.env))
+      ? [ENGINE_BOOT_ENTRY, senpi.cliPath, ...finalArgs]
+      : [senpi.cliPath, ...finalArgs]
+  if (captureStdout) {
+    // The descriptors are the private-fd contract's (capturedStdoutHandoff); only reading stdout needs this child.
+    const result = await runChild(process.execPath, childArgs, { ...capturedStdoutHandoff(env), captureStdout: true })
+    propagateResult(result)
+    return { exitCode: result.status ?? 1, stdout: result.stdout }
   }
-  await spawnNode(senpi.cliPath, finalArgs, handoff ?? { env })
+  await spawnNode(childArgs[0], childArgs.slice(1), handoff ?? { env })
 }
 
 // `omo remote attach`: the engine's attach TUI runs as a signal-forwarding child, never an execve replacement,
@@ -137,21 +127,6 @@ function setupSuggestionForLaunch() {
   const cached = readSetupSuggestionCache()
   if (!cached.fresh) spawnSetupSuggestionRefresh()
   return cached.suggestion === true
-}
-
-/**
- * One call into the engine's host CLI. It prints a single JSON line and exits, so the output is
- * captured rather than inherited - `omo daemon` has to read the engine's answer to turn it into
- * an exit code, and `spawnSync` is honest about a call that is expected to be this short.
- */
-export function engineHostCall(engineArgs, options) {
-  const senpi = preparedSenpi()
-  const result = spawnSync(process.execPath, [senpi.cliPath, ...engineArgs], {
-    encoding: "utf8",
-    env: senpiEnvironment(senpi.packageRoot, options.env),
-    windowsHide: true,
-  })
-  return { exitCode: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
 
 export function rollbackMigrateCall(request) {
@@ -201,6 +176,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
   if (command === "daemon") {
     const outcome = await runDaemonCommand(args.slice(1), {
       engine: { run: engineHostCall },
+      observe: observeProductHost,
       migration: { run: rollbackMigrateCall },
       pluginRoot: join(packageRoot, "plugin"),
       agentDir: canonicalAgentDir(),
@@ -225,44 +201,9 @@ export async function runLauncher(args = process.argv.slice(2)) {
       process.exitCode = await runDoctorModels(args.slice(2), { agentDir: canonicalAgentDir() })
       return
     }
-    if (args[1] === "--fix") {
-      const extra = args.slice(2).filter((arg) => arg !== "--dry-run")
-      if (extra.length > 0) {
-        console.log(`FAIL unknown argument ${JSON.stringify(extra[0])}: omo doctor --fix [--dry-run]`)
-        process.exitCode = 1
-        return
-      }
-      const result = await reflectionLockFix({ dryRun: args.includes("--dry-run") })
-      console.log(result.lines.join("\n"))
-      process.exitCode = result.failed ? 1 : 0
-      return
-    }
-    const [categoryCoverage, computerUse, configDiagnostics, reflectionLock, memoryRuntime] =
-      args[1] === "--reap"
-        ? [[], [], [], [], []]
-        : await Promise.all([
-            doctorCoverageLines({ agentDir: canonicalAgentDir() }),
-            doctorComputerUseLines(),
-            doctorConfigLines(),
-            reflectionLockReport(),
-            memoryRuntimeReport({
-              maxBytesFor: memoryRuntimeMaxBytesResolver({ pluginRoot: join(packageRoot, "plugin") }),
-              discardFor: memoryRuntimeDiscardResolver({ pluginRoot: join(packageRoot, "plugin") }),
-            }).then(
-              (report) => report.lines,
-              (error) => [
-                `WARN memory runtime: unavailable: ${error instanceof Error ? error.message : String(error)}`,
-              ],
-            ),
-          ])
-    runDoctor(await detectHarnesses(), args.slice(1), {
-      daemonEngine: { run: engineHostCall },
-      categoryCoverage,
-      computerUse,
-      configDiagnostics,
-      reflectionLock,
-      memoryRuntime,
-    })
+    if (args[1] === "--fix") process.exitCode = await printDoctorFix(args.slice(2))
+    else if (args[1] === "--reap") process.exitCode = await printDoctorReap(args.slice(2))
+    else process.exitCode = await printDoctorReport()
     return
   }
   if (command === "setup") {
@@ -295,7 +236,15 @@ export async function runLauncher(args = process.argv.slice(2)) {
   }
   // One-shot engine commands go over unchanged: the engine dispatches them on argv[0] (#9572).
   if (isEngineCommand(args)) {
-    await spawnSenpi(args, false)
+    const pluginRoot = join(packageRoot, "plugin")
+    const launch = withProductLaunchSpec(args, pluginRoot)
+    const agentDir = canonicalAgentDir()
+    if (operatorHostLaunch(args, agentDir)) {
+      const result = await spawnSenpi(launch, false, true, agentDir)
+      const answer = await observedLaunch(result, { args, agentDir, pluginRoot, observe: observeProductHost })
+      process.stdout.write(answer.stdout)
+      process.exitCode = answer.exitCode
+    } else await spawnSenpi(launch, false)
     return
   }
   if (isInteractiveDefault(args)) {
@@ -305,4 +254,10 @@ export async function runLauncher(args = process.argv.slice(2)) {
     }
   }
   await spawnSenpi(args, true)
+}
+
+async function observeProductHost(socket, timeout, options) {
+  const { readHostStatus } = await import("@code-yeongyu/senpi")
+  const status = await readHostStatus({ socket, agentDir: options.keyRoot }, { prune: false, timeoutMs: timeout })
+  return { launch_profile: status.reachable ? status.launchProfile : undefined }
 }

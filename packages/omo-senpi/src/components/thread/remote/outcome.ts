@@ -1,4 +1,4 @@
-import type { CommandResult } from "@oh-my-opencode/device-service-core"
+import type { CommandResult } from "../../remote/index"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { REFUSAL_CODES } from "../gateway/result"
@@ -80,9 +80,9 @@ export const READ_UNCERTAIN: Readonly<Record<UncertainReason, "retry" | "too_lar
   result_undecodable: "retry",
 }
 
-// Refusals after which this call changed nothing on the other device: a command that never reached its engine (a lost
-// connection, a failed attach) or a read-only record that failed either way. Retrying is safe, and nothing about that
-// device needs updating.
+// Refusals given before the command reached the other device's engine (a lost connection, a failed attach, a host that
+// did not answer within its bound): this call changed nothing there. Retrying is safe, and nothing about that device
+// needs updating.
 const UNANSWERED: ReadonlySet<string> = new Set([
   "closed",
   "protocol_violation",
@@ -91,12 +91,29 @@ const UNANSWERED: ReadonlySet<string> = new Set([
   "request_timeout",
   "handshake_timeout",
   "attach_failed",
-  "reply_lost",
-  // omo#14130: a read the relay accepted for the device and whose answer was lost changed nothing there either.
-  "delivered_unconfirmed",
-  "host_not_answering",
   "peer_not_found",
   "engine_stale",
+])
+
+/**
+ * #14938: a device attached to the relay whose host did not answer within the service's bound (`host_not_answering`; a
+ * detached device is `host_detached`), or did not route a session its engine still runs (`route_unlisted` with no
+ * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `host_unavailable`,
+ * which stays the answer for a device that cannot be reached at all. Nothing was dispatched there.
+ */
+export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
+const BUSY_DEVICE_NEXT_ACTION =
+  "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
+
+/**
+ * #15093: the reasons that say a record's answer was lost after it left this device (the device service's uncertain
+ * vocabulary, `delivered_unconfirmed`, `reply_lost`). None of them proves the record changed nothing, so no answer built
+ * on one says so: a mutation's is uncertain (read first), and a read's, which the port refuses with the same reason, is a
+ * retry whose effect is unknown. A send answers its pre-send read's lost answer as uncertain (`relay-transport.ts`).
+ */
+export const LOST_ANSWER: ReadonlySet<string> = new Set([
+  "delivered_unconfirmed",
+  "reply_lost",
   ...Object.entries(READ_UNCERTAIN)
     .filter(([, answer]) => answer === "retry")
     .map(([reason]) => reason),
@@ -115,6 +132,45 @@ export function notSignedInFailure(reason: string, device: string): Failure | un
     `This device is not attached to the relay (${reason}), so device ${device} cannot be reached; nothing was sent.`,
     "Retry when this device is signed in: sign in to omo here, then retry.",
     { device, reason },
+  )
+}
+
+/**
+ * The other device lists the session on a route that takes no delegated connections (a terminal endpoint, or one that
+ * serves the session while its delegated endpoint redials) and holds no attach of this device to it: nothing ran, and
+ * the command runs once this device attaches again (`receipt.reason` attach_required, relay-daemon tracked internally).
+ */
+export const attachRequired = (outcome: RemoteCommandOutcome): boolean =>
+  outcome.kind === "refused" && outcome.reason === "engine_capability_missing" && outcome.detail === "attach_required"
+
+// The causes an `engine_capability_missing` refusal can name that pass on their own: an attach the device no longer
+// counts (after this device re-attached once), or no omo engine came up there. No cause is an engine that never takes it.
+const ENGINE_NOT_READY: ReadonlySet<string> = new Set(["attach_required", "daemon_unavailable"])
+
+/** The transient cause an `engine_capability_missing` refusal names, if it names one. */
+export function engineNotReady(outcome: RemoteCommandOutcome): string | undefined {
+  return outcome.kind === "refused" &&
+    outcome.reason === "engine_capability_missing" &&
+    outcome.detail !== undefined &&
+    ENGINE_NOT_READY.has(outcome.detail)
+    ? outcome.detail
+    : undefined
+}
+
+/**
+ * An answer that says nothing about the other device because it was not reached: the relay or this device could not
+ * carry the command there, or no answer came back. Such an answer proves neither a refusal nor a live session there
+ * (#14623 review M2, M4); an authorization denial (`remote_control_off`, `capability_missing`, ...) is not one.
+ */
+export function unreached(outcome: Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>): boolean {
+  if (outcome.kind === "uncertain") return true
+  return (
+    UNANSWERED.has(outcome.reason) ||
+    LOST_ANSWER.has(outcome.reason) ||
+    NOT_SIGNED_IN.has(outcome.reason) ||
+    outcome.reason === "host_detached" ||
+    outcome.reason === "not_attached" ||
+    engineNotReady(outcome) !== undefined
   )
 }
 
@@ -158,15 +214,29 @@ export function outcomeFailure(
     return fail(
       "host_unavailable",
       `Device ${device} does not list its own engine, so nothing was opened (no_primary_endpoint).`,
-      "Start or restart omo on that device; if that does not help, update the device service on both devices. Then retry.",
-      { device, reason: outcome.reason, remedy: "restart_omo_or_update_device_service" },
+      "On that device run `omo host ensure`; if it answers primary_without_product_plugin, run `omo host handoff` once that host's sessions are idle; if it refuses, save its output and `omo host status --json`, stop only the primary host (`omo host stop`; never `--force`, which ends its live sessions) and ensure again; with no `omo host` command (omob), restart that omo; if it still names no engine, update the device service on both devices. Then retry.",
+      { device, reason: outcome.reason, remedy: "host_ensure_restart_or_update_device_service" },
+    )
+  if (outcome.reason === "host_not_answering")
+    return fail(
+      "overloaded",
+      `Device ${device} is attached to the relay, but its host did not answer in time (host_not_answering): it is busy, not gone. This call changed nothing there.`,
+      BUSY_DEVICE_NEXT_ACTION,
+      { device, reason, ...BUSY_DEVICE },
     )
   if (UNANSWERED.has(outcome.reason))
     return fail(
       "host_unavailable",
       `Device ${device} did not answer (${reason}); this call changed nothing there.`,
       "Retry; nothing needs to be checked first.",
-      { device, reason },
+      { device, reason, effect: "none" },
+    )
+  if (LOST_ANSWER.has(outcome.reason))
+    return fail(
+      "host_unavailable",
+      `Device ${device}'s answer was lost on the way back (${reason}), so whether that command ran there is unknown.`,
+      "Retry the read. Before sending a message to that device again, read the thread (tool.thread_read({ thread }) in an eval cell): an answer lost like this one does not show whether an earlier send arrived.",
+      { device, reason, effect: "unknown" },
     )
   // The session ended on that device after it was listed (its terminal closed, its host exited), or its host no longer
   // lists it (`route_unlisted`, relay-spec 0018 section 5: it parked; nothing was dispatched, omo#14233): nothing there
@@ -181,6 +251,14 @@ export function outcomeFailure(
       `The thread is not running on device ${device} (${outcome.reason}).`,
       "Call thread_list (tool.thread_list() in an eval cell) to see the thread's current state, then retry when it runs again.",
       { device, reason: outcome.reason },
+    )
+  const notReady = engineNotReady(outcome)
+  if (notReady !== undefined)
+    return fail(
+      "host_unavailable",
+      `Device ${device} did not take the command now (${notReady}); nothing ran there.`,
+      notReady === "daemon_unavailable" ? "Start omo on that device, then retry." : "Retry in a few seconds.",
+      { device, reason: outcome.reason, cause: notReady },
     )
   if (outcome.reason === "chain_count_limit") return chainCountLimitFailure(device)
   // #14320: the session there is busy (its turn changed) or cannot be steered now; nothing about that device needs updating.

@@ -118,14 +118,17 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect("devices" in listed).toBe(false)
   })
 
-  test.each(["throws", "unknown"] as const)(
+  test.each([
+    ["throws", "device_service_unavailable"],
+    ["unknown", "host_unavailable"],
+  ] as const)(
     "#given this device's own id read %s #when thread_list runs #then it answers the local threads with remote_unavailable, never a failed call or this device's rows as another device's",
-    async (selfDevice) => {
+    async (selfDevice, unavailable) => {
       const own = { ...B_ROW, device: "here", session_id: "rk-here-other", durable_id: "dur-here-other" }
       const { run } = surface(account({ selfDevice, rows: [B_ROW, own] }).remote)
       for (const args of [{}, { all_scope: true }]) {
         const listed = await run("thread_list", args)
-        expect(listed).toMatchObject({ kind: "ok", remote_unavailable: "host_unavailable" })
+        expect(listed).toMatchObject({ kind: "ok", remote_unavailable: unavailable })
         expect(listed.kind === "ok" && "threads" in listed && listed.threads.map((t) => t.thread)).toEqual([
           "dur-local",
         ])
@@ -196,9 +199,19 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: null,
         this_device: true,
         listing: "listed",
+        host_counts: { answered: 1, unanswered: 0 },
         threads: 1,
       },
-      { device: "b", name: "studio", online: true, last_seen: null, this_device: false, listing: "listed", threads: 1 },
+      {
+        device: "b",
+        name: "studio",
+        online: true,
+        last_seen: null,
+        this_device: false,
+        listing: "listed",
+        host_counts: null,
+        threads: 1,
+      },
       {
         device: "c",
         name: "laptop",
@@ -208,6 +221,9 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: "2023-11-14T22:13:20.000Z",
         this_device: false,
         listing: "incomplete",
+        listing_cause: "no_answer",
+        listing_next_action: expect.any(String),
+        host_counts: null,
         threads: 0,
       },
       {
@@ -219,9 +235,38 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: null,
         this_device: false,
         listing: "offline",
+        host_counts: null,
         threads: 0,
       },
     ])
+  })
+
+  test("#given three devices whose listing did not finish for different reasons #when thread_list runs #then each incomplete row names its own cause and next action: a slow-but-answering device, a silent one and a page-capped one never read the same (#15258)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const a = account({
+      devices: [roster("slow"), roster("silent"), roster("big")],
+      rows: [
+        B_ROW,
+        { ...B_ROW, device: "slow", session_id: "rk-slow", durable_id: "dur-on-slow", source: "live" },
+        // A cached row of the silent device is the relay's snapshot, no sign the device answered this round.
+        { ...B_ROW, device: "silent", session_id: "rk-silent", durable_id: "dur-on-silent", source: "cache" },
+        { ...B_ROW, device: "big", session_id: "rk-big", durable_id: "dur-on-big", source: "live" },
+      ],
+      incomplete: ["slow", "silent", "big"],
+      states: { b: "answered", slow: "timed_out", silent: "timed_out", big: "page_cap" },
+    })
+    const { run } = surface(a.remote)
+    const listed = await run("thread_list", { all_scope: true })
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    const row = (device: string) => devices.find((entry) => entry.device === device)
+    expect(row("b")).toMatchObject({ listing: "listed" })
+    expect(row("b")).not.toHaveProperty("listing_cause")
+    expect(row("slow")).toMatchObject({ listing: "incomplete", listing_cause: "slow", threads: 1 })
+    expect(row("silent")).toMatchObject({ listing: "incomplete", listing_cause: "no_answer" })
+    expect(row("big")).toMatchObject({ listing: "incomplete", listing_cause: "row_cap", threads: 1 })
+    const actions = ["slow", "silent", "big"].map((device) => row(device)?.listing_next_action)
+    for (const action of actions) expect(typeof action === "string" && action.length > 0).toBe(true)
+    expect(new Set(actions).size).toBe(3)
   })
 
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {
@@ -240,7 +285,13 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       {
         via: "endpoint",
         device: "b",
-        rpc: { type: "open_session", retain_on_disconnect: true, sessionPath: B_FILE, cwd: B_ROW.project },
+        rpc: {
+          type: "open_session",
+          retain_on_disconnect: true,
+          sessionPath: B_FILE,
+          cwd: B_ROW.project,
+          context: { approvals: "refuse" },
+        },
       },
     ])
   })
@@ -490,6 +541,25 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(a.sent.filter((entry) => entry.via === "wake")).toEqual([])
   })
 
+  // 2026-11-27: a thread this device closed was read minutes later, and the read reopened it on its holder (find_session,
+  // open_session), where it ran again. A thread closed here is retired: no read or send reopens it.
+  test("#given this device closed b's thread #when thread_read and thread_send name it after b parked it #then neither reopens it on b and both answer target_retired", async () => {
+    const a = account({ rows: [B_ROW] })
+    const { run } = surface(a.remote, { sessionsDirectory: true })
+    expect(await run("thread_close", { thread: "dur-on-b" })).toMatchObject({ kind: "ok", closed: true })
+    // b parked it: nothing on b runs it, as b's find_session answered (`open: false`).
+    a.live.clear()
+    expect(await run("thread_read", { thread: "dur-on-b" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+    expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { thread: "dur-on-b", device: "b" } },
+    })
+    expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toEqual([])
+  })
+
   test("#given b's thread was closed here and reopened elsewhere under a new relay key, while this device's listing still names the old key #when thread_send names it #then the send is delivered to the key the session runs under now, never the old one (#14179 review M1)", async () => {
     const a = account({ rows: [B_ROW], relayKeys: new Map([["dur-on-b", "rk-reopened"]]) })
     const { run } = surface(a.remote)
@@ -695,6 +765,51 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     },
   )
 
+  test("#given b and c answer a single probe only when it is the one in flight #when a closed thread on b is reopened and sent to by its bare id #then it routes to b exactly as <device>/<thread> does, never host_unavailable", async () => {
+    const closed = "0195f0c2-1a2b-7c3d-8e4f-00000000d271"
+    const file = `/home/b/.omo/agent/sessions/--home-b--/2026-11-22T02-05-00-000Z_${closed}.jsonl`
+    const a = account({
+      wakeFeature: true,
+      ended: { b: { [closed]: "rk-closed" } },
+      sessionFiles: { [closed]: file },
+      crowdedLookups: ["b", "c"],
+    })
+    const { run } = surface(a.remote)
+    expect(await run("thread_create", { thread: closed })).toMatchObject({ kind: "ok", thread: closed, device: "b" })
+    expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
+      kind: "ok",
+      thread: closed,
+      delivery: { kind: "started" },
+    })
+    expect(
+      a.sent.flatMap((entry) =>
+        entry.rpc?.["type"] === "open_session" || entry.rpc?.["type"] === "admit_external_message"
+          ? [[entry.rpc["type"], entry.device]]
+          : [],
+      ),
+    ).toEqual([
+      ["open_session", "b"],
+      ["admit_external_message", "b"],
+    ])
+  })
+
+  test("#given two bare-id reads at once of closed threads on b and on c, both devices answering only a probe that is the one in flight #when both run on one port #then each finds its thread: their solo retries never overlap (#14748 review M3)", async () => {
+    const onB = "0195f0c2-1a2b-7c3d-8e4f-00000000d273"
+    const onC = "0195f0c2-1a2b-7c3d-8e4f-00000000d274"
+    const a = account({
+      wakeFeature: true,
+      ended: { b: { [onB]: "rk-on-b-closed" }, c: { [onC]: "rk-on-c-closed" } },
+      crowdedLookups: ["b", "c"],
+    })
+    const { run } = surface(a.remote)
+
+    const [readB, readC] = await Promise.all([run("thread_read", { thread: onB }), run("thread_read", { thread: onC })])
+
+    // A closed thread's transcript reads from its holder without reopening it (dev #14623): each read lands on its own device.
+    expect(readB).toMatchObject({ kind: "ok", device: "b" })
+    expect(readC).toMatchObject({ kind: "ok", device: "c" })
+  })
+
   test("#given b lists a thread with an empty title #when it is listed and then addressed #then it is listed under its folder's name, yet resolves by its thread id only: the derived label is display-only, never an address (#14043)", async () => {
     const a = account({ rows: [{ ...B_ROW, title: "" }] })
     const { run } = surface(a.remote)
@@ -704,14 +819,15 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_read", { thread: "b" })).toMatchObject({ kind: "error", error: { code: "not_found" } })
   })
 
-  test("#given a thread on b #when thread_create forks it #then the fork is refused unsupported naming b's source, and nothing reaches b (#13031)", async () => {
+  test("#given a thread on b whose engine does not fork #when thread_create forks it #then the fork is refused unsupported naming b's source, and b is only asked what it can do (#13031)", async () => {
     const a = account()
     const { run } = surface(a.remote)
     expect(await run("thread_create", { fork_from: "dur-on-b" })).toMatchObject({
       kind: "error",
       error: { code: "unsupported", details: { reason: "fork_unsupported", thread: "dur-on-b", device: "b" } },
     })
-    expect(a.sent).toEqual([])
+    // The one read is b's capabilities (open_session_fork, senpi#7085); nothing is opened there.
+    expect(a.sent.map((entry) => entry.rpc?.["type"])).toEqual(["get_protocol_info"])
   })
 
   test("#given b's engine answers open_session with its real envelope (ids under data) #when thread_create creates and forks on b #then the create succeeds with the durable id (data.sessionId when none is named) and the fork is refused", async () => {
@@ -1226,6 +1342,71 @@ describe("A5: the relay is paid only", () => {
   })
 })
 
+// #15689: a create on another device that cannot run names why, never a sign-in on a device that is signed in.
+describe("a create on another device refused by its cause", () => {
+  test.each([
+    ["is signed out", { plan: "signed_out" }, "signed_out", { state: "signed_out" }],
+    ["needs a sign-in", { plan: "sign_in_required" }, "signed_out", { state: "sign_in_required" }],
+    ["cannot answer", { selfDevice: "throws" }, "device_service_unavailable", { state: "unreachable" }],
+    ["has remote sessions off", { plan: "disabled" }, "host_unavailable", { state: "disabled" }],
+  ] as const)(
+    "#given this device's service %s #when thread_create names device b #then it answers %s and nothing reaches b",
+    async (_what, options, code, details) => {
+      const a = account(options)
+      const { run, openSession } = surface(a.remote)
+      expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({
+        kind: "error",
+        error: { code, details },
+      })
+      expect(a.sent).toEqual([])
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
+  // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
+  test.each([
+    ["not_adopted", "omo remote bootstrap"],
+    ["device_revoked", "omo login --replace"],
+    ["reauth_required", "omo login"],
+  ] as const)(
+    "#given this device's service needs a sign-in because %s #when thread_create names device b #then it answers that reason and its command %s",
+    async (reason, command) => {
+      const a = account({ plan: "sign_in_required", signInReason: reason })
+      const { run, openSession } = surface(a.remote)
+      const result = await run("thread_create", { name: "lane-15863", device: "b" })
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "signed_out", details: { state: "sign_in_required", sign_in_reason: reason } },
+      })
+      expect(result.kind === "error" ? result.error.next_action : "").toContain(command)
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given this device's service needs a sign-in and gives no reason #when thread_create names device b #then it names both remedies, adopt and login", async () => {
+    const a = account({ plan: "sign_in_required" })
+    const { run } = surface(a.remote)
+    const result = await run("thread_create", { name: "lane-15863", device: "b" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
+    const next = result.kind === "error" ? result.error.next_action : ""
+    expect(next).toContain("omo remote bootstrap")
+    expect(next).toContain("omo login")
+  })
+
+  test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
+    const { run, openSession } = surface(undefined)
+    expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({
+      kind: "error",
+      error: { code: "device_service_unavailable", details: { reason: "no_device_service" } },
+    })
+    expect(openSession).not.toHaveBeenCalled()
+  })
+})
+
 describe("remote == local: the same call answers the same on b as on this device", () => {
   test.each([
     ["thread_read, a byte budget smaller than the transcript", "thread_read", { max_bytes: 800 }],
@@ -1284,7 +1465,7 @@ describe("remote == local: the same call answers the same on b as on this device
     ],
     [
       "a thread held by an interactive terminal",
-      { terminal: true },
+      { terminal: "current" },
       { terminal: true },
       { kind: "error", code: "unsupported" },
     ],
@@ -1317,6 +1498,51 @@ describe("remote == local: the same call answers the same on b as on this device
       ).toBe("b")
     },
   )
+
+  // omo#14478: a terminal thread on b refused the unload as a bare `unsupported` and the caller was told to update omo.
+  test.each([
+    ["without graceful", {}],
+    ["with force", { force: true }],
+  ])(
+    "#given a thread held by an interactive terminal on b #when thread_close runs %s #then the refusal carries the graceful retry a local terminal close carries",
+    async (_name, extra) => {
+      const a = account({ terminal: "current" })
+      const { run } = surface(a.remote)
+
+      const result = await run("thread_close", { thread: "dur-on-b", ...extra })
+
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "unsupported", details: { device: "b", retry_with: { graceful: true } } },
+      })
+      expect((result as { error: { next_action: string } }).error.next_action).not.toContain("Update omo")
+      expect(await run("thread_close", { thread: "dur-on-b", graceful: true })).toMatchObject({
+        kind: "ok",
+        closed: true,
+      })
+    },
+  )
+
+  // omo#14446: a terminal from before graceful close was refused a bare `unsupported`, with no version named.
+  test("#given a thread held on b by a terminal from before graceful close #when thread_close runs #then it is refused engine_too_old naming its version and the first that closes it", async () => {
+    const a = account({ terminal: "pre_graceful" })
+    const { run } = surface(a.remote)
+
+    const result = await run("thread_close", { thread: "dur-on-b" })
+
+    expect(result).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          device: "b",
+          reason: "engine_too_old",
+          engine_version: "2026.11.5-1",
+          minimum_engine_version: "2026.11.19-4",
+        },
+      },
+    })
+  })
 
   test("#given a truncated read on both #when each follows its next_cursor #then the second pages match too", async () => {
     const a = account()
@@ -1367,6 +1593,7 @@ describe("remote == local: the same call answers the same on b as on this device
     await run("thread_create", { name: "thread-remote-763", device: "studio", skills: ["programming"] })
     expect(a.sent.find((entry) => entry.rpc?.["type"] === "open_session")?.rpc?.["context"]).toEqual({
       initial_skills: JSON.stringify(["programming"]),
+      approvals: "refuse",
     })
   })
 

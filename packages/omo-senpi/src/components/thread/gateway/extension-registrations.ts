@@ -54,7 +54,7 @@ export function isToolSessionOp(entry: SessionCallableOp): entry is ToolSessionO
 /** An internal op gets no tool: no name to compose, and no await or wake a tool would run. */
 function internalEntryProblem(entry: Readonly<Record<string, unknown>>, op: string): string | undefined {
   if (entry.internal !== true) return `${op}: internal must be true when present`
-  for (const field of ["toolName", "await", "wake"] as const) {
+  for (const field of ["toolName", "await", "wake", "outbound"] as const) {
     if (entry[field] !== undefined) return `${op}: an internal op registers no tool, so it cannot declare ${field}`
   }
   if (entry.description !== undefined && !nonEmpty(entry.description))
@@ -97,6 +97,7 @@ function entryProblem(entry: unknown, extension: string, wakeDir: string | undef
       return `${label}: await.timeoutMs must be an integer from 1 to ${AWAIT_TIMEOUT_MAX_MS}`
     if (wakeDir === undefined) return `${label}: await needs the registration's wakeDir`
   }
+  if (entry.outbound !== undefined && entry.outbound !== true) return `${label}: outbound must be true when present`
   if (wake !== undefined && (typeof wake !== "string" || !WAKE_FILE.test(wake)))
     return `${label}: wake must be a plain file name matching ${WAKE_FILE.source}`
   if (wake !== undefined && wakeDir === undefined) return `${label}: wake needs the registration's wakeDir`

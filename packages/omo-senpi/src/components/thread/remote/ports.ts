@@ -7,6 +7,7 @@ export type JsonObject = { readonly [key: string]: unknown }
 
 /** One row of the account-scoped session list (the device service's `sessions.list` listing). */
 export type RemoteSessionRow = {
+  readonly liveness?: unknown
   readonly device: string
   readonly session_id: string
   /** The session's omo durable id when its device publishes it (#12996); a delivery header names its sender by this id. */
@@ -49,7 +50,13 @@ export type RemoteDevice = {
 }
 
 /** One account listing: its rows, and the devices whose rows this listing could not include (timed out, unanswered). */
-export type RemoteListing = { readonly rows: readonly RemoteSessionRow[]; readonly incomplete: readonly string[] }
+export type RemoteListing = {
+  readonly rows: readonly RemoteSessionRow[]
+  readonly incomplete: readonly string[]
+  /** Each device's round state as the device service names it (`answered`, `timed_out`, `page_cap`, ...), when it does. */
+  readonly states?: Readonly<Record<string, string>>
+  readonly host_counts?: Readonly<Record<string, unknown>>
+}
 
 /**
  * How a command sent to another device ended. `refused` carries the receiving side's reason
@@ -151,6 +158,12 @@ export type RemoteWatchOutcome =
   { readonly kind: "ok"; readonly watch: RemoteSessionWatch } | { readonly kind: "refused"; readonly reason: string }
 
 export type RemoteSessionsPort = {
+  /** Authenticated query-only device-service request; never an engine command or cold wake. */
+  readonly receipt?: (
+    device: string,
+    durableId: string,
+    deliveryId: string,
+  ) => Promise<RemoteCommandOutcome | { readonly kind: "unavailable" }>
   /** The device service state; `plan_required` means the account's plan has no relay (A5: paid only). */
   readonly status: () => Promise<RemoteServiceState>
   readonly thisDevice: () => Promise<string | null>
@@ -207,6 +220,11 @@ export type RemoteSessionsPort = {
   readonly read: (device: string, sessionId: string, tail: number) => Promise<RemoteCommandOutcome>
   /** omo#13037 A4.2/A4.3: one single-probe locate of `durableId` on `device`. Absent: no lookup is ever made. */
   readonly lookup?: (device: string, durableId: string) => Promise<RemoteLookupOutcome>
+  /**
+   * #14748 review M1/M3: one lookup sent while no other locate of this port is in flight, its turn and that wait both
+   * within `waitMs`; undefined when they did not fit (nothing was sent). Absent: no lookup can be made alone.
+   */
+  readonly lookupAlone?: (device: string, durableId: string, waitMs: number) => Promise<RemoteLookupOutcome | undefined>
   /**
    * omo#13037 5.4: an `admit_external_message` record to a session of `device` that no listing maps, by its durable id.
    * `unavailable` when this device's own service cannot carry it (nothing is sent). Absent: the same as `unavailable`.
@@ -278,6 +296,17 @@ export type RemoteThreadSurface = {
   readonly chain: ChainCountWire
   /** The approval mode a session this surface creates is opened in (#6189): the creator's own. Absent: none is named. */
   readonly permissionPreset?: () => string | undefined
+  /**
+   * Where the last listing row of each thread id outlives this process (#15277), so a session file here never answers a
+   * bare id another device held once that device's rows leave the listing. Absent: the memory is this process's alone.
+   */
+  readonly lastHolders?: HolderMemory
+}
+
+/** The last-listed rows as an earlier process saved them, and the save of this process's (address/account.ts). */
+export type HolderMemory = {
+  readonly load: () => Promise<readonly RemoteSessionRow[]>
+  readonly save: (rows: readonly RemoteSessionRow[]) => void
 }
 
 // A UUIDv7 carries its creation time in its first 48 bits (RFC 9562 section 5.7); engine durable ids are UUIDv7.
@@ -317,6 +346,17 @@ export async function probeMayBuildEndedRow(sessions: Pick<RemoteSessionsPort, "
  * A session a device holds on disk but no engine runs (omo#13037 A4.2): built from that device's own probe answer, its
  * stable key and the durable id. It carries no name and no folder, and its state `ended` sends a delivery down the wake path.
  */
+/**
+ * The port's lookup fence stayed closed for a whole lookup cap (a solo lookup's locate still running): nothing was sent,
+ * so the session's state is unknown, never "gone". A caller that can wait retries it (#14748 review round 7).
+ */
+export class LookupFenceRefused extends Error {
+  constructor() {
+    super("lookup_fence_timeout: a solo lookup's locate is still running on this port")
+    this.name = "LookupFenceRefused"
+  }
+}
+
 export function endedRow(device: string, key: string, durableId: string): RemoteSessionRow {
   return {
     device,

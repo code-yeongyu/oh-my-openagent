@@ -110,20 +110,51 @@ profile_file() {
   esac
 }
 
-ensure_path() { # ensure_path <dir>; prints the edited profile, or nothing
+# The managed block is the last PATH prepend in the profile, re-placed there on every run (an existing block is
+# moved, never duplicated), even when <dir> is already on this process's PATH: a line added after it, such as a
+# bun or asdf setup that prepends ~/.bun/bin, would otherwise put an older omo ahead of this one in a new shell.
+ensure_path() { # ensure_path <dir>; prints the profile that puts <dir> on PATH, or nothing
   local dir="$1" profile line tmp
-  case ":${PATH}:" in *":${dir}:"*) return 0 ;; esac
-  if [ -n "${GITHUB_PATH:-}" ]; then printf '%s\n' "$dir" >>"$GITHUB_PATH"; fi
+  case ":${PATH}:" in *":${dir}:"*) ;; *) [ -z "${GITHUB_PATH:-}" ] || printf '%s\n' "$dir" >>"$GITHUB_PATH" ;; esac
   [ "${OMO_NO_MODIFY_PATH:-}" = 1 ] && return 0
   profile="$(profile_file)"
-  if [[ "$profile" == *.fish ]]; then line="fish_add_path -g \"${dir}\""; else line="export PATH=\"${dir}:\$PATH\""; fi
+  if [[ "$profile" == *.fish ]]; then line="fish_add_path -gm \"${dir}\""; else line="export PATH=\"${dir}:\$PATH\""; fi
   mkdir -p "$(dirname "$profile")"
   touch "$profile"
   tmp="$(mktemp "${profile}.omo.XXXXXX")"
   awk -v b="$MARK_BEGIN" -v e="$MARK_END" '$0==b{skip=1;next} $0==e{skip=0;next} !skip' "$profile" >"$tmp"
   printf '%s\n%s\n%s\n' "$MARK_BEGIN" "$line" "$MARK_END" >>"$tmp"
-  cat "$tmp" >"$profile" && rm -f "$tmp"
+  if cmp -s "$tmp" "$profile"; then rm -f "$tmp"; else cat "$tmp" >"$profile" && rm -f "$tmp"; fi
   printf '%s\n' "$profile"
+}
+
+new_shell_path() { # new_shell_path <work dir>; prints the PATH a new terminal of the user's $SHELL builds, or nothing
+  local shell="${SHELL:-}" out="$1/new-shell-path" pid tries=0
+  [ -n "$shell" ] && [ -x "$shell" ] || return 0
+  local -a args
+  case "$(basename "$shell")" in
+    zsh) args=(+m -lic) ;;
+    bash) if [ "$(uname -s)" = Darwin ]; then args=(+m -lic); else args=(+m -ic); fi ;; # a Linux terminal's bash is a non-login shell
+    *) args=(-lc) ;; # fish reads conf.d and config.fish without -i; sh reads ~/.profile as a login shell
+  esac
+  "$shell" "${args[@]}" 'echo __OMO_PATH__; printenv PATH' </dev/null >"$out" 2>/dev/null &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do # a profile that waits for input must never hold the install
+    if [ "$tries" -ge 50 ]; then kill -9 "$pid" 2>/dev/null || true; break; fi
+    tries=$((tries + 1)); sleep 0.1
+  done
+  wait "$pid" 2>/dev/null || true
+  awk 'f{print; exit} $0=="__OMO_PATH__"{f=1}' "$out"
+}
+
+first_omo_on() { # first_omo_on <path list>; prints the omo a lookup on that PATH runs, or nothing
+  local dir
+  IFS=:
+  for dir in $1; do
+    [ -n "$dir" ] || dir=.
+    if [ -f "${dir%/}/omo" ] && [ -x "${dir%/}/omo" ]; then unset IFS; printf '%s\n' "${dir%/}/omo"; return 0; fi
+  done
+  unset IFS
 }
 
 real_path() { # real_path <path>
@@ -175,14 +206,14 @@ classify_other_install() { # classify_other_install <candidate> <prior standalon
   return 1
 }
 
-find_other_installs() { # find_other_installs <launcher> <output file>
-  local launcher="$1" output="$2" prior="" dir candidate seen=""
+find_other_installs() { # find_other_installs <launcher> <output file> <search PATH>
+  local launcher="$1" output="$2" search="$3" prior="" dir candidate seen=""
   if [ -f "$HOME/.omo/install.json" ]; then
     prior="$(sed -n 's/.*"binPath"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.omo/install.json" | head -n1)"
   fi
   : >"$output"
   IFS=:
-  for dir in $PATH; do
+  for dir in $search; do
     [ -n "$dir" ] || dir=.
     candidate="${dir%/}/omo"
     [ -f "$candidate" ] || [ -L "$candidate" ] || continue
@@ -221,17 +252,17 @@ remove_detected_install() { # remove_detected_install <record>
 }
 
 report_other_installs() { # report_other_installs <launcher> <remove flag> <work dir>
-  local launcher="$1" remove_flag="$2" work="$3" first record candidate command answer
-  find_other_installs "$launcher" "$work/other-installs"
-  [ -s "$work/other-installs" ] || return 0
-  first="$(command -v omo 2>/dev/null || true)"
+  local launcher="$1" remove_flag="$2" work="$3" shell_path first record candidate command answer
+  shell_path="$(new_shell_path "$work")"
+  find_other_installs "$launcher" "$work/other-installs" "${shell_path:+${shell_path}:}${PATH}"
+  first="$(first_omo_on "${shell_path:-$PATH}")"
   exec 3<&0
   while IFS= read -r record; do
     candidate="$(printf '%s' "$record" | cut -f2)"
     command="$(printf '%s' "$record" | cut -f6- | cut -d'|' -f2-)"
     say ""
     say "Another omo install was found at ${candidate}."
-    if [ "$first" = "$candidate" ]; then say "  It currently wins on PATH over ${launcher}."
+    if [ "$first" = "$candidate" ]; then say "  It comes before ${launcher} on PATH, so omo in a new terminal runs it instead."
     else say "  ${launcher} wins on PATH; ${candidate} is not used."; fi
     if [ "$remove_flag" = 1 ]; then remove_detected_install "$record" || true; continue; fi
     if is_interactive; then
@@ -243,6 +274,12 @@ report_other_installs() { # report_other_installs <launcher> <remove flag> <work
     fi
   done <"$work/other-installs"
   exec 3<&-
+  # Only a probed new shell is evidence: this process's PATH (the desktop app's, a CI runner's) is not the user's.
+  if [ -n "$shell_path" ] && [ -n "$first" ] && [ "$first" != "$launcher" ] && { [ -e "$first" ] || [ -L "$first" ]; }; then
+    say ""
+    say "Warning: omo in a new terminal still runs ${first}, not ${launcher}."
+    say "  Remove that install (re-run with --remove-other-installs), or put $(dirname "$launcher") ahead of $(dirname "$first") on PATH."
+  fi
 }
 
 write_receipt() { # write_receipt <channel> <version> <asset> <launcher> <profile>
@@ -325,7 +362,7 @@ main() {
   fi
   say ""
   say "OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product."
-  say "The data goes to PostHog in the United States."
+  say "The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev)."
   say "Turn it off with DO_NOT_TRACK=1 (or OMO_DISABLE_TELEMETRY=1)."
   say "Details: https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/legal/privacy-policy.md"
 }

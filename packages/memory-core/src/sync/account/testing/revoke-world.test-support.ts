@@ -139,6 +139,7 @@ export async function revokeWorld(options: { readonly stream?: boolean } = {}) {
       baseUrl: f.server.url,
       token: () => device.token,
       account: ACCOUNT,
+      serviceDeviceId: "service-device",
       keyring: device.keyring,
       pinDir: device.pinDir,
       spaceId: new Uint8Array(16).fill(3),

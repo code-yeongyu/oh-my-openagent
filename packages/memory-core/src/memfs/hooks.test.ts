@@ -29,7 +29,11 @@ async function seedServerFile(dir: string, relativePath: string, content: string
 
 afterEach(removeTempDirs)
 
-if (process.platform === "win32") setDefaultTimeout(30000)
+// Every case here drives real hooked git commits (init, add, commit with pre/post hooks, mirror
+// pushes): on a loaded host that stack exceeds the runner default (in-repo 20s; the issue's 5s
+// default predated it), so each case carries the per-test budget the win32 leg already needed
+// (#10530). No fixed sleeps; the budget only bounds the awaited real processes.
+setDefaultTimeout(30000)
 
 describe("memory hook Git pathspec environment", () => {
   for (const variable of ["GIT_GLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"] as const) {
@@ -65,15 +69,19 @@ describe("installHooks", () => {
     const first = await readFile(hookPath, "utf8")
 
     // when
-    await writeFile(hookPath, "#!/bin/sh\nexit 1\n", "utf8")
+    await writeFile(hookPath, `${first}\nexit 1\n`, "utf8")
     const installed = installHooks(dir)
 
     // then
-    expect(installed.map((hook) => hook.name)).toEqual(["pre-commit", "commit-msg", "post-commit"])
+    expect(installed.map((hook) => [hook.name, hook.status])).toEqual([
+      ["pre-commit", "written"],
+      ["commit-msg", "current"],
+      ["post-commit", "current"],
+    ])
     expect(await readFile(hookPath, "utf8")).toBe(first)
     if (process.platform !== "win32") {
       for (const hook of installed) {
-        expect(statSync(hook.path).mode & 0o777).toBe(0o755)
+        expect(statSync(hook.path).mode & 0o777).toBe(0o700)
       }
     }
   })

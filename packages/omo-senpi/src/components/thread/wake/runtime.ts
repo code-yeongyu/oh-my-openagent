@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { isAbsolute } from "node:path"
 
 import {
@@ -24,7 +25,7 @@ import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { connectDeliveryServicePort } from "../consumer/device-service-port"
 import { startDeliveryConsumer, type ServingConsumer } from "./consumer-start"
 import { engineDropsRetainedRecord } from "./engine-minimum"
-import { engineHostEnsure, type EngineLauncher } from "./host-ensure"
+import { engineHostEnsure, type EngineLauncher, type HostEnsure } from "./host-ensure"
 import { readHostMemoryHeadroom, readWakeMemoryFloor } from "./memory-headroom"
 
 /** How long a dead delivery consumer waits before it is started again (#13457's MEDIUM: never restarting left remote
@@ -46,7 +47,7 @@ export type ThreadWakeOptions = {
   readonly store?: GatewayStore
   readonly connect?: () => Promise<CarrierHostConnection>
   /** Replaces the engine's `host ensure` altogether. */
-  readonly ensureHost?: () => Promise<void>
+  readonly ensureHost?: HostEnsure
   readonly engineLaunch?: () => EngineLauncher
   readonly launchSpecPath?: string
   readonly loadConfig?: (options: { readonly cwd: string }) => { readonly config: WakeConfigView }
@@ -70,6 +71,8 @@ export type RunningThreadWake = {
   readonly admitIntake: (device: string) => Promise<IntakeAdmission>
   /** Settles once the consumer has declared itself, or decided it serves nothing. */
   readonly ready: Promise<void>
+  /** The carrier's host ensure: the engine's `host ensure` for the operator host `thread_create` opens on. */
+  readonly ensureHost: HostEnsure
   readonly stop: () => Promise<void>
 }
 
@@ -95,6 +98,8 @@ const unrefSchedule = (run: () => void, ms: number): (() => void) => {
   timer.unref?.()
   return () => clearTimeout(timer)
 }
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** A carry that ended: the session is no longer this carrier's, so its intake marks may now be drained. */
 const ENDED: ReadonlySet<CarrierEvaluation["kind"]> = new Set(["released", "handed_over", "closed_waiting", "held"])
@@ -174,6 +179,21 @@ export function processIntakeAdmission(
   return async (device) => (await latch.running?.get(agentDir())?.admitIntake(device)) ?? "unknown"
 }
 
+/**
+ * The thread tools' host ensure (omo#15650): with nothing serving the operator host - its socket file (POSIX) or its pipe
+ * record (Windows) gone, as the live surface reads a host that is gone - the process's running wake asks the engine for
+ * one through the carrier's own ensure, so a terminal session's first `thread_create` finds a host. A host that is there
+ * costs no engine call; no running wake (a task child, CI, an engine below the minimum) ensures nothing.
+ */
+export function processHostEnsure(options: ThreadWakeOptions, agentDir: () => string): HostEnsure {
+  const latch = options.latch ?? processLatch()
+  return async () => {
+    const socket = resolveThreadSocket(options.env ?? process.env)
+    if (existsSync(process.platform === "win32" ? `${socket}.secret` : socket)) return undefined
+    return await latch.running?.get(agentDir())?.ensureHost()
+  }
+}
+
 export type ThreadWakeStart = {
   readonly options: ThreadWakeOptions
   readonly agentDir: () => string
@@ -182,7 +202,7 @@ export type ThreadWakeStart = {
   readonly engineVersion: string | undefined
   /** `task.host_idle_exit_ms` for the host the carrier ensures; absent, the launch spec's default runs. */
   readonly hostIdleExitMs?: () => number | undefined
-  readonly ensureHost: (() => Promise<void>) | undefined
+  readonly ensureHost: HostEnsure | undefined
   readonly warn: (line: string) => void
   /**
    * The extension's process-level scope, captured while senpi imports omo.js (component.ts). This sidecar is first
@@ -277,14 +297,21 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     onEvent: (event) => {
       if (ENDED.has(event.outcome.kind)) void reportDrained()
     },
+    onError: (error) =>
+      input.warn(`thread wake: the carrier's sweep failed and retries at its next tick: ${errorText(error)}`),
   })
   // A send calls this from the sending session's handler: the renewal timer and the woken session's connection the
   // carrier creates must still belong to the process scope, or that session's shutdown reclaims them (#13456 M1).
   const wake = (durableId: string): Promise<void> =>
     scope.runInAsyncScope(async () => {
-      const outcome = await carrier.wake(durableId)
+      const outcome = await carrier.wake(durableId).catch((error: unknown) => {
+        // Every caller (a send, the consumer, the pending sweep) answers its sender without waiting on this wake, so the
+        // failure is reported here; the requested row stays and the carrier's sweep tries it again.
+        input.warn(`thread wake: ${durableId} was not woken and is retried by the sweep: ${errorText(error)}`)
+        throw error
+      })
       // The rows a close settled during this wake leave drained marks no carry ending will report (#14273 follow-up).
-      if (outcome.kind === "nothing_queued") await reportDrained()
+      if (outcome.kind === "nothing_queued" || outcome.kind === "retired") await reportDrained()
       if (outcome.kind === "failed")
         input.warn(`thread wake: ${durableId} was not started after ${outcome.attempts} attempts`)
       options.onWake?.(durableId, outcome)
@@ -350,6 +377,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
         options.chainCountLimit ??
         (async (cwd) => (await loadSenpiBarrel()).SettingsManager.create(cwd, agentDir).getThreadChainCountLimit()),
       sameDevice: (cwd) => input.settings(cwd).sameDevice,
+      schedule: options.schedule ?? unrefSchedule,
       log: reportConsumerFailure,
     }).catch((error: unknown) => {
       // A rejected start (an injected deliveries that throws) is a death like the others: reported once and retried
@@ -381,6 +409,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       return serving === undefined ? "unknown" : await serving.admitIntake(device)
     },
     ready,
+    ensureHost,
     stop: async () => {
       consumerStopped = true
       cancelConsumerRetry?.()
