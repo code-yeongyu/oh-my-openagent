@@ -62,6 +62,8 @@ const ROWS = [
   "config.status",
   "account.devices",
   "account.signInCheck",
+  "deviceService.endpoints",
+  "deviceService.unregisterEndpoint",
 ]
 const table = loadScenarioTable()
 const scenarios = table.flatMap((file) => file.scenarios).filter((scenario) => ROWS.includes(scenario.row))
@@ -108,9 +110,9 @@ async function judged(changed: TableScenario): Promise<string[]> {
 }
 
 describe("P1b scenario drivers over the real omo SDK root", () => {
-  test("#given the three runs modules #then every table scenario of the ten rows has exactly one run", () => {
+  test("#given the three runs modules #then every table scenario of their rows has exactly one run", () => {
     expect(RUNS.map((run) => run.scenario.id).toSorted()).toEqual(scenarios.map((s) => s.id).toSorted())
-    expect(RUNS).toHaveLength(393)
+    expect(RUNS).toHaveLength(406)
   })
 
   test("#given the differences record #then it is sorted, complete per entry, and names only rows still unresolved", () => {

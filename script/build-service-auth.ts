@@ -9,8 +9,7 @@ export async function buildServiceAuth(check = false, out?: string): Promise<voi
     entrypoints: [`${root}packages/omo-native/launcher-commands.ts`],
     target: "node",
     format: "esm",
-    minify: { whitespace: true, syntax: true },
-    external: ["#omo-sdk"],
+    minify: { whitespace: true, syntax: true, identifiers: true },
   })
   if (!result.success) throw new Error("Service auth bundle failed", { cause: result.logs })
   const output = result.outputs[0]

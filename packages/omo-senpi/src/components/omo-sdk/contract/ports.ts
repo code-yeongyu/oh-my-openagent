@@ -1,3 +1,5 @@
+import { HOST_OPERATIONS, HOST_EFFECTS } from "./port-host"
+
 // The ports of first-party design 4.6, each replaced by a fake in the conformance test, with the operations a scenario
 // may expect a fake to observe. `remote` is the thread SDK's cross-device port and `engine` the engine's exported
 // functions (slice E1a). `peer` is the protected delivery's channel and `mcp` the MCP client core's token store (security
@@ -5,35 +7,7 @@
 // `target` is the machine devices.enroll acts on: the box dialect core's exec and spawn (enroll/target.ts).
 // P1b's fakes implement exactly these operations; a scenario naming another one fails.
 export const PORT_OPERATIONS = {
-  host: [
-    "list_sessions",
-    "open_session",
-    "prompt",
-    "wake",
-    "steer",
-    "follow_up",
-    "abort",
-    "close_session",
-    "unload_session",
-    "release_session",
-    "resume_session",
-    "set_model",
-    "set_thinking_level",
-    "set_session_archived",
-    "rename_session",
-    "get_state",
-    "get_entries",
-    "get_messages",
-    "wait_idle",
-    "subscribe",
-    "warm",
-    "ensure",
-    "status",
-    "stop",
-    "handoff",
-    "gc",
-    "shard_path",
-  ],
+  host: HOST_OPERATIONS,
   store: [
     "insert_delivery",
     "read_receipt",
@@ -162,27 +136,7 @@ export type Port = keyof typeof PORT_OPERATIONS
  * effect no expectation states fails, while a read the core makes stays free. Every other operation is a read.
  */
 export const PORT_EFFECTS: { readonly [P in Port]: readonly (typeof PORT_OPERATIONS)[P][number][] } = {
-  host: [
-    "open_session",
-    "prompt",
-    "wake",
-    "steer",
-    "follow_up",
-    "abort",
-    "close_session",
-    "unload_session",
-    "release_session",
-    "resume_session",
-    "set_model",
-    "set_thinking_level",
-    "set_session_archived",
-    "rename_session",
-    "warm",
-    "ensure",
-    "stop",
-    "handoff",
-    "gc",
-  ],
+  host: HOST_EFFECTS,
   store: [
     "insert_delivery",
     "idempotency_put",

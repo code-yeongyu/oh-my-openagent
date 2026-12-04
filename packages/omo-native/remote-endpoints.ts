@@ -23,7 +23,7 @@ export async function runEndpointVerb(
     dependencies.error(verbUsage("endpoints"))
     return REMOTE_EXIT.usage
   }
-  const { createOmoSdk } = await import("#omo-sdk")
+  const { createOmoSdk } = await import("./sdk.ts")
   const sdk = createOmoSdk({ env: { ...process.env, OMO_DEVICE_SERVICE_STATE_DIR: dependencies.stateDir } })
   try {
     const agentDir = words[1]

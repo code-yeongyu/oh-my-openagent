@@ -24,7 +24,7 @@
         "effect": ["deviceService.endpoints/registered-directories"],
         "refusal": ["deviceService.endpoints/service-absent", "deviceService.endpoints/cancelled", "deviceService.endpoints/timeout"]
       },
-      "modules": ["script/sdk-parity/runs/device-service-endpoints.ts"]
+      "modules": ["script/sdk-parity/runs/devices.ts"]
     },
     {
       "id": "deviceService.unregisterEndpoint",
@@ -52,7 +52,7 @@
         "effect": ["deviceService.unregisterEndpoint/listed-directory", "deviceService.unregisterEndpoint/forced-own-directory"],
         "refusal": ["deviceService.unregisterEndpoint/own-directory", "deviceService.unregisterEndpoint/unlisted-directory", "deviceService.unregisterEndpoint/cancelled", "deviceService.unregisterEndpoint/timeout", "deviceService.unregisterEndpoint/service-switch-refuses-connector", "deviceService.unregisterEndpoint/service-switch-refuses-session", "deviceService.unregisterEndpoint/service-switch-refuses-service"]
       },
-      "modules": ["script/sdk-parity/runs/device-service-endpoints.ts"]
+      "modules": ["script/sdk-parity/runs/devices.ts"]
     },
     {
       "id": "deviceService.bootstrap",
