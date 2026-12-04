@@ -1,3 +1,4 @@
+import { checkThreadFold } from "./thread-fold/check"
 import { stopAtWrongHead } from "./head-check"
 import { execFileSync } from "node:child_process"
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -145,9 +146,12 @@ try {
   const goldens = JSON.parse(readFileSync(join(REPO_ROOT, GOLDENS_PATH), "utf8")) as Record<string, Outcome>
   const baseGoldensText = baseInputs.goldensText
   const baseRowsText = baseInputs.presentationText
+  const head = { rows, tools: headSide.tools, outcomes: headSide.outcomes, unresolved: unresolved.entries }
+  const threadProjection = await checkThreadFold(REPO_ROOT, baseTree, base, head)
   const report = gateReport({
     base,
-    head: { rows, tools: headSide.tools, outcomes: headSide.outcomes, unresolved: unresolved.entries },
+    head,
+    ...(threadProjection ? { threadProjection } : {}),
     scenarios: SCENARIOS,
     closures,
     changedFiles,

@@ -401,46 +401,6 @@
       "refusal": "invalid_arguments"
     },
     {
-      "id": "threads.sendAndFollow/authority-base",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "studio",
-        "message": "x-message"
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery"
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/authority-author",
-      "row": "threads.sendAndFollow",
-      "kind": "effect",
-      "input": {
-        "thread": "studio",
-        "message": "x-message",
-        "author": {
-          "platform_user_id": "x-platform_user_id",
-          "display": "x-display"
-        }
-      },
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "args": {
-            "author": {
-              "platform_user_id": "x-platform_user_id",
-              "display": "x-display"
-            }
-          }
-        }
-      ]
-    },
-    {
       "id": "threads.create/authority-base",
       "row": "threads.create",
       "kind": "effect",
@@ -960,68 +920,6 @@
       ]
     },
     {
-      "id": "threads.sendAndFollow/send-this-device-refuses-person",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "studio",
-        "message": "x-message"
-      },
-      "principal": {
-        "kind": "person",
-        "uid": 1000
-      },
-      "kind": "refusal",
-      "refusal": "unsupported",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/send-this-device-refuses-connector",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "studio",
-        "message": "x-message"
-      },
-      "principal": {
-        "kind": "connector",
-        "binding": "binding-1"
-      },
-      "kind": "refusal",
-      "refusal": "unsupported",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/send-this-device-refuses-service",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "studio",
-        "message": "x-message"
-      },
-      "principal": {
-        "kind": "service"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.send/send-another-device-refuses-connector",
       "row": "threads.send",
       "input": {
@@ -1045,47 +943,6 @@
     {
       "id": "threads.send/send-another-device-refuses-service",
       "row": "threads.send",
-      "input": {
-        "thread": "laptop/studio",
-        "message": "x-message"
-      },
-      "principal": {
-        "kind": "service"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/send-another-device-refuses-connector",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "laptop/studio",
-        "message": "x-message"
-      },
-      "principal": {
-        "kind": "connector",
-        "binding": "binding-1"
-      },
-      "kind": "refusal",
-      "refusal": "unsupported",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/send-another-device-refuses-service",
-      "row": "threads.sendAndFollow",
       "input": {
         "thread": "laptop/studio",
         "message": "x-message"
@@ -1156,81 +1013,6 @@
     {
       "id": "threads.send/author-refuses-session",
       "row": "threads.send",
-      "input": {
-        "thread": "studio",
-        "message": "x-message",
-        "author": {
-          "platform_user_id": "u1",
-          "display": "Ada"
-        }
-      },
-      "principal": {
-        "kind": "session",
-        "session_id": "session-1"
-      },
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/author-refuses-person",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "studio",
-        "message": "x-message",
-        "author": {
-          "platform_user_id": "u1",
-          "display": "Ada"
-        }
-      },
-      "principal": {
-        "kind": "person",
-        "uid": 1000
-      },
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/author-refuses-script",
-      "row": "threads.sendAndFollow",
-      "input": {
-        "thread": "studio",
-        "message": "x-message",
-        "author": {
-          "platform_user_id": "u1",
-          "display": "Ada"
-        }
-      },
-      "principal": {
-        "kind": "script",
-        "uid": 1000
-      },
-      "kind": "refusal",
-      "refusal": "invalid_arguments",
-      "expect": [
-        {
-          "port": "store",
-          "op": "insert_delivery",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.sendAndFollow/author-refuses-session",
-      "row": "threads.sendAndFollow",
       "input": {
         "thread": "studio",
         "message": "x-message",
@@ -1456,7 +1238,7 @@
       "row": "threads.setReasoning",
       "input": {
         "thread": "studio",
-        "level": "off"
+        "reasoning": "off"
       },
       "principal": {
         "kind": "connector",
@@ -1478,7 +1260,7 @@
       "row": "threads.setReasoning",
       "input": {
         "thread": "studio",
-        "level": "off"
+        "reasoning": "off"
       },
       "principal": {
         "kind": "service"
@@ -2355,8 +2137,8 @@
       ]
     },
     {
-      "id": "threads.readAfterWait/session-settles",
-      "row": "threads.readAfterWait",
+      "id": "threads.read/wait-session-settles",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -2395,8 +2177,8 @@
       }
     },
     {
-      "id": "threads.receipt/session-own-delivery",
-      "row": "threads.receipt",
+      "id": "threads.read/receipt-session-own-delivery",
+      "row": "threads.read",
       "kind": "effect",
       "input": {
         "thread": "t-1",
@@ -2844,7 +2626,7 @@
       "kind": "effect",
       "input": {
         "thread": "t-1",
-        "level": "high"
+        "reasoning": "high"
       },
       "principal": {
         "kind": "session",
@@ -2951,6 +2733,89 @@
         {
           "port": "store",
           "op": "insert_delivery",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.read/waiting-read-refuses-person",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "person",
+        "uid": 501
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.read/waiting-read-refuses-script",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 501
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.read/waiting-read-refuses-connector",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.read/waiting-read-refuses-service",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
           "count": 0
         }
       ]

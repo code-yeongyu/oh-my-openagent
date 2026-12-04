@@ -9,6 +9,7 @@ export type DiscoveredTool = {
   readonly name: string
   readonly parameters: {
     readonly properties?: Readonly<Record<string, FieldSchema>>
+    readonly allOf?: readonly { readonly anyOf?: readonly { readonly required?: readonly string[] }[] }[]
     readonly required?: readonly string[]
   }
 }
@@ -86,8 +87,10 @@ export function toolProblems(discovered: readonly DiscoveredTool[], rows: readon
     for (const { row, entry } of own)
       for (const field of entry.reads) {
         const projected = row.projection[field]
-        const widens = projected?.startsWith("widens:") === true
-        const sdkField = projected === undefined || widens ? field : projected
+        const widens =
+          projected?.startsWith("widens:") === true ||
+          (projected !== undefined && row.projection[projected]?.startsWith("widens:") === true)
+        const sdkField = projected === undefined || projected.startsWith("widens:") ? field : projected
         const path = `tool ${tool.name} (${entry.branch} -> ${row.sdk}) field ${field}`
         const sdkSchema = row.input.properties[sdkField]
         // A declared widening: the SDK takes more forms than the tool, and one of its variants is the tool's schema.
@@ -97,8 +100,24 @@ export function toolProblems(discovered: readonly DiscoveredTool[], rows: readon
           .toSorted((a, b) => a.length - b.length)[0]
         problems.push(...(best ?? [`${path}: the SDK declares a widening with no variant`]))
         // A branch is chosen by its presence predicate, so a field it requires present is required on that branch.
-        const toolRequired = tool.parameters.required?.includes(field) === true || entry.when.present.includes(field)
-        if (toolRequired !== row.input.required.includes(sdkField))
+        const spellings = [
+          sdkField,
+          ...Object.entries(row.projection)
+            .filter(([, v]) => v === sdkField)
+            .map(([a]) => a),
+        ].toSorted()
+        const group =
+          tool.parameters.allOf?.some(
+            (g) =>
+              JSON.stringify(g.anyOf?.map((c) => (c.required?.length === 1 ? c.required[0] : null)).toSorted()) ===
+              JSON.stringify(spellings),
+          ) === true
+        const toolRequired =
+          tool.parameters.required?.includes(field) === true || group || entry.when.present.includes(sdkField)
+        const sdkRequired =
+          row.input.required.includes(sdkField) ||
+          (entry.when.present.includes(sdkField) && row.input.formRequired?.includes(sdkField) === true)
+        if (toolRequired !== sdkRequired)
           problems.push(`${path}: ${toolRequired ? "required" : "optional"} in the tool, not in ${row.sdk}`)
       }
   }

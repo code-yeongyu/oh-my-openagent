@@ -53,7 +53,7 @@ export const HELD: readonly Taken[] = [
     "toolkit.status",
     "toolkit.steer",
   ),
-  ...typed("threads.send#author", "threads.sendAndFollow#author", "threads.create#launch_spec"),
+  ...typed("threads.send#author", "threads.create#launch_spec"),
   ...typed("threads.create#prompt.author", "threads.extensions.register#sessionCallable"),
   ...typed("daemon.ensure#launch_spec", "daemon.ensure#mcp_presenter_enforcement", "daemon.handoff#launch_spec"),
   ...typed("install.plugin#codex_autonomous", "engine.models.list#setup", "engine.promptSizes#setup"),

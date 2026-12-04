@@ -19,6 +19,7 @@ export function parseRemovals(body: string) {
   return { mappings, problems }
 }
 
+export const FOLD_LINE = "SDK-Parity-Row-Folded: threads.readAfterWait -> threads.read"
 export function declaredRemovals(input: GateInput) {
   // ROOT_CALL_ANSWERS is the table assembleRoot iterates to export its members, including pending calls.
   // Removing an obsolete row neither clears the replacement's gap nor proves its conformance.
@@ -44,6 +45,25 @@ export function declaredRemovals(input: GateInput) {
       reason = `${replacement} must retain its registry capability and exported SDK binding`
     if (reason === undefined) accepted.push(mapping)
     else problems.push(`${marker}: ${removed} -> ${replacement}: ${reason}`)
+  }
+  const folds = input.body.split(/\r?\n/).filter((l) => l.startsWith("SDK-Parity-Row-Folded:"))
+  if (folds.length) {
+    const source = input.base.rows?.find((r) => r.id === "threads.readAfterWait"),
+      target = input.head.rows.find((r) => r.id === "threads.read")
+    if (
+      folds.length !== 1 ||
+      folds[0] !== FOLD_LINE ||
+      source?.today !== "yes" ||
+      source.sdk !== "threads.readAfterWait" ||
+      input.base.unresolved?.some((r) => r.id === source.id) ||
+      input.head.rows.some((r) => r.id === source.id) ||
+      target?.sdk !== "threads.read" ||
+      !input.base.rows?.some((r) => r.id === target.id && r.today === "yes") ||
+      !input.threadProjection?.fold ||
+      input.threadProjection.failures.length
+    )
+      problems.push("SDK-Parity-Row-Folded: no exact verified built source and retained replacement")
+    else accepted.push({ removed: source.id, replacement: target.id })
   }
   return { accepted: accepted.sort((a, b) => a.removed.localeCompare(b.removed)), problems }
 }

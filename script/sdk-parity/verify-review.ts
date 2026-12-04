@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 
 import { parseDeclarations } from "./declared-change"
 import { CANDIDATES_LINE, parseRowDeclarations } from "./gate"
-import { parseRemovals, REMOVAL_MARK, removalMark } from "./row-removal"
+import { FOLD_LINE, parseRemovals, REMOVAL_MARK, removalMark } from "./row-removal"
 
 // Design 7.4 (amendment 3) with review 6061267823 H4: the candidate tier is a merge requirement carried by two people.
 // Given the check's output at the pull request's own head, the pull request body and a review verdict, the verdict is
@@ -27,6 +27,16 @@ export function verifyReview(checkOutput: string, body: string, verdict: string)
   const ids = (printed[4] ?? "").split(",").filter((id) => id !== "")
   const printedRemovals = ids.filter((id) => id.includes(REMOVAL_MARK)).toSorted()
   const { mappings, problems } = parseRemovals(body)
+  const folded = body.split(/\r?\n/).filter((l) => l.startsWith("SDK-Parity-Row-Folded:"))
+  if (folded.length) {
+    if (
+      folded.length !== 1 ||
+      folded[0] !== FOLD_LINE ||
+      !ids.some((id) => id.startsWith("threads.readAfterWait#fold-proof="))
+    )
+      return withheld("no matching built fold proof")
+    mappings.push({ removed: "threads.readAfterWait", replacement: "threads.read" })
+  }
   if (problems.length || JSON.stringify(mappings.map(removalMark).toSorted()) !== JSON.stringify(printedRemovals))
     return withheld("the body's SDK-Parity-Row-Removed mappings do not match the check")
   if (Number(count) === 0)
@@ -53,7 +63,13 @@ export function verifyReview(checkOutput: string, body: string, verdict: string)
   // A gate-change file needs the signed review over the digest, not the author's Unchanged line.
   const others = ids.filter(
     (id) =>
-      !id.includes("#exempt=") && !id.endsWith(ROW) && !id.endsWith("#gate-change") && !printedRemovals.includes(id),
+      !id.includes("#vocabulary-proof=") &&
+      !id.includes("#fold-proof=") &&
+      !id.includes("#projection-proof=") &&
+      !id.includes("#exempt=") &&
+      !id.endsWith(ROW) &&
+      !id.endsWith("#gate-change") &&
+      !printedRemovals.includes(id),
   )
   const parsedRows = parseRowDeclarations(body, new Set(printedRows))
   if (parsedRows.problems.length > 0 || JSON.stringify(parsedRows.written) !== JSON.stringify(printedRows))
