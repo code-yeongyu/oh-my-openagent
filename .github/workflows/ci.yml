@@ -1781,6 +1781,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # The merge ref and its two parents: verify-release-written-schemas.ts diffs the PR and builds at its head.
+          fetch-depth: 2
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -1815,23 +1817,18 @@ jobs:
         run: bun run check:tls-client
 
       # Only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json (#13256): `bun run build`
-      # writes its schemas under dist/, and the changelog gate refuses any other PR that changes them. So the committed
-      # copy must equal a fresh generator run only in the release-state PR (a release/ branch of this repository), and
-      # every other run leaves them alone. The step always runs so the release push proof sees it succeed.
+      # writes its schemas under dist/, and the changelog gate refuses them in any PR that is not the release-state PR or a
+      # judged landing. A pull request whose own diff changes them (whatever its branch is called) must carry exactly a
+      # fresh generator run at its head commit; every other run leaves them alone. The step always runs so the release push
+      # proof sees it succeed. Needs the merge ref's two parents (checkout fetch-depth: 2).
       - name: Verify release-written schema artifacts
         if: needs.ci-mode.outputs.run_heavy == 'true'
-        env:
-          RELEASE_STATE_PR: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          if [ "$RELEASE_STATE_PR" != "true" ]; then
-            echo "Not the release-state PR: assets/*.schema.json describe the last release and are not compared."
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request: assets/*.schema.json describe the last release and are not compared."
             exit 0
           fi
-          bun script/build-schema.ts assets
-          if ! git diff --exit-code -- assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "::error::The release-state PR's assets/*.schema.json differ from a fresh 'bun script/build-schema.ts assets' run."
-            exit 1
-          fi
+          bun script/verify-release-written-schemas.ts HEAD
 
       - name: Verify dist bundle tests
         if: needs.ci-mode.outputs.run_heavy == 'true'

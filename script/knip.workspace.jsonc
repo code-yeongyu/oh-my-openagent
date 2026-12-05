@@ -101,6 +101,8 @@
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
