@@ -154,7 +154,7 @@ export function deviceServiceDoctorFindings(options = {}) {
     if (taskState === "disabled") {
       findings.push(
         finding(
-          "device-service",
+          "daemon",
           "warn",
           `Device service: the device service's scheduled task (\\OmO\\RelayDaemon) is disabled (re-enable with: ${ENABLE_CMD})`,
           { task_state: "disabled", command: ENABLE_CMD },
@@ -167,7 +167,7 @@ export function deviceServiceDoctorFindings(options = {}) {
   if (pending !== undefined) {
     findings.push(
       finding(
-        "device-service",
+        "daemon",
         "warn",
         `Device service: downloaded version ${pending.downloaded} is newer than running version ${pending.running} (run omo remote bootstrap to apply)`,
         { running_version: pending.running, downloaded_version: pending.downloaded },

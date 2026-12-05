@@ -9,6 +9,7 @@ import {
   refreshColdWake,
   runCommand,
   SessionHostLaunch,
+  queryWindowsRelayTask,
   uninstallColdWake,
   type UnitState,
 } from "../device-service-core/src/index.ts"
@@ -171,3 +172,5 @@ export async function applyColdWake(
   if (notice !== undefined) error(notice)
   return outcome
 }
+
+export { queryWindowsRelayTask }
