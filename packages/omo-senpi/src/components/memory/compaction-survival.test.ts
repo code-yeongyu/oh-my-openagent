@@ -130,9 +130,10 @@ async function compactionFixture(): Promise<CompactionFixture> {
 function sessionEventContext(): unknown {
   return {
     sessionManager: {
-      getEntries: () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => SESSION_ID,
-      getBranch: () => [...BRANCH],
+      getBranch: async () => [...BRANCH],
     },
     ui: { notify: () => {} },
   }

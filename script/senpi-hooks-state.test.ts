@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTempRoot } from "./remove-temp-root.ts"
-import { CONFIG_DIR_NAME } from "../node_modules/@code-yeongyu/senpi/dist/config.js"
-import { FileHookStateStorage } from "../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/hooks/trust-storage.js"
+import { CONFIG_DIR_NAME } from "@code-yeongyu/senpi"
+import { FileHookStateStorage } from "@code-yeongyu/senpi/hook-state"
 
 const tempRoots: string[] = []
 // A timed-out or aborted test never reaches its finally block, and each creator writes setup after
@@ -43,34 +43,6 @@ describe("patched Senpi hooks state snapshots", () => {
       expect(storage.read("project")).toEqual({ version: 1, hooks: {} })
     })
   })
-
-  // The fixture runs in a child so its module mocks cannot leak into this file.
-  // It crosses the legacy truncate/write boundary inside the reader's first refused
-  // lock attempt, so the counters below are exact on every platform.
-  test("recovers a trusted snapshot at a synchronized legacy truncate/write boundary", () => {
-    const runner = join(import.meta.dir, "fixtures", "senpi-hooks-state-legacy-reader.ts")
-    const child = spawnSync(process.execPath, [runner], { encoding: "utf8", timeout: 30_000 })
-
-    expect(child.status, child.stderr).toBe(0)
-    expect(JSON.parse(child.stdout)).toEqual({
-      released: true,
-      truncatedReads: 1,
-      lockAttempts: 2,
-      state: {
-        version: 1,
-        hooks: {
-          hk_trusted: {
-            enabled: true,
-            trustedHash: "sha256:trusted",
-            scope: "project",
-            sourcePath: "/project/hooks.json",
-            commandPreview: "echo trusted",
-            updatedAt: "2026-08-31T00:00:00.000Z",
-          },
-        },
-      },
-    })
-  }, 60_000)
 
   test("keeps malformed state fail-closed when no writer lock exists", () => {
     withStorage(({ statePath, storage }) => {

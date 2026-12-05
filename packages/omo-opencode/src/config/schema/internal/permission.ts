@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const PermissionValueSchema = z.enum(["ask", "allow", "deny"])
+const PermissionValueSchema = z.enum(["ask", "allow", "deny"])
 export type PermissionValue = z.infer<typeof PermissionValueSchema>
 
 const BashPermissionSchema = z.union([PermissionValueSchema, z.record(z.string(), PermissionValueSchema)])

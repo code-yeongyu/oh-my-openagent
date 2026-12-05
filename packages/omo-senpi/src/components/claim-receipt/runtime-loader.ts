@@ -5,7 +5,7 @@ import type * as ClaimReceiptRuntime from "./runtime"
 
 import { reinstallStep } from "../reinstall/reinstall-step"
 
-export type ClaimReceiptRuntimeModule = Pick<typeof ClaimReceiptRuntime, "evaluateAnswer">
+export type ClaimReceiptRuntimeModule = Pick<typeof ClaimReceiptRuntime, "evaluateAnswer" | "toolCallRunsGh">
 export type ClaimReceiptRuntimeLoader = () => Promise<ClaimReceiptRuntimeModule>
 
 export const CLAIM_RECEIPT_RUNTIME_ARTIFACT = "extensions/omo-claim-receipt.js"
