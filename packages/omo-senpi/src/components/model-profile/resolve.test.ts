@@ -66,6 +66,26 @@ describe("resolveModelProfile", () => {
     })
   })
 
+  // #16240: only builtin rungs follow their family to a newer member; a pin names exactly the user's model.
+  it("keeps a literal pin on the pinned id when a newer family member is listed", () => {
+    const result = resolveModelProfile({ active: OPUS, availableModels: [OPUS, "anthropic/claude-opus-5-6"] })
+
+    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic", modelId: "claude-opus-5-5" })
+  })
+
+  it("moves a builtin rung to the newest GA member of its family", () => {
+    const result = resolveModelProfile({
+      active: "daily-normal",
+      availableModels: [OPUS_SUBSCRIPTION, "anthropic-subscription/claude-opus-5-6"],
+    })
+
+    expect(result).toMatchObject({
+      kind: "resolved",
+      provider: "anthropic-subscription",
+      modelId: "claude-opus-5-6",
+    })
+  })
+
   it("reports a pin the registry cannot serve as unavailable", () => {
     const result = resolveModelProfile({ active: OPUS, availableModels: [FLASH] })
 

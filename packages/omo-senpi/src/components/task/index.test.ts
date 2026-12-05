@@ -248,9 +248,9 @@ describe("omo-senpi task component wiring", () => {
     // unconditional T16 hygiene sweep handler, which registers its own session_start listener,
     // plus the workpool aggregate attach-recovery listener (registerWorkpoolTool session_start
     // → workpools.attach, which rolls back accepted-without-ack and flushes on boot), plus the
-    // host pre-warm's session_start (revival) plus its default `first-turn` edges (input, before_agent_start);
+    // host pre-warm's session_start (revival) plus its default `intent` edge (message_update);
     // the pre-warm registers nothing on win32, where task children never use a host
-    const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "input", "before_agent_start"]
+    const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "message_update"]
     // child-parent wiring's wakes for the parent's approval mode (#12853)
     const parentModeWakeEvents = ["session_start", "turn_start"]
     expect(pi.handlers.map((handler) => handler.event).sort()).toEqual(
