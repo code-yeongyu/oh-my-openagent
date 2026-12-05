@@ -124,13 +124,15 @@ export function createItemRecovery(state: ItemStoreState) {
     } catch {
       return "refused"
     }
-    // Every op in the blob must be this device's: a foreign one is never its to import or send.
-    const starts = meta.partialStartVersionVector.toJSON()
-    const start = starts.get(peer)
-    if (start === undefined || starts.size !== 1) return "refused"
+    // Ops the doc already holds are held whoever wrote them, checked first (#12547 item 3): a legacy journal entry with
+    // no recorded peer of this device would otherwise be refused as foreign and withhold every later edit to its key.
     const doc = await docOf(key)
     const version = doc.oplogVersion()
     if ([...meta.partialEndVersionVector.toJSON()].every(([p, end]) => (version.get(p) ?? 0) >= end)) return "held"
+    // Every op it would import must be this device's: a foreign one is never its to import or send.
+    const starts = meta.partialStartVersionVector.toJSON()
+    const start = starts.get(peer)
+    if (start === undefined || starts.size !== 1) return "refused"
     // Missing deps would queue the ops inside the doc and on every receiver.
     if (!meta.startFrontiers.every(({ peer: p, counter }) => (version.get(p) ?? 0) > counter)) return "refused"
     const before = itemFrontier(doc)
@@ -154,7 +156,9 @@ export function createItemRecovery(state: ItemStoreState) {
     // The receipt of the capture that produced these ops, found by its span (a revive's sits at the dead
     // doc's frontier, not the baseline's); receiptLanded checks its capture id on the change at that start.
     const receipts = await readReceipts(device().stateDir, key)
-    const receipt = receipts.find((r) => r.span !== null && r.span.peer === peer && r.span.start === start && receiptLanded(doc, r))
+    const receipt = receipts.find(
+      (r) => r.span !== null && r.span.peer === peer && r.span.start === start && receiptLanded(doc, r),
+    )
     if (receipt !== undefined) await materialize(key, receipt.text)
     else if (revivedText !== undefined) await materialize(key, revivedText)
     else state.log?.(`sync.item.adopted-unreceipted len=${keyLength(key)}`)

@@ -6,11 +6,28 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
-import type { DeviceSync, EngineStatus, SyncSession } from "@oh-my-opencode/memory-core/sync-engine"
+import type {
+  DeviceSync,
+  EngineStatus,
+  OpenDeviceSyncOptions,
+  SyncSession,
+} from "@oh-my-opencode/memory-core/sync-engine"
 
 import { selectedDeviceAccountSource } from "./device-session/account-runtime-loader"
+import { SyncSessionDeferredError } from "./sync-session-deferred"
 import { createDeviceSessionResolver } from "./device-session/resolver"
-import { SYNC_CLOSE_WAIT_EXCEEDED, SYNC_CONFIG_INVALID, SYNC_IDLE_NO_DEVICE_SESSION, SYNC_UNAVAILABLE, createSyncRunner, watchHeadLog } from "./sync-runner"
+import {
+  SYNC_CLOSE_WAIT_EXCEEDED,
+  SYNC_CONFIG_INVALID,
+  SYNC_IDLE_NO_DEVICE_SESSION,
+  SYNC_IDLE_NOT_JOINED,
+  SYNC_IDLE_TURNED_OFF,
+  SYNC_SHUTDOWN_FLUSH_EXCEEDED,
+  SYNC_UNAVAILABLE,
+  createSyncRunner,
+  watchHeadLog,
+} from "./sync-runner"
+import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -53,7 +70,12 @@ function fakeOpen() {
 test("sessions sharing a repository share one engine, started once and closed with the last session", async () => {
   const paths = await identity()
   const fake = fakeOpen()
-  const runner = createSyncRunner({ logger, resolveSession: async () => session, open: fake.open, watchHead: () => () => undefined })
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => session,
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
   await runner.acquire("agent", paths, { enabled: true })
   await runner.acquire("agent", paths, { enabled: true })
   expect([fake.opened, fake.started]).toEqual([[paths.repo], [paths.repo]])
@@ -68,7 +90,11 @@ test("sessions sharing a repository share one engine, started once and closed wi
 test("without a device session the production runner is a no-op: one typed idle line, no engine, nothing written", async () => {
   const paths = await identity()
   const lines: string[] = []
-  const recording = { info: (m: string) => lines.push(m), warn: (m: string) => lines.push(`warn ${m}`), error: (m: string) => lines.push(`error ${m}`) }
+  const recording = {
+    info: (m: string) => lines.push(m),
+    warn: (m: string) => lines.push(`warn ${m}`),
+    error: (m: string) => lines.push(`error ${m}`),
+  }
   const runner = createSyncRunner({ logger: recording })
   await runner.acquire("agent", paths, { enabled: true })
   await runner.acquire("agent", paths, { enabled: true })
@@ -82,9 +108,19 @@ test("without a device session the production runner is a no-op: one typed idle 
 test("memory.sync.enabled false, or no signed-in device session, opens nothing", async () => {
   const paths = await identity()
   const fake = fakeOpen()
-  const off = createSyncRunner({ logger, resolveSession: async () => session, open: fake.open, watchHead: () => () => undefined })
+  const off = createSyncRunner({
+    logger,
+    resolveSession: async () => session,
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
   await off.acquire("agent", paths, { enabled: false })
-  const signedOut = createSyncRunner({ logger, resolveSession: async () => null, open: fake.open, watchHead: () => () => undefined })
+  const signedOut = createSyncRunner({
+    logger,
+    resolveSession: async () => null,
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
   await signedOut.acquire("agent", paths, { enabled: true })
   expect(fake.opened).toEqual([])
   expect(await signedOut.status(paths.repo)).toBeNull()
@@ -105,7 +141,11 @@ test("a commit seen by the HEAD reflog watch starts a local-commit cycle, and on
       watchHeadLog(gitDir, listener, warn, (path, _options, fire) => {
         watched = path
         onChange = fire
-        return Object.assign(new EventEmitter(), { close: () => { closed = true } }) as unknown as FSWatcher
+        return Object.assign(new EventEmitter(), {
+          close: () => {
+            closed = true
+          },
+        }) as unknown as FSWatcher
       }),
   })
   await runner.acquire("agent", paths, { enabled: true })
@@ -119,7 +159,11 @@ test("a commit seen by the HEAD reflog watch starts a local-commit cycle, and on
 
 test("watchHeadLog reports a missing reflog instead of silently never firing", () => {
   const warnings: string[] = []
-  const stop = watchHeadLog("/nonexistent/.git", () => undefined, (m) => warnings.push(m))
+  const stop = watchHeadLog(
+    "/nonexistent/.git",
+    () => undefined,
+    (m) => warnings.push(m),
+  )
   stop()
   expect(warnings).toHaveLength(1)
 })
@@ -128,7 +172,9 @@ test("a missing sync sidecar leaves the runner idle with a typed sync-unavailabl
   const paths = await identity()
   const warned: { message: string; code: unknown }[] = []
   const errors: string[] = []
-  const missing = Object.assign(new Error("Cannot find module '#omo-memory-sync-runtime'"), { code: "ERR_MODULE_NOT_FOUND" })
+  const missing = Object.assign(new Error("Cannot find module '#omo-memory-sync-runtime'"), {
+    code: "ERR_MODULE_NOT_FOUND",
+  })
   const runner = createSyncRunner({
     logger: {
       info: () => undefined,
@@ -154,7 +200,9 @@ test("an unloadable device account sidecar reports sync-unavailable with its rea
   const paths = await identity()
   const warned: { message: string; code: unknown }[] = []
   const errors: string[] = []
-  const missing = Object.assign(new Error("Cannot find module '#omo-device-account-runtime'"), { code: "ERR_MODULE_NOT_FOUND" })
+  const missing = Object.assign(new Error("Cannot find module '#omo-device-account-runtime'"), {
+    code: "ERR_MODULE_NOT_FOUND",
+  })
   const runner = createSyncRunner({
     logger: {
       info: () => undefined,
@@ -187,12 +235,14 @@ test("an invalid OMO_SERVICE_API_URL is reported as a configuration error naming
     logger: {
       info: () => undefined,
       warn: (_message: string, meta?: Record<string, unknown>) => warned.push(meta?.code),
-      error: (message: string, meta?: Record<string, unknown>) => errors.push({ message, code: meta?.code, variable: meta?.variable }),
+      error: (message: string, meta?: Record<string, unknown>) =>
+        errors.push({ message, code: meta?.code, variable: meta?.variable }),
     },
     resolveSession: createDeviceSessionResolver({
       source: selectedDeviceAccountSource({ env: { OMO_SERVICE_API_URL: "not a url" } }),
       pinDir: join(paths.runtime, "pins"),
-      loadRuntime: () => Promise.reject(new Error("the engine sidecar is not reached when the account cannot be built")),
+      loadRuntime: () =>
+        Promise.reject(new Error("the engine sidecar is not reached when the account cannot be built")),
     }),
     watchHead: () => () => undefined,
   })
@@ -218,7 +268,11 @@ test("a release followed at once by an acquire of the same repo waits for the cl
     if (leased) return null
     leased = true
     return {
-      engine: { start: () => { started += 1 } } as unknown as DeviceSync["engine"],
+      engine: {
+        start: () => {
+          started += 1
+        },
+      } as unknown as DeviceSync["engine"],
       status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
       notifyLocalCommit: () => undefined,
       close: async () => {
@@ -247,7 +301,11 @@ test("an acquire waiting on a close that never finishes gives up after the bound
   const errors: { message: string; code: unknown }[] = []
   let opens = 0
   const runner = createSyncRunner({
-    logger: { info: () => undefined, warn: () => undefined, error: (message: string, meta?: Record<string, unknown>) => errors.push({ message, code: meta?.code }) },
+    logger: {
+      info: () => undefined,
+      warn: () => undefined,
+      error: (message: string, meta?: Record<string, unknown>) => errors.push({ message, code: meta?.code }),
+    },
     resolveSession: async () => session,
     open: async (): Promise<DeviceSync | null> => {
       opens += 1
@@ -269,12 +327,75 @@ test("an acquire waiting on a close that never finishes gives up after the bound
   expect(opens).toBe(2)
 })
 
+test("#given the last session releases #when its engine closes #then the close uploads unpushed local commits first (#15646)", async () => {
+  const paths = await identity()
+  const closes: unknown[] = []
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => session,
+    open: async (): Promise<DeviceSync> => ({
+      engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+      status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+      notifyLocalCommit: () => undefined,
+      close: async (options) => {
+        closes.push(options)
+      },
+    }),
+    watchHead: () => () => undefined,
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  await runner.release(paths.repo)
+  expect(closes).toEqual([{ flushLocal: true }])
+})
+
+test("#given a shutdown bound #when the engine is still uploading at the bound #then the release returns with a typed warning and the upload keeps the repo closing (#15646)", async () => {
+  const paths = await identity()
+  const warnings: unknown[] = []
+  const fired: (() => void)[] = []
+  let finishClose: () => void = () => undefined
+  const runner = createSyncRunner({
+    logger: { ...logger, warn: (_message: string, meta?: Record<string, unknown>) => warnings.push(meta?.code) },
+    resolveSession: async () => session,
+    open: async (): Promise<DeviceSync> => ({
+      engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+      status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+      notifyLocalCommit: () => undefined,
+      close: () =>
+        new Promise<void>((resolve) => {
+          finishClose = resolve
+        }),
+    }),
+    watchHead: () => () => undefined,
+    timers: {
+      setTimeout: (run) => {
+        fired.push(run)
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: () => undefined,
+    },
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  const armedBefore = fired.length
+  const released = runner.release(paths.repo, { flushWithinMs: 1_500 })
+  expect(fired).toHaveLength(armedBefore + 1)
+  fired.at(-1)?.()
+  await released
+  expect(warnings).toContain(SYNC_SHUTDOWN_FLUSH_EXCEEDED)
+  const reacquired = runner.acquire("agent", paths, { enabled: true })
+  expect(fired).toHaveLength(armedBefore + 2)
+  finishClose()
+  await reacquired
+})
+
 test("the runner answers device names from the session its resolver returned, and nothing before a session exists", async () => {
   const paths = await identity()
   const fake = fakeOpen()
   const runner = createSyncRunner({
     logger,
-    resolveSession: async () => ({ ...session, deviceName: (principal: string) => (principal === "device:dev-mini" ? "Mac mini" : undefined) }),
+    resolveSession: async () => ({
+      ...session,
+      deviceName: (principal: string) => (principal === "device:dev-mini" ? "Mac mini" : undefined),
+    }),
     open: fake.open,
     watchHead: () => () => undefined,
   })
@@ -304,14 +425,27 @@ test("a running engine whose device signs out (or is revoked) closes and leaves 
   let endSignIn: () => void = () => undefined
   const runner = createSyncRunner({
     logger: recording,
-    resolveSession: async () => ({ ...session, onEnded: (notify) => { endSignIn = notify } }),
+    resolveSession: async () => ({
+      ...session,
+      onEnded: (notify) => {
+        endSignIn = notify
+      },
+    }),
     open: fake.open,
     watchHead: () => () => undefined,
   })
   await runner.acquire("agent", paths, { enabled: true })
   expect(fake.opened).toEqual([paths.repo])
   endSignIn()
-  await Promise.race([idle, new Promise((_, reject) => setTimeout(() => reject(new Error("waited 5s for the runner to go idle after sign-out")), 5_000))])
+  await Promise.race([
+    idle,
+    new Promise((_, reject) =>
+      setTimeout(
+        () => reject(new Error("waited out the test budget for the runner to go idle after sign-out")),
+        remainingTestTime(),
+      ),
+    ),
+  ])
   expect(fake.closed).toEqual([paths.repo])
   expect(await runner.status(paths.repo)).toBeNull()
   expect(lines).toEqual([SYNC_IDLE_NO_DEVICE_SESSION])
@@ -342,4 +476,347 @@ test("the runner reports a status change with the repository it belongs to (omo 
   forwarded?.()
   expect(changed).toEqual([paths.repo])
   await runner.release(paths.repo)
+})
+
+test("a failed sync cycle the engine logs at warn reaches the logger's warn; routine engine lines stay at info (#13635)", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const lines: string[] = []
+  let engineLog: OpenDeviceSyncOptions["log"]
+  const runner = createSyncRunner({
+    logger: {
+      info: (message: string) => lines.push(`info ${message}`),
+      warn: (message: string) => lines.push(`warn ${message}`),
+      error: () => undefined,
+    },
+    resolveSession: async () => session,
+    open: async (options) => {
+      engineLog = options.log
+      return fake.open(options)
+    },
+    watchHead: () => () => undefined,
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+
+  engineLog?.("sync cycle failed during push: SyncHttpError", "warn")
+  engineLog?.("sync: journal retired")
+
+  expect(lines).toContain("warn sync cycle failed during push: SyncHttpError")
+  expect(lines).toContain("info sync: journal retired")
+})
+
+/** A device with one running engine whose sync switch the test can turn off, as `omo sync disable` would. */
+async function switchableDevice(onStatusChange?: (repo: string) => void) {
+  const paths = await identity()
+  let off = false
+  const closed: string[] = []
+  const lines: string[] = []
+  const engineChanges: (() => void)[] = []
+  const engineRefusals: (() => void)[] = []
+  const runner = createSyncRunner({
+    logger: { info: (m: string) => lines.push(m), warn: () => undefined, error: () => undefined },
+    resolveSession: async () => ({ ...session, turnedOff: async () => off }),
+    open: async (o: OpenDeviceSyncOptions): Promise<DeviceSync> => {
+      if (o.onStatusChange !== undefined) engineChanges.push(o.onStatusChange)
+      if (o.onServiceRefused !== undefined) engineRefusals.push(o.onServiceRefused)
+      return {
+        engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+        status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+        notifyLocalCommit: () => undefined,
+        close: async () => {
+          closed.push(o.repoDir)
+        },
+      }
+    },
+    watchHead: () => () => undefined,
+    ...(onStatusChange === undefined ? {} : { onStatusChange }),
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  return {
+    paths,
+    runner,
+    closed,
+    lines,
+    turnOff: () => {
+      off = true
+    },
+    turnOn: () => {
+      off = false
+    },
+    engineStatusChanged: () => {
+      for (const changed of engineChanges) changed()
+    },
+    engineRefused: () => {
+      for (const refused of engineRefusals) refused()
+    },
+  }
+}
+
+test("#given a running engine already showing a refusal #when the service refuses it again after another OmO process turned this device off #then it goes idle and that is reported (#14150)", async () => {
+  const reported = Promise.withResolvers<string>()
+  const d = await switchableDevice((repo) => reported.resolve(repo))
+  d.turnOff()
+  d.engineRefused()
+  expect(await reported.promise).toBe(d.paths.repo)
+  expect(d.closed).toEqual([d.paths.repo])
+  expect(await d.runner.status(d.paths.repo)).toBeNull()
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given a turned-off device whose engine reports a status change and a refusal for the same cycle #when both arrive #then the engine closes once", async () => {
+  const reported: string[] = []
+  const both = Promise.withResolvers<void>()
+  const d = await switchableDevice((repo) => {
+    reported.push(repo)
+    if (reported.length === 2) both.resolve()
+  })
+  d.turnOff()
+  d.engineStatusChanged()
+  d.engineRefused()
+  await both.promise
+  expect(d.closed).toEqual([d.paths.repo])
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given a running engine #when this device's sync is turned off and the runner is told #then the engine closes, the repo reads as not syncing and its session still releases", async () => {
+  const d = await switchableDevice()
+  d.turnOff()
+  await d.runner.idleTurnedOff()
+  expect(d.closed).toEqual([d.paths.repo])
+  expect(await d.runner.status(d.paths.repo)).toBeNull()
+  expect(d.lines).toEqual([SYNC_IDLE_TURNED_OFF])
+  await d.runner.release(d.paths.repo)
+  expect(d.closed).toEqual([d.paths.repo])
+})
+
+test("#given a running engine whose switch is still on #when the runner is told to idle turned-off devices #then the engine keeps running", async () => {
+  const d = await switchableDevice()
+  await d.runner.idleTurnedOff()
+  expect(d.closed).toEqual([])
+  expect(await d.runner.status(d.paths.repo)).toEqual({ kind: "never_synced" })
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given a running engine #when its status changes after another OmO process turned this device off #then it goes idle before the change is reported", async () => {
+  const reported = Promise.withResolvers<string>()
+  const d = await switchableDevice((repo) => reported.resolve(repo))
+  d.turnOff()
+  d.engineStatusChanged()
+  expect(await reported.promise).toBe(d.paths.repo)
+  expect(d.closed).toEqual([d.paths.repo])
+  expect(await d.runner.status(d.paths.repo)).toBeNull()
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given a running engine whose switch is on #when its status changes #then it keeps running and the change is reported", async () => {
+  const reported = Promise.withResolvers<string>()
+  const d = await switchableDevice((repo) => reported.resolve(repo))
+  d.engineStatusChanged()
+  expect(await reported.promise).toBe(d.paths.repo)
+  expect(d.closed).toEqual([])
+  expect(await d.runner.status(d.paths.repo)).toEqual({ kind: "never_synced" })
+  await d.runner.release(d.paths.repo)
+})
+
+test.each([
+  ["sync_off", SYNC_IDLE_TURNED_OFF],
+  ["no_pin", SYNC_IDLE_NOT_JOINED],
+] as const)(
+  "#given a session resolver that answers idle for %s #when a session binds #then the runner logs why in that reason's own words",
+  async (reason, line) => {
+    const paths = await identity()
+    const lines: string[] = []
+    const runner = createSyncRunner({
+      logger: { info: (m: string) => lines.push(m), warn: () => undefined, error: () => undefined },
+      resolveSession: async () => ({ idle: reason }),
+    })
+    await runner.acquire("agent", paths, { enabled: true })
+    expect(lines).toEqual([line])
+    expect(await runner.status(paths.repo)).toBeNull()
+    await runner.release(paths.repo)
+  },
+)
+
+test("#given a running engine #when the runner idles it because this device was turned off #then the change is reported for its repo, and a device still on reports nothing", async () => {
+  const reported: string[] = []
+  const d = await switchableDevice((repo) => reported.push(repo))
+  await d.runner.idleTurnedOff()
+  expect(reported).toEqual([])
+  d.turnOff()
+  await d.runner.idleTurnedOff()
+  expect(reported).toEqual([d.paths.repo])
+  // Already idle: a second call closes nothing and reports nothing.
+  await d.runner.idleTurnedOff()
+  expect(reported).toEqual([d.paths.repo])
+  expect(d.closed).toEqual([d.paths.repo])
+  await d.runner.release(d.paths.repo)
+})
+
+test("#given an engine idled because this device was turned off #when sync is turned on again and the runner resumes #then a fresh engine runs for the still-held repo and the change is reported", async () => {
+  const reported: string[] = []
+  const d = await switchableDevice((repo) => reported.push(repo))
+  d.turnOff()
+  await d.runner.idleTurnedOff()
+  expect(await d.runner.status(d.paths.repo)).toBeNull()
+  d.turnOn()
+  await d.runner.resumeIdle()
+  expect(await d.runner.status(d.paths.repo)).toEqual({ kind: "never_synced" })
+  expect(reported).toEqual([d.paths.repo, d.paths.repo])
+  // A running engine is left alone: resuming again opens nothing new.
+  await d.runner.resumeIdle()
+  expect(reported).toEqual([d.paths.repo, d.paths.repo])
+  await d.runner.release(d.paths.repo)
+  expect(d.closed).toEqual([d.paths.repo, d.paths.repo])
+})
+
+test("#given a held repo whose device is still off #when the runner resumes #then it stays idle and reports nothing", async () => {
+  const reported: string[] = []
+  const paths = await identity()
+  const runner = createSyncRunner({
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    resolveSession: async () => ({ idle: "sync_off" }),
+    onStatusChange: (repo) => reported.push(repo),
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  await runner.resumeIdle()
+  expect(await runner.status(paths.repo)).toBeNull()
+  expect(reported).toEqual([])
+  await runner.release(paths.repo)
+})
+
+/** The runner's timers held until the test fires them by delay, so no test waits on real time. */
+function manualTimers() {
+  const armed: { ms: number; run: (() => void) | null }[] = []
+  return {
+    timers: {
+      setTimeout: (run: () => void, ms: number) => {
+        armed.push({ ms, run })
+        return armed.length as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: (handle: ReturnType<typeof setTimeout> | undefined) => {
+        const entry = handle === undefined ? undefined : armed[Number(handle) - 1]
+        if (entry !== undefined) entry.run = null
+      },
+    },
+    armed: (ms: number) => armed.filter((t) => t.ms === ms && t.run !== null).length,
+    fire: (ms: number) => {
+      for (const t of armed.filter((entry) => entry.ms === ms && entry.run !== null)) {
+        const run = t.run
+        t.run = null
+        run?.()
+      }
+    },
+  }
+}
+
+test("#given an engine whose turn-off close is still pending #when sync is turned on again #then the resumed engine opens only after that close (#14148 L1)", async () => {
+  const paths = await identity()
+  let off = false
+  let opens = 0
+  const secondOpen = Promise.withResolvers<"opened">()
+  const closeWaitArmed = Promise.withResolvers<"waiting">()
+  const close = Promise.withResolvers<void>()
+  const closeStarted = Promise.withResolvers<void>()
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => ({ ...session, turnedOff: async () => off }),
+    open: async (): Promise<DeviceSync> => {
+      opens += 1
+      if (opens === 2) secondOpen.resolve("opened")
+      return {
+        engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+        status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+        notifyLocalCommit: () => undefined,
+        close: () => {
+          closeStarted.resolve()
+          return close.promise
+        },
+      }
+    },
+    watchHead: () => () => undefined,
+    closeWaitMs: 7_000,
+    timers: {
+      setTimeout: (_run, ms) => {
+        if (ms === 7_000) closeWaitArmed.resolve("waiting")
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      },
+      clearTimeout: () => undefined,
+    },
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  off = true
+  const idled = runner.idleTurnedOff()
+  await closeStarted.promise
+  off = false
+  const resumed = runner.resumeIdle()
+  expect(await Promise.race([secondOpen.promise, closeWaitArmed.promise])).toBe("waiting")
+  expect(opens).toBe(1)
+  close.resolve()
+  await Promise.all([idled, resumed])
+  expect(opens).toBe(2)
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+})
+
+test("#given a held repo waiting on its own deferred retry #when sync is turned on again #then resumeIdle leaves it to that retry (#14148 L2)", async () => {
+  const paths = await identity()
+  const clock = manualTimers()
+  let reads = 0
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => {
+      reads += 1
+      throw new SyncSessionDeferredError("the memory repository has no first commit yet.", undefined)
+    },
+    watchHead: () => () => undefined,
+    deferredRetryMs: 15_000,
+    timers: clock.timers,
+  })
+  await runner.acquire("agent", paths, { enabled: true })
+  expect(clock.armed(15_000)).toBe(1)
+  await runner.resumeIdle()
+  expect(reads).toBe(1)
+  expect(clock.armed(15_000)).toBe(1)
+  clock.fire(15_000)
+  expect(reads).toBe(2)
+})
+
+test("#given a start replaced at its deadline whose replacement runs #when the device is turned off and on again #then resumeIdle relaunches the repo (#14148 review L1)", async () => {
+  const paths = await identity()
+  const clock = manualTimers()
+  let off = false
+  let reads = 0
+  const opened: string[] = []
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: async () => {
+      reads += 1
+      if (reads === 1) return new Promise<never>(() => undefined)
+      return { ...session, turnedOff: async () => off }
+    },
+    open: async (o: OpenDeviceSyncOptions): Promise<DeviceSync> => {
+      opened.push(o.repoDir)
+      return {
+        engine: { start: () => undefined } as unknown as DeviceSync["engine"],
+        status: async (): Promise<EngineStatus> => ({ kind: "never_synced" }),
+        notifyLocalCommit: () => undefined,
+        close: async () => undefined,
+      }
+    },
+    watchHead: () => () => undefined,
+    startPassDeadlineMs: 1_000,
+    deferredRetryMs: 2_000,
+    timers: clock.timers,
+  })
+  const acquired = runner.acquire("agent", paths, { enabled: true })
+  clock.fire(1_000)
+  await acquired
+  clock.fire(2_000)
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  off = true
+  await runner.idleTurnedOff()
+  expect(await runner.status(paths.repo)).toBeNull()
+  off = false
+  await runner.resumeIdle()
+  expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
+  expect(opened).toEqual([paths.repo, paths.repo])
 })

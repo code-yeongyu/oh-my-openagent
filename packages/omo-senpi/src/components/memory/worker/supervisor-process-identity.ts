@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { readdirSync, watch, writeFileSync } from "@oh-my-opencode/memory-core/fs"
-import { getProcessStartIdentity } from "@oh-my-opencode/memory-core/process-identity"
+import { getProcessStartIdentity, systemCommand } from "@oh-my-opencode/memory-core/process-identity"
 
 export type SupervisorRuntimePlatform = "posix" | "win32"
 export type CancelSupervisorDeadline = () => void
@@ -147,8 +147,14 @@ export function signalSupervisorProcessGroup(pid: number, signal: NodeJS.Signals
   }
 }
 
+// taskkill is started by its absolute path under %SystemRoot% (#12146): a bare name would be looked up in the
+// supervisor's working directory first. Without a usable SystemRoot the spawn fails on this nonexistent absolute name.
+const TASKKILL_WITHOUT_SYSTEMROOT = "C:\\taskkill-without-SystemRoot\\taskkill.exe"
+
 function taskkillTree(pid: number, synchronous: boolean): void {
-  const command = testCommand("OMO_MEMORY_SUPERVISOR_TASKKILL_COMMAND") ?? ["taskkill"]
+  const command = testCommand("OMO_MEMORY_SUPERVISOR_TASKKILL_COMMAND") ?? [
+    systemCommand("taskkill") ?? TASKKILL_WITHOUT_SYSTEMROOT,
+  ]
   spawnTerminationCommand(command, ["/pid", String(pid), "/T", "/F"], synchronous)
 }
 
@@ -159,7 +165,9 @@ function taskkillTree(pid: number, synchronous: boolean): void {
  */
 export async function terminateSupervisorWin32Tree(pid: number | undefined): Promise<boolean> {
   if (pid === undefined) return true
-  const [executable, ...prefix] = testCommand("OMO_MEMORY_SUPERVISOR_TASKKILL_COMMAND") ?? ["taskkill"]
+  const [executable, ...prefix] = testCommand("OMO_MEMORY_SUPERVISOR_TASKKILL_COMMAND") ?? [
+    systemCommand("taskkill") ?? TASKKILL_WITHOUT_SYSTEMROOT,
+  ]
   if (executable === undefined) throw new TypeError("termination command is required")
   return await new Promise<boolean>((resolve) => {
     let settled = false
@@ -183,10 +191,7 @@ export function recordSupervisorGracefulDeadline(pid: number | undefined): void 
   if (pid !== undefined) recordTestTermination("win32-graceful", pid)
 }
 
-export function terminateSupervisorChildGracefully(
-  platform: SupervisorRuntimePlatform,
-  wrapper: ChildProcess,
-): void {
+export function terminateSupervisorChildGracefully(platform: SupervisorRuntimePlatform, wrapper: ChildProcess): void {
   if (platform === "win32") {
     recordSupervisorGracefulDeadline(wrapper.pid)
     wrapper.kill()

@@ -1,14 +1,9 @@
 import { describe, expect, it } from "bun:test"
-import {
-  getOrRegisterClient,
-  type ClientCredentials,
-  type ClientRegistrationStorage,
-  type DcrFetch,
-} from "./dcr"
+import { getOrRegisterClient, type ClientCredentials, type ClientRegistrationStorage, type DcrFetch } from "./dcr"
 
-function createStorage(initial: ClientCredentials | null):
-  & ClientRegistrationStorage
-  & { getLastKey: () => string | null; getLastSet: () => ClientCredentials | null } {
+function createStorage(
+  initial: ClientCredentials | null,
+): ClientRegistrationStorage & { getLastKey: () => string | null; getLastSet: () => ClientCredentials | null } {
   let stored = initial
   let lastKey: string | null = null
   let lastSet: ClientCredentials | null = null
@@ -60,7 +55,7 @@ describe("getOrRegisterClient", () => {
     let fetchCalled = false
     const fetchMock: DcrFetch = async (
       input: string,
-      init?: { method?: string; headers?: Record<string, string>; body?: string }
+      init?: { method?: string; headers?: Record<string, string>; body?: string },
     ) => {
       fetchCalled = true
       expect(input).toBe("https://server.example.com/register")
@@ -139,7 +134,7 @@ describe("getOrRegisterClient", () => {
     expect(result).toEqual({ clientId: "config-client" })
   })
 
-  it("falls back to config client id when registration fails", async () => {
+  it("surfaces a failed registration instead of continuing without a client", async () => {
     // given
     const storage = createStorage(null)
     const fetchMock: DcrFetch = async () => {
@@ -147,19 +142,18 @@ describe("getOrRegisterClient", () => {
     }
 
     // when
-    const result = await getOrRegisterClient({
+    const result = getOrRegisterClient({
       registrationEndpoint: "https://server.example.com/register",
       serverIdentifier: "server-4",
       clientName: "Test Client",
       redirectUris: ["https://app.example.com/callback"],
       tokenEndpointAuthMethod: "client_secret_post",
-      clientId: "fallback-client",
       storage,
       fetch: fetchMock,
     })
 
     // then
-    expect(result).toEqual({ clientId: "fallback-client" })
+    await expect(result).rejects.toThrow("network error")
     expect(storage.getLastSet()).toBeNull()
   })
 
@@ -178,7 +172,6 @@ describe("getOrRegisterClient", () => {
       clientName: "Test Client",
       redirectUris: ["https://app.example.com/callback"],
       tokenEndpointAuthMethod: "client_secret_post",
-      clientId: "fallback-client",
       storage,
       fetch: fetchMock,
     })

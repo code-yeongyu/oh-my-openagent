@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 import { type ChildProcess, spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { removeTestRootBestEffort, skippedTestRoots } from "./test-support/held-test-root.mjs"
@@ -92,11 +92,28 @@ export function markTestInfrastructureDir(path: string): void {
   infrastructureEntries.add(basename(path))
 }
 
+// Paths a test helper registers for removal once more at teardown (process-wide, under a registry symbol so a helper in
+// any package can add to it without importing this file): a test that times out is abandoned, not stopped, and its call
+// can recreate a directory its own cleanup already removed (account-core temporaryHome, #15803).
+const REMOVE_AT_TEARDOWN = Symbol.for("omo.test-temp-root.remove-at-teardown")
+
+function removeRegisteredPaths(): void {
+  const paths: unknown = Reflect.get(globalThis, REMOVE_AT_TEARDOWN)
+  if (!(paths instanceof Set)) return
+  for (const path of paths) if (typeof path === "string") rmSync(path, { recursive: true, force: true })
+  paths.clear()
+}
+
 function leftoverEntries(): string[] {
   try {
     return readdirSync(runRoot)
-      .filter((entry) => !infrastructureEntries.has(entry) && !isOsCreatedTempEntry(entry)
-        && !skippedTestRoots.has(join(runRoot, entry)) && !isRootBeingRemoved(entry))
+      .filter(
+        (entry) =>
+          !infrastructureEntries.has(entry) &&
+          !isOsCreatedTempEntry(entry) &&
+          !skippedTestRoots.has(join(runRoot, entry)) &&
+          !isRootBeingRemoved(entry),
+      )
       .sort()
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
@@ -178,6 +195,7 @@ function removeRunRoot(): void {
  * hosts that write under the root: it then runs even when the hermetic home's own check throws.
  */
 export function runTestTempRootTeardown(): void {
+  removeRegisteredPaths()
   const leftovers = leftoverEntries()
   removeRunRoot()
   const known = leftovers.filter((entry) => reportOnlyOwner(entry) !== undefined)
@@ -185,8 +203,8 @@ export function runTestTempRootTeardown(): void {
   if (known.length > 0) reportKnownLeaks(known)
   if (unexpected.length === 0) return
   throw new Error(
-    `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). `
-      + "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n"
-      + unexpected.map((entry) => `  ${entry}`).join("\n"),
+    `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). ` +
+      "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n" +
+      unexpected.map((entry) => `  ${entry}`).join("\n"),
   )
 }

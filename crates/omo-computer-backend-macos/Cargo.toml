@@ -1,0 +1,19 @@
+[package]
+name = "omo-computer-backend-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+omo-computer-core = { path = "../omo-computer-core" }
+omo-computer-safety = { path = "../omo-computer-safety" }
+image = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true }
