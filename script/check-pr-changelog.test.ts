@@ -246,6 +246,62 @@ describe("changelog gate CLI", () => {
   })
 })
 
+// auto-revert.yml (#16077) reverts a merged PR exactly, fragment included: the gate passes that and nothing more.
+describe("changelog gate on an auto-revert branch", () => {
+  function landedFeature() {
+    const fx = fixture()
+    fx.git("switch", "-qc", "feature")
+    fx.write("packages/fixture/src/index.ts", "export const value = 2\n")
+    fx.write("changes/unreleased/7.md", "Fragment. (#7)\n")
+    fx.git("add", ".")
+    fx.git("commit", "-qm", "feature")
+    fx.git("switch", "-q", "-")
+    fx.git("merge", "-q", "--no-ff", "feature", "-m", "Merge pull request #7 from someone/feature")
+    const merged = fx.git("rev-parse", "HEAD")
+    // dev moves on after the merge, so the revert applies on a different base than the merge's own.
+    fx.write("unrelated.txt", "later\n")
+    fx.git("add", ".")
+    fx.git("commit", "-qm", "later")
+    const base = fx.git("rev-parse", "HEAD")
+    fx.git("revert", "-m", "1", "--no-edit", merged)
+    return { ...fx, merged, base }
+  }
+
+  test("#given the exact revert of a merge #then the gate passes although the fragment and shipped code are removed", () => {
+    const { root, merged, base } = landedFeature()
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_PR: "9",
+      CHANGELOG_GATE_BRANCH: `auto-revert/${merged}`,
+    })
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(result.stdout).toContain(`exact revert of ${merged}`)
+  })
+
+  test.each([
+    [
+      "the revert carries an extra change",
+      (fx: ReturnType<typeof landedFeature>) => {
+        fx.write("packages/fixture/src/index.ts", "export const value = 3\n")
+        fx.git("commit", "-qam", "extra")
+        return `auto-revert/${fx.merged}`
+      },
+    ],
+    ["the branch names a different commit", (fx: ReturnType<typeof landedFeature>) => `auto-revert/${fx.base}`],
+    ["the branch is not an auto-revert branch", () => "feature/revert"],
+  ])("#given %s #then the ordinary rules apply and the fragment removal fails", (_name, arrange) => {
+    const fx = landedFeature()
+    const branch = arrange(fx)
+    const result = runGate(fx.root, {
+      CHANGELOG_GATE_BASE: fx.base,
+      CHANGELOG_GATE_PR: "9",
+      CHANGELOG_GATE_BRANCH: branch,
+    })
+    expect(result.status, result.stdout + result.stderr).toBe(1)
+    expect(result.stdout).not.toContain("exact revert")
+  })
+})
+
 function runGate(cwd: string, env: Record<string, string>) {
   return spawnSync(process.execPath, [runner], {
     cwd,

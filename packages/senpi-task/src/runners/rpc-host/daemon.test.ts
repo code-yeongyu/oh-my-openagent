@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import type {
   EnsuredSenpiHost,
@@ -275,7 +275,7 @@ describe("ensureTaskDaemon", () => {
 
   test("#given an ensure that cannot write the socket directory #when ensuring #then ensure_failed carries a sanitized cause", async () => {
     // given
-    const home = homedir()
+    const home = userHomeDir()
     const host = fakeHostPort({
       host: protocolInfo(),
       ensure: async () => {
