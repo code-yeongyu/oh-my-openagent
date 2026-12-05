@@ -92,7 +92,7 @@ describe("CI fast-path classifier", () => {
       event: "push",
       message: "Merge pull request #6955 from code-yeongyu/release/v5.0.0-beta.8-source-state",
       paths: ["package.json", "bun.lock"],
-      expected: { generatedReleasePush: true, webOnly: false, runHeavy: false },
+      expected: { generatedReleasePush: true, webOnly: false, runHeavy: true },
     },
     {
       name: "direct release commit",
