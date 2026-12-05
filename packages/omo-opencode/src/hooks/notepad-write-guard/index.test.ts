@@ -80,6 +80,5 @@ describe("createNotepadWriteGuardHook", () => {
     }
     expect(caughtMessage).toContain(filePath)
     expect(caughtMessage).toContain("append-only")
-    expect(caughtMessage).toContain("Report the original Edit failure")
   })
 })

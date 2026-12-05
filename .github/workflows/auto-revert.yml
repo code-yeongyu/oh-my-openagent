@@ -1,0 +1,69 @@
+name: Auto-revert
+
+# The safety net of the one-CI rule (#16077): pull requests run the light Linux checks and merge on green; every push
+# to dev runs the full matrix. When that push run ends red, this opens a revert PR for the merge that turned dev red
+# (script/auto-revert-culprit.ts picks it), enables auto-merge on it and comments on the culprit's PR. One revert PR per
+# culprit, and a revert is never reverted.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+# Red runs queue behind each other, so two of them never race to open the same revert.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  revert:
+    name: Revert the culprit of a red dev push
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      # The bot token pushes the revert branch and opens the PR, so the revert PR's own CI runs (a GITHUB_TOKEN push
+      # starts no workflow). The checkout is the trusted base branch; no PR code runs here.
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Open the revert PR
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          RED_RUN_ID: ${{ github.event.workflow_run.id }}
+          RED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          login="$(gh api user --jq .login)"
+          id="$(gh api user --jq .id)"
+          git config user.name "$login"
+          git config user.email "${id}+${login}@users.noreply.github.com"
+          bun script/auto-revert.ts
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Auto-revert
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Red CI run: ${{ github.event.workflow_run.html_url }} at `${{ github.event.workflow_run.head_sha }}`.
+            - Picks the merge that turned dev red (first red head after the last green head; the newest when several merges share the range), opens `auto-revert/<sha>` with auto-merge and comments on the culprit PR.
+            - Skips when the culprit is a revert, already has a revert branch or PR, or is already reverted on dev.
+          JOB_SUMMARY_NEXT: On a conflict, fix forward or revert by hand; the culprit PR has a comment with the red run.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

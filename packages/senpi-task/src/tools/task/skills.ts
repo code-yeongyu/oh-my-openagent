@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 
 import type { loadSkillsFromDir as discoverSkillsFromDir } from "@code-yeongyu/senpi"
@@ -9,6 +9,7 @@ import { senpiBarrel } from "../../lazy/senpi-barrel"
 import type { LoadedSkill, SkillLoader, SkillResolution } from "./types"
 import { readProjectSkills, type CheckedProjectSkills } from "./checked-project-skills"
 import { readSkillFileChecked } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/checked-skill-read"
+import { resolveSkillAlias } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/skill-name-aliases"
 import {
   checkSkillPath,
   skillProvenance,
@@ -21,6 +22,11 @@ export type FsSkillLoaderOptions = {
   readonly agentDir?: string
   readonly extraDirs?: readonly string[]
   readonly loadSkillsFromDir?: typeof discoverSkillsFromDir
+  /**
+   * omo#15455: false under the engine's `contextFiles.agentDirOnly`: no `~/.agents/skills`, and the ancestor
+   * `.agents/skills` walk stops below the home directory. Default true.
+   */
+  readonly includeHomeSkills?: boolean
 }
 
 // v1 load_skills contract: wrap each resolved SKILL.md in a named block and place it before the
@@ -42,10 +48,11 @@ export function buildSkillPrepend(skills: readonly LoadedSkill[], prompt: string
   return `${block}\n\n${prompt}`
 }
 
-function ancestorAgentSkillDirs(cwd: string): readonly string[] {
+function ancestorAgentSkillDirs(cwd: string, stopBefore: string | undefined): readonly string[] {
   const dirs: string[] = []
   let current = resolve(cwd)
   while (true) {
+    if (current === stopBefore) return dirs
     dirs.push(join(current, ".agents", "skills"))
     if (existsSync(join(current, ".git"))) return dirs
     const parent = dirname(current)
@@ -58,13 +65,19 @@ function uniqueDirs(dirs: readonly string[]): readonly string[] {
   return [...new Set(dirs.map((dir) => resolve(dir)))]
 }
 
-function searchDirs(cwd: string, home: string, agentDir: string, extraDirs: readonly string[]): readonly string[] {
+function searchDirs(
+  cwd: string,
+  home: string,
+  agentDir: string,
+  extraDirs: readonly string[],
+  includeHomeSkills: boolean,
+): readonly string[] {
   return uniqueDirs([
     join(cwd, ".senpi", "skills"),
-    ...ancestorAgentSkillDirs(cwd),
+    ...ancestorAgentSkillDirs(cwd, includeHomeSkills ? undefined : resolve(home)),
     join(cwd, ".pi", "skills"),
     join(agentDir, "skills"),
-    join(home, ".agents", "skills"),
+    ...(includeHomeSkills ? [join(home, ".agents", "skills")] : []),
     ...extraDirs,
   ])
 }
@@ -168,25 +181,33 @@ function readSkill(
 // Filesystem-backed loader. Searches project `.senpi/skills`, `~/.senpi/agent/skills`, then any extra
 // dirs (the omo-senpi plugin skills path is injected by the component). Missing names never fail.
 export function createFsSkillLoader(options: FsSkillLoaderOptions = {}): SkillLoader {
-  const home = options.homeDir ?? homedir()
+  const home = options.homeDir ?? userHomeDir()
   const agentDir = options.agentDir ?? join(home, ".senpi", "agent")
   const extraDirs = options.extraDirs ?? []
+  const includeHomeSkills = options.includeHomeSkills ?? true
   // The default discovery reads the senpi barrel lazily through the boundary; the loader runs on
   // the task spawn path, which awaits loadSenpiBarrel() before resolving skills.
   const discover =
     options.loadSkillsFromDir ??
     ((dir: Parameters<typeof discoverSkillsFromDir>[0]) => senpiBarrel().loadSkillsFromDir(dir))
   return (names, cwd): SkillResolution => {
-    const dirs = searchDirs(cwd, home, agentDir, extraDirs)
+    const dirs = searchDirs(cwd, home, agentDir, extraDirs, includeHomeSkills)
     const discoveryCache = new Map<string, ReturnType<typeof discoverSkillsFromDir>>()
     const projectCache = new Map<string, CheckedProjectSkills>()
     const skills: LoadedSkill[] = []
     const missing: string[] = []
     const rejected: { name: string; reason: string }[] = []
-    const userDirs = uniqueDirs([join(agentDir, "skills"), join(home, ".agents", "skills"), ...extraDirs])
+    const userDirs = uniqueDirs([
+      join(agentDir, "skills"),
+      ...(includeHomeSkills ? [join(home, ".agents", "skills")] : []),
+      ...extraDirs,
+    ])
     const projectRoot = detectWorktreePath(cwd)
+    const read = (name: string): LoadedSkill | undefined =>
+      readSkill(name, dirs, discover, discoveryCache, userDirs, rejected, projectCache, projectRoot)
     for (const name of names) {
-      const skill = readSkill(name, dirs, discover, discoveryCache, userDirs, rejected, projectCache, projectRoot)
+      const canonicalName = resolveSkillAlias(name)
+      const skill = read(name) ?? (canonicalName === name ? undefined : read(canonicalName))
       if (skill === undefined && !rejected.some((entry) => entry.name === name)) missing.push(name)
       else if (skill !== undefined) skills.push(skill)
     }
