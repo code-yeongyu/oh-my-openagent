@@ -11,7 +11,8 @@
     "#omo-sdk-account-runtime": "./plugin/runtime/omo-sdk/account.js",
     "#omo-sdk-config-runtime": "./plugin/runtime/omo-sdk/config.js",
     "#omo-sdk-custody-runtime": "./plugin/runtime/omo-sdk/custody.js",
-    "#omo-sdk-sign-in-runtime": "./plugin/runtime/omo-sdk/sign-in.js"
+    "#omo-sdk-sign-in-runtime": "./plugin/runtime/omo-sdk/sign-in.js",
+    "#omo-thread-client-runtime": "./plugin/extensions/omo-thread-client.js"
   },
   "exports": {
     "./remote": {
