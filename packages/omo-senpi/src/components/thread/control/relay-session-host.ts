@@ -2,7 +2,7 @@ import type { ThreadSummary } from "../contracts"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { rowKey, rowName } from "@oh-my-opencode/thread-address-core"
 import { rowCreatedAt, rowFolder, rowStatus } from "../remote/ports"
-import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadToolFailure } from "../errors"
 import { openContext } from "../opened-by"
 import { refusal } from "../refusal-texts"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
@@ -102,7 +102,14 @@ export function createRelaySessionHost(
       refusal(
         worktree === undefined ? "control.relay_made_no_route" : "control.relay_made_no_route_worktree",
         { device, reason: shown, thread, ...(worktree === undefined ? {} : { worktree: worktree.path }) },
-        { device, reason: shown, created: true, thread, unload: "no_route", ...(worktree === undefined ? {} : { worktree }) },
+        {
+          device,
+          reason: shown,
+          created: true,
+          thread,
+          unload: "no_route",
+          ...(worktree === undefined ? {} : { worktree }),
+        },
       ),
     )
   }
