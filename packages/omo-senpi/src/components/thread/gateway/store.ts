@@ -353,6 +353,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     reconcileRemoteReceipt: (request) => call("reconcile_remote_receipt", request),
     list: (filter = {}) => call("list", filter),
     isReferenced: (durableId) => call("is_referenced", durableId),
+    openClaims: () => call("open_claims", { now: now() }),
     backlogs: (durableIds) => call("backlogs", { targets: durableIds, now: now() }),
     transferBacklog: (request) => call("backlog_transfer", request),
     journalMode: () => call("journal_mode"),
@@ -365,6 +366,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     registerIncarnation: (request) => call("register_incarnation", request),
     clearEndpoint: (request) => call("clear_endpoint", request),
     sessionOwner: (durableId) => call("session_owner", durableId),
+    sessionsPublishedOn: (sockets) => call("sessions_published_on", sockets),
     onEvent: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

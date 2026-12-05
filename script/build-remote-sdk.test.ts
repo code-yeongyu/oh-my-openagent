@@ -113,6 +113,17 @@ describe("the omo SDK's published namespace types", () => {
     for (const leaf of SDK_CONTRACT_LEAVES)
       expect(emitted.has(leaf.replace(/\.ts$/, ".d.ts").split("/").join(sep))).toBe(true)
   })
+
+  // #15784 (package contract): the Windows owner-only pass loads bun:ffi at runtime only; the types omo-ai publishes for
+  // it must not import anything from bun:, which a node or TypeScript consumer cannot resolve.
+  test("#given the owner-only module and its in-process Win32 pass #when their declarations are emitted #then none imports from bun:", async () => {
+    const emitted = await emitDeclarations([join(root, "packages", "device-service-core/src/owner-only.ts")])
+    expect(emitted.has(join("device-service-core", "src", "release", "windows-dacl-ffi.d.ts"))).toBe(true)
+    const bunImports = [...emitted]
+      .filter(([, text]) => /(?:from\s+|import\(\s*)["']bun:/.test(text))
+      .map(([path]) => path)
+    expect(bunImports).toEqual([])
+  })
 })
 
 describe("omo-ai SDK builds", () => {

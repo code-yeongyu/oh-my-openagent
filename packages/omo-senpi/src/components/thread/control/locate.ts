@@ -43,13 +43,16 @@ export async function locateControl(
       scope: { all_scope: allScope },
       probe: true,
       need: "online",
+      ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
     },
   )
   // Every refusal here comes before any check that would change something, so none is the outcome of a key (#14323).
   if (resolved.kind === "error") return { kind: "error", result: unacted({ kind: "error", error: resolved }) }
   if (resolved.holder.kind === "device" && options.remote !== undefined) {
     const row = resolved.holder.row
-    return notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row), row }
+    return (
+      notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row, options.waitTimers), row }
+    )
   }
   const session = targetSession(current, resolved.id)
   if (session === undefined) {

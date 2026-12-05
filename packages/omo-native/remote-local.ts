@@ -57,6 +57,8 @@ export interface RemoteCommandDependencies {
   /** This device's operator endpoint for the person client (its own sessions in `sessions`); remote-cli loads it. */
   readonly localSessions?: () => Promise<LocalSessions>
   readonly now: () => number
+  /** This omo's version, as its device-service connections announce it. */
+  readonly version?: string
   /** The clock the person client's deadlines run on (a waiting send's --timeout among them); real timers by default. */
   readonly timers?: PersonDeps["timers"]
   readonly output: (line: string) => void
@@ -85,6 +87,7 @@ export function localRemoteDependencies(packageRoot?: string): RemoteCommandDepe
     accountShow: () => readAccountInProcess(error),
     stateDir,
     ...(packageRoot === undefined ? {} : { packageRoot }),
+    version: packageJson.version,
     connect: () => connectLocalService({ version: packageJson.version, stateDir }),
     now: () => Date.now(),
     // Machine-readable output (--json) passes through unchanged; human lines are escaped where they are built.

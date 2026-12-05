@@ -159,7 +159,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     "--system-prompt",
     persona,
     "--tools",
-    "bash,edit",
+    REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
     "--no-skills",
     "--no-prompt-templates",
@@ -199,6 +199,11 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     paths,
   }
 }
+
+// The personas inspect the transcript and memory tree (read/grep/find/ls), edit or create notes and
+// skills (edit/write), and commit through git (bash). Inspection through bash alone pays a shell
+// round trip per step, which exhausted the run deadline on win32 (#15772).
+const REFLECTION_CHILD_TOOLS = "read,grep,find,ls,edit,write,bash"
 
 // Fork mode reuses the parent session's request prefix so the provider cache can hit. That cache
 // is keyed on the exact system prompt, tool list, and cwd, so this variant must NOT pass
