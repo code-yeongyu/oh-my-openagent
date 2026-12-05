@@ -33,7 +33,7 @@ This skill is authored against the native senpi task + team tool surface. You co
 | End a lane | `task_cancel` | — |
 | Disband the team at the end | `team_delete` | `team_run_id`, `force: true` |
 
-**Deferred tools: `team_create`, `team_delete`, `task_create`, `task_list`, `task_get`, `task_update`.** They are left out of your first tool list on purpose; their absence there does not mean they are unavailable. Call each one by name and that first call activates it (or run `tool_search "create team"` first). Only an error returned by a real `team_create` call means the team cannot be created.
+**Deferred tools: `team_create`, `team_delete`, `task_create`, `task_list`, `task_get`, `task_update`, `task_cancel`.** They are left out of your first tool list on purpose; their absence there does not mean they are unavailable. Call each one by name and that first call activates it (or run `tool_search "create team"` first). Only an error returned by a real `team_create` call means the team cannot be created.
 
 Members receive your mail as injected follow-ups inside their child process; they report to you with `task_send({ to: "lead", message: "..." })`. You are the information broker — members never see each other's replies except through what you relay. The curated agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) are read-only, in-process, and REJECTED as team members: route them through `task` lanes, never through `team_create`.
 
