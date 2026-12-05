@@ -300,6 +300,16 @@ describe("compiled omo entry launcher parity", () => {
     expect(env.OMO_BIN).toBe(join("/provisioned", process.platform === "win32" ? "omo.exe" : "omo"))
     expect(env.OMO_CODING_AGENT_DIR).toBeDefined()
   })
+
+  test("#given the launcher a runtime was handed off from #then the engine environment names it as the installed launcher (#15673)", () => {
+    const env = remapSenpiEnvironment({ PATH: "/bin" }, "/provisioned", "/opt/installed-omo")
+    expect(env.OMO_INSTALLED_LAUNCHER).toBe("/opt/installed-omo")
+  })
+
+  test("#given an engine re-run of the runtime (no launcher) #then the inherited installed launcher is kept", () => {
+    const env = remapSenpiEnvironment({ PATH: "/bin", OMO_INSTALLED_LAUNCHER: "/opt/omo" }, "/provisioned")
+    expect(env.OMO_INSTALLED_LAUNCHER).toBe("/opt/omo")
+  })
 })
 
 describe("which launch prunes old binary runtimes", () => {
@@ -556,7 +566,10 @@ describe("embedded runtime provisioning", () => {
       await runCompiledLauncher(["doctor"], root, "2026.8.28", root, {
         env: { PATH: [join(root, "local-bin"), join(bunRoot, "bin")].join(delimiter), BUN_INSTALL: bunRoot },
         homeDir: home,
+        // Linux PATH rules for the shadow check. The daemon section is not this test's subject: answered here, it starts
+        // no engine child, which on Windows would leave its runtime's temp entry behind (#15784).
         platform: "linux",
+        daemonLines: () => [],
       })
     } finally {
       console.log = originalLog
@@ -568,6 +581,8 @@ describe("embedded runtime provisioning", () => {
       .find((line) => line.startsWith("WARN more than one OmO install is on PATH:"))
     expect(warning).toContain("(standalone omo binary 9.2.1) runs when you type omo")
     expect(warning).toContain("omo-ai@9.2.0")
+    // The daemon section came from the answer above, so no engine child ran.
+    expect(output.join("\n")).not.toContain("Daemon:")
   })
 
   test("version uses the manifest engine pin without a provisioned senpi package", async () => {

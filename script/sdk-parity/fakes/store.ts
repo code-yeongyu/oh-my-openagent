@@ -1,3 +1,4 @@
+import { deliveryBook } from "./thread-delivery"
 import type { GatewayStore } from "../../../packages/omo-senpi/src/components/thread/gateway/store"
 import type { StoreExtensionResult } from "../../../packages/omo-senpi/src/components/thread/gateway/store-extensions"
 import type { Recorder } from "./recorder"
@@ -24,6 +25,7 @@ type Receipt = {
 }
 
 function receiptBook(
+  recorder: Recorder,
   now: () => number,
 ): Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease"> {
   const held = new Map<string, Receipt>()
@@ -35,11 +37,19 @@ function receiptBook(
       const known = held.get(keyOf(request))
       if (known === undefined) {
         // A lookup (#13426) only reads, as the real store's does.
-        if (request.inspect !== true) held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
+        if (request.inspect === true) return { kind: "accepted", expires_at: expires_at() }
+        held.set(keyOf(request), { hash: request.args_hash, status: "prepared" })
         return { kind: "accepted", expires_at: expires_at() }
       }
       if (known.hash !== request.args_hash) return { kind: "conflict" }
-      if (known.status === "completed") return { kind: "replay", result: known.result, expires_at: expires_at() }
+      if (known.status === "completed") {
+        recorder.record("store", "idempotency_get", {
+          key: request.idempotency_key,
+          operation: request.operation,
+          principal: request.principal,
+        })
+        return { kind: "replay", result: known.result, expires_at: expires_at() }
+      }
       if (known.status === "prepared") return { kind: "in_progress", expires_at: expires_at() }
       if (request.retry_uncertain !== true) return { kind: "uncertain", error_note: known.note ?? null }
       known.status = "prepared"
@@ -63,7 +73,20 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
   const faked: Partial<GatewayStore> = {
     busyTimeoutMs: 0,
     now,
-    ...receiptBook(now),
+    ...receiptBook(recorder, now),
+    ...deliveryBook(recorder, now),
+    remoteReceipt: async () => null,
+    threadOpener: async () => undefined,
+    threadOpeners: async () => ({}),
+    threadChildren: async () => [],
+    backlogs: async () => ({}),
+    recordThreadCreation: async () => undefined,
+    threadMetadata: async () => undefined,
+    setThreadMetadata: async (request) => {
+      recorder.record("store", "set_metadata", { value: request.value })
+      return { kind: "ok" }
+    },
+
     registerStoreExtension: async (extension) => {
       const { result } = recorder.record("store", "register_extension", {
         name: extension.name,
@@ -75,6 +98,21 @@ export function storePort(recorder: Recorder, now: () => number): GatewayStore {
     },
     extensionCall: async (name, op, args) => {
       const { result } = recorder.record("store", "extension_call", { name, op, args: args as never })
+      return answer(result, null)
+    },
+    // The session channel (T1e #14953): the declarations are the given store's `extensions` (a fixture extension's
+    // DeclaredSessionOp rows), and a call records the caller the store would stamp.
+    sessionCallableOps: async () => {
+      recorder.record("store", "session_ops", {})
+      return (recorder.given("store")["extensions"] ?? []) as never
+    },
+    extensionSessionAwait: async (name, op, args, caller) => {
+      const { result } = recorder.record("store", "session_call", {
+        name,
+        op,
+        args: args as never,
+        caller: caller.callerDurableId,
+      })
       return answer(result, null)
     },
     dispose: async () => undefined,

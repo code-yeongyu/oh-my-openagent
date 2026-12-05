@@ -1,4 +1,4 @@
-import { instantCall, valueCall } from "../call-spec"
+import { instantCall, streamCall, valueCall } from "../call-spec"
 import * as input from "../inputs/account"
 import type * as result from "../results/account"
 
@@ -19,6 +19,8 @@ export const ACCOUNT_CALLS = {
   "devices.resolve": valueCall<result.DeviceRow | result.DeviceIdentifiers>()(input.DevicesResolve),
   "devices.revoke": valueCall<result.Revoked>()(input.DevicesRevoke),
   "deviceService.status": valueCall<result.DeviceServiceStatus>()(input.DeviceServiceStatus),
+  "deviceService.endpoints": valueCall<readonly string[]>()(input.DeviceServiceEndpoints),
+  "deviceService.unregisterEndpoint": valueCall<result.EndpointUnregistered>()(input.DeviceServiceUnregisterEndpoint),
   "deviceService.info": valueCall<result.ServiceInfo>()(input.DeviceServiceInfo),
   "deviceService.enable": valueCall<result.Enabled>()(input.DeviceServiceEnable),
   "deviceService.disable": valueCall<result.Enabled>()(input.DeviceServiceDisable),
@@ -27,9 +29,14 @@ export const ACCOUNT_CALLS = {
   "deviceService.wake": valueCall<result.WakeState>()(input.DeviceServiceWake),
   "deviceService.setWake": valueCall<result.WakeState>()(input.DeviceServiceSetWake),
   "deviceService.bootstrap": valueCall<result.BootstrapResult>()(input.DeviceServiceBootstrap),
+  "deviceService.topics.send": valueCall<result.TopicSent>()(input.DeviceServiceTopicsSend),
+  "deviceService.topics.subscribe": streamCall<result.TopicMessage, result.TopicSubscriptionEnded>()(
+    input.DeviceServiceTopicsSubscribe,
+  ),
   "sync.status": valueCall<result.SyncStatusReport>()(input.SyncStatus),
   "sync.disable": valueCall<result.SyncDisabled>()(input.SyncDisable),
-  "sync.approve": valueCall<result.SyncApproved>()(input.SyncApprove),
+  "sync.approve": valueCall<result.SyncApprovalReady>()(input.SyncApprove),
+  "sync.confirmApproval": valueCall<result.SyncApproved>()(input.SyncConfirmApproval),
   "sync.retirePin": valueCall<result.PinRetired>()(input.SyncRetirePin),
   "sync.ownership.list": valueCall<result.OwnershipWaiting>()(input.SyncOwnershipList),
   "sync.ownership.setAside": valueCall<result.OwnershipRecorded>()(input.SyncOwnershipSetAside),

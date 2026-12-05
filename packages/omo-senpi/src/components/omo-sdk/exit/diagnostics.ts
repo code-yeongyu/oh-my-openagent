@@ -66,7 +66,6 @@ export const DOCTOR: SurfaceExits = {
       "invites_unavailable",
       "issuer_mismatch",
       "key_known",
-      "local_only",
       "loop_detected",
       "machine_exists",
       "message_too_large",

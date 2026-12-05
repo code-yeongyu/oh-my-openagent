@@ -142,7 +142,11 @@ async function probePackagedHost(compactFlag: "1" | undefined): Promise<Protocol
     OMO_CODING_AGENT_DIR: agentDir,
     PI_CODING_AGENT_DIR: agentDir,
     OMO_DISABLE_POSTHOG: "true",
+    // The host's own temp files (its per-user RPC host lock dir among them) stay in this test's root, not the
+    // runner TMPDIR every test shares. The socket path, which the deep-TMPDIR case exercises, is planned above.
+    TMPDIR: join(root, "host-tmp"),
   }
+  mkdirSync(join(root, "host-tmp"))
   if (compactFlag !== undefined) env.SENPI_ENGINE_SOCKET_COMPACT_UPDATES = compactFlag
   const host = spawn(
     process.execPath,

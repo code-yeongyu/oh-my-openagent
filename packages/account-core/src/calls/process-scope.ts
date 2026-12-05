@@ -7,19 +7,30 @@ import { readRecoveryClock } from "../recovery-clock"
 // D22-17): the process's start identity and the process-number space its pid belongs to. A reader calls a process gone
 // only inside its own space; a pid from another space (a home shared by hosts or containers) proves nothing here.
 
+// Only the boot identity, not the clock reading, is stable for the life of this process.
+let bootLookup: Promise<string | null> | undefined
+function bootIdentity(): Promise<string | null> {
+  return (bootLookup ??= readRecoveryClock().then((clock) => {
+    if (clock === null) bootLookup = undefined
+    return clock?.bootId ?? null
+  }))
+}
+
 /** The start identity of `pid`: the boot it started in, then its start time; null when it cannot be read. */
 export async function processStart(pid: number): Promise<string | null> {
-  const [clock, start] = await Promise.all([readRecoveryClock(), getProcessStartIdentity(pid)])
-  return clock === null || start === null ? null : `${clock.bootId}:${start}`
+  const bootId = await bootIdentity()
+  if (bootId === null) return null
+  const start = await getProcessStartIdentity(pid)
+  return start === null ? null : `${bootId}:${start}`
 }
 
 async function readScope(): Promise<string | null> {
-  const clock = await readRecoveryClock()
-  if (clock === null) return null
-  if (process.platform !== "linux") return clock.bootId
+  const bootId = await bootIdentity()
+  if (bootId === null) return null
+  if (process.platform !== "linux") return bootId
   const namespace = await readlink("/proc/self/ns/pid").catch(() => undefined)
   const inode = namespace === undefined ? undefined : /\[(\d+)\]/.exec(namespace)?.[1]
-  return inode === undefined ? null : `${clock.bootId}:pid-ns:${inode}`
+  return inode === undefined ? null : `${bootId}:pid-ns:${inode}`
 }
 
 let ownScope: Promise<string | null> | undefined
