@@ -1,10 +1,12 @@
 import {
+  type CallbackEntry,
   type Expectation,
   expectationProblems,
   isSubsetOf,
   type ObservedCall,
   type PortOperations,
 } from "./expectation"
+import { normalizer } from "./normalize"
 import type { Row } from "./schema"
 
 // Design 7.2, "a row's call is real" (reviews 6061267823 H3, 6061624223 H1, 6061874518 H1/H2; amendment 5): a row is built
@@ -19,6 +21,12 @@ export type EffectEvidence = {
   readonly kind: "effect" | "refusal"
   readonly member: string
   readonly input: Readonly<Record<string, unknown>>
+  /** The state the scenario's fakes start from; every producer states it, an empty list when the scenario gives none. */
+  readonly given: readonly unknown[]
+  /** The scenario's other fixture forms (`before` calls, a `callbacks` script), when it uses them. */
+  readonly setup?: Readonly<Record<string, unknown>>
+  /** Set when the call's answer differed between two runs of the same input after the goldens' normalisation. */
+  readonly unstableAnswer?: true
   readonly expect: readonly Expectation[]
   readonly target?: "this_device" | "other_device"
   readonly observed: readonly ObservedCall[]
@@ -32,6 +40,31 @@ export type EffectEvidence = {
   readonly threw?: string
   /** The `then` calls, run in order on the state the call before each left; each must pass for the scenario to pass. */
   readonly steps?: readonly EffectEvidence[]
+  /** The subset of the failure's details the refusal states, and the details it answered. */
+  readonly refusalDetails?: Readonly<Record<string, unknown>>
+  /** The scenario's callbacks: their stated entries and each call the call under test made, in order. */
+  readonly callbacks?: Readonly<Record<string, readonly CallbackEntry[]>>
+  readonly callbackCalls?: readonly CallbackCall[]
+  /** The before-calls as they ran: kept and visible, outside the expected trace. */
+  readonly beforeCalls?: readonly SetupCall[]
+  /** A \`$answer:<n>\` the call used whose before-call did not answer a success. */
+  readonly failedMarkers?: readonly string[]
+}
+
+export type SetupCall = {
+  readonly row: string
+  readonly input: Readonly<Record<string, unknown>>
+  readonly observed: readonly ObservedCall[]
+  readonly answered?: unknown
+  readonly allowEffects: boolean
+}
+
+/** One call of a callback: its argument, the entry it consumed (-1: none matched) and how far the trace had got. */
+export type CallbackCall = {
+  readonly name: string
+  readonly argument: unknown
+  readonly entry: number
+  readonly observedBefore: number
 }
 
 /** What the checks need beyond the rows: the effect operations per port (slice P1a's PORT_EFFECTS, every port named, an
@@ -62,7 +95,7 @@ function recordProblems(row: Row, record: EffectEvidence, context: ConformanceCo
   return [record, ...(record.steps ?? [])].flatMap((call) => callProblems(row, call, context))
 }
 
-function callProblems(row: Row, record: EffectEvidence, context: ConformanceContext): string[] {
+export function callProblems(row: Row, record: EffectEvidence, context: ConformanceContext): string[] {
   const where = `row ${row.id}: scenario ${record.scenario}`
   if (record.code === "not_implemented") return [`${where} answered not_implemented; ${row.sdk} is a stub, build it`]
   if (record.threw !== undefined) return [`${where} threw ${record.threw}`]
@@ -99,6 +132,24 @@ function callProblems(row: Row, record: EffectEvidence, context: ConformanceCont
       problems.push(
         `${where}: effect ${call.port}.${call.op} ${JSON.stringify(call.args)} happened but the scenario does not state it`,
       )
+  if (record.unstableAnswer === true)
+    return [`${where}: its answer differs between two runs of the same input; an unstable answer proves no effect`]
+  if (record.refusalDetails !== undefined) {
+    const details = Reflect.get(Object(Reflect.get(Object(record.answered), "error")), "details")
+    if (!isSubsetOf(record.refusalDetails, details))
+      problems.push(
+        `${where}: refused with details ${JSON.stringify(details)}, not the stated ${JSON.stringify(record.refusalDetails)}`,
+      )
+  }
+  problems.push(...callbackCallProblems(where, record, context))
+  for (const marker of record.failedMarkers ?? [])
+    problems.push(`${where}: ${marker} names a before-call that did not answer a success`)
+  for (const [index, call] of (record.beforeCalls ?? []).entries())
+    for (const observed of call.observed)
+      if ((context.effects[observed.port] ?? []).includes(observed.op) && !call.allowEffects)
+        problems.push(
+          `${where}: before[${index}] (${call.row}) made the effect ${observed.port}.${observed.op}; a before-call is a read unless it states allow_effects`,
+        )
   if (record.answer !== undefined && !isSubsetOf(record.answer, record.answered))
     problems.push(
       `${where}: answered ${JSON.stringify(record.answered)}, not the expected ${JSON.stringify(record.answer)}`,
@@ -129,8 +180,17 @@ const effectOf = (record: EffectEvidence): string =>
     ),
   )
 
-// Coverage is computed, never declared: an optional input is covered by two passing records of the row whose inputs
-// differ in that field alone and that differ in kind or stated effect. Required inputs and inert fields are exempt.
+// Coverage is computed, never declared: an optional input is covered by two passing records of the row that start from
+// the same given state, whose inputs differ in that field alone, and that differ in kind, in stated effect or in the
+// answer both state (design lane ruling: an effect is a different trace or a different answer). Required inputs and
+// inert fields are exempt.
+const normalizeAnswer = normalizer([])
+const answerOf = (record: EffectEvidence): string | undefined =>
+  record.answer === undefined ? undefined : normalizeAnswer(JSON.stringify(canonical(record.answer)))
+const answersDiffer = (a: EffectEvidence, b: EffectEvidence): boolean => {
+  const [left, right] = [answerOf(a), answerOf(b)]
+  return left !== undefined && right !== undefined && left !== right
+}
 function coverageProblems(row: Row, passing: readonly EffectEvidence[], inert: ReadonlySet<string>): string[] {
   const same = (a: EffectEvidence, b: EffectEvidence, field: string): boolean =>
     [...new Set([...Object.keys(a.input), ...Object.keys(b.input)])]
@@ -146,7 +206,9 @@ function coverageProblems(row: Row, passing: readonly EffectEvidence[], inert: R
               a !== b &&
               JSON.stringify(a.input[field]) !== JSON.stringify(b.input[field]) &&
               same(a, b, field) &&
-              (a.kind !== b.kind || effectOf(a) !== effectOf(b)),
+              JSON.stringify(canonical([a.given, fixtureOf(a.setup, field)])) ===
+                JSON.stringify(canonical([b.given, fixtureOf(b.setup, field)])) &&
+              (a.kind !== b.kind || effectOf(a) !== effectOf(b) || answersDiffer(a, b)),
           ),
         ),
     )
@@ -201,6 +263,19 @@ export const isBuilt = (row: Row, evidence: readonly EffectEvidence[], context: 
   row.today === "yes" && evidenceProblems(row, evidence, context).length === 0
 
 // Every capability row not in unresolved.json counts as built and must carry that evidence.
+// A scenario's fixture beyond its given state, for a pair proving `field`: every `before` call and every `callbacks`
+// entry, except the callbacks entry keyed by `field` itself (only the scenario that has a callback input can script
+// it, so it is part of what differs, not of where the pair starts).
+function fixtureOf(setup: Readonly<Record<string, unknown>> | undefined, field: string): unknown {
+  const callbacks = setup?.["callbacks"]
+  const kept =
+    typeof callbacks === "object" && callbacks !== null
+      ? Object.fromEntries(Object.entries(callbacks).filter(([key]) => key !== field))
+      : {}
+  const rest = Object.fromEntries(Object.entries(setup ?? {}).filter(([key]) => key !== "callbacks"))
+  return Object.keys(kept).length === 0 ? rest : { ...rest, callbacks: kept }
+}
+
 export function conformanceProblems(
   rows: readonly Row[],
   unresolved: ReadonlySet<string>,
@@ -210,4 +285,32 @@ export function conformanceProblems(
   return rows
     .filter((row) => row.kind === "capability" && !unresolved.has(row.id))
     .flatMap((row) => evidenceProblems(row, evidence, context))
+}
+
+// Completeness both ways (design lane ruling, slice C1c): every callback call consumed an entry, in order, with the trace
+// holding exactly the stated number of EFFECT operations at that moment, and every stated entry was consumed.
+function callbackCallProblems(where: string, record: EffectEvidence, context: ConformanceContext): string[] {
+  const problems: string[] = []
+  const calls = record.callbackCalls ?? []
+  for (const call of calls) {
+    if (call.entry < 0) {
+      problems.push(
+        `${where}: callback ${call.name} was called with ${JSON.stringify(call.argument)}, which no remaining entry matches`,
+      )
+      continue
+    }
+    const stated = record.callbacks?.[call.name]?.[call.entry]
+    const effects = record.observed
+      .slice(0, call.observedBefore)
+      .filter((observed) => (context.effects[observed.port] ?? []).includes(observed.op)).length
+    if (stated !== undefined && effects !== stated.effects_before)
+      problems.push(
+        `${where}: callback ${call.name} entry ${call.entry} was called after ${effects} effect(s), not ${stated.effects_before}`,
+      )
+  }
+  for (const [name, entries] of Object.entries(record.callbacks ?? {}))
+    for (const index of entries.keys())
+      if (!calls.some((call) => call.name === name && call.entry === index))
+        problems.push(`${where}: callback ${name} entry ${index} was never called`)
+  return problems
 }

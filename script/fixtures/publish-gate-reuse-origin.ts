@@ -2,8 +2,8 @@ import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_p
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-// A real git origin for publish-gate-reuse-ci-basis-waiver.test.ts: the gate-reuse waiver fetches,
-// checks ancestry and diffs real commits, so its delta rule is exercised against git, not a stub.
+// A real git origin for the gate-reuse tests: the release-source admission and stamp checks fetch, check
+// ancestry and diff real commits, so their rules are exercised against git, not a stub.
 
 function file(path: string, body: string): string {
   return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
@@ -33,7 +33,7 @@ const COMMITS = [
   [
     "A", "main", "O",
     file("script/release-state-paths.mjs", readFileSync(new URL("../release-state-paths.mjs", import.meta.url), "utf8")) +
-      ["release-push-proof.sh", "release-push-proof.mjs", "release-proof-contract.json"]
+      ["release-push-proof.sh", "release-push-proof.mjs", "release-platform-advisory.mjs", "release-proof-contract.json"]
         .map((name) => file(`.github/scripts/${name}`, readFileSync(new URL(`../../.github/scripts/${name}`, import.meta.url), "utf8")))
         .join(""),
   ],
@@ -83,7 +83,10 @@ export interface GitOrigin {
 
 export function createGitOrigin(root: string, seed?: GitOrigin): GitOrigin {
   const gitConfig = join(root, "gitconfig")
-  writeFileSync(gitConfig, "")
+  // This global config replaces the test preload's, so it repeats what that one sets for every git child (#11742):
+  // git >= 2.47 follows a commit, fetch or push with a detached `git maintenance run --auto`, which outlives the test
+  // and writes into the scratch repository after it was removed, leaving it behind for the temp-root check (#15495).
+  writeFileSync(gitConfig, "[maintenance]\n\tauto = false\n\tautoDetach = false\n[gc]\n\tautoDetach = false\n")
   const gitEnv = { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }
   const git = (cwd: string, args: readonly string[], input?: string): void => {
     const result = spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8", input })

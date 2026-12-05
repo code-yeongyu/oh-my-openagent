@@ -25,7 +25,11 @@ const allWorkflows = async (gh: GitHub, full: string) =>
     })
   ).map(workflow);
 
-const resolveWorkflow = async (gh: GitHub, full: string, given: string) => {
+export const resolveWorkflow = async (
+  gh: GitHub,
+  full: string,
+  given: string,
+) => {
   if (/^\d+$/.test(given) || /\.ya?ml$/i.test(given))
     return workflow(
       await gh.rest("GET", `repos/${full}/actions/workflows/${enc(given)}`),
@@ -81,10 +85,12 @@ export const workflowOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, all, limit }) => {
       const r = await gh.repo(repo);
-      const items = (await allWorkflows(gh, r.full)).filter(
-        (w) => all === true || w.state === "active",
-      );
-      return { repo: r.full, items: items.slice(0, limit ?? 50) };
+      const max = limit ?? 50;
+      const raw = await gh.list(`repos/${r.full}/actions/workflows`, max + 1, {
+        key: "workflows",
+        keep: (w) => all === true || str(w, "state") === "active",
+      });
+      return { repo: r.full, items: raw.slice(0, max).map(workflow), truncated: raw.length > max };
     },
   }),
   view: op({

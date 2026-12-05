@@ -1,21 +1,24 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { observedLaunch, RAW_HOST_LAUNCH_ENV, takeRawHostLaunch } from "../bin/lib/host-launch.js"
 import { capturedStdoutHandoffFor } from "../bin/lib/private-fd-table.js"
-import { formatDoctorLines, formatEndpointLines } from "../bin/lib/daemon-status.js"
+import { endpointFindings, formatEndpointLines } from "../bin/lib/daemon-status.js"
 import { buildSenpiArgs } from "../compile-args"
+import { launchOperatorHost } from "../operator-host-launch"
 
 test("npm daemon run, host ensure, host handoff and host session open give the engine the product launch spec", () => {
-  const root = mkdtempSync(join(tmpdir(), "omo-host-launch-"))
+  // The launcher names its spec by its own real path, so the expectation does too: macOS tmpdir is /var -> /private/var,
+  // and a Windows tmpdir can carry an 8.3 short home (RUNNER~1) that only the native realpath expands.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "omo-host-launch-")))
   try {
     const home = join(root, "home")
     const engine = join(root, "node_modules", "@code-yeongyu", "senpi")
     const spec = join(root, "plugin", "daemon-launch-spec.json")
     const capture = join(root, "calls")
-    mkdirSync(join(engine, "dist/core"), { recursive: true })
+    mkdirSync(join(engine, "dist/bundle"), { recursive: true })
     mkdirSync(join(root, "plugin"))
     mkdirSync(home)
     cpSync(join(import.meta.dir, "../bin"), join(root, "bin"), { recursive: true })
@@ -23,13 +26,17 @@ test("npm daemon run, host ensure, host handoff and host session open give the e
     writeFileSync(spec, "{}")
     writeFileSync(
       join(engine, "package.json"),
-      JSON.stringify({ name: "@code-yeongyu/senpi", type: "module", exports: "./dist/index.js" }),
+      JSON.stringify({
+        name: "@code-yeongyu/senpi",
+        type: "module",
+        exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
+      }),
     )
     writeFileSync(join(engine, ".omo-engine-prepared"), "1.0.0\n")
     writeFileSync(join(engine, "dist/index.js"), "")
-    writeFileSync(join(engine, "dist/core/brand.js"), "")
+    writeFileSync(join(engine, "dist/bundle/runtime-manifest.json"), "{}\n")
     writeFileSync(
-      join(engine, "dist/cli.js"),
+      join(engine, "dist/bundle/cli.js"),
       `
       import { appendFileSync } from "node:fs"
       const args = process.argv.slice(2)
@@ -60,6 +67,8 @@ test("npm daemon run, host ensure, host handoff and host session open give the e
         ["host", "session", "open"],
       ],
     ] as const) {
+      // On win32 omo daemon refuses before it starts anything (exit 4, no unix socket); the host rows still run there.
+      if (process.platform === "win32" && args[0] === "daemon") continue
       writeFileSync(capture, "")
       const result = spawnSync(process.execPath, [join(root, "bin/omo.js"), ...args], {
         cwd: home,
@@ -122,14 +131,35 @@ test("an older or unresponsive host leaves ensure successful and explicitly unob
     expect(JSON.parse(answer.stdout)).toMatchObject({ action: "reuse", pid: 7, productPlugin: "unknown" })
   }
 })
+
+// #15771: a script reads a refused compiled `omo host handoff --json` by its exit code, so the engine's 3 must survive.
+test("a compiled operator handoff the engine refuses answers the engine's exit code and line unchanged", async () => {
+  const refusal = `${JSON.stringify({ action: "refuse", reason: "older_engine", socket: "/agent/rpc/rpc.sock", upgradeable: false })}\n`
+  const propagated: number[] = []
+  const observed: string[] = []
+  const answer = await launchOperatorHost(["host", "handoff", "--json"], "/runtime", {
+    env: {},
+    pid: 1,
+    run: async () => ({ status: 3, stdout: refusal }),
+    propagate: (child: { status: number }) => propagated.push(child.status),
+    observe: async (socket: string) => {
+      observed.push(socket)
+      return undefined
+    },
+  })
+  expect(answer).toEqual({ exitCode: 3, stdout: refusal })
+  expect(propagated).toEqual([3])
+  expect(observed).toEqual([])
+})
 test("status and doctor distinguish the live primary's reported extensions from an unobserved profile", () => {
   for (const [extensions, expected] of [
-    [["/runtime/plugin", "/runtime/plugin/extensions/omo-member.js"], "loaded"],
+    // Native separators, as a live primary reports them on every platform (#15312: a POSIX literal missed on win32).
+    [[join("/runtime", "plugin"), join("/runtime", "plugin", "extensions", "omo-member.js")], "loaded"],
     [[], "absent"],
     [undefined, "unknown"],
   ] as const) {
     const endpoints = [{ reachable: true, socket: "/agent/rpc/rpc.sock", launchProfile: { core: { extensions } } }]
     expect(formatEndpointLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
-    expect(formatDoctorLines(endpoints)[0]).toContain(`product plugin: ${expected}`)
+    expect(endpointFindings(endpoints)[0]?.message).toContain(`product plugin: ${expected}`)
   }
 })

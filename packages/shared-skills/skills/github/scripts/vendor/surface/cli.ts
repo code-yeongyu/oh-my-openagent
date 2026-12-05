@@ -2,13 +2,15 @@
 // its result as JSON; `--help` anywhere explains what is there; `mcp` serves the same operations
 // as an MCP server (stdio by default, `--http` for Streamable HTTP).
 import { parseArgs } from "node:util";
-import { parseFlags } from "./flags.ts";
-import { mcpHelp, opHelp, overview } from "./help.ts";
+import { kebab, parseFlags } from "./flags.ts";
+import { command, mcpHelp, opHelp, overview } from "./help.ts";
 import { serveHttp } from "./http.ts";
 import { mcpHandler, type McpOptions } from "./mcp.ts";
+import { pick } from "./pick.ts";
 import { serveStdio } from "./stdio.ts";
 import {
   describeError,
+  internalError,
   isOp,
   redactValue,
   SurfaceError,
@@ -153,14 +155,19 @@ export const runCli = async <O extends Ops>(
     const path: string[] = [];
     for (const word of argv) {
       if (word.startsWith("-")) break;
-      const next = ops[word];
-      if (next === undefined)
+      // A command word is the kebab-case form of its key, as a flag is; the key itself, when it
+      // differs, is answered with the word to type instead.
+      const found = Object.entries(ops).find(([key]) => kebab(key) === word);
+      if (found === undefined) {
+        const meant = Object.hasOwn(ops, word) ? [...path, word] : path;
         throw new SurfaceError(
           "usage",
-          `unknown command ${[...path, word].join(" ")}`,
-          `run ${cli} ${path.join(" ")} --help`,
+          `unknown command ${[command(path), word].filter((part) => part !== "").join(" ")}`,
+          `run ${[cli, command(meant), "--help"].filter((part) => part !== "").join(" ")}`,
         );
-      path.push(word);
+      }
+      const [key, next] = found;
+      path.push(key);
       if (isOp(next)) {
         const rest = argv.slice(path.length);
         const parsed = await parseFlags(next.input.json, rest, () =>
@@ -173,9 +180,16 @@ export const runCli = async <O extends Ops>(
         const result = await next.invoke(parsed.input);
         if (result !== undefined)
           await say.out(
-            JSON.stringify(await redactValue(redact, result), null, 2),
+            JSON.stringify(
+              await redactValue(
+                redact,
+                parsed.pick === undefined ? result : pick(result, parsed.pick),
+              ),
+              null,
+              2,
+            ),
           );
-        return 0;
+        return next.exitStatus?.(result) ?? 0;
       }
       ops = next;
     }
@@ -186,7 +200,15 @@ export const runCli = async <O extends Ops>(
       ? 0
       : 2;
   } catch (error) {
-    const { kind, message, hint } = describeError(error);
+    // Any thrown value is wrapped, never rethrown, so its text still reaches the redactor; the
+    // instanceof check itself is guarded, because it throws for a revoked or trapped Proxy.
+    let reported: Error;
+    try {
+      reported = error instanceof Error ? error : internalError(error);
+    } catch {
+      reported = internalError(error);
+    }
+    const { kind, message, hint } = describeError(reported);
     await say.err(`error: ${kind}: ${message}`);
     if (hint !== undefined) await say.err(`hint: ${hint}`);
     return kind === "usage" ? 2 : 1;

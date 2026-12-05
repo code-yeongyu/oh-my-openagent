@@ -196,11 +196,11 @@ function taskSendResultRow(details: SendResultDetails): ResultRow {
     case "invalid_arguments":
       return { color: "error", text: `task_send invalid: ${details.reason}` }
     case "delivering":
-      return { color: "muted", text: `task_send delivering ${details.to} in background (${details.reason})` }
+      return { color: "muted", text: `task_send delivering ${pendingTarget(details)} in background (${details.reason})` }
     case "aborted":
       return { color: "warning", text: `task_send not sent ${details.to}: turn aborted` }
     case "send_failed":
-      return { color: "error", text: `task_send failed ${details.to}: ${details.reason}` }
+      return { color: "error", text: `task_send failed ${pendingTarget(details)}: ${details.reason}` }
     case "team_message":
       return teamMessageRow(details.team)
     case "shutdown_requested":
@@ -275,6 +275,12 @@ function taskCancelResultRow(details: CancelResultDetails): ResultRow {
 
 function controlTarget(details: ControlWorkerLabel & { readonly task_id: string }): string {
   return details.nickname === undefined ? details.task_id : `${details.nickname} (${details.name ?? details.task_id})`
+}
+
+function pendingTarget(details: Extract<SendResultDetails, { kind: "delivering" | "send_failed" }>): string {
+  return details.task_id === undefined
+    ? details.to
+    : `${details.nickname ?? details.to} (${details.task_id})`
 }
 
 function assertNever(value: never): never {

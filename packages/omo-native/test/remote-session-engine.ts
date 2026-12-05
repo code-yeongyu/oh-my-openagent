@@ -67,5 +67,7 @@ export async function onEngine(args: readonly string[], engine: Engine = {}) {
     },
   })
   const sent = (type: string): JsonObject[] => owner.state.commands.filter((rpc) => rpc["type"] === type)
-  return { ...result, sent, targets: commandTargets(owner.state.bindings) }
+  // Every record the owner took, by type and in order: what reached the peer's device.
+  const commands = owner.state.commands.map((rpc) => String(rpc["type"]))
+  return { ...result, sent, commands, targets: commandTargets(owner.state.bindings) }
 }

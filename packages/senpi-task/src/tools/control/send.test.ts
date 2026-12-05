@@ -79,7 +79,7 @@ describe("runTaskSend", () => {
     const started = await manager.start(baseSpec({ parent_session_id: "p1", name: "worker" }))
     if (started.kind !== "started") throw new Error("expected started")
     const foreign = await runTaskSend(manager, { to: started.task_id, message: "not authorized" }, "other")
-    expect(foreign.details.kind).toBe("scope_denied")
+    expect(foreign.details.kind).toBe("not_found")
     expect(foreign.details).not.toHaveProperty("nickname")
     const alias = await runTaskSend(manager, { to: "Selene", message: "follow-up by nickname" }, "p1")
     expect(alias.details).toMatchObject({ kind: "steered", task_id: started.task_id, nickname: "Selene" })
@@ -148,39 +148,12 @@ describe("runTaskSend", () => {
     expect(result.details.kind).toBe("redispatched")
   })
 
-  test("#given redispatch with all_scope #when sent from another session #then the flagged task is re-dispatched across sessions", async () => {
-    // given
-    const { manager, store, inProcess } = makeManager({})
-    const started = await manager.start(baseSpec({ parent_session_id: "owner-session" }))
-    if (started.kind !== "started") throw new Error("expected started")
-    store.mutate(started.task_id, (record) => ({
-      ...record,
-      awaiting_input: { reason: "resumed_turn_aborted", since: new Date().toISOString() },
-    }))
-
-    // when
-    const denied = await runTaskSend(manager, { to: started.task_id, redispatch: true }, "other-session")
-    const crossed = await runTaskSend(
-      manager,
-      { to: started.task_id, redispatch: true, all_scope: true },
-      "other-session",
-    )
-
-    // then
-    expect(denied.details.kind).toBe("scope_denied")
-    expect(denied.isError).toBe(true)
-    expect(crossed.details.kind).toBe("redispatched")
-    expect(inProcess.startedSpecs).toHaveLength(2)
-  })
-
   test("a foreign canonical name wins over a local nickname for send and redispatch", async () => {
     const { manager, store, inProcess } = makeManager()
     const local = await manager.start(baseSpec({ parent_session_id: "local", name: "worker" }))
     const foreign = await manager.start(baseSpec({ parent_session_id: "foreign", name: "beta" }))
     if (local.kind !== "started" || foreign.kind !== "started") throw new Error("expected both children")
     store.mutate(local.task_id, (record) => ({ ...record, nickname: "beta" }))
-    const denied = await runTaskSend(manager, { to: "beta", message: "without scope" }, "local")
-    expect(denied.details).toMatchObject({ kind: "scope_denied", task_id: foreign.task_id })
     const sent = await runTaskSend(manager, { to: "beta", message: "with scope", all_scope: true }, "local")
     expect(sent.details).toMatchObject({ kind: "steered", task_id: foreign.task_id })
     expect(inProcess.handles.get(local.task_id)?.steerCalls).toEqual([])
@@ -195,17 +168,44 @@ describe("runTaskSend", () => {
     expect(manager.get(local.task_id)?.awaiting_input?.reason).toBe("resumed_turn_aborted")
   })
 
-  test("#given an unknown redispatch target #when sent #then not_found lists this session's task names", async () => {
-    // given
-    const { manager } = makeManager({})
-    const started = await manager.start(baseSpec({ name: "report-writer", parent_session_id: "lead-session" }))
-    if (started.kind !== "started") throw new Error("expected started")
+  test("a foreign canonical name cannot change locally scoped nickname controls", async () => {
+    const { manager, store } = makeManager()
+    const local = await manager.start(baseSpec({ parent_session_id: "local", name: "worker" }))
+    const foreign = await manager.start(baseSpec({ parent_session_id: "foreign", name: "beta" }))
+    if (local.kind !== "started" || foreign.kind !== "started") throw new Error("expected both children")
+    store.mutate(local.task_id, (record) => ({ ...record, nickname: "beta" }))
+    const before = manager.get(foreign.task_id)
+    expect((await runTaskSend(manager, { to: "beta", message: "own worker" }, "local")).details)
+      .toMatchObject({ kind: "steered", task_id: local.task_id })
+    store.mutate(local.task_id, (record) => ({
+      ...record,
+      awaiting_input: { reason: "resumed_turn_aborted", since: new Date().toISOString() },
+    }))
+    expect((await runTaskSend(manager, { to: "beta", redispatch: true }, "local")).details)
+      .toMatchObject({ kind: "redispatched", task_id: local.task_id })
+    expect((await runTaskCancel(manager, { name: "beta" }, "local")).details)
+      .toMatchObject({ kind: "cancelled", task_id: local.task_id })
+    expect(manager.get(foreign.task_id)).toEqual(before)
+  })
 
-    // when
-    const result = await runTaskSend(manager, { to: "report-writr", redispatch: true }, "lead-session")
-
-    // then
-    expect(result.details).toMatchObject({ kind: "not_found", known_tasks: ["report-writer"] })
+  test("a foreign ID cannot shadow a locally scoped canonical name or divert it to a nickname", async () => {
+    const { manager, store } = makeManager()
+    const foreign = await manager.start(baseSpec({ parent_session_id: "foreign", name: "unrelated" }))
+    if (foreign.kind !== "started") throw new Error("expected foreign child")
+    const local = await manager.start(baseSpec({ parent_session_id: "local", name: foreign.task_id }))
+    const alias = await manager.start(baseSpec({ parent_session_id: "local", name: "alias-worker" }))
+    if (local.kind !== "started" || alias.kind !== "started") throw new Error("expected local children")
+    store.mutate(alias.task_id, (record) => ({ ...record, nickname: foreign.task_id }))
+    expect((await runTaskSend(manager, { to: foreign.task_id, message: "own worker" }, "local")).details)
+      .toMatchObject({ kind: "steered", task_id: local.task_id })
+    store.mutate(local.task_id, (record) => ({
+      ...record,
+      awaiting_input: { reason: "resumed_turn_aborted", since: new Date().toISOString() },
+    }))
+    expect((await runTaskSend(manager, { to: foreign.task_id, redispatch: true }, "local")).details)
+      .toMatchObject({ kind: "redispatched", task_id: local.task_id })
+    expect((await runTaskCancel(manager, { name: foreign.task_id }, "local")).details)
+      .toMatchObject({ kind: "cancelled", task_id: local.task_id })
   })
 
   test("#given redispatch with a message #when sent #then it is rejected: the persisted prompt is what replays", async () => {
@@ -223,32 +223,6 @@ describe("runTaskSend", () => {
     expect(result.details.kind).toBe("invalid_arguments")
     if (result.details.kind !== "invalid_arguments") throw new Error("expected invalid_arguments")
     expect(result.details.reason).toContain("redispatch")
-  })
-
-  test("#given a child owned by another session #when sent without all_scope #then scope is denied naming the owner", async () => {
-    const { manager } = makeManager({})
-    const started = await manager.start(baseSpec({ parent_session_id: "owner-session" }))
-    if (started.kind !== "started") throw new Error("expected started")
-
-    const result = await runTaskSend(manager, { to: started.task_id, message: "hi" }, "intruder-session")
-
-    expect(result.details.kind).toBe("scope_denied")
-    if (result.details.kind !== "scope_denied") throw new Error("expected scope_denied")
-    expect(result.details.owning_session_id).toBe("owner-session")
-    expect(result.content[0]?.type === "text" && result.content[0].text).toContain("owner-session")
-  })
-
-  test("#given an unknown name #when sending #then not_found lists this session's task names", async () => {
-    const { manager } = makeManager({})
-    const started = await manager.start(baseSpec({ parent_session_id: "p1", name: "alpha" }))
-    if (started.kind !== "started") throw new Error("expected started")
-
-    const result = await runTaskSend(manager, { to: "ghost", message: "hi" }, "p1")
-
-    expect(result.details.kind).toBe("not_found")
-    if (result.details.kind !== "not_found") throw new Error("expected not_found")
-    expect(result.details.known_tasks).toContain("alpha")
-    expect(result.content[0]?.type === "text" && result.content[0].text).toContain("alpha")
   })
 
   test("#given a string recipient that is not a child and no team routing #when sent #then the child not_found result is preserved", async () => {

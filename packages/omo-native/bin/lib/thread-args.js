@@ -53,7 +53,7 @@ export function parseArgs(args, { booleans = [], values = [], repeatable = [] } 
 }
 
 /** The thread states `list --state` takes (omo-senpi `THREAD_STATES`). */
-export const THREAD_STATES = ["opening", "running", "idle", "inactive", "archived"]
+const THREAD_STATES = ["opening", "running", "idle", "inactive", "archived", "held", "unknown"]
 
 /** Every `--state` value, comma-separated or repeated, in order and each once; undefined when the flag is absent. */
 export function stateOption(options) {
@@ -67,4 +67,31 @@ export function integerOption(options, name) {
   const raw = options[name]
   if (raw === undefined) return undefined
   return /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+}
+
+const INTEGER_FLAGS = ["--expected-turn", "--limit", "--max-bytes"]
+const deliveries = ["auto", "steer", "follow_up"]
+const CHOICE_FLAGS = { "--delivery": deliveries, "--mode": deliveries }
+
+export function validateThreadArgs(name, command, parsed) {
+  const [min, max] = command.arity
+  const count = parsed.positionals.length
+  if (count < min || count > max) return `expects ${min === max ? min : `${min}-${max}`} argument(s), got ${count}`
+  for (const flag of INTEGER_FLAGS)
+    if (Number.isNaN(integerOption(parsed.options, flag) ?? 0)) return `${flag} must be a non-negative integer`
+  const unknownState = (stateOption(parsed.options) ?? []).find((state) => !THREAD_STATES.includes(state))
+  if (unknownState !== undefined) return `--state must be one of ${THREAD_STATES.join(", ")}, got '${unknownState}'`
+  for (const [flag, choices] of Object.entries(CHOICE_FLAGS)) {
+    const value = parsed.options[flag]
+    if (value !== undefined && !choices.includes(value))
+      return `${flag} must be one of ${choices.join(", ")}, got '${value}'`
+  }
+  if (
+    parsed.options["--delivery"] !== undefined &&
+    parsed.options["--mode"] !== undefined &&
+    parsed.options["--delivery"] !== parsed.options["--mode"]
+  )
+    return "--mode and --delivery must name the same delivery mode"
+  if (name === "send" && parsed.positionals[1].trim() === "") return "<text> is empty"
+  return undefined
 }

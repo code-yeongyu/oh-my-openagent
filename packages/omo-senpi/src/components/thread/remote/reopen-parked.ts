@@ -4,7 +4,8 @@ import { resolveTypedDevice } from "../address/device"
 import type { ThreadToolResult } from "../contracts"
 import { createRelaySessionHost } from "../control/relay-session-host"
 import { threadToolFailure } from "../errors"
-import { holderView, sessionFileOf, type HolderView } from "./find-session"
+import { holderLookup, sessionFileOf, type HolderView } from "./find-session"
+import { retiredFailure } from "../retired-failure"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
 export type ReopenedRow = { readonly row: RemoteSessionRow } | { readonly result: ThreadToolResult }
@@ -39,7 +40,12 @@ export async function reopenParkedRow(
       "Open it again on that device.",
       details,
     )
-  const view = known ?? (await holderView(remote, listed))
+  const looked = known === undefined ? await holderLookup(remote, listed) : { view: known }
+  if (!("view" in looked)) return { result: looked }
+  const view = looked.view
+  // omo#15268: a session its holder's engine retired is never reopened for a read or a send.
+  if (looked.retirement !== undefined && view !== "running")
+    return { result: retiredFailure(thread, looked.retirement, listed.device) }
   if (view === "absent")
     return failure(
       "not_found",

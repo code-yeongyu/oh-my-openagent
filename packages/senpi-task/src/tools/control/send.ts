@@ -4,6 +4,7 @@ import type { TSchema } from "typebox"
 
 import { settledWithin } from "../../manager/settled-within"
 import { taskReferenceLabel } from "../../manager/task-target"
+import { redispatchNotFound, sendNotFound, type ObserveSendTarget, type SendTargetIdentity } from "../../steering"
 import { runTeamSend } from "../team/messaging"
 import type { TeamToolsService } from "../team/types"
 import { defaultResolveCallerSessionId } from "./caller-session"
@@ -28,7 +29,7 @@ const DESCRIPTION = [
   "message is required (except with redispatch:true) and accepts a plain string or a structured shutdown object {type:'shutdown_request'} or {type:'shutdown_response', approve, reason?}; structured messages are lead-only and need team_run_id (defaults to your single owned team).",
   "To retire a member: send {type:'shutdown_request'}, then after it wraps up {type:'shutdown_response', approve:true}.",
   "Addressing: a child task id/name goes to the live session; a team member name goes to the durable mailbox; '*' broadcasts to every member (lead-only). Messages to team members and '*' are capped by the team payload limit (default 32 KB; split larger payloads or send a file path); messages to a child task have no such cap.",
-  "Cross-session: a child owned by another session is refused unless you pass all_scope=true.",
+  "Cross-session: a child owned by another session is not found unless you pass all_scope=true.",
   "Team messages always steer into the recipient's running turn.",
   "One-shot agents (plan-reviewer) always refuse task_send in every state; spawn a new plan-reviewer instead.",
 ].join(" ")
@@ -76,7 +77,8 @@ export async function runTaskSend(
     })
   }
   const deliver = options.deliverLateOutcome
-  const sending = sendNow(manager, params, callerSessionId, teamRouting)
+  let worker: SendTargetIdentity | undefined
+  const sending = sendNow(manager, params, callerSessionId, teamRouting, (target) => { worker = target })
   const reported = await settledWithin(
     sending,
     deliver === undefined ? Number.POSITIVE_INFINITY : SEND_REPORT_WINDOW_MS,
@@ -94,7 +96,9 @@ export async function runTaskSend(
       const reason = error instanceof Error ? error.message : String(error)
       log("senpi-task task_send failed after the caller stopped waiting", { to: params.to, reason })
       deliver?.(
-        toolErrorResult(`task_send to ${params.to} failed: ${reason}`, { kind: "send_failed", to: params.to, reason }),
+        toolErrorResult(`task_send to ${sendTargetLabel(params.to, worker)} failed: ${reason}`, {
+          kind: "send_failed", to: params.to, reason, ...sendTargetDetails(worker),
+        }),
         { cause, callerSessionId },
       )
     },
@@ -104,26 +108,45 @@ export async function runTaskSend(
       ? "The turn was aborted while the message was being delivered"
       : "The task host is slow to answer"
   const follow = deliver === undefined ? "check task_output for the result" : "the outcome arrives as a notification"
-  return toolResult(`${lead}; delivery to ${params.to} continues in the background and ${follow}. Do not resend it.`, {
+  return toolResult(`${lead}; delivery to ${sendTargetLabel(params.to, worker)} continues in the background and ${follow}. Do not resend it.`, {
     kind: "delivering",
     to: params.to,
     reason: cause,
+    ...sendTargetDetails(worker),
   })
+}
+
+function sendTargetLabel(to: string, worker: SendTargetIdentity | undefined): string {
+  return worker?.nickname === undefined ? to : taskReferenceLabel(worker.task_id, worker.nickname)
+}
+
+function sendTargetDetails(worker: SendTargetIdentity | undefined) {
+  return worker?.nickname === undefined ? {} : {
+    task_id: worker.task_id,
+    nickname: worker.nickname,
+    ...(worker.name === undefined ? {} : { name: worker.name }),
+  }
 }
 
 async function sendNow(
   manager: SendManager,
   params: TaskSendInput,
   callerSessionId: string | undefined,
-  teamRouting?: TaskSendTeamRouting,
+  teamRouting: TaskSendTeamRouting | undefined,
+  onResolvedTarget: ObserveSendTarget,
 ): Promise<SendToolResult> {
   const validation = validateParams(params)
   if (validation !== undefined) return validation
+  const scope = { callerSessionId, allScope: params.all_scope === true }
+  // A call without a caller session reaches a task only with all_scope.
+  const resolvable = callerSessionId !== undefined || scope.allScope
 
   if (params.redispatch === true) {
     if (manager.redispatchTask === undefined) return invalidArguments("this manager does not support redispatch")
-    const outcome = await manager.redispatchTask(params.to, callerSessionId, params.all_scope)
-    return withResolvedWorker(manager, mapRedispatchOutcome(manager, outcome, callerSessionId))
+    const outcome = resolvable
+      ? await manager.redispatchTask(params.to, callerSessionId, scope.allScope, onResolvedTarget)
+      : redispatchNotFound(params.to)
+    return withResolvedWorker(manager, mapRedispatchOutcome(manager, outcome, scope))
   }
 
   if (typeof params.message === "string") {
@@ -131,21 +154,25 @@ async function sendNow(
       idOrName: params.to,
       message: params.message,
       deliverAs: "steer" as const,
+      onResolvedTarget,
       ...(callerSessionId !== undefined ? { callerSessionId } : {}),
       ...(params.all_scope === true ? { allScope: true } : {}),
     }
-    const outcome = await manager.sendToTask(teamRouting === undefined ? input : { ...input, canonicalOnly: true })
+    const outcome = resolvable
+      ? await manager.sendToTask(teamRouting === undefined ? input : { ...input, canonicalOnly: true })
+      : sendNotFound(params.to)
 
     if (outcome.kind !== "not_found") return withResolvedWorker(manager, mapSendOutcome(outcome))
-    if (teamRouting === undefined) return notFound(manager, outcome.reason, callerSessionId)
+    if (teamRouting === undefined) return notFound(manager, outcome.reason, scope)
 
     const resolution = await resolveSendTeamRunId(params, teamRouting)
     const sendAlias = async (): Promise<SendToolResult | undefined> => {
+      if (callerSessionId === undefined) return undefined
       const alias = await manager.sendToTask(input)
       return alias.kind === "not_found" ? undefined : withResolvedWorker(manager, mapSendOutcome(alias))
     }
     if (resolution.kind === "none")
-      return (await sendAlias()) ?? notFound(manager, outcome.reason, callerSessionId)
+      return (await sendAlias()) ?? notFound(manager, outcome.reason, scope)
     if (resolution.kind === "error") return invalidArguments(resolution.reason)
 
     const teamResult = await runTeamSend(teamRouting.service, resolution.teamRunId, teamRouting.from, {
@@ -172,16 +199,17 @@ async function sendNow(
 
 function withResolvedWorker(manager: SendManager, result: SendToolResult): SendToolResult {
   const details = result.details
-  if (!("task_id" in details) || details.kind === "scope_denied") return result
-  const worker = manager.get?.(details.task_id)
+  const taskId = "task_id" in details ? details.task_id : undefined
+  if (taskId === undefined) return result
+  const worker = manager.get?.(taskId)
   if (worker?.nickname === undefined) return result
-  const label = taskReferenceLabel(details.task_id, worker.nickname)
+  const label = taskReferenceLabel(taskId, worker.nickname)
   return {
     ...result,
     content: result.content.map((part) => part.type !== "text" ? part : {
       ...part,
-      text: part.text.includes(details.task_id)
-        ? part.text.replace(details.task_id, () => label)
+      text: part.text.includes(taskId)
+        ? part.text.replace(taskId, () => label)
         : `${label}: ${part.text}`,
     }),
     details: { ...details, nickname: worker.nickname, ...(worker.name === undefined ? {} : { name: worker.name }) },

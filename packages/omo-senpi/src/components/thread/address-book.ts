@@ -42,7 +42,8 @@ export type AddressBookHost = {
   readonly endpoint_kind?: EndpointKind
   /** The engine's liveness verdict for the endpoint (`host status --all` `alive`/`reason`), when it gave one. */
   readonly alive?: boolean
-  readonly reason?: "live_unresponsive" | "dead" | null
+  /** `identity_unproven`: the endpoint answered, but its dial was refused for the host's identity; `error` is that refusal. */
+  readonly reason?: "live_unresponsive" | "dead" | "identity_unproven" | null
   /** The legacy (non-shard) host socket, whose sessions are daemon sessions. */
   readonly legacy?: boolean
 }
@@ -107,7 +108,10 @@ export type AddressEntry = {
   readonly created_at: string
   readonly updated_at: string | null
   readonly thread_id: string
-  readonly error_note?: string
+  readonly error_note?: EndpointNote
+  /** The refusal of the thread's endpoint, when its dial was refused for the host's identity: told, never acted on. */
+  readonly identity_refusal?: Error
+  readonly host_unanswered?: boolean
   /** The endpoint that serves (or last served) the thread; `null` for a session no endpoint names. */
   readonly endpoint: AddressEndpoint | null
   readonly surface: ThreadSurface | null
@@ -134,18 +138,6 @@ export type ScanDiskSessionsOptions = {
   readonly source_host?: string
 }
 
-function errorMessage(value: unknown): string {
-  if (value instanceof Error) return value.message
-  if (typeof value === "string") return value
-  if (typeof value === "object" && value !== null) {
-    const message = (value as { message?: unknown }).message
-    if (typeof message === "string") return message
-    const nested = (value as { error?: unknown }).error
-    if (nested !== undefined) return errorMessage(nested)
-  }
-  return String(value)
-}
-
 function hostOutcome(host: AddressBookHost): HostListSessions | undefined {
   return host.list_sessions ?? host.result
 }
@@ -158,12 +150,19 @@ function hostSessions(host: AddressBookHost): readonly HostSession[] | null {
   return result.sessions
 }
 
-function hostFailure(host: AddressBookHost): string | null {
-  if (host.reason === "live_unresponsive") return "live_unresponsive"
-  if (host.error !== undefined) return errorMessage(host.error)
+/**
+ * Why an endpoint's threads are listed from disk (#14317), one of a closed set a caller can branch on: `live_unresponsive`
+ * (it did not answer in time), `dead` (its socket is gone or refuses), `identity_unproven` (its dial was refused for the
+ * host's identity) or `unanswered` (any other failure). Never the raw connection error, which names local socket paths.
+ */
+export type EndpointNote = "live_unresponsive" | "dead" | "identity_unproven" | "unanswered"
+
+function hostFailure(host: AddressBookHost): EndpointNote | null {
+  if (host.reason === "live_unresponsive" || host.reason === "dead" || host.reason === "identity_unproven")
+    return host.reason
+  if (host.error !== undefined) return "unanswered"
   const result = hostOutcome(host)
-  if (result === undefined) return "host unavailable"
-  if ("kind" in result && result.kind === "error") return errorMessage(result.error)
+  if (result === undefined || ("kind" in result && result.kind === "error")) return "unanswered"
   return null
 }
 
@@ -171,7 +170,7 @@ function validTimestamp<T extends string | null>(value: unknown, fallback: T): s
   return typeof value === "string" && value.length > 0 ? value : fallback
 }
 
-function fromDisk(session: DiskSession, host: AddressBookHost | undefined, failure?: string): AddressEntry {
+function fromDisk(session: DiskSession, host: AddressBookHost | undefined, failure?: EndpointNote): AddressEntry {
   const endpoint =
     session.source_host === null
       ? null
@@ -194,6 +193,8 @@ function fromDisk(session: DiskSession, host: AddressBookHost | undefined, failu
     updated_at: session.updated_at,
     thread_id: session.durable_id,
     ...(failure === undefined ? {} : { error_note: failure }),
+    ...(host?.reason === "identity_unproven" && host.error instanceof Error ? { identity_refusal: host.error } : {}),
+    ...(host && failure !== undefined && host.reason !== "dead" ? { host_unanswered: true } : {}),
     endpoint,
     surface: endpoint === null ? null : deriveSurface(endpoint.kind, undefined, endpoint.socket),
     alive: false,
@@ -214,7 +215,7 @@ export function assembleAddressBook(
 ): AddressEntry[] {
   const assembledAt = opts.assembled_at ?? new Date().toISOString()
   const byDurableId = new Map<string, AddressEntry>()
-  const failures = new Map<string, string>()
+  const failures = new Map<string, EndpointNote>()
   const bySocket = new Map(hosts.map((host) => [host.socket, host]))
 
   for (const host of hosts) {
@@ -330,6 +331,7 @@ export function toGatewayAddressEntries(entries: readonly AddressEntry[]): Gatew
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,
     liveness: entry.alive ? "routable" : entry.error_note === "live_unresponsive" ? "live_unresponsive" : "dead",
+    ...(entry.identity_refusal === undefined ? {} : { refusal: "host_identity_unproven" as const }),
   }))
 }
 

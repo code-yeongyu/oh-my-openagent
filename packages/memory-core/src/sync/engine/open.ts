@@ -30,6 +30,8 @@ export interface SyncSession {
   /** The account the session is signed in to (#14481): the repository's journal is that account's. */
   readonly account?: string
   readonly freeze?: FreezeSettler
+  /** The recovery write hold (#15423): while it answers true the engine sends nothing to the account. */
+  readonly writeHeld?: () => Promise<boolean>
 }
 
 export interface OpenDeviceSyncOptions {
@@ -43,13 +45,18 @@ export interface OpenDeviceSyncOptions {
   readonly log?: SyncLog
   /** Called when the failure the status shows appears, changes kind or clears. */
   readonly onStatusChange?: () => void
+  /** Called after every cycle the sync service refused, a repeat of the shown failure included (#14150). */
+  readonly onServiceRefused?: () => void
+  /** The engine's timers (debounce, poll, recheck); the system clock unless given. */
+  readonly clock?: Clock
 }
 
 export interface DeviceSync {
   readonly engine: SyncEngine
   status(): Promise<EngineStatus>
   notifyLocalCommit(): void
-  close(): Promise<void>
+  /** Stops the engine and drops the device lease; `flushLocal` uploads unpushed local commits first (SyncEngine.stop). */
+  close(options?: { readonly flushLocal?: boolean }): Promise<void>
 }
 
 const systemClock: Clock = {
@@ -93,20 +100,24 @@ export async function openDeviceSync(options: OpenDeviceSyncOptions): Promise<De
       store,
       ...options.session,
       lock: writer,
-      clock: systemClock,
+      clock: options.clock ?? systemClock,
       ...(options.log === undefined ? {} : { log: options.log }),
       ...(options.onStatusChange === undefined ? {} : { onStatusChange: options.onStatusChange }),
+      ...(options.onServiceRefused === undefined ? {} : { onServiceRefused: options.onServiceRefused }),
     })
     let closed = false
     return {
       engine,
       status: () => engine.status(),
       notifyLocalCommit: () => engine.notifyLocalCommit(),
-      async close() {
+      async close(closeOptions) {
         if (closed) return
         closed = true
-        await engine.stop()
-        await releaseLock(leasePath, lease)
+        try {
+          await engine.stop(closeOptions)
+        } finally {
+          await releaseLock(leasePath, lease)
+        }
       },
     }
   } catch (error) {

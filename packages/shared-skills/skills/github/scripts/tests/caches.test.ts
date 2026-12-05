@@ -35,10 +35,11 @@ describe("caches", () => {
       limit: 5,
     });
     expect(pathOf(seen[0])).toBe(
-      "/repos/acme/widgets/actions/caches?key=deps-&ref=refs%2Fheads%2Fmain&sort=size_in_bytes&direction=asc&per_page=5",
+      "/repos/acme/widgets/actions/caches?key=deps-&ref=refs%2Fheads%2Fmain&sort=size_in_bytes&direction=asc&per_page=6",
     );
     expect(out).toEqual({
       repo: "acme/widgets",
+      truncated: false,
       items: [
         {
           id: 1,

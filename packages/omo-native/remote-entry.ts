@@ -1,11 +1,11 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
-import { createCredentialStore, SESSION_READ_WAIT } from "../omo-opencode/src/cli/service-auth/keystore"
+import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
 import { deviceServiceBootstrapSetup, omoBinaryPath, runLoginSetup } from "./remote-bootstrap"
 import { backgroundRemote } from "./remote-background-enable"
-import { prepareRemoteAttach, type RemoteVerbDependencies, runRemoteVerb } from "./remote-cli"
+import type { RemoteVerbDependencies } from "./remote-cli"
 import { coldWakeSetup, refreshColdWakeAtLaunch } from "./remote-cold-wake"
 import { remoteOptOut } from "./remote-opt-out"
 import { localRemoteDependencies } from "./remote-local"
@@ -40,15 +40,17 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
 
 /**
  * A launch of this runtime brings an installed session host unit an older runtime wrote to it (omo#14191). The runtime is
- * the running executable itself, never `OMO_BIN` or the caller's agent dir (#14194 review H1).
+ * the running executable itself, never `OMO_BIN` (#14194 review H1); the launch's agent dir only selects WHICH unit may be
+ * refreshed - the one that serves it - and is never written into it (omo#15029).
  */
 export const refreshSessionHostUnit = (isOlder: (installedRuntimeVersion: string) => boolean): Promise<void> =>
-  refreshColdWakeAtLaunch({ runtime: process.execPath, isOlder }, (line) =>
+  refreshColdWakeAtLaunch({ runtime: process.execPath, isOlder, agentDir: canonicalAgentDir() }, (line) =>
     process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
   )
 
 /** The launchers' entry for `omo remote attach`: the engine argv to run in place of this command, or undefined (exit code set). */
 export async function runRemoteAttachCommand(args: readonly string[]): Promise<readonly string[] | undefined> {
+  const { prepareRemoteAttach } = await import("./remote-cli")
   const prepared = await prepareRemoteAttach(remoteDependencies(), args.slice(2))
   if (typeof prepared === "number") {
     process.exitCode = prepared
@@ -75,17 +77,16 @@ export async function setUpRemoteAfterLogin(): Promise<void> {
  * The same setup for `omo account sign-in`, whose stdout carries JSON lines only: the setup's human lines go to stderr
  * and its outcome is returned for the `signed_in` event.
  */
-export async function setUpRemoteAfterSignIn(): Promise<"on" | "kept_off" | "not_on" | "background"> {
+export async function setUpRemoteAfterSignIn(
+  output: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+): Promise<"on" | "kept_off" | "not_on" | "background"> {
   if ((globalThis as Record<symbol, unknown>)[testSkipKey] === true) return "not_on"
-  const dependencies = {
-    ...remoteDependencies(),
-    // The sign-in setup's output can be JSON (remote-bootstrap --json): it passes through unchanged.
-    output: (line: string) => process.stderr.write(`${line}\n`),
-  }
+  const dependencies = { ...remoteDependencies(), output }
   return runLoginSetup(dependencies, dependencies.bootstrap, dependencies, backgroundRemote(omoBinaryPath()))
 }
 
 /** `packageRoot`: the compiled binary's provisioned runtime directory (its staged `plugin/`); the npm launcher passes nothing. */
 export async function runRemoteCommand(args: readonly string[], packageRoot?: string): Promise<void> {
+  const { runRemoteVerb } = await import("./remote-cli")
   process.exitCode = await runRemoteVerb(remoteDependencies(packageRoot), args.slice(1))
 }

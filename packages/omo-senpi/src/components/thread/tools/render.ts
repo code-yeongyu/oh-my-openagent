@@ -192,7 +192,12 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
 
 function queuedLine(delivery: {
   readonly queue_position?: number
-  readonly waiting_on?: { readonly kind?: string; readonly device?: string }
+  readonly waiting_on?: {
+    readonly kind?: string
+    readonly device?: string
+    readonly reason?: string
+    readonly count?: number
+  }
 }): string {
   const position = delivery.queue_position
   const waiting = delivery.waiting_on
@@ -204,6 +209,10 @@ function queuedLine(delivery: {
       return `queued #${position}: thread is paused or stopped${where}; delivers when it resumes`
     case "wake":
       return `queued #${position}: no engine is running the thread${where}; it starts to take the message`
+    case "engine_turn_cap":
+      return `queued #${position}: automatic turns paused (${excerptRendererText(String(waiting.reason), LABEL_WIDTH)} at ${Number(waiting.count)})${where}; runs when a person sends a message or resumes the thread`
+    case "host_identity_unproven":
+      return `queued #${position}: stored for the thread's host, which takes it itself; this caller could not prove that host (host_identity_unproven)`
     default:
       return `queued #${position}: waits for the running turn`
   }
@@ -233,8 +242,13 @@ function sendView(r: Readonly<Record<string, unknown>>, args: Args): ResultView 
     readonly turn_id?: string
     readonly queue_position?: number
     readonly waiting_on?: { readonly kind?: string; readonly device?: string }
+    readonly next_action?: { readonly resume?: string; readonly tool?: string; readonly thread?: string }
   }
   const mode = r.effective_mode === "follow_up" ? "follow-up " : ""
+  const offlineNext =
+    delivery.next_action?.tool === "thread_create" && delivery.next_action.thread !== undefined
+      ? `; nothing wakes it on its own - reopen with tool.thread_create({ thread: "${delivery.next_action.thread}" })`
+      : ""
   const outcome =
     delivery.kind === "started"
       ? `${mode}delivered (turn ${short(delivery.turn_id)})`
@@ -243,7 +257,7 @@ function sendView(r: Readonly<Record<string, unknown>>, args: Args): ResultView 
         : delivery.kind === "queued"
           ? queuedLine(delivery)
           : delivery.kind === "queued_offline"
-            ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts`
+            ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts${offlineNext}`
             : `delivery state unknown${delivery.kind === undefined ? "" : ` (${text(delivery.kind)})`}`
   return {
     // Only a started turn has taken the message; a steer waits in the target's queue until its next tool boundary.
