@@ -379,7 +379,7 @@
        "type": "function",
        "function": {
         "name": "eval",
-        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
         "parameters": {
          "type": "object",
          "properties": {
@@ -1327,7 +1327,7 @@
        "type": "function",
        "function": {
         "name": "eval",
-        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
         "parameters": {
          "type": "object",
          "properties": {
@@ -2288,7 +2288,7 @@
        "type": "function",
        "function": {
         "name": "eval",
-        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+        "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
         "parameters": {
          "type": "object",
          "properties": {
@@ -3188,7 +3188,7 @@
      "type": "function",
      "function": {
       "name": "eval",
-      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
       "parameters": {
        "type": "object",
        "properties": {
@@ -4067,7 +4067,7 @@
      "type": "function",
      "function": {
       "name": "eval",
-      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
       "parameters": {
        "type": "object",
        "properties": {
@@ -4946,7 +4946,7 @@
      "type": "function",
      "function": {
       "name": "eval",
-      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out through `Bun.$` or `Bun.spawn`, never `Bun.spawnSync`: a synchronous child blocks the worker and cannot be interrupted. Before a cell that installs a package, spawns a process, server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace the npm packages you would otherwise install, and it lists the Bun.$ / Bun.spawn / bun test traps that cost past sessions hours.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
+      "description": "Run one step of code in a persistent kernel.\n\nEval-only tools (absent from your direct tool list, reachable only here): bash, powershell, grep, glob, generate_image, monitor, js_kernel_guard, omo_browser_bridge, omo_desktop_toolkit, workflow, thread_create, thread_list, thread_read, thread_send, thread_interrupt, thread_close, thread_handoff, thread_rename, thread_set_model, thread_set_reasoning, thread_archive. Call them inside a cell as `tool.<name>(args)`.\n\n<instruction>\n**One eval call = one cell = one logical step.** Top-level names persist per language across eval calls, tool calls and `task` subagents: define helpers and clients once and reuse them instead of re-importing or re-reading. For large text, use bounded chunks or write it to a file and read it with offsets; treat truncation notices as incomplete data and follow the full-output path. Rebuild state only after `reset`, a kernel restart, or a `NameError`/`ReferenceError`, and check a sentinel variable first so a re-run cannot duplicate side effects.\n\nBatch a step's independent calls in one cell with `parallel(thunks)`.\n- Write real code around the calls - loops, branches, joins, a try/except per risky item - and keep every failed or missing item in the result verbatim; re-read truncated output before deciding.\n- Long-running build, test run, deploy, or watch work starts with `tool.monitor({ command, filter })`, with the decisive-line filter inside the same cell; keep working until its event wakes the turn.\n\nHost: linux x64 · <host:cpu-model> · <host:cores> cores · bun 1.4.4. Cells execute here. `parallel(thunks)` runs through a fixed-width pool (the codemode `parallelPoolWidth` setting, default 4) whatever the core count; `tool.<name>()` shell commands must fit this platform, even when the code you are writing targets another machine.\n\n`language`: `\"py\"` IPython kernel, `\"js\"` persistent JavaScript VM.\n\nA cell still running when the call stops waiting for it (the detach point in the parameter schema) detaches and keeps running; further cells on the same language queue behind it in submission order on the same kernel (state is shared, execution is serial) while other languages run at once, up to 15 background cells per session (at that cap, a further cell that cannot detach is cancelled when its foreground window ends, so stop or await a live cell first); each detached cell completes as one notification. Do not re-run a detached or queued cell; read, cancel or enumerate them with `eval({ action: \"peek\" | \"stop\", cell_id })` / `eval({ action: \"list\" })`; list shows live and recently settled cells across languages without consuming notifications. Its own execution time is capped at 300s (queue time and time inside host tool calls are not charged; the hard limit stays wall-clock from submission; raise `timeout` only for a declared long run), and a killed js cell that cannot settle restarts its kernel with every global lost.\n\nPython runs on a live event loop: use top-level `await`; `asyncio.run(…)` raises.\nJS runs in-process on Bun 1.4.4: top-level `await`/`return` work; `Bun.*` builtins available, including `new Bun.WebView()`, a headless browser (navigate/click/evaluate/screenshot) to reach for before `curl` or a browser CLI when a page needs JS, a login, or a screenshot. Shell out via `Bun.$` (non-zero exit throws; `.nothrow()` if failure is data) or `Bun.spawn`, never the blocking `Bun.spawnSync`. Before a cell that installs a package, starts a server or PTY, runs tests, or starts a long run, read the bun skill at <sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/node_modules/@code-yeongyu/senpi-codemode/src/skill/bun/SKILL.md: its builtins replace npm packages you would install, and it lists the Bun.spawn / bun test traps.\n\nOn error, fix and re-run only the failing step; a normal error keeps state, while a timeout or stop message says whether the kernel restarted.\n</instruction>\n\n<prelude>\nSame helpers + arg order, both runtimes. Python: sync, options = trailing kwargs. JS: async/`await`able, options = ONE trailing object literal, never positional (extras throw).\n```\ndisplay(value) → None\n    Cell output. Images reach you only through display: pass a figure, image bytes, a tool result, or its `images[i]`.\nprint(value, ...) → None\n    Text output.\nread(path, offset?=1, limit?=None) → str\n    File as text; offset/limit are 1-indexed lines. Accepts `local://…`.\nwrite(path, content) → str\n    Write file (creates parents) → resolved path. `local://…` persists across turns/subagents.\nenv(key?=None, value?=None) → str | None | dict\n    No args → full env dict; one → value; two → set `key=value`.\noutput(*ids, format?=\"raw\", offset?=None, limit?=None) → str | dict | list[dict]\n    Task/agent output by id. Reads immediately: running tasks return their status; `format` `\"raw\"` = full, `\"tail\"` = trailing.\ntool.<name>(args) → { text, images?, details?, hasError? }\n    Invoke any session tool; image results (e.g. `tool.read` on a png) arrive in `images[i]` as { mimeType, dataBase64 }.\ntool_schema(name?) → dict\n    { name, description, parameters } of a tool; omit `name` → { tools: [every tool name] }; a failed `tool.<name>()` call also returns the expected parameters.\ncompletion(prompt, model?=\"default\", system?=None, schema?=None) → str | dict\n    Oneshot, stateless. `model`: `\"smol\"` fast | `\"default\"` session | `\"slow\"` most capable. `schema` (JSON-Schema) → parsed structured output.\nagent(prompt, agent?=\"task\", model?=None, label?=None, schema?=None, isolated?=None, apply?=None, merge?=None, handle?=False) → str | dict\n    Isolation options need a host that supports isolation; otherwise a warning. `merge`: `\"patch\"`/`\"branch\"` (False/True aliases). Unapplied foreground changes throw with recovery instructions. Handles return immediately: await the completion notification or read `task_output` for the isolation result.\n    Run a subagent → final output. `agent` picks a discovered agent. `schema` as in completion(). `handle` → workflow node { text, output, handle: `agent://<id>`, id, run_epoch, agent } (parsed under `data` with `schema`).\nworkpool(agent, name, mode?) → { pool_id, push(items), close(), inspect(), cancel() }\n    Thin host-tool adapter; agent is a plain-data spec. The host owns scheduling and keyed yields; explicitly close for automatic aggregate delivery. Requires the host workpool tool; omitted mode uses its default.\nparallel(thunks) → list\n    Thunks through a bounded pool (as wide as a `task` batch), input order kept; a throwing thunk propagates.\npipeline(items, ...stages) → list\n    Map items through one-arg stages with a barrier between stages; each stage receives the previous stage's result.\nlog(message) → None\n    Progress line above the status tree.\nphase(title) → None\n    Phase grouping subsequent status lines.\nFleet work: read the omo-relay skill before the first call. In a JS eval cell the fleet client is const { bunshin } = await import(`${env(\"OMO_BUNSHIN_TS_SDK_ROOT\")}/sdk.js`). Import only sdk.js. Never import scripts/node/bunshin-node.mjs (that file is the node-agent executable; its top-level main() calls process.exit). Calling process.exit inside a JS cell throws ProcessExitInCell and leaves the kernel and its globals in place.\n```\n</prelude>\n\n<workflow>\nMulti-agent work is an acyclic graph in code: one `agent(…)` node per step with its handle option (`handle=True` / `{ handle: true }`), `parallel(thunks)` for independent nodes, `pipeline(items, *stages)` for staged waves. Pass an upstream node's `handle` or `output` (or a `write(\"local://…\")` URI for bulk text) into dependents instead of re-inlining transcripts, and wrap risky nodes in try/except so a failure aborts only its subtree.\n</workflow>",
       "parameters": {
        "type": "object",
        "properties": {
@@ -6726,19 +6726,8 @@
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:58>",
-      "phase": "update",
-      "statusMessage": "(OmO) Checking LSP Diagnostics"
-     },
-     {
-      "type": "tool_hook_status",
-      "hookRunId": "call_warm:PostToolUse:28",
-      "hookName": "PostToolUse",
-      "toolName": "write",
-      "toolCallId": "<id:9>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:59>",
       "phase": "end",
-      "statusMessage": "(OmO) Checking LSP Diagnostics",
+      "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:29>",
       "status": "completed"
      },
@@ -6749,7 +6738,7 @@
       "toolName": "write",
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:60>",
+      "startedAt": "<ts:turn.startedAt:59>",
       "phase": "start",
       "statusMessage": "running omo"
      },
@@ -6760,9 +6749,9 @@
       "toolName": "write",
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:61>",
+      "startedAt": "<ts:turn.startedAt:60>",
       "phase": "update",
-      "statusMessage": "(OmO) Checking Comments"
+      "statusMessage": "(OmO) Checking LSP Diagnostics"
      },
      {
       "type": "tool_hook_status",
@@ -6771,9 +6760,9 @@
       "toolName": "write",
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:62>",
+      "startedAt": "<ts:turn.startedAt:61>",
       "phase": "end",
-      "statusMessage": "(OmO) Checking Comments",
+      "statusMessage": "(OmO) Checking LSP Diagnostics",
       "completedAt": "<ts:turn.completedAt:30>",
       "status": "completed"
      },
@@ -6784,7 +6773,7 @@
       "toolName": "write",
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:63>",
+      "startedAt": "<ts:turn.startedAt:62>",
       "phase": "start",
       "statusMessage": "running omo"
      },
@@ -6795,9 +6784,20 @@
       "toolName": "write",
       "toolCallId": "<id:9>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:63>",
+      "phase": "update",
+      "statusMessage": "(OmO) Checking Comments"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_warm:PostToolUse:30",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:9>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:64>",
       "phase": "end",
-      "statusMessage": "running omo",
+      "statusMessage": "(OmO) Checking Comments",
       "completedAt": "<ts:turn.completedAt:31>",
       "status": "completed"
      },
@@ -6895,6 +6895,30 @@
       "phase": "end",
       "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:35>",
+      "status": "completed"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_warm:PostToolUse:35",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:9>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:73>",
+      "phase": "start",
+      "statusMessage": "running omo"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_warm:PostToolUse:35",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:9>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:74>",
+      "phase": "end",
+      "statusMessage": "running omo",
+      "completedAt": "<ts:turn.completedAt:36>",
       "status": "completed"
      },
      {
@@ -7292,49 +7316,25 @@
      },
      {
       "type": "tool_hook_status",
-      "hookRunId": "call_write:PreToolUse:35",
+      "hookRunId": "call_write:PreToolUse:36",
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<builtin:loop-guard>",
-      "startedAt": "<ts:turn.startedAt:73>",
+      "startedAt": "<ts:turn.startedAt:75>",
       "phase": "start",
       "statusMessage": "running loop-guard"
      },
      {
       "type": "tool_hook_status",
-      "hookRunId": "call_write:PreToolUse:35",
+      "hookRunId": "call_write:PreToolUse:36",
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<builtin:loop-guard>",
-      "startedAt": "<ts:turn.startedAt:74>",
-      "phase": "end",
-      "statusMessage": "running loop-guard",
-      "completedAt": "<ts:turn.completedAt:36>",
-      "status": "completed"
-     },
-     {
-      "type": "tool_hook_status",
-      "hookRunId": "call_write:PreToolUse:36",
-      "hookName": "PreToolUse",
-      "toolName": "write",
-      "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:moved-path-guard>",
-      "startedAt": "<ts:turn.startedAt:75>",
-      "phase": "start",
-      "statusMessage": "running moved-path-guard"
-     },
-     {
-      "type": "tool_hook_status",
-      "hookRunId": "call_write:PreToolUse:36",
-      "hookName": "PreToolUse",
-      "toolName": "write",
-      "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:moved-path-guard>",
       "startedAt": "<ts:turn.startedAt:76>",
       "phase": "end",
-      "statusMessage": "running moved-path-guard",
+      "statusMessage": "running loop-guard",
       "completedAt": "<ts:turn.completedAt:37>",
       "status": "completed"
      },
@@ -7344,10 +7344,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:kill-guard>",
+      "extensionPath": "<builtin:moved-path-guard>",
       "startedAt": "<ts:turn.startedAt:77>",
       "phase": "start",
-      "statusMessage": "running kill-guard"
+      "statusMessage": "running moved-path-guard"
      },
      {
       "type": "tool_hook_status",
@@ -7355,10 +7355,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:kill-guard>",
+      "extensionPath": "<builtin:moved-path-guard>",
       "startedAt": "<ts:turn.startedAt:78>",
       "phase": "end",
-      "statusMessage": "running kill-guard",
+      "statusMessage": "running moved-path-guard",
       "completedAt": "<ts:turn.completedAt:38>",
       "status": "completed"
      },
@@ -7368,10 +7368,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:hooks>",
+      "extensionPath": "<builtin:kill-guard>",
       "startedAt": "<ts:turn.startedAt:79>",
       "phase": "start",
-      "statusMessage": "running hooks"
+      "statusMessage": "running kill-guard"
      },
      {
       "type": "tool_hook_status",
@@ -7379,10 +7379,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:hooks>",
+      "extensionPath": "<builtin:kill-guard>",
       "startedAt": "<ts:turn.startedAt:80>",
       "phase": "end",
-      "statusMessage": "running hooks",
+      "statusMessage": "running kill-guard",
       "completedAt": "<ts:turn.completedAt:39>",
       "status": "completed"
      },
@@ -7392,10 +7392,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:permission-system>",
+      "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:81>",
       "phase": "start",
-      "statusMessage": "matching project rules"
+      "statusMessage": "running hooks"
      },
      {
       "type": "tool_hook_status",
@@ -7403,10 +7403,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:permission-system>",
+      "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:82>",
       "phase": "end",
-      "statusMessage": "matching project rules",
+      "statusMessage": "running hooks",
       "completedAt": "<ts:turn.completedAt:40>",
       "status": "completed"
      },
@@ -7416,10 +7416,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:bash-timeout>",
+      "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:83>",
       "phase": "start",
-      "statusMessage": "applying bash timeout"
+      "statusMessage": "matching project rules"
      },
      {
       "type": "tool_hook_status",
@@ -7427,10 +7427,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:bash-timeout>",
+      "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:84>",
       "phase": "end",
-      "statusMessage": "applying bash timeout",
+      "statusMessage": "matching project rules",
       "completedAt": "<ts:turn.completedAt:41>",
       "status": "completed"
      },
@@ -7440,10 +7440,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:terminal>",
+      "extensionPath": "<builtin:bash-timeout>",
       "startedAt": "<ts:turn.startedAt:85>",
       "phase": "start",
-      "statusMessage": "running terminal"
+      "statusMessage": "applying bash timeout"
      },
      {
       "type": "tool_hook_status",
@@ -7451,10 +7451,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:terminal>",
+      "extensionPath": "<builtin:bash-timeout>",
       "startedAt": "<ts:turn.startedAt:86>",
       "phase": "end",
-      "statusMessage": "running terminal",
+      "statusMessage": "applying bash timeout",
       "completedAt": "<ts:turn.completedAt:42>",
       "status": "completed"
      },
@@ -7464,10 +7464,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:compaction>",
+      "extensionPath": "<builtin:terminal>",
       "startedAt": "<ts:turn.startedAt:87>",
       "phase": "start",
-      "statusMessage": "checking compaction state"
+      "statusMessage": "running terminal"
      },
      {
       "type": "tool_hook_status",
@@ -7475,10 +7475,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:compaction>",
+      "extensionPath": "<builtin:terminal>",
       "startedAt": "<ts:turn.startedAt:88>",
       "phase": "end",
-      "statusMessage": "checking compaction state",
+      "statusMessage": "running terminal",
       "completedAt": "<ts:turn.completedAt:43>",
       "status": "completed"
      },
@@ -7488,10 +7488,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:mcp>",
+      "extensionPath": "<builtin:compaction>",
       "startedAt": "<ts:turn.startedAt:89>",
       "phase": "start",
-      "statusMessage": "running mcp"
+      "statusMessage": "checking compaction state"
      },
      {
       "type": "tool_hook_status",
@@ -7499,10 +7499,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:mcp>",
+      "extensionPath": "<builtin:compaction>",
       "startedAt": "<ts:turn.startedAt:90>",
       "phase": "end",
-      "statusMessage": "running mcp",
+      "statusMessage": "checking compaction state",
       "completedAt": "<ts:turn.completedAt:44>",
       "status": "completed"
      },
@@ -7512,10 +7512,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "extensionPath": "<builtin:mcp>",
       "startedAt": "<ts:turn.startedAt:91>",
       "phase": "start",
-      "statusMessage": "running omo"
+      "statusMessage": "running mcp"
      },
      {
       "type": "tool_hook_status",
@@ -7523,10 +7523,10 @@
       "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "extensionPath": "<builtin:mcp>",
       "startedAt": "<ts:turn.startedAt:92>",
       "phase": "end",
-      "statusMessage": "running omo",
+      "statusMessage": "running mcp",
       "completedAt": "<ts:turn.completedAt:45>",
       "status": "completed"
      },
@@ -7724,25 +7724,25 @@
      },
      {
       "type": "tool_hook_status",
-      "hookRunId": "call_write:PostToolUse:53",
-      "hookName": "PostToolUse",
+      "hookRunId": "call_write:PreToolUse:53",
+      "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:hooks>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:109>",
       "phase": "start",
-      "statusMessage": "running hooks"
+      "statusMessage": "running omo"
      },
      {
       "type": "tool_hook_status",
-      "hookRunId": "call_write:PostToolUse:53",
-      "hookName": "PostToolUse",
+      "hookRunId": "call_write:PreToolUse:53",
+      "hookName": "PreToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:hooks>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:110>",
       "phase": "end",
-      "statusMessage": "running hooks",
+      "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:54>",
       "status": "completed"
      },
@@ -7752,10 +7752,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:permission-system>",
+      "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:111>",
       "phase": "start",
-      "statusMessage": "matching project rules"
+      "statusMessage": "running hooks"
      },
      {
       "type": "tool_hook_status",
@@ -7763,10 +7763,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:permission-system>",
+      "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:112>",
       "phase": "end",
-      "statusMessage": "matching project rules",
+      "statusMessage": "running hooks",
       "completedAt": "<ts:turn.completedAt:55>",
       "status": "completed"
      },
@@ -7776,10 +7776,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:gpt-apply-patch>",
+      "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:113>",
       "phase": "start",
-      "statusMessage": "running gpt-apply-patch"
+      "statusMessage": "matching project rules"
      },
      {
       "type": "tool_hook_status",
@@ -7787,10 +7787,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:gpt-apply-patch>",
+      "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:114>",
       "phase": "end",
-      "statusMessage": "running gpt-apply-patch",
+      "statusMessage": "matching project rules",
       "completedAt": "<ts:turn.completedAt:56>",
       "status": "completed"
      },
@@ -7800,10 +7800,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:nested-agents-md>",
+      "extensionPath": "<builtin:gpt-apply-patch>",
       "startedAt": "<ts:turn.startedAt:115>",
       "phase": "start",
-      "statusMessage": "running nested-agents-md"
+      "statusMessage": "running gpt-apply-patch"
      },
      {
       "type": "tool_hook_status",
@@ -7811,10 +7811,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:nested-agents-md>",
+      "extensionPath": "<builtin:gpt-apply-patch>",
       "startedAt": "<ts:turn.startedAt:116>",
       "phase": "end",
-      "statusMessage": "running nested-agents-md",
+      "statusMessage": "running gpt-apply-patch",
       "completedAt": "<ts:turn.completedAt:57>",
       "status": "completed"
      },
@@ -7824,10 +7824,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:rules>",
+      "extensionPath": "<builtin:nested-agents-md>",
       "startedAt": "<ts:turn.startedAt:117>",
       "phase": "start",
-      "statusMessage": "running rules"
+      "statusMessage": "running nested-agents-md"
      },
      {
       "type": "tool_hook_status",
@@ -7835,10 +7835,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:rules>",
+      "extensionPath": "<builtin:nested-agents-md>",
       "startedAt": "<ts:turn.startedAt:118>",
       "phase": "end",
-      "statusMessage": "running rules",
+      "statusMessage": "running nested-agents-md",
       "completedAt": "<ts:turn.completedAt:58>",
       "status": "completed"
      },
@@ -7848,10 +7848,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:goal>",
+      "extensionPath": "<builtin:rules>",
       "startedAt": "<ts:turn.startedAt:119>",
       "phase": "start",
-      "statusMessage": "running goal"
+      "statusMessage": "running rules"
      },
      {
       "type": "tool_hook_status",
@@ -7859,10 +7859,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<builtin:goal>",
+      "extensionPath": "<builtin:rules>",
       "startedAt": "<ts:turn.startedAt:120>",
       "phase": "end",
-      "statusMessage": "running goal",
+      "statusMessage": "running rules",
       "completedAt": "<ts:turn.completedAt:59>",
       "status": "completed"
      },
@@ -7872,10 +7872,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "extensionPath": "<builtin:goal>",
       "startedAt": "<ts:turn.startedAt:121>",
       "phase": "start",
-      "statusMessage": "running omo"
+      "statusMessage": "running goal"
      },
      {
       "type": "tool_hook_status",
@@ -7883,10 +7883,10 @@
       "hookName": "PostToolUse",
       "toolName": "write",
       "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "extensionPath": "<builtin:goal>",
       "startedAt": "<ts:turn.startedAt:122>",
       "phase": "end",
-      "statusMessage": "running omo",
+      "statusMessage": "running goal",
       "completedAt": "<ts:turn.completedAt:60>",
       "status": "completed"
      },
@@ -7981,19 +7981,8 @@
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:130>",
-      "phase": "update",
-      "statusMessage": "(OmO) Checking LSP Diagnostics"
-     },
-     {
-      "type": "tool_hook_status",
-      "hookRunId": "call_write:PostToolUse:63",
-      "hookName": "PostToolUse",
-      "toolName": "write",
-      "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:131>",
       "phase": "end",
-      "statusMessage": "(OmO) Checking LSP Diagnostics",
+      "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:64>",
       "status": "completed"
      },
@@ -8004,7 +7993,7 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:132>",
+      "startedAt": "<ts:turn.startedAt:131>",
       "phase": "start",
       "statusMessage": "running omo"
      },
@@ -8015,20 +8004,9 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:133>",
-      "phase": "update",
-      "statusMessage": "(OmO) Checking Comments"
-     },
-     {
-      "type": "tool_hook_status",
-      "hookRunId": "call_write:PostToolUse:64",
-      "hookName": "PostToolUse",
-      "toolName": "write",
-      "toolCallId": "<id:14>",
-      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:134>",
+      "startedAt": "<ts:turn.startedAt:132>",
       "phase": "end",
-      "statusMessage": "(OmO) Checking Comments",
+      "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:65>",
       "status": "completed"
      },
@@ -8039,7 +8017,7 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:135>",
+      "startedAt": "<ts:turn.startedAt:133>",
       "phase": "start",
       "statusMessage": "running omo"
      },
@@ -8050,9 +8028,20 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:136>",
+      "startedAt": "<ts:turn.startedAt:134>",
+      "phase": "update",
+      "statusMessage": "(OmO) Checking LSP Diagnostics"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:65",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:135>",
       "phase": "end",
-      "statusMessage": "running omo",
+      "statusMessage": "(OmO) Checking LSP Diagnostics",
       "completedAt": "<ts:turn.completedAt:66>",
       "status": "completed"
      },
@@ -8063,7 +8052,7 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
-      "startedAt": "<ts:turn.startedAt:137>",
+      "startedAt": "<ts:turn.startedAt:136>",
       "phase": "start",
       "statusMessage": "running omo"
      },
@@ -8074,9 +8063,20 @@
       "toolName": "write",
       "toolCallId": "<id:14>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:137>",
+      "phase": "update",
+      "statusMessage": "(OmO) Checking Comments"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:66",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:138>",
       "phase": "end",
-      "statusMessage": "running omo",
+      "statusMessage": "(OmO) Checking Comments",
       "completedAt": "<ts:turn.completedAt:67>",
       "status": "completed"
      },
@@ -8150,6 +8150,54 @@
       "phase": "end",
       "statusMessage": "running omo",
       "completedAt": "<ts:turn.completedAt:70>",
+      "status": "completed"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:70",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:145>",
+      "phase": "start",
+      "statusMessage": "running omo"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:70",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:146>",
+      "phase": "end",
+      "statusMessage": "running omo",
+      "completedAt": "<ts:turn.completedAt:71>",
+      "status": "completed"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:71",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:147>",
+      "phase": "start",
+      "statusMessage": "running omo"
+     },
+     {
+      "type": "tool_hook_status",
+      "hookRunId": "call_write:PostToolUse:71",
+      "hookName": "PostToolUse",
+      "toolName": "write",
+      "toolCallId": "<id:14>",
+      "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
+      "startedAt": "<ts:turn.startedAt:148>",
+      "phase": "end",
+      "statusMessage": "running omo",
+      "completedAt": "<ts:turn.completedAt:72>",
       "status": "completed"
      },
      {

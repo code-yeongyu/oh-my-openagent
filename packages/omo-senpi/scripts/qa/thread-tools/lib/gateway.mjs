@@ -42,6 +42,7 @@ import { createConnection } from "node:net"
 import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { controlSocketSecretPath } from "../../../../src/components/thread/endpoint-registry.ts"
 import { withTelemetryOptOut } from "../../telemetry-opt-out-env.mjs"
 import { parseDeliveryText } from "./delivery-text.mjs"
 import { requireEngineVersion } from "./engine-version.mjs"
@@ -990,14 +991,6 @@ export async function cliSend(scratch, install, target, text, args = [], options
 
 /* ------------------------------------------------------------------ endpoint client */
 
-let socketTransport
-async function engineSocketTransport() {
-  socketTransport ??= await import(
-    join(KIT_DIR, "node_modules", "@code-yeongyu", "senpi", "dist", "modes", "rpc", "socket-transport.js")
-  )
-  return socketTransport
-}
-
 /**
  * JSONL client for a terminal's control endpoint or a host socket, with the engine's own secret
  * handshake (the 32 bytes of `<socket>.secret` when that file exists). Records land in `records`
@@ -1005,15 +998,15 @@ async function engineSocketTransport() {
  */
 export class EndpointClient {
   static async connect(socketPath, label = "endpoint") {
-    const transport = await engineSocketTransport()
-    const secretPath = transport.socketSecretPath(socketPath)
-    const secret = existsSync(secretPath) ? await transport.readSocketSecret(secretPath) : undefined
+    // The thread tools' own reader (live-surface.ts): the released engine bundles its transport and ships no per-file module.
+    const secretPath = controlSocketSecretPath(socketPath)
+    const secret = existsSync(secretPath) ? readFileSync(secretPath) : undefined
     const socket = createConnection(socketPath)
     await new Promise((resolvePromise, rejectPromise) => {
       socket.once("connect", resolvePromise)
       socket.once("error", rejectPromise)
     })
-    if (secret !== undefined) transport.sendSocketHandshake(socket, secret)
+    if (secret !== undefined) socket.write(secret)
     const client = new EndpointClient(socket, label)
     onCleanup(() => client.close())
     return client

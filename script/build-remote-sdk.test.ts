@@ -92,20 +92,37 @@ const consumerTypecheck = (subpath: keyof typeof SUBPATHS, moduleResolution: "no
 }
 
 // Published-types contract (#15641): the omo SDK's namespace types are read from leaf files, so the declarations omo-ai
-// will publish for them reach no npm dependency and not the engine. The rest of the SDK (contract, threads) joins later.
+// will publish for them reach no npm dependency and not the engine. The thread contract's types (results, plain inputs,
+// the resume answer, the located thread) are leaves too, ready for the threads namespace; the rest of the SDK contract
+// joins later.
 const SDK_CONTRACT_LEAVES = [
   "omo-senpi/src/components/omo-sdk/access-types.ts",
   "omo-senpi/src/components/omo-sdk/account/types.ts",
   "omo-senpi/src/components/omo-sdk/config/types.ts",
   "omo-senpi/src/components/omo-sdk/device-service/types.ts",
   "omo-senpi/src/components/omo-sdk/devices/types.ts",
+  "omo-senpi/src/components/thread/contracts/param-types.ts",
+  "omo-senpi/src/components/thread/contracts/results.ts",
+  "omo-senpi/src/components/thread/control/resume-types.ts",
+  "omo-senpi/src/components/thread/sdk-core/located-types.ts",
 ]
 
 describe("the omo SDK's published namespace types", () => {
-  test("#given the access, account, config, device-service and devices leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
+  test("#given the access, account, config, device-service, devices and thread contract leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
     const emitted = await emitDeclarations(SDK_CONTRACT_LEAVES.map((leaf) => join(root, "packages", leaf)))
     for (const leaf of SDK_CONTRACT_LEAVES)
       expect(emitted.has(leaf.replace(/\.ts$/, ".d.ts").split("/").join(sep))).toBe(true)
+  })
+
+  // #15784 (package contract): the Windows owner-only pass loads bun:ffi at runtime only; the types omo-ai publishes for
+  // it must not import anything from bun:, which a node or TypeScript consumer cannot resolve.
+  test("#given the owner-only module and its in-process Win32 pass #when their declarations are emitted #then none imports from bun:", async () => {
+    const emitted = await emitDeclarations([join(root, "packages", "device-service-core/src/owner-only.ts")])
+    expect(emitted.has(join("device-service-core", "src", "release", "windows-dacl-ffi.d.ts"))).toBe(true)
+    const bunImports = [...emitted]
+      .filter(([, text]) => /(?:from\s+|import\(\s*)["']bun:/.test(text))
+      .map(([path]) => path)
+    expect(bunImports).toEqual([])
   })
 })
 

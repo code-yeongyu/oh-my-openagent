@@ -26,8 +26,21 @@ export const noOwnDevice = (request: Request): Response | undefined =>
   new URL(request.url).pathname === "/v1/devices" ? Response.json({ devices: [], browsers: [] }) : undefined
 export const limitDetail = { reason: "device_limit", managementToken: "synthetic-management", used: 2, limit: 2 }
 
+// A test that times out is abandoned, not stopped: its call can still write into its home after onTestFinished removed it,
+// and a recursive mkdir recreates the directory (Gorky's run of #15803 left two such homes). Each home is also handed to
+// the test temp root's teardown (test-temp-root.ts), which removes it once more before it checks for leftovers.
+const REMOVE_AT_TEARDOWN = Symbol.for("omo.test-temp-root.remove-at-teardown")
+
+function removeAtTeardown(path: string): void {
+  const registered: unknown = Reflect.get(globalThis, REMOVE_AT_TEARDOWN)
+  const paths = registered instanceof Set ? registered : new Set<string>()
+  if (!(registered instanceof Set)) Reflect.set(globalThis, REMOVE_AT_TEARDOWN, paths)
+  paths.add(path)
+}
+
 export async function temporaryHome() {
   const home = await mkdtemp(join(tmpdir(), "omo-login-test-"))
+  removeAtTeardown(home)
   onTestFinished(() => rm(home, { recursive: true, force: true }))
   return home
 }
