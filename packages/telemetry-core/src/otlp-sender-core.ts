@@ -3,18 +3,13 @@ import { context } from "@opentelemetry/api"
 import { createTelemetryProviders, type TelemetryProviders } from "./otel-providers"
 import { createTraceparentFetch, OMO_TRACE_HOSTS, urlHost } from "./otel-traceparent-fetch"
 import { createTurnTracing } from "./otel-turn-span"
+import { captureAcknowledged } from "./otlp-acknowledged-capture"
 import { BatchSender } from "./otlp-batch-sender"
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./otlp-http"
 import { resolveOtlpEndpoint, type WireAttributes } from "./otlp-config"
 import { safeConsent } from "./otlp-gate"
-import {
-  createBatchId,
-  SPOOL_CAP_BYTES,
-  SPOOL_MAX_AGE_MS,
-  sweepSpool,
-  type DropReason,
-  type SpoolContext,
-} from "./otlp-spool-dir"
+import { createBatchId, SPOOL_CAP_BYTES, SPOOL_MAX_AGE_MS, sweepSpool, type SpoolContext } from "./otlp-spool-dir"
+import { DropCounter } from "./otlp-drop-counter"
 import { SpoolCap } from "./otlp-spool-cap"
 import { purgeReport, purgeSpool } from "./otlp-spool-purge"
 import { isPidAlive } from "./otlp-pid-alive"
@@ -26,7 +21,6 @@ import type { TelemetryCaptureMessage, TelemetryDiagnosticEvent } from "./types"
 const SEAL_BYTES = 200 * 1024
 const LEASE_RENEW_INTERVAL_MS = 60_000
 const SHUTDOWN_CLEANUP_RESERVE_MS = 200
-const DROP_REASONS: readonly DropReason[] = ["evicted", "expired", "rejected", "corrupt", "write_failed"]
 
 /**
  * The sender itself, with no opt-out check of its own. Only `startOtlpTransport` (otlp-sender.ts), which
@@ -44,10 +38,9 @@ class OtlpSender {
   readonly #consent: () => boolean
   readonly #batches: BatchSender
   readonly #cap: SpoolCap
-  readonly #unreported: Record<DropReason, number> = { evicted: 0, expired: 0, rejected: 0, corrupt: 0, write_failed: 0 }
+  readonly #drops = new DropCounter()
   readonly #timers: { readonly cancel: () => void }[] = []
   readonly #started: Promise<void>
-  #droppedSince200 = 0
   #stopped = false
 
   constructor(input: CreateOtlpTelemetryTransportInput, endpoint: string) {
@@ -74,10 +67,7 @@ class OtlpSender {
       capBytes: input.capBytes ?? SPOOL_CAP_BYTES,
       maxAgeMs: input.maxAgeMs ?? SPOOL_MAX_AGE_MS,
       onLockLeft: (error) => this.#report("telemetry_spool_write_failed", error),
-      onDrop: (reason, records) => {
-        this.#droppedSince200 += records
-        this.#unreported[reason] += records
-      },
+      onDrop: (reason, records) => this.#drops.add(reason, records),
     }
     this.#cap = new SpoolCap(this.#ctx)
     this.#batches = new BatchSender({
@@ -85,23 +75,25 @@ class OtlpSender {
       endpoint,
       ingestKey: input.ingestKey,
       // The collector this transport was pointed at is ours by definition (OMO_TELEMETRY_ENDPOINT included).
-      fetch: createTraceparentFetch(input.fetch ?? fetch, [...OMO_TRACE_HOSTS, urlHost(endpoint) ?? ""].filter((host) => host !== "")),
+      fetch: createTraceparentFetch(
+        input.fetch ?? fetch,
+        [...OMO_TRACE_HOSTS, urlHost(endpoint) ?? ""].filter((host) => host !== ""),
+      ),
       requestTimeoutMs: input.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       leaseRenewIntervalMs: input.leaseRenewIntervalMs ?? LEASE_RENEW_INTERVAL_MS,
       sleep: input.sleep ?? abortableSleep,
       random: input.random ?? Math.random,
       consent: this.#consent,
-      onAccepted: () => {
-        this.#droppedSince200 = 0
-      },
+      onAccepted: () => this.#drops.accepted(),
       report: (event, error) => this.#report(event, error),
     })
     // The startup sweep + pass runs first; a flush waits for it, so a batch sealed by an early flush is
     // never left behind by a pass that listed the spool before the seal.
     // Settled, never rejected: a failed startup pass is reported once, and later flushes still run.
-    this.#started = input.autoStart === false
-      ? Promise.resolve()
-      : this.#start().catch((error: unknown) => this.#report("telemetry_otlp_send_failed", error))
+    this.#started =
+      input.autoStart === false
+        ? Promise.resolve()
+        : this.#start().catch((error: unknown) => this.#report("telemetry_otlp_send_failed", error))
     this.transport = {
       sampling: { rawTurnRate: 1 },
       tracer: this.#providers.tracer,
@@ -109,13 +101,26 @@ class OtlpSender {
       endpoint,
       ready: this.#started,
       capture: (message) => this.#capture(message),
+      captureImmediate: (message) =>
+        captureAcknowledged(
+          {
+            stopped: () => this.#stopped,
+            started: this.#started,
+            spooledRecords: () => this.#providers.logWriter.records,
+            capture: (value) => this.#capture(value),
+            sealReserved: () => this.#seal(this.#providers.logWriter, (id) => this.#batches.reserve(id)),
+            sendNow: (id) => this.#batches.sendNow(id),
+          },
+          message,
+        ),
       flush: () => this.#flush(),
       shutdown: () => this.#shutdown(),
-      sweep: () => this.#guard("telemetry_spool_sweep_failed", () => {
-        sweepSpool(this.#ctx)
-        this.#cap.enforce()
-      }),
-      droppedEvents: () => this.#droppedSince200,
+      sweep: () =>
+        this.#guard("telemetry_spool_sweep_failed", () => {
+          sweepSpool(this.#ctx)
+          this.#cap.enforce()
+        }),
+      droppedEvents: () => this.#drops.sinceAccepted(),
     }
   }
 
@@ -168,7 +173,8 @@ class OtlpSender {
       eventName: `omo.${name}`,
       attributes: {
         ...attributes,
-        "log.record.uid": typeof uid === "string" ? uid : (this.#input.createEventId ?? (() => createBatchId(this.#ctx.nowMs())))(),
+        "log.record.uid":
+          typeof uid === "string" ? uid : (this.#input.createEventId ?? (() => createBatchId(this.#ctx.nowMs())))(),
       },
       context: context.active(),
     })
@@ -200,22 +206,24 @@ class OtlpSender {
     void this.#batches.pump()
   }
 
-  #seal(writer: SpoolWriter): void {
+  /** `beforeSeal` runs before the batch becomes visible, so a concurrent pump can never claim it first. */
+  #seal(writer: SpoolWriter, beforeSeal?: (batchId: string) => void): string | undefined {
+    let sealed: string | undefined
     this.#guard("telemetry_spool_write_failed", () => {
       const batchId = createBatchId(this.#ctx.nowMs())
       const bytes = writer.bytes
+      beforeSeal?.(batchId)
       if (writer.seal(batchId) === null) return
       this.#cap.sealed(writer.signal, batchId, bytes)
+      sealed = batchId
     })
+    return sealed
   }
 
   #reportDrops(): void {
-    for (const reason of DROP_REASONS) {
-      const count = this.#unreported[reason]
-      if (count === 0) continue
-      this.#unreported[reason] = 0
-      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.reason": reason })
-    }
+    this.#drops.drain((reason, count) =>
+      this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.reason": reason }),
+    )
   }
 
   /** Consent withdrawn mid-run: close this process's files, then purge the whole spool. */
@@ -224,7 +232,8 @@ class OtlpSender {
       this.#providers.logWriter.discard()
       this.#providers.spanWriter.discard()
       const report = purgeReport(this.#input.diagnostics, this.#input.source ?? "otlp")
-      if (purgeSpool(this.#ctx.dir, this.#input.spoolRoot, report) === "refused") this.#report("telemetry_spool_purge_refused")
+      if (purgeSpool(this.#ctx.dir, this.#input.spoolRoot, report) === "refused")
+        this.#report("telemetry_spool_purge_refused")
     })
   }
 

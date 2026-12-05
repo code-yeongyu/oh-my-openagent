@@ -50,13 +50,18 @@ export interface AppendRequest {
   readonly epoch: number
   readonly link: string
   readonly recordSig: string
+  /** The sealed object itself, sent in the append instead of an upload (`uploadId` is then ignored). */
+  readonly inline?: Uint8Array
 }
 
 export interface StreamHandlers {
   /** `sync.advanced` / `sync.keyring.changed`: a trigger carrying the advertised head, never data. */
   readonly onAdvanced: (head: number) => void
-  /** The stream connected (true) or dropped (false); while down the engine polls. */
-  readonly onConnected: (connected: boolean) => void
+  /**
+   * The stream connected (true), or it is down (false): it dropped, or a connect attempt failed, `cause` naming why
+   * (the HTTP status and code, or the error). Sent again on every failed retry; while down the engine polls.
+   */
+  readonly onConnected: (connected: boolean, cause?: string) => void
   /** `sync.state.changed`: the account state moved without an append (a rotation is pending, or sync was toggled). */
   readonly onStateChanged: () => void
 }
@@ -93,7 +98,11 @@ export interface FreezeSettler {
 
 export interface Transport {
   /** Entries with `seq > after`, in sequence order, at most `limit` of them. */
-  pull(after: number, limit: number): Promise<PullPage>
+  /**
+   * `advertised`: the highest head the event stream announced; a transport may answer from the entries alone when
+   * they reach it, instead of reading the head first.
+   */
+  pull(after: number, limit: number, advertised?: number): Promise<PullPage>
   /** Object bytes, fetched through the Worker after the account check. */
   download(objectId: string): Promise<Uint8Array>
   /** Reserve exactly `size` bytes with this SHA-256; returns the upload id. */
@@ -105,6 +114,8 @@ export interface Transport {
    * that its own landed append has already moved, and answering "stale" there would duplicate it.
    */
   append(request: AppendRequest): Promise<AppendResult>
+  /** The largest batch the service takes inline in the append; 0 or absent when it does not (send an upload). */
+  inlineBytes?(): number
   /** Subscribe to the account event stream; returns the unsubscribe. */
   subscribe(handlers: StreamHandlers): () => void
 }
@@ -127,6 +138,8 @@ export type RefusalCode =
   | "object_binding"
   | "replayed_content"
   | "sequence_gap"
+  /** The service's answers for one row disagree (its `/entries` row and its `/keys` record), so the row is held. */
+  | "server_inconsistent"
   | "malformed"
 
 export type Verdict =
@@ -158,12 +171,34 @@ export interface SealedBatch {
 /** The outgoing half of the crypto port: encrypt and sign a batch for upload. */
 export interface Sealer {
   seal(batchId: string, baseSeq: number, payload: BatchPayload): Promise<SealedBatch>
+  /** The plaintext bound every receiver enforces on one batch's payload (sync-design §6). */
+  readonly limitBytes: number
+  /**
+   * What one record of `bodyBytes` under `itemKey` adds to that payload: its framing, key and body
+   * (#12306). The batcher sizes batches by this, so the wire format stays behind this port (#13676).
+   */
+  recordBytes(itemKey: string, bodyBytes: number): number
   /**
    * Whether a batch sealed earlier carries this session's own record signature. A journal can hold a
    * batch a previous principal of this machine sealed (its keys were discarded, then a new principal
    * re-joined, #12280): that batch is re-sealed, never sent.
    */
-  sealedBySelf?(sealed: { readonly baseSeq: number; readonly digest: string; readonly epoch: number; readonly link: string; readonly recordSig: string }): Promise<boolean>
+  sealedBySelf?(sealed: {
+    readonly baseSeq: number
+    readonly digest: string
+    readonly epoch: number
+    readonly link: string
+    readonly recordSig: string
+  }): Promise<boolean>
+  /** The service appended this session's own sealed batch at `seq`: the chain may take it without reading it back. */
+  appended?(own: {
+    readonly seq: number
+    readonly baseSeq: number
+    readonly digest: string
+    readonly epoch: number
+    readonly link: string
+    readonly recordSig: string
+  }): Promise<void>
 }
 
 /** The item model (#10203 device API) as the engine uses it. */
@@ -174,6 +209,14 @@ export interface ItemStore {
   peer(): string
   /** Item keys the store knows, live or dead. */
   keys(): readonly string[]
+  /**
+   * Whether `ops` (this device's unsent ops for the key, oldest first) are its very first capture of the key, the only
+   * history-less copy a join may rewind (#13730 review L1): "first" when the oldest op starts from an empty version and
+   * the doc holds nothing but this device's ops; "rewound" when they start from an empty version but the doc holds no
+   * ops any more (a rewind that reached the store before the journal dropped them, review M1); "no" otherwise, e.g. a
+   * key this device created and already sent.
+   */
+  firstCapture(key: string, ops: readonly Uint8Array[]): Promise<"first" | "rewound" | "no">
   /** captureOnDevice: the working text against the item's materialised baseline; null = no edit. */
   capture(key: string, workingText: string | null): Promise<Uint8Array | null>
   /** Import a verified remote update (or this device's own captured ops). */
@@ -191,6 +234,20 @@ export interface ItemStore {
   applySnapshot(payload: BatchPayload): Promise<void>
   /** Make CRDT state and baselines durable (temp file + rename) before the journal advances. */
   persist(): Promise<void>
+  /**
+   * Winds this device's own unpublished updates `ops` out of the item (#12284 review M1): the doc goes
+   * back to the version before the earliest of them and that version's render becomes the baseline,
+   * so the working file is captured afresh. Only for ops that never left the device. "kept" when the
+   * ops cannot be attributed to this device (undecodable, or no op of its peer): nothing changes.
+   */
+  rewind(key: string, ops: readonly Uint8Array[]): Promise<"rewound" | "kept">
+  /**
+   * Finishes the import a crash between journaling and importing one of this device's captures left
+   * owed (#12284): "held" when the doc already has `ops`; "imported" when it imported them and set the
+   * baseline to what that capture recorded; "refused" when they are not this device's to import (no op
+   * of its peer, missing deps, undecodable or refused by the doc), with the doc left as it was. Never throws.
+   */
+  adoptJournaled(key: string, ops: Uint8Array): Promise<"held" | "imported" | "refused">
 }
 
 /** The memory writer lock: network work never runs while it is held. */
@@ -230,3 +287,9 @@ export interface SyncRepo {
   /** True when a commit reachable from HEAD carries `Sync-Seq: <range>`. */
   hasSyncCommit(range: string): Promise<boolean>
 }
+
+/**
+ * The engine's log line. A failed cycle is a warning a person or harness must see (#13635); every
+ * other line is routine and stays at info.
+ */
+export type SyncLog = (line: string, level?: "info" | "warn") => void

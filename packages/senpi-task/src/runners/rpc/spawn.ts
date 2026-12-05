@@ -7,7 +7,12 @@ import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
 import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
-import { MEMBER_EXTENSION_BUNDLE_NAME, MEMBER_PROCESS_ENV_NAMES, WORKPOOL_PROCESS_ENV_NAMES } from "../../team/member-extension/identity"
+import { personaArgs } from "./persona-args"
+import {
+  MEMBER_EXTENSION_BUNDLE_NAME,
+  MEMBER_PROCESS_ENV_NAMES,
+  WORKPOOL_PROCESS_ENV_NAMES,
+} from "../../team/member-extension/identity"
 import {
   detectBunBinary,
   detectCompiledEngine,
@@ -17,6 +22,7 @@ import {
 } from "./senpi-launcher"
 
 export {
+  declaredSenpiCli,
   detectBunBinary,
   detectCompiledEngine,
   readEngineVersionFromResolvePaths,
@@ -93,7 +99,7 @@ export function buildChildArgs(spec: RpcRunnerSpec): readonly string[] {
   // The OMO launcher prepends its own extension before user/provider entries. DAG-owned tasks drop
   // that first entry so the detached child cannot boot a task engine, while provider extensions
   // and every non-DAG child's extension list remain unchanged.
-  const extensions = isDagOwnedChild(spec) ? (spec.extensions ?? []).slice(1) : spec.extensions ?? []
+  const extensions = isDagOwnedChild(spec) ? (spec.extensions ?? []).slice(1) : (spec.extensions ?? [])
   for (const entry of extensions) {
     if (entry.length > 0) args.push("--extension", entry)
   }
@@ -104,6 +110,8 @@ export function buildChildArgs(spec: RpcRunnerSpec): readonly string[] {
   if (thinkingLevel !== undefined) {
     args.push("--thinking", thinkingLevel)
   }
+  if (spec.permissionPreset !== undefined) args.push("--permission-preset", spec.permissionPreset)
+  args.push(...personaArgs(spec))
   return args
 }
 
@@ -116,15 +124,33 @@ export function buildModelCatalogArgs(spec: RpcRunnerSpec): readonly string[] {
   return args
 }
 
+/**
+ * The rpc entry the nearest installed senpi package declares for its `./rpc-entry` export (`dist/bundle/rpc-entry.js`
+ * once the package ships only its bundle). Read from the manifest because Node's `require.resolve` cannot resolve an
+ * import-only export; a found package whose declared entry is missing is an error, never a reason to launch another.
+ */
 function resolveRpcEntrySpecifier(): string {
   for (const modulesDir of require.resolve.paths(RPC_ENTRY_SPECIFIER) ?? []) {
-    const candidate = join(modulesDir, "@code-yeongyu", "senpi", "dist", "rpc-entry.js")
-    if (existsSync(candidate)) return candidate
+    const packageRoot = join(modulesDir, "@code-yeongyu", "senpi")
+    if (existsSync(join(packageRoot, "package.json"))) return declaredRpcEntry(packageRoot)
   }
-  if (typeof Bun !== "undefined") {
-    return Bun.resolveSync(RPC_ENTRY_SPECIFIER, dirname(fileURLToPath(import.meta.url)))
-  }
-  return require.resolve(RPC_ENTRY_SPECIFIER)
+  if (typeof Bun === "undefined")
+    throw new Error("no installed @code-yeongyu/senpi package to launch the rpc entry from")
+  return Bun.resolveSync(RPC_ENTRY_SPECIFIER, dirname(fileURLToPath(import.meta.url)))
+}
+
+function declaredRpcEntry(packageRoot: string): string {
+  const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as { exports?: unknown }
+  const exported = isRecord(manifest.exports) ? manifest.exports["./rpc-entry"] : undefined
+  const relative = typeof exported === "string" ? exported : isRecord(exported) ? exported["import"] : undefined
+  if (typeof relative !== "string") throw new Error(`senpi package at ${packageRoot} declares no ./rpc-entry export`)
+  const entry = join(packageRoot, relative)
+  if (!existsSync(entry)) throw new Error(`senpi package at ${packageRoot} declares ${entry}, which is missing`)
+  return entry
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function defaultRuntime(): RpcSpawnRuntime {
@@ -167,7 +193,13 @@ function buildChildProfile(
   // a space-joined value would parse one capability as "b extension_events" and drop the event.
   for (const varName of ["SENPI_RPC_CLIENT_CAPABILITIES", "RPC_CLIENT_CAPABILITIES", "OMO_RPC_CLIENT_CAPABILITIES"]) {
     const current = env[varName]
-    if (current !== undefined && !current.split(",").map((entry) => entry.trim()).includes("extension_events")) {
+    if (
+      current !== undefined &&
+      !current
+        .split(",")
+        .map((entry) => entry.trim())
+        .includes("extension_events")
+    ) {
       env[varName] = current.trim() === "" ? "extension_events" : `${current.trim()},extension_events`
     }
   }
@@ -179,9 +211,10 @@ function buildChildProfile(
   if (spec.depth !== undefined) env[OMO_SENPI_TASK_DEPTH] = String(spec.depth)
   if (spec.root_session_id !== undefined) env[OMO_SENPI_TASK_ROOT_SESSION_ID] = spec.root_session_id
   if (spec.traceparent !== undefined) env[OMO_SENPI_TASK_TRACEPARENT] = spec.traceparent
-  const extensions = spec.memberEnv === undefined
-    ? spec.extensions?.filter((entry) => basename(entry) !== MEMBER_EXTENSION_BUNDLE_NAME)
-    : spec.extensions
+  const extensions =
+    spec.memberEnv === undefined
+      ? spec.extensions?.filter((entry) => basename(entry) !== MEMBER_EXTENSION_BUNDLE_NAME)
+      : spec.extensions
   return { env, spec: extensions === spec.extensions ? spec : { ...spec, extensions } }
 }
 
@@ -193,8 +226,8 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   const spawnedBy = rpcChildAncestry(spec)
   // Only an engine that proves it accepts the flag receives it; an older one may refuse to boot on it.
   const { launcher, engineVersion } = resolveSenpiLaunchTarget(resolved)
-  const ancestryArgs = engineAcceptsSpawnedBy(engineVersion) && spawnedBy !== undefined
-    ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
+  const ancestryArgs =
+    engineAcceptsSpawnedBy(engineVersion) && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
   if (launcher !== null) {
     return {
       command: launcher.command,
@@ -203,13 +236,15 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
       env,
     }
   }
-  return { command: resolved.execPath, args: [resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs], cwd: spec.cwd, env }
+  return {
+    command: resolved.execPath,
+    args: [resolved.resolveRpcEntry(), ...childArgs, ...ancestryArgs],
+    cwd: spec.cwd,
+    env,
+  }
 }
 
-export function buildRpcModelCatalogSpawn(
-  spec: RpcSpawnSpec,
-  runtime?: Partial<RpcSpawnRuntime>,
-): RpcSpawnDescriptor {
+export function buildRpcModelCatalogSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRuntime>): RpcSpawnDescriptor {
   const resolved: RpcSpawnRuntime = { ...defaultRuntime(), ...runtime }
   const profile = buildChildProfile(spec, resolved)
   const env = profile.env

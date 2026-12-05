@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterEach, describe, expect, onTestFinished, setDefaultTimeout, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { readFile, readdir } from "node:fs/promises"
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
@@ -8,6 +8,9 @@ import { OmoMemorySettingsSchema, type OmoConfig } from "@oh-my-opencode/omo-con
 
 import { REFLECTION_COMPLETION_ENTRY_TYPE, REFLECTION_LAUNCHED_ENTRY_TYPE } from "./completion"
 import { harness, assertWorktreesClean, cleanupRunnerHarnesses } from "./runner-integration.test-support"
+import { restoreEnvironment } from "../../../../../../test-support/environment-integrity"
+import { readRunJson } from "./run-artifacts"
+import { reconcileReflectionRuns } from "./run-reconciliation"
 
 // Each case drives a real supervisor, bootstrap, and model child - three spawned bun processes
 // plus git work. The 5s default is a fast-machine assumption, not a budget those subprocesses
@@ -15,6 +18,64 @@ import { harness, assertWorktreesClean, cleanupRunnerHarnesses } from "./runner-
 setDefaultTimeout(60_000)
 
 afterEach(cleanupRunnerHarnesses)
+
+test("#given a host begins draining during sandbox preparation #when launch is declined #then it settles without a model retry or pending promotion", async () => {
+  const originalEnv = { ...process.env }
+  onTestFinished(() => restoreEnvironment(originalEnv))
+  const item = await harness({
+    childMode: "model-fallback",
+    sandbox: async (args) => {
+      await mkdir(generation, { recursive: true })
+      await writeFile(join(generation, "drain-request.json"), "{}")
+      const env = { ...args.env }
+      delete env.SENPI_RPC_HOST_DAEMON_DIR
+      delete env.SENPI_RPC_HOST_INSTANCE_ID
+      return { ...args, env }
+    },
+  })
+  const daemonDir = join(item.root, "test-daemon")
+  const generation = join(daemonDir, "generations", "fixture-host")
+  process.env.SENPI_RPC_HOST_DAEMON_DIR = daemonDir
+  process.env.SENPI_RPC_HOST_INSTANCE_ID = "fixture-host"
+  const pending = await item.store.tryReserve(item.run.request)
+  expect(pending.status).toBe("pending")
+  if (pending.status !== "pending") throw new Error("expected a pending reservation")
+
+  const result = await item.runner.launch(item.run)
+
+  expect(result).toMatchObject({ outcome: "failed", reason: "host_stopping" })
+  expect(result.launch).toBeUndefined()
+  expect(item.spawnCalls).toHaveLength(1)
+  const runDir = join(item.identity.paths.reflection, "runs", item.run.runId)
+  expect(existsSync(join(runDir, "launch.json"))).toBe(false)
+  expect(existsSync(join(runDir, "outcome.json"))).toBe(false)
+  expect(await readRunJson(join(runDir, "ledger.json"))).toMatchObject({
+    launching: false,
+    queued: false,
+    finalizePhase: "settled",
+  })
+  expect(await readRunJson(join(runDir, "final.json"))).toMatchObject({ reason: "host_stopping" })
+  expect(await item.store.readState()).toMatchObject({ pending: { runId: pending.run.runId } })
+  expect((await item.store.readState()).active).toBeUndefined()
+  await assertWorktreesClean(item)
+
+  const promoted: string[] = []
+  const reconcile = () =>
+    reconcileReflectionRuns({
+      identity: item.identity,
+      reservation: item.store,
+      launch: (run) => {
+        promoted.push(run.runId)
+      },
+    })
+  await reconcile()
+  expect(promoted).toEqual([])
+  expect((await item.store.readState()).pending?.runId).toBe(pending.run.runId)
+
+  delete process.env.SENPI_RPC_HOST_INSTANCE_ID
+  await reconcile()
+  expect(promoted).toEqual([pending.run.runId])
+})
 
 describe("SenpiSubprocessRunner integration", () => {
   test("#given conflicting base and agent reflection settings #when launched #then execution uses the agent category merge and timeout", async () => {
@@ -83,7 +144,9 @@ describe("SenpiSubprocessRunner integration", () => {
     // then
     expect(result.outcome).toBe("merged")
     expect(await parent.head()).not.toBe(headBefore)
-    expect(await readFile(join(item.identity.paths.repo, "system", "reflected.md"), "utf8")).toContain("reflection stub")
+    expect(await readFile(join(item.identity.paths.repo, "system", "reflected.md"), "utf8")).toContain(
+      "reflection stub",
+    )
     expect((await item.journal.getState()).reflected_completed_steps).toBe(1)
     expect(item.api.entries.map((entry) => entry.customType)).toEqual([
       REFLECTION_LAUNCHED_ENTRY_TYPE,
@@ -117,15 +180,20 @@ describe("SenpiSubprocessRunner integration", () => {
     expect(spawn?.env.SENPI_PTY_FORCE_PIPE).toBe("1")
     const childArgs = [
       "-p",
-      "--system-prompt", spawn?.paths.persona,
-      "--tools", "bash,edit",
+      "--system-prompt",
+      spawn?.paths.persona,
+      "--tools",
+      "read,grep,find,ls,edit,write,bash",
       "--no-extensions",
       "--no-skills",
       "--no-prompt-templates",
       "--no-context-files",
-      "--session-dir", spawn?.paths.sessionDir,
-      "--model", "omo-mock/mock-1",
-      "--thinking", "high",
+      "--session-dir",
+      spawn?.paths.sessionDir,
+      "--model",
+      "omo-mock/mock-1",
+      "--thinking",
+      "high",
       `@${spawn?.paths.prompt}`,
     ]
     expect(spawn?.args.slice(-childArgs.length)).toEqual(childArgs)
@@ -147,7 +215,9 @@ describe("SenpiSubprocessRunner integration", () => {
       mergePolicy: "auto",
       worktreeDir: spawn?.paths.worktree,
     })
-    expect(JSON.parse(await readFile(join(item.identity.paths.reflection, "completions", `${item.run.runId}.json`), "utf8"))).toMatchObject({
+    expect(
+      JSON.parse(await readFile(join(item.identity.paths.reflection, "completions", `${item.run.runId}.json`), "utf8")),
+    ).toMatchObject({
       runId: item.run.runId,
       outcome: "merged",
       durationMs: expect.any(Number),
@@ -173,7 +243,6 @@ describe("SenpiSubprocessRunner integration", () => {
     expect((await item.store.readState()).active).toBeUndefined()
     await assertWorktreesClean(item)
   }, 60_000)
-
 
   test("#given empty categories and no quick model #when launched twice in one session #then both fail without spawning and only one unsuppressed warning appears", async () => {
     // given
