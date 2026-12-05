@@ -20,20 +20,6 @@ export const sessionAnswerAccepts = (call: keyof typeof SESSION_RESULTS, value: 
   Check(SESSION_RESULTS[call], value)
 
 /**
- * Calls whose unknown top-level input keys are dropped before the schema check, as their shipped members ignore them
- * today (design lane ruling on closed schemas). Closed list: slice P1a's follow-up fills it and pins each call; whether
- * such a key should be refused instead is a later, recorded decision.
- */
-const UNKNOWN_KEYS_DROPPED: readonly RootCallKey[] = []
-
-/** The input as its schema sees it: for a call in the list, only the keys the schema names. */
-async function checkedInput(key: RootCallKey, input: Record<string, unknown>): Promise<unknown> {
-  if (!UNKNOWN_KEYS_DROPPED.includes(key)) return input
-  const named = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  return Object.fromEntries(Object.entries(input).filter(([field]) => named.includes(field)))
-}
-
-/**
  * A call's input is a plain object: its prototype is Object.prototype or null. A Date, a Map, a boxed string or a class
  * instance would satisfy a schema with no required field as if it were the empty input, so the boundary refuses it, and
  * so is an object built in another realm (a vm context), whose prototype is that realm's own.
@@ -112,17 +98,18 @@ function copyFields(
   ancestors: Set<object>,
   depth: number,
   copies: SnapshotCopies,
+  free = false,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const pattern = `${path}.*`
   for (const key of Object.getOwnPropertyNames(value)) {
     // Traverse the canonical schema path without changing the copied key used by conflict detection.
-    const field = path === "" ? (shape.aliases.get(key) ?? key) : key
+    const field = !free && path === "" ? (shape.aliases.get(key) ?? key) : key
     const named = childPath(path, field)
-    const at = shape.described.has(pattern) && !shape.described.has(named) ? pattern : named
+    const at = !free && shape.described.has(pattern) && !shape.described.has(named) ? pattern : named
     // Defined, never assigned, so a field named __proto__ stays a field.
     Object.defineProperty(out, key, {
-      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1, copies),
+      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1, copies, free),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -141,10 +128,13 @@ function copyValue(
   ancestors: Set<object>,
   depth: number,
   copies: SnapshotCopies,
+  free = false,
 ): unknown {
-  if (shape.kept.has(path)) return value
-  if (shape.cloned.has(path)) return structuredClone(value)
-  if (shape.anyValue.has(path)) return copyFree(value, path, ancestors, depth, copies)
+  if (!free) {
+    if (shape.kept.has(path)) return value
+    if (shape.cloned.has(path)) return structuredClone(value)
+    free = shape.anyValue.has(path)
+  }
   if (typeof value !== "object" || value === null) return value
   const captured = copies.get(value) ?? new Map<string, unknown>()
   const context = `${depth}:${path}`
@@ -154,7 +144,7 @@ function copyValue(
   }
   const array = Array.isArray(value)
   if (!array && !isPlainInput(value)) {
-    if (shape.described.has(path)) throw new Error("input_shape")
+    if (!free && shape.described.has(path)) throw new Error("input_shape")
     return value
   }
   if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
@@ -164,54 +154,9 @@ function copyValue(
     const items: unknown[] = []
     const length = (value as unknown[]).length
     for (let index = 0; index < length; index += 1)
-      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1, copies))
+      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1, copies, free))
     copied = items
-  } else copied = copyFields(value, path, shape, ancestors, depth, copies)
-  ancestors.delete(value)
-  captured.set(context, copied)
-  copies.set(value, captured)
-  return copied
-}
-
-// Free data under a field that accepts any value (an extension's args, its tools' parameters): plain objects and arrays
-// are copied all the way down, each field read once, so the member never reads the caller's object; any other value (a
-// function, an AbortSignal, attachment bytes) is kept by identity, at any depth. The same cycle and depth refusal.
-function copyFree(
-  value: unknown,
-  path: string,
-  ancestors: Set<object>,
-  depth: number,
-  copies: SnapshotCopies,
-): unknown {
-  if (typeof value !== "object" || value === null) return value
-  const captured = copies.get(value) ?? new Map<string, unknown>()
-  const context = `${depth}:${path}`
-  if (captured.has(context)) {
-    if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
-    return captured.get(context)
-  }
-  const array = Array.isArray(value)
-  if (!array && !isPlainInput(value)) return value
-  if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
-  ancestors.add(value)
-  let copied: unknown
-  if (array) {
-    const items: unknown[] = []
-    const length = (value as unknown[]).length
-    for (let index = 0; index < length; index += 1)
-      items.push(copyFree((value as unknown[])[index], `${path}[]`, ancestors, depth + 1, copies))
-    copied = items
-  } else {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.getOwnPropertyNames(value))
-      Object.defineProperty(out, key, {
-        value: copyFree((value as Record<string, unknown>)[key], childPath(path, key), ancestors, depth + 1, copies),
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      })
-    copied = out
-  }
+  } else copied = copyFields(value, path, shape, ancestors, depth, copies, free)
   ancestors.delete(value)
   captured.set(context, copied)
   copies.set(value, captured)
@@ -298,7 +243,7 @@ export async function admitted(
     })
     return undefined
   }
-  return inputAccepts(key, await checkedInput(key, fields.value)) ? fields.value : undefined
+  return inputAccepts(key, fields.value) ? fields.value : undefined
 }
 
 export const copiedInput = async (key: RootCallKey, input: unknown) => ownCopy(input, await inputShape(key))
