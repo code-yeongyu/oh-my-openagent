@@ -171,14 +171,10 @@ export const PLAN_CONSULT_TRIGGERS = [
 export type PlanConsultTrigger = (typeof PLAN_CONSULT_TRIGGERS)[number]
 
 const PLAN_TRIGGER_LABELS: Record<PlanConsultTrigger, string> = {
-  "unresolved-ambiguity":
-    "the task or its success criteria remain ambiguous after reading it",
-  "architecture-or-migration":
-    "an architecture, migration, or data-model decision must be made first",
-  "compatibility-impact":
-    "the change can break existing consumers, contracts, or downstream owners",
-  "multi-owner-ordering":
-    "work spans multiple owners whose execution order must be coordinated",
+  "unresolved-ambiguity": "the task or its success criteria remain ambiguous after reading it",
+  "architecture-or-migration": "an architecture, migration, or data-model decision must be made first",
+  "compatibility-impact": "the change can break existing consumers, contracts, or downstream owners",
+  "multi-owner-ordering": "work spans multiple owners whose execution order must be coordinated",
   "explicit-plan-request": "the user explicitly asked for a plan",
 }
 
