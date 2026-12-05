@@ -76,28 +76,30 @@ test("#given a paused child whose handle is still live #when ending its run is a
 
 test("#given a lost paused child is ended #when the end runs #then the terminal write lands first, the audit event second and the lane slot release last", () => {
   const order: string[] = []
-  const f = pausedChild({ liveHandle: false }, ({ store, concurrency }) => ({
-    store: {
-      ...store,
-      mutate: (taskId, mutation) =>
-        store.mutate(taskId, (fresh) => {
-          const next = mutation(fresh)
-          if (next !== fresh) order.push("terminal write")
-          return next
-        }),
-      appendEvent: (taskId, event) => {
-        order.push("audit event")
-        return store.appendEvent(taskId, event)
+  const f = pausedChild({ liveHandle: false }, ({ store, concurrency }) => {
+    // A spread of the class instance drops its methods and private state, so wrap the one port on the instance.
+    const releaseTask = concurrency.releaseTask.bind(concurrency)
+    concurrency.releaseTask = (taskId) => {
+      order.push("lane slot released")
+      releaseTask(taskId)
+    }
+    return {
+      store: {
+        ...store,
+        mutate: (taskId, mutation) =>
+          store.mutate(taskId, (fresh) => {
+            const next = mutation(fresh)
+            if (next !== fresh) order.push("terminal write")
+            return next
+          }),
+        appendEvent: (taskId, event) => {
+          order.push("audit event")
+          return store.appendEvent(taskId, event)
+        },
       },
-    },
-    concurrency: {
-      ...concurrency,
-      releaseTask: (taskId) => {
-        order.push("lane slot released")
-        concurrency.releaseTask(taskId)
-      },
-    },
-  }))
+      concurrency,
+    }
+  })
 
   // when
   const ended = f.pause.endLostPausedTask(f.taskId, "respawn_failed")
