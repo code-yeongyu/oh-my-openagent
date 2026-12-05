@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { DeviceRef, LocalRequest, Status } from "../../../src/local-api/protocol.ts"
-import { assertNever } from "../../../src/local-api/validate-fields.ts"
 import { compareVersions } from "../../../src/release/version.ts"
 import { deliveryHandler } from "./fake-owner-deliveries.ts"
+import { machineHandler } from "./fake-owner-machine.ts"
 import { sessionHandler } from "./fake-owner-sessions.ts"
 import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from "./fake-owner-state.ts"
 
@@ -11,7 +11,6 @@ import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from ".
 export const UNSERVED_REQUEST_TYPES: readonly string[] = [
   "control.remote_commands.get",
   "control.remote_commands.set",
-  "machine.batch",
   "machine.batch_part",
   "machine.cancel",
   "machine.credit",
@@ -143,6 +142,8 @@ export const dispatch = (state: OwnerState, conn: Conn, request: LocalRequest): 
     case "delivery.drained":
     case "peer.admitted":
       return deliveryHandler(state, conn, request)
+    case "machine.batch":
+      return machineHandler(state, conn, request)
     default:
       return refuse("unsupported", `this test owner does not serve ${request.type}`)
   }

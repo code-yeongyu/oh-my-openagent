@@ -12,6 +12,8 @@ import type {
 import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
 import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
+import type { HolderRetirement } from "../remote/holder-retire"
+import type { HostEnsure } from "../wake/host-ensure"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -127,6 +129,8 @@ export type ThreadHost = {
     readonly thinkingLevel?: string
     /** The id a NEW session is created under (host capability `durable_session_id`; ignored on resume, #14060). */
     readonly durableSessionId?: string
+    /** An explicit reopen of a session its engine retired (senpi#7581). */
+    readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
@@ -158,6 +162,11 @@ export type ThreadHost = {
   readonly setSessionName: (sessionId: string, name: string, durable_session_id?: string) => Promise<void>
   /** senpi `set_session_archived`: writes the flag into the session file. Absent on a port that cannot send it. */
   readonly setSessionArchived?: (sessionId: string, archived: boolean, durable_session_id?: string) => Promise<void>
+  /**
+   * This device's engine retires a session nothing runs, by its durable id (senpi \`retire_session\`, omo#15268), so its
+   * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
+   */
+  readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
   readonly setModel: (
     sessionId: string,
     provider: string,
@@ -236,7 +245,14 @@ export type ThreadToolSurfaceOptions = {
    * whether or not this process ever saw it alive.
    */
   readonly sessionsDirectory?: () => string
-  readonly ensureHost?: () => Promise<void>
+  /**
+   * #14910: set by the thread tool surface, whose permission shortcut approves a call for this device when a session file
+   * with its exact id is here (`tools/local-permission.ts`). Such an id then resolves only here (`file_here: "local"`),
+   * never to another device's holder. The SDK, which has no permission shortcut, leaves it unset.
+   */
+  readonly sessionFileApprovesHere?: true
+  /** omo#14376: a failed ensure answers why, so a call that then finds no host says the host could not be started. */
+  readonly ensureHost?: HostEnsure
   /** A same-device send to a session that is not running becomes a wake (#13037 5.3); absent, it is queued offline. */
   readonly sameDeviceWake?: SameDeviceWake
   /**
@@ -268,6 +284,8 @@ export type ThreadToolSurfaceOptions = {
     readonly name?: string
     readonly device?: string
   }[]
+  readonly makeDeliveryId?: () => string
+  readonly waitTimers?: import("@oh-my-opencode/device-service-core/device-service").Timers
   readonly now?: () => number
   /**
    * How long a create waits for its first prompt to start on this device (`control/prompt-start.ts`); absent,

@@ -11,7 +11,18 @@ import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
 import { THREAD_CLIENT_UNAVAILABLE } from "./failures"
 
+/**
+ * The session a core acts as (security design 4.1, the session column): its durable id, fixed when the root is built, and
+ * what its current run knows, as the thread tools read it. Absent, the core acts as the script `cli:<uid>`.
+ */
+export type SessionCaller = { readonly id: string } & Pick<
+  ThreadToolSurfaceOptions,
+  "callerTurnId" | "callerName" | "callerCause" | "callerChainHop" | "callerReplyTargets" | "callerReplySenders"
+>
+
 export type ThreadCoreOptions = {
+  readonly remoteTimers?: Parameters<typeof import("../../omo-sdk/root/wait-signal").waitSignal>[1]
+  readonly session?: SessionCaller
   readonly agentDir: string
   /** The caller's working directory: the workspace a call without `all_scope` is scoped to. */
   readonly cwd: string
@@ -31,6 +42,7 @@ export type ThreadCoreOptions = {
   readonly host?: ThreadHost
   readonly store?: GatewayStore
   /** How long a create waits for its first prompt to start on this device; absent, FIRST_PROMPT_START_WAIT_MS (test seam). */
+  readonly makeDeliveryId?: () => string
   readonly firstPromptWaitMs?: number
   readonly now?: () => number
   /**
@@ -47,13 +59,22 @@ export type ThreadCoreOptions = {
 export type ThreadCoreContext = ReturnType<typeof createThreadCoreContext>
 
 export function createThreadCoreContext(given: ThreadCoreOptions) {
+  const { session } = given
+  // The remote client's sender (design B2): the session itself, or the script's cli:<uid>.
+  const remoteSender =
+    session === undefined
+      ? ({ kind: "cli", uid: String(given.uid) } as const)
+      : ({ kind: "session", id: session.id } as const)
   const built =
     given.remote === undefined && given.remoteSource !== undefined
-      ? createRootRemoteSurface(given.remoteSource, { kind: "cli", uid: String(given.uid) })
+      ? createRootRemoteSurface(given.remoteSource, remoteSender)
       : undefined
   // Every operation reads the surface from `options.remote`, and dispose closes it there, the root's own included.
   const options: ThreadCoreOptions = built === undefined ? given : { ...given, remote: built }
-  const principal = `cli:${options.uid}`
+  // Who every operation acts as: the session, as its thread tools act (`session:<id>`, its own id as the caller), or the
+  // script, which has no session (`cli:<uid>`, the unknown caller) and sends as the operator.
+  const principal = session === undefined ? `cli:${options.uid}` : `session:${session.id}`
+  const callerId = session?.id ?? UNKNOWN_CALLER
   const env = { ...(options.env ?? process.env), OMO_CODING_AGENT_DIR: options.agentDir }
   const engineStatusAll = options.engineStatusAll
   // The thread client loads from its sidecar (`#omo-thread-client-runtime`) on the first host operation, the same file
@@ -85,9 +106,13 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     ...(workspaces === undefined ? {} : { loadProvenanceWorkspaces: () => workspaces }),
     stateDirectory: options.agentDir,
     sessionsDirectory: () => join(options.agentDir, "sessions"),
-    callerSessionId: () => UNKNOWN_CALLER,
+    ...session,
+    ...(options.makeDeliveryId === undefined ? {} : { makeDeliveryId: options.makeDeliveryId }),
+    callerSessionId: () => callerId,
     callerWorkspaceRoot: () => options.cwd,
     now,
+    ...(options.remoteTimers === undefined ? {} : { waitTimers: options.remoteTimers }),
+    ...(options.firstPromptWaitMs === undefined ? {} : { firstPromptWaitMs: options.firstPromptWaitMs }),
     sameDeviceWake: lazySameDeviceWake({
       options: {},
       store,
@@ -106,5 +131,5 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     ...surface,
     ...(options.remote === undefined ? {} : { remote: options.remote }),
   }
-  return { options, principal, env, host, store, surface, view, pipeline, controls }
+  return { options, principal, callerId, env, host, store, surface, view, pipeline, controls }
 }

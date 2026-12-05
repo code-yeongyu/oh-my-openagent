@@ -19,6 +19,7 @@ import {
 } from "./remote-local"
 import { isHelpFlag, REMOTE_USAGE, verbUsage } from "./remote-usage"
 import { VERBS } from "./remote-verbs"
+import { runEndpointVerb } from "./remote-endpoints"
 
 export type { RemoteCommandDependencies } from "./remote-local"
 // `omo remote`: the sessions on this account's other devices, through this device's service. A thin CLI over the
@@ -39,6 +40,7 @@ export interface RemoteVerbDependencies extends RemoteCommandDependencies {
 export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: readonly string[]): Promise<number> {
   // Help is an answer, not a usage error: stdout and exit 0, before anything is parsed or contacted.
   const [first, ...afterFirst] = args
+  if (first === "endpoints") return runEndpointVerb(dependencies, afterFirst)
   if (first === "help" || isHelpFlag(first)) {
     dependencies.output(REMOTE_USAGE)
     return REMOTE_EXIT.ok

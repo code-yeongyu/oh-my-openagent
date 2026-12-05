@@ -6,6 +6,8 @@ import { storeRefusal } from "../omo-sdk/root/extension-codes"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
 import {
   parseThreadParams,
+  THREAD_LIST_KEYS as LIST_KEYS,
+  THREAD_READ_KEYS as READ_KEYS,
   unknownKeys,
   threadToolParamSchemas,
   type ThreadCloseInput,
@@ -21,6 +23,7 @@ import type { StoreExtensionApi, StoreExtensionRegistration } from "./gateway/st
 import type { RelayDeliverySuccess } from "./gateway/transport"
 import type { GatewayDeliveryMode, GatewayDeliveryResult, GatewayDeliverySuccess } from "./gateway/types"
 import type { ThreadCoreOptions } from "./sdk-core/context"
+import type { BacklogRequest, BacklogResult } from "./tools/backlog-ops"
 import type { Failure } from "./sdk-core/failures"
 import type { LocatedThread } from "./sdk-core/reads"
 export type {
@@ -109,6 +112,11 @@ export type ThreadSdk = StoreExtensionApi & {
   readonly setMetadata: (
     request: Scoped & { readonly thread: string; readonly value: unknown },
   ) => Promise<ThreadToolResult>
+  /**
+   * Cancels or moves (in order, sender and idempotency key kept) the pending deliveries of a session on this device that is
+   * not mid-turn and holds at most 128 queued lines, without loading it (#15187). `caller` is a label kept with the answer.
+   */
+  readonly backlog: (request: BacklogRequest) => Promise<BacklogResult>
   /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
   readonly release: (
     thread: LocatedThread,
@@ -144,8 +152,6 @@ const FACADE_FIELD: ReadonlyMap<string, string> = new Map(
   Object.entries(SEND_PROJECTION).map(([facade, root]) => [root, facade]),
 )
 
-const LIST_KEYS = ["all_scope", "state", "children_of"] as const
-const READ_KEYS = ["thread", "max_bytes", "cursor", "all_scope"] as const
 const SEND_KEYS = [
   "thread",
   "text",
@@ -172,7 +178,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
   assertThreadSdkOptions(options)
   const { agentDir, cwd, uid, user, env, host, store, remote, now } = options
   const { provenanceWorkspaces, engineStatusAll, workerModuleUrl, firstPromptWaitMs } = options
-  const { root, releaseLocated, handOver, setMetadata } = assembleThreadFacade({
+  const { root, releaseLocated, handOver, setMetadata, backlog } = assembleThreadFacade({
     agentDir,
     cwd,
     uid,
@@ -254,6 +260,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     set_model: async (request) => asThreadResult(await threads.setModel(request)),
     handOver,
     setMetadata,
+    backlog,
     release: releaseLocated,
     warmDaemon: async () => {
       const warmed = await root.daemon.warm({})

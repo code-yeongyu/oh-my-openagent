@@ -1,8 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createRequire } from "node:module"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, sep } from "node:path"
+import { NODELESS_SYSTEM_DIRS, NODELESS_UNAVAILABLE } from "./bun-bin-shim.fixture"
 
 const packageRoot = join(import.meta.dir, "..")
 // Each step's absolute cap, inside the test's 240 s: a step never overruns the test budget (#13974).
@@ -134,7 +145,11 @@ let tarball = ""
  * tree (~631 MB) is downloaded once (#13974). It is never the host's cache, and `--backend copyfile` copies files out of
  * it, so the engine preparation that rewrites engine files in place reaches neither cache (#13819).
  */
-async function bunAddInIsolatedCache(consumer: string, args: readonly string[]): Promise<Step> {
+async function bunAddInIsolatedCache(
+  consumer: string,
+  args: readonly string[],
+  env: Record<string, string> = {},
+): Promise<Step> {
   const cache = join(root, "bun-install-cache")
   const before = cacheEntries(cache)
   // bun stages package extraction in TMPDIR. Pointed at the shared OS temp dir, a killed install
@@ -146,6 +161,7 @@ async function bunAddInIsolatedCache(consumer: string, args: readonly string[]):
     cwd: consumer,
     env: {
       ...process.env,
+      ...env,
       BUN_INSTALL_CACHE_DIR: cache,
       TMPDIR: staging,
       TMP: staging,
@@ -186,6 +202,7 @@ describe("omo-ai packed install", () => {
     if (root !== "") rmSync(root, { recursive: true, force: true })
   }, STEP_BOUND_MS)
 
+  // The trusted install is the global one `omo update` and the documented install line run (`bun add -g --trust`).
   test("ships the Senpi patch installer and installs its Senpi", async () => {
     const listing = await step(["tar", "-tzf", tarball], { cwd: root })
     expectSuccess("tar -tzf", listing)
@@ -195,10 +212,13 @@ describe("omo-ai packed install", () => {
       .map((entry) => entry.replaceAll("/", sep))
     expect(entries).toContain(join("package", "bin", "senpi-patch.mjs"))
 
-    const consumer = newConsumer("consumer-trusted")
-    const install = await bunAddInIsolatedCache(consumer, ["--trust"])
-    expectSuccess("bun add --backend copyfile --trust", install)
-    const installedPackageRoot = join(consumer, "node_modules", "omo-ai")
+    const bunInstall = join(root, "bun-global")
+    const install = await bunAddInIsolatedCache(newConsumer("consumer-trusted"), ["-g", "--trust"], {
+      BUN_INSTALL: bunInstall,
+    })
+    expectSuccess("bun add -g --backend copyfile --trust", install)
+    const globalModules = join(bunInstall, "install", "global", "node_modules")
+    const installedPackageRoot = join(globalModules, "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
     expect(senpiRoot).toBeDefined()
 
@@ -208,8 +228,31 @@ describe("omo-ai packed install", () => {
     // build:omo-native produces; package-shape.test.ts pins the downloader in the source bundle).
     const extensionRequire = createRequire(join(installedPackageRoot, "plugin", "extensions", "omo.js"))
     expect(existsSync(join(installedPackageRoot, "node_modules", "@code-yeongyu", "comment-checker"))).toBe(false)
-    expect(existsSync(join(consumer, "node_modules", "@code-yeongyu", "comment-checker"))).toBe(false)
+    expect(existsSync(join(globalModules, "@code-yeongyu", "comment-checker"))).toBe(false)
     expect(() => extensionRequire.resolve("@code-yeongyu/comment-checker")).toThrow()
+
+    // #15865: that install starts where node is not on PATH, and with no runtime at all it names the
+    // fix instead of `env: node: No such file or directory`. Windows runs bun's own shim instead.
+    if (NODELESS_UNAVAILABLE) return
+    const home = join(root, "home-global")
+    const bunOnly = join(root, "bun-only-path")
+    mkdirSync(home, { recursive: true })
+    mkdirSync(bunOnly, { recursive: true })
+    symlinkSync(process.execPath, join(bunOnly, "bun"))
+    const omo = join(bunInstall, "bin", "omo")
+    const version = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")).version
+    const nodeless = await step([omo, "--version"], {
+      cwd: root,
+      env: { HOME: home, BUN_INSTALL: bunInstall, PATH: `${bunOnly}:${NODELESS_SYSTEM_DIRS}` },
+    })
+    expect(nodeless.stderr).toBe("")
+    expect(nodeless.exitCode).toBe(0)
+    expect(nodeless.stdout).toStartWith(`omo ${version} `)
+    const noRuntime = await step([omo, "--version"], { cwd: root, env: { HOME: home, PATH: NODELESS_SYSTEM_DIRS } })
+    expect(noRuntime.exitCode).toBe(127)
+    expect(noRuntime.stdout).toBe("")
+    expect(noRuntime.stderr).toContain("https://get.omo.dev/install.sh")
+    expect(noRuntime.stderr.trim().split("\n")).toHaveLength(1)
   }, 240_000)
 
   // #8713: with install scripts blocked (ignore-scripts=true, Bun's untrusted-postinstall default)
