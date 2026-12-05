@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { dirname, join } from "node:path"
 import {
   type ApplicationTopicMessage,
   type ApplicationTopicRegistration,
@@ -9,9 +9,7 @@ import {
 } from "../../src/application-topic/index.ts"
 import { inboxLine, stateDirFixture, within } from "./topic-test-support.ts"
 
-// #16192: one registration per (state dir, topic) consumes the service-owned inbox: every message after the caller's
-// resume seq, in seq order, including lines appended while it runs; a second registrant is refused; stop removes only
-// the registration it made. The real file system and fs.watch are the boundary, as on every platform the service runs.
+// Each reader follows the service-owned inbox from its own resume seq, including lines appended while it runs.
 
 const dirs = stateDirFixture()
 const open: ApplicationTopicRegistration[] = []
@@ -90,50 +88,27 @@ describe("registering an application topic", () => {
     expect((await first).body).toEqual({ hello: true })
   })
 
-  test("#given a live registration #when a second consumer registers the same topic #then it is refused already_registered and the first keeps it", async () => {
+  test("starting and stopping a reader creates no subscriber state", async () => {
     const stateDir = dirs.make()
     const first = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
     if (first.kind !== "registered") throw new Error("first not registered")
     open.push(first.registration)
-    expect(registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })).toMatchObject({
-      kind: "refused",
-      code: "already_registered",
-    })
-    const other = registerApplicationTopic({ stateDir, topic: "other", afterSeq: 0, onMessage: () => {} })
-    expect(other.kind).toBe("registered")
-    if (other.kind === "registered") open.push(other.registration)
+    const records = join(stateDir, "machine", "topic-registrations")
+    expect(existsSync(records)).toBe(false)
+    await first.registration.stop()
+    expect(existsSync(records)).toBe(false)
   })
 
-  test("#given a registration #when it stops #then its registration file is gone and the topic registers again", async () => {
+  test("a legacy registration naming a live process is ignored and left alone", async () => {
     const stateDir = dirs.make()
+    const records = join(stateDir, "machine", "topic-registrations")
+    mkdirSync(records, { recursive: true })
+    const path = join(records, "chat.json")
+    writeFileSync(path, JSON.stringify({ id: "legacy", pid: process.pid }))
     const first = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
     if (first.kind !== "registered") throw new Error("first not registered")
     await first.registration.stop()
-    expect(existsSync(first.registration.registrationPath)).toBe(false)
-    const again = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
-    expect(again.kind).toBe("registered")
-    if (again.kind === "registered") open.push(again.registration)
-  })
-
-  test("#given its registration file was replaced by another holder #when the first registration stops #then the other holder's file stays", async () => {
-    const stateDir = dirs.make()
-    const first = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
-    if (first.kind !== "registered") throw new Error("first not registered")
-    writeFileSync(first.registration.registrationPath, JSON.stringify({ id: "someone-else", pid: 1 }))
-    await first.registration.stop()
-    expect(existsSync(first.registration.registrationPath)).toBe(true)
-  })
-
-  test("#given a registration file left by a process that is gone #when a consumer registers #then it takes the topic over", async () => {
-    const stateDir = dirs.make()
-    const first = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
-    if (first.kind !== "registered") throw new Error("first not registered")
-    const path = first.registration.registrationPath
-    await first.registration.stop()
-    writeFileSync(path, JSON.stringify({ id: "stale", pid: 2_147_483_646 }))
-    const taken = registerApplicationTopic({ stateDir, topic: "chat", afterSeq: 0, onMessage: () => {} })
-    expect(taken.kind).toBe("registered")
-    if (taken.kind === "registered") open.push(taken.registration)
+    expect(await Bun.file(path).json()).toEqual({ id: "legacy", pid: process.pid })
   })
 
   test("#given a topic outside the service's rule #when it registers #then it is refused invalid_topic and nothing is written", () => {

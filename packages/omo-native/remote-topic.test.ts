@@ -68,6 +68,18 @@ describe("omo remote topic", () => {
     expect(watched.err.join("\n")).toContain("--after 1")
   })
 
+  test("watches print each caller's own history and resume sequence", async () => {
+    const owner = await onOwner()
+    await run(["topic", "send", PEER, "chat", "1"], owner.stateDir)
+    await run(["topic", "send", PEER, "chat", "2"], owner.stateDir)
+    const watches = await Promise.all([
+      run(["topic", "watch", "chat", "--after", "0", "--count", "2", "--json"], owner.stateDir),
+      run(["topic", "watch", "chat", "--after", "1", "--count", "1", "--json"], owner.stateDir),
+    ])
+    expect(watches.map((watch) => watch.code)).toEqual([REMOTE_EXIT.ok, REMOTE_EXIT.ok])
+    expect(watches.map((watch) => watch.out.map((line) => JSON.parse(line).seq))).toEqual([[1, 2], [2]])
+  })
+
   test("#given a body that is not JSON, or a missing argument #when topic runs #then it is a usage error and nothing is sent", async () => {
     const owner = await onOwner()
     expect((await run(["topic", "send", PEER, "chat", "not json"], owner.stateDir)).code).toBe(REMOTE_EXIT.usage)

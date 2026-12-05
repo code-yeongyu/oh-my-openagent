@@ -15,6 +15,7 @@ import {
 } from "node:fs"
 
 import { posix, win32 } from "node:path"
+import { platformSecure } from "@oh-my-opencode/device-service-core/owner-only"
 import lockfile from "proper-lockfile"
 
 import type { ConfigFiles } from "./types"
@@ -81,6 +82,7 @@ export const NODE_CONFIG_FILES: Required<ConfigFiles> = {
     mkdirSync(path, { recursive: true, ...(mode === undefined ? {} : { mode }) })
   },
   setMode: (path, mode) => chmodSync(path, mode),
+  secure: (path, kind) => platformSecure(path, kind, "existing"),
   createDurably: (path, content, mode) => {
     const descriptor = openSync(path, "wx", mode ?? 0o666)
     try {

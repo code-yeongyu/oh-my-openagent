@@ -92,7 +92,7 @@ describe("CI fast-path classifier", () => {
       event: "push",
       message: "Merge pull request #6955 from code-yeongyu/release/v5.0.0-beta.8-source-state",
       paths: ["package.json", "bun.lock"],
-      expected: { generatedReleasePush: true, webOnly: false, runHeavy: false },
+      expected: { generatedReleasePush: true, webOnly: false, runHeavy: true },
     },
     {
       name: "direct release commit",
@@ -290,6 +290,8 @@ describe("CI fast-path workflow wiring", () => {
     expect(String(schema["if"])).toContain("refs/heads/master")
     expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.generated_release_push == 'false'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.web_only == 'false'")
   })
 
   test("keeps the Web CI path contract aligned with classifier inputs", () => {

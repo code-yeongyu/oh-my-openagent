@@ -15,6 +15,7 @@ import { interruptOver } from "./interrupt"
 import { ControlRefusal, refuse, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
 import { waitForTurnEnd } from "./wait-settled"
 import { displayedThread } from "./relay-session-host"
+import type { ThreadToolSurfaceOptions } from "../tools/ports"
 import { threadRow } from "../tools/thread-row"
 
 const isObject = (value: unknown): value is JsonObject =>
@@ -42,6 +43,7 @@ const THINKING_LEVEL_UNSUPPORTED =
 export function createRelayControl(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
+  waitTimers?: ThreadToolSurfaceOptions["waitTimers"],
 ): SessionControl & Required<Pick<SessionControl, "waitSettled" | "readEntryPage">> {
   const { device, session_id: sessionId } = row
   const commandOutcome = async (rpc: JsonObject, options?: { readonly fresh?: boolean }) => {
@@ -166,6 +168,7 @@ export function createRelayControl(
         // omo#14130 review round 2 (M2): inside a tool call the wait leaves the transcript read after it its share.
         waitWithinCallBudget(timeoutMs),
         signal,
+        waitTimers,
       ),
     running: async () => row.state === "running" || (await command({ type: "get_state" }))["isStreaming"] === true,
     setArchived: async (archived) => {

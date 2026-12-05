@@ -506,7 +506,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
         throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
       const target = endpoint
       const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
-      return { ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))), endpoint }
+      return {
+        ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))),
+        endpoint,
+      }
     },
     sessionCommand: (device, key, rpc, options) =>
       followDelegatedCommand(
