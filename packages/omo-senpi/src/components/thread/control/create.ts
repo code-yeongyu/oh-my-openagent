@@ -14,7 +14,6 @@ import type {
   ThreadToolResult,
 } from "../contracts"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
-import { refusal as refusalText } from "../refusal-texts"
 import type { DeliveryTarget } from "../gateway/transport"
 import { checkInitialSkills } from "../initial-skills"
 import { createdDeviceRow } from "../remote/address-book"
@@ -29,7 +28,6 @@ import { resolve } from "../address/lazy"
 import {
   addressBook,
   failure,
-  failureResult,
   noteCause,
   sendAddressBook,
   sendBookFor,
@@ -139,8 +137,11 @@ export async function createThread(
     const skills =
       value.skills === undefined || value.skills.length === 0 ? undefined : checkInitialSkills(value.skills)
     if (skills?.kind === "invalid")
-      return failureResult(
-        refusalText("control.create_skill_names", { names: skills.names.join(", ") }, { invalid: skills.names }),
+      return failure(
+        "invalid_arguments",
+        `Not a skill name: ${skills.names.join(", ")}. Pass the names of installed skills, never a path or text.`,
+        "Pass skill names as listed by the skill index.",
+        { invalid: skills.names },
       )
     const loaded = skills?.kind === "ok" ? skills.names : undefined
     const entries = toThreadAddressEntries(addressBook(options, current))
@@ -479,14 +480,10 @@ async function promptThatRan(
   const waitingOn = delivery.kind === "queued" ? delivery.waiting_on : undefined
   const where = local ? "" : ` on device ${thread.device}`
   return {
-    not_started: refusalText(
-      "control.create_prompt_not_started",
-      {
-        thread: thread.thread_id,
-        where,
-        state,
-        waiting: waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`,
-      },
+    not_started: threadToolFailure(
+      "prompt_not_started",
+      `Thread ${thread.thread_id} was created${where}, but its first prompt did not start a turn (its delivery is ${state}${waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`}).`,
+      `The thread exists: read it with thread_read (tool.thread_read({ thread }) in an eval cell) to see whether the prompt ran, then send the prompt again with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell) if it did not. Do not create the thread again.`,
       {
         thread: thread.thread_id,
         ...(thread.device === undefined ? {} : { device: thread.device }),
@@ -674,20 +671,20 @@ async function firstPrompt(
     return {
       error:
         refusal === undefined
-          ? refusalText(
-              "control.create_prompt_undelivered",
-              { thread: thread.thread_id, error: message },
+          ? threadToolFailure(
+              "internal_error",
+              `The thread was created, but its first prompt was not delivered: ${message}.`,
+              `Send it with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell); read the thread first if the prompt may have arrived.`,
               { thread: thread.thread_id },
             )
-          : refusalText(
-              "control.create_prompt_schema_too_new",
-              {
-                thread: thread.thread_id,
-                supported: String(
-                  (error as { readonly details?: { readonly supported?: unknown } }).details?.supported,
-                ),
-                found: String((error as { readonly details?: { readonly found?: unknown } }).details?.found),
-              },
+          : threadToolFailure(
+              refusal.code,
+              `The thread was created, but its first prompt was not delivered: this omo build reads gateway schema ${
+                (error as { readonly details?: { readonly supported?: unknown } }).details?.supported
+              }, while this machine's gateway store is at schema ${
+                (error as { readonly details?: { readonly found?: unknown } }).details?.found
+              }: a newer omo build already upgraded it.`,
+              `Update omo with \`omo update\`, then send the prompt with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell).`,
               { ...refusal.details, thread: thread.thread_id },
             ),
     }

@@ -7,8 +7,7 @@ import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports
 import type { ThreadSummary } from "../contracts"
 import { terminalClosesOnlyGracefully } from "./close-ladder"
 import { interruptOver } from "./interrupt"
-import { refusal } from "../refusal-texts"
-import { refuse, refuseWith, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
+import { refuse, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
 import { waitForTurnEnd } from "./wait-settled"
 
 const THINKING_LEVEL_UNSUPPORTED = "thinking_level_unsupported:"
@@ -37,7 +36,12 @@ export function createLocalControl(
       if (session.endpoint_kind === "tui" && closeOptions?.graceful !== true)
         throw terminalClosesOnlyGracefully(threadId, "close_session")
       if (port.closeSession === undefined)
-        throw refuseWith(refusal("control.close_not_accepted", { thread: threadId }, { command: "close_session" }))
+        throw refuse(
+          "unsupported",
+          `The host holding thread ${threadId} does not accept close requests.`,
+          "Update omo on this device and restart its host.",
+          { command: "close_session" },
+        )
 
       return await callMutation(port.closeSession, routing, threadId, closeOptions)
     },
@@ -68,12 +72,20 @@ export function createLocalControl(
     waitSettled: async (timeoutMs, signal) => {
       const { watchSession } = port
       if (watchSession === undefined)
-        throw refuseWith(refusal("control.wait_unsupported", { thread: threadId }, { command: "subscribe_sessions" }))
+        throw refuse(
+          "unsupported",
+          `The host holding thread ${threadId} cannot report when its turn ends.`,
+          "Update omo on this device and restart its host.",
+          { command: "subscribe_sessions" },
+        )
       return await waitForTurnEnd(
         (handlers) => watchSession(routing, handlers, threadId),
         (reason) =>
-          refuseWith(
-            refusal("control.status_refused", { thread: threadId, reason }, { command: "subscribe_sessions", reason }),
+          refuse(
+            "unsupported",
+            `The endpoint holding thread ${threadId} refused to report its status (${reason}).`,
+            "Update omo on this device and restart its host.",
+            { command: "subscribe_sessions", reason },
           ),
         timeoutMs,
         signal,
@@ -86,7 +98,12 @@ export function createLocalControl(
       (await port.getState(routing)).isStreaming === true,
     setArchived: async (archived) => {
       const unsupported = () =>
-        refuseWith(refusal("control.archive_unsupported", { thread: threadId }, { command: "set_session_archived" }))
+        refuse(
+          "unsupported",
+          `The engine holding thread ${threadId} does not know set_session_archived: it runs a senpi from before archived threads.`,
+          "Update omo on this device and restart the session's host or terminal, then retry.",
+          { command: "set_session_archived" },
+        )
       if (port.setSessionArchived === undefined) throw unsupported()
       try {
         await callMutation(port.setSessionArchived, routing, archived, threadId)
