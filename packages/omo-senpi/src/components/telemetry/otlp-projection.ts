@@ -3,6 +3,7 @@ import { isOtlpEvent, type OtlpEvent } from "./otlp-events"
 export { isOtlpEvent } from "./otlp-events"
 
 import { OMO_NATIVE_EVENT_SCHEMAS, type OmoNativePropertySchema } from "./event-schemas"
+import { isValueListWireKey, knownValueList } from "./otlp-value-list"
 import { pinnedModelId } from "./pinned-model-ids"
 
 // Derived from omo-telemetry origin/main 13c6e61b40c49141868e7430e02a7b4b949d0c5d:
@@ -160,6 +161,14 @@ const EVENT_FIELDS: Readonly<Record<OtlpEvent, Readonly<Record<string, string>>>
     modeled_wallclock_saved_ms: "omo.modeled_wallclock_saved_ms",
     non_eval_joined_calls: "omo.non_eval_joined_calls",
     non_eval_saved_round_trips: "omo.non_eval_saved_round_trips",
+    non_eval_wave_size_b1: "omo.non_eval_wave_size_b1",
+    non_eval_wave_size_b2: "omo.non_eval_wave_size_b2",
+    non_eval_wave_size_b3: "omo.non_eval_wave_size_b3",
+    non_eval_wave_size_b4: "omo.non_eval_wave_size_b4",
+    non_eval_wave_size_b5: "omo.non_eval_wave_size_b5",
+    non_eval_wave_size_b6: "omo.non_eval_wave_size_b6",
+    non_eval_wave_size_b7: "omo.non_eval_wave_size_b7",
+    non_eval_wave_size_b8: "omo.non_eval_wave_size_b8",
     non_eval_waves_multi: "omo.non_eval_waves_multi",
     non_eval_waves_total: "omo.non_eval_waves_total",
     schema_kind: "omo.schema_kind",
@@ -197,15 +206,18 @@ const EVENT_FIELDS: Readonly<Record<OtlpEvent, Readonly<Record<string, string>>>
   },
   session_started: {
     configured_provider_count: "omo.configured_provider_count",
+    connected_account_count: "omo.connected_account_count",
     cpu_count: "omo.cpu_count",
     default_model: "omo.default_model",
     default_provider: "omo.default_provider",
     memory_bucket: "omo.memory_bucket",
     model_count: "omo.model_count",
     provider_count: "omo.provider_count",
+    providers: "omo.providers",
     session_role: "omo.session.role",
     signed_in_provider_count: "omo.signed_in_provider_count",
     reason: "omo.start_trigger",
+    utc_offset_minutes: "omo.utc_offset_minutes",
     $session_id: "session.id",
   },
   session_summary: {
@@ -411,7 +423,10 @@ export const projectOtlpEvent: OtlpWireProjection = (event, properties) => {
     if (wire === "omo.start_trigger" && (typeof value !== "string" || !START_TRIGGERS[event]?.includes(value))) continue
     if (wire === "omo.suppression_cause" && (typeof value !== "string" || !SUPPRESSION_CAUSES.includes(value))) continue
     if (wire === "omo.custom_category_count" && (typeof value !== "number" || value < 0 || value > 1e9)) continue
-    if (typeof value === "string" && MODEL_WIRE_KEYS.has(wire)) {
+    if (typeof value === "string" && isValueListWireKey(wire)) {
+      const list = knownValueList(wire, value)
+      if (list !== undefined) attributes[wire] = list
+    } else if (typeof value === "string" && MODEL_WIRE_KEYS.has(wire)) {
       attributes[wire] = pinnedModelId(value)
     } else if (typeof value === "string" && RANKED_MODEL_WIRE_KEYS.has(wire)) {
       attributes[wire] = value === "none" ? value : pinnedModelId(value)

@@ -1,5 +1,5 @@
 import type { OmoNativeEventName, OmoNativePropertySchema } from "./event-schemas"
-import { ALL_KNOWN_MODEL_IDS } from "./model-vocabulary"
+import { ALL_KNOWN_MODEL_IDS, KNOWN_PROVIDERS } from "./model-vocabulary"
 
 /**
  * The constraints sidecar of the telemetry schema artifact (plan D-I): every string property gets a
@@ -14,6 +14,8 @@ import { ALL_KNOWN_MODEL_IDS } from "./model-vocabulary"
 export type PropertyConstraint = {
   readonly values?: readonly string[]
   readonly pattern?: string
+  /** A comma list of names from `values` (name:count pairs when counted); the collector keeps only known names. */
+  readonly list?: { readonly counted: boolean; readonly max_items: number }
   readonly integer?: boolean
   readonly min?: number
   readonly max?: number
@@ -69,6 +71,8 @@ const UTC_OFFSET_MINUTES = { integer: true, min: -720, max: 840 } as const
 // The rung of a builtin fallback chain a category resolved to; chains are a handful of rungs long.
 const CHAIN_DEPTH = { integer: true, min: 0, max: 99 } as const
 
+const PROVIDER_KINDS: readonly string[] = [...KNOWN_PROVIDERS, "custom"]
+
 const STRING_CONSTRAINTS: Readonly<Record<string, PropertyConstraint>> = {
   $session_id: { pattern: SESSION_ID_PATTERN },
   day_utc: { pattern: DAY_UTC_PATTERN },
@@ -77,6 +81,9 @@ const STRING_CONSTRAINTS: Readonly<Record<string, PropertyConstraint>> = {
   crashed_bun_version: { pattern: VERSION_PATTERN },
   crashed_engine_version: { pattern: VERSION_PATTERN },
   crashed_omo_version: { pattern: VERSION_PATTERN },
+  // Provider kinds as the session inventory renders them: shipped provider ids, unknown ones folded into custom.
+  providers: { values: PROVIDER_KINDS, list: { counted: false, max_items: 64 } },
+  connected_account_count: { values: PROVIDER_KINDS, list: { counted: true, max_items: 64 } },
 }
 
 /** A model id slot: the shipped model vocabulary or `custom`, the same masking the PostHog events use. */
@@ -88,10 +95,8 @@ const MODEL_ID: PropertyConstraint = { values: [...ALL_KNOWN_MODEL_IDS, "custom"
  * the wire rather than renamed or reshaped on the live PostHog path. The direct events keep it unchanged.
  */
 export const OTEL_EXCLUDED_PROPERTIES: Readonly<Record<string, string>> = {
-  connected_account_count: "a kind:count list; fits no safe shape",
-  providers: "a comma-joined provider list; fits no safe shape",
-  timezone: "an IANA zone name; fits no safe shape",
-  non_eval_wave_size_histogram: "an encoded histogram string; fits no safe shape",
+  timezone: "an IANA zone name; the wire carries utc_offset_minutes instead (#15976)",
+  non_eval_wave_size_histogram: "an encoded histogram string; the wire carries its eight buckets as integers, which the relay joins back (#15976)",
 }
 
 /**
@@ -114,7 +119,8 @@ export function numberConstraint(property: string): PropertyConstraint {
   if (property === "exit_code") return EXIT_CODE
   if (property === "utc_offset_minutes") return UTC_OFFSET_MINUTES
   if (/^cat_[a-z_]+_depth$/.test(property)) return CHAIN_DEPTH
-  if (/^wave_size_/.test(property) || property === "custom_provider_count") return INTEGER_COUNT
+  if (/^wave_size_/.test(property) || /^non_eval_wave_size_b[1-8]$/.test(property)) return INTEGER_COUNT
+  if (property === "custom_provider_count") return INTEGER_COUNT
   if (property === "turn_index" || property === "first_turn_index" || property === "last_turn_index") return TURN_INDEX
   if (/(?:^|_)cost_usd$/.test(property)) return COST_USD
   if (/_tokens(?:_|$)/.test(property)) return TOKENS
