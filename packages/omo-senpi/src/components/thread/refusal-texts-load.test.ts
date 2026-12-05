@@ -15,7 +15,7 @@ const ENTRIES = [
   source("../../../../omo-native/remote-sdk.ts"),
 ]
 const REGISTRY = source("./refusal-texts.ts")
-const PROBE = { id: "control.close_no_time", slots: { thread: "probe-thread" } } as const
+const PROBE = { id: "address.no_device", slots: { typed: "probe-device" } } as const
 
 const CHILD = `
 for (const entry of ${JSON.stringify(ENTRIES)}) await import(entry)
