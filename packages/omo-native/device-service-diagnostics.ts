@@ -19,7 +19,7 @@ export type DeviceServiceDiagnostics = {
   readonly pendingUpdate: PendingDeviceServiceUpdate | undefined
 }
 
-/** What `omo doctor` reports about the device service, read the way the service itself resolves its state dir. */
+/** What the doctor command reports about the device service, read the way the service itself resolves its state dir. */
 export function readDeviceServiceDiagnostics(
   options: {
     readonly env?: Readonly<Record<string, string | undefined>>

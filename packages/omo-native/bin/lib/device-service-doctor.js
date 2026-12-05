@@ -2,8 +2,9 @@
 // omo#16122, omo#16139: non-blocking device-service diagnostics for the doctor command.
 // Emits findings only when a real defect is observed (the Windows \OmO\RelayDaemon task disabled, or a staged
 // device-service release newer than the running version), so healthy output stays silent. The state dir, the task
-// query and the staged-release read are device-service-core's own (readDeviceServiceDiagnostics in the service-auth
-// bundle), so the doctor reads exactly what the service and `omo remote status` read.
+// query and the staged-release read are device-service-core's own (readDeviceServiceDiagnostics, bundled into
+// device-service-diagnostics.generated.js), so the doctor reads exactly what the service and `omo remote status` read.
+import { readDeviceServiceDiagnostics } from "./device-service-diagnostics.generated.js"
 import { finding } from "./diagnostics-findings.js"
 
 /** @typedef {import("../../device-service-diagnostics").DeviceServiceDiagnostics} DeviceServiceDiagnostics */
@@ -12,7 +13,7 @@ import { finding } from "./diagnostics-findings.js"
  * @param {{ env?: NodeJS.ProcessEnv; homeDir?: string; platform?: NodeJS.Platform; read?: (options: { env?: NodeJS.ProcessEnv; home?: string; platform?: NodeJS.Platform }) => DeviceServiceDiagnostics | Promise<DeviceServiceDiagnostics> }} [options]
  */
 export async function deviceServiceDoctorFindings(options = {}) {
-  const read = options.read ?? (await import("./service-auth.generated.js")).readDeviceServiceDiagnostics
+  const read = options.read ?? readDeviceServiceDiagnostics
   const diagnostics = await read({
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.homeDir === undefined ? {} : { home: options.homeDir }),
