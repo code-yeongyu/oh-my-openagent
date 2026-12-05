@@ -2,10 +2,10 @@
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { numberField, repoField, writes } from "./fields.ts";
 import type { GitHub, Repo } from "./http.ts";
-import { at, nodes, str } from "./read.ts";
+import { at, bool, nodes, str } from "./read.ts";
 
 const LINKED = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){
-linkedBranches(first:100){nodes{ref{name target{oid} repository{nameWithOwner}}}}}}}`;
+linkedBranches(first:100){pageInfo{hasNextPage} nodes{ref{name target{oid} repository{nameWithOwner}}}}}}}`;
 
 const TARGET = `query($owner:String!,$name:String!,$number:Int!,$bOwner:String!,$bName:String!,$base:String!,$hasBase:Boolean!){
 repository(owner:$owner,name:$name){issue(number:$number){id}}
@@ -72,6 +72,7 @@ export const developOp = (gh: GitHub) =>
         return {
           repo: r.full,
           number,
+          truncated: bool(issue, "linkedBranches", "pageInfo", "hasNextPage"),
           items: nodes(issue, "linkedBranches").map((n) =>
             branchOf(at(n, "ref")),
           ),

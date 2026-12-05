@@ -6,6 +6,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
@@ -16,16 +17,19 @@ import type { MemberOf } from "./members"
 import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
+import { deviceServiceTopics } from "./device-service-topics"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
 import { stoppedBy, waitSignal } from "./wait-signal"
+import { endpointMembers } from "../device-service/endpoints"
+import { resolveAgentHome } from "../../agent-home/resolve-agent-home"
 
 type Env = Readonly<Record<string, string | undefined>>
 
 // The shipped call takes its signal in the first argument; the root's call takes its input there and its wait options
 // (signal, deadline_ms) in the second. A call with a second argument is the root's.
-function serviceStatus(api: DeviceServiceApi): DeviceServiceApi["status"] {
+function serviceStatus(api: Pick<DeviceServiceApi, "status">): DeviceServiceApi["status"] {
   return (first?: { readonly signal?: AbortSignal }, second?: CallOptions) => {
     if (second === undefined) return api.status(first)
     const signal = waitSignal(second)
@@ -148,6 +152,7 @@ export function shippedNamespaces(options: {
   readonly stateDir: () => string | undefined
   readonly cwd: string
   readonly home?: string
+  readonly agentDir?: string
   readonly signInProcess?: SignInProcess
   readonly deviceServiceStatus?: DeviceServiceStatusPort
   readonly remoteTimers?: DeviceListing["timers"]
@@ -155,6 +160,7 @@ export function shippedNamespaces(options: {
   readonly loadConfigRuntime?: RuntimeFileLoaders["loadConfigRuntime"]
   readonly enrollPorts?: Partial<Omit<EnrollPorts, "origin">>
   readonly loadEnrollRuntime?: RuntimeFileLoaders["loadEnrollRuntime"]
+  readonly loadTopicsRuntime?: RuntimeFileLoaders["loadTopicsRuntime"]
   readonly onUnexpected?: UnexpectedPort
   readonly principal: OmoPrincipal
   readonly signIn?: InProcessSignIn
@@ -178,6 +184,23 @@ export function shippedNamespaces(options: {
   const deviceService = createDeviceServiceApi({
     stateDir,
     ...(options.deviceServiceStatus === undefined ? {} : { status: options.deviceServiceStatus }),
+  })
+  const topics = deviceServiceTopics({
+    stateDir,
+    version: createOmoNativeProductConfig().packageVersion,
+    ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
+    ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
+  })
+  const endpoints = endpointMembers({
+    stateDir,
+    ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
+    agentDir: () =>
+      options.agentDir ??
+      resolveAgentHome({
+        env: options.env,
+        ...(options.home === undefined ? {} : { homeDir: options.home }),
+      }),
   })
   let enrollPorts: EnrollPorts | undefined
   // One loader for the enroll row: devices.enroll and devices.revoke both take their body from it.
@@ -231,6 +254,10 @@ export function shippedNamespaces(options: {
         return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
       },
       "deviceService.status": serviceStatus(deviceService),
+      "deviceService.topics.send": topics.send,
+      "deviceService.topics.subscribe": topics.subscribe,
+      "deviceService.endpoints": endpoints.endpoints,
+      "deviceService.unregisterEndpoint": endpoints.unregisterEndpoint,
       "config.status": config.status,
       "config.explain": config.explain,
       "config.check": config.check,
@@ -239,6 +266,9 @@ export function shippedNamespaces(options: {
       "config.revert": config.revert,
     },
     legacy: ["account.signIn"],
-    close: options.access.close,
+    close: () => {
+      options.access.close()
+      topics.close()
+    },
   }
 }

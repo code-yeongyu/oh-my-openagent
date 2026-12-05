@@ -80,6 +80,14 @@ function entriesOf(lines: readonly string[], block: Block): Entry[] {
   return entries
 }
 
+/**
+ * The `<command> <verb>` usage entries a native route introduces: the route itself, and for a route under a verb of its
+ * own (`remote topic send`) that two-word parent too, since a usage block names an entry by its first word (#16192).
+ */
+export function routeVerbs(route: readonly string[]): string[] {
+  return route.length > 2 ? [route.join(" "), route.slice(0, 2).join(" ")] : [route.join(" ")]
+}
+
 // The verbs the head's block inserts among the merge base's, which keep their order; undefined when a verb of the merge
 // base is missing, moved or renamed.
 function insertedVerbs(before: readonly Entry[], after: readonly Entry[]): string[] | undefined {

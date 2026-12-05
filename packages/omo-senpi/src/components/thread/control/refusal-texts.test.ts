@@ -14,8 +14,8 @@ type Golden = {
 }
 
 const UPDATE_HERE = "Update omo on this device and restart its host."
-const UNREACHABLE_NEXT =
-  "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device."
+const NO_ROUTE_NEXT =
+  "Close thread dur-1 on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device."
 
 const GOLDENS: readonly Golden[] = [
   {
@@ -208,46 +208,18 @@ const GOLDENS: readonly Golden[] = [
     next: "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) and fork a thread it lists.",
   },
   {
-    id: "control.relay_made_unowned",
+    id: "control.relay_made_no_route",
     slots: { device: "b", thread: "dur-1", reason: "route_unlisted" },
     message:
-      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and its open named no routing id to end it by: it is left with no live owner.",
-    next: UNREACHABLE_NEXT,
+      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and no command from this device can reach it to end it: it is left there with no live owner.",
+    next: NO_ROUTE_NEXT,
   },
   {
-    id: "control.relay_made_unowned_worktree",
+    id: "control.relay_made_no_route_worktree",
     slots: { device: "b", thread: "dur-1", reason: "route_unlisted", worktree: "/w/wt" },
     message:
-      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and its open named no routing id to end it by: it is left with no live owner. The worktree /w/wt made for it is still on that device.",
-    next: UNREACHABLE_NEXT,
-  },
-  {
-    id: "control.relay_made_end_failed",
-    slots: { device: "b", thread: "dur-1", reason: "route_unlisted" },
-    message:
-      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and ending it there failed: it is left with no live owner.",
-    next: UNREACHABLE_NEXT,
-  },
-  {
-    id: "control.relay_made_end_failed_worktree",
-    slots: { device: "b", thread: "dur-1", reason: "route_unlisted", worktree: "/w/wt" },
-    message:
-      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and ending it there failed: it is left with no live owner. The worktree /w/wt made for it is still on that device.",
-    next: UNREACHABLE_NEXT,
-  },
-  {
-    id: "control.relay_open_unreachable",
-    slots: { device: "b", reason: "route_unlisted" },
-    message:
-      "Device b took the open, but its route does not reach the session it made (route_unlisted): no thread host there that this account reaches takes new threads. Nothing was left behind.",
-    next: UNREACHABLE_NEXT,
-  },
-  {
-    id: "control.relay_open_unreachable_worktree",
-    slots: { device: "b", reason: "route_unlisted", worktree: "/w/wt" },
-    message:
-      "Device b took the open, but its route does not reach the session it made (route_unlisted): no thread host there that this account reaches takes new threads. The worktree /w/wt made for it is still on that device.",
-    next: UNREACHABLE_NEXT,
+      "Device b made thread dur-1, but its route does not reach it (route_unlisted), and no command from this device can reach it to end it: it is left there with no live owner. The worktree /w/wt made for it is still on that device.",
+    next: NO_ROUTE_NEXT,
   },
   {
     id: "control.relay_reopen_unreachable",

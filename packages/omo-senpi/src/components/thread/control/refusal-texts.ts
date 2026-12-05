@@ -5,8 +5,8 @@ const LIST_ALL_THEN_OPEN =
   "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then open the thread by the id it lists."
 const LIST_ALL_FIND_NEW =
   "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the new thread."
-const UNREACHABLE_NEXT =
-  "Start omo on that device (an omo session, or omo daemon run), or create the thread on another device."
+const NO_ROUTE_NEXT =
+  "Close thread {thread} on that device itself, then start omo there (an omo session, or omo daemon run), or create the thread on another device."
 const THINKING_NEXT = "Choose a level from the supported list and retry."
 const WORKTREE_LEFT = " The worktree {worktree} made for it is still on that device."
 
@@ -188,38 +188,16 @@ export const CONTROL_TEXTS = {
     next_action:
       "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) and fork a thread it lists.",
   },
-  "control.relay_made_unowned": {
+  "control.relay_made_no_route": {
     code: "host_unavailable",
     message:
-      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and its open named no routing id to end it by: it is left with no live owner.",
-    next_action: UNREACHABLE_NEXT,
+      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.",
+    next_action: NO_ROUTE_NEXT,
   },
-  "control.relay_made_unowned_worktree": {
+  "control.relay_made_no_route_worktree": {
     code: "host_unavailable",
-    message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and its open named no routing id to end it by: it is left with no live owner.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_made_end_failed": {
-    code: "host_unavailable",
-    message:
-      "Device {device} made thread {thread}, but its route does not reach it ({reason}), and ending it there failed: it is left with no live owner.",
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_made_end_failed_worktree": {
-    code: "host_unavailable",
-    message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and ending it there failed: it is left with no live owner.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_open_unreachable": {
-    code: "host_unavailable",
-    message:
-      "Device {device} took the open, but its route does not reach the session it made ({reason}): no thread host there that this account reaches takes new threads. Nothing was left behind.",
-    next_action: UNREACHABLE_NEXT,
-  },
-  "control.relay_open_unreachable_worktree": {
-    code: "host_unavailable",
-    message: `Device {device} took the open, but its route does not reach the session it made ({reason}): no thread host there that this account reaches takes new threads.${WORKTREE_LEFT}`,
-    next_action: UNREACHABLE_NEXT,
+    message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.${WORKTREE_LEFT}`,
+    next_action: NO_ROUTE_NEXT,
   },
   "control.relay_reopen_unreachable": {
     code: "not_resumable",

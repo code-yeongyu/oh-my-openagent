@@ -6,6 +6,7 @@ import { join } from "node:path"
 import type { Credentials } from "@oh-my-opencode/account-core"
 import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
 import { SOCKET_FILE } from "../../../../device-service-core/src/local-api/access.ts"
+import { readEndpointPort } from "../../../../device-service-core/src/local-api/transport.ts"
 import {
   defaultWorld,
   PEER,
@@ -215,7 +216,7 @@ describe("omo SDK remote create: what the default surface connects to", () => {
     const home = tempDir("omo-sdk-remote-")
     const origin = "https://accounts.omo.test"
     await studioUnder(home)
-    const socket = join(deviceServiceStateDir(process.platform, {}, home), SOCKET_FILE)
+    const stateDir = deviceServiceStateDir(process.platform, {}, home)
     const connects = spyOn(net.Socket.prototype, "connect")
     const routes: string[] = []
     const fetched = spyOn(globalThis, "fetch").mockImplementation((async (input: Request | string | URL) => {
@@ -245,7 +246,12 @@ describe("omo SDK remote create: what the default surface connects to", () => {
         }),
         ...fetched.mock.calls.map(([input]) => new URL(input instanceof Request ? input.url : String(input)).origin),
       ])
-      expect(targets).toEqual(new Set([`unix:${socket}`, origin]))
+      // The device service listens on its state dir's socket, or on win32 on the loopback port its endpoint record names.
+      const service =
+        process.platform === "win32"
+          ? `tcp:127.0.0.1:${readEndpointPort(stateDir)}`
+          : `unix:${join(stateDir, SOCKET_FILE)}`
+      expect(targets).toEqual(new Set([service, origin]))
     } finally {
       connects.mockRestore()
       fetched.mockRestore()

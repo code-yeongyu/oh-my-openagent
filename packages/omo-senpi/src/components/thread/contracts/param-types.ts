@@ -8,6 +8,7 @@ import type { ThreadThinkingLevel } from "./results"
 type DeliveryMode = "auto" | "steer" | "follow_up"
 
 export type ThreadCreateInput = {
+  deadline_ms?: number
   resume?: true
   all_scope?: boolean
   thread?: string
@@ -31,20 +32,26 @@ export type ThreadListInput = {
   all_scope?: boolean
   state?: ("opening" | "running" | "idle" | "held" | "unknown" | "inactive" | "archived")[]
   children_of?: string
+  query?: string
+  limit?: number
   idempotency_key?: string
 }
 
 export type ThreadReadInput = {
+  deadline_ms?: number
   thread: string
   delivery_id?: string
   cursor?: string
   max_bytes?: number
+  limit?: number
+  from_start?: boolean
   wait_ms?: number
   all_scope?: boolean
   idempotency_key?: string
 }
 
 export type ThreadSendInput = {
+  deadline_ms?: number
   thread: string
   message: string
   delivery?: DeliveryMode
@@ -75,6 +82,7 @@ export type ThreadCloseInput = {
 }
 
 export type ThreadHandoffInput = {
+  deadline_ms?: number
   thread: string
   match?: "exact" | "fuzzy"
   message: string
@@ -97,13 +105,14 @@ export type ThreadSetModelInput = {
   thread: string
   model: string
   provider?: string
+  reasoning?: ThreadThinkingLevel
   all_scope?: boolean
   idempotency_key?: string
 }
 
 export type ThreadSetReasoningInput = {
   thread: string
-  level: ThreadThinkingLevel
+  reasoning: ThreadThinkingLevel
   scope?: "session" | "turn"
   all_scope?: boolean
   idempotency_key?: string

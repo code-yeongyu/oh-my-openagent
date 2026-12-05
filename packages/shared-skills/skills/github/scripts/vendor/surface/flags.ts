@@ -93,6 +93,8 @@ const scalar = (schema: JsonSchema, raw: string, flag: string): unknown => {
 export type Parsed = {
   readonly input: Readonly<Record<string, unknown>>;
   readonly help: boolean;
+  /** `--pick a,b.c`: the dotted paths of the result to print, or undefined for all of it. */
+  readonly pick: readonly string[] | undefined;
 };
 
 export const parseFlags = async (
@@ -108,6 +110,17 @@ export const parseFlags = async (
   let base: Readonly<Record<string, unknown>> = {};
   const given: Record<string, unknown> = {};
   let help = false;
+  let pick: string[] | undefined;
+  let stdinTaken = false;
+  const stdinOnce = (flag: string) => {
+    if (stdinTaken)
+      throw new SurfaceError(
+        "usage",
+        `--${flag} -: stdin is already read by another input`,
+      );
+    stdinTaken = true;
+    return readStdin();
+  };
   for (let at = 0; at < argv.length; at += 1) {
     const token = argv[at] ?? "";
     if (token === "--help" || token === "-h") {
@@ -130,13 +143,20 @@ export const parseFlags = async (
       at += 1;
       return value;
     };
+    if (name === "pick") {
+      pick = next()
+        .split(",")
+        .map((each) => each.trim())
+        .filter((each) => each !== "");
+      continue;
+    }
     if (name === "json" || name === "input") {
       const source = next();
       const text =
         name === "json"
           ? source
           : source === "-"
-            ? await readStdin()
+            ? await stdinOnce(name)
             : await Bun.file(source).text();
       const value = parseJson(text, `--${name}`);
       if (!isObject(value))
@@ -158,6 +178,19 @@ export const parseFlags = async (
       given[negated.name] = false;
       continue;
     }
+    const fromFile = name.endsWith("-file")
+      ? byFlag.get(name.slice(0, -5))
+      : undefined;
+    if (
+      fromFile !== undefined &&
+      kindOf(fromFile.schema) === "string" &&
+      !byFlag.has(name)
+    ) {
+      const source = next();
+      given[fromFile.name] =
+        source === "-" ? await stdinOnce(name) : await Bun.file(source).text();
+      continue;
+    }
     const property = byFlag.get(name);
     if (property === undefined) {
       const known =
@@ -165,7 +198,7 @@ export const parseFlags = async (
       throw new SurfaceError(
         "usage",
         `unknown flag --${name}`,
-        `flags: ${known}, --json, --input`,
+        `flags: ${known}, --json, --input, --<text flag>-file <path|->, --pick a,b.c`,
       );
     }
     if (secrets.includes(property)) throw secretInArgv(property.flag);
@@ -191,5 +224,5 @@ export const parseFlags = async (
     }
     given[property.name] = scalar(property.schema, next(), name);
   }
-  return { input: { ...base, ...given }, help };
+  return { input: { ...base, ...given }, help, pick };
 };

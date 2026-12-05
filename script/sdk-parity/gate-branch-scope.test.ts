@@ -88,8 +88,24 @@ describe("(B) a usage block may gain the verb of a row this pull request resolve
     return gateReport(
       input({
         scenarios,
-        base: { ...input().base, rows: before, outcomes: base },
-        head: { ...input().head, rows: headRows, outcomes: head },
+        base: {
+          ...input().base,
+          rows: before,
+          outcomes: base,
+          unresolved: [
+            ...(input().base.unresolved ?? []),
+            { id: "threads.list", gap: "synthetic pre-resume list", slice: "T1b", issue: "#fixture" },
+          ],
+        },
+        head: {
+          ...input().head,
+          rows: headRows,
+          outcomes: head,
+          unresolved: [
+            ...input().head.unresolved,
+            { id: "threads.list", gap: "synthetic pre-resume list", slice: "T1b", issue: "#fixture" },
+          ],
+        },
         goldens: { base, head },
         body,
       }),
