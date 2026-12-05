@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { RpcHostRefusalError, refusalRetryAfter } from "./host-refusal"
+import { preAdmissionRefusal, RpcHostRefusalError, refusalRetryAfter } from "./host-refusal"
 
 export type RpcObject = Readonly<Record<string, unknown>>
 export type RpcRequest = (command: RpcObject, timeoutMs?: number) => Promise<RpcObject>
@@ -217,13 +217,11 @@ export async function authenticateRpcHost(
     // Windows pipes carry no challenge (senpi#7571) and their key root has no POSIX modes to check: a host that sent
     // no challenge there is served as before, and the record lookup below is POSIX-only like the challenge itself.
     if (process.platform === "win32") return reply
-    // A refusal is not an unchallenged host: it claims no identity, so no record decides it (#16235). `auth_required`
-    // stays with the callers, which name its remedy.
-    if (reply.success === false) {
-      const code = typeof reply.errorCode === "string" ? reply.errorCode : String(reply.error ?? "refused")
-      if (code === "auth_required") return reply
-      throw new RpcHostRefusalError(code, endpoint, refusalRetryAfter(reply.errorData))
-    }
+    // A pre-admission refusal is not an unchallenged host: it claims no identity, so no record decides it (#16235).
+    // `auth_required` goes back to the callers, which name its remedy.
+    const refused = preAdmissionRefusal(reply)
+    if (refused === "auth_required") return reply
+    if (refused !== undefined) throw new RpcHostRefusalError(refused, endpoint, refusalRetryAfter(reply.errorData))
     const named = recordNaming(root, endpoint)
     if (named !== undefined)
       throw new RpcIdentityError(

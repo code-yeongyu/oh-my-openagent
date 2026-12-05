@@ -613,6 +613,7 @@
     "packages/omo-senpi/src/components/thread/worktree/failures.ts",
     "packages/senpi-task/src/agent-home.ts",
     "packages/senpi-task/src/runners/rpc-host/daemon-contract.ts",
+    "packages/senpi-task/src/runners/rpc-host/host-refusal.ts",
     "packages/senpi-task/src/runners/rpc-host/host-request.ts",
     "packages/senpi-task/src/runners/rpc-host/host-warm-reply.ts",
     "packages/senpi-task/src/runners/rpc-host/read-rpc-diagnostic.ts",

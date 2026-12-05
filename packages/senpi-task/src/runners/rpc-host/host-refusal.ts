@@ -2,6 +2,21 @@
 const RPC_HOST_OVERLOADED = "host_overloaded"
 
 /**
+ * The refusals a host answers the challenge with before admitting the connection: the auth filter's `auth_required`,
+ * the supervisor's `host_overloaded` (senpi `rpc-auth-proof.ts`) and host admission's `host_unavailable` (a draining or
+ * unserved host). Any other `success: false` (an older host's `unknown_command`) is not one and keeps the
+ * unchallenged-host path.
+ */
+const PRE_ADMISSION_REFUSALS: ReadonlySet<string> = new Set(["auth_required", RPC_HOST_OVERLOADED, "host_unavailable"])
+
+/** The pre-admission refusal code a challenge answer carries, if it is one. */
+export function preAdmissionRefusal(reply: Readonly<Record<string, unknown>>): string | undefined {
+  if (reply.success !== false) return undefined
+  const code = typeof reply.errorCode === "string" ? reply.errorCode : reply.error
+  return typeof code === "string" && PRE_ADMISSION_REFUSALS.has(code) ? code : undefined
+}
+
+/**
  * The host refused the handshake's first frame before admission (`host_overloaded`, `host_unavailable`, ...). A refusal
  * makes no identity claim, so it is never an identity failure and no key record is consulted for it (#16235). The
  * supervisor closes the connection after it, so nothing after the challenge reached the host.
