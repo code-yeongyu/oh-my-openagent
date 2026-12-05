@@ -149,6 +149,12 @@ describe("createInitDeepAdvisorComponent", () => {
       selected.resolve()
       return "Run now"
     })
+    const sent = Promise.withResolvers<void>()
+    const sendMessage = pi.sendMessage.bind(pi)
+    pi.sendMessage = (message, options) => {
+      sendMessage(message, options)
+      sent.resolve()
+    }
     createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight }).register(pi, componentContext)
 
     // when
@@ -160,9 +166,7 @@ describe("createInitDeepAdvisorComponent", () => {
       eventCtx,
     )
     await selected.promise
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0)
-    })
+    await sent.promise
 
     // then
     expect(registration?.options).toEqual({ previewSafe: true })
