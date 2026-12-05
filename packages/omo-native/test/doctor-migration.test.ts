@@ -24,7 +24,7 @@ import { runDoctor } from "../bin/lib/doctor.js"
 import { updateTarget } from "../bin/lib/package-paths.js"
 import { renderFindings } from "../bin/lib/diagnostics-findings.js"
 
-const RESTORE = "bun add -g omo-ai@beta"
+const RESTORE = "bun add -g --trust omo-ai@beta"
 // The repair installer is named on this package's own channel.
 const REPAIR = `bunx ${releaseChannel() === "beta" ? "oh-my-openagent@beta" : "oh-my-openagent"} install --platform=native`
 const MIGRATION_MODULE = join(import.meta.dir, "..", "bin", "lib", "doctor-migration.js")
@@ -99,7 +99,7 @@ function installBunWindowsNative(sandbox: Sandbox): void {
   )
 }
 
-// The bytes `bun add -g omo-ai` wrote on a windows-latest runner: the target relative to the bin dir's
+// The bytes `bun add -g --trust omo-ai` wrote on a windows-latest runner: the target relative to the bin dir's
 // parent in UTF-16LE with backslashes, `"` + NUL, then the `node ` shebang tail and the flags word.
 function bunxSidecar(target: string): Buffer {
   return Buffer.concat([
@@ -274,8 +274,8 @@ describe("omo doctor migration checks", () => {
       const home = String.raw`C:\Users\omo user`
       const expected = {
         manager: "bun",
-        command: "bun add -g omo-ai",
-        argv: ["bun", "add", "-g", "omo-ai"],
+        command: "bun add -g --trust omo-ai",
+        argv: ["bun", "add", "-g", "--trust", "omo-ai"],
       }
       for (const lockfile of ["bun.lock", "bun.lockb"]) {
         expect(

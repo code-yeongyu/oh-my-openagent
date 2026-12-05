@@ -85,6 +85,11 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
       deps.admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
       return "stop"
     }
+    // senpi#7890: `busy` enqueued nothing; the delivery stays with its sender, so it waits for the next drain.
+    if (result.kind === "busy") {
+      await record(row, { kind: "requeue" })
+      return "stop"
+    }
     if (result.kind === "turn_conflict") {
       await record(
         row,

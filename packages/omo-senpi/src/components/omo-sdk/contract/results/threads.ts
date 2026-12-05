@@ -17,7 +17,7 @@ import type { ResumeAnswer } from "../../../thread/control/resume-types"
 import type { ReleaseSessionReply } from "../../../thread/gateway/adapter"
 import type { GatewayDeliverySuccess } from "../../../thread/gateway/types"
 import type { LocatedThread } from "../../../thread/sdk-core/located-types"
-import type { FollowEvent, FollowOutcome, JsonObject, ReadPage, SessionDetail, SessionRow } from "../../../remote/types"
+import type { JsonObject, ReadPage, SessionDetail, SessionRow } from "../../../remote/types"
 
 // What each threads.* call answers (first-party design 4.4): the thread contract's ok branch, kept as it is persisted
 // and printed, and for the calls the thread SDK does not have yet, an ok record in the same form whose body is the
@@ -52,10 +52,6 @@ export type ThreadSendAnswer =
 /** threads.resume (contract row 30): the receipt of the guarded resume, or the hold that stands and who can lift it. */
 export type ThreadResumeResult = ResumeAnswer
 
-export type ThreadReadAfterWaitResult = Exclude<ThreadReadResult, { readonly kind: "error" }> & {
-  readonly wait: ThreadWaitOutcome
-}
-
 /** The canonical address and the row it resolved to; `thread` is the string every surface takes back (design 5). */
 export type ThreadResolveResult =
   Ok<{ readonly session: SessionRow; readonly device: string }> | ThreadResolveIdentifiers
@@ -79,10 +75,6 @@ export type ThreadGetResult = Ok<{ readonly session: SessionDetail }>
 
 export type ThreadWaitResult = Ok<{ readonly wait: ThreadWaitOutcome }>
 
-/** The remote stream's nonterminal events; its own `end` and `failed` become the root stream's one terminal event. */
-export type ThreadFollowEvent = Exclude<FollowEvent, { readonly kind: "end" | "failed" }>
-export type ThreadFollowOutcome = FollowOutcome
-
 /** The session left its host and stays resumable; what it dropped is named, as `omo host session unload` reports it. */
 export type ThreadUnloadResult = Ok<{
   readonly unloaded: boolean
@@ -100,9 +92,3 @@ export type ThreadAdoptResult = Ok<{
   readonly replay: readonly string[]
   readonly release: ReleaseSessionReply
 }>
-
-export type ThreadAliasResolveResult = Ok<{ readonly alias: string; readonly device?: string }>
-
-export type ThreadAliasSetResult = Ok<{ readonly alias: string }>
-
-export type ThreadAliasClearResult = Ok<{ readonly alias: string | null }>
