@@ -31,7 +31,7 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
       run(scenario("by-id", undefined), { kind: "error", error: { code: "not_implemented" } }),
       pair[1] as ScenarioRun,
     ])
-    expect(conformanceProblems(builtRows, open, [...(await headEvidence()), ...evidence], CONTEXT)).toContainEqual(
+    expect(conformanceProblems([built], open, evidence, CONTEXT)).toContainEqual(
       "row threads.locate: scenario threads.locate/by-id answered not_implemented; threads.locate is a stub, build it",
     )
   })
@@ -49,7 +49,7 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
     const [first] = await runEffectScenarios(builtRows, [pair[0] as ScenarioRun])
     if (first === undefined) throw new Error("no record")
     const wrong: EffectEvidence = { ...first, member: "threads.list" }
-    expect(conformanceProblems(builtRows, open, [...(await headEvidence()), ...[wrong]], CONTEXT)).toContainEqual(
+    expect(conformanceProblems([built], open, [wrong], CONTEXT)).toContainEqual(
       "row threads.locate: scenario threads.locate/by-id ran threads.list for threads.locate, not threads.locate",
     )
   })
@@ -57,17 +57,15 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
   test("#given a run whose port calls do not match the expected effect #then it does not build the row (review 6061624223 H1)", async () => {
     const silent = run(scenario("by-id", undefined), { kind: "ok" }, () => ({ kind: "ok" }))
     const evidence = await runEffectScenarios(builtRows, [silent, ...pair.slice(1)])
-    expect(conformanceProblems(builtRows, open, [...(await headEvidence()), ...evidence], CONTEXT)).toContainEqual(
+    expect(conformanceProblems([built], open, evidence, CONTEXT)).toContainEqual(
       'row threads.locate: scenario threads.locate/by-id: host.listSessions {"allScope":false} expected 1 call(s), observed 0',
     )
   })
 
   test("#given an optional input no pair of passing scenarios varies alone #then it is named", async () => {
-    const onlyOne = builtRows.map((row) =>
-      row.id === "threads.locate" ? { ...built, scenarios: { effect: ["threads.locate/by-id"], refusal: [] } } : row,
-    )
+    const onlyOne = [{ ...built, scenarios: { effect: ["threads.locate/by-id"], refusal: [] } }]
     const evidence = await runEffectScenarios(onlyOne, [pair[0] as ScenarioRun])
-    expect(conformanceProblems(onlyOne, open, [...(await headEvidence()), ...evidence], CONTEXT)).toEqual([
+    expect(conformanceProblems(onlyOne, open, evidence, CONTEXT)).toEqual([
       "row threads.locate: input all_scope has no pair of passing scenarios that differ in it alone; add one",
       "row threads.locate: no passing effect scenario addresses a thread on other_device; add one",
     ])
@@ -86,8 +84,7 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
     ]
     const uncovered =
       "row threads.locate: input all_scope has no pair of passing scenarios that differ in it alone; add one"
-    const head = await headEvidence()
-    const problems = (records: EffectEvidence[]) => conformanceProblems(builtRows, open, [...head, ...records], CONTEXT)
+    const problems = (records: EffectEvidence[]) => conformanceProblems([built], open, records, CONTEXT)
     expect(problems(sameTrace({ thread: "t-1" }, { thread: "t-2" }))).not.toContain(uncovered)
     expect(problems(sameTrace({ thread: "t-1" }, { thread: "t-1" }))).toContain(uncovered)
     expect(
@@ -181,14 +178,7 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
     const [stable] = await runEffectScenarios(builtRows, [steady])
     expect(shaky?.unstableAnswer).toBe(true)
     expect(stable?.unstableAnswer).toBeUndefined()
-    expect(
-      conformanceProblems(
-        builtRows,
-        open,
-        [...(await headEvidence()), ...(shaky === undefined ? [] : [shaky])],
-        CONTEXT,
-      ),
-    ).toContainEqual(
+    expect(conformanceProblems([built], open, shaky === undefined ? [] : [shaky], CONTEXT)).toContainEqual(
       "row threads.locate: scenario threads.locate/by-id: its answer differs between two runs of the same input; an unstable answer proves no effect",
     )
   })
