@@ -8,8 +8,12 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 //     models.dev/opencode id); model-core carries "kimi-for-coding" only.
 //   - every rung names a thinking level senpi's model catalog accepts for that model (#9378). The
 //     quick lane's opencode-go minimax-m3 and minimax-m2.7 take no `max`, so they carry no variant and
-//     run at the model's default; unspecified-low's mimo-v2.6-pro, qwen3.8-max-preview and mimo-v2.5-pro
+//     run at the model's default; unspecified-low's mimo-v2.6-pro, qwen3.8-max and mimo-v2.5-pro
 //     stop at `high`. model-core keeps `max` on all five: OpenCode derives its own variants.
+//   - senpi's catalog retired "qwen3.8-max-preview" for the GA "qwen3.8-max" (senpi 2026.11.30-2), while
+//     models.dev, which model-core follows, still lists the preview id. The engine's two Qwen lanes take
+//     different levels for it: the Alibaba token plan accepts `high`, the Qwen token plan stops at
+//     low/medium/xhigh, so the rung is split per lane and each runs at its highest accepted level.
 //   - glm rungs use engine ids "zai" and "zai-coding-cn". model-core carries OpenCode's
 //     "zai-coding-plan"; `omo setup` imports that key as "zai" (#8799, #8824).
 //   - every claude-* rung is headed by "anthropic-subscription", senpi's Claude subscription lane
@@ -154,11 +158,8 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       model: "claude-sonnet-5",
       variant: "low",
     },
-    {
-      providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-      model: "qwen3.8-max-preview",
-      variant: "high",
-    },
+    { providers: ["qwen-token-plan", "qwen-token-plan-cn"], model: "qwen3.8-max", variant: "xhigh" },
+    { providers: ["alibaba-token-plan", "alibaba-token-plan-cn"], model: "qwen3.8-max", variant: "high" },
     { providers: ["deepseek", "opencode-go"], model: "deepseek-v4-pro", variant: "max" },
     { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
   ],

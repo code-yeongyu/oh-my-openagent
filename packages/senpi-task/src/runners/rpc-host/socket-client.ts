@@ -1,35 +1,16 @@
-import { createHash, randomUUID } from "node:crypto"
-import { readFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
 import { createConnection, type Socket } from "node:net"
-import { win32 } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { isReadCommand, readRpcDiagnostic } from "./read-rpc-diagnostic"
+import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
+export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
 export { authenticateRpcHost, authRequiredError, RpcIdentityError } from "./socket-auth"
 export type { RpcObject, RpcRequest } from "./socket-auth"
-
-const WINDOWS_PIPE_PREFIX = "\\\\.\\pipe\\senpi-rpc-"
-const WINDOWS_SECRET_BYTES = 32
-
-export async function resolveRpcSocketTransport(
-  endpoint: string,
-): Promise<{ readonly address: string; readonly secret?: Buffer } | undefined> {
-  if (process.platform !== "win32") return { address: endpoint }
-  let secret: Buffer
-  try {
-    secret = await readFile(`${endpoint}.secret`)
-  } catch {
-    return undefined
-  }
-  if (secret.length !== WINDOWS_SECRET_BYTES) return undefined
-  const canonical = win32.normalize(endpoint).toLowerCase()
-  const name = createHash("sha256")
-    .update(Buffer.concat([Buffer.from(canonical, "utf8"), secret]))
-    .digest("hex")
-    .slice(0, 32)
-  return { address: `${WINDOWS_PIPE_PREFIX}${name}`, secret }
-}
+export { openRpcSocketStream, RpcStreamError } from "./socket-stream"
+export type { RpcSocketStream, RpcSocketStreamOptions } from "./socket-stream"
+export { resolveRpcSocketTransport } from "./socket-transport"
 
 /**
  * A correlated JSONL conversation; broadcasts never settle a request and cleanup owns the socket. `listen` receives
@@ -40,12 +21,19 @@ export async function resolveRpcSocketTransport(
  * terminal drops a connection whose secret has not arrived within its handshake window (senpi
  * `SOCKET_HANDSHAKE_TIMEOUT_MS`), which a blocked caller cannot send; a read (`isReadCommand`) that lost its connection
  * that way (the host dropped it before any response byte, after a stall that began after the dial, while the caller had
- * written nothing yet or had not yet run on time again), with budget left, is dialed once more. Nothing else is retried.
+ * written nothing yet or had not yet run on time again), with budget left, is dialed once more. A handshake the host
+ * refused as overloaded (senpi#7055) is dialed once more after its `retry_after_ms` when the budget covers that wait
+ * (#16235): the refusal answers the first frame, so nothing else reached the host. Nothing else is retried.
+ *
+ * `signal` is the caller's: once it aborts, the connection is closed and the conversation fails at once (#9451), never
+ * redialed. A signal that already aborted dials nothing, and neither does a budget that is already spent (`timeoutMs`
+ * at or below zero: the caller's deadline has passed, #15636).
  */
 export async function withRpcSocket<T>(
   endpoint: string,
   options: {
     readonly timeoutMs: number
+    readonly signal?: AbortSignal
     readonly readCommand?: unknown
     readonly secret?: Uint8Array
     readonly connect?: (endpoint: string) => Socket
@@ -53,6 +41,8 @@ export async function withRpcSocket<T>(
   },
   operation: (request: RpcRequest) => Promise<T>,
 ): Promise<T> {
+  if (options.signal?.aborted === true) throw abortedError()
+  if (options.timeoutMs <= 0) throw timedOutError()
   const diagnostic = readRpcDiagnostic(options.readCommand)
   const redial = options.listen === undefined && isReadCommand(options.readCommand)
   // One budget for the whole call (#14624 review M1): a redial gets what is left of options.timeoutMs, never a fresh one.
@@ -68,6 +58,12 @@ export async function withRpcSocket<T>(
         const budgetLeft = performance.now() < deadline + meter.total()
         if (redial && attempt === 1 && lost?.duringStall === true && budgetLeft) {
           diagnostic?.redialed()
+          continue
+        }
+        const wait =
+          attempt === 1 ? overloadedRedialDelay(error, deadline + meter.total() - performance.now()) : undefined
+        if (wait !== undefined) {
+          await waitBeforeRedial(wait, options.signal, abortedError)
           continue
         }
         // Only failures a socket recorded (connect, close, timeout) are transport failures; the operation's own throws are not.
@@ -149,6 +145,9 @@ function callerStallMeter(): CallerStallMeter {
   }
 }
 
+const abortedError = (): Error => new Error("thread RPC request aborted")
+const timedOutError = (): Error => new Error("thread RPC request timed out")
+
 const transportFailures = new WeakSet<Error>()
 /** Transport failures that lost the connection before any response byte, with the caller stall seen until then. */
 const lostConnections = new WeakMap<Error, { readonly duringStall: boolean }>()
@@ -160,7 +159,7 @@ const HOST_DROPS: ReadonlySet<string> = new Set(["ECONNRESET", "EPIPE"])
 
 async function converse<T>(
   endpoint: string,
-  options: Parameters<typeof withRpcSocket<T>>[1],
+  { connect = createConnection, ...options }: Parameters<typeof withRpcSocket<T>>[1],
   operation: (request: RpcRequest) => Promise<T>,
   meter: CallerStallMeter,
   diagnostic: ReturnType<typeof readRpcDiagnostic>,
@@ -173,7 +172,7 @@ async function converse<T>(
   let wrote = false
   let socket: Socket
   try {
-    socket = (options.connect ?? createConnection)(endpoint)
+    socket = connect(endpoint)
   } catch (error) {
     if (error instanceof Error) transportFailures.add(error)
     throw error
@@ -218,7 +217,7 @@ async function converse<T>(
       timer = setTimeout(
         () => {
           if (due() > performance.now()) return wait()
-          fail(new Error("thread RPC request timed out"), false)
+          fail(timedOutError(), false)
           socket.destroy()
         },
         Math.max(0, due() - performance.now()),
@@ -226,6 +225,11 @@ async function converse<T>(
     }
     wait()
   }
+  const abort = () => {
+    fail(abortedError(), false)
+    socket.destroy()
+  }
+  options.signal?.addEventListener("abort", abort, { once: true })
   socket.once("error", (error: Error) => {
     const code = "code" in error ? error.code : undefined
     fail(error, typeof code === "string" && HOST_DROPS.has(code))
@@ -287,6 +291,7 @@ async function converse<T>(
     })
     return await operation(request)
   } finally {
+    options.signal?.removeEventListener("abort", abort)
     clear()
     socket.destroy()
   }
