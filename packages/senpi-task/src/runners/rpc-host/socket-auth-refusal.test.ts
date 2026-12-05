@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createHmac } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:net"
 import { tmpdir } from "node:os"
@@ -10,7 +11,10 @@ import { withRpcSocket } from "./socket-client"
 // #16235: a host that refuses the challenge (senpi's supervisor answers `host_overloaded` when its engine misses the
 // challenge budget) makes no identity claim. A key record naming the endpoint, here a draining predecessor's, must not
 // turn the refusal into host_identity_unproven, and an overloaded handshake is dialed once more within the budget.
-const LAUNCH = "11111111-2222-4333-8444-555555555555"
+const PREDECESSOR = "11111111-2222-4333-8444-555555555555"
+const CURRENT = "99999999-2222-4333-8444-555555555555"
+const CURRENT_KEY = "ef".repeat(32)
+const SERVER_NONCE = "cd".repeat(32)
 
 type Reply = Record<string, unknown>
 const overloaded = (retryAfterMs: number): Reply => ({
@@ -20,7 +24,15 @@ const overloaded = (retryAfterMs: number): Reply => ({
   errorData: { retry_after_ms: retryAfterMs },
 })
 const unavailable: Reply = { success: false, error: "host_unavailable", errorCode: "host_unavailable" }
-const served: Reply = { success: true, data: { protocolVersion: 1 } }
+const proof = (...parts: string[]) =>
+  createHmac("sha256", Buffer.from(CURRENT_KEY, "hex")).update(parts.join("\n"), "utf8").digest("hex")
+const served = (request: Reply): Reply => {
+  if (request.type === "authenticate") return { success: true }
+  const clientNonce = (request.auth as { client_nonce: string }).client_nonce
+  const serverProof = proof("senpi-rpc-server", CURRENT, clientNonce, SERVER_NONCE)
+  return { success: true, data: { auth: { launch_id: CURRENT, server_nonce: SERVER_NONCE, server_proof: serverProof } } }
+}
+type Script = Reply | ((request: Reply) => Reply)
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -33,33 +45,36 @@ function sceneWithPredecessorRecord() {
   const keys = join(root, "rpc", "keys")
   mkdirSync(keys, { recursive: true, mode: 0o700 })
   const socket = join(root, "h.sock")
-  const record = {
+  const record = (launch: string, key: string) => ({
     version: 1,
-    launch_id: LAUNCH,
-    key: "ab".repeat(32),
+    launch_id: launch,
+    key,
     pid: process.pid,
     process_start: null,
     endpoint: socket,
     created_at: "2026-12-05T00:00:00.000Z",
-  }
-  writeFileSync(join(keys, LAUNCH), JSON.stringify(record), { mode: 0o600 })
+  })
+  writeFileSync(join(keys, PREDECESSOR), JSON.stringify(record(PREDECESSOR, "ab".repeat(32))), { mode: 0o600 })
+  writeFileSync(join(keys, CURRENT), JSON.stringify(record(CURRENT, CURRENT_KEY)), { mode: 0o600 })
   return { root, socket }
 }
 
-async function scriptedHost(socket: string, replies: readonly Reply[]) {
+async function scriptedHost(socket: string, scripts: readonly Script[]) {
   let connections = 0
   const server: Server = createServer((client) => {
-    const reply = replies[Math.min(connections, replies.length - 1)] as Reply
+    const script = scripts[Math.min(connections, scripts.length - 1)] as Script
     connections += 1
     let buffer = ""
     client.on("data", (chunk) => {
       buffer += chunk.toString()
-      const newline = buffer.indexOf("\n")
-      if (newline < 0) return
-      const request = JSON.parse(buffer.slice(0, newline)) as Reply
-      const line = `${JSON.stringify({ ...reply, id: request.id, type: "response", command: request.type })}\n`
-      if (reply.success === false) client.end(line)
-      else client.write(line)
+      for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
+        const request = JSON.parse(buffer.slice(0, newline)) as Reply
+        buffer = buffer.slice(newline + 1)
+        const reply = typeof script === "function" ? script(request) : script
+        const line = `${JSON.stringify({ ...reply, id: request.id, type: "response", command: request.type })}\n`
+        if (reply.success === false) client.end(line)
+        else client.write(line)
+      }
     })
   })
   await new Promise<void>((resolve) => server.listen(socket, resolve))
@@ -90,7 +105,8 @@ describe.skipIf(process.platform === "win32")("authenticateRpcHost on a refused 
   test("#given an overloaded handshake #then it is dialed once more and served", async () => {
     const { root, socket } = sceneWithPredecessorRecord()
     const host = await scriptedHost(socket, [overloaded(0), served])
-    expect(await dial(socket, root)).toMatchObject(served)
+    const answer = await dial(socket, root)
+    expect((answer.data as { auth: { launch_id: string } }).auth.launch_id).toBe(CURRENT)
     expect(host.connections()).toBe(2)
   })
 
