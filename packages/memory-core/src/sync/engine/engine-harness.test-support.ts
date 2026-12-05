@@ -66,13 +66,17 @@ export async function gitRepo(root: string, existing = false): Promise<SyncRepo>
 
 export class ManualClock implements Clock {
   private at = 1_800_000_000_000
-  private timers: { readonly due: number; readonly fn: () => void; cancelled: boolean }[] = []
+  private timers: { readonly due: number; readonly fn: () => void; readonly deadline: boolean; cancelled: boolean }[] =
+    []
   private waiting: (() => void)[] = []
   private released = false
 
-  /** Resolves once some timer is scheduled: subscribe-first, so a test advances only after the engine waits. */
+  /**
+   * Resolves once some wait is scheduled: subscribe-first, so a test advances only after the engine waits. A deadline
+   * on running work (the memory-write lock's hold bound) is no wait, so it never resolves this.
+   */
   untilPending(): Promise<void> {
-    if (this.timers.some((t) => !t.cancelled)) return Promise.resolve()
+    if (this.timers.some((t) => !t.cancelled && !t.deadline)) return Promise.resolve()
     return new Promise((resolve) => this.waiting.push(resolve))
   }
 
@@ -80,25 +84,28 @@ export class ManualClock implements Clock {
     return this.at
   }
 
-  after(ms: number, fn: () => void): () => void {
-    const timer = { due: this.at + ms, fn, cancelled: false }
-    if (this.released) {
+  after(ms: number, fn: () => void, purpose?: "deadline"): () => void {
+    const deadline = purpose === "deadline"
+    const timer = { due: this.at + ms, fn, deadline, cancelled: false }
+    if (this.released && !deadline) {
       queueMicrotask(() => {
         if (!timer.cancelled) fn()
       })
     } else {
       this.timers.push(timer)
-      for (const wake of this.waiting.splice(0)) wake()
+      if (!deadline) for (const wake of this.waiting.splice(0)) wake()
     }
     return () => {
       timer.cancelled = true
     }
   }
 
-  /** Teardown of manual cycles: release pending and future backoffs without advancing time. */
+  /** Teardown of manual cycles: release pending and future backoffs without advancing time; deadlines stay unfired. */
   releaseWaits(): void {
     this.released = true
-    for (const timer of this.timers.splice(0)) {
+    const waits = this.timers.filter((t) => !t.deadline)
+    this.timers = this.timers.filter((t) => t.deadline)
+    for (const timer of waits) {
       if (!timer.cancelled) timer.fn()
     }
   }
