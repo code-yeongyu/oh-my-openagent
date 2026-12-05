@@ -82,7 +82,10 @@ try {
   await sdk.dispose()
   const newerDb = new Database(dbPath)
   try {
-    newerDb.exec("PRAGMA user_version = 6")
+    newerDb.exec(`DELETE FROM extension_objects WHERE name IN
+      (SELECT name FROM sqlite_schema WHERE tbl_name IN ('connector_children', 'connector_floor'));
+      DROP TABLE connector_children; DROP TABLE connector_floor;
+      PRAGMA user_version = 6`)
   } finally {
     newerDb.close()
   }

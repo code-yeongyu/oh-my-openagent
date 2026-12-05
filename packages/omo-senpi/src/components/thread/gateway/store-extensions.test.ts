@@ -20,8 +20,9 @@ const extension = (name = "alpha"): StoreExtensionRegistration => ({
   ],
 })
 
-/** Undoes v17 (#15221 row 25) by hand, as the rewinds below undo every later step: the ledger columns and the metadata table. */
-function rewindSubsessionLedger(db: Database): void {
+/** Undo the new core tables and ledger columns before replaying their migrations. */
+function rewindCoreTables(db: Database): void {
+  db.exec("DROP TABLE connector_children; DROP TABLE connector_floor")
   db.exec("DROP TABLE thread_metadata")
   db.exec("DROP TABLE subsession_notices")
   const columns = db.query("SELECT name FROM pragma_table_info('thread_creations')").all() as { name: string }[]
@@ -48,7 +49,7 @@ describe("store extension migrations", () => {
       db.exec("DROP TABLE thread_creations")
       db.exec("DROP TABLE extension_registrations")
       db.exec("DROP TABLE toolkit_replay_receipts")
-      rewindSubsessionLedger(db)
+      rewindCoreTables(db)
       db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
       db.exec("DROP INDEX deliveries_ledger")
       db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
@@ -106,7 +107,7 @@ describe("store extension migrations", () => {
           "INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at) VALUES ('parent', 'child', 1)",
         )
         db.exec(rewind as string)
-        rewindSubsessionLedger(db)
+        rewindCoreTables(db)
         db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
         db.exec("DROP INDEX deliveries_ledger")
         db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")

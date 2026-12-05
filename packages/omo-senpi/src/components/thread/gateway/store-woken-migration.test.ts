@@ -101,6 +101,10 @@ test("#given a current store rewound to the previous version #when it opens agai
   await first.dispose()
   const db = new Database(gatewayDatabasePath(h.agentDir))
   try {
+    // v20 never takes over existing objects. Remove its tables and their core registrations before replay.
+    db.exec(`DELETE FROM extension_objects WHERE name IN
+      (SELECT name FROM sqlite_schema WHERE tbl_name IN ('connector_children', 'connector_floor'));
+      DROP TABLE connector_children; DROP TABLE connector_floor`)
     // v17 adds the ledger columns to thread_creations, which no later step rebuilds: undone so they can be added again.
     for (const column of LEDGER_COLUMNS) db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
     db.exec(`PRAGMA user_version = ${WOKEN_STEP}`)

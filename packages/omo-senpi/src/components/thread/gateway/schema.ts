@@ -463,6 +463,40 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     )`,
   ],
   RECEIPT_KEY_FORMAT,
+
+  // v20: connector generation and child custody. No grants or registrations are stored here, and legacy
+  // parentage is not proof of connector custody. Do not adopt pre-existing extension objects under these names.
+  [
+    `CREATE TABLE connector_floor (
+      binding_id TEXT PRIMARY KEY NOT NULL CHECK (length(binding_id) > 0),
+      min_gen INTEGER NOT NULL CHECK (min_gen BETWEEN 0 AND 9007199254740991)
+    ) STRICT`,
+    `CREATE TRIGGER connector_floor_insert BEFORE INSERT ON connector_floor
+      WHEN NEW.min_gen < (SELECT min_gen FROM connector_floor WHERE binding_id = NEW.binding_id)
+      BEGIN SELECT RAISE(ABORT, 'connector generation floor cannot decrease'); END`,
+    `CREATE TRIGGER connector_floor_update BEFORE UPDATE ON connector_floor
+      WHEN NEW.binding_id <> OLD.binding_id OR NEW.min_gen < OLD.min_gen
+      BEGIN SELECT RAISE(ABORT, 'connector generation floor cannot decrease or change binding'); END`,
+    `CREATE TABLE connector_children (
+      binding_id TEXT NOT NULL CHECK (length(binding_id) > 0),
+      lead_id TEXT NOT NULL CHECK (length(lead_id) > 0),
+      thread TEXT NOT NULL UNIQUE CHECK (length(thread) > 0),
+      kind TEXT NOT NULL CHECK (length(kind) > 0),
+      gen INTEGER NOT NULL CHECK (gen BETWEEN 0 AND 9007199254740991),
+      created_at INTEGER NOT NULL,
+      closed_at INTEGER,
+      PRIMARY KEY (binding_id, lead_id, thread)
+    ) STRICT`,
+    `CREATE TRIGGER connector_children_insert BEFORE INSERT ON connector_children
+      WHEN EXISTS (SELECT 1 FROM connector_children WHERE thread = NEW.thread
+        AND (binding_id <> NEW.binding_id OR lead_id <> NEW.lead_id))
+      BEGIN SELECT RAISE(ABORT, 'connector child custody cannot change'); END`,
+    `CREATE TRIGGER connector_children_update BEFORE UPDATE ON connector_children
+      WHEN NEW.binding_id <> OLD.binding_id OR NEW.lead_id <> OLD.lead_id OR NEW.thread <> OLD.thread
+      BEGIN SELECT RAISE(ABORT, 'connector child custody cannot change'); END`,
+    `INSERT INTO extension_objects (type, name, owner) SELECT type, name, NULL FROM sqlite_schema
+      WHERE tbl_name IN ('connector_floor', 'connector_children')`,
+  ],
 ]
 
 /**
@@ -481,11 +515,11 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * code uses means sets it to its own version. Steps up to v14 predate the floor and claim nothing.
  * v15 widens `deliveries.mode_effective` with `start`, which a v14 reader reports as the lane name it is; v16 adds the
  * nullable `collapse_key`, which v14 writers leave NULL (no collapse). v17 adds nullable creation columns and a table
- * older code never reads.
+ * older code never reads. v20 only adds connector-owned state that older code does not use; v19 still guards receipts.
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 
@@ -525,4 +559,6 @@ export const GATEWAY_TABLES = [
   "wake_counts",
   "intake_marks",
   "intake_commands",
+  "connector_floor",
+  "connector_children",
 ] as const
