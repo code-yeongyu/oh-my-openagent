@@ -17,6 +17,9 @@ import { CELLS, normalize, runCell } from "./shipped-surface-cells"
 // equalled the parent on every cell, and the parent differed from dev on eight ThreadSdk.send cells. Four were #14937's own
 // (a nested kind in a refusal's error), restored there; four are dev moving ahead of the stack, listed in DEV_AHEAD (with the cells added since: the same wake on more threads).
 //
+// B8 (#14951) changed nine cells on purpose, recaptured at its head: SDK release and rename, whose fixture host throws, now
+// answer the fixed internal_error text instead of the exception's message; every other cell is byte-for-byte dev's.
+//
 // T1a's held sites (thread/remote/held-answers.ts) keep dev's answers, so they add no difference here; the declared row
 // (devices.resolve) and a session's root cells are not among these cells.
 

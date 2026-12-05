@@ -33,7 +33,7 @@ import { createScopeRefusal } from "../control/create-scope"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { waitWithinCallBudget } from "../../call-budget/call-deadline"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, fail, guarded } from "./failures"
+import { type Failure, fail } from "./failures"
 
 type Scoped = { readonly all_scope?: boolean }
 
@@ -61,7 +61,7 @@ type ControlName = "thread_create" | "thread_interrupt" | "thread_close" | "thre
 export function createControls(context: ThreadCoreContext) {
   const { options, principal, store, surface, pipeline, controls, view, host } = context
   // The key is honoured here, by the receipt protocol the tools run (#14995), so the SDK, the root and omo thread act once.
-  const receipts = createReceipts(store, controls.now ?? store.now)
+  const receipts = createReceipts(store, controls.now ?? store.now, options.onUnexpected)
   // One session control as its tool runs it: the tool's parameter schema, its receipt, then its body, a control's typed
   // refusal as data.
   function control<I extends { readonly idempotency_key?: string }>(
@@ -70,7 +70,7 @@ export function createControls(context: ThreadCoreContext) {
     body: (value: I, key: string, retrying: Retrying) => Promise<ThreadToolResult>,
     receiptInput?: unknown,
   ): Promise<ThreadToolResult> {
-    return guarded(async () => {
+    return context.guard(async () => {
       const parsed = parseThreadParams(threadToolParamSchemas[name], request)
       if (parsed.kind === "error") return parsed as ThreadToolResult
       const value = parsed.value as I
@@ -128,7 +128,7 @@ export function createControls(context: ThreadCoreContext) {
       request: Scoped & { readonly thread: string; readonly resume?: true },
       stop?: AbortSignal,
     ): Promise<ThreadToolResult | ResumeStoppedAnswer> =>
-      guarded(async () => {
+      context.guard(async () => {
         const parsed = parseThreadParams(threadToolParamSchemas.thread_create, { ...request, resume: true as const })
         if (parsed.kind === "error") return parsed as ThreadToolResult
         try {
@@ -223,7 +223,7 @@ export function createControls(context: ThreadCoreContext) {
         )
       }),
     handOver: (request: Scoped & { readonly thread: string; readonly to: string }): Promise<ThreadToolResult> =>
-      guarded(
+      context.guard(
         async () =>
           unknownKeys(request, HAND_OVER_KEYS) ??
           missingText(request, ["thread", "to"]) ??
@@ -231,7 +231,7 @@ export function createControls(context: ThreadCoreContext) {
       ),
     // omo#15187: cancels or moves an unloaded session's pending deliveries in the gateway store, never loading it.
     backlog: (request: BacklogRequest) =>
-      guarded(
+      context.guard(
         async () =>
           unknownKeys(request, BACKLOG_KEYS) ??
           (
@@ -243,7 +243,7 @@ export function createControls(context: ThreadCoreContext) {
           ).transferBacklog(controls, await view(), principal, request),
       ),
     setMetadata: (request: Scoped & { readonly thread: string; readonly value: unknown }): Promise<ThreadToolResult> =>
-      guarded(
+      context.guard(
         async () =>
           unknownKeys(request, METADATA_KEYS) ??
           missingText(request, ["thread"]) ??
