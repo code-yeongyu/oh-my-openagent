@@ -48,6 +48,6 @@ describe("updateTarget npm allow-scripts handling", () => {
   test("#given a bun global install #when scripts are listed #then the bun command is unchanged", () => {
     const root = `/home/someone${"/.bun/install/global/node_modules/omo-ai"}`
     const target = updateTarget(root, "linux", "5.0.0", home, () => false, undefined, ["esbuild"])
-    expect(target.command).toBe("bun add -g omo-ai")
+    expect(target.command).toBe("bun add -g --trust omo-ai")
   })
 })

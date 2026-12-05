@@ -247,7 +247,7 @@ describe("self update npm allow-scripts", () => {
     const { exit, npmMajor, commands } = await update(["update"], BUN_ROOT, 11)
     expect(exit).toBe(0)
     expect(npmMajor).not.toHaveBeenCalled()
-    expect(commands).toEqual(["bun add -g omo-ai@5.0.1"])
+    expect(commands).toEqual(["bun add -g --trust omo-ai@5.0.1"])
   })
 
   test.each([
