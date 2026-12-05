@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:4d973c8c42b2c3a4aef661365eb9dcdbed3be8996c844c9148ddd94e6a085c66:1ad7188a2b5274499af00d222b238a36705cc14aa7ba50d709363bc439bff1db
+// omo-codex-install:99936862cd87a8ac29fca59a4de34b686b5541be4b3d2b1f5f59bb401d76f445:c125ec5ced2635e20a34cc8d907619b5455e3c41f188b6265866ba1437588985
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19575,8 +19575,8 @@ function createPostHogClient(source, options = {}) {
     }
   };
 }
-function createInstallPostHog() {
-  return createPostHogClient("install");
+function createInstallPostHog(options = {}) {
+  return createPostHogClient("install", options);
 }
 var osProviderOverride2 = null, activityStateProviderOverride = null, transportFactoryOverride = null, NO_OP_POSTHOG;
 var init_posthog = __esm(() => {
@@ -24788,10 +24788,15 @@ async function installAstGrepForCodex(options) {
 }
 
 // packages/omo-codex/src/install/codex-install-telemetry.ts
-async function trackCodexInstallTelemetry() {
+init_src2();
+init_product_identity();
+async function trackCodexInstallTelemetry(env = process.env) {
   try {
     await Promise.resolve().then(() => init_telemetry2());
-    const posthog = createInstallPostHog();
+    const posthog = env === process.env ? createInstallPostHog() : createInstallPostHog({
+      env,
+      stateDir: resolveTelemetryStateDir(createCodexTelemetryProductConfig(), { env })
+    });
     posthog.trackActive("install_completed");
     await posthog.shutdown();
   } catch (error) {
@@ -24954,7 +24959,7 @@ async function runCodexInstaller(options = {}) {
   for (const artifact of projectCleanup.artifacts) {
     log(`Found project-local legacy artifact ${artifact.path}; left in place`);
   }
-  await trackCodexInstallTelemetry();
+  await trackCodexInstallTelemetry(env);
   return {
     marketplaceName: marketplace.name,
     installed,
