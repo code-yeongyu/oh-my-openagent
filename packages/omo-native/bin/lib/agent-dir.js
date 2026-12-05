@@ -31,9 +31,19 @@ export const ADOPTED_STATE_FILES = [
   "trust.json",
 ]
 
+/**
+ * The user's home read from the environment on every call, as Node's os.homedir() does: HOME on POSIX, USERPROFILE
+ * on Windows, the OS answer when unset or empty. Bun's os.homedir() keeps the HOME the process started with (#15526).
+ * Plain-JS twin of packages/utils/src/home-directory.ts: bin/ ships unbuilt, so it cannot import that TypeScript.
+ */
+export function userHomeDir(env = process.env, platform = process.platform) {
+  const fromEnv = platform === "win32" ? env.USERPROFILE : env.HOME
+  return fromEnv ? fromEnv : homedir()
+}
+
 /** Windows launches carry the runtime home in the environment, which must outrank os.homedir. */
 export function runtimeHome(env = process.env) {
-  return env.HOME || env.USERPROFILE || homedir()
+  return env.HOME || env.USERPROFILE || userHomeDir(env)
 }
 
 /** Where omo keeps engine state: an explicit override, otherwise the canonical branded location. */
@@ -98,6 +108,18 @@ function backfillSettings(source, target) {
  */
 /** @typedef {{ adopted: boolean, copied: string[], backfilled: string[] }} AdoptionResult */
 
+/**
+ * Creates the agent dir the engine will use when it does not exist yet, owner-only (0700), so a
+ * group-writable umask (002, common on shared and default-group Linux setups) cannot leave it open.
+ * The engine refuses to publish its keys under a dir any group or other user can write
+ * (unsafe_key_record), so a dir created under the umask stopped a fresh install's first boot (#13958).
+ * An EXISTING dir is never changed: one the user opened up is still refused, which is the safety check.
+ */
+export function ensureAgentDir(agentDir) {
+  if (existsSync(agentDir)) return
+  mkdirSync(agentDir, { recursive: true, mode: 0o700 })
+}
+
 /** @returns {AdoptionResult} */
 export function adoptLegacyFlatState(env = process.env, home = runtimeHome(env)) {
   /** @type {AdoptionResult} */
@@ -115,7 +137,7 @@ export function adoptLegacyFlatState(env = process.env, home = runtimeHome(env))
     if (!existsSync(source)) continue
     const target = join(canonical, file)
     if (!existsSync(target)) {
-      mkdirSync(canonical, { recursive: true })
+      ensureAgentDir(canonical)
       copyFileSync(source, target)
       result.copied.push(file)
       continue
@@ -128,7 +150,7 @@ export function adoptLegacyFlatState(env = process.env, home = runtimeHome(env))
 
   result.adopted = result.copied.length > 0 || result.backfilled.length > 0
   if (!parseFailed && (result.adopted || existsSync(canonical))) {
-    mkdirSync(canonical, { recursive: true })
+    ensureAgentDir(canonical)
     writeFileSync(join(canonical, ADOPTION_MARKER), `${flat}\n`)
   }
   return result

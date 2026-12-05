@@ -39,6 +39,8 @@ concurrency:
 jobs:
   windows-desktop-qa:
     name: Windows interactive-desktop QA
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 60
     env:
