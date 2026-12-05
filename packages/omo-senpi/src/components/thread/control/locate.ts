@@ -50,7 +50,9 @@ export async function locateControl(
   if (resolved.kind === "error") return { kind: "error", result: unacted({ kind: "error", error: resolved }) }
   if (resolved.holder.kind === "device" && options.remote !== undefined) {
     const row = resolved.holder.row
-    return notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row), row }
+    return (
+      notLiveRow(row) ?? { kind: "control", control: createRelayControl(options.remote, row, options.waitTimers), row }
+    )
   }
   const session = targetSession(current, resolved.id)
   if (session === undefined) {

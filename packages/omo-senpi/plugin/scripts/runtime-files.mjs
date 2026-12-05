@@ -156,7 +156,9 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 319,823 at #15919 standalone (measured; +42)
-    ceiling: 319_823,
+    // 321,460 at #16242 (measured with bun 1.4.5; +1,637): senpi-task's category gate and model chain follow model
+    // families, which keeps model-core's model-family-matchers.ts in the row (#16240)
+    ceiling: 321_460,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -188,6 +190,18 @@ export const SDK_RUNTIME_FILES = [
     ceiling: 295_501,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
+  },
+  {
+    name: "topics",
+    entry: "src/components/omo-sdk/topics/runtime-entry.ts",
+    output: "runtime/omo-sdk/topics.js",
+    specifier: "#omo-sdk-topics-runtime",
+    lazy: true,
+    // 98,040 at its introduction (#16192, measured with bun 1.4.4 on dev a0317eff; LEAD-approved lazy file): the application-topic core on its own device-service connection, which
+    // the root loads on the first deviceService.topics call; the car that introduces a file sets its pin.
+    ceiling: 98_040,
+    staticSet: "omo-sdk-topics-static-modules.json",
+    packages: [],
   },
   {
     name: "account",

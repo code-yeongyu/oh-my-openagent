@@ -3,7 +3,7 @@
 // (node:child_process execFileSync, spied as addressing.windows-console.test.ts does) instead of timing anything.
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
 import * as childProcess from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -21,6 +21,13 @@ afterEach(() => {
 function scratch(): string {
   const directory = mkdtempSync(join(tmpdir(), "omo-thread-list-git-cost-"))
   directories.push(directory)
+  return directory
+}
+
+// A directory git would discover a repository in: only those are worth a git process.
+function repository(): string {
+  const directory = scratch()
+  mkdirSync(join(directory, ".git"))
   return directory
 }
 
@@ -91,8 +98,8 @@ describe("thread_list git spawns", () => {
   })
 
   test("#given a scoped thread_list over many cwds #when it runs again #then the second call resolves no cwd a second time", async () => {
-    const root = scratch()
-    const cwds = Array.from({ length: 40 }, () => scratch())
+    const root = repository()
+    const cwds = Array.from({ length: 40 }, () => repository())
     const spawned = gitSpawns()
 
     await listThreads(options(root), view(cwds), false)
@@ -105,9 +112,33 @@ describe("thread_list git spawns", () => {
   })
 })
 
+describe("workspace root without a repository", () => {
+  // #16243: every lookup spawned git, which on Windows cost a process per directory and held the directory open while
+  // it ran. Outside a repository git can only fail, so its answer (no top level) is known without asking it.
+  test("#given a directory with no repository above it #when its root is looked up #then no git process starts and it has no top level", () => {
+    const dir = scratch()
+    const spawned = gitSpawns(() => "/repo")
+
+    expect(gitWorktreeRoot(join(dir, "."))).toBeNull()
+
+    expect(spawned).toEqual([])
+  })
+
+  test("#given a directory inside a repository #when its root is looked up #then git is asked", () => {
+    const repo = repository()
+    const dir = join(repo, "packages")
+    mkdirSync(dir)
+    const spawned = gitSpawns(() => repo)
+
+    expect(gitWorktreeRoot(dir)).toBe(repo)
+
+    expect(spawned).toEqual([dir])
+  })
+})
+
 describe("workspace root cache", () => {
   test("#given a resolved directory #when its entry is older than the TTL #then the next lookup resolves it again", () => {
-    const dir = scratch()
+    const dir = repository()
     const spawned = gitSpawns(() => "/repo")
     const now = spyOn(Date, "now").mockReturnValue(1_000_000)
 
@@ -120,7 +151,7 @@ describe("workspace root cache", () => {
   })
 
   test("#given a resolved directory #when it is removed #then the cached root is dropped and git is asked again", () => {
-    const dir = scratch()
+    const dir = repository()
     const spawned = gitSpawns(() => "/repo")
 
     gitWorktreeRoot(dir)
@@ -132,7 +163,7 @@ describe("workspace root cache", () => {
   })
 
   test("#given more directories than the cache holds #when the first is looked up again #then it was evicted and resolves again", () => {
-    const dirs = Array.from({ length: 1025 }, () => scratch())
+    const dirs = Array.from({ length: 1025 }, () => repository())
     const spawned = gitSpawns()
 
     for (const dir of dirs) gitWorktreeRoot(dir)

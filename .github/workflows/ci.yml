@@ -2087,6 +2087,8 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/dev' &&
+      needs.ci-mode.outputs.generated_release_push == 'false' &&
+      needs.ci-mode.outputs.web_only == 'false' &&
       needs.ci-mode.outputs.run_heavy == 'true'
     permissions:
       contents: write

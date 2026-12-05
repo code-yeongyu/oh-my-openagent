@@ -2,7 +2,7 @@ import { checkOutcomes } from "./gate-outcomes"
 export { renderReport } from "./gate-render"
 import { type BaselineEntry, sha256 } from "./baseline"
 import { type DeclaredChange, declaredProvider, type ExemptionProvider } from "./declared-change"
-import { type Goldens, type PresentationRow, presentationRowProblems } from "./presentation"
+import { type Goldens, type PresentationRow, presentationRowProblems, routeVerbs } from "./presentation"
 import { type DeclaredVersions } from "./version-mask"
 import type { Outcome } from "./scenario-run"
 import { type Scenario } from "./scenarios"
@@ -148,7 +148,7 @@ export function gateReport(
       : input.head.rows
           .filter((row) => !unresolved.has(row.id) && (!baseRows.has(row.id) || baseUnresolved.has(row.id)))
           .flatMap((row) =>
-            row.cli.filter((entry) => entry.edition === "native").map((entry) => entry.route.join(" ")),
+            row.cli.filter((entry) => entry.edition === "native").flatMap((entry) => routeVerbs(entry.route)),
           ),
   )
   const { flagged, presentation, presentationRows, versionMasked, declaredChanges, exempted } = checkOutcomes(

@@ -90,7 +90,10 @@ function preciseThreadRefusal(
   const slug =
     key === "threads.read" && input.wait_ms !== undefined && input.delivery_id === undefined
       ? "waiting-read"
-      : key === "threads.read" && input.thread === "self"
+      : key === "threads.read" &&
+          (input.thread !== undefined
+            ? input.thread === "self"
+            : Object.hasOwn(input, "thread_id") && input.thread_id === "self")
         ? "self-address"
         : key === "threads.handoff" && input.match === "fuzzy"
           ? "fuzzy-target"

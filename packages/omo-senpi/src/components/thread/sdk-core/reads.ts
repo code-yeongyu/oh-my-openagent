@@ -154,7 +154,7 @@ async function readLocated(
     // omo#14799: a session another device parked is reopened there and read live, never answered not_resumable.
     const reopened = await reopenParkedRow(options.remote, located.row)
     if ("result" in reopened) return reopened.result
-    return readLive(createRelayControl(options.remote, reopened.row), value, signal)
+    return readLive(createRelayControl(options.remote, reopened.row, options.waitTimers), value, signal)
   }
   if (located.kind === "not_live") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
   return withReadProof(readLive(located.control, value, signal), proof)

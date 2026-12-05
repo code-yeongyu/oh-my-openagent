@@ -396,6 +396,8 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 | `deviceService.control()`, `.setControl(on)` | `omo remote control [on\|off]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.wake()`, `.setWake(on \| null)`, person only | `omo remote wake [on\|off\|default]` | none | partial: remote module | Same reason | A2a |
 | `deviceService.bootstrap({ account?, install?, adopt? })` (`R/types.ts:218-222`) | `omo remote bootstrap` | none | partial: remote module, `admin.ts` | Tool omitted: it downloads and installs a service | A2a |
+| `deviceService.endpoints()`, `.unregisterEndpoint({ agentDir, force? })` | `omo remote endpoints [forget <agent-dir> [--force]]` | none | yes: service registration inventory and exact withdrawal | SDK read available in eval; withdrawal is person or script only | A2a |
+| `deviceService.topics.send({ device, topic, body })`, `.topics.subscribe({ topic, afterSeq? })` (application topics on the device service's inbox, #16192), person and script only | `omo remote topic send <device> <topic> <json\|->`; `omo remote topic watch <topic> [--after SEQ] [--count N]` | none | yes | Tool omitted: an agent session has thread_send and no raw application-topic path | A2a |
 
 ### 6.6 Sync
 
@@ -429,9 +431,10 @@ Both editions register `login`, `logout` and `whoami` over the same core (`C/cli
 | `daemon.rollbackPrepare({ stores?, allow_missing_index?, dry_run? })` | `omo daemon rollback-prepare [--store <dir>]... [--allow-missing-index] [--dry-run]` | none | **no** | Same reason | C1a |
 | `daemon.shardPath({ kind, owner, root? })` | `omo host shard-path --kind p\|i --owner <id> [--root]` | none | **no** | Tool omitted: an endpoint internal | C1a |
 | `diagnostics.run({ status?, verbose?, platform? })` answering findings as data; `.models()`; `.fixReflectionLock({ dry_run? })`; `.reapStaleEngines({ pids })` | `omo doctor`; `--models`; `--fix [--dry-run]`; `--reap`. OpenCode edition: `doctor [--status] [--verbose] [--json] [--platform]`, keeping its platform selection and its output-mode precedence | none | **no** | Tool omitted: it reads and repairs the installation under the running session; `reapStaleEngines` ends processes and takes explicit pids only | C1b; OC1a |
-| `install.setup.detect()`, `.plan()` (what `--dry-run` prints), `.apply(plan, { consent: "all" \| "each" })`: `--yes` and the command with neither flag are both `all`, the second with the adapter rendering one confirmation whose refusal makes no call (`N/bin/lib/setup-import.js:72-96`); `--ask-each` is `each` | `omo setup [--yes] [--ask-each] [--dry-run]` | none | **no** | Tool omitted: plan, consent, write is a person's flow | C1c |
-| `install.update({ dry_run? })`. Flags it does not know are a usage refusal today (`--all`, `--force` alone), and stay one | `omo update [--dry-run \| --print] [--self]`, and the `self`, `senpi`, `omo` targets (`N/bin/lib/update-args.js:23-52`) | none | **no** | Tool omitted: replaces the binary the session runs on | C1c |
-| `install.version()`, `install.sdkRoot()` | `omo --version`, `-v`; `omo sdk root` (new) | none | **no** | Tool omitted: `OMO_SDK_ROOT` is already in a session's environment | C1c |
+| `install.setup.detect()`, `.plan()` (what `--dry-run` prints), `.apply(plan, { consent: "all" \| "each" })`: `--yes` and the command with neither flag are both `all`, the second with the adapter rendering one confirmation whose refusal makes no call (`N/bin/lib/setup-import.js:72-96`); `--ask-each` is `each` | `omo setup [--yes] [--ask-each] [--dry-run]` | none | **yes** | Tool omitted: plan, consent, write is a person's flow | C1c |
+| `install.update({ dry_run? })`. Flags it does not know are a usage refusal today (`--all`, `--force` alone), and stay one | `omo update [--dry-run \| --print] [--self]`, and the `self`, `senpi`, `omo` targets (`N/bin/lib/update-args.js:23-52`) | none | **yes** | Tool omitted: replaces the binary the session runs on | C1c |
+| `install.version()` | `omo --version`, `-v` | none | **yes** | Tool omitted: `OMO_SDK_ROOT` is already in a session's environment | C1c |
+| `install.sdkRoot()` | `omo sdk root` (new) | none | **no** | Tool omitted: `OMO_SDK_ROOT` is already in a session's environment | C1c |
 
 ### 6.8 Engine commands forwarded by the launcher
 

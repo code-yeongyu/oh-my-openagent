@@ -36,6 +36,13 @@ describe("ci-mode OS matrix", () => {
     expect(mode).toMatchObject({ runHeavy: false, fullMatrix: false })
   })
 
+  test.each(["push", "workflow_dispatch"])("#given a docs-only %s #then all three platforms run", (eventName) => {
+    expect(classifyCiMode({ ...base, eventName, changedPaths: ["docs/install.md"] })).toMatchObject({
+      fullMatrix: true,
+      runHeavy: true,
+    })
+  })
+
   test("#given the former label, body line and release-state branch flags #then a pull request still stays on Linux", () => {
     const classifier = fileURLToPath(new URL("./ci-fast-path.mjs", import.meta.url))
     const result = spawnSync(

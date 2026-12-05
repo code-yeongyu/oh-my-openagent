@@ -99,10 +99,32 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
   const agentDir = join(home, ".omo", "agent")
   const remote = remotePort(recorder)
   const usesDeviceService =
+    scenario.row === "deviceService.endpoints" ||
+    scenario.row === "deviceService.unregisterEndpoint" ||
     scenario.row === "devices.list" ||
     scenario.row === "devices.enroll" ||
+    scenario.row.startsWith("deviceService.topics.") ||
     (scenario.given ?? []).some((entry) => entry.port === "deviceService")
-  const deviceService = deviceServicePort(recorder, usesDeviceService)
+  const deviceService = deviceServicePort(recorder, usesDeviceService, scenario.row)
+  const relayWaitMs =
+    scenario.row === "threads.read" && scenario.target === "other_device" ? scenario.input["wait_ms"] : undefined
+  let advanceRelayWait: ReturnType<typeof setImmediate> | undefined
+  const remoteSurface: RemoteThreadSurface =
+    typeof relayWaitMs !== "number"
+      ? remote.remote
+      : {
+          ...remote.remote,
+          sessions: {
+            ...remote.remote.sessions,
+            watch: async (...args) => {
+              const outcome = await remote.remote.sessions.watch(...args)
+              if (outcome.kind === "ok")
+                // Let the real wait arm its quiet timer from the idle baseline before moving the fixture clock.
+                advanceRelayWait = setImmediate(() => deviceService.clock.advance(relayWaitMs))
+              return outcome
+            },
+          },
+        }
   const fakes: ScenarioFakes = {
     recorder,
     home,
@@ -137,7 +159,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
         store,
       }),
       store,
-      remote: withMode(remote.remote, recorder.given("session")["mode"]),
+      remote: withMode(remoteSurface, recorder.given("session")["mode"]),
       ...callerOf(recorder.given("session")["reply_to"]),
       now: () => FIXED_NOW,
       remoteTimers: deviceService.clock,
@@ -168,6 +190,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     await deviceService.start()
   }
   const end = async (): Promise<void> => {
+    if (advanceRelayWait !== undefined) clearImmediate(advanceRelayWait)
     rmSync(scenarioRoot, { recursive: true, force: true })
     await remote.dispose()
     await deviceService.stop()
@@ -183,7 +206,9 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     calls: recorder.calls,
     sandbox: scenarioRoot,
     live: { target: targetPort(recorder) },
-    after: usesDeviceService ? (ms: number, fire: () => void) => deviceService.clock.after(ms, fire) : noClock,
+    after: usesDeviceService
+      ? (ms: number, fire: () => void) => (ms === 0 ? fire() : deviceService.clock.after(ms, fire))
+      : noClock,
   }
 }
 

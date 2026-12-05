@@ -100,6 +100,41 @@ A principal is fixed when a root is built. It selects which existing leg a call 
 
 `person` and `script` are one actor (2.2). They differ only in the leg a same-device delivery takes. Everything below that says "person" for a non-delivery call applies to a script too, because a script reaches those calls through the person client exactly as `omo thread send` to another device does today.
 
+### 3.1 Local connector grants
+
+The binding on a connector principal identifies a caller; it is not proof that the caller may act for a lead. Before a thread host serves a connector, it must verify two independent decisions: **the owner trusts this issuer on this store**, and **the issuer admits this binding for this lead now**. This amendment specifies the proof. It adds no callable operation. The existing matrix, pre-effect refusals and unresolved connector rows remain in force until the implementing slices establish their effects.
+
+**Registration.** Only the owner provisions `<gateway-store-dir>/connector-grants/<sha256(binding)>.json`. Resolve the directory from the host's actual store, never a call argument or an environment override. Use the lowercase hex digest of the binding's UTF-8 bytes as the filename. Verify the owner, the `0700` directory and the `0600` regular file without following symlinks. Compare the binding inside the file with the requested binding and `realm_id` with the store's own `gateway_meta.realm_id`. Refuse on Windows until there is an equivalent ACL check.
+
+The registration names the binding, realm, issuer, one or two identified public keys (`kid`, `public_key`), allowed scopes and harnesses, `preset_ceiling`, and `max_children`. For a foreign host it also pins the executable, CLI, home and state directory (`bun`, `cli`, `home`, `state_dir`). It contains no grant-signing private key. The issuer cannot change a ceiling by signing a broader grant.
+
+**Grant.** The issuer holds a dedicated Ed25519 signing key and mints only while the connector is admitted and its lead is current. The connector receives a short-lived bearer, not the key. Use compact JWS with the protected header `alg: EdDSA`, `typ: omo-connector-grant+jwt` and `kid`. The host selects the key only from the registration. Neither a token-supplied key nor a network key lookup is admissible.
+
+| Claim | Checked meaning |
+|---|---|
+| `iss`, `aud`, `sub` | Registered issuer, exactly `omo-thread-host:<realm_id>`, and registered binding respectively. |
+| `lead` | Object with exactly `id` and `session`. The lead role `id` owns the children; `session` records which session acted. |
+| `dev` | Connector device identifier for audit; it confers no authority. |
+| `scp`, `har`, `pre` | Requested scopes, harnesses and permission preset within the registration. The closed scope vocabulary is `threads.create`, `threads.send`, `threads.read` (status only) and `threads.close`. A verified scope does not open an unimplemented or refused matrix cell. |
+| `gen` | Monotonic generation for this binding. Never use a generation from an unverified grant. |
+| `iat`, `exp` | Integer seconds on the verifier's clock. Default life 300 seconds, maximum 600 seconds, with at most 60 seconds of clock skew. Skew does not extend the maximum issued lifetime. |
+| `jti` | Audit identifier, not a single-use nonce. A mutation retry still needs the call's own idempotency key. |
+
+Missing, unknown or mistyped claims refuse. A grant is local to one store realm. Version 1 uses no proof of possession and must not be served by a remote verifier. A process holding a stolen grant still needs local access to the registered store; within that boundary the grant is usable until expiry or revocation. Same-UID programs are mutually trusted at the OS level (2.4). Neither the relay, a device credential nor the provisioner asserts the lead.
+
+**Verification before effects.**
+
+1. Read the current owner registration, validate its realm, then verify the signature with its named key.
+2. Check the exact claims, issuer, audience, binding and time window. Compare the verified generation with the store's floor for the binding.
+3. Check the operation scope, permitted harness and preset. For create, enforce the child limit; for a child operation, resolve only the recorded child of the exact binding and lead role in this store. A foreign child and an unknown child give the same `not_found`. Status authority does not include a transcript.
+4. At admission, recheck the floor and ownership transactionally. Advance the floor only on authorized admission and record custody with the effect. A rejected call does not advance the floor, acquire a writer, start a child, mutate another thread or disclose its existence. A host launch outside the store transaction requires a durable pending creation and idempotent settlement, not an untracked launch followed by a best-effort insert.
+
+The store keeps a floor per binding and custody rows with binding, lead role, child, kind, generation, creation and close times. A replacement lead does not inherit another role's children. Rotating the acting session for the same role preserves role custody. Close the former role's children and release their writer claims before replacing the role.
+
+**Revocation and recovery.** Reread registration on each call. Removal, scope narrowing and removal of a `kid` take effect at the next check. For key rotation, register the new public key, switch the issuer, then remove the old key. On lead or policy changes the issuer advances the generation. Once the host admits that generation, signed older grants cannot act there; until then a stolen older grant is bounded by its own expiry and allowed clock skew. A local host does not observe an account-wide fence in v1. Recovery from an erroneous high floor requires owner intervention: retire the old registration and signing authority before reprovisioning. Never lower a live binding's floor or silently revive old grants.
+
+Never put the compact grant, signature or signing material in a result, log, receipt, custody record or completion event. Do not clear the `threads.create` parity debt until a connector with a verified grant actually opens a child at the kept or narrowed preset and records its owner. A script create, a caller-supplied preset or an in-memory “verified” flag is not that evidence.
+
 ## 4. Principal by capability
 
 Legend: **A** allow; **R** refuse, with the typed code; **n/a** the call has no meaning for that principal. "Today" cites the rule in the source. Cells marked **new** are decisions of this design, either for calls that have no SDK form yet or for a path no caller can reach today; each is the narrowest rule that keeps I5.
@@ -145,6 +180,7 @@ A connector root and a service root are narrow by construction. A program that h
 | `account.show`, `account.signInCheck` (reads) | A | A, once the call's output is shown to hold no credential by the non-disclosure test run for that principal | R **new**, decided by the security owner of record | R **new**, decided by the security owner of record: no service needs another account's identity, and one that ever does gets a named, scoped cell with its own review | The root's boundary; the account core | Commands only today; the slice that adds the calls (A1b) adds these lines with a test per principal |
 | Any account call under a desktop launch | R `desktop_sign_in` | R `desktop_sign_in` | R | n/a | The account access layer | `S/access.ts` (`blockedReason`) |
 | `deviceService.setEnabled`, `setControl`, `setWake` | A | R (not a person) | R | R | The remote module | `R/client.ts:395-431` |
+| `deviceService.topics.send`, `deviceService.topics.subscribe` (application topics on the device service's inbox, #16192) | A | R **new**: an agent session has `thread_send` and no raw application-topic path | R **new** | R **new** | The root's boundary; the remote module (person client only) | Does not exist today |
 | `deviceService.bootstrap` | A | R | R | A | The remote module | `R/client.ts:411` |
 | `devices.rename` | A | A, as shipped in the omo SDK | R | R | The account service | `S/devices/index.ts` |
 | `devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation) | A | R **new** | R **new** | R | The account service, after the core's checks | `N/account-devices.ts:33-101` (a command only today) |
@@ -161,6 +197,12 @@ A connector root and a service root are narrow by construction. A program that h
 | Changing the peer allowlist or the named principals for credential return | R **new**: the list ships with the build; no caller enrols a peer | R **new** | R **new** | R **new** | The account core | Does not exist today |
 
 A session can run any `omo` command through a shell today, including the ones marked R **new** above. That path is unchanged by this design: the refusals above mean the migration adds no second, importable path for a session. Whether the existing shell path should be narrowed is section 11, not this migration.
+
+`deviceService.endpoints()` uses the service-read cells above.
+`deviceService.unregisterEndpoint({ agentDir, force? })` uses the service-switch
+cells: only a person or script can withdraw a registration. It accepts only a
+listed directory, preserves the directory's files, and requires `force` for the
+current agent directory.
 
 ### 4.3 Daemon, diagnostics, install, engine, MCP
 

@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.99] - 2026-12-05
+
+### Changed
+
+- omo now runs on senpi 2026.12.5. A ChatGPT account you signed out of no longer
+  counts as a connected provider, and on macOS process checks no longer spawn `ps`. ([#16208](https://github.com/code-yeongyu/oh-my-openagent/pull/16208))
+
+### Added
+
+- The one-line installer writes a receipt beside the binary (`.omo-install.json`, with a `schema` field) as well as `~/.omo/install.json`, so each install has its own. A program that installs OmO into its own directory reads that one file to find the binary and its version; `docs/reference/omo-install-contract.md` says what it may rely on. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
+### Fixed
+
+- The install receipt states the running version after `omo update`: the standalone binary corrects a receipt that names it each time it starts. Before, the receipt kept the version from the day of the install. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+- `install.sh` writes a receipt that is valid JSON when the install path holds a quote, a backslash or a control character. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
+## [5.1.96] - 2026-12-04
+
+### Changed
+
+- `ultimate-browsing` Tier 1.5 now points to the upstream Agent-Reach project (https://github.com/Panniantong/Agent-Reach) and tells the agent to read its current README and docs; the local Agent-Reach documentation copy is removed and `ATTRIBUTION.md` states that no local copy is included. ([#16198](https://github.com/code-yeongyu/oh-my-openagent/pull/16198))
+
 ## [5.1.95] - 2026-12-04
 
 **One setting turns telemetry off in every OmO product.** `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc`, or the new `omo telemetry off`, now stops telemetry in OmO Native (the CLI and the engines OmO Desktop runs), the OpenCode plugin and its CLI, and the Codex adapter (installer and plugin). It is a hard off: a project's `.omo/omo.jsonc`, a profile (including Desktop's `omo-desktop` profile), a `[opencode]`/`[codex]` block or a consent answer no longer turn telemetry back on while it is `false`. The OpenCode plugin and its CLI honour the key for the first time; before, only `[opencode].telemetry` or an environment variable turned them off. `omo telemetry on` and `omo telemetry status` set it back and show it. The environment opt-outs are unchanged. ([#15911](https://github.com/code-yeongyu/oh-my-openagent/pull/15911))
