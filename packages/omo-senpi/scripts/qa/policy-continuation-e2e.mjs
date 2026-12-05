@@ -432,7 +432,7 @@ export async function run(options = {}) {
   const context = {
     evidence,
     bun: process.env.BUN_BIN ?? "bun",
-    cli: realpathSync(process.env.SENPI_BIN ?? join(root, "node_modules/@code-yeongyu/senpi/dist/cli.js")),
+    cli: realpathSync(process.env.SENPI_BIN ?? fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))),
     toolkit: join(root, "packages/omo-senpi/plugin/runtime/agent-toolkit/omo-agent-toolkit"),
   }
   const before = realHomes.map(credentialDigest)

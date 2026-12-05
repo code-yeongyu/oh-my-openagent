@@ -37,22 +37,3 @@ export async function withRefreshMutex(
   ongoingRefreshes.set(serverUrl, refreshPromise)
   return refreshPromise
 }
-
-/**
- * Check if a refresh is currently in progress for a server.
- *
- * @param serverUrl - The OAuth server URL
- * @returns true if a refresh operation is active
- */
-export function isRefreshInProgress(serverUrl: string): boolean {
-  return ongoingRefreshes.has(serverUrl)
-}
-
-/**
- * Get the number of servers currently undergoing token refresh.
- *
- * @returns Number of active refresh operations
- */
-export function getActiveRefreshCount(): number {
-  return ongoingRefreshes.size
-}
