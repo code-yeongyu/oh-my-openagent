@@ -41,8 +41,8 @@ writeFileSync(new URL("./planted-loaded", import.meta.url), "")
 export const RUNTIME_STAMP = "planted"
 `
 
-function installPacked(project: string, options: { readonly stamp?: string; readonly planted?: boolean } = {}): void {
-  const stage = join(dir, `stage-${project}`)
+function packSdk(): string {
+  const stage = join(dir, "stage")
   for (const sub of ["bin/lib", "plugin/runtime/omo-sdk"]) mkdirSync(join(stage, sub), { recursive: true })
   cpSync(join(pkgRoot, "package.json"), join(stage, "package.json"))
   for (const file of ["omo-sdk.generated.js", "omo-sdk.generated.d.ts"])
@@ -50,19 +50,25 @@ function installPacked(project: string, options: { readonly stamp?: string; read
   cpSync(join(pluginRoot, "package.json"), join(stage, "plugin/package.json"))
   for (const file of ["account.js", "config.js", "custody.js", "sign-in.js", "stamp.json"])
     cpSync(join(pluginRoot, "runtime/omo-sdk", file), join(stage, "plugin/runtime/omo-sdk", file))
-  if (options.stamp !== undefined)
-    writeFileSync(join(stage, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp: options.stamp }))
   const packed = Bun.spawnSync(["npm", "pack", "--silent", "--ignore-scripts", "--pack-destination", dir], {
     cwd: stage,
     env: { PATH: process.env["PATH"] ?? "", HOME: join(dir, "home") },
   })
   expect(packed.exitCode).toBe(0)
-  const tarball = join(dir, packed.stdout.toString().trim().split("\n").at(-1) ?? "")
+  return join(dir, packed.stdout.toString().trim().split("\n").at(-1) ?? "")
+}
+
+function installPacked(
+  tarball: string,
+  project: string,
+  options: { readonly stamp?: string; readonly planted?: boolean } = {},
+): void {
   const root = join(dir, project)
   const installed = join(root, "node_modules/omo-ai")
   mkdirSync(installed, { recursive: true })
   expect(Bun.spawnSync(["tar", "-xzf", tarball, "-C", installed, "--strip-components=1"]).exitCode).toBe(0)
-  rmSync(tarball)
+  if (options.stamp !== undefined)
+    writeFileSync(join(installed, "plugin/runtime/omo-sdk/stamp.json"), JSON.stringify({ stamp: options.stamp }))
   for (const dependency of ["jsonc-parser", "zod"])
     symlinkSync(join(repoRoot, "node_modules", dependency), join(root, "node_modules", dependency))
   const planted = {
@@ -82,18 +88,30 @@ function installPacked(project: string, options: { readonly stamp?: string; read
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "omo-sdk-script-"))
   mkdirSync(join(dir, "home"))
-  installPacked("current")
+  const tarball = packSdk()
+  installPacked(tarball, "current")
   const built = JSON.parse(readFileSync(join(pluginRoot, "runtime/omo-sdk/stamp.json"), "utf8")).stamp
-  installPacked("mismatched", { stamp: `${built}-another-build` })
-  installPacked("planted", { planted: true })
+  installPacked(tarball, "mismatched", { stamp: `${built}-another-build` })
+  installPacked(tarball, "planted", { planted: true })
 })
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 async function runScript(runtime: string, project: string, ...args: string[]): Promise<Record<string, unknown>> {
+  const home = join(dir, "home")
+  // The custody marker is bound to DOMAIN\user. Dropping USERDOMAIN makes each audited call repeat
+  // the verified Windows ACL pass. Keep OS process-launch inputs, not the caller's SDK configuration.
+  const windowsEnv =
+    process.platform === "win32"
+      ? Object.fromEntries(
+          ["USERDOMAIN", "SystemRoot", "windir", "ComSpec", "PATHEXT"].flatMap((key) =>
+            process.env[key] === undefined ? [] : [[key, process.env[key]]],
+          ),
+        )
+      : {}
   const child = Bun.spawn([runtime, "probe.mjs", ...args], {
     cwd: join(dir, project),
-    env: { PATH: process.env["PATH"] ?? "", HOME: join(dir, "home"), USERPROFILE: join(dir, "home") },
+    env: { ...windowsEnv, PATH: process.env["PATH"] ?? "", HOME: home, USERPROFILE: home, TMP: dir, TEMP: dir },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
