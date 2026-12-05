@@ -1,6 +1,10 @@
 import { z } from "zod"
 import type { AccountHttp, PairingHttp, RevocationView } from "@oh-my-opencode/memory-core/sync-engine"
-import { parseRevocationView } from "@oh-my-opencode/memory-core/sync-account-ports"
+import {
+  parseRevocationView,
+  phraseKeyBlockersOf,
+  refusalBlockersOf,
+} from "@oh-my-opencode/memory-core/sync-account-ports"
 import type { SyncDevice } from "@oh-my-opencode/memory-core/sync-engine"
 import {
   decodeRecoveryWraps,
@@ -24,6 +28,7 @@ const stateReply = z.object({
   current_epoch: SyncInteger,
   rotation_pending: z.boolean(),
   accepts_phrase_keys: z.boolean().optional(),
+  phrase_key_blockers: z.unknown().optional(),
 })
 
 type AppendRequest = Parameters<AccountHttp["appendKeys"]>[0]
@@ -48,8 +53,10 @@ export function desktopSyncAccountPorts(
         case "stale_base":
         case "rate_limited":
         case "not_found":
-        case "phrase_keys_not_accepted":
-          return { ok: false as const, reason: error.code }
+        case "phrase_keys_not_accepted": {
+          const devices = refusalBlockersOf(error.code, error.detail)
+          return { ok: false as const, reason: error.code, ...(devices.length > 0 ? { devices } : {}) }
+        }
         default:
           return { ok: false as const, reason: "refused" as const }
       }
@@ -69,6 +76,7 @@ export function desktopSyncAccountPorts(
           currentEpoch: state.current_epoch,
           rotationPending: state.rotation_pending,
           acceptsPhraseKeys: state.accepts_phrase_keys === true,
+          phraseKeyBlockers: phraseKeyBlockersOf(state.phrase_key_blockers),
         }
       },
       appendKeys: (request) => append("appendKeys", request),
@@ -103,7 +111,9 @@ export function desktopSyncAccountPorts(
         await json({ op: "setDeviceSync", enabled })
       },
       // One request (#14093): desktop main asks the service for its typed confirmation and spends the token on the
-      // switch itself, so the token never crosses this channel. A main that does not know the op fails the request.
+      // switch itself, so the token never crosses this channel. A 4xx relayed from the service is its refusal. A main
+      // older than the op cannot parse it and answers the channel's fixed refusal frame, which arrives here as
+      // DesktopSyncRefused, not a service error, so it is rethrown and the sync RPC answers `unavailable` (#14150).
       async disableDeviceSync(deviceId: string) {
         if (deviceId !== descriptor.serviceDeviceId) throw new DesktopSyncServiceError("refused", 403)
         try {

@@ -43,9 +43,12 @@ await runScenario("offline-queue", async ({ report, fake, scratch, install, star
   const listed = await awaitToolResult(fake, "thread_list", mark)
   report.assert(
     "sender-sees-target-live",
+    // A row names what an engine holding the thread is doing (`state`, #13469); a held, live thread is idle or running.
     listed?.kind === "ok" &&
-      listed.threads.some((thread) => thread.thread === endpoint.durableId && thread.alive === true),
-    `threads=${listed?.threads?.length}`,
+      listed.threads.some(
+        (thread) => thread.thread === endpoint.durableId && (thread.state === "idle" || thread.state === "running"),
+      ),
+    `target=${endpoint.durableId} threads=${JSON.stringify((listed?.threads ?? []).map((thread) => [thread.thread, thread.state, thread.surface]))}`,
   )
 
   process.kill(first.pid, "SIGKILL")
@@ -65,9 +68,11 @@ await runScenario("offline-queue", async ({ report, fake, scratch, install, star
     callDirective("thread_send", { thread: endpoint.durableId, message: `${TOKEN} kept while the session is offline` }),
   )
   const sent = await awaitToolResult(fake, "thread_send", mark)
+  // The sender's engine runs the wake carrier, which can open this device's session again, so its send answers queued
+  // behind that wake (#15297); a sender that cannot wake it answers queued_offline (the fresh CLI send above).
   report.assert(
-    "send-queued-offline",
-    sent?.kind === "ok" && sent.delivery?.kind === "queued_offline" && sent.endpoint === null,
+    "send-queued-for-wake",
+    sent?.kind === "ok" && sent.delivery?.kind === "queued" && sent.delivery.waiting_on?.kind === "wake",
     JSON.stringify(sent).slice(0, 300),
   )
   deliveries.push({ id: sent?.delivery_id, token: TOKEN })
