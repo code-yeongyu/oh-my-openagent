@@ -3,7 +3,7 @@ import { createRequire } from "node:module"
 import { basename, dirname, join, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { log } from "@oh-my-opencode/utils"
+import { log } from "@oh-my-opencode/utils/logger"
 
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
