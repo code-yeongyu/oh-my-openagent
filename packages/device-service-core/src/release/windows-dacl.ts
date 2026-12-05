@@ -82,7 +82,14 @@ export type OwnerOnlyVerified = { readonly sid: string; readonly account: string
 const OWNER_ONLY_PASS_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$reader = New-Object -ComObject ADsSecurityUtility
+# Cold Windows PowerShell can stall discovering the first unqualified cmdlet. Activate the OS reader directly
+# and load the two inbox modules this pass uses by their installed paths instead of searching PSModulePath.
+$readerType = [Type]::GetTypeFromProgID('ADsSecurityUtility', $true)
+$reader = [Activator]::CreateInstance($readerType)
+$utilityManifest = [IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Utility.psd1')
+$managementManifest = [IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Management.psd1')
+Import-Module -Name $utilityManifest -ErrorAction Stop
+Import-Module -Name $managementManifest -ErrorAction Stop
 $reader.SecurityMask = 5 # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
