@@ -37,12 +37,7 @@ export type AgentDefinition = {
 export type AgentDefinitionInput = AgentDefinition
 
 export type AgentLoaderDiagnosticKind =
-  | "frontmatter"
-  | "read"
-  | "validation"
-  | "config_parse"
-  | "category_shadows_agent"
-  | "prompt_append"
+  "frontmatter" | "read" | "validation" | "config_parse" | "category_shadows_agent" | "prompt_append"
 
 export type AgentLoaderDiagnostic = {
   readonly kind: AgentLoaderDiagnosticKind

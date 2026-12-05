@@ -125,7 +125,12 @@ describe("resolvePromptAppend", () => {
 
   test("#given a failure #when the diagnostic message is composed #then it names the agent, the value and the reason", () => {
     // given / when
-    const message = promptAppendFailureMessage("explore", "file://./missing.md", "missing_file", "/tmp/project/missing.md")
+    const message = promptAppendFailureMessage(
+      "explore",
+      "file://./missing.md",
+      "missing_file",
+      "/tmp/project/missing.md",
+    )
 
     // then
     expect(message).toContain("agents.explore.prompt_append")

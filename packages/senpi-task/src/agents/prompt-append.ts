@@ -50,10 +50,7 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
   }
 }
 
-export function describePromptAppendFailure(
-  reason: PromptAppendFailureReason,
-  targetPath?: string,
-): string {
+export function describePromptAppendFailure(reason: PromptAppendFailureReason, targetPath?: string): string {
   const at = targetPath === undefined ? "" : `: ${targetPath}`
   switch (reason) {
     case "malformed_uri":
@@ -109,9 +106,9 @@ function readAgentDefinition(
 
 function isWithinAllowedPaths(filePath: string, roots: PromptAppendRoots): boolean {
   return (
-    isWithin(roots.projectDir, filePath)
-    || isWithin(join(roots.homeDir, ".omo"), filePath)
-    || isWithin(join(roots.homeDir, ".senpi"), filePath)
+    isWithin(roots.projectDir, filePath) ||
+    isWithin(join(roots.homeDir, ".omo"), filePath) ||
+    isWithin(join(roots.homeDir, ".senpi"), filePath)
   )
 }
 

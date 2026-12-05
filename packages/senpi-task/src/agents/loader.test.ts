@@ -104,10 +104,7 @@ describe("loadAgents", () => {
     // given
     const fixture = makeFixture()
     writeText(join(fixture.project, "append.md"), "Resolved append content")
-    writeText(
-      join(fixture.project, ".omo", "omo.json"),
-      `{"agents":{"finder":{"prompt_append":"file://./append.md"}}}`,
-    )
+    writeText(join(fixture.project, ".omo", "omo.json"), `{"agents":{"finder":{"prompt_append":"file://./append.md"}}}`)
 
     // when
     const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })

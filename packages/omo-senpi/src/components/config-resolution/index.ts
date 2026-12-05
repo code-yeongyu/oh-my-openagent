@@ -30,7 +30,8 @@ export function loadSenpiOmoConfig(options: LoadOmoConfigOptions = {}): SenpiOmo
   const { harness: _ignoredHarness, ...loadOptions } = options
   const loaded = loadOmoConfig({ ...loadOptions, harness: "senpi" })
   const resolvedModels = resolveModelReferences(loaded.config)
-  const homeDir = options.env?.HOME ?? options.env?.USERPROFILE ?? process.env.HOME ?? process.env.USERPROFILE ?? homedir()
+  const homeDir =
+    options.env?.HOME ?? options.env?.USERPROFILE ?? process.env.HOME ?? process.env.USERPROFILE ?? homedir()
   const resolvedAppends = resolveAgentPromptAppends(
     resolvedModels.view,
     { projectDir: options.cwd ?? process.cwd(), homeDir },
