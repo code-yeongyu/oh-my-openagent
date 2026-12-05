@@ -3,36 +3,25 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, wri
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 
 import { isEngineCommand } from "../bin/lib/engine-commands.js"
 import { buildSenpiArgs, shouldPrintCompiledBanner } from "../compile-args"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
-const ENGINE_ROOT = dirname(dirname(Bun.resolveSync("@code-yeongyu/senpi", SOURCE_ROOT)))
-const engineModule = async (relative: string): Promise<Record<string, unknown>> =>
-  import(pathToFileURL(join(ENGINE_ROOT, "dist", relative)).href)
-
-type Predicate = (args: readonly string[]) => boolean
-
+// The engine's own routing table, from its public cli-routing entry: every one-shot verb it claims.
 async function engineDispatch() {
-  const deferred = await engineModule("cli/deferred-commands.js")
-  const models = await engineModule("cli/models-command.js")
-  const auth = await engineModule("cli/auth-command.js")
-  const argvConstants = Object.entries(deferred)
+  const routing = await import("@code-yeongyu/senpi/cli-routing")
+  const argvConstants = Object.entries(routing)
     .filter(([name, value]) => name.endsWith("_COMMAND_ARGV") && typeof value === "string")
     .map(([name, value]) => ({ name, command: value as string }))
-  const packageVerbs = [
-    ...readFileSync(join(ENGINE_ROOT, "dist", "package-manager-cli.d.ts"), "utf8").matchAll(
-      /export type PackageCommand = ([^;]+);/g,
-    ),
-  ].flatMap((match) => [...match[1].matchAll(/"([a-z-]+)"/g)].map((verb) => verb[1]))
   return {
     argvConstants,
-    packageVerbs,
-    isPackageCommandArgv: deferred.isPackageCommandArgv as Predicate,
-    isModelsDiscoverCommand: models.isModelsDiscoverCommand as Predicate,
-    isAuthCommandHelp: auth.isAuthCommandHelp as Predicate,
+    packageVerbs: [...routing.PACKAGE_COMMANDS],
+    isPackageCommandArgv: (args: readonly string[]) => routing.isPackageCommandArgv([...args]),
+    isModelsDiscoverCommand: (args: readonly string[]) => routing.isModelsDiscoverCommand([...args]),
+    isAuthCommandHelp: (args: readonly string[]) => routing.isAuthCommandHelp([...args]),
+    entryDispatchArgv: routing.ENTRY_DISPATCH_ARGV,
   }
 }
 
@@ -44,11 +33,7 @@ describe("every one-shot engine command reaches the engine with the command firs
     expect(engine.packageVerbs.length).toBeGreaterThan(0)
     // when
     const routed = [
-      // app-server is retired here: omo refuses it itself (bin/lib/retired-command.js) even while an
-      // installed engine still declares it.
-      ...engine.argvConstants
-        .filter((entry) => entry.name !== "APP_SERVER_COMMAND_ARGV")
-        .map((entry) => [entry.command]),
+      ...engine.argvConstants.map((entry) => [entry.command]),
       ...engine.packageVerbs.map((verb) => [verb]),
       ...["uninstall"].filter((alias) => engine.isPackageCommandArgv([alias])).map((alias) => [alias]),
       ["auth"],
@@ -134,13 +119,13 @@ function launcherWithFakeEngine() {
       name: "@code-yeongyu/senpi",
       version: "2026.8.9",
       type: "module",
-      exports: { ".": "./dist/index.js" },
+      exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
     }),
   )
   write(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
-  write(join(senpiRoot, "dist", "core", "brand.js"), "export {}\n")
+  write(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
   write(
-    join(senpiRoot, "dist", "cli.js"),
+    join(senpiRoot, "dist", "bundle", "cli.js"),
     `import { writeFileSync } from "node:fs"\nwriteFileSync(process.env.CAPTURE_FILE, JSON.stringify(process.argv.slice(2)))\n`,
   )
   const captureFile = join(root, "capture.json")
@@ -194,21 +179,11 @@ describe("the npm launcher hands engine commands over unchanged (#9572)", () => 
 // omo#14253: the engine's entry (dist/cli.js) also dispatches one-shot verbs of its own before any session starts
 // (`dispatch<Name>Command(argv)`). Each one must reach it with the verb first; one that omo rewrote (a leading
 // `--extension`) silently became a chat launch, as session-of-pid did in 5.1.78. The verbs are read from the engine
-// itself, and the scan fails closed: finding fewer than the verbs known today means it could no longer read them.
+// itself (the public cli-routing entry), and the check fails closed on a list shorter than today's verbs.
 describe("every verb the engine entry dispatches reaches it with the verb first (omo#14253)", () => {
-  test("#given the installed engine's dist/cli.js dispatch calls #when each dispatched verb is routed #then omo hands it over unchanged or answers it before boot", () => {
+  test("#given the installed engine's pre-boot dispatch argv #when each dispatched verb is routed #then omo hands it over unchanged or answers it before boot", async () => {
     // given
-    const entry = readFileSync(join(ENGINE_ROOT, "dist", "cli.js"), "utf8")
-    const modules = [...entry.matchAll(/import \{ (dispatch[A-Za-z]+Command) \} from "\.\/(cli\/[a-z-]+)\.js";/g)]
-      .filter((match) => new RegExp(`await ${match[1]}\\(`).test(entry))
-      .map((match) => match[2] ?? "")
-    const verbs = modules.map((module) => {
-      const source = readFileSync(join(ENGINE_ROOT, "dist", `${module}.js`), "utf8")
-      const first = /args\[0\] !== "([^"]+)"/.exec(source)?.[1]
-      const second = /args\[1\] !== "([^"]+)"/.exec(source)?.[1]
-      if (first === undefined) throw new Error(`cannot read the verb ${module} dispatches`)
-      return second === undefined ? [first] : [first, second]
-    })
+    const verbs = (await engineDispatch()).entryDispatchArgv.map((argv) => [...argv])
     // then: fail closed on a scan that reads less than today's verbs
     expect(verbs).toEqual(expect.arrayContaining([["__kill-guard"], ["config", "agent-dir"], ["session-of-pid"]]))
     for (const argv of verbs) {
