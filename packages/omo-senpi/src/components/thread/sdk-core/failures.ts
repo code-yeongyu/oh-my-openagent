@@ -1,7 +1,13 @@
 import { type ThreadToolResult } from "../contracts"
 import { TOOL_CALL_BUDGET_MS, withCallDeadline } from "../../call-budget/call-deadline"
 import { controlRefusalOf } from "../control/port"
-import { gatewaySchemaRefusal, THREAD_CLIENT_UNAVAILABLE, THREAD_CLIENT_UNAVAILABLE_TEXT, threadToolFailure, type ThreadToolFailure } from "../errors"
+import {
+  gatewaySchemaRefusal,
+  THREAD_CLIENT_UNAVAILABLE,
+  THREAD_CLIENT_UNAVAILABLE_TEXT,
+  threadToolFailure,
+  type ThreadToolFailure,
+} from "../errors"
 import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
 
 export type Failure = { readonly kind: "error"; readonly error: ThreadToolFailure }
@@ -24,8 +30,8 @@ export function thrown(error: unknown): Failure {
   if (schema !== undefined) return { kind: "error", error: schema }
   const message = error instanceof Error ? error.message : String(error)
   if (message === THREAD_CLIENT_UNAVAILABLE)
-/** The same mapping the tools apply to a thrown surface failure, so a script sees data, never a stack. */
-export function thrown(error: unknown): Failure {
+    return fail("internal_error", THREAD_CLIENT_UNAVAILABLE_TEXT.message, THREAD_CLIENT_UNAVAILABLE_TEXT.next_action)
+  if (message.startsWith("host_unavailable:"))
     return fail(
       "host_unavailable",
       `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
