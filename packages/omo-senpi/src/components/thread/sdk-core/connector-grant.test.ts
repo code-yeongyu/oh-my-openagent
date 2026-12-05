@@ -8,8 +8,9 @@ const posix = test.if(process.platform !== "win32")
 
 async function fixture() {
   const f = connectorFixture()
-  const registration = await readConnectorRegistration(f.store, f.binding)
-  if (!registration) throw new Error("test registration unavailable")
+  const result = await readConnectorRegistration(f.store, f.binding)
+  if (result.kind !== "registered") throw new Error("test registration unavailable")
+  const { registration } = result
   const options = { registration, scope: "threads.create", minGeneration: 6, now: () => 1000_000 } as const
   const verify = (grant: string, patch: Partial<typeof options> = {}) =>
     verifyConnectorGrant({ ...options, ...patch, grant })
@@ -60,8 +61,9 @@ posix("#given rotation #when the owner changes registered kids #then only curren
   expect((await f.verify(token)).kind).toBe("refused")
   for (const keys of [[...f.document.keys, newKey], [newKey]]) {
     f.write({ ...f.document, keys })
-    const registration = await readConnectorRegistration(f.store, f.binding)
-    if (!registration) throw new Error("rotation registration unavailable")
+    const result = await readConnectorRegistration(f.store, f.binding)
+    if (result.kind !== "registered") throw new Error("rotation registration unavailable")
+    const { registration } = result
     expect((await f.verify(token, { registration })).kind).toBe("verified")
     expect((await f.verify(f.signed(), { registration })).kind).toBe(keys.length === 2 ? "verified" : "refused")
   }

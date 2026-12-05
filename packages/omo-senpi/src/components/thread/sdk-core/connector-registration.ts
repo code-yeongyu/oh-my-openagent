@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { constants } from "node:fs"
+import { constants, type BigIntStats } from "node:fs"
 import { lstat, open, type FileHandle } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 import {
@@ -82,11 +82,24 @@ export type ConnectorRegistration = NonNullable<ReturnType<typeof registration>>
 
 const flags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW
 
-async function ownedDirectory(path: string, uid: number, read: () => Promise<ConnectorRegistration | undefined>) {
+type DescriptorStat = (file: FileHandle) => Promise<BigIntStats>
+type StoreLocation = { agentDir: string; realmId: string }
+type RegistrationRead =
+  | { kind: "registered"; registration: ConnectorRegistration }
+  | { kind: "refused"; reason: "file_owner_mismatch" | "directory_owner_mismatch" | "invalid_registration" }
+const invalid = () => ({ kind: "refused", reason: "invalid_registration" }) as const
+
+async function ownedDirectory(
+  stat: DescriptorStat,
+  path: string,
+  uid: number,
+  read: () => Promise<RegistrationRead>,
+): Promise<RegistrationRead> {
   const dir = await open(path, flags | constants.O_DIRECTORY)
   try {
-    const info = await dir.stat({ bigint: true })
-    if (!info.isDirectory() || info.uid !== BigInt(uid) || (info.mode & 0o7777n) !== 0o700n) return undefined
+    const info = await stat(dir)
+    if (info.uid !== BigInt(uid)) return { kind: "refused", reason: "directory_owner_mismatch" }
+    if (!info.isDirectory() || (info.mode & 0o7777n) !== 0o700n) return invalid()
     const result = await read()
     const current = await lstat(path, { bigint: true })
     return info.dev === current.dev &&
@@ -94,18 +107,16 @@ async function ownedDirectory(path: string, uid: number, read: () => Promise<Con
       info.mode === current.mode &&
       info.uid === current.uid
       ? result
-      : undefined
+      : invalid()
   } finally {
     await dir.close()
   }
 }
 
-async function readPolicy(path: string, file: FileHandle, uid: number) {
-  const info = await file.stat({ bigint: true })
+async function readPolicy(path: string, file: FileHandle, info: BigIntStats) {
   if (
     !info.isFile() ||
     info.nlink !== 1n ||
-    info.uid !== BigInt(uid) ||
     (info.mode & 0o7777n) !== 0o600n ||
     info.size === 0n ||
     info.size > BigInt(MAX_BYTES)
@@ -126,7 +137,11 @@ async function readPolicy(path: string, file: FileHandle, uid: number) {
 }
 
 /** The host supplies both facts from one trusted store, never from a grant, SDK call, or environment override. */
-export async function readConnectorRegistration(store: { agentDir: string; realmId: string }, binding: string) {
+async function readRegistration(
+  stat: DescriptorStat,
+  store: StoreLocation,
+  binding: string,
+): Promise<RegistrationRead> {
   if (
     process.platform === "win32" ||
     !process.geteuid ||
@@ -136,7 +151,7 @@ export async function readConnectorRegistration(store: { agentDir: string; realm
     !identifier(store.realmId) ||
     !identifier(binding)
   )
-    return undefined
+    return invalid()
   const uid = process.geteuid()
   const gateway = gatewayRootDirectory(store.agentDir)
   const dir = join(gateway, "connector-grants")
@@ -144,17 +159,26 @@ export async function readConnectorRegistration(store: { agentDir: string; realm
   try {
     // Only the owner can replace a child of either checked directory. Recheck their identities while still open
     // so a concurrent owner rotation cannot silently move the read to another directory.
-    return await ownedDirectory(gateway, uid, () =>
-      ownedDirectory(dir, uid, async () => {
+    return await ownedDirectory(stat, gateway, uid, () =>
+      ownedDirectory(stat, dir, uid, async () => {
         const file = await open(path, flags)
         try {
-          return registration(await readPolicy(path, file, uid), binding, store.realmId)
+          const info = await stat(file)
+          if (info.uid !== BigInt(uid)) return { kind: "refused", reason: "file_owner_mismatch" }
+          const policy = registration(await readPolicy(path, file, info), binding, store.realmId)
+          return policy === undefined ? invalid() : { kind: "registered", registration: policy }
         } finally {
           await file.close()
         }
       }),
     )
   } catch {
-    return undefined
+    return invalid()
   }
 }
+
+export function createConnectorRegistrationReader(stat: DescriptorStat) {
+  return (store: StoreLocation, binding: string) => readRegistration(stat, store, binding)
+}
+
+export const readConnectorRegistration = createConnectorRegistrationReader((file) => file.stat({ bigint: true }))
