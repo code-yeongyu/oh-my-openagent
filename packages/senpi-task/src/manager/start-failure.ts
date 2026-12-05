@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcRequestTimeout } from "../runners/rpc/errors"
@@ -17,23 +17,21 @@ const MODEL_UNAVAILABLE_MESSAGE = "The task child cannot serve this model."
 const REASON_MESSAGES: Readonly<Partial<Record<TaskStartFailureReason, string>>> = {
   model_not_in_child_profile:
     "The task child cannot serve this model: its provider is not present in the child profile.",
-  catalog_probe_timed_out:
-    "The task child could not confirm this model in time: its model catalog probe timed out.",
+  catalog_probe_timed_out: "The task child could not confirm this model in time: its model catalog probe timed out.",
   catalog_probe_failed: "The task child cannot serve this model: its model catalog probe failed.",
+  model_context_too_small: "The task child cannot serve this model: its context window is below the start minimum.",
   host_unreachable: "The task host is unreachable (host_unreachable).",
   ensure_failed: "The task host could not be ensured (ensure_failed).",
-  ensure_timed_out:
-    "The task host did not become ready before the ensure deadline (ensure_timed_out).",
-  shard_socket_too_long:
-    "The shard socket path exceeds the platform limit (shard_socket_too_long).",
-  shard_alt_root_unsafe:
-    "The alternate shard root is unsafe (shard_alt_root_unsafe).",
+  ensure_timed_out: "The task host did not become ready before the ensure deadline (ensure_timed_out).",
+  shard_socket_too_long: "The shard socket path exceeds the platform limit (shard_socket_too_long).",
+  shard_alt_root_unsafe: "The alternate shard root is unsafe (shard_alt_root_unsafe).",
   store_index_unavailable:
     "The task store index could not be recorded, so no host was opened (store_index_unavailable).",
   host_incompatible:
     "The recorded task host is incompatible; the child was not opened anywhere else (host_incompatible).",
-  open_timed_out:
-    "The task host did not finish opening the child session in time (open_timed_out).",
+  host_persona_unsupported:
+    "The child's record names a task host that cannot hold its instructions and tool policy, so it is not reopened anywhere until that host is upgraded to one that advertises session_persona (host_persona_unsupported).",
+  open_timed_out: "The task host did not finish opening the child session in time (open_timed_out).",
   launch_spec_insecure:
     "The task host launch spec is writable by other users or not owned by you, so no task host was started (launch_spec_insecure).",
 }
@@ -53,21 +51,25 @@ export function describeStartFailure(error: unknown): StartFailureDescription {
   const failureKind = error.failure.kind
   const reason = isTaskStartFailureReason(error.failure.reason) ? error.failure.reason : undefined
   const { rejected_while: rejectedWhile, exit, launch_spec_path: specPath } = error.failure
+  const budget = reason === "model_context_too_small" ? error.failure.model_budget : undefined
   const namedSpec = reason === "launch_spec_insecure" && specPath !== undefined ? homeRelative(specPath) : undefined
   // A reason that is present but outside the closed enum marks the failure as untrusted: nothing
   // beyond the stable classification is derived from it, including its cause.
   const trusted = error.failure.reason === undefined
   const cause = trusted ? causeOf(failureKind, error.failure.cause) : undefined
   const exited = trusted && cause === undefined && rejectedWhile === "exited" ? exit : undefined
-  const errorMessage = trusted && error.failure.cause instanceof RpcRequestTimeout
-    ? `Child prompt failed to start: the child did not answer ${error.failure.cause.command} within ${error.failure.cause.deadlineMs} ms. Action: inspect task_output; run it again with task.`
-    : namedSpec !== undefined
-    ? launchSpecInsecureMessage(namedSpec)
-    : cause !== undefined
-      ? causedMessage(failureKind, cause)
-      : exited !== undefined && failureKind === "child-prompt-failed"
-        ? `Child prompt failed to start: ${describeChildExit(exited)}.`
-        : publicMessage(failureKind, reason)
+  const errorMessage =
+    trusted && error.failure.cause instanceof RpcRequestTimeout
+      ? `Child prompt failed to start: the child did not answer ${error.failure.cause.command} within ${error.failure.cause.deadlineMs} ms. Action: inspect task_output; run it again with task.`
+      : namedSpec !== undefined
+        ? launchSpecInsecureMessage(namedSpec)
+        : budget !== undefined
+          ? `The task child cannot serve this model: its context window of ${budget.context_window} tokens is ${budget.shortfall} tokens short of the ${budget.start_minimum}-token start minimum.`
+          : cause !== undefined
+            ? causedMessage(failureKind, cause)
+            : exited !== undefined && failureKind === "child-prompt-failed"
+              ? `Child prompt failed to start: ${describeChildExit(exited)}.`
+              : publicMessage(failureKind, reason)
   return {
     errorMessage,
     failureKind,
@@ -76,10 +78,9 @@ export function describeStartFailure(error: unknown): StartFailureDescription {
       failure_kind: failureKind,
       ...(reason === undefined ? {} : { failure_reason: reason }),
       ...(namedSpec === undefined ? {} : { launch_spec_path: namedSpec }),
+      ...(budget ?? {}),
       ...(rejectedWhile === undefined ? {} : { rejected_while: rejectedWhile }),
-      ...(exit === undefined
-        ? {}
-        : { exit_kind: exit.kind, exit_code: exit.code, exit_signal: exit.signal }),
+      ...(exit === undefined ? {} : { exit_kind: exit.kind, exit_code: exit.code, exit_signal: exit.signal }),
       ...(cause ?? {}),
     },
   }
@@ -101,7 +102,7 @@ function describeChildExit(exit: NonNullable<RunnerError["failure"]["exit"]>): s
 }
 
 function homeRelative(path: string): string {
-  const home = homedir()
+  const home = userHomeDir()
   return home !== "" && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }
 
@@ -109,10 +110,7 @@ function launchSpecInsecureMessage(path: string): string {
   return `The task host launch spec is writable by other users or not owned by you, so no task host was started (launch_spec_insecure: ${path}). Fix: run chmod 644 ${path} and make sure the file is yours.`
 }
 
-function publicMessage(
-  kind: TaskStartFailureKind,
-  reason: TaskStartFailureReason | undefined,
-): string {
+function publicMessage(kind: TaskStartFailureKind, reason: TaskStartFailureReason | undefined): string {
   const reasonMessage = reason === undefined ? undefined : REASON_MESSAGES[reason]
   if (reasonMessage !== undefined) return reasonMessage
 
@@ -127,6 +125,8 @@ function publicMessage(
       return "Parent kernel tools are unavailable for this child."
     case "model_unavailable":
       return MODEL_UNAVAILABLE_MESSAGE
+    case "usage_limit":
+      return "Every available model is behind a remembered usage limit. Retry once it resets or select another provider."
     case "session_unavailable":
       return reason !== undefined && SESSION_REFUSAL_REASONS.has(reason)
         ? `The task host refused the child session (${reason}).`
@@ -143,6 +143,8 @@ function publicMessage(
       return "The child could not be resumed."
     case "model_chain_exhausted":
       return "Every designated model for this task was refused, and a child never runs on any other model."
+    case "async_work_pending":
+      return "The child ended its turn while its own async work was still pending."
     default:
       return assertNever(kind)
   }

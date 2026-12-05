@@ -51,6 +51,11 @@ describe("Senpi category routing policy", () => {
       },
       {
         providers: ["chatgpt-subscription", "openai"],
+        model: "gpt-6.2-sol",
+        variant: "medium",
+      },
+      {
+        providers: ["chatgpt-subscription", "openai"],
         model: "gpt-6.1-sol",
         variant: "medium",
       },
@@ -65,8 +70,13 @@ describe("Senpi category routing policy", () => {
         variant: "low",
       },
       {
-        providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-        model: "qwen3.8-max-preview",
+        providers: ["qwen-token-plan", "qwen-token-plan-cn"],
+        model: "qwen3.8-max",
+        variant: "xhigh",
+      },
+      {
+        providers: ["alibaba-token-plan", "alibaba-token-plan-cn"],
+        model: "qwen3.8-max",
         variant: "high",
       },
       {
@@ -78,7 +88,7 @@ describe("Senpi category routing policy", () => {
         providers: ["xiaomi", "opencode-go"],
         model: "mimo-v2.5-pro",
         variant: "high",
-      }
+      },
     ])
   })
 })

@@ -9,6 +9,7 @@ export type RelayTransportOptions = Readonly<{
     sessionRef?: string;
     requestTimeoutMs?: number;
     describeTimeoutMs?: number;
+    retryUnreachableMs?: number;
     timer?: DeadlineTimer;
     reportError?: (error: unknown) => void;
 }>;

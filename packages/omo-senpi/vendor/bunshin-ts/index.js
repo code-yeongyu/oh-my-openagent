@@ -56,15 +56,24 @@ class MachineNotFoundError extends Error {
     this.lookup = lookup;
   }
 }
+var shortId = (id) => id.slice(0, id.indexOf(":") + 1 + 8);
+var lastSeenText = (lastSeenMs) => {
+  const at = lastSeenMs === undefined ? undefined : new Date(lastSeenMs);
+  return at === undefined || Number.isNaN(at.getTime()) ? "" : `, last seen ${at.toISOString()}`;
+};
+var describeCandidate = (candidate) => `${shortId(candidate.id)} (${candidate.state}${lastSeenText(candidate.lastSeenMs)})`;
 
 class AmbiguousMachineLookupError extends Error {
   lookup;
   matches;
-  constructor(lookup, matches) {
-    super(`ambiguous machine lookup: ${lookup}`);
+  candidates;
+  constructor(lookup, matches, candidates) {
+    const listed = candidates === undefined ? "" : `; candidates: ${candidates.map(describeCandidate).join(", ")}`;
+    super(`ambiguous machine lookup: ${lookup}${listed}`);
     this.name = "AmbiguousMachineLookupError";
     this.lookup = lookup;
     this.matches = matches;
+    this.candidates = candidates;
   }
 }
 
@@ -122,14 +131,6 @@ class MachineHubConnectError extends Error {
   constructor(message, cause) {
     super(`machine hub connect failed: ${message}`, cause === undefined ? undefined : { cause });
     this.name = "MachineHubConnectError";
-  }
-}
-
-class TreeTransferUnsupportedError extends Error {
-  code = "tree_transfer_unsupported";
-  constructor(machineId) {
-    super(`tree_transfer_unsupported: machine ${machineId} does not advertise tree-transfer`);
-    this.name = "TreeTransferUnsupportedError";
   }
 }
 
@@ -609,9 +610,6 @@ var TRANSFER_PROBE_TIMEOUT_MS = 500;
 var TRANSFER_MAX_STREAM_MS = 900000;
 var TRANSFER_IDLE_TIMEOUT_MS = 30000;
 var TRANSFER_REDEEM_TIMEOUT_MS = 5000;
-var TREE_TRANSFER_BUDGET_MS = 600000;
-var TREE_ARCHIVE_MAX_BYTES = 268435456;
-var TREE_ARCHIVE_FORMATS = ["tar+gzip"];
 var PROTOCOL_FEATURES = [
   "durable-invoke-v1",
   "artifact-write",
@@ -707,31 +705,6 @@ var fsReadResult = Type6.Union([
   }),
   ArtifactRefSchema
 ]);
-var treeArchiveFormat = Type6.Union(TREE_ARCHIVE_FORMATS.map((value) => Type6.Literal(value)));
-var treePackRequest = Type6.Object({
-  path: Type6.String({ minLength: 1 }),
-  include: Type6.Optional(Type6.Array(Type6.String())),
-  ignore: Type6.Optional(Type6.Array(Type6.String())),
-  format: treeArchiveFormat,
-  maxBytes: Type6.Optional(positiveInteger)
-}, { additionalProperties: false });
-var treePackResult = Type6.Object({
-  artifact: ArtifactRefSchema,
-  fileCount: integer,
-  dirCount: integer,
-  symlinkCount: integer,
-  totalBytes: integer,
-  archiveBytes: integer
-}, { additionalProperties: false });
-var TreeApplyRequestSchema = Type6.Object({
-  path: Type6.String(),
-  artifact: ArtifactRefSchema,
-  format: treeArchiveFormat,
-  clean: Type6.Optional(Type6.Boolean()),
-  sourceMachineId: Type6.Optional(Type6.String()),
-  ticket: Type6.Optional(Type6.String())
-}, { additionalProperties: false });
-var treeApplyResult = Type6.Object({ path: Type6.String(), fileCount: integer, writtenBytes: integer }, { additionalProperties: false });
 var ErrorPayloadSchema = Type6.Object({ code: Type6.String(), message: Type6.String() }, { additionalProperties: false });
 var bridgeId = Type6.String({ minLength: 1, maxLength: 256 });
 var BridgePolicySchema = Type6.Object({
@@ -847,8 +820,6 @@ var meshOperationContracts = {
     ]),
     Type6.Object({ path: Type6.String(), bytesWritten: integer })
   ],
-  fsTreePack: [treePackRequest, treePackResult],
-  fsTreeApply: [TreeApplyRequestSchema, treeApplyResult],
   fsStat: [
     Type6.Object({ path: Type6.String() }),
     Type6.Object({ path: Type6.String(), kind, sizeBytes: integer, readonly: Type6.Boolean() })
@@ -1289,26 +1260,6 @@ var OP_REGISTRY = [
     variableFields: ["/path"]
   }),
   defineOp({
-    op: "fs.tree.pack",
-    capabilityGroup: "fs",
-    effect: "read",
-    determinism: "fixed",
-    contract: meshOperationContracts.fsTreePack,
-    errors: errors(["invalid_path", "malformed_input", "archive_too_large"], ["io_error"]),
-    variableFields: [],
-    timeoutBudget: TREE_TRANSFER_BUDGET_MS
-  }),
-  defineOp({
-    op: "fs.tree.apply",
-    capabilityGroup: "fs",
-    effect: "mutate",
-    determinism: "fixed",
-    contract: meshOperationContracts.fsTreeApply,
-    errors: errors(["invalid_path", "malformed_input", "unsupported_format", "path_escape", "archive_too_large"], ["io_error"]),
-    variableFields: [],
-    timeoutBudget: TREE_TRANSFER_BUDGET_MS
-  }),
-  defineOp({
     op: "fs.stat",
     capabilityGroup: "fs",
     effect: "read",
@@ -1529,10 +1480,7 @@ var protocolOpRegistry = {
     TRANSFER_PROBE_TIMEOUT_MS,
     TRANSFER_MAX_STREAM_MS,
     TRANSFER_IDLE_TIMEOUT_MS,
-    TRANSFER_REDEEM_TIMEOUT_MS,
-    TREE_TRANSFER_BUDGET_MS,
-    TREE_ARCHIVE_MAX_BYTES,
-    TREE_ARCHIVE_FORMATS
+    TRANSFER_REDEEM_TIMEOUT_MS
   }
 };
 // ../protocol/src/parser.ts
@@ -2158,7 +2106,21 @@ var createMachineComposedTools = (dependencies) => ({
 });
 var readText = async (dependencies, path, options) => Buffer2.from(await readBinary(dependencies, path, options)).toString("utf8");
 var readBinary = async (dependencies, path, options) => decodeReadResult(await dependencies.invoke("fs.read", readPayload(path, options)));
-var writeContent = (dependencies, request) => dependencies.invoke("fs.write", writePayload(request.path, request.content, request.options));
+var writeContent = async (dependencies, request) => decodeWriteResult(await dependencies.invoke("fs.write", writePayload(request.path, request.content, request.options)));
+var decodeWriteResult = (result) => {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) {
+    throw new ComposedToolResultError("fs.write", "result must be an object");
+  }
+  const path = Reflect.get(result, "path");
+  if (typeof path !== "string") {
+    throw new ComposedToolResultError("fs.write", "result must include a string path");
+  }
+  const bytesWritten = Reflect.get(result, "bytesWritten");
+  if (typeof bytesWritten !== "number" || !Number.isSafeInteger(bytesWritten)) {
+    throw new ComposedToolResultError("fs.write", "result must include a safe-integer bytesWritten");
+  }
+  return { path, bytesWritten };
+};
 var editText = async (dependencies, path, spec) => {
   dependencies.requireCapability("fs.read");
   dependencies.requireCapability("fs.write");
@@ -2353,8 +2315,6 @@ var fileFields = (host, machineId, bind) => {
     readHandle: (path, options, callOptions) => host.readHandle({ machineId, path, options, callOptions: bind(callOptions) }),
     readText: (path, options, callOptions) => host.readText({ machineId, path, options, callOptions: bind(callOptions) }),
     readBytes: (path, options, callOptions) => host.read({ machineId, path, options, callOptions: bind(callOptions) }),
-    pushTree: (localDir, remotePath, options, callOptions) => host.pushTree({ machineId, localDir, remotePath, options, callOptions: bind(callOptions) }),
-    pullTree: (remotePath, localDir, options, callOptions) => host.pullTree({ machineId, remotePath, localDir, options, callOptions: bind(callOptions) }),
     write: (path, content, options, callOptions) => host.write({ machineId, path, content, options, callOptions: bind(callOptions) }),
     glob: (pattern, options, callOptions) => composed(callOptions).glob(pattern, options),
     grep: (path, pattern, options, callOptions) => composed(callOptions).grep(path, pattern, options),
@@ -2809,6 +2769,41 @@ var computeOpId = (taskId, opSeq, op, args) => {
   ])).digest("hex");
 };
 
+// src/capability-routing.ts
+var routePreferenceOf = (capability, options) => {
+  const route = options?.route;
+  if (options?.bridgesEnabled === false) {
+    if (capability === "bridge.invoke" || route === "bridge" || typeof route === "object") {
+      throw new HubTransportError("bridge_disabled", "requester bridges are disabled");
+    }
+    return "direct";
+  }
+  return typeof route === "object" ? { ...route } : route;
+};
+var hasCapability = (machine, capability, preference = "auto") => {
+  const routes = machine.routes;
+  const direct = routes.find((route) => route.kind === "direct");
+  if (preference === "direct")
+    return direct?.capabilities.includes(capability) ?? false;
+  if (preference === "auto" && direct?.online && direct.capabilities.includes(capability))
+    return true;
+  const ssh = routes.find((route) => route.kind === "ssh" && route.online && route.enabled && !route.identityConflict && route.capabilities.includes(capability) && (typeof preference !== "object" || route.via === preference.via && (preference.target === undefined || route.target === preference.target)));
+  if (ssh !== undefined)
+    return true;
+  return preference === "auto" && (direct?.capabilities.includes(capability) ?? false);
+};
+var requireCapabilityOf = (machine, capability, preference, explainRouteRefusal) => {
+  if (hasCapability(machine, capability, preference))
+    return;
+  if (typeof preference === "object") {
+    const refusal = explainRouteRefusal?.(machine, capability, preference);
+    if (refusal !== undefined) {
+      throw new HubTransportError(refusal, `explicit route refused: ${refusal}`);
+    }
+  }
+  throw new CapabilityUnavailableError(machine.id, capability);
+};
+
 // src/read-handle.ts
 import { createHash as createHash2 } from "node:crypto";
 
@@ -2995,58 +2990,6 @@ var parseArtifactDownloadUrl = (value) => {
   return url.hash === "" ? url : undefined;
 };
 
-// src/artifact-write.ts
-var fsWritePayload = async (machine, path, content, options) => {
-  if (isReadHandle(content) && machine.protocolFeatures?.includes("artifact-write")) {
-    const artifact = parseArtifactRef(content.artifact);
-    if (artifact !== undefined) {
-      return { path, artifact, create_parent_dirs: options?.createParentDirs ?? false };
-    }
-  }
-  const resolved = isReadHandle(content) ? await drainReadHandle(content) : content;
-  const bytes = typeof resolved === "string" ? Buffer.from(resolved, "utf8") : resolved;
-  return {
-    path,
-    bytes: Buffer.from(bytes).toString("base64"),
-    create_parent_dirs: options?.createParentDirs ?? false
-  };
-};
-
-// src/capability-routing.ts
-var routePreferenceOf = (capability, options) => {
-  const route = options?.route;
-  if (options?.bridgesEnabled === false) {
-    if (capability === "bridge.invoke" || route === "bridge" || typeof route === "object") {
-      throw new HubTransportError("bridge_disabled", "requester bridges are disabled");
-    }
-    return "direct";
-  }
-  return typeof route === "object" ? { ...route } : route;
-};
-var hasCapability = (machine, capability, preference = "auto") => {
-  const routes = machine.routes;
-  const direct = routes.find((route) => route.kind === "direct");
-  if (preference === "direct")
-    return direct?.capabilities.includes(capability) ?? false;
-  if (preference === "auto" && direct?.online && direct.capabilities.includes(capability))
-    return true;
-  const ssh = routes.find((route) => route.kind === "ssh" && route.online && route.enabled && !route.identityConflict && route.capabilities.includes(capability) && (typeof preference !== "object" || route.via === preference.via && (preference.target === undefined || route.target === preference.target)));
-  if (ssh !== undefined)
-    return true;
-  return preference === "auto" && (direct?.capabilities.includes(capability) ?? false);
-};
-var requireCapabilityOf = (machine, capability, preference, explainRouteRefusal) => {
-  if (hasCapability(machine, capability, preference))
-    return;
-  if (typeof preference === "object") {
-    const refusal = explainRouteRefusal?.(machine, capability, preference);
-    if (refusal !== undefined) {
-      throw new HubTransportError(refusal, `explicit route refused: ${refusal}`);
-    }
-  }
-  throw new CapabilityUnavailableError(machine.id, capability);
-};
-
 // src/durable-result.ts
 var DURABLE_RESULT_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -3121,6 +3064,90 @@ class FleetEventsError extends Error {
   }
 }
 
+// src/machine-errors.ts
+class MachineWireError extends HubTransportError {
+  disposition;
+  constructor(code, message, requestId = "", disposition, detail) {
+    super(code, message, requestId, detail);
+    this.name = new.target.name;
+    this.disposition = disposition;
+  }
+}
+
+class InvokeDeadlineError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("invoke_deadline", message, requestId, disposition);
+  }
+}
+
+class OpFailedError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("op_failed", message, requestId, disposition);
+  }
+}
+
+class BudgetExceededError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("budget_exceeded", message, requestId, disposition);
+  }
+}
+
+class MalformedFrameError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("malformed_frame", message, requestId, disposition);
+  }
+}
+
+class WrongKindError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("wrong_kind", message, requestId, disposition);
+  }
+}
+
+class AgentBusyRefreshError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("agent_busy_refresh", message, requestId, disposition);
+  }
+}
+
+class PersistenceFailedError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("persistence_failed", message, requestId, disposition);
+  }
+}
+
+class MachineOfflineSkippedError extends MachineWireError {
+  constructor(message, requestId = "", disposition) {
+    super("machine_offline_skipped", message, requestId, disposition);
+  }
+}
+var MACHINE_ERROR_CLASSES = {
+  invoke_deadline: InvokeDeadlineError,
+  op_failed: OpFailedError,
+  budget_exceeded: BudgetExceededError,
+  malformed_frame: MalformedFrameError,
+  wrong_kind: WrongKindError,
+  agent_busy_refresh: AgentBusyRefreshError,
+  persistence_failed: PersistenceFailedError,
+  machine_offline_skipped: MachineOfflineSkippedError
+};
+var isProtocolErrorCode = (code) => PROTOCOL_ERROR_CODES.includes(code);
+var machineErrorForCode = (code, message, requestId = "", disposition) => isProtocolErrorCode(code) ? new MACHINE_ERROR_CLASSES[code](message, requestId, disposition) : new HubTransportError(code, message, requestId);
+var typedTransportError = (error) => {
+  if (error instanceof HubTransportError || !(error instanceof Error))
+    return error;
+  const code = Reflect.get(error, "code");
+  if (typeof code !== "string")
+    return error;
+  const requestId = Reflect.get(error, "requestId");
+  const disposition = Reflect.get(error, "disposition");
+  const mapped = machineErrorForCode(code, error.message, typeof requestId === "string" ? requestId : "", disposition === "terminal" || disposition === "redeliverable" ? disposition : undefined);
+  if (!(mapped instanceof MachineWireError))
+    return error;
+  Object.defineProperty(mapped, "cause", { value: error, configurable: true, writable: true });
+  return mapped;
+};
+
 // src/machine-lookup.ts
 var resolveMachineRecord = (machines, idOrAlias) => {
   const byId = machines.find((machine) => machine.id === idOrAlias);
@@ -3132,15 +3159,432 @@ var resolveMachineRecord = (machines, idOrAlias) => {
   const [match, ...rest] = candidates;
   if (match === undefined)
     throw new MachineNotFoundError(idOrAlias);
-  if (rest.length > 0) {
-    throw new AmbiguousMachineLookupError(idOrAlias, candidates.map((machine) => machine.id));
-  }
-  return match;
+  if (rest.length === 0)
+    return match;
+  const online = candidates.filter((machine) => machine.state === "online");
+  const [onlyOnline, ...otherOnline] = online;
+  if (onlyOnline !== undefined && otherOnline.length === 0)
+    return onlyOnline;
+  throw new AmbiguousMachineLookupError(idOrAlias, candidates.map((machine) => machine.id), candidates.map((machine) => ({
+    id: machine.id,
+    state: machine.state,
+    ...machine.lastSeenMs === undefined ? {} : { lastSeenMs: machine.lastSeenMs }
+  })));
 };
 
 // src/read-ops.ts
-import { Buffer as Buffer3 } from "node:buffer";
+import { Buffer as Buffer5 } from "node:buffer";
+import { createHash as createHash4 } from "node:crypto";
+
+// src/ship-guard.ts
+import { Buffer as Buffer4 } from "node:buffer";
 import { createHash as createHash3 } from "node:crypto";
+
+// src/ship-archive.ts
+import { Buffer as Buffer3 } from "node:buffer";
+import { gunzipSync } from "node:zlib";
+
+// src/tar-members.ts
+var BLOCK = 512;
+
+class TarArchiveError extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "TarArchiveError";
+    this.code = code;
+  }
+}
+var USTAR_FIELDS = {
+  name: [0, 100],
+  mode: [100, 8],
+  uid: [108, 8],
+  gid: [116, 8],
+  size: [124, 12],
+  mtime: [136, 12],
+  checksum: [148, 8],
+  typeflag: [156, 1],
+  linkname: [157, 100],
+  magic: [257, 6],
+  version: [263, 2],
+  uname: [265, 32],
+  gname: [297, 32],
+  devmajor: [329, 8],
+  devminor: [337, 8]
+};
+var fieldBytes = (block, field) => {
+  const [offset, length] = USTAR_FIELDS[field];
+  return block.subarray(offset, offset + length);
+};
+var readString = (value) => value.toString("utf8").replace(/\0.*$/, "");
+var parseOctal = (value) => Number.parseInt(readString(value).trim() || "0", 8);
+function* readTarMembers(bytes) {
+  let offset = 0;
+  const longNames = { path: undefined, link: undefined };
+  while (offset + BLOCK <= bytes.length) {
+    const h = bytes.subarray(offset, offset + BLOCK);
+    offset += BLOCK;
+    if (h.every((v) => v === 0))
+      return;
+    const size = parseOctal(fieldBytes(h, "size"));
+    const type = String.fromCharCode(h[156] || 0);
+    const body = bytes.subarray(offset, offset + size);
+    offset += Math.ceil(size / BLOCK) * BLOCK;
+    const name = longNames.path ?? readString(fieldBytes(h, "name"));
+    const link = longNames.link ?? readString(fieldBytes(h, "linkname"));
+    if (absorbLongNames(type, body, longNames))
+      continue;
+    longNames.path = undefined;
+    longNames.link = undefined;
+    yield { name, type, link, block: h, body };
+  }
+}
+var absorbLongNames = (type, body, longNames) => {
+  if (type === "x") {
+    const text = body.toString();
+    const pathMatch = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(text);
+    const linkMatch = /(?:^|\n)\d+ linkpath=([^\n]+)\n/.exec(text);
+    if (!pathMatch && !linkMatch)
+      throw new TarArchiveError("malformed_input", "malformed_input: invalid pax header");
+    if (pathMatch)
+      longNames.path = pathMatch[1];
+    if (linkMatch)
+      longNames.link = linkMatch[1];
+    return true;
+  }
+  if (type === "L") {
+    longNames.path = readString(body);
+    return true;
+  }
+  if (type === "K") {
+    longNames.link = readString(body);
+    return true;
+  }
+  return false;
+};
+
+// src/ship-archive.ts
+var MAX_ARCHIVE_DEPTH = 4;
+var INFLATE_BUDGET_BYTES = 128 * 1024 * 1024;
+var newInflateBudget = () => ({ remaining: INFLATE_BUDGET_BYTES });
+var UNREAD_FORMATS = [
+  ["zstd", [40, 181, 47, 253]],
+  ["xz", [253, 55, 122, 88, 90, 0]],
+  ["zip", [80, 75, 3, 4]],
+  ["7z", [55, 122, 188, 175, 39, 28]]
+];
+var GZIP = [31, 139];
+var startsWith = (bytes, signature) => bytes.length >= signature.length && signature.every((value, index) => bytes[index] === value);
+var isBzip2 = (bytes) => {
+  const level = bytes[3];
+  return startsWith(bytes, [66, 90, 104]) && level !== undefined && level >= 49 && level <= 57;
+};
+var isTarHeader = (bytes, offset = 0) => {
+  if (bytes.length < offset + BLOCK)
+    return false;
+  const block = bytes.subarray(offset, offset + BLOCK);
+  const expected = parseOctal(fieldBytes(block, "checksum"));
+  let sum = 0;
+  for (let index = 0;index < BLOCK; index++)
+    sum += index >= 148 && index < 156 ? 32 : block[index] ?? 0;
+  return Number.isFinite(expected) && expected === sum;
+};
+var KINDS = {
+  "0": "file",
+  "\x00": "file",
+  "7": "file",
+  "5": "dir",
+  "2": "symlink"
+};
+var normalizePath = (path) => path.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+var hasTarPastStart = (bytes) => {
+  for (let offset = BLOCK;offset + BLOCK <= bytes.length; offset += BLOCK)
+    if (isTarHeader(bytes, offset))
+      return true;
+  return false;
+};
+var readArchive = (bytes, budget) => {
+  const unread = UNREAD_FORMATS.find(([, signature]) => startsWith(bytes, signature));
+  if (unread !== undefined)
+    return { kind: "opaque", reason: `${unread[0]} content is not inspected` };
+  if (isBzip2(bytes))
+    return { kind: "opaque", reason: "bzip2 content is not inspected" };
+  let tar = Buffer3.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (startsWith(bytes, GZIP)) {
+    if (budget.remaining <= 0)
+      return { kind: "opaque", reason: "gzip content is past the request's inflate budget" };
+    try {
+      tar = gunzipSync(tar, { maxOutputLength: budget.remaining });
+    } catch (error) {
+      if (error instanceof Error)
+        return { kind: "opaque", reason: `gzip content cannot be inflated within the budget: ${error.message}` };
+      throw error;
+    }
+    budget.remaining -= tar.length;
+  }
+  if (!isTarHeader(tar)) {
+    return hasTarPastStart(tar) ? { kind: "opaque", reason: "tar data follows leading bytes that are not a tar header" } : { kind: "plain" };
+  }
+  const members = [];
+  for (const member of readTarMembers(tar)) {
+    const path = normalizePath(member.name);
+    if (path === "" || path === ".")
+      continue;
+    const kind = KINDS[member.type] ?? "other";
+    members.push({
+      path,
+      kind,
+      ...kind === "file" ? { bytes: member.body } : {},
+      ...member.link === "" ? {} : { linkTarget: member.link }
+    });
+  }
+  return { kind: "archive", members };
+};
+var expandArchives = (entries, budget, depth = 0) => {
+  const archiveEntries = [];
+  const opaque = [];
+  for (const entry of entries) {
+    if (entry.kind !== "file" || entry.bytes === undefined)
+      continue;
+    const read = readArchive(entry.bytes, budget);
+    if (read.kind === "plain")
+      continue;
+    if (read.kind === "opaque") {
+      opaque.push(`${entry.path}: ${read.reason}`);
+      continue;
+    }
+    if (depth >= MAX_ARCHIVE_DEPTH) {
+      opaque.push(`${entry.path}: archives nested deeper than ${MAX_ARCHIVE_DEPTH} levels are not inspected`);
+      continue;
+    }
+    const members = read.members.map((member) => ({ ...member, path: `${entry.path}/${member.path}` }));
+    const nested = expandArchives(members, budget, depth + 1);
+    archiveEntries.push(...members, ...nested.archiveEntries);
+    opaque.push(...nested.opaque);
+  }
+  return { archiveEntries, opaque };
+};
+
+// src/ship-request.ts
+class ShipRefusedError extends Error {
+  code = "ship_refused";
+  capability;
+  remotePath;
+  reasons;
+  constructor(request, reasons) {
+    super(`ship refused (${request.capability} ${request.remotePath ?? "-"}): ${reasons.join("; ")}`);
+    this.name = "ShipRefusedError";
+    this.capability = request.capability;
+    this.remotePath = request.remotePath;
+    this.reasons = reasons;
+  }
+}
+
+class ShipValidatorError extends Error {
+  code = "ship_validator_unavailable";
+  validatorPath;
+  constructor(validatorPath, detail, cause) {
+    super(`ship validator unavailable [${validatorPath}]: ${detail}`, cause === undefined ? undefined : { cause });
+    this.name = "ShipValidatorError";
+    this.validatorPath = validatorPath;
+  }
+}
+
+// src/ship-validator-config.ts
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
+var SHIP_VALIDATOR_ENV = "BUNSHIN_SHIP_VALIDATOR";
+var messageOf = (error) => error instanceof Error ? error.message : String(error);
+var isMissingFile = (error) => {
+  const code = error instanceof Error ? Reflect.get(error, "code") : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+var absoluteModulePath = (configured, home, origin) => {
+  const path = configured.startsWith("~/") ? join(home, configured.slice(2)) : configured;
+  if (!isAbsolute(path))
+    throw new ShipValidatorError(origin, `validator path must be absolute, got ${configured}`);
+  return path;
+};
+var operatorFileValidator = (home) => {
+  const operatorPath = join(home, ".bunshin", "operator.json");
+  let raw;
+  try {
+    raw = readFileSync(operatorPath, "utf8");
+  } catch (error) {
+    if (isMissingFile(error))
+      return;
+    throw new ShipValidatorError(operatorPath, `cannot read operator config: ${messageOf(error)}`, error);
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new ShipValidatorError(operatorPath, "operator config is malformed JSON", error);
+  }
+  const configured = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "shipValidator") : undefined;
+  if (configured === undefined)
+    return;
+  if (typeof configured !== "string" || configured.trim() === "")
+    throw new ShipValidatorError(operatorPath, "shipValidator must be a non-empty string");
+  return absoluteModulePath(configured, home, operatorPath);
+};
+var configuredShipValidators = () => {
+  const home = homedir();
+  const fromEnv = process.env[SHIP_VALIDATOR_ENV];
+  const fromFile = operatorFileValidator(home);
+  const paths = [
+    ...fromEnv === undefined || fromEnv === "" ? [] : [absoluteModulePath(fromEnv, home, SHIP_VALIDATOR_ENV)],
+    ...fromFile === undefined ? [] : [fromFile]
+  ];
+  return [...new Set(paths)];
+};
+var shipValidationConfigured = () => {
+  try {
+    return configuredShipValidators().length > 0;
+  } catch (error) {
+    if (error instanceof ShipValidatorError)
+      return true;
+    throw error;
+  }
+};
+var loaded = new Map;
+var isShipValidator = (value) => typeof value === "function";
+var loadShipValidator = (path) => {
+  const cached = loaded.get(path);
+  if (cached !== undefined)
+    return cached;
+  const pending = import(pathToFileURL(path).href).then((module) => {
+    const validate = typeof module === "object" && module !== null ? Reflect.get(module, "validateShip") : undefined;
+    if (!isShipValidator(validate))
+      throw new ShipValidatorError(path, "module does not export a validateShip function");
+    return validate;
+  }, (error) => {
+    throw new ShipValidatorError(path, `cannot load module: ${messageOf(error)}`, error);
+  });
+  loaded.set(path, pending);
+  pending.catch(() => loaded.delete(path));
+  return pending;
+};
+var isReasonList = (value) => Array.isArray(value) && value.every((reason) => typeof reason === "string");
+var runShipValidators = async (paths, request) => {
+  const reasons = [];
+  for (const path of paths) {
+    const validate = await loadShipValidator(path);
+    let verdict;
+    try {
+      verdict = await validate(request);
+    } catch (error) {
+      throw new ShipValidatorError(path, `validateShip threw: ${messageOf(error)}`, error);
+    }
+    if (!isReasonList(verdict))
+      throw new ShipValidatorError(path, "validateShip must return a list of refusal reasons");
+    reasons.push(...verdict);
+  }
+  return reasons;
+};
+
+// src/ship-guard.ts
+var checkShip = (build, alreadyAllowed = () => false) => {
+  let paths;
+  try {
+    paths = configuredShipValidators();
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  if (paths.length === 0)
+    return;
+  const scope = paths.join("\x00");
+  if (alreadyAllowed(scope))
+    return;
+  return (async () => {
+    const budget = newInflateBudget();
+    const body = build(budget);
+    const expansion = expandArchives(body.entries, budget);
+    const request = {
+      ...body,
+      archiveEntries: expansion.archiveEntries,
+      opaque: [...body.opaque ?? [], ...expansion.opaque]
+    };
+    const reasons = await runShipValidators(paths, request);
+    if (reasons.length > 0)
+      throw new ShipRefusedError(request, reasons);
+    return scope;
+  })();
+};
+var APPROVAL_LIMIT = 4096;
+var approvals = new Set;
+var approve = (key) => {
+  approvals.delete(key);
+  approvals.add(key);
+  const oldest = approvals.values().next();
+  if (approvals.size > APPROVAL_LIMIT && oldest.done !== true)
+    approvals.delete(oldest.value);
+};
+var consume = (key) => approvals.delete(key);
+var placementKey = (scope, machineId, capability, path, sha256) => `${scope}\x00place\x00${machineId}\x00${capability}\x00${path}\x00${sha256}`;
+var sha256Of = (bytes) => createHash3("sha256").update(bytes).digest("hex");
+var approvePlacement = (scope, placement) => approve(placementKey(scope, placement.machineId, placement.capability, placement.path, placement.sha256));
+var selfGuardedTransports = new WeakSet;
+var isShipGuardedTransport = (transport) => selfGuardedTransports.has(transport);
+var handleIdentity = (handle) => JSON.stringify([
+  handle.sha256,
+  handle.size,
+  handle.artifact?.sha256 ?? null,
+  handle.artifact?.size ?? null,
+  handle.artifact?.url ?? null
+]);
+var handleSources = new WeakMap;
+var recordReadHandleSource = (handle, machineId, path) => {
+  handleSources.set(handle, { machineId, path, identity: handleIdentity(handle), fetch: handle.fetch });
+};
+var readHandleSource = (handle) => {
+  const recorded = handleSources.get(handle);
+  if (recorded === undefined || recorded.fetch !== handle.fetch || recorded.identity !== handleIdentity(handle))
+    return;
+  return { machineId: recorded.machineId, path: recorded.path };
+};
+var field2 = (value, key) => typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+var stringField2 = (value, key) => {
+  const found = field2(value, key);
+  return typeof found === "string" ? found : undefined;
+};
+var writeArgs = (capability, args) => {
+  if (capability === "fs.write")
+    return { args };
+  if (capability !== "bridge.invoke")
+    return;
+  return stringField2(args, "op") === "fs.write" ? { args: field2(args, "args") } : undefined;
+};
+var decodedBytes = (args) => {
+  const encoded = stringField2(args, "bytes");
+  return encoded === undefined ? undefined : Buffer4.from(encoded, "base64");
+};
+var checkInvokeShip = (machineId, capability, args) => {
+  const call = writeArgs(capability, args);
+  if (call === undefined)
+    return;
+  const path = stringField2(call.args, "path");
+  const allowedAbove = (scope) => {
+    const bytes = decodedBytes(call.args);
+    const sha256 = bytes === undefined ? stringField2(field2(call.args, "artifact"), "sha256") : sha256Of(bytes);
+    return path !== undefined && sha256 !== undefined && consume(placementKey(scope, machineId, "fs.write", path, sha256));
+  };
+  return checkShip(() => {
+    const bytes = decodedBytes(call.args);
+    const file = path === undefined ? [] : [{ path, kind: "file", ...bytes === undefined ? {} : { bytes } }];
+    return {
+      capability: "fs.write",
+      machineId,
+      ...path === undefined ? {} : { remotePath: path },
+      entries: file,
+      opaque: bytes === undefined ? [`fs.write content is an artifact this client did not check; its bytes are not visible here`] : []
+    };
+  }, allowedAbove);
+};
+
+// src/read-ops.ts
 var MAX_READ_LIMIT_BYTES = 10 * 1024 * 1024;
 
 class ReadLimitError extends Error {
@@ -3176,7 +3620,7 @@ var inlineBytes = (deps, call, raw) => createMachineComposedTools({
   requireCapability: (capability) => deps.requireCapability(call.machineId, capability)
 }).readBytes(call.path, call.options);
 var inlineHandle = (bytes) => ({
-  sha256: createHash3("sha256").update(bytes).digest("hex"),
+  sha256: createHash4("sha256").update(bytes).digest("hex"),
   size: bytes.byteLength,
   fetch: () => new ReadableStream({
     start: (controller) => {
@@ -3188,7 +3632,7 @@ var inlineHandle = (bytes) => ({
 var READ_FINISHERS = {
   bytes: (handle, inline) => handle === undefined ? inline() : drainReadHandle(handle),
   handle: async (handle, inline) => handle ?? inlineHandle(await inline()),
-  text: async (handle, inline) => handle === undefined ? Buffer3.from(await inline()).toString("utf8") : streamHandleToText(handle)
+  text: async (handle, inline) => handle === undefined ? Buffer5.from(await inline()).toString("utf8") : streamHandleToText(handle)
 };
 var readMachine = async (deps, kind, call) => {
   assertReadLimit(call.options);
@@ -3200,7 +3644,16 @@ var readMachine = async (deps, kind, call) => {
   });
   const handle = await offloadedHandle(deps, raw);
   const finish = READ_FINISHERS[kind];
-  return finish(handle, () => inlineBytes(deps, call, raw));
+  const result = await finish(handle, () => inlineBytes(deps, call, raw));
+  if (isReadHandle(result)) {
+    if (shipValidationConfigured()) {
+      if (result.artifact !== undefined)
+        Object.freeze(result.artifact);
+      Object.freeze(result);
+    }
+    recordReadHandleSource(result, call.machineId, call.path);
+  }
+  return result;
 };
 
 // src/task-context.ts
@@ -3301,391 +3754,56 @@ class TaskContext {
   }
 }
 
-// src/tree-ops.ts
-import { createHash as createHash5 } from "node:crypto";
+// src/write-ops.ts
+import { Buffer as Buffer6 } from "node:buffer";
 
-// src/tree-archive.ts
-import { createHash as createHash4 } from "node:crypto";
-import { lstatSync as lstatSync2, readdirSync as readdirSync2, readFileSync, readlinkSync } from "node:fs";
-import { join as join2, resolve as resolve2 } from "node:path";
-import { gzipSync } from "node:zlib";
-
-// src/tree-archive-format.ts
-import { isAbsolute } from "node:path";
-var BLOCK = 512;
-
-class TreeArchiveError extends Error {
-  code;
-  constructor(code, message, cause) {
-    super(message, cause === undefined ? undefined : { cause });
-    this.name = "TreeArchiveError";
-    this.code = code;
-  }
-}
-var USTAR_FIELDS = {
-  name: [0, 100],
-  mode: [100, 8],
-  uid: [108, 8],
-  gid: [116, 8],
-  size: [124, 12],
-  mtime: [136, 12],
-  checksum: [148, 8],
-  typeflag: [156, 1],
-  linkname: [157, 100],
-  magic: [257, 6],
-  version: [263, 2],
-  uname: [265, 32],
-  gname: [297, 32],
-  devmajor: [329, 8],
-  devminor: [337, 8]
-};
-var octal = (value, length) => `${value.toString(8).padStart(length - 1, "0")}\x00`.slice(-length);
-var writeField = (target, field, value) => {
-  const [offset, length] = USTAR_FIELDS[field];
-  target.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
-};
-var fieldBytes = (block, field) => {
-  const [offset, length] = USTAR_FIELDS[field];
-  return block.subarray(offset, offset + length);
-};
-var header = (fields) => {
-  const h = Buffer.alloc(BLOCK);
-  writeField(h, "name", fields.name);
-  writeField(h, "mode", octal(fields.mode & 4095, 8));
-  writeField(h, "uid", octal(0, 8));
-  writeField(h, "gid", octal(0, 8));
-  writeField(h, "size", octal(fields.size, 12));
-  writeField(h, "mtime", octal(0, 12));
-  h.fill(32, 148, 156);
-  writeField(h, "typeflag", fields.type);
-  writeField(h, "linkname", fields.link ?? "");
-  writeField(h, "magic", "ustar\x00");
-  writeField(h, "version", "00");
-  writeField(h, "uname", "root");
-  writeField(h, "gname", "root");
-  writeField(h, "devmajor", "");
-  writeField(h, "devminor", "");
-  let sum = 0;
-  for (const byte of h)
-    sum += byte;
-  writeField(h, "checksum", octal(sum, 8));
-  return h;
-};
-var padded = (bytes) => Buffer.concat([bytes, Buffer.alloc((BLOCK - bytes.length % BLOCK) % BLOCK)]);
-var paxRecord = (key, value) => {
-  const raw = `${key}=${value}
-`;
-  let length = Buffer.byteLength(raw) + String(Buffer.byteLength(raw)).length + 1;
-  while (length !== Buffer.byteLength(`${length} ${raw}`))
-    length = Buffer.byteLength(`${length} ${raw}`);
-  return Buffer.from(`${length} ${raw}`);
-};
-var readString = (value) => value.toString("utf8").replace(/\0.*$/, "");
-var parseOctal = (value) => Number.parseInt(readString(value).trim() || "0", 8);
-var linkTargetStaysInside = (entryName, link) => {
-  if (isAbsolute(link) || /^[\\/]/.test(link) || /^[A-Za-z]:[\\/]/.test(link))
-    return false;
-  let depth = entryName.split(/[\\/]/).filter(Boolean).length - 1;
-  for (const part of link.split(/[\\/]/)) {
-    if (part === "" || part === ".")
-      continue;
-    if (part === "..") {
-      depth -= 1;
-      if (depth < 0)
-        return false;
-    } else
-      depth += 1;
-  }
-  return true;
-};
-
-// src/tree-archive-extract.ts
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute as isAbsolute2, join, resolve, sep } from "node:path";
-import { gunzipSync } from "node:zlib";
-var extractTree = async (archive, destDir, options = {}) => {
-  const dest = resolve(destDir);
-  prepareDestination(destDir, options);
-  let bytes;
-  try {
-    bytes = gunzipSync(archive);
-  } catch (error) {
-    throw new TreeArchiveError("malformed_input", "malformed_input: invalid gzip", error);
-  }
-  let offset = 0;
-  const longNames = { path: undefined, link: undefined };
-  let fileCount = 0;
-  let writtenBytes = 0;
-  while (offset + BLOCK <= bytes.length) {
-    const h = bytes.subarray(offset, offset + BLOCK);
-    offset += BLOCK;
-    if (h.every((v) => v === 0))
-      break;
-    const size = parseOctal(fieldBytes(h, "size"));
-    const type = String.fromCharCode(h[156] || 0);
-    const body = bytes.subarray(offset, offset + size);
-    offset += Math.ceil(size / BLOCK) * BLOCK;
-    const name = longNames.path ?? readString(fieldBytes(h, "name"));
-    const link = longNames.link ?? readString(fieldBytes(h, "linkname"));
-    if (absorbLongNames(type, body, longNames))
-      continue;
-    longNames.path = undefined;
-    longNames.link = undefined;
-    const written = applyMember(dest, { name, type, link, block: h, body });
-    if (written !== undefined) {
-      fileCount++;
-      writtenBytes += written;
+// src/artifact-write.ts
+var fsWritePayload = async (machine, path, content, options) => {
+  if (isReadHandle(content) && machine.protocolFeatures?.includes("artifact-write")) {
+    const artifact = parseArtifactRef(content.artifact);
+    if (artifact !== undefined) {
+      return { path, artifact, create_parent_dirs: options?.createParentDirs ?? false };
     }
   }
-  return { fileCount, writtenBytes };
-};
-var absorbLongNames = (type, body, longNames) => {
-  if (type === "x") {
-    const text = body.toString();
-    const pathMatch = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(text);
-    const linkMatch = /(?:^|\n)\d+ linkpath=([^\n]+)\n/.exec(text);
-    if (!pathMatch && !linkMatch)
-      throw new TreeArchiveError("malformed_input", "malformed_input: invalid pax header");
-    if (pathMatch)
-      longNames.path = pathMatch[1];
-    if (linkMatch)
-      longNames.link = linkMatch[1];
-    return true;
-  }
-  if (type === "L") {
-    longNames.path = readString(body);
-    return true;
-  }
-  if (type === "K") {
-    longNames.link = readString(body);
-    return true;
-  }
-  return false;
-};
-var prepareDestination = (destDir, options) => {
-  const dest = resolve(destDir);
-  if (options.clean && (!isAbsolute2(destDir) || dest.split(sep).filter(Boolean).length < 2))
-    throw new TreeArchiveError("invalid_path", "invalid_path: clean destination is too shallow");
-  if (options.clean) {
-    mkdirSync(dest, { recursive: true });
-    for (const child of readdirSync(dest))
-      rmSync(join(dest, child), { recursive: true, force: true });
-  } else
-    mkdirSync(dest, { recursive: true });
-};
-var applyMember = (dest, member) => {
-  const { name, type, block, body } = member;
-  validateEntryPath(name);
-  const target = materializeParent(dest, name);
-  if (target !== dest && !target.startsWith(`${dest}${sep}`))
-    throw new TreeArchiveError("path_escape", `path_escape: ${name}`);
-  if (type === "5") {
-    unlinkSymlink(target);
-    mkdirSync(target, { recursive: true });
-    return;
-  }
-  if (type === "2") {
-    validateLinkTarget(name, member.link);
-    unlinkNonDirectory(target);
-    symlinkSync(member.link, target);
-    return;
-  }
-  if (type === "0" || type === "\x00") {
-    unlinkSymlink(target);
-    writeFileSync(target, body, { mode: block[100] ? parseOctal(fieldBytes(block, "mode")) : 420 });
-    chmodSync(target, parseOctal(fieldBytes(block, "mode")) & 4095);
-    return body.length;
-  }
-  throw new TreeArchiveError("malformed_input", `malformed_input: unsupported tar type ${type}`);
-};
-var materializeParent = (dest, name) => {
-  const escapeError = () => new TreeArchiveError("path_escape", `path_escape: ${name}`);
-  const parts = name.replace(/\/$/, "").split("/").filter(Boolean);
-  const last = parts.at(-1);
-  if (last === undefined)
-    throw escapeError();
-  let current = dest;
-  for (const part of parts.slice(0, -1)) {
-    current = join(current, part);
-    const stat = lstatSafe(current);
-    if (stat?.isSymbolicLink() === true)
-      throw escapeError();
-    if (stat === undefined)
-      mkdirSync(current);
-  }
-  return join(current, last);
-};
-var lstatSafe = (path) => {
-  try {
-    return lstatSync(path);
-  } catch {
-    return;
-  }
-};
-var unlinkSymlink = (path) => {
-  if (lstatSafe(path)?.isSymbolicLink() === true)
-    unlinkSync(path);
-};
-var unlinkNonDirectory = (path) => {
-  const stat = lstatSafe(path);
-  if (stat !== undefined && !stat.isDirectory())
-    unlinkSync(path);
-};
-var validateEntryPath = (name) => {
-  if (isAbsolute2(name) || name.split(/[\\/]/).includes(".."))
-    throw new TreeArchiveError("path_escape", `path_escape: ${name}`);
-};
-var validateLinkTarget = (entryName, link) => {
-  if (!linkTargetStaysInside(entryName, link))
-    throw new TreeArchiveError("path_escape", `path_escape: ${entryName} -> ${link}`);
-};
-
-// src/tree-archive.ts
-var DEFAULT_TREE_EXCLUDES = new Set([".git", "node_modules", "target", ".DS_Store"]);
-var TYPE_CODES = { file: "0", dir: "5", symlink: "2" };
-var packTree = async (rootDir, options = {}) => {
-  const { entries, totalBytes } = collectEntries(resolve2(rootDir), options);
-  const bytes = gzipSync(Buffer.concat([...entries.flatMap(entryBlocks), Buffer.alloc(BLOCK * 2)]), { level: 9 });
-  if (options.maxBytes !== undefined && bytes.length > options.maxBytes)
-    throw new TreeArchiveError("archive_too_large", `archive_too_large: ${bytes.length}`);
-  const counts = { file: 0, dir: 0, symlink: 0 };
-  for (const entry of entries)
-    counts[entry.kind] += 1;
+  const resolved = isReadHandle(content) ? await drainReadHandle(content) : content;
+  const bytes = typeof resolved === "string" ? Buffer.from(resolved, "utf8") : resolved;
   return {
-    bytes,
-    fileCount: counts.file,
-    dirCount: counts.dir,
-    symlinkCount: counts.symlink,
-    totalBytes,
-    archiveBytes: bytes.length
+    path,
+    bytes: Buffer.from(bytes).toString("base64"),
+    create_parent_dirs: options?.createParentDirs ?? false
   };
-};
-var collectEntries = (root, options) => {
-  const entries = [];
-  let totalBytes = 0;
-  const ignored = (path) => path.split("/").some((part) => DEFAULT_TREE_EXCLUDES.has(part)) || (options.ignore ?? []).some((pattern) => globMatch(pattern, path));
-  const included = (path) => (options.include ?? []).length === 0 || (options.include ?? []).some((pattern) => globMatch(pattern, path) || globMatch(pattern, `${path}/`));
-  const visit = (absolute, name) => {
-    if (name && (ignored(name) || !included(name) && ![...readdirSafe(absolute)].some((item) => included(`${name}/${item.name}`))))
-      return;
-    let stat;
-    try {
-      stat = lstatSync2(absolute);
-    } catch (error) {
-      throw new TreeArchiveError("io_error", `io_error: ${absolute}`, error);
-    }
-    const mode = stat.mode;
-    if (stat.isDirectory()) {
-      if (name)
-        entries.push({ path: `${name}/`, kind: "dir", mode });
-      for (const child of readdirSafe(absolute))
-        visit(join2(absolute, child.name), name ? `${name}/${child.name}` : child.name);
-      return;
-    }
-    if (stat.isFile()) {
-      const data = readFileSync(absolute);
-      totalBytes += data.byteLength;
-      entries.push({ path: name, kind: "file", mode, data });
-      return;
-    }
-    if (stat.isSymbolicLink()) {
-      const link = readlink(absolute);
-      if (!linkTargetStaysInside(name, link))
-        return;
-      entries.push({ path: name, kind: "symlink", mode, link });
-      return;
-    }
-    throw new TreeArchiveError("unsupported_path_kind", `unsupported_path_kind: ${absolute}`);
-  };
-  visit(root, "");
-  entries.sort((a, b) => a.path.localeCompare(b.path));
-  return { entries, totalBytes };
-};
-var entryBlocks = (entry) => {
-  const longName = Buffer.byteLength(entry.path) > 100;
-  const longLink = entry.link !== undefined && Buffer.byteLength(entry.link) > 100;
-  const body = [
-    header({
-      name: longName ? "" : entry.path,
-      mode: entry.mode,
-      size: entry.data?.length ?? 0,
-      type: TYPE_CODES[entry.kind],
-      link: longLink ? "" : entry.link
-    }),
-    padded(entry.data ?? Buffer.alloc(0))
-  ];
-  if (!longName && !longLink)
-    return body;
-  const paxData = Buffer.concat([
-    longName ? paxRecord("path", entry.path) : Buffer.alloc(0),
-    longLink ? paxRecord("linkpath", entry.link ?? "") : Buffer.alloc(0)
-  ]);
-  const paxName = `PaxHeaders/${createHash4("sha256").update(entry.path).digest("hex").slice(0, 16)}`;
-  return [header({ name: paxName, mode: 420, size: paxData.length, type: "x" }), padded(paxData), ...body];
-};
-var readdirSafe = (path) => {
-  try {
-    return readdirSync2(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-  } catch (error) {
-    throw new TreeArchiveError("io_error", `io_error: ${path}`, error);
-  }
-};
-var readlink = (path) => {
-  try {
-    return readlinkSync(path, "utf8");
-  } catch (error) {
-    throw new TreeArchiveError("io_error", `io_error: ${path}`, error);
-  }
-};
-var globMatch = (pattern, path) => {
-  const bun = Reflect.get(globalThis, "Bun");
-  if (typeof bun?.Glob === "function")
-    return new bun.Glob(pattern).match(path);
-  const escaped = pattern.replace(/[.+^${}()|[\\]\\]/g, "\\$&").replace(/\\\*\\\*/g, ".*").replace(/\\\*/g, "[^/]*").replace(/\\\?/g, "[^/]");
-  return new RegExp(`^${escaped}$`).test(path);
 };
 
-// src/tree-ops.ts
-var pushMachineTree = async (deps, call) => {
-  deps.requireTreeTransfer(call.machineId);
-  const packed = await packTree(call.localDir, {
-    ...call.options?.ignore === undefined ? {} : { ignore: call.options.ignore }
-  });
-  if (deps.transport.uploadArtifact === undefined)
-    throw new TreeTransferUnsupportedError(call.machineId);
-  const artifact = await deps.transport.uploadArtifact(packed.bytes);
-  return deps.invoke({
-    machineId: call.machineId,
-    capability: "fs.tree.apply",
-    args: { path: call.remotePath, format: "tar+gzip", artifact, clean: call.options?.clean },
-    callOptions: call.callOptions
-  });
+// src/write-ops.ts
+var writeMachine = async (deps, machine, call) => {
+  const args = await fsWritePayload(machine, call.path, call.content, call.options);
+  const content = call.content;
+  if (isReadHandle(content)) {
+    const source = readHandleSource(content);
+    const bytes = "bytes" in args ? Buffer6.from(args.bytes, "base64") : undefined;
+    const checked = checkShip(() => ({
+      capability: "fs.write",
+      machineId: call.machineId,
+      remotePath: call.path,
+      ...source === undefined ? {} : { source },
+      entries: [{ path: call.path, kind: "file", ...bytes === undefined ? {} : { bytes } }],
+      opaque: [
+        ...bytes === undefined ? ["fs.write content is a machine-side artifact; its bytes are not visible here"] : [],
+        ...source === undefined ? ["read handle provenance is unknown: this client did not read it, or it changed since the read"] : []
+      ]
+    }));
+    if (checked !== undefined) {
+      const scope = await checked;
+      const seen = bytes === undefined ? undefined : sha256Of(bytes);
+      if (seen !== undefined && seen !== content.sha256)
+        throw new ArtifactDigestMismatchError(content.sha256, seen);
+      const sha256 = "artifact" in args ? args.artifact.sha256 : seen;
+      if (sha256 !== undefined)
+        approvePlacement(scope, { machineId: call.machineId, capability: "fs.write", path: call.path, sha256 });
+    }
+  }
+  return decodeWriteResult(await deps.invoke({ machineId: call.machineId, capability: "fs.write", args, callOptions: call.callOptions }));
 };
-var pullMachineTree = async (deps, call) => {
-  deps.requireTreeTransfer(call.machineId);
-  const raw = await deps.invoke({
-    machineId: call.machineId,
-    capability: "fs.tree.pack",
-    args: {
-      path: call.remotePath,
-      format: "tar+gzip",
-      ignore: call.options?.ignore,
-      include: call.options?.include
-    },
-    callOptions: call.callOptions
-  });
-  const artifact = parseArtifactRef(raw && typeof raw === "object" ? Reflect.get(raw, "artifact") : undefined);
-  if (artifact === undefined)
-    throw new HubTransportError("artifact_fetch_failed", "fs.tree.pack returned malformed artifact");
-  const response = await deps.fetchFn()(artifact.url);
-  if (!response.ok)
-    throw new HubTransportError("artifact_fetch_failed", `artifact download responded ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length !== artifact.size || computeSha256(bytes) !== artifact.sha256)
-    throw new HubTransportError("artifact_fetch_failed", "artifact digest or size mismatch");
-  return extractTree(bytes, call.localDir, {});
-};
-var computeSha256 = (bytes) => createHash5("sha256").update(bytes).digest("hex");
 
 // src/machine-hub.ts
 var connectMachineHub = async (options) => {
@@ -3743,7 +3861,6 @@ class ConnectedMachineHub {
     resolveArtifact: (ref) => this.resolveReadArtifact(ref),
     fetchFn: () => this.transportFetch()
   };
-  treeDeps;
   nextWireSeq = 0;
   nextAdhocWireSeq() {
     const seq = this.nextWireSeq;
@@ -3752,12 +3869,6 @@ class ConnectedMachineHub {
   }
   constructor(options, snapshot) {
     this.transport = options.transport;
-    this.treeDeps = {
-      invoke: (call) => this.invoke(call),
-      requireTreeTransfer: (machineId) => this.requireTreeTransfer(machineId),
-      transport: options.transport,
-      fetchFn: () => this.transportFetch()
-    };
     this.machines = normalizeMachines(snapshot);
     this.tools = snapshot.tools;
     const transportResolver = options.transport.resolveArtifact;
@@ -3822,19 +3933,8 @@ class ConnectedMachineHub {
   taskContextRequired() {
     throw new TaskContextRequiredError;
   }
-  pushTree(call) {
-    return pushMachineTree(this.treeDeps, call);
-  }
-  pullTree(call) {
-    return pullMachineTree(this.treeDeps, call);
-  }
-  requireTreeTransfer(machineId) {
-    if (!this.resolve(machineId).protocolFeatures?.includes("tree-transfer") && !this.hasCapability(machineId, "fs.tree.pack") && !this.hasCapability(machineId, "fs.tree.apply"))
-      throw new TreeTransferUnsupportedError(machineId);
-  }
-  async write(call) {
-    const args = await fsWritePayload(this.resolve(call.machineId), call.path, call.content, call.options);
-    return this.invoke({ machineId: call.machineId, capability: "fs.write", args, callOptions: call.callOptions });
+  write(call) {
+    return writeMachine({ invoke: (invokeCall) => this.invoke(invokeCall) }, this.resolve(call.machineId), call);
   }
   read(call) {
     return readMachine(this.readDeps, "bytes", call);
@@ -3854,6 +3954,9 @@ class ConnectedMachineHub {
     const opSeq = context === undefined ? this.nextAdhocWireSeq() : context.nextWireOpSeq();
     const taskId = context === undefined ? callOptions?.taskId ?? this.connectionTaskId : context.taskId;
     const wireArgs = normalizeOperationArgs(args);
+    const shipCheck = isShipGuardedTransport(this.transport) ? undefined : checkInvokeShip(machineId, capability, wireArgs);
+    if (shipCheck !== undefined)
+      await shipCheck;
     const metadata = {
       ...route === undefined ? {} : { route },
       taskId,
@@ -3863,7 +3966,9 @@ class ConnectedMachineHub {
       ...callOptions?.capabilityToken === undefined ? {} : { capabilityToken: callOptions.capabilityToken }
     };
     const signal = callOptions?.signal;
-    const value = signal === undefined ? await this.transport.invoke(machineId, capability, wireArgs, metadata, callOptions?.terminalTimeoutMs) : await this.transport.invoke(machineId, capability, wireArgs, metadata, callOptions?.terminalTimeoutMs, signal);
+    const value = await (signal === undefined ? this.transport.invoke(machineId, capability, wireArgs, metadata, callOptions?.terminalTimeoutMs) : this.transport.invoke(machineId, capability, wireArgs, metadata, callOptions?.terminalTimeoutMs, signal)).catch((error) => {
+      throw typedTransportError(error);
+    });
     if (this.transport.normalizesDurableResults === true)
       return value;
     const resolver = this.resolveArtifact;
@@ -3930,89 +4035,32 @@ var connect = async (options) => {
   const session = transport.credentialRefresh;
   return options.createFacade?.(hub, session, options.operatorConfig) ?? new BunshinFacade(hub, session, options.operatorConfig, options.facade);
 };
-// src/machine-errors.ts
-class MachineWireError extends HubTransportError {
-  disposition;
-  constructor(code, message, requestId = "", disposition, detail) {
-    super(code, message, requestId, detail);
-    this.name = new.target.name;
-    this.disposition = disposition;
-  }
-}
-
-class InvokeDeadlineError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("invoke_deadline", message, requestId, disposition);
-  }
-}
-
-class OpFailedError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("op_failed", message, requestId, disposition);
-  }
-}
-
-class BudgetExceededError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("budget_exceeded", message, requestId, disposition);
-  }
-}
-
-class MalformedFrameError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("malformed_frame", message, requestId, disposition);
-  }
-}
-
-class WrongKindError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("wrong_kind", message, requestId, disposition);
-  }
-}
-
-class AgentBusyRefreshError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("agent_busy_refresh", message, requestId, disposition);
-  }
-}
-
-class PersistenceFailedError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("persistence_failed", message, requestId, disposition);
-  }
-}
-
-class MachineOfflineSkippedError extends MachineWireError {
-  constructor(message, requestId = "", disposition) {
-    super("machine_offline_skipped", message, requestId, disposition);
-  }
-}
 // src/result-shape.ts
 import { Value as Value2 } from "#bunshin-ts-dep/@sinclair/typebox/value";
 var isBridgeEnvelope = (value) => Value2.Check(meshOperationContracts.bridgeInvoke[1], value);
-var field2 = (value, key) => typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+var field3 = (value, key) => typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 var isString = (value) => typeof value === "string";
 var isInteger = (value) => typeof value === "number" && Number.isSafeInteger(value);
 var isShellResult = (value) => {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return false;
-  if (!isInteger(field2(value, "exitCode")) || !isString(field2(value, "stdout")) || !isString(field2(value, "stderr"))) {
+  if (!isInteger(field3(value, "exitCode")) || !isString(field3(value, "stdout")) || !isString(field3(value, "stderr"))) {
     return false;
   }
-  const timeout = field2(value, "timeout");
+  const timeout = field3(value, "timeout");
   return timeout === undefined || timeout === "deadline" || timeout === "exit-unconfirmed";
 };
 var isTerminalFrame = (value) => {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return false;
-  if (!isString(field2(value, "handleId")) || !isString(field2(value, "output")))
+  if (!isString(field3(value, "handleId")) || !isString(field3(value, "output")))
     return false;
-  const state = field2(value, "state");
+  const state = field3(value, "state");
   if (state !== "running" && state !== "completed")
     return false;
-  if (!isInteger(field2(value, "lastSeq")))
+  if (!isInteger(field3(value, "lastSeq")))
     return false;
-  const truncated = field2(value, "truncated");
+  const truncated = field3(value, "truncated");
   return truncated === undefined || typeof truncated === "boolean";
 };
 export {
@@ -4045,10 +4093,11 @@ export {
   OpFailedError,
   PersistenceFailedError,
   ReadLimitError,
+  ShipRefusedError,
+  ShipValidatorError,
   StdinActivityTimeoutError,
   TaskContextRequiredError,
   TerminalLifecycleUnsupportedError,
-  TreeTransferUnsupportedError,
   UNLIMITED_FANOUT_DEFAULTS,
   WrongKindError,
   attachBunshinMachinesAsNodes,

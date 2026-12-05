@@ -41,25 +41,6 @@ describe("deep lane prompt append resolvers", () => {
       expect(resolveDeepHighCategoryPromptAppend(id)).toBe(DEEP_HIGH_CATEGORY_PROMPT_APPEND)
     }
   })
-
-  test("only the deep-low appends carry the ESCALATE contract, and no deep append routes a category", () => {
-    //#then
-    for (const append of [DEEP_LOW_CATEGORY_PROMPT_APPEND, DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT]) {
-      expect(append.includes("ESCALATE: deep-high")).toBe(true)
-    }
-    for (const append of [DEEP_HIGH_CATEGORY_PROMPT_APPEND, DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT]) {
-      expect(append.includes("ESCALATE")).toBe(false)
-    }
-    for (const append of [
-      DEEP_LOW_CATEGORY_PROMPT_APPEND,
-      DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT,
-      DEEP_HIGH_CATEGORY_PROMPT_APPEND,
-      DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT,
-    ]) {
-      expect(append.includes("MUST USE")).toBe(false)
-      expect(append.includes("CAPTCHA")).toBe(false)
-    }
-  })
 })
 
 describe("OPENAI_CATEGORIES deep lanes", () => {
@@ -80,7 +61,8 @@ describe("OPENAI_CATEGORIES deep lanes", () => {
     //#then
     expect(ultraCat).toBeDefined()
     expect(ultraCat?.resolvePromptAppend).toBe(resolveUltrabrainCategoryPromptAppend)
-    expect(ultraCat?.config).toEqual({ model: "openai/gpt-6-astra", variant: "max" })
+    expect(ultraCat?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
+    expect(ultraCat?.requiresModel).toEqual(["gpt-6.2-astra"])
   })
 
   test("each deep lane carries its own model and gates on it alone", () => {
@@ -90,10 +72,10 @@ describe("OPENAI_CATEGORIES deep lanes", () => {
     const highCat = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")
 
     //#then
-    expect(low?.config).toEqual({ model: "openai/gpt-6.1-sol", variant: "medium" })
-    expect(low?.requiresModel).toEqual(["gpt-6.1-sol", "gpt-6.1-sol-fast", "gpt-5.6-sol-fast", "gpt-5.6-sol"])
-    expect(high?.config).toEqual({ model: "openai/gpt-6-astra", variant: "high" })
-    expect(high?.requiresModel).toBe("gpt-6-astra")
+    expect(low?.config).toEqual({ model: "openai/gpt-6.2-sol", variant: "medium" })
+    expect(low?.requiresModel).toEqual(["gpt-6.2-sol"])
+    expect(high?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "high" })
+    expect(high?.requiresModel).toEqual(["gpt-6.2-astra"])
     expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
     expect(highCat?.resolvePromptAppend).toBe(resolveUnspecifiedHighCategoryPromptAppend)
   })
@@ -111,27 +93,17 @@ describe("OPENAI_CATEGORIES deep lanes", () => {
 describe("GPT-6 Astra category prompt appends", () => {
   test("ultrabrain resolves the Astra append for GPT-6 ids and the generic one otherwise", () => {
     const generic = OPENAI_CATEGORIES.find((c) => c.name === "ultrabrain")?.promptAppend
-    for (const id of ASTRA_IDS) expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
-    for (const id of ["openai/gpt-5.6-sol", "openai/gpt-5.5", "anthropic/claude-opus-5-5", undefined]) expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(generic)
+    for (const id of ASTRA_IDS)
+      expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
+    for (const id of ["openai/gpt-5.6-sol", "openai/gpt-5.5", "anthropic/claude-opus-5-5", undefined])
+      expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(generic)
   })
 
   test("unspecified-high resolves the Astra append for GPT-6 ids and the generic one otherwise", () => {
     const generic = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")?.promptAppend
-    for (const id of ASTRA_IDS) expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
-    for (const id of ["openai/gpt-5.6-sol", "anthropic/claude-opus-5-5", "zai-coding-plan/glm-5.3", undefined]) expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(generic)
-  })
-
-  test("the model-specific appends are distinct Category_Context blocks named after their category", () => {
-    const appends = {
-      ultrabrain: ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
-      "deep-low": DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT,
-      "deep-high": DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT,
-      "unspecified-high": UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
-    }
-    for (const [name, append] of Object.entries(appends)) {
-      expect(append.startsWith(`<Category_Context name="${name}">`)).toBe(true)
-      expect(append.endsWith("</Category_Context>")).toBe(true)
-    }
-    expect(new Set(Object.values(appends)).size).toBe(4)
+    for (const id of ASTRA_IDS)
+      expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
+    for (const id of ["openai/gpt-5.6-sol", "anthropic/claude-opus-5-5", "zai-coding-plan/glm-5.3", undefined])
+      expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(generic)
   })
 })

@@ -170,6 +170,37 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // bun 1.4.3, byte-identical). Ceiling = that measurement rounded up to the next 5,000 bytes (never below what is measured).
 // Batch #18 measured omo.js at 1,422,712 B with the telemetry lazy chunk; revisit this budget when a trim lands.
 // Batch #19 measured omo.js at 1,426,658 B (11 cars); budget = measured + 4 KiB (lead rule). Revisit when a trim lands.
+// Raised 1,476,000 -> 1,478,000 for the #13037 wake train (#13458): a fresh build at the W1 head 6dfefeea6c measures
+// 1,547,852 B (the committed artifact predates the train); splitting the session wake into the lazy
+// #omo-wake-runtime sidecar brings it to 1,476,860 B, so the ceiling covers the measured need with a
+// 1,140-byte margin instead of failing it by 860 bytes.
+// Train omo-5173 (#13627, 22 members) on dev 71cc3ecf70 (1,481,163 B): the train-top regen measures 1,485,337 B (+4,174);
+// budget = measured + 4 KiB (lead rule) = 1,489,433.
+// Remerged on dev 050c1879cb (dev ceiling 1,493,600): the regenerated train-top omo.js measures 1,497,747 B;
+// budget = measured + 4 KiB (lead rule) = 1,501,843.
+// Release train #14077 (senpi 2026.11.15-4, device-service 0.1.40, thread paging/wait/one-field) on dev fe95296518:
+// the regenerated train-top omo.js measures 1,505,934 B; budget = measured + 4 KiB (lead rule) = 1,510,030.
+// Train omotrain2-20261118 (#14141, 10 thread cars) on dev e79f804ce0 (1,506,330 B): the train-top regen measures
+// 1,515,915 B (+9,585; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,520,011.
+// A4 memory-sync train (#14097, 6 members) remerged on dev 9b94b6f3dd: the train-top regen measures 1,522,653 B
+// (linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,526,749.
+// Thread-sweep train (32 thread members) remerged on dev 5d290d8119 (dev ceiling 1,526,749): the train-top regen
+// measures 1,537,619 B (+10,870; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,541,715.
+// Thread train 4 (8 members) on dev abfb5be796 (dev omo.js 1,540,734 B, ceiling 1,541,715): the train-top regen
+// measures 1,541,622 B (+888; linux/amd64, node 24.22 + bun 1.4.4); budget = measured + 4 KiB (lead rule) = 1,545,718.
+// T1a (#14990) on train 14 77e686892a (omo.js 1,559,562 B, budget 1,561,184): the regen measures 1,561,102 B (+1,540,
+// T1a's own, the same as on 4187d8e2dd; linux/amd64, node 24.22 + bun 1.4.4); the budget moves by T1a's own bytes (lead
+// ruling for T1a's rows): 1,561,184 + 1,540 = 1,562,724.
+// Dual-send native-delivery mark (#15811): the mark itself lives in the OTLP sidecar (omo-telemetry-otlp.js); the
+// shared transport wiring and the legacy vocabulary retention (claude-fable-5-5 next to 5-2 in the model lists so
+// the collector re-pin stays additive over every id a released client emits, plus the retired skill names the
+// pipeline still accepts) measure omo.js +343 B and omo-feedback.js +663 B against a clean same-head dev rebuild,
+// omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
+// measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
+// by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
+// senpi 2026.12.1-6 pin (#16078) on dev 21ec339186 (dev omo.js 1,601,331 B, ceiling 1,601,331): the regen measures
+// 1,601,411 B (+80: the gateway's busy-admission requeue and the `turn` revert policy; linux/amd64, node 24.22 + bun
+// 1.4.4); the budget moves by the pin's own bytes: 1,601,331 + 80 = 1,601,411.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {
@@ -182,6 +213,23 @@ describe("omo-senpi bundle size budget", () => {
   })
 })
 
+// The agent-facing thread SDK runtime (runtime/thread-sdk/sdk.js) bundles the thread core and the root contract, so it
+// grows with every thread or contract change; omo train 2026-11-29 train 15 set its ceiling at the measured 439,870 B
+// (linux/amd64, node 24.22 + bun 1.4.4; LEAD ruling) so it can no longer grow unseen. Train 17 (2026-11-30) re-measured
+// 452,579 B: #15166 +12,490, #15660 +175, #15698 +44 (each LEAD-ruled). Train 18a re-measured 461,334 B: #15280 +5,098,
+// #15631 +2,631, #15298 +815, #15717 +241, #14984 +14 (each LEAD-ruled; 44 B under their sum). #15715 (the thread
+// core's one receipt protocol, thread/control/receipts.ts and what it reaches) measured 467,742 B, +6,408 (LEAD-ruled).
+// A trip here means a per-input
+// table and a ruling, never a raise to the failing value.
+const builtThreadSdkPath = join(packageRoot, "plugin", "runtime", "thread-sdk", "sdk.js")
+
+describe("omo-senpi thread SDK runtime size budget", () => {
+  it("#given the built thread SDK runtime #when its byte size is measured #then it stays within its ceiling", () => {
+    expect(existsSync(builtThreadSdkPath), `missing built thread SDK at ${builtThreadSdkPath}`).toBe(true)
+    expect(statSync(builtThreadSdkPath).size).toBeLessThanOrEqual(bundleBudget.threadSdkBytes)
+  })
+})
+
 describe("omo-senpi bundle size budget has one source", () => {
   it("#given the two omo.js size checks #when their limits are read #then both come from bundle-budget.json", () => {
     // One number from one source (lead ruling, batch #20): the build-extension check must not carry its own byte literal.
@@ -190,6 +238,8 @@ describe("omo-senpi bundle size budget has one source", () => {
     expect(mainCap, "build-extension.test.mjs must cap the main entry").not.toBeNull()
     expect(mainCap?.[1]).toBe("bundleBudget.omoJsBytes")
     expect(buildTest).toContain('from "../../bundle-budget.json"')
-    expect(readFileSync(join(packageRoot, "src", "bundle-size.test.ts"), "utf8")).toContain('from "../bundle-budget.json"')
+    expect(readFileSync(join(packageRoot, "src", "bundle-size.test.ts"), "utf8")).toContain(
+      'from "../bundle-budget.json"',
+    )
   })
 })

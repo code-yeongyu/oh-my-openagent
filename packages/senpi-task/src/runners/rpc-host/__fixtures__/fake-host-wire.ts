@@ -22,6 +22,8 @@ export interface FakeHostOpenFailure {
   readonly code: string
   readonly detail?: string
   readonly data?: unknown
+  /** Refuse only the opens that request this model id; every other open succeeds. */
+  readonly modelId?: string
 }
 
 /**
@@ -30,8 +32,7 @@ export interface FakeHostOpenFailure {
  * reads any unknown session-less command as a session command), a draining host `host_draining`.
  */
 export type FakeHostWarmAnswer =
-  | { readonly state: "warmed" | "already_warm" | "unsupported" }
-  | { readonly refuse: string }
+  { readonly state: "warmed" | "already_warm" | "unsupported" } | { readonly refuse: string }
 
 export interface FakeHostWirePorts {
   readonly admissions: FakeInputAdmissions
@@ -67,12 +68,18 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
     return
   }
   if (["prompt", "steer", "follow_up"].includes(type) && typeof payload.clientMessageId === "string") {
-    const session = ports.table.view().find(candidate => candidate.routingId === routingId)
+    const session = ports.table.view().find((candidate) => candidate.routingId === routingId)
     const answer = ports.admissions.admit(session?.sessionPath ?? "", payload)
     if (answer === "conflict") {
       if (ports.withheld.has(type)) return
-      return writeFrame(socket, { type: "response", id: payload.id, command: type, success: false,
-        error: "client_message_id_conflict: different payload", errorCode: "client_message_id_conflict" })
+      return writeFrame(socket, {
+        type: "response",
+        id: payload.id,
+        command: type,
+        success: false,
+        error: "client_message_id_conflict: different payload",
+        errorCode: "client_message_id_conflict",
+      })
     }
     if (!answer.replayed && routingId !== undefined && typeof payload.message === "string") {
       ports.table.appendTranscript(routingId, { role: "user", content: payload.message })
@@ -80,9 +87,15 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
     }
     if (ports.withheld.has(type)) return
     const failure = ports.failed.get(type)
-    if (failure !== undefined) return writeFrame(socket, { type: "response", id: payload.id, command: type, success: false, error: failure })
-    return writeFrame(socket, { type: "response", id: payload.id, command: type, success: true,
-      data: { disposition: answer.disposition, replayed: answer.replayed } })
+    if (failure !== undefined)
+      return writeFrame(socket, { type: "response", id: payload.id, command: type, success: false, error: failure })
+    return writeFrame(socket, {
+      type: "response",
+      id: payload.id,
+      command: type,
+      success: true,
+      data: { disposition: answer.disposition, replayed: answer.replayed },
+    })
   }
   if (ports.withheld.has(type)) return
   const failure = ports.failed.get(type)
@@ -111,17 +124,28 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
       return ok({})
     case "get_state": {
       const model = routingId === undefined ? undefined : openedModels.get(ports)?.get(routingId)
+      const lifecycle = routingId === undefined ? undefined : ports.table.lifecycle(routingId)
       return ok({
         sessionId: `durable-${payload.sessionId}`,
         isStreaming: routingId !== undefined && ports.table.isStreaming(routingId),
         ...(model === undefined ? {} : { model }),
+        ...(lifecycle === undefined ? {} : { lifecycle }),
       })
     }
     case "set_session_context": {
-      const patch = typeof payload.patch === "object" && payload.patch !== null ? Object.fromEntries(Object.entries(payload.patch)) : {}
+      const patch =
+        typeof payload.patch === "object" && payload.patch !== null
+          ? Object.fromEntries(Object.entries(payload.patch))
+          : {}
       if (ports.table.patchContext(socket, routingId ?? "", patch)) return ok({})
-      return writeFrame(socket, { type: "response", id: payload.id, command: type, success: false,
-        error: "session_not_attached", errorCode: "session_not_attached" })
+      return writeFrame(socket, {
+        type: "response",
+        id: payload.id,
+        command: type,
+        success: false,
+        error: "session_not_attached",
+        errorCode: "session_not_attached",
+      })
     }
     case "get_entries":
       return ok({ entries: [], leafId: null })
@@ -131,7 +155,13 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
       return ok({ cancelled: false })
     case "warm":
       return "refuse" in ports.warm
-        ? writeFrame(socket, { type: "response", id: payload.id, command: type, success: false, error: ports.warm.refuse })
+        ? writeFrame(socket, {
+            type: "response",
+            id: payload.id,
+            command: type,
+            success: false,
+            error: ports.warm.refuse,
+          })
         : ok({ state: ports.warm.state })
     case "extension_ui_response":
     case "extension_ui_progress":
@@ -143,7 +173,9 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
 
 function openSession(ports: FakeHostWirePorts, socket: Socket, payload: Readonly<Record<string, unknown>>): void {
   const configured = ports.openFailure()
-  if (configured !== undefined) return refuse(socket, payload, configured)
+  if (configured !== undefined && (configured.modelId === undefined || configured.modelId === payload.modelId)) {
+    return refuse(socket, payload, configured)
+  }
   const sessionPath = typeof payload.sessionPath === "string" ? payload.sessionPath : "unnamed-session"
   if (ports.enforceSessionDir && isAbsolute(sessionPath) && !existsSync(dirname(sessionPath))) {
     // The real host lstat()s the session directory before it opens the JSONL; the client owns that
@@ -180,7 +212,11 @@ function openSession(ports: FakeHostWirePorts, socket: Socket, payload: Readonly
 // open with provider and modelId sets; a re-joined session keeps the model it already runs.
 const openedModels = new WeakMap<FakeHostWirePorts, Map<string, { readonly provider: string; readonly id: string }>>()
 
-function rememberOpenedModel(ports: FakeHostWirePorts, routingId: string, payload: Readonly<Record<string, unknown>>): void {
+function rememberOpenedModel(
+  ports: FakeHostWirePorts,
+  routingId: string,
+  payload: Readonly<Record<string, unknown>>,
+): void {
   const models = openedModels.get(ports) ?? new Map<string, { readonly provider: string; readonly id: string }>()
   openedModels.set(ports, models)
   if (models.has(routingId)) return

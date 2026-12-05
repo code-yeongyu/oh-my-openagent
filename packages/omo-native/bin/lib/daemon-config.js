@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
+import { finding } from "./diagnostics-findings.js"
 
 /**
  * Where `omo daemon` reads its config. Its `task.*` keys (`host_engine_policy`, `host_idle_exit_ms`) come
@@ -40,7 +41,10 @@ function readLegacyConfig(path) {
 function loaderSettings(options) {
   try {
     const runtime = (options.loadRuntime ?? loadTaskConfigRuntime)(options.pluginRoot)
-    return { available: true, settings: runtime.resolveDaemonTaskSettings({ cwd: options.cwd ?? process.cwd(), env: options.env }) }
+    return {
+      available: true,
+      settings: runtime.resolveDaemonTaskSettings({ cwd: options.cwd ?? process.cwd(), env: options.env }),
+    }
   } catch {
     return { available: false, settings: {} }
   }
@@ -78,12 +82,18 @@ function migrationAdvice({ key, value }) {
   if (key === "host_engine_policy" && value === "never") {
     return '"never" is a command-line policy only (the config key accepts upgrade|fallback); pass --no-upgrade instead'
   }
-  if (key === "host_idle_exit_ms" && !Number.isInteger(value)) return "move it to ~/.omo/omo.jsonc as whole milliseconds"
+  if (key === "host_idle_exit_ms" && !Number.isInteger(value))
+    return "move it to ~/.omo/omo.jsonc as whole milliseconds"
   return "move it to ~/.omo/omo.jsonc"
 }
 
-/** One doctor line per key the deprecated file supplied; none when the loader supplies them or cannot run. */
-export function daemonConfigDoctorLines(options) {
+/** One doctor finding per key the deprecated file supplied; none when the loader supplies them or cannot run. */
+export function daemonConfigFindings(options) {
   const { legacyPath, legacySources } = readDaemonConfig(options)
-  return legacySources.map((source) => `WARN task.${source.key}: read from deprecated ${legacyPath}; ${migrationAdvice(source)}`)
+  return legacySources.map((source) =>
+    finding("daemon", "warn", `task.${source.key}: read from deprecated ${legacyPath}; ${migrationAdvice(source)}`, {
+      key: `task.${source.key}`,
+      legacy_path: legacyPath,
+    }),
+  )
 }

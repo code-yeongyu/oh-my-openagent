@@ -1,7 +1,7 @@
 import type { PendingTaskRef, SessionState } from "./types"
 
-export const ATLAS_SESSION_STATE_TTL_MS = 10 * 60 * 1000
-export const ATLAS_SESSION_PRUNE_INTERVAL_MS = 2 * 60 * 1000
+const ATLAS_SESSION_STATE_TTL_MS = 10 * 60 * 1000
+const ATLAS_SESSION_PRUNE_INTERVAL_MS = 2 * 60 * 1000
 
 type PendingAtlasCall =
   | { readonly kind: "file"; readonly sessionID?: string; readonly filePath: string; readonly planSnapshot?: string }
@@ -99,8 +99,18 @@ export class AtlasLifecycleStore {
     this.sessionCallIDs.clear()
   }
 
-  get sizes(): { readonly sessions: number; readonly pendingCalls: number; readonly sessionIndexes: number; readonly hasPruneInterval: boolean } {
-    return { sessions: this.sessions.size, pendingCalls: this.pendingCalls.size, sessionIndexes: this.sessionCallIDs.size, hasPruneInterval: this.pruneInterval !== undefined }
+  get sizes(): {
+    readonly sessions: number
+    readonly pendingCalls: number
+    readonly sessionIndexes: number
+    readonly hasPruneInterval: boolean
+  } {
+    return {
+      sessions: this.sessions.size,
+      pendingCalls: this.pendingCalls.size,
+      sessionIndexes: this.sessionCallIDs.size,
+      hasPruneInterval: this.pruneInterval !== undefined,
+    }
   }
 
   private replaceCall(callID: string, call: PendingAtlasCall): void {
@@ -129,7 +139,8 @@ export class AtlasLifecycleStore {
     const now = Date.now()
     for (const sessionID of this.sessions.keys()) {
       const lastAccessedAt = this.lastAccessedAt.get(sessionID)
-      if (lastAccessedAt !== undefined && now - lastAccessedAt > ATLAS_SESSION_STATE_TTL_MS) this.cleanupSession(sessionID)
+      if (lastAccessedAt !== undefined && now - lastAccessedAt > ATLAS_SESSION_STATE_TTL_MS)
+        this.cleanupSession(sessionID)
     }
   }
 }
