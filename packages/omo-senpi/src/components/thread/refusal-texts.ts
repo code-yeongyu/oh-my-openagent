@@ -44,15 +44,15 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  */
 export function loadRefusalTexts(): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= importSidecar(SIDECAR).then(
-    (runtime) => {
+  loading ??= importSidecar(SIDECAR)
+    .then((runtime) => {
       installRefusalTexts(sidecarTable(runtime))
-    },
-    () => {
+    })
+    .catch(() => {
+      // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
       loading = undefined
       throw new Error(THREAD_CLIENT_UNAVAILABLE)
-    },
-  )
+    })
   return loading
 }
 
@@ -62,10 +62,7 @@ export function loadRefusalTexts(): Promise<void> {
  */
 export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
   const table = runtime?.REFUSAL_TEXTS
-  if (table === undefined || table === null || typeof table !== "object") {
-    loading = undefined
-    throw new Error(THREAD_CLIENT_UNAVAILABLE)
-  }
+  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
   return table
 }
 
