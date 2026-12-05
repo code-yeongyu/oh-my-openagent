@@ -1,16 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
-import { createConnection } from "node:net"
 import { clearTimeout as clearNativeTimeout, setTimeout as setNativeTimeout } from "node:timers"
 
 import { findAvailablePort as findAvailablePortShared } from "@oh-my-opencode/utils"
 import { log } from "../logger"
+import { waitForServerAcceptingHttpRequests } from "./callback-readiness"
 
 const DEFAULT_PORT = 19877
+const DEFAULT_CALLBACK_PATH = "/oauth/callback"
 const TIMEOUT_MS = 5 * 60 * 1000
-const STARTUP_TIMEOUT_MS = 2_000
-const STARTUP_PROBE_TIMEOUT_MS = 250
-const STARTUP_RETRY_MS = 25
-const READINESS_PROBE_PATH = "/__omo_oauth_startup_probe__"
 
 export type OAuthCallbackResult = {
   code: string
@@ -27,6 +24,21 @@ export type CallbackServerTimerHandle = ReturnType<typeof setNativeTimeout>
 export type CallbackServerTimer = {
   readonly setTimeout: (callback: () => void, delayMs: number) => CallbackServerTimerHandle
   readonly clearTimeout: (handle: CallbackServerTimerHandle) => void
+}
+
+export type CallbackIssuerValidation = {
+  readonly issuer: string
+  readonly authorizationResponseIssParameterSupported?: boolean
+}
+
+export type CallbackServerOptions = {
+  readonly timer?: CallbackServerTimer
+  /** Path of the registered redirect URI; other paths answer 404. */
+  readonly path?: string
+  /** Bind exactly `startPort` and fail if it is taken: a registered redirect URI cannot move. */
+  readonly strictPort?: boolean
+  /** RFC 9207: reject a callback whose `iss` does not name the authorization server the sign-in started with. */
+  readonly issuerValidation?: CallbackIssuerValidation
 }
 
 const CALLBACK_SERVER_TIMER: CallbackServerTimer = {
@@ -58,75 +70,32 @@ function isServerNotRunningError(error: Error): boolean {
   return "code" in error && error.code === "ERR_SERVER_NOT_RUNNING"
 }
 
+function respondPlainText(response: ServerResponse, status: number, body: string): void {
+  response.statusCode = status
+  response.setHeader("Content-Type", "text/plain; charset=utf-8")
+  response.setHeader("X-Content-Type-Options", "nosniff")
+  response.end(body)
+}
+
+function issuerRejected(url: URL, validation: CallbackIssuerValidation | undefined): boolean {
+  if (!validation) return false
+  const received = url.searchParams.get("iss")
+  if (received === null) return validation.authorizationResponseIssParameterSupported === true
+  return received !== validation.issuer
+}
+
 export async function findAvailablePort(startPort: number = DEFAULT_PORT): Promise<number> {
   return findAvailablePortShared(startPort)
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setNativeTimeout(() => resolve(), ms)
-  })
-}
-
-function probeServerAcceptingHttpRequests(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false
-    let receivedResponse = false
-
-    const finish = (ready: boolean, destroySocket: boolean): void => {
-      if (settled) {
-        return
-      }
-      settled = true
-      if (destroySocket) {
-        socket.destroy()
-      }
-      resolve(ready)
-    }
-
-    const socket = createConnection({ host: "127.0.0.1", port }, () => {
-      socket.write(
-        `GET ${READINESS_PROBE_PATH} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`,
-      )
-    })
-    socket.once("data", () => {
-      receivedResponse = true
-    })
-    socket.once("end", () => {
-      finish(receivedResponse, false)
-    })
-    socket.once("close", () => {
-      finish(receivedResponse, false)
-    })
-
-    socket.setTimeout(STARTUP_PROBE_TIMEOUT_MS, () => {
-      finish(false, true)
-    })
-    socket.once("error", () => {
-      finish(false, true)
-    })
-  })
-}
-
-async function waitForServerAcceptingHttpRequests(port: number): Promise<void> {
-  const startedAt = Date.now()
-
-  while (Date.now() - startedAt <= STARTUP_TIMEOUT_MS) {
-    if (await probeServerAcceptingHttpRequests(port)) {
-      return
-    }
-    await delay(STARTUP_RETRY_MS)
-  }
-
-  throw new Error(`OAuth callback server did not accept HTTP requests on port ${port}`)
-}
-
 export async function startCallbackServer(
   startPort: number = DEFAULT_PORT,
-  options: { readonly timer?: CallbackServerTimer } = {},
+  options: CallbackServerOptions = {},
 ): Promise<CallbackServer> {
-  const requestedPort = startPort === 0 ? 0 : await findAvailablePort(startPort).catch(() => 0)
+  const requestedPort =
+    options.strictPort || startPort === 0 ? startPort : await findAvailablePort(startPort).catch(() => 0)
   const timer = options.timer ?? CALLBACK_SERVER_TIMER
+  const callbackPath = options.path ?? DEFAULT_CALLBACK_PATH
 
   let resolveCallback: ((result: OAuthCallbackResult) => void) | null = null
   let rejectCallback: ((error: Error) => void) | null = null
@@ -141,27 +110,34 @@ export async function startCallbackServer(
     scheduleClose()
   }, TIMEOUT_MS)
 
+  const fail = (response: ServerResponse, error: Error, body: string): void => {
+    timer.clearTimeout(timeoutId)
+    rejectCallback?.(error)
+    respondPlainText(response, 400, body)
+    timer.setTimeout(scheduleClose, 100)
+  }
+
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1")
 
-    if (url.pathname !== "/oauth/callback") {
-      response.statusCode = 404
-      response.setHeader("Content-Type", "text/plain; charset=utf-8")
-      response.setHeader("X-Content-Type-Options", "nosniff")
-      response.end("Not Found")
+    if (url.pathname !== callbackPath) {
+      respondPlainText(response, 404, "Not Found")
+      return
+    }
+
+    if (issuerRejected(url, options.issuerValidation)) {
+      fail(
+        response,
+        new Error("OAuth authorization response issuer mismatch or missing issuer"),
+        "Authorization failed",
+      )
       return
     }
 
     const oauthError = url.searchParams.get("error")
     if (oauthError) {
       const description = url.searchParams.get("error_description") ?? oauthError
-      timer.clearTimeout(timeoutId)
-      rejectCallback?.(new Error(`OAuth authorization failed: ${description}`))
-      response.statusCode = 400
-      response.setHeader("Content-Type", "text/plain; charset=utf-8")
-      response.setHeader("X-Content-Type-Options", "nosniff")
-      response.end(`Authorization failed: ${description}`)
-      timer.setTimeout(scheduleClose, 100)
+      fail(response, new Error(`OAuth authorization failed: ${description}`), `Authorization failed: ${description}`)
       return
     }
 
@@ -169,13 +145,7 @@ export async function startCallbackServer(
     const state = url.searchParams.get("state")
 
     if (!code || !state) {
-      timer.clearTimeout(timeoutId)
-      rejectCallback?.(new Error("OAuth callback missing code or state parameter"))
-      response.statusCode = 400
-      response.setHeader("Content-Type", "text/plain; charset=utf-8")
-      response.setHeader("X-Content-Type-Options", "nosniff")
-      response.end("Missing code or state parameter")
-      timer.setTimeout(scheduleClose, 100)
+      fail(response, new Error("OAuth callback missing code or state parameter"), "Missing code or state parameter")
       return
     }
 

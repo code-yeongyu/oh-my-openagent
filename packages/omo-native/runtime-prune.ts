@@ -1,7 +1,7 @@
 import { readdirSync, renameSync, rmSync } from "node:fs"
-import { join, sep } from "node:path"
-import { listProcesses } from "./bin/lib/doctor.js"
-import { RELEASE_VERSION } from "./compiled-update"
+import { basename, dirname, join, sep } from "node:path"
+import { listProcesses } from "./bin/lib/process-list.js"
+import { RELEASE_VERSION } from "./release-version"
 
 // Every release provisions ~/.omo/binary-runtime/<version>/ (~250MB) and nothing removed the old ones,
 // so a standalone install grew by one runtime per update. A launch prunes the versions older than its
@@ -27,6 +27,8 @@ export function pruneProvisionedRuntimes(options: {
   readonly current: string
   readonly platform?: NodeJS.Platform
   readonly listRunning?: ListRunningCommands
+  /** Versions something still names, such as the installed session host unit (#15264 review M1); never removed. */
+  readonly keep?: readonly string[]
 }): RuntimePruneResult {
   const platform = options.platform ?? process.platform
   const result = { removed: [] as string[], kept: [] as string[], failed: [] as { version: string; reason: string }[] }
@@ -46,11 +48,15 @@ export function pruneProvisionedRuntimes(options: {
       // Still held (a Windows handle closes late); the next prune retries it.
     }
   }
+  const named = new Set(options.keep ?? [])
   const older = entries
     .filter((name) => RELEASE_VERSION.test(name) && Bun.semver.order(name, options.current) < 0)
     .sort((left, right) => Bun.semver.order(right, left))
-  result.kept.push(...older.slice(0, RETAINED_PREVIOUS_RUNTIMES))
-  const candidates = older.slice(RETAINED_PREVIOUS_RUNTIMES)
+  // A named runtime is kept on its own account, outside the one rollback runtime.
+  result.kept.push(...older.filter((name) => named.has(name)))
+  const unnamed = older.filter((name) => !named.has(name))
+  result.kept.push(...unnamed.slice(0, RETAINED_PREVIOUS_RUNTIMES))
+  const candidates = unnamed.slice(RETAINED_PREVIOUS_RUNTIMES)
   if (candidates.length === 0) return result
   // Windows refuses to rename a directory while a file inside it is open, which covers a running
   // runtime without a CIM query that costs seconds on every launch.
@@ -119,10 +125,28 @@ function runsFrom(commands: readonly string[], directory: string): boolean {
  */
 export function removeReplacedLauncher(launcher: string, platform: NodeJS.Platform = process.platform): void {
   if (platform !== "win32") return
+  const directory = dirname(launcher)
+  const prefix = `${basename(launcher)}.old`
+  let entries: string[]
   try {
-    rmSync(`${launcher}.old`, { force: true })
+    entries = readdirSync(directory)
   } catch {
-    // A session started from the old launcher still holds it; a later launch retries.
+    return
+  }
+  for (const entry of entries) {
+    if (
+      entry !== prefix &&
+      !(
+        entry.startsWith(`${prefix}-`) &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.slice(prefix.length + 1))
+      )
+    )
+      continue
+    try {
+      rmSync(join(directory, entry), { force: true })
+    } catch {
+      // A session started from the old launcher still holds it; a later launch retries.
+    }
   }
 }
 

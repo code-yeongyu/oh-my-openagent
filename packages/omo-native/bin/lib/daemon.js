@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { observedLaunch, withProductLaunchSpec } from "./host-launch.js"
+import { withPinnedColdStart } from "./pinned-session-host.js"
 import {
   parseEngineLine,
   parseStoreArgs,
@@ -14,9 +16,10 @@ import { runAdoptCommand } from "./daemon-adopt.js"
 import { loadThreadSdk } from "./thread.js"
 import { blockingPause, DAEMON_EXIT, readTimeoutSeconds } from "./daemon-args.js"
 import { readDaemonConfig } from "./daemon-config.js"
+import { daemonSubcommands as SUBCOMMANDS, daemonUsage as USAGE, hostHelp } from "./host-help.js"
 
 export { DAEMON_EXIT } from "./daemon-args.js"
-export { daemonReportLines } from "./daemon-doctor-report.js"
+export { daemonFindings } from "./daemon-doctor-report.js"
 
 /**
  * `omo daemon` - the operator's view of every engine host in one agent dir: the operator daemon on
@@ -31,27 +34,8 @@ export { daemonReportLines } from "./daemon-doctor-report.js"
  * gets an exit code it can branch on without reading prose.
  */
 
-const SUBCOMMANDS = new Set(["run", "adopt", "status", "stop", "handoff", "gc", "rollback-prepare"])
 /** The subcommands that can bring a host into existence, and therefore need omo's argv source. */
 const NEEDS_SPEC = new Set(["run", "handoff"])
-
-const USAGE = [
-  "usage: omo daemon <run|adopt|status|stop|handoff|gc|rollback-prepare> [options]",
-  "",
-  "  run       ensure a daemon is serving this agent dir (start, reuse, or hand off)",
-  "  adopt     take a session a host holds into this terminal (--interrupt, --force)",
-  "  status    report who is serving and which sessions exist",
-  "  stop      end the daemon; --drain lets in-flight work finish first",
-  "  handoff   hand the socket to this build, keeping live sessions",
-  "  gc        remove dead endpoint state; --prune-store-index drops missing store paths",
-  "  rollback-prepare migrate retained task records back to rpc.sock before downgrading",
-  "",
-  "  --json            print the engine's JSON line instead of a summary",
-  "  --no-upgrade      never hand off, even from an older build",
-  "  --include-workers include subagent sessions in status",
-  "  --all             apply stop to every discovered endpoint",
-  "  --wait            with stop --drain --all, wait for generations and claims to end",
-].join("\n")
 
 /**
  * The policy the engine is allowed to apply. A flag beats config, config beats the default,
@@ -70,10 +54,10 @@ function resolvePolicy(args, config) {
  */
 const ENGINE_SUBCOMMAND = { run: "ensure", status: "status", stop: "stop", handoff: "handoff" }
 
-function buildArgs(subcommand, args, { specPath, policy }) {
+function buildArgs(subcommand, args, { pluginRoot, policy }) {
   const engineArgs = ["host", ENGINE_SUBCOMMAND[subcommand], "--json"]
   if (subcommand === "run" || subcommand === "handoff") {
-    engineArgs.push("--launch-spec", specPath, "--policy", policy)
+    return [...withProductLaunchSpec(engineArgs, pluginRoot), "--policy", policy]
   }
   if (subcommand === "stop" && args.includes("--drain")) engineArgs.push("--drain")
   if (subcommand === "status" && args.includes("--include-workers")) engineArgs.push("--include-workers")
@@ -88,8 +72,28 @@ function summarize(subcommand, parsed, exitCode) {
     return `daemon: running pid ${parsed.pid}${suffix}`
   }
   if (parsed === undefined) return `daemon: ${subcommand} failed`
+  if (parsed.action === "refuse") return `daemon: refuse${refusalDetail(parsed)}`
   const pid = parsed.pid === undefined ? "" : ` pid ${parsed.pid}`
   return `daemon: ${parsed.action ?? subcommand}${pid}`
+}
+
+/**
+ * omo#14191: why the engine refused, on which socket, and which host holds it - a bare `daemon: refuse` in a service
+ * unit's log said none of it.
+ */
+function refusalDetail(parsed) {
+  const host = parsed.host ?? {}
+  const holder = [
+    host.engineVersion ? `engine ${host.engineVersion}` : undefined,
+    host.generation != null ? `generation ${host.generation}` : undefined,
+    host.instanceId ? `instance ${host.instanceId}` : undefined,
+  ].filter((part) => part !== undefined)
+  return [
+    parsed.reason ? `: ${parsed.reason}` : "",
+    parsed.detail ? ` (${parsed.detail})` : "",
+    parsed.socket ? ` on ${parsed.socket}` : "",
+    holder.length > 0 ? `; held by ${holder.join(", ")}` : "",
+  ].join("")
 }
 
 /** `omo daemon adopt`: the thread SDK finds and releases the session; the result is an exit code or a launch. */
@@ -103,7 +107,13 @@ async function adopt(args, options) {
     return await runAdoptCommand(args, { sdk: loaded.sdk, stdout: options.stdout, stderr: options.stderr })
   } finally {
     // The release already happened; a store that fails to close is logged, never a new outcome.
-    await loaded.sdk.dispose().catch((error) => options.stderr.write(`omo daemon adopt: closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}\n`))
+    await loaded.sdk
+      .dispose()
+      .catch((error) =>
+        options.stderr.write(
+          `omo daemon adopt: closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}\n`,
+        ),
+      )
   }
 }
 
@@ -116,8 +126,9 @@ export function runDaemonCommand(args, options) {
   const { engine, migration, pluginRoot, agentDir, env, stdout, stderr, platform } = options
   const subcommand = args[0]
 
-  if (subcommand === "--help" || subcommand === "-h") {
-    stdout.write(`${USAGE}\n`)
+  const help = hostHelp(["daemon", ...args])
+  if (help !== undefined) {
+    stdout.write(`${help}\n`)
     return DAEMON_EXIT.ok
   }
   if (subcommand === undefined) {
@@ -126,7 +137,10 @@ export function runDaemonCommand(args, options) {
   }
   if (!SUBCOMMANDS.has(subcommand)) {
     // Scripts written for the removed shared-host join get a pointer to what replaced it.
-    const removed = subcommand === "attach" ? "omo daemon: 'attach' was removed; to continue a host session in this terminal, run omo daemon adopt <session>\n" : ""
+    const removed =
+      subcommand === "attach"
+        ? "omo daemon: 'attach' was removed; to continue a host session in this terminal, run omo daemon adopt <session>\n"
+        : ""
     stderr.write(`omo daemon: unknown subcommand '${subcommand}'\n${removed}${USAGE}\n`)
     return DAEMON_EXIT.usage
   }
@@ -140,6 +154,17 @@ export function runDaemonCommand(args, options) {
     stderr.write("omo daemon: --foreground is unsupported; the engine host always detaches\n")
     return DAEMON_EXIT.usage
   }
+  if (NEEDS_SPEC.has(subcommand)) {
+    const allowed =
+      subcommand === "run" ? ["--json", "--no-upgrade", "--pinned", "--persistent"] : ["--json", "--no-upgrade"]
+    const unknown = args.slice(1).find((arg) => !allowed.includes(arg))
+    if (unknown !== undefined) {
+      stderr.write(
+        `omo daemon ${subcommand}: unknown argument '${unknown}'\n${hostHelp(["daemon", subcommand, "--help"])}\n`,
+      )
+      return DAEMON_EXIT.usage
+    }
+  }
 
   // Only the subcommands that may START something need the spec; asking who is serving, or
   // asking it to stop, must still work on an install whose plugin payload was never built.
@@ -151,7 +176,13 @@ export function runDaemonCommand(args, options) {
     return DAEMON_EXIT.engineRefused
   }
 
-  const { config } = readDaemonConfig({ pluginRoot, agentDir, env, cwd: options.cwd, loadRuntime: options.loadTaskConfig })
+  const { config } = readDaemonConfig({
+    pluginRoot,
+    agentDir,
+    env,
+    cwd: options.cwd,
+    loadRuntime: options.loadTaskConfig,
+  })
   if (subcommand === "status") {
     const status = runStatus({
       engine,
@@ -207,6 +238,7 @@ export function runDaemonCommand(args, options) {
       config,
       stdout,
       stderr,
+      observe: options.observe,
     })
   }
   if (subcommand === "stop" && args.includes("--all")) {
@@ -225,13 +257,59 @@ export function runDaemonCommand(args, options) {
     })
     if (outcome !== undefined) return outcome
   }
-  const engineArgs = buildArgs(subcommand, args, { specPath, policy: resolvePolicy(args, config) })
-  const result = engine.run(engineArgs, { env: hostCommandEnvironment(env, agentDir, config) })
-  const parsed = parseEngineLine(result.stdout ?? "")
+  const engineArgs = buildArgs(subcommand, args, { pluginRoot, policy: resolvePolicy(args, config) })
+  let commandEnv = hostCommandEnvironment(env, agentDir, config)
+  // omo#13594: the session host unit's run. Only the host this ensure starts is pinned; task hosts drop the variable.
+  // omo#15401: a plain run on a machine with that unit installed starts the same pinned host.
+  if (subcommand === "run")
+    commandEnv = args.includes("--pinned")
+      ? { ...commandEnv, SENPI_RPC_HOST_COLD_START: "persistent" }
+      : withPinnedColdStart(commandEnv, agentDir, platform)
+  const result = engine.run(engineArgs, { env: commandEnv })
+  const finish = (answer) => {
+    const parsed = parseEngineLine(answer.stdout ?? "")
+    if (answer.stderr) stderr.write(answer.stderr)
+    if (args.includes("--json") && answer.stdout) stdout.write(answer.stdout.trim() + "\n")
+    else {
+      const profile = parsed?.productPlugin ? `; product plugin: ${parsed.productPlugin}` : ""
+      stdout.write(`${summarize(subcommand, parsed, answer.exitCode)}${profile}\n`)
+    }
+    if (subcommand === "run" && answer.exitCode === DAEMON_EXIT.ok) return warmAfterRun(options)
+    return answer.exitCode
+  }
+  return subcommand === "run" && options.observe
+    ? observedLaunch(result, { args: engineArgs, agentDir, pluginRoot, observe: options.observe }).then(finish)
+    : finish(result)
+}
 
-  if (result.stderr) stderr.write(result.stderr)
-
-  if (args.includes("--json") && result.stdout) stdout.write(result.stdout.trim() + "\n")
-  else stdout.write(`${summarize(subcommand, parsed, result.exitCode)}\n`)
-  return result.exitCode
+/**
+ * `omo daemon run` ends with senpi's `warm` on the daemon it ensured. A multi-session host loads omo only for an open
+ * or a warm, and once it has loaded omo the operator daemon declares the delivery consumer, so a daemon the device
+ * service cold-starts can be handed deliveries before any session runs (#13037 cold wake). A warm that fails is
+ * reported and changes nothing about the run's answer: the consumer then starts with the daemon's first session.
+ */
+async function warmAfterRun(options) {
+  const report = (reason) =>
+    options.stderr.write(
+      `omo daemon: the daemon did not load omo (${reason}); its delivery consumer starts with its first session\n`,
+    )
+  const loaded = await (options.threadSdk ?? loadThreadSdk)({ ...options, cwd: options.cwd ?? process.cwd() })
+  if (loaded.error !== undefined) {
+    report(loaded.error)
+    return DAEMON_EXIT.ok
+  }
+  try {
+    const answer = await loaded.sdk.warmDaemon()
+    if (answer.kind === "refused") report(answer.code)
+    else if (answer.kind === "unsupported") report("the engine has no warm")
+  } catch (error) {
+    report(error instanceof Error ? error.message : String(error))
+  } finally {
+    await loaded.sdk
+      .dispose()
+      .catch((error) =>
+        report(`closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}`),
+      )
+  }
+  return DAEMON_EXIT.ok
 }

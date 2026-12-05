@@ -1,6 +1,7 @@
 import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
 import {
   MemoryToolError,
+  MemoryStaleReadError,
   createNodeGitExec,
   parseClaimReceipt,
   runMemoryTool,
@@ -18,10 +19,9 @@ import { buildMemorySnapshot, createMemoryRpcGitRepo } from "./memory-rpc-snapsh
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
 
-import {
-  MEMORY_TOOL_DESCRIPTION,
-  MEMORY_TOOL_NAME,
-} from "./tool-metadata"
+import { MEMORY_CALL_TIMEOUT_MS, boundMemoryCall, type MemoryCallStage, type MemoryCallState } from "./tool-call-bound"
+import { MEMORY_TOOL_DESCRIPTION, MEMORY_TOOL_NAME } from "./tool-metadata"
+import { sessionIdFrom } from "./wiring-context"
 
 export { MEMORY_TOOL_NAME }
 
@@ -29,27 +29,46 @@ const UNBOUND_IDENTITY_MESSAGE =
   "no memory identity bound to this session yet; the binding is re-established on the next user turn, or start a new session if this persists"
 
 export const MemoryToolParams = Type.Object({
-  command: Type.Union([
-    Type.Literal("create"),
-    Type.Literal("str_replace"),
-    Type.Literal("insert"),
-    Type.Literal("delete"),
-    Type.Literal("rename"),
-    Type.Literal("update_description"),
-    Type.Literal("apply_patch"),
-  ], { description: "The memory operation to perform." }),
+  command: Type.Union(
+    [
+      Type.Literal("create"),
+      Type.Literal("str_replace"),
+      Type.Literal("insert"),
+      Type.Literal("delete"),
+      Type.Literal("rename"),
+      Type.Literal("update_description"),
+      Type.Literal("apply_patch"),
+    ],
+    { description: "The memory operation to perform." },
+  ),
   reason: Type.String({ description: "Git commit message recorded for this memory change." }),
-  file_path: Type.Optional(Type.String({ description: "Target memory file: relative to the memory repo, or absolute inside it. Required by create, str_replace, insert, delete, and update_description." })),
+  file_path: Type.Optional(
+    Type.String({
+      description:
+        "Target memory file: relative to the memory repo, or absolute inside it. Required by create, str_replace, insert, delete, and update_description.",
+    }),
+  ),
   old_path: Type.Optional(Type.String({ description: "Current path of the memory file. Required by rename." })),
   new_path: Type.Optional(Type.String({ description: "Destination path of the memory file. Required by rename." })),
   old_string: Type.Optional(Type.String({ description: "Exact text to replace. Required by str_replace." })),
   new_string: Type.Optional(Type.String({ description: "Replacement text. Required by str_replace." })),
-  insert_line: Type.Optional(Type.Number({ description: "1-based line number at which to insert text. Required by insert." })),
+  insert_line: Type.Optional(
+    Type.Number({ description: "1-based line number at which to insert text. Required by insert." }),
+  ),
   insert_text: Type.Optional(Type.String({ description: "Text to insert. Required by insert." })),
-  description: Type.Optional(Type.String({ description: "Frontmatter description of the memory block. Required by create and update_description." })),
+  description: Type.Optional(
+    Type.String({
+      description: "Frontmatter description of the memory block. Required by create and update_description.",
+    }),
+  ),
   file_text: Type.Optional(Type.String({ description: "Initial body text for create." })),
   input: Type.Optional(Type.String({ description: "Codex-style patch text for apply_patch." })),
-  source: Type.Optional(Type.Union([Type.Literal("user"), Type.Literal("agent"), Type.Literal("inferred")], { description: "Who the saved content came from: user (the user said it), agent (your own suggestion or statement), inferred (your conclusion). Omitted means inferred. Saved as the note's provenance receipt." })),
+  source: Type.Optional(
+    Type.Union([Type.Literal("user"), Type.Literal("agent"), Type.Literal("inferred")], {
+      description:
+        "Who the saved content came from: user (the user said it), agent (your own suggestion or statement), inferred (your conclusion). Omitted means inferred. Saved as the note's provenance receipt.",
+    }),
+  ),
   user_quote: Type.Optional(Type.String({ description: USER_QUOTE_RULE })),
 })
 
@@ -85,6 +104,7 @@ export interface MemoryWriteNotice {
 
 export interface MemoryToolResultDetails {
   readonly message: string
+  readonly errorCode?: "stale_read"
   /** Present only after a successful commit while the write-notice gate is on. */
   readonly writeNotice?: MemoryWriteNotice
 }
@@ -93,8 +113,17 @@ export interface MemoryToolResultDetails {
 // the base AgentToolResult type does not declare it, so it is intersected on here.
 export type MemoryToolExecutionResult = AgentToolResult<MemoryToolResultDetails> & { readonly isError?: boolean }
 
-export type MemoryToolDefinition<TParams extends TSchema> = Omit<ToolDefinition<TParams, MemoryToolResultDetails>, "execute"> & {
-  readonly execute: (toolCallId: string, params: Static<TParams>) => Promise<MemoryToolExecutionResult>
+export type MemoryToolDefinition<TParams extends TSchema> = Omit<
+  ToolDefinition<TParams, MemoryToolResultDetails>,
+  "execute"
+> & {
+  readonly execute: (
+    toolCallId: string,
+    params: Static<TParams>,
+    signal?: AbortSignal,
+    onUpdate?: unknown,
+    ctx?: unknown,
+  ) => Promise<MemoryToolExecutionResult>
 }
 
 export interface MemoryToolWriteNoticeOptions {
@@ -109,13 +138,15 @@ export interface MemoryToolsOptions {
   readonly lockWaitTimeoutMs?: number
   /** Writer-lock retry cadence while waiting; defaults to the memory-core default (25ms). */
   readonly lockRetryDelayMs?: number
+  /** Whole-call budget before the call reports a timeout; defaults to MEMORY_CALL_TIMEOUT_MS. */
+  readonly callTimeoutMs?: number
   /** Post-commit notice seam (plan IC-4): invoked once after each successful commit, never on errors. */
   readonly onCommit?: (commit: MemoryToolCommit) => void
   /** Visible tool-result notice; absent behaves as disabled. */
   readonly writeNotice?: MemoryToolWriteNoticeOptions
 }
 
-export type MemoryContextResolver = () => MemoryIdentityContext | undefined
+export type MemoryContextResolver = (sessionId?: string) => MemoryIdentityContext | undefined
 
 export function createMemoryTools(
   resolveContext: MemoryContextResolver,
@@ -151,7 +182,8 @@ function createMemoryTool(
     name: MEMORY_TOOL_NAME,
     label: "Memory",
     description: MEMORY_TOOL_DESCRIPTION,
-    promptSnippet: "memory - edit omo memory blocks (create/str_replace/insert/delete/rename/update_description/apply_patch); auto-commits each change",
+    promptSnippet:
+      "memory - edit omo memory blocks (create/str_replace/insert/delete/rename/update_description/apply_patch); auto-commits each change",
     promptGuidelines: [
       "Record durable facts, preferences, and decisions with the memory tool as you learn them; every change is committed with the reason you provide.",
       "Pass source on every write. Record a user decision only as source user with one whole user message, verbatim, in user_quote; your own recommendations are source agent, never 'the user agreed'.",
@@ -161,23 +193,46 @@ function createMemoryTool(
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
-    execute: async (_toolCallId, params) => {
-      const context = resolveContext()
+    execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
+      const context = resolveContext(sessionIdFrom(ctx))
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
-      try {
+      // The versions this session read, snapshotted at call time: a write against a block that changed since is refused (#13278).
+      const expectedVersions = context.observedVersions && new Map(context.observedVersions)
+      const observedAliases = context.observedAliases?.size ? new Map(context.observedAliases) : undefined
+      let stage: MemoryCallStage = "prepare"
+      const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
         const { repo, lock, author } = await prepareEngine(context, options)
         const provenance = readToolProvenance(params)
         const result = await runMemoryTool({
           repo,
           lock,
+          ...(expectedVersions === undefined ? {} : { expectedVersions }),
+          ...(observedAliases === undefined ? {} : { observedAliases }),
           params: { ...params, author, ...(provenance === undefined ? {} : { provenance }) },
+          onStage: (next) => {
+            stage = next
+          },
         })
+        stage = "report"
+        // A write that lands after its call was answered as cancelled or timed out must not announce itself as an edit.
+        if (call.stopped) return okResult(result.message)
         if (result.commit !== undefined) options.onCommit?.(result.commit)
+        if (call.stopped) return okResult(result.message)
         return okResult(result.message, await writeNoticeFor(context, result.commit, options))
-      } catch (error) {
-        if (error instanceof MemoryToolError) return errorResult(error.message)
-        throw error
       }
+      const outcome = await boundMemoryCall(runWrite, {
+        command: params.command,
+        stage: () => stage,
+        timeoutMs: options.callTimeoutMs ?? MEMORY_CALL_TIMEOUT_MS,
+        ...(signal === undefined ? {} : { signal }),
+      })
+      if (outcome.kind === "stopped") return errorResult(outcome.message)
+      if (outcome.kind === "failed") {
+        if (outcome.error instanceof MemoryStaleReadError) return errorResult(outcome.error.message, "stale_read")
+        if (outcome.error instanceof MemoryToolError) return errorResult(outcome.error.message)
+        throw outcome.error
+      }
+      return outcome.value
     },
     renderCall: renderMemoryWriteCall,
     renderResult: renderResultFor(options),
@@ -238,12 +293,13 @@ export async function gatherMemoryWriteNotice(
     readSnapshot(context, deps),
   ])
   const repo = snapshot?.repo
-  const size = repo === undefined
-      || repo.systemBytes === undefined
-      || repo.totalBytes === undefined
-      || repo.fileCount === undefined
-    ? undefined
-    : { systemBytes: repo.systemBytes, totalBytes: repo.totalBytes, fileCount: repo.fileCount }
+  const size =
+    repo === undefined ||
+    repo.systemBytes === undefined ||
+    repo.totalBytes === undefined ||
+    repo.fileCount === undefined
+      ? undefined
+      : { systemBytes: repo.systemBytes, totalBytes: repo.totalBytes, fileCount: repo.fileCount }
   const unreflectedSteps = snapshot?.reflection.backlogSteps
   return {
     sha: commit.sha,
@@ -288,10 +344,10 @@ async function readSnapshot(
  */
 async function readAffectedFiles(repoPath: string, sha: string): Promise<readonly MemoryWriteAffectedFile[]> {
   try {
-    const result = await createNodeGitExec().run(
-      ["show", "--numstat", "-z", "--format=", sha],
-      { cwd: repoPath, timeoutMs: NUMSTAT_TIMEOUT_MS },
-    )
+    const result = await createNodeGitExec().run(["show", "--numstat", "-z", "--format=", sha], {
+      cwd: repoPath,
+      timeoutMs: NUMSTAT_TIMEOUT_MS,
+    })
     if (result.code !== 0) return []
     return parseNumstat(result.stdout)
   } catch {
@@ -340,12 +396,13 @@ function readToolProvenance(value: unknown): MemoryToolProvenance | undefined {
   if (!isRecord(value) || !isRecord(value.provenance)) return undefined
   const provenance = value.provenance
   if (
-    typeof provenance.sessionId !== "string"
-    || provenance.sessionId.length === 0
-    || typeof provenance.userTurns !== "number"
-    || !Number.isSafeInteger(provenance.userTurns)
-    || provenance.userTurns < 0
-  ) return undefined
+    typeof provenance.sessionId !== "string" ||
+    provenance.sessionId.length === 0 ||
+    typeof provenance.userTurns !== "number" ||
+    !Number.isSafeInteger(provenance.userTurns) ||
+    provenance.userTurns < 0
+  )
+    return undefined
   const claim = parseClaimReceipt(provenance.claim)
   return { sessionId: provenance.sessionId, userTurns: provenance.userTurns, ...(claim === undefined ? {} : { claim }) }
 }
@@ -361,6 +418,10 @@ function okResult(message: string, writeNotice?: MemoryWriteNotice): MemoryToolE
   }
 }
 
-function errorResult(message: string): MemoryToolExecutionResult {
-  return { content: [{ type: "text", text: message }], details: { message }, isError: true }
+function errorResult(message: string, errorCode?: "stale_read"): MemoryToolExecutionResult {
+  return {
+    content: [{ type: "text", text: message }],
+    details: { message, ...(errorCode === undefined ? {} : { errorCode }) },
+    isError: true,
+  }
 }

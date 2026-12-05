@@ -36,8 +36,9 @@ generations and claims end; the budget is a deadline, not a fixed delay.
 
 Bare `omo` never ensures the operator daemon on `rpc.sock`. Only `run` and `handoff` can
 bring it into existence (per-session hosts are started by the task
-engine ahead of a session's first child: on its first prompt by default, at session start or
-only at the first spawn per `task.host_shard_prewarm`, never by bare `omo` itself); `status`, `gc` and `stop` work on an install whose plugin payload was
+engine ahead of a session's first child: when the model starts its first `task` or `task_send` call
+by default, on the first prompt, at session start or only at the first spawn per
+`task.host_shard_prewarm`, never by bare `omo` itself); `status`, `gc` and `stop` work on an install whose plugin payload was
 never built. `--persistent` is still accepted and does nothing; `--foreground` exits 2,
 because the engine host always detaches. There is no `attach` subcommand any more: a terminal
 no longer runs its session on a host, so to continue a host session in a terminal, adopt it.
@@ -90,7 +91,10 @@ connection and no running turn (`tunables.idleExitMs: 900000` in the launch spec
 `task.host_idle_exit_ms` overrides it per install). senpi's own default for evicting an
 idle retained session is 30 minutes, but OmO's launch path sets
 `SENPI_RPC_SESSION_IDLE_EVICTION_MS` to the idle-exit window, so both are 15 minutes by
-default. A longer inherited eviction window is kept. The trade-off, measured in the cost
+default. `omo daemon run --pinned` starts the operator host with no idle exit at all
+(`SENPI_RPC_HOST_COLD_START=persistent` on that ensure only); the always-on session host unit runs it
+([remote sessions](remote-sessions.md#session-host-unit-and-cold-wake)). A task host started from one of its
+sessions drops that variable and idles out as usual. A longer inherited eviction window is kept. The trade-off, measured in the cost
 section below: a departed parent's own host idles out even when other clients stay
 connected elsewhere, while the previous release's single host, kept alive by any other
 client, used to keep the departed parent's retained sessions for the whole eviction window.
@@ -272,7 +276,7 @@ line per key with the move to make. A legacy `"never"` policy is told to use
 | --- | --- | --- |
 | `task.host_engine_policy` | `upgrade` (default) · `fallback` | what `run` may do when a host from another build already serves the socket |
 | `task.host_idle_exit_ms` | milliseconds | a host exits after this long with no sessions (default 15 minutes, from the launch spec) |
-| `task.host_shard_prewarm` | `first-turn` (default) · `session-start` · `off` | when to warm this session's derived task host; resumed sessions with suspended host children always warm their recorded hosts |
+| `task.host_shard_prewarm` | `intent` (default) · `first-turn` · `session-start` · `off` | when to warm this session's derived task host; resumed sessions with suspended host children always warm their recorded hosts |
 | `task.default_execution_mode` | `auto` · `in-process` · `process` | see *Execution mode* below |
 | `task.process_runner` | `host` · `child-process` | which runner a `process` child gets |
 
@@ -289,6 +293,16 @@ socket, live sessions keep their transcripts (the same session path, more lines,
 never fewer) and the old process exits. Two builds whose ordinals cannot be
 compared — different launch profiles, or an ordinal the host does not report —
 never hand off; the newer side reuses or refuses, and says why.
+
+The `<calver>` is always the senpi engine's CalVer: the npm install, a release binary
+and an `omob` source build all report the engine they embed in `engineVersion` and
+`engineOrdinal`, while `serverVersion` keeps the omo release version. A source build orders
+against a release by that CalVer, and two builds of one CalVer by their build epoch.
+A host started by a binary built before this rule (a release binary or an `omob`)
+reports its omo release version instead, which names no engine, so a handoff from it
+is refused `older_engine` with exit 3. Move such a host once with
+`omo host handoff --allow-downgrade`: it is still a generation handoff, so its
+sessions stay open on the successor, and every later move is ordered normally.
 
 `omo daemon handoff` applies that same gate independently. The operator endpoint
 uses `host handoff`; every other discovered endpoint uses
@@ -370,12 +384,13 @@ reconcile will revive, and never warms the session's own endpoint. It does nothi
 A session's own task host is warmed before its first child by default, so the first
 child does not wait for a host to boot. `task.host_shard_prewarm` picks when:
 
-- `first-turn` (default): on the session's first prompt (`input`, or
-  `before_agent_start` for a turn that skips it), so the boot overlaps the first model
-  call. A session that is opened and never prompted starts no host. A session running
-  inside a Desktop thread host (an `i-*` endpoint) warms on its first delegation intent
-  instead: the moment the model starts streaming a `task` or `task_send` call, before
-  its arguments arrive.
+- `intent` (default): on the session's first delegation intent, the moment the model
+  starts streaming a `task` or `task_send` call, before its arguments arrive, so the
+  boot overlaps the rest of that call. A session that never delegates starts no host.
+- `first-turn`: on the session's first prompt (`input`, or `before_agent_start` for a
+  turn that skips it), so the boot overlaps the first model call. A session that is
+  opened and never prompted starts no host. A session running inside a Desktop thread
+  host (an `i-*` endpoint) waits for its first delegation intent instead.
 - `session-start`: at `session_start`, also for sessions that never prompt.
 - `off`: the host boots at the first `process` child, as before.
 
@@ -405,15 +420,21 @@ the previous release's one host, already running):
 | configuration | p50 | p95 |
 | --- | --- | --- |
 | `off` (host boots at the first child; 20 samples) | 1666 ms | 3280 ms |
-| `first-turn` (default) | 1116 ms | 1678 ms |
+| `first-turn` | 1116 ms | 1678 ms |
 | `session-start` | 1115 ms | 1648 ms |
 | previous release, its one host already running | 979 ms | 1593 ms |
 
 The pre-warm removes the host boot from the first child's wait; what remains, about
-0.1 s at p50, is the new host's first turn. `first-turn` is the default because it
-matches `session-start` on latency and starts no host for a session that is never
-prompted. A pre-warmed host of a session that never spawns a child costs 169 MB of
-physical footprint (`first-turn`; 201 MB for `session-start`) until its idle exit.
+0.1 s at p50, is the new host's first turn. `first-turn` matches `session-start` on
+latency and starts no host for a session that is never prompted, but a pre-warmed host
+of a session that never spawns a child is a supervisor and a second engine process:
+169 MB of physical footprint on macOS (`first-turn`; 201 MB for `session-start`), and
+on Linux ten prompted sessions that never delegated held 21 processes and 2,239 MB of
+anonymous memory below their host, against 1 process and 7 MB without the pre-warm
+(#15558). `intent` is the default for that reason: only a session that delegates boots
+a host, and the boot overlaps the time the model spends streaming the call's arguments,
+so its first child waits between the `first-turn` and `off` rows above (not measured
+separately).
 
 Pre-warm runs only for the POSIX `host` runner, at most once per session id, only for
 the root of a session tree (a child session is already served by its tree's host), never
