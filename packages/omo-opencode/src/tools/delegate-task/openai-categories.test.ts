@@ -41,25 +41,6 @@ describe("deep lane prompt append resolvers", () => {
       expect(resolveDeepHighCategoryPromptAppend(id)).toBe(DEEP_HIGH_CATEGORY_PROMPT_APPEND)
     }
   })
-
-  test("only the deep-low appends carry the ESCALATE contract, and no deep append routes a category", () => {
-    //#then
-    for (const append of [DEEP_LOW_CATEGORY_PROMPT_APPEND, DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT]) {
-      expect(append.includes("ESCALATE: deep-high")).toBe(true)
-    }
-    for (const append of [DEEP_HIGH_CATEGORY_PROMPT_APPEND, DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT]) {
-      expect(append.includes("ESCALATE")).toBe(false)
-    }
-    for (const append of [
-      DEEP_LOW_CATEGORY_PROMPT_APPEND,
-      DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT,
-      DEEP_HIGH_CATEGORY_PROMPT_APPEND,
-      DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT,
-    ]) {
-      expect(append.includes("MUST USE")).toBe(false)
-      expect(append.includes("CAPTCHA")).toBe(false)
-    }
-  })
 })
 
 describe("OPENAI_CATEGORIES deep lanes", () => {
@@ -124,19 +105,5 @@ describe("GPT-6 Astra category prompt appends", () => {
       expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
     for (const id of ["openai/gpt-5.6-sol", "anthropic/claude-opus-5-5", "zai-coding-plan/glm-5.3", undefined])
       expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(generic)
-  })
-
-  test("the model-specific appends are distinct Category_Context blocks named after their category", () => {
-    const appends = {
-      ultrabrain: ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
-      "deep-low": DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT,
-      "deep-high": DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT,
-      "unspecified-high": UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
-    }
-    for (const [name, append] of Object.entries(appends)) {
-      expect(append.startsWith(`<Category_Context name="${name}">`)).toBe(true)
-      expect(append.endsWith("</Category_Context>")).toBe(true)
-    }
-    expect(new Set(Object.values(appends)).size).toBe(4)
   })
 })

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -119,7 +119,10 @@ async function ensureTaskDaemonOnce(
     policy: input.policy,
   })
 
-  const running = await host.probeHost({ socket })
+  // The host is launched in input.agentDir and writes its launch key record there (senpi#7568): every probe of it, and
+  // the engine's own ensure, prove it under that dir and no other.
+  const keyRoot = input.agentDir
+  const running = await host.probeHost({ socket, keyRoot })
   const decision = host.decideHostAction(
     {
       protocolVersion: TASK_DAEMON_PROTOCOL_VERSION,
@@ -149,6 +152,7 @@ async function ensureTaskDaemonOnce(
   const request: EnsureHostInput = {
     socket,
     agentDir: input.agentDir,
+    keyRoot,
     ...(input.owner === undefined ? {} : { owner: "caller" }),
     hostArgs: launch.hostArgs,
     env: launch.env,
@@ -170,7 +174,7 @@ async function ensureTaskDaemonOnce(
   // quiescence grace (seconds), so a non-owner ensuring after that exit may find the host gone.
   let answered: SenpiHostProtocolInfo | undefined = running
   try {
-    answered ??= await host.probeHost({ socket: ensured.socket })
+    answered ??= await host.probeHost({ socket: ensured.socket, keyRoot })
   } finally {
     ensured.release?.()
   }
@@ -247,7 +251,7 @@ function loadDaemonLaunchSpec(
 /** omo-native `bun-runtime.js` semantics, POSIX half: this process is bun, or a bun is installed. */
 function bunRuntimeAvailable(env: Readonly<Record<string, string | undefined>>): boolean {
   if (process.versions.bun !== undefined) return true
-  const roots = [env["BUN_INSTALL"] ?? join(homedir(), ".bun"), join(homedir(), ".bun")]
+  const roots = [env["BUN_INSTALL"] ?? join(userHomeDir(), ".bun"), join(userHomeDir(), ".bun")]
   if (roots.some((root) => existsSync(join(root, "bin", "bun")))) return true
   return (env["PATH"] ?? "").split(":").some((entry) => entry !== "" && existsSync(join(entry, "bun")))
 }
@@ -259,7 +263,7 @@ function hostUnavailableReason(reason: string): HostUnavailableReason {
 }
 
 function sanitize(error: unknown): string {
-  const home = homedir()
+  const home = userHomeDir()
   const raw = error instanceof Error ? error.message : String(error)
   const masked = home === "" ? raw : raw.replaceAll(home, "~")
   // Control bytes and stack newlines never reach the operator line the fallback warning carries.

@@ -1,10 +1,10 @@
 name: PR Automation
 
-# The one privileged consumer of PR Automation Signal (#13840): CLA, review claims and package labels for a PR head run as
+# The one privileged consumer of PR Automation Signal (#13840): CLA and package labels for a PR head run as
 # independent steps of ONE job, so a PR event costs the read-only signal plus one runner slot (it was six jobs). Fork
 # isolation is unchanged: the signal stays read-only on pull_request; this workflow runs from the base branch, checks out
 # only trusted helpers at github.workflow_sha, never executes PR code, and resolves the PR from GitHub metadata.
-# Each part posts its own result ('cla', 'Review claim gate') even when an earlier part failed; the job fails if any did.
+# Each part posts its own result ('cla') even when an earlier part failed; the job fails if any did.
 on:
   workflow_run:
     workflows: [PR Automation Signal]
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Open pull request to recheck (CLA, review claims, package labels)"
+        description: "Open pull request to recheck (CLA, package labels)"
         required: true
         type: string
 
@@ -40,8 +40,7 @@ jobs:
     # A cancelled or skipped signal carries no result to act on: notice-skipped-signal records it instead.
     if: >-
       (github.event_name == 'workflow_run' &&
-        (github.event.workflow_run.event == 'pull_request' ||
-          github.event.workflow_run.event == 'pull_request_review') &&
+        github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.conclusion != 'cancelled' &&
         github.event.workflow_run.conclusion != 'skipped') ||
       github.event_name == 'workflow_dispatch'
@@ -57,7 +56,6 @@ jobs:
           sparse-checkout: |
             .github/scripts/ensure-package-labels.sh
             script/pr-automation-context.mjs
-            script/pr-review-claims.mjs
           sparse-checkout-cone-mode: false
 
       - name: Resolve current PR from GitHub run metadata
@@ -228,17 +226,6 @@ jobs:
               output: { title: 'CLA signature check', summary: `Trusted CLA automation: ${process.env.RESULT}.` },
             });
 
-      - name: Reconcile review claims and post the Review claim gate
-        id: review_claims
-        if: always() && steps.pr.outputs.pr_number != ''
-        continue-on-error: true
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const { pathToFileURL } = await import('node:url');
-            const { reconcileReviewClaims } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/pr-review-claims.mjs`).href);
-            await reconcileReviewClaims({ github, context, core });
-
       - name: Ensure canonical labels exist
         id: ensure_labels
         if: always() && steps.pr.outputs.pr_number != ''
@@ -315,7 +302,6 @@ jobs:
           PARTS: >-
             resolve=${{ steps.pr.outcome }}
             cla=${{ steps.cla_state.outcome }}
-            review-claims=${{ steps.review_claims.outcome }}
             ensure-labels=${{ steps.ensure_labels.outcome }}
             package-labels=${{ steps.package_labels.outcome }}
         run: |
@@ -338,7 +324,6 @@ jobs:
             echo "| --- | --- |"
             echo "| Resolve PR | \`${{ steps.pr.outcome }}\` |"
             echo "| CLA check (\`cla\`) | \`${{ steps.cla_state.outcome }}\` |"
-            echo "| Review claims (\`Review claim gate\`) | \`${{ steps.review_claims.outcome }}\` |"
             echo "| Package labels | \`${{ steps.ensure_labels.outcome }}\` / \`${{ steps.package_labels.outcome }}\` |"
             echo
             echo "Each part runs and reports on its own; the job fails when any part failed."

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { fileURLToPath } from "node:url"
 
 import type { CliDeviceAccount, DeviceAccount, DeviceAccountSource } from "./account-source"
 import { SyncSidecarUnavailableError } from "../sync-runner"
@@ -103,6 +104,30 @@ describe("selectedDeviceAccountSource", () => {
     expect(accountIdOf(first)).toBe("acct_2")
     expect(accountIdOf(second)).toBe("acct_2")
     expect(loads).toBe(2)
+  })
+
+  // Its own process: the selection, senpi's captured table and the env are process-wide, and this launch declares one.
+  test("#given a launch whose private-descriptor table no host CLI captured #when the account source registers #then the declaration leaves process.env before registration returns and the sidecar's claim still captures it", async () => {
+    const fixture = fileURLToPath(new URL("./deferred-private-table.fixture.ts", import.meta.url))
+    const child = Bun.spawn([process.execPath, fixture], {
+      env: { ...process.env, SENPI_PRIVATE_FDS: JSON.stringify({ "memory-sync": null }), SENPI_PRIVATE_FDS_FINAL: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
+    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+    expect(JSON.parse(stdout)).toEqual({
+      afterRegister: { table: null, final: null },
+      declaredBeforeClaim: true,
+      selected: "unavailable:private_channel_unavailable",
+      capturedPresent: true,
+      capturedDeclared: ["memory-sync"],
+      afterClaim: { table: null, final: null },
+    })
   })
 
   type Loader = typeof import("./account-runtime-loader")
