@@ -1,68 +1,26 @@
-import { spawn } from "node:child_process"
-
 import { LocalApiError } from "../local-api/errors.ts"
 import type { SecureFile } from "../local-api/access.ts"
-import { APPLY_DACL_SCRIPT, type DaclDescription, describeDacl, exactDaclVerdict } from "../local-api/dacl.ts"
+import {
+  applyExactDacl,
+  type DaclDescription,
+  describeDacl,
+  exactDaclVerdict,
+  parseSddl,
+  type PowerShellRunner,
+  runPowerShell,
+} from "../local-api/dacl.ts"
+import { OWNER_ONLY_SID_SLOT, ownerOnlySddl } from "./owner-only-sddl.ts"
 
 // omo's Windows exact-DACL writer for the files it installs (#12023), over the vendored dacl.ts. The vendored verdict
 // compares against the literal SID only, but SDDL prints some users by an alias (the built-in Administrator, RID 500,
 // as LA, the windows-latest runner user), so a DACL written for that user would never verify. This accepts exactly the
-// alias Windows prints for the user SID, and a failed apply names the first line of the script's error.
+// alias Windows prints for the user SID. The apply itself (icacls /setowner, then SetAccessControl with the DACL only)
+// and the error line a failed apply names are the vendored ones since relay-daemon#1452 took them from #14101.
 
 const SID_TOKEN_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 (New-Object System.Security.AccessControl.RawSecurityDescriptor("O:$env:LA_SID")).GetSddlForm('Owner')
 `
-
-// The vendored runner's contract plus the script's stderr, which the vendored runPowerShell reads and drops.
-export type PowerShellRunner = (
-  script: string,
-  env: { readonly [name: string]: string },
-) => Promise<{ readonly code: number; readonly out: string; readonly err?: string }>
-
-const runPowerShell: PowerShellRunner = async (script, env) => {
-  const encoded = Buffer.from(script, "utf16le").toString("base64")
-  const proc = spawn(
-    "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-    { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-  )
-  const chunks: Buffer[] = []
-  const errChunks: Buffer[] = []
-  proc.stdout.on("data", (chunk: Buffer) => chunks.push(chunk))
-  proc.stderr.on("data", (chunk: Buffer) => errChunks.push(chunk))
-  const code = await new Promise<number>((resolve, reject) => {
-    proc.once("error", reject)
-    proc.once("close", (exitCode) => resolve(exitCode ?? -1))
-  })
-  return { code, out: Buffer.concat(chunks).toString("utf8"), err: Buffer.concat(errChunks).toString("utf8") }
-}
-
-const XML_ENTITIES: { readonly [entity: string]: string } = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" }
-
-// The text of a CLIXML line's <S> strings: a redirected Windows PowerShell writes its error record as several
-// <S S="Error"> elements whose line breaks are escaped as _x000D__x000A_. The progress object holds no <S> text.
-const clixmlText = (line: string): string =>
-  [...line.matchAll(/<S(?: S="[^"]*")?>([^<]*)<\/S>/g)]
-    .map((match) => match[1] ?? "")
-    .join("")
-    .replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
-    .replace(/&(lt|gt|quot|apos|amp);/g, (_, entity: string) => XML_ENTITIES[entity] ?? "")
-
-// PowerShell wraps a long message over several lines and then prints its position ("At line:", "+ ...").
-const POSITION_LINE = /^(?:At line:\d|At .*char:\d|\+ )/
-
-const errorMessage = (err: string | undefined): string => {
-  const lines = (err ?? "")
-    .split(/\r?\n/)
-    .filter((text) => !text.trim().startsWith("#< CLIXML"))
-    .flatMap((text) => (text.trim().startsWith("<") ? clixmlText(text).split(/\r?\n/) : [text]))
-    .map((text) => text.trim())
-    .filter((text) => text !== "")
-  const end = lines.findIndex((text) => POSITION_LINE.test(text))
-  const message = lines.slice(0, end === -1 ? lines.length : end).join(" ")
-  return message === "" ? "" : `: ${message.slice(0, 300)}`
-}
 
 // The SDDL token for userSid on this machine (an alias such as "LA", or the SID itself); undefined when it cannot be
 // read, so the verdict then accepts the literal SID only.
@@ -90,38 +48,6 @@ export const aliasedDaclVerdict = (
   )
 }
 
-// The vendored script's SetOwner is refused on the GitHub runner: SeRestorePrivilege is present and
-// disabled, and the progress record is the first stderr line. icacls enables the privilege. The DACL
-// written afterwards is still the vendored one-ACE descriptor. dacl.ts stays byte-pinned.
-// Set-Acl is not used either: its FileSystem provider first writes every section, the SACL among them
-// (SeSecurityPrivilege), and its fallback keeps that section whenever the existing DACL is protected.
-// SetAccessControl on the item persists only the sections the script changed: the protected DACL.
-const OWNER_LINE = "$acl.SetOwner($sid)\n"
-const SET_ACL_LINE = "Set-Acl -LiteralPath $env:LA_PATH -AclObject $acl\n"
-const SET_DACL_LINE = "(Get-Item -LiteralPath $env:LA_PATH -Force).SetAccessControl($acl)\n"
-const RUNNER_PREFIX = String.raw`$ProgressPreference = 'SilentlyContinue'
-$ErrorActionPreference = 'Stop'
-$ownerSet = & icacls.exe $env:LA_PATH /setowner "*$($env:LA_SID)" 2>&1
-if ($LASTEXITCODE -ne 0) { throw "setowner failed: $ownerSet" }
-`
-if (!APPLY_DACL_SCRIPT.includes(OWNER_LINE) || !APPLY_DACL_SCRIPT.includes(SET_ACL_LINE)) {
-  throw new Error("the vendored DACL script no longer sets the owner and the ACL on their own lines")
-}
-const RUNNER_APPLY_SCRIPT = APPLY_DACL_SCRIPT.replace("$ErrorActionPreference = 'Stop'\n", RUNNER_PREFIX)
-  .replace(OWNER_LINE, "")
-  .replace(SET_ACL_LINE, SET_DACL_LINE)
-
-export const applyExactDacl = async (
-  path: string,
-  userSid: string,
-  kind: "dir" | "file",
-  run: PowerShellRunner = runPowerShell,
-): Promise<void> => {
-  const { code, err } = await run(RUNNER_APPLY_SCRIPT, { LA_PATH: path, LA_SID: userSid, LA_KIND: kind })
-  if (code !== 0)
-    throw new LocalApiError("insecure_state_dir", `the exact DACL could not be applied${errorMessage(err)}`)
-}
-
 // Fails closed: a DACL that cannot be read back is not exact.
 export const verifyExactDacl = async (
   path: string,
@@ -139,6 +65,105 @@ export const verifyExactDacl = async (
   return aliasedDaclVerdict(dacl, userSid, kind, await userSidToken(userSid, run))
 }
 
+/** An entry the owner-only pass protects. */
+export type OwnerOnlyEntry = { readonly path: string; readonly kind: "dir" | "file" }
+
+/** Who the pass verified the entries for: the user's SID and its `DOMAIN\\user` account name. */
+export type OwnerOnlyVerified = { readonly sid: string; readonly account: string }
+
+// One PowerShell process for the whole pass (#15784): every start of Windows PowerShell costs about a second on a cold
+// machine, and a pass of separate scripts (SID, apply, read-back with its C# compile, alias) for each entry made each omo
+// command spend many of them. Each entry gets the shared owner-only SDDL (owner-only-sddl.ts, the same string the
+// in-process pass writes): icacls sets the owner (it enables the restore privilege an elevated token holds disabled, so
+// the owner is the user's SID, never Administrators), then the DACL is set from the SDDL. Read back Windows' raw descriptor
+// without compiling a C# reader on first use or projecting the ACEs through Get-Acl. Inputs travel in the environment.
+// The entry list is parsed into a variable before the loop: Windows PowerShell 5.1 sends a JSON array down a pipeline
+// as ONE object, so `@($json | ConvertFrom-Json)` looped once over every path at once (#15784).
+const OWNER_ONLY_PASS_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# Cold Windows PowerShell can stall discovering the first unqualified cmdlet. Activate the OS reader directly
+# and load the two inbox modules this pass uses by their installed paths instead of searching PSModulePath.
+$readerType = [Type]::GetTypeFromProgID('ADsSecurityUtility', $true)
+$reader = [Activator]::CreateInstance($readerType)
+$utilityManifest = [IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Utility', 'Microsoft.PowerShell.Utility.psd1')
+$managementManifest = [IO.Path]::Combine($PSHOME, 'Modules', 'Microsoft.PowerShell.Management', 'Microsoft.PowerShell.Management.psd1')
+Import-Module -Name $utilityManifest -ErrorAction Stop
+Import-Module -Name $managementManifest -ErrorAction Stop
+$reader.SecurityMask = 5 # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$sid = $identity.User.Value
+$read = @()
+$entries = ConvertFrom-Json -InputObject $env:LA_ENTRIES
+foreach ($entry in $entries) {
+  $sddl = $entry.sddl.Replace($env:LA_SID_SLOT, $sid)
+  $ownerSet = & { $ErrorActionPreference = 'Continue'; & icacls.exe $entry.path /setowner "*$sid" 2>&1 | ForEach-Object { "$_" } }
+  if ($LASTEXITCODE -ne 0) { throw "setowner failed: $ownerSet" }
+  $item = Get-Item -LiteralPath $entry.path -Force
+  $security = $item.GetAccessControl('Access')
+  $security.SetSecurityDescriptorSddlForm($sddl, 'Access')
+  $item.SetAccessControl($security)
+  # ADS_PATH_FILE, ADS_SD_FORMAT_RAW: read the descriptor from the file, not from the object we wrote.
+  $raw = $reader.GetSecurityDescriptor($entry.path, 1, 2)
+  $bytes = [byte[]]($raw | ForEach-Object { $_ -band 255 })
+  $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+  $read += [pscustomobject]@{ index = [int]$entry.index; sddl = $descriptor.GetSddlForm('Owner,Access') }
+}
+$token = (New-Object System.Security.AccessControl.RawSecurityDescriptor("O:$sid")).GetSddlForm('Owner')
+[pscustomobject]@{ sid = $sid; account = $identity.Name; token = $token; entries = @($read) } | ConvertTo-Json -Compress -Depth 4
+`
+
+type PassOutput = {
+  readonly sid?: unknown
+  readonly account?: unknown
+  readonly token?: unknown
+  readonly entries?: unknown
+}
+
+const insecure = (message: string): LocalApiError =>
+  new LocalApiError("insecure_state_dir", message, { insecure_cause: "dacl_not_exact" })
+
+/**
+ * Applies the exact protected DACL to every entry and reads each back, in one PowerShell process; answers who it verified
+ * them for. Throws insecure_state_dir when the pass fails or an entry's DACL is not exactly one ACE for the user.
+ */
+export const windowsOwnerOnlyPass = async (
+  entries: readonly OwnerOnlyEntry[],
+  run: PowerShellRunner = runPowerShell,
+): Promise<OwnerOnlyVerified> => {
+  const { code, out } = await run(OWNER_ONLY_PASS_SCRIPT, {
+    LA_SID_SLOT: OWNER_ONLY_SID_SLOT,
+    LA_ENTRIES: JSON.stringify(
+      entries.map((entry, index) => ({ ...entry, index, sddl: ownerOnlySddl(OWNER_ONLY_SID_SLOT, entry.kind) })),
+    ),
+  })
+  let parsed: PassOutput
+  try {
+    parsed = code === 0 ? (JSON.parse(out.trim()) as PassOutput) : {}
+  } catch {
+    parsed = {}
+  }
+  const { sid, account, token } = parsed
+  if (typeof sid !== "string" || !/^S-1-[0-9-]+$/.test(sid) || typeof account !== "string")
+    throw insecure("the owner-only pass did not complete")
+  // Rows come back in the order the entries went in, each echoing the index it was given (an ASCII integer survives any
+  // console code page, where a non-ASCII path does not), and are matched by that position; a missing row or an index out
+  // of place fails closed.
+  const read = Array.isArray(parsed.entries) ? (parsed.entries as { index?: unknown; sddl?: unknown }[]) : []
+  if (read.length !== entries.length) throw insecure("the owner-only pass did not read every entry back")
+  const alias = typeof token === "string" ? /^O:(S-1-\d+(?:-\d+)+|[A-Z]{2})$/.exec(token.trim())?.[1] : undefined
+  for (const [index, entry] of entries.entries()) {
+    if (read[index]?.index !== index) throw insecure("the owner-only pass read its entries back out of order")
+    const sddl = read[index]?.sddl
+    const dacl = typeof sddl === "string" ? parseSddl(sddl.trim()) : undefined
+    if (dacl === undefined || !aliasedDaclVerdict(dacl, sid, entry.kind, alias))
+      throw insecure("the DACL is not exactly one ACE for the user")
+  }
+  return { sid, account }
+}
+
+// Applies and verifies over every entry it is given, whatever its origin, as before relay-daemon#1480's vendor; the
+// vendored windowsSecureFile's refusal of a planted "existing" entry is not adopted for the release dirs here.
 export const windowsSecureFile =
   (userSid: string, run: PowerShellRunner = runPowerShell): SecureFile =>
   async (path, kind) => {

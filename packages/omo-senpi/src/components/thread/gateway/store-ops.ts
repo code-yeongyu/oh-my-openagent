@@ -1,3 +1,5 @@
+import { selectReceipt, classifyReceipt, insertReceipt } from "./delivery-receipts"
+import { receiptStorageKey } from "./receipt-storage-key"
 /**
  * Every statement the gateway store runs. Loaded only inside the store worker thread, which owns
  * the one `DatabaseSync` connection, so nothing here ever runs on a session loop.
@@ -13,7 +15,18 @@
  * committed delivery always has its marker and a rolled-back one never keeps it.
  */
 import { createHash, randomUUID } from "node:crypto"
-import { closeSync, constants, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs"
+import {
+  closeSync,
+  constants,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
 
@@ -29,14 +42,28 @@ import {
   OPEN_STATES,
 } from "./constants"
 import { pairLoopGuardMessage } from "../errors"
+import { engineTurnCapOf, type EngineTurnCap } from "./adapter"
 import { backlogRefusal } from "./backlog"
+import { findDiskSessions } from "../address-book"
 import { readLegacyMailbox } from "./legacy-mailbox"
-import { gatewayInboxDirectory } from "./paths"
+import { gatewayDatabasePath, gatewayInboxDirectory, gatewayRootDirectory } from "./paths"
 import { isClaimantDead, sameProcess } from "./process-identity"
 import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 import { resultFromRow } from "./result"
 import { isProvenance } from "./provenance-record"
-import { GATEWAY_MIGRATIONS, GATEWAY_TABLE_REBUILDS, GatewaySchemaVersionError } from "./schema"
+import {
+  isDevBuildRuntime,
+  isSharedAgentDir,
+  isSharedStoreFile,
+  isUnlaunchedSourceRun,
+} from "../../agent-home/dev-build-runtime"
+import {
+  GATEWAY_MIGRATIONS,
+  GATEWAY_READER_FLOOR_KEY,
+  GATEWAY_TABLE_REBUILDS,
+  GatewaySchemaVersionError,
+  gatewayReaderFloor,
+} from "./schema"
 import { lockWaitExceeded } from "./lock-wait"
 import { isBusyError, type Sql, type SqlRow, type SqlValue } from "./sql"
 import type {
@@ -55,6 +82,8 @@ import type {
   ReconcileOutcome,
   ReconcileRequest,
   RecordOutcomeRequest,
+  ReceiptOutcome,
+  RefusalNotice,
   RefusalReason,
   StoreRefusal,
 } from "./types"
@@ -67,6 +96,8 @@ export type StoreContext = {
   readonly emit: (event: GatewayStoreEvent) => void
   readonly hook: (name: "beforeDbCommit" | "afterDbCommit") => Promise<void>
   readonly delay: (ms: number) => Promise<void>
+  /** The database file the worker opened, links resolved; absent on a context no worker opened. */
+  readonly databasePath?: string
   /** Present only on a context joining an extension's outer transaction. */
   readonly afterCommit?: (() => void)[]
   /** Filesystem compensations run when a joined extension transaction rolls back (e.g. removing the wake markers it created early). */
@@ -98,9 +129,6 @@ const DELIVERY_COLUMNS = [
   "created_at",
   "updated_at",
   "expires_at",
-  "binding_id",
-  "binding_revision",
-  "actor_user_id",
   "ledger_id",
   "verbatim_text",
   "verbatim_display_text",
@@ -109,7 +137,7 @@ const DELIVERY_COLUMNS = [
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 
-function refused(
+export function refused(
   code: StoreRefusal["code"],
   message: string,
   details?: Readonly<Record<string, unknown>>,
@@ -139,20 +167,37 @@ function rowFrom(record: SqlRow): DeliveryRow {
     attempt: Number(record.attempt),
     admission_kind: record.admission_kind === null ? null : String(record.admission_kind),
     wait_kind: record.wait_kind === "approval" ? "approval" : null,
+    engine_turn_cap: storedEngineTurnCap(record),
     turn_epoch: nullableNumber(record.turn_epoch),
     root_id: String(record.root_id),
     hop: Number(record.hop),
     created_at: Number(record.created_at),
     updated_at: Number(record.updated_at),
     expires_at: Number(record.expires_at),
-    binding_id: record.binding_id === null ? null : String(record.binding_id),
-    binding_revision: nullableNumber(record.binding_revision),
-    actor_user_id: record.actor_user_id === null ? null : String(record.actor_user_id),
     ledger_id: nullableString(record.ledger_id),
     verbatim_text: nullableString(record.verbatim_text),
     verbatim_display_text: nullableString(record.verbatim_display_text),
     collapse_key: nullableString(record.collapse_key),
   }
+}
+
+/**
+ * An admitted `held` row keeps the engine-turn cap it waits behind in `reason` (senpi#7138), a column only a refused row
+ * otherwise uses: no schema step, and an older binary, which reads `reason` on refused rows only, still reads the row as
+ * a held one.
+ */
+function storedEngineTurnCap(record: Record<string, unknown>): EngineTurnCap | null {
+  if ((record.state !== "admitted" && record.state !== "applied") || record.admission_kind !== "held") return null
+  if (typeof record.reason !== "string") return null
+  try {
+    return engineTurnCapOf((JSON.parse(record.reason) as { engine_turn_cap?: unknown }).engine_turn_cap) ?? null
+  } catch {
+    return null
+  }
+}
+
+function storedReasonOf(cap: EngineTurnCap | undefined): string | null {
+  return cap === undefined ? null : JSON.stringify({ engine_turn_cap: cap })
 }
 
 function nullableString(value: unknown): string | null {
@@ -175,17 +220,18 @@ export function selectRows(
     .map(rowFrom)
 }
 
-function selectRow(ctx: StoreContext, deliveryId: string): DeliveryRow | undefined {
+export function selectRow(ctx: StoreContext, deliveryId: string): DeliveryRow | undefined {
   return selectRows(ctx, "delivery_id = ?", [deliveryId])[0]
 }
 
 export function write(ctx: StoreContext, sql: string, params: readonly SqlValue[] = []): number {
+  endReadSnapshot(ctx)
   const changed = ctx.sql.run(sql, params)
   ctx.stats.writes += changed
   return changed
 }
 
-function queuePosition(ctx: StoreContext, row: DeliveryRow): number {
+export function queuePosition(ctx: StoreContext, row: DeliveryRow): number {
   if (row.state !== "queued" && row.state !== "admitting" && row.state !== "admitted") return 0
   const found = ctx.sql.one(
     ["n"],
@@ -200,12 +246,13 @@ async function beginImmediate(ctx: StoreContext, op: string, retryUntilLocked: b
     ctx.sql.exec("SAVEPOINT gateway_enqueue")
     return true
   }
+  endReadSnapshot(ctx)
   const started = Date.now()
   for (;;) {
     try {
       ctx.sql.exec("BEGIN IMMEDIATE")
       ctx.stats.transactions++
-      return true
+      return lockedSchemaCheck(ctx)
     } catch (error) {
       if (!isBusyError(error)) throw error
       ctx.emit({ kind: "busy", op })
@@ -223,6 +270,44 @@ async function beginImmediate(ctx: StoreContext, op: string, retryUntilLocked: b
       await ctx.delay(ctx.config.busy_timeout_ms)
     }
   }
+}
+
+/** Connections holding the read snapshot an op's schema check opened (#14622 review M7). */
+const readSnapshots = new WeakSet<Sql>()
+
+/**
+ * Runs one store op inside the read snapshot its schema check opens (#14622 review M7): a migration another process
+ * commits after the check stays invisible to the op's reads, so they never meet a schema the check did not accept. A
+ * write leaves the snapshot first (`beginImmediate`, `write`) and checks the schema again under its write lock.
+ */
+export async function inCheckedSnapshot<T>(ctx: StoreContext, body: () => T | Promise<T>): Promise<T> {
+  ctx.sql.exec("BEGIN")
+  readSnapshots.add(ctx.sql)
+  try {
+    schemaVersion(ctx)
+    return await body()
+  } finally {
+    endReadSnapshot(ctx)
+  }
+}
+
+function endReadSnapshot(ctx: StoreContext): void {
+  // The snapshot only ever read, so ending it cannot fail on a write conflict.
+  if (readSnapshots.delete(ctx.sql)) ctx.sql.exec("COMMIT")
+}
+
+/**
+ * Checks the store's schema under the write lock just taken (#14622 review M5): a newer binary may have migrated the
+ * store after this worker opened it, and a store this binary no longer meets is refused before anything is written.
+ */
+function lockedSchemaCheck(ctx: StoreContext): true {
+  try {
+    schemaVersion(ctx)
+  } catch (error) {
+    rollbackQuietly(ctx)
+    throw error
+  }
+  return true
 }
 
 function rollbackQuietly(ctx: StoreContext): void {
@@ -246,7 +331,12 @@ export async function transaction<T>(ctx: StoreContext, op: string, body: () => 
   }
 }
 
-function createMarker(ctx: StoreContext, targetDurableId: string, deliveryId: string, allowExisting: boolean): string {
+export function createMarker(
+  ctx: StoreContext,
+  targetDurableId: string,
+  deliveryId: string,
+  allowExisting: boolean,
+): string {
   const directory = gatewayInboxDirectory(ctx.config.agent_dir, targetDurableId)
   // The marker is created eagerly, inside the transaction like a core enqueue: a committed
   // delivery always has its wake, and the rollback compensation removes it when the joined
@@ -268,6 +358,25 @@ function createMarker(ctx: StoreContext, targetDurableId: string, deliveryId: st
   }
   ctx.afterRollback?.push(() => rmSync(path, { force: true }))
   return path
+}
+
+/**
+ * Publishes the inbox markers of a session's queued rows again (#15297), each renamed over its own name, so the
+ * session's inbox watch runs its drain. A carrier's wake that leaves `opening` without opening the session lifted the
+ * gate under which that session's own drain admitted nothing (A3.1.5); without a new edge the rows would wait for the
+ * next send. A marker is only ever early, so a spurious one costs a drain pass that finds nothing.
+ */
+export function republishQueuedMarkers(ctx: StoreContext, targetDurableId: string): void {
+  const directory = gatewayInboxDirectory(ctx.config.agent_dir, targetDurableId)
+  const staging = gatewayRootDirectory(ctx.config.agent_dir)
+  for (const row of selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [targetDurableId], "seq")) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const temporary = join(staging, `.marker-${row.delivery_id}.${randomUUID()}.tmp`)
+    writeFileSync(temporary, JSON.stringify({ pid: ctx.self.pid, process_start_time: ctx.self.process_start_time }), {
+      mode: 0o600,
+    })
+    renameSync(temporary, join(directory, row.delivery_id))
+  }
 }
 
 export function unlinkMarker(ctx: StoreContext, targetDurableId: string, deliveryId: string): void {
@@ -295,7 +404,7 @@ function markerNames(ctx: StoreContext, targetDurableId: string): string[] {
   }
 }
 
-function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
+export function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
   const meta = ctx.sql.one(["next_seq"], "SELECT next_seq FROM session_meta WHERE durable_id = ?", [targetDurableId])
   const seq =
     meta === undefined
@@ -313,7 +422,7 @@ function allocateSeq(ctx: StoreContext, targetDurableId: string): number {
   return seq
 }
 
-function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
+export function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
   write(
     ctx,
     `INSERT INTO deliveries (${DELIVERY_COLUMNS.join(", ")}) VALUES (${DELIVERY_COLUMNS.map(() => "?").join(", ")})`,
@@ -342,9 +451,6 @@ function insertDelivery(ctx: StoreContext, row: DeliveryRow): void {
       row.created_at,
       row.updated_at,
       row.expires_at,
-      row.binding_id,
-      row.binding_revision,
-      row.actor_user_id,
       row.ledger_id ?? null,
       row.verbatim_text ?? null,
       row.verbatim_display_text ?? null,
@@ -357,12 +463,75 @@ function argsHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex")
 }
 
+function storedReaderFloor(ctx: StoreContext): number | undefined {
+  const tables = ctx.sql.one(
+    ["n"],
+    "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'gateway_meta'",
+  )
+  if (Number(tables?.n ?? 0) === 0) return undefined
+  const found = ctx.sql.one(["value"], "SELECT value FROM gateway_meta WHERE key = ?", [GATEWAY_READER_FLOOR_KEY])
+  // Fail closed on anything but a plain positive integer: "", " 14", "-1" or "1e1" is no floor (#14622 edge cases).
+  const value = found?.value
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : undefined
+  return typeof value === "string" && /^[1-9][0-9]*$/.test(value) ? Number(value) : undefined
+}
+
+/**
+ * The store's schema version. A store newer than this binary stays usable when the binary that migrated it recorded a
+ * reader floor this binary meets (#14382); otherwise, or with no floor recorded, it is refused typed.
+ */
 function schemaVersion(ctx: StoreContext): number {
   const version = Number(
     ctx.sql.one(["user_version"], "SELECT user_version FROM pragma_user_version()")?.user_version ?? 0,
   )
-  if (version > GATEWAY_MIGRATIONS.length) throw new GatewaySchemaVersionError(version, GATEWAY_MIGRATIONS.length)
+  if (version > GATEWAY_MIGRATIONS.length) {
+    const floor = storedReaderFloor(ctx)
+    if (floor === undefined || floor > GATEWAY_MIGRATIONS.length) {
+      throw new GatewaySchemaVersionError(version, GATEWAY_MIGRATIONS.length)
+    }
+  }
   return version
+}
+
+function writeReaderFloor(ctx: StoreContext, version: number): void {
+  write(
+    ctx,
+    "INSERT INTO gateway_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    [GATEWAY_READER_FLOOR_KEY, String(gatewayReaderFloor(version))],
+  )
+}
+
+/**
+ * Records this binary's reader floor on a store at exactly its schema that lacks it (one a binary from before the floor
+ * migrated); a store already carrying it takes no write lock.
+ */
+async function recordReaderFloor(ctx: StoreContext): Promise<void> {
+  const floor = gatewayReaderFloor(GATEWAY_MIGRATIONS.length)
+  const current = () => schemaVersion(ctx) === GATEWAY_MIGRATIONS.length && storedReaderFloor(ctx) !== floor
+  if (!current()) return
+  await transaction(ctx, "migrate", () => {
+    if (current()) writeReaderFloor(ctx, GATEWAY_MIGRATIONS.length)
+  })
+}
+
+/**
+ * An omob source build, or a run from TypeScript source no launcher started (a bare `bun test`), never moves the shared
+ * agent dir's store forward (#14382): every released session on the device reads that store, and a schema only an
+ * unreleased build knows would lock them out.
+ */
+function sourceBuildMigrationRefusal(ctx: StoreContext, version: number): GatewayMigrationError | undefined {
+  if (!isDevBuildRuntime() && !isUnlaunchedSourceRun(import.meta.url)) return undefined
+  const stores = [gatewayRootDirectory, gatewayDatabasePath]
+  // The configured agent dir or its gateway dir or database linked into a shared one; or the file the worker actually
+  // opened, compared by identity with each shared database wherever that database lives (#14622 review M9).
+  const shared =
+    isSharedAgentDir(ctx.config.agent_dir, { stores }) ||
+    (ctx.databasePath !== undefined && isSharedStoreFile(ctx.databasePath, gatewayDatabasePath))
+  if (!shared) return undefined
+  return new GatewayMigrationError(
+    version + 1,
+    `a source build does not migrate a gateway store released sessions may share (the account's agent dir or its gateway store, or one whose account home cannot be read) from v${version} to v${GATEWAY_MIGRATIONS.length}; run it with OMO_CODING_AGENT_DIR set to an isolated agent dir`,
+  )
 }
 
 /**
@@ -382,10 +551,14 @@ export class GatewayMigrationError extends Error {
 }
 
 export async function migrate(ctx: StoreContext): Promise<void> {
-  if (schemaVersion(ctx) >= GATEWAY_MIGRATIONS.length) return
+  const opened = schemaVersion(ctx)
+  if (opened < GATEWAY_MIGRATIONS.length) {
+    const refusal = sourceBuildMigrationRefusal(ctx, opened)
+    if (refusal !== undefined) throw refusal
+  }
   for (;;) {
     const version = schemaVersion(ctx)
-    if (version >= GATEWAY_MIGRATIONS.length) return
+    if (version >= GATEWAY_MIGRATIONS.length) return await recordReaderFloor(ctx)
     // A CHECK-widening rebuild (v7 `bindings`, v15 `deliveries`) must run with foreign_keys OFF, which SQLite only
     // honors when the pragma is set OUTSIDE the transaction (a table drop would otherwise fire foreign-key actions from
     // extension tables referencing the rebuilt table). The pragma is restored to its prior value afterwards, and
@@ -412,88 +585,13 @@ export async function migrate(ctx: StoreContext): Promise<void> {
           }
         }
         ctx.sql.exec(`PRAGMA user_version = ${current + 1}`)
+        // The floor commits with the version it belongs to, so no reader ever sees a raised version with a stale floor.
+        writeReaderFloor(ctx, current + 1)
       })
     } finally {
       if (needsForeignKeysOff) ctx.sql.exec(`PRAGMA foreign_keys = ${priorForeignKeys === 0 ? "OFF" : "ON"}`)
     }
   }
-}
-
-type ReceiptRecord = {
-  readonly args_hash: string
-  readonly status: "prepared" | "completed" | "uncertain"
-  readonly delivery_id: string | null
-  readonly owner_instance: string
-  readonly result: string | null
-  readonly expires_at: number
-}
-
-function selectReceipt(ctx: StoreContext, principal: string, key: string): ReceiptRecord | undefined {
-  const found = ctx.sql.one(
-    ["args_hash", "status", "delivery_id", "owner_instance", "result", "expires_at"],
-    "SELECT args_hash, status, delivery_id, owner_instance, result, expires_at FROM receipts WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-    [principal, key],
-  )
-  if (found === undefined) return undefined
-  return {
-    args_hash: String(found.args_hash),
-    status: found.status as ReceiptRecord["status"],
-    delivery_id: found.delivery_id === null ? null : String(found.delivery_id),
-    owner_instance: String(found.owner_instance),
-    result: found.result === null ? null : String(found.result),
-    expires_at: Number(found.expires_at),
-  }
-}
-
-type ReceiptRetry = Pick<EnqueueRequest, "now" | "sender_principal" | "endpoint_kind"> & {
-  readonly receipt: Pick<EnqueueRequest["receipt"], "idempotency_key" | "args_hash">
-}
-
-/** How a retry under an existing delivery receipt is answered: a send's retry and a closed binding's replayed event both come here. */
-function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: ReceiptRecord): EnqueueOutcome {
-  if (receipt.args_hash !== request.receipt.args_hash) {
-    return refused("idempotency_conflict", "The idempotency key was already used with different arguments.")
-  }
-  if (receipt.status === "completed" && receipt.result !== null)
-    return { kind: "replay", result: JSON.parse(receipt.result) }
-  // The row is read before the owner: a decided row proves the outcome whoever began the receipt,
-  // including this process when both of its receipt writes failed (the receipt then stays prepared).
-  const row = receipt.delivery_id === null ? undefined : selectRow(ctx, receipt.delivery_id)
-  const decided = row !== undefined && (row.state === "admitted" || row.state === "applied" || row.state === "refused")
-  if (receipt.status === "prepared" && !decided && receipt.owner_instance === ctx.config.instance_id) {
-    return refused("idempotency_in_progress", "The same delivery is already in progress.")
-  }
-  if (receipt.status === "prepared" && decided) {
-    // Lost ACK with proof: the target's row records the admission outcome, so the stored result
-    // is rebuilt from it and the receipt completes - never a second send.
-    const result = { ...resultFromRow(row, queuePosition(ctx, row), request.endpoint_kind, true, false) }
-    write(
-      ctx,
-      "UPDATE receipts SET status = 'completed', result = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-      [JSON.stringify(result), request.now, request.sender_principal, request.receipt.idempotency_key],
-    )
-    return { kind: "replay", result }
-  }
-  if (receipt.status === "prepared") {
-    write(
-      ctx,
-      "UPDATE receipts SET status = 'uncertain', error_note = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-      [
-        "the sender lost the acknowledgement before the target admitted the delivery",
-        request.now,
-        request.sender_principal,
-        request.receipt.idempotency_key,
-      ],
-    )
-  }
-  return refused(
-    "idempotency_uncertain",
-    "The earlier delivery may or may not reach the target; it is never sent twice.",
-    {
-      delivery_id: receipt.delivery_id,
-      state: row?.state ?? null,
-    },
-  )
 }
 
 type CausalPlacement = {
@@ -562,7 +660,10 @@ function placeCausally(ctx: StoreContext, request: EnqueueRequest): CausalPlacem
   return placement
 }
 
-function takePairToken(ctx: StoreContext, request: EnqueueRequest): StoreRefusal | undefined {
+function takePairToken(
+  ctx: StoreContext,
+  request: Pick<EnqueueRequest, "rate_principal" | "sender_principal" | "target_durable_id" | "now">,
+): StoreRefusal | undefined {
   const sender = request.rate_principal ?? request.sender_principal
   const bucket = ctx.sql.one(
     ["tokens", "updated_at"],
@@ -599,33 +700,6 @@ function takePairToken(ctx: StoreContext, request: EnqueueRequest): StoreRefusal
   return undefined
 }
 
-function checkBinding(
-  ctx: StoreContext,
-  request: EnqueueRequest,
-): { readonly expires_at: number | null } | StoreRefusal {
-  if (request.binding === null) return { expires_at: null }
-  const binding = ctx.sql.one(
-    ["revision", "status", "session_durable_id", "direction_inbound", "expires_at"],
-    "SELECT revision, status, session_durable_id, direction_inbound, expires_at FROM bindings WHERE binding_id = ?",
-    [request.binding.binding_id],
-  )
-  const expiresAt =
-    binding?.expires_at === null || binding?.expires_at === undefined ? null : Date.parse(String(binding.expires_at))
-  if (
-    binding === undefined ||
-    binding.status !== "active" ||
-    Number(binding.revision) !== request.binding.revision ||
-    String(binding.session_durable_id) !== request.target_durable_id ||
-    Number(binding.direction_inbound) !== 1 ||
-    (expiresAt !== null && expiresAt <= request.now)
-  ) {
-    return refused("invalid_arguments", "The binding is not active for this session at this revision.", {
-      binding: request.binding.binding_id,
-    })
-  }
-  return { expires_at: expiresAt }
-}
-
 /** What only the intake adds to an enqueue: the row's ledger fields, and the answer its receipt completes with in the same commit. */
 export type IntakeFields = {
   readonly ledger_id: string
@@ -657,10 +731,24 @@ export async function enqueue(
   try {
     const cleared = deleteExpiredReceipt(
       ctx,
-      { principal: request.sender_principal, operation: "deliver", idempotency_key: request.receipt.idempotency_key },
+      {
+        principal: request.sender_principal,
+        operation: "deliver",
+        idempotency_key: receiptStorageKey(
+          ctx,
+          request.sender_principal,
+          "deliver",
+          request.receipt.idempotency_key,
+          request.now,
+        ),
+      },
       request.now,
     )
-    const receipt = selectReceipt(ctx, request.sender_principal, request.receipt.idempotency_key)
+    const receipt = selectReceipt(
+      ctx,
+      request.sender_principal,
+      receiptStorageKey(ctx, request.sender_principal, "deliver", request.receipt.idempotency_key, request.now),
+    )
     if (receipt !== undefined) {
       const outcome = classifyReceipt(ctx, request, receipt)
       ctx.sql.exec(commitSql)
@@ -674,11 +762,6 @@ export async function enqueue(
       ctx.sql.exec(commitSql)
       committed = true
       return outcome
-    }
-    const binding = checkBinding(ctx, request)
-    if ("kind" in binding) {
-      rollbackQuietly(ctx)
-      return binding
     }
     // Expired queued rows of this target are refused first, so neither a collapse nor the cap counts them (#14466).
     const expired = refuseExpiredQueued(ctx, request.now, RETENTION_SWEEP_BATCH, request.target_durable_id)
@@ -742,6 +825,7 @@ export async function enqueue(
         hop: placement.hop,
         delivery_id: request.delivery_id,
         ...(request.authority === undefined ? {} : { authority: request.authority }),
+        ...(request.notice === undefined ? {} : { notice: request.notice }),
       },
       body: request.body,
       bytes,
@@ -760,10 +844,7 @@ export async function enqueue(
       hop: placement.hop,
       created_at: request.now,
       updated_at: request.now,
-      expires_at: Math.min(request.now + QUEUED_TTL_MS, binding.expires_at ?? Number.POSITIVE_INFINITY),
-      binding_id: request.binding?.binding_id ?? null,
-      binding_revision: request.binding?.revision ?? null,
-      actor_user_id: "external" in request.origin ? (request.origin.external.author?.user_id ?? null) : null,
+      expires_at: request.now + QUEUED_TTL_MS,
       ledger_id: intakeFields?.ledger_id ?? null,
       verbatim_text: intakeFields?.verbatim_text ?? null,
       verbatim_display_text: intakeFields?.verbatim_display_text ?? null,
@@ -823,25 +904,6 @@ function collapseEarlier(
     )
   }
   return { superseded: earlier.map((row) => row.delivery_id) }
-}
-
-function insertReceipt(ctx: StoreContext, request: EnqueueRequest, deliveryId: string, answer: unknown): void {
-  write(
-    ctx,
-    "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, result, created_at, updated_at, expires_at) VALUES (?, 'deliver', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [
-      request.sender_principal,
-      request.receipt.idempotency_key,
-      request.receipt.args_hash,
-      answer === undefined ? "prepared" : "completed",
-      deliveryId,
-      ctx.config.instance_id,
-      answer === undefined ? null : JSON.stringify(answer),
-      request.now,
-      request.now,
-      request.now + GATEWAY_RECEIPT_RETENTION_MS,
-    ],
-  )
 }
 
 function transcriptText(sessionPath: string | null, cache: Map<string, string>): string {
@@ -977,12 +1039,37 @@ export function refuseExpiredQueued(
   return rows
 }
 
+/**
+ * The claims a sweep tends (#14558): whether any delivery is claimed at all, and the targets (at most a batch) holding
+ * a claim past its TTL. A claim its runtime died holding settles only through the target's `reconcile`, and nothing
+ * runs that for a target nobody opens, so the carrier's sweep runs it for these targets.
+ */
+export function openClaims(
+  ctx: StoreContext,
+  now: number,
+): { readonly open: boolean; readonly expired_targets: readonly string[] } {
+  const open =
+    ctx.sql.one(["n"], "SELECT 1 AS n FROM deliveries WHERE state IN ('admitting', 'admitted') LIMIT 1", []) !==
+    undefined
+  if (!open) return { open, expired_targets: [] }
+  const expired = ctx.sql
+    .all(
+      ["target_durable_id"],
+      "SELECT DISTINCT target_durable_id FROM deliveries WHERE state IN ('admitting', 'admitted') AND admitted_by IS NOT NULL AND expires_at <= ? LIMIT ?",
+      [now, RETENTION_SWEEP_BATCH],
+    )
+    .map((row) => String(row.target_durable_id))
+  return { open, expired_targets: expired }
+}
+
 export function claimFingerprint(row: DeliveryRow): string {
   return `${JSON.stringify(row.admitted_by)}#${row.attempt}`
 }
 
+// A requeued row drops the cap its last admission stored in `reason` (see storedEngineTurnCap); SQLite reads the old
+// admission_kind on the right-hand side, so the CASE sees the row as it was.
 const CLEARED_CLAIM =
-  "admitted_by = NULL, claimed_at = NULL, mode_effective = NULL, admission_kind = NULL, wait_kind = NULL, turn_epoch = NULL"
+  "admitted_by = NULL, claimed_at = NULL, mode_effective = NULL, admission_kind = NULL, wait_kind = NULL, turn_epoch = NULL, reason = CASE WHEN admission_kind = 'held' THEN NULL ELSE reason END"
 
 function transition(
   ctx: StoreContext,
@@ -1015,14 +1102,234 @@ function transition(
   }
 }
 
+/** The caller holds the write lock; unresolved claims never expire by time alone. */
+function currentReceiptOutcome(ctx: StoreContext, row: DeliveryRow | undefined, now: number): ReceiptOutcome {
+  if (row === undefined) return { kind: "outcome_unavailable" }
+  switch (row.state) {
+    case "applied":
+    case "admitted":
+      return { kind: row.state }
+    case "admitting":
+    case "uncertain":
+      return { kind: "outcome_unavailable" }
+    case "refused":
+      switch (row.reason) {
+        case "expired":
+        case "target_closed":
+        case "target_retired":
+        case "turn_conflict":
+        case "not_steerable":
+          return { kind: "refused", reason: row.reason }
+        default:
+          return { kind: "outcome_unavailable" }
+      }
+    case "queued":
+      if (row.expires_at > now) return { kind: "pending" }
+      // A local message cannot reach an engine without a claim. If a previous claim existed,
+      // only reconciliation with its application evidence can establish non-delivery.
+      if (row.attempt !== 0 || row.admitted_by !== null) return { kind: "outcome_unavailable" }
+      transition(ctx, row, "refused", now, { reason: "expired" })
+      unlinkMarker(ctx, row.target_durable_id, row.delivery_id)
+      return { kind: "refused", reason: "expired" }
+  }
+}
+
+export type ReceiptOutcomeRequest = {
+  readonly now: number
+  /** Authenticated principal, never the session claimed in a relayed message body. */
+  readonly principal: string
+  readonly delivery_id: string
+  readonly target_durable_id: string
+  /** Receiver-owned path resolved by the local consumer; never a wire field. */
+  readonly session_path?: string
+}
+
+/** Bounded refusal-only candidates. A claim below, after authorization, owns each notice once. */
+export function refusalNotices(ctx: StoreContext, now: number): readonly RefusalNotice[] {
+  const rows = ctx.sql
+    .all(
+      DELIVERY_COLUMNS,
+      `SELECT ${DELIVERY_COLUMNS.join(", ")} FROM deliveries WHERE state = 'refused' AND reason IN ('expired', 'not_steerable', 'turn_conflict', 'target_closed', 'target_retired') AND ledger_id IS NOT NULL AND updated_at > ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.operation = 'outcome_notice' AND r.delivery_id = deliveries.delivery_id) ORDER BY updated_at LIMIT 32`,
+      [now - GATEWAY_RECEIPT_RETENTION_MS],
+    )
+    .map(rowFrom)
+  return rows.flatMap((row) => {
+    const outcome = currentReceiptOutcome(ctx, row, now)
+    if (outcome.kind !== "refused" || !row.sender.startsWith("device:") || !("session" in row.envelope.origin))
+      return []
+    const prefix = `${row.sender}/`
+    if (!row.ledger_id?.startsWith(prefix)) return []
+    return [
+      {
+        row_id: row.delivery_id,
+        delivery_id: row.ledger_id.slice(prefix.length),
+        device: row.sender.slice("device:".length),
+        session: row.envelope.origin.session,
+        target_durable_id: row.target_durable_id,
+        reason: outcome.reason,
+      },
+    ]
+  })
+}
+
+/** Uses the existing durable pair bucket and receipt retention; a lost notice is repaired by query. */
+export async function claimRefusalNotice(
+  ctx: StoreContext,
+  request: { readonly now: number; readonly notice: RefusalNotice; readonly suppress?: boolean },
+): Promise<boolean> {
+  return await transaction(ctx, "claim_outcome_notice", () => {
+    const n = request.notice
+    const row = selectRow(ctx, n.row_id)
+    if (
+      row === undefined ||
+      row.state !== "refused" ||
+      row.reason !== n.reason ||
+      row.sender !== `device:${n.device}` ||
+      row.ledger_id !== `device:${n.device}/${n.delivery_id}` ||
+      row.target_durable_id !== n.target_durable_id ||
+      !("session" in row.envelope.origin) ||
+      row.envelope.origin.session !== n.session
+    )
+      return false
+    const key = `outcome-notice:${n.device}`
+    const stored = receiptStorageKey(ctx, key, "outcome_notice", n.row_id, request.now)
+    if (
+      ctx.sql.one(
+        ["delivery_id"],
+        "SELECT delivery_id FROM receipts WHERE principal = ? AND operation = 'outcome_notice' AND idempotency_key = ?",
+        [key, stored],
+      ) !== undefined
+    )
+      return false
+    if (
+      !request.suppress &&
+      takePairToken(ctx, { now: request.now, sender_principal: "outcome-notice", target_durable_id: n.device }) !==
+        undefined
+    )
+      return false
+    write(
+      ctx,
+      "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES (?, 'outcome_notice', ?, ?, 'completed', ?, ?, ?, ?, ?)",
+      [
+        key,
+        stored,
+        n.reason,
+        n.row_id,
+        ctx.config.instance_id,
+        request.now,
+        request.now,
+        request.now + GATEWAY_RECEIPT_RETENTION_MS,
+      ],
+    )
+    return true
+  })
+}
+
+/** Query-only. It writes no receipt, admission, marker, or wake, even after retention. */
+export async function receiptOutcome(
+  ctx: StoreContext,
+  request: ReceiptOutcomeRequest,
+  transcripts: Map<string, string> = new Map(),
+): Promise<ReceiptOutcome> {
+  const key = request.principal.startsWith("device:")
+    ? `${request.principal}/${request.delivery_id}`
+    : request.delivery_id
+  const find = () =>
+    selectRows(ctx, "sender = ? AND target_durable_id = ? AND (delivery_id = ? OR ledger_id = ?)", [
+      request.principal,
+      request.target_durable_id,
+      key,
+      key,
+    ])[0]
+  const before = find()
+  if (before === undefined) {
+    // A live RPC admission bypasses intake. Its engine-stamped, device-scoped transcript ID is
+    // still authoritative application evidence; absence proves neither expiry nor admission.
+    if (request.principal.startsWith("device:") && request.session_path !== undefined) {
+      try {
+        if (sessionHasToken(request.session_path, key, transcripts)) return { kind: "applied" }
+      } catch {
+        return { kind: "outcome_unavailable" }
+      }
+    }
+    return { kind: "outcome_unavailable" }
+  }
+  const remember = (row: DeliveryRow, outcome: ReceiptOutcome): ReceiptOutcome => {
+    if (!request.principal.startsWith("session:")) return outcome
+    write(
+      ctx,
+      "UPDATE receipts SET result = json_set(result, '$.outcome', json(?)), updated_at = ? WHERE principal = ? AND operation = 'deliver' AND delivery_id = ? AND status = 'completed' AND expires_at > ? AND json_extract(result, '$.kind') = 'ok' AND COALESCE(json_extract(result, '$.outcome'), '') != ?",
+      [JSON.stringify(outcome), request.now, request.principal, row.delivery_id, request.now, JSON.stringify(outcome)],
+    )
+    return outcome
+  }
+  // A terminal fact needs no filesystem observation and is immutable.
+  if (before.state === "applied" || before.state === "refused")
+    return await transaction(ctx, "receipt_outcome", () => {
+      const row = find()
+      return row === undefined
+        ? { kind: "outcome_unavailable" }
+        : remember(row, currentReceiptOutcome(ctx, row, request.now))
+    })
+  const paths =
+    request.session_path === undefined
+      ? findDiskSessions(join(ctx.config.agent_dir, "sessions"), before.target_durable_id, { id_only: true })
+      : [{ session_path: request.session_path }]
+  let written = false
+  if (paths.length === 1) {
+    try {
+      written = sessionHasToken(paths[0]?.session_path ?? null, engineKey(before), transcripts)
+    } catch {
+      return { kind: "outcome_unavailable" }
+    }
+  }
+  return await transaction(ctx, "receipt_outcome", () => {
+    const row = find()
+    if (row === undefined) return { kind: "outcome_unavailable" }
+    if (row.state === "applied" || row.state === "refused")
+      return remember(row, currentReceiptOutcome(ctx, row, request.now))
+    if (row.state !== before.state || claimFingerprint(row) !== claimFingerprint(before))
+      return { kind: "outcome_unavailable" }
+    if (written) {
+      transition(ctx, row, "applied", request.now)
+      unlinkMarker(ctx, row.target_durable_id, row.delivery_id)
+      return remember(row, { kind: "applied" })
+    }
+    return remember(row, currentReceiptOutcome(ctx, row, request.now))
+  })
+}
+
+/**
+ * `receiptOutcome` for several deliveries of one session, reading its transcript once (#15241 review L2): the holder's
+ * deadline settlement asks this for every expired intake row of a session, as the drain's reconcile pass shares one
+ * transcript read for its rows.
+ */
+export async function receiptOutcomes(
+  ctx: StoreContext,
+  requests: readonly ReceiptOutcomeRequest[],
+): Promise<readonly ReceiptOutcome[]> {
+  const transcripts = new Map<string, string>()
+  const outcomes: ReceiptOutcome[] = []
+  for (const request of requests) outcomes.push(await receiptOutcome(ctx, request, transcripts))
+  return outcomes
+}
+
 /**
  * Receiver barrier pass. Claimant liveness and the transcript are read BEFORE the lock (both can
  * be slow), then applied under `BEGIN IMMEDIATE` only to rows whose claim is still the one that
  * was judged. Only state changes are written, so a pass that finds nothing new writes nothing.
+ *
+ * A claim whose claimant is gone (dead, or the runtime that released the session) is let go: applied when the
+ * transcript holds it, queued again while its TTL lasts, and refused `expired` past it, so a delivery a dead host held
+ * is never handed to the session long after its sender stopped waiting (#14558). A caller that runs no runtime for the
+ * target (`self: null`, the carrier before it opens a session) lets go only those claims, so a claim nobody can
+ * finish never keeps a session from being opened for it (#15674).
  */
 export async function reconcile(ctx: StoreContext, request: ReconcileRequest): Promise<ReconcileOutcome> {
   const target = request.target_durable_id
-  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" }>()
+  const own = (row: DeliveryRow): boolean =>
+    row.admitted_by !== null && request.self !== null && sameProcess(row.admitted_by, request.self)
+  const verdicts = new Map<string, { readonly fingerprint: string; readonly to: DeliveryState | "dual" | "expired" }>()
   const transcripts = new Map<string, string>()
   const deadClaimants = new Map<string, boolean>()
   let releases: ReadonlyMap<string, number> | undefined
@@ -1031,7 +1338,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     return releases
   }
   for (const row of selectRows(ctx, "target_durable_id = ? AND state IN ('admitting', 'admitted')", [target])) {
-    if (row.admitted_by === null || sameProcess(row.admitted_by, request.self)) continue
+    if (row.admitted_by === null || own(row)) continue
     const key = JSON.stringify(row.admitted_by)
     let dead = deadClaimants.get(key)
     if (dead === undefined) {
@@ -1043,7 +1350,9 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       ? "dual"
       : sessionHasToken(request.session_path, engineKey(row), transcripts)
         ? "applied"
-        : "queued"
+        : row.expires_at <= request.now
+          ? "expired"
+          : "queued"
     verdicts.set(row.delivery_id, { fingerprint: claimFingerprint(row), to })
   }
   // A row taken in from another device may already be in the transcript under its ledger key: the same delivery reached
@@ -1071,7 +1380,7 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         }
         continue
       }
-      if (row.admitted_by !== null && sameProcess(row.admitted_by, request.self)) {
+      if (own(row)) {
         const key = engineKey(row)
         to = emitted.has(key) ? "applied" : pending.has(key) ? "admitted" : "queued"
       } else if (row.admitted_by === null) {
@@ -1080,6 +1389,11 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
         const verdict = verdicts.get(row.delivery_id)
         if (verdict === undefined || verdict.fingerprint !== claimFingerprint(row) || verdict.to === "dual") {
           dual.push(row.delivery_id)
+          continue
+        }
+        if (verdict.to === "expired") {
+          transition(ctx, row, "refused", request.now, { reason: "expired" })
+          transitions.push({ delivery_id: row.delivery_id, from: row.state, to: "refused" })
           continue
         }
         to = verdict.to
@@ -1133,8 +1447,16 @@ export async function recordOutcome(ctx: StoreContext, request: RecordOutcomeReq
     else {
       write(
         ctx,
-        "UPDATE deliveries SET admission_kind = ?, wait_kind = ?, turn_epoch = ?, updated_at = ? WHERE delivery_id = ?",
-        [outcome.admission_kind, outcome.wait_kind ?? null, outcome.turn_epoch, request.now, row.delivery_id],
+        "UPDATE deliveries SET admission_kind = ?, wait_kind = ?, reason = ?, turn_epoch = ?, mode_effective = COALESCE(?, mode_effective), updated_at = ? WHERE delivery_id = ?",
+        [
+          outcome.admission_kind,
+          outcome.wait_kind ?? null,
+          storedReasonOf(outcome.admission_kind === "held" ? outcome.engine_turn_cap : undefined),
+          outcome.turn_epoch,
+          outcome.mode_effective ?? null,
+          request.now,
+          row.delivery_id,
+        ],
       )
       if (row.state !== outcome.kind) transition(ctx, row, outcome.kind, request.now)
     }
@@ -1173,116 +1495,7 @@ export async function refuseReturned(
   })
 }
 
-export async function completeReceipt(
-  ctx: StoreContext,
-  request: {
-    readonly now: number
-    readonly principal: string
-    readonly idempotency_key: string
-    readonly result: unknown
-  },
-): Promise<boolean> {
-  return await transaction(
-    ctx,
-    "complete_receipt",
-    () =>
-      write(
-        ctx,
-        "UPDATE receipts SET status = 'completed', result = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ? AND status = 'prepared' AND owner_instance = ?",
-        [
-          JSON.stringify(request.result),
-          request.now,
-          request.principal,
-          request.idempotency_key,
-          ctx.config.instance_id,
-        ],
-      ) === 1,
-  )
-}
-
-export async function abandonReceipt(
-  ctx: StoreContext,
-  request: {
-    readonly now: number
-    readonly principal: string
-    readonly idempotency_key: string
-    readonly error_note: string
-  },
-): Promise<boolean> {
-  return await transaction(
-    ctx,
-    "abandon_receipt",
-    () =>
-      write(
-        ctx,
-        "UPDATE receipts SET status = 'uncertain', error_note = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ? AND status = 'prepared' AND owner_instance = ?",
-        [request.error_note, request.now, request.principal, request.idempotency_key, ctx.config.instance_id],
-      ) === 1,
-  )
-}
-
-/** `result` is the stored result of a completed receipt, null for one that has not recorded it. */
-export type DeliveryReceipt = {
-  readonly args_hash: string
-  readonly completed: boolean
-  readonly result: unknown
-  readonly target_durable_id: string
-  readonly binding_revision: number | null
-}
-
-/**
- * An unexpired delivery receipt with the facts of its row the receipt's arguments hash was taken
- * over; null otherwise. A plain read (no write lock): it lets a binding that has since closed still
- * answer a retry of an event it delivered. A receipt that has not recorded its result goes through
- * `recoverDelivery`.
- */
-export function deliveryReceipt(
-  ctx: StoreContext,
-  request: { readonly now: number; readonly principal: string; readonly idempotency_key: string },
-): DeliveryReceipt | null {
-  const receipt = selectReceipt(ctx, request.principal, request.idempotency_key)
-  if (receipt === undefined || receipt.expires_at <= request.now || receipt.delivery_id === null) return null
-  const row = selectRow(ctx, receipt.delivery_id)
-  if (row === undefined) return null
-  const completed = receipt.status === "completed" && receipt.result !== null
-  return {
-    args_hash: receipt.args_hash,
-    completed,
-    result: completed ? JSON.parse(receipt.result as string) : null,
-    target_durable_id: row.target_durable_id,
-    binding_revision: row.binding_revision,
-  }
-}
-
-/**
- * A retry under an existing delivery receipt, answered exactly as a retried send is
- * (`classifyReceipt`): a decided row replays its outcome and completes the receipt, an undecided one
- * stays in progress or uncertain. Admits nothing; null when no unexpired receipt exists.
- */
-export async function recoverDelivery(
-  ctx: StoreContext,
-  request: {
-    readonly now: number
-    readonly principal: string
-    readonly idempotency_key: string
-    readonly args_hash: string
-  },
-): Promise<EnqueueOutcome | null> {
-  return await transaction(ctx, "recover_delivery", () => {
-    const receipt = selectReceipt(ctx, request.principal, request.idempotency_key)
-    if (receipt === undefined || receipt.expires_at <= request.now) return null
-    return classifyReceipt(
-      ctx,
-      {
-        now: request.now,
-        sender_principal: request.principal,
-        endpoint_kind: null,
-        receipt: { idempotency_key: request.idempotency_key, args_hash: request.args_hash },
-      },
-      receipt,
-    )
-  })
-}
+export { completeReceipt, abandonReceipt } from "./delivery-receipts"
 
 export function deliveryView(
   ctx: StoreContext,
@@ -1309,12 +1522,7 @@ export function isReferenced(ctx: StoreContext, durableId: string): boolean {
     ])?.n ?? 0,
   )
   if (open > 0) return true
-  const bindings = Number(
-    ctx.sql.one(["n"], "SELECT COUNT(*) AS n FROM bindings WHERE session_durable_id = ? AND status = 'active'", [
-      durableId,
-    ])?.n ?? 0,
-  )
-  return bindings > 0 || markerNames(ctx, durableId).length > 0
+  return markerNames(ctx, durableId).length > 0
 }
 
 export function journalMode(ctx: StoreContext): string {
@@ -1405,9 +1613,6 @@ export async function migrateLegacyMailboxes(ctx: StoreContext, now: number): Pr
           created_at: Number.isFinite(accepted) ? accepted : now,
           updated_at: now,
           expires_at: now + QUEUED_TTL_MS,
-          binding_id: null,
-          binding_revision: null,
-          actor_user_id: null,
         })
         createMarker(ctx, item.target, deliveryId, true)
         count++
