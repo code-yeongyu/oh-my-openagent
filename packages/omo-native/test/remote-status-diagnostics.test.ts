@@ -1,3 +1,4 @@
+import { readPendingDeviceServiceUpdate } from "../../device-service-core/src/index"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,7 +16,11 @@ const tempState = (): string => {
   return dir
 }
 
-const signedIn = async () => ({ exitCode: 0, stdout: JSON.stringify({ signedIn: true, device: { id: "d1", name: "WinPC" }, refreshState: "ok" }), stderr: "" })
+const signedIn = async () => ({
+  exitCode: 0,
+  stdout: JSON.stringify({ signedIn: true, device: { id: "d1", name: "WinPC" }, refreshState: "ok" }),
+  stderr: "",
+})
 
 describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
   test("omo#16122: reports disabled Windows scheduled task explicitly when service is not running", async () => {
@@ -25,6 +30,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
     const deps: RemoteCommandDependencies = {
       accountShow: signedIn,
       stateDir,
+      readPendingUpdate: readPendingDeviceServiceUpdate,
       connect: async () => {
         throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" })
       },
@@ -78,6 +84,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
     const base: Omit<RemoteCommandDependencies, "output"> = {
       accountShow: signedIn,
       stateDir,
+      readPendingUpdate: readPendingDeviceServiceUpdate,
       connect: async () => {
         throw new Error("unused")
       },

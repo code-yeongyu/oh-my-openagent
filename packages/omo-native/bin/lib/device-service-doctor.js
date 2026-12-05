@@ -1,11 +1,11 @@
 // @ts-check
-// omo#16122, omo#16139: non-blocking device-service diagnostics for `omo doctor`.
+// omo#16122, omo#16139: non-blocking device-service diagnostics for the doctor command.
 // Emits findings only when a real defect is observed (Windows \OmO\RelayDaemon task disabled, or a
 // downloaded device-service release newer than the running version), so healthy output stays silent.
 import { spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
+import { userHomeDir } from "./agent-dir.js"
 import { finding } from "./diagnostics-findings.js"
 
 const ENABLE_CMD = 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE'
@@ -131,7 +131,10 @@ function findPendingUpdate(stateDir) {
     }
   }
   const update = readJson(join(stateDir, "update", "update.json"))
-  const target = typeof update?.target_version === "string" && SEMVER_RE.test(update.target_version) ? update.target_version : undefined
+  const target =
+    typeof update?.target_version === "string" && SEMVER_RE.test(update.target_version)
+      ? update.target_version
+      : undefined
   if (target !== undefined && compareSemver(target, running) > 0) {
     if (best === undefined || compareSemver(target, best) >= 0) best = target
   }
@@ -144,8 +147,8 @@ function findPendingUpdate(stateDir) {
  */
 export function deviceServiceDoctorFindings(options = {}) {
   const env = options.env ?? process.env
-  const homeDir = options.homeDir ?? homedir()
   const platform = options.platform ?? process.platform
+  const homeDir = options.homeDir ?? userHomeDir(env, platform)
   const stateDir = options.stateDir ?? resolveStateDir(env, homeDir, platform)
   const findings = []
 

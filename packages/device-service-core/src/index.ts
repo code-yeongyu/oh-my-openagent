@@ -38,7 +38,6 @@ export { deviceServiceHost } from "./release/acquire.ts"
 export {
   type PendingDeviceServiceUpdate,
   readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_DISABLED_NOTICE,
   WINDOWS_RELAY_TASK_ENABLE_COMMAND,
   type WindowsTaskState,
 } from "./service-diagnostics.ts"

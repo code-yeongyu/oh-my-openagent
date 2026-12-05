@@ -10,6 +10,9 @@ import {
   runCommand,
   SessionHostLaunch,
   queryWindowsRelayTask,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  type WindowsTaskState,
   uninstallColdWake,
   type UnitState,
 } from "../device-service-core/src/index.ts"
@@ -173,4 +176,9 @@ export async function applyColdWake(
   return outcome
 }
 
-export { queryWindowsRelayTask }
+export {
+  queryWindowsRelayTask,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  type WindowsTaskState,
+}

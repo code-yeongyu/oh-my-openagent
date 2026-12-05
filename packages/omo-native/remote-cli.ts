@@ -1,7 +1,7 @@
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
-import { applyColdWake, type ColdWake, queryWindowsRelayTask } from "./remote-cold-wake"
+import { applyColdWake, type ColdWake, queryWindowsRelayTask, readPendingDeviceServiceUpdate } from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
 import { refusalLines } from "./remote-render"
@@ -105,6 +105,7 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
       ...(windowsTaskState === undefined ? {} : { windowsTaskState }),
+      readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,
   )

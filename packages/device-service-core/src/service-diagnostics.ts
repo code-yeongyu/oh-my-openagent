@@ -6,8 +6,6 @@ export type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
 
 export const WINDOWS_RELAY_TASK_ENABLE_COMMAND = 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE'
 
-export const WINDOWS_RELAY_TASK_DISABLED_NOTICE = `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${WINDOWS_RELAY_TASK_ENABLE_COMMAND}`
-
 export type PendingDeviceServiceUpdate = {
   readonly downloadedVersion: string
   readonly runningVersion: string
@@ -44,11 +42,7 @@ export function readPendingDeviceServiceUpdate(
 ): PendingDeviceServiceUpdate | undefined {
   const ownerVersion = readJsonRecord(join(stateDir, "owner.info"))?.["version"]
   const running =
-    runningVersion !== undefined
-      ? runningVersion
-      : typeof ownerVersion === "string"
-        ? ownerVersion
-        : undefined
+    runningVersion !== undefined ? runningVersion : typeof ownerVersion === "string" ? ownerVersion : undefined
   if (running === undefined || !SEMVER_RE.test(running)) return undefined
 
   let best: string | undefined

@@ -10,9 +10,6 @@ import {
   deviceServiceStateDir,
   exitCodeOf,
   LocalApiError,
-  readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_DISABLED_NOTICE,
-  type WindowsTaskState,
   SESSION_ROW_STATES,
   type SessionFilter,
   type SessionRowState,
@@ -23,7 +20,12 @@ import {
   remoteClientForPerson,
 } from "../omo-senpi/src/components/remote/index"
 import { readAccountInProcess } from "./account-show"
-import type { LocalStatus } from "./remote-cold-wake"
+import {
+  type LocalStatus,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  type WindowsTaskState,
+} from "./remote-cold-wake"
 import packageJson from "./package.json" with { type: "json" }
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
@@ -80,6 +82,8 @@ export interface RemoteCommandDependencies {
   readonly localUnits?: LocalStatus
   /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
   readonly windowsTaskState?: WindowsTaskState
+  /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
+  readonly readPendingUpdate?: (stateDir: string, runningVersion: string) => PendingDeviceServiceUpdate | undefined
   /** `send <target> -`: the message text from stdin; this process's stdin by default. Test seam (omo#13905). */
   readonly readStdin?: () => Promise<string>
 }
@@ -281,7 +285,7 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
       return show(
         await client.service.status(),
         (status) => {
-          const pending = readPendingDeviceServiceUpdate(dependencies.stateDir, status.service_version)
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
           const extra: (readonly [string, string])[] = [
             ...(local === undefined ? [] : localRows(local)),
             ...(pending === undefined
@@ -296,7 +300,7 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
           return statusLines(status, status.service_version, extra)
         },
         (status) => {
-          const pending = readPendingDeviceServiceUpdate(dependencies.stateDir, status.service_version)
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
           return {
             ...status,
             ...(local === undefined ? {} : { local }),
@@ -349,6 +353,8 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
   }
 }
 
+const WINDOWS_RELAY_TASK_DISABLED_NOTICE =
+  'The OmO device service\'s scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE'
 const NOT_RUNNING = "The OmO device service is not running on this device."
 
 // A next action names an SDK member (B1, R7); the CLI shows the verb that runs it.

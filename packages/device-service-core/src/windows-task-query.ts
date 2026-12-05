@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process"
 import type { WindowsTaskState } from "./service-diagnostics.ts"
 
 const QUERY_TASK_SCRIPT = `
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'stop'
 $service = New-Object -ComObject Schedule.Service
 $service.Connect()
 try {
