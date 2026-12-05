@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRemoteClient } from "../../remote/client"
-import { anchorMatches, followRemote, remoteReady } from "./remote-ops"
+import { followRemote } from "./follow-remote"
+import { anchorMatches, remoteReady } from "./remote-ops"
 import type { JsonObject, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { fakeRemoteClient } from "../thread-remote-fixture"
 
@@ -737,7 +738,7 @@ describe("remoteReady: no device service is not set up, a failing one is an outa
         client,
         chain: { stamp: (record) => record },
       })
-      expect("kind" in ready && ready.error.code).toBe("host_unavailable")
+      expect("kind" in ready && ready.error.code).toBe("device_service_unavailable")
       expect("kind" in ready ? ready.error.details?.["state"] : "ready").toBeUndefined()
     } finally {
       client.close()

@@ -71,6 +71,28 @@ async function admitted(sent: readonly Sent[], count: number): Promise<void> {
   }
 }
 
+// #15011: the receiving engine admits one delivery per delivery id (admit_external_message answers already_admitted for
+// an id its history holds). A keyed delivery's id is derived from the sender and the key, so a repeat from another
+// process, whose gateway store holds no receipt, reaches the holder under the id it already admitted.
+// Held (held-answers.ts send-derived-id-remote): dev's random delivery id until slice T1b derives it on both legs.
+describe("a keyed delivery to another device is named as dev names it while its id is held", () => {
+  test("#given a keyed delivery #when a second process with an empty store sends it again #then the two admit records carry two delivery ids, as dev answers", async () => {
+    const a = account()
+    await transport(a.remote).relay.deliver(delivery("once", "k-same"))
+    await transport(a.remote).relay.deliver(delivery("once", "k-same"))
+    const ids = admits(a.sent).map((record) => record["deliveryId"])
+    expect({ admits: ids.length, ids: new Set(ids).size }).toEqual({ admits: 2, ids: 2 })
+  })
+
+  test("#given two unkeyed-looking deliveries under different keys #when each is sent #then their delivery ids differ", async () => {
+    const a = account()
+    await transport(a.remote).relay.deliver(delivery("one", "k-1"))
+    await transport(a.remote).relay.deliver(delivery("two", "k-2"))
+    const ids = admits(a.sent).map((record) => record["deliveryId"])
+    expect(new Set(ids).size).toBe(2)
+  })
+})
+
 describe("a delivery the receiver's open draft holds is queued at once, like a same-device one, and re-sent in the background", () => {
   // omo#14130 review H1: the call's budget bounds the call, never the background re-sends it queued.
   test("#given a held delivery sent inside a call whose budget is already spent #when it is re-sent in the background #then the re-send carries no inherited deadline and still goes out", async () => {
@@ -588,6 +610,59 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
   })
+
+  // #15271: a re-send under the same id (a lost reply, a second sender process) is answered already_admitted; the hold
+  // b's get_state reports still holds the message, so the deduplicated answer names it like the first one did.
+  test("#given b's session is held by an interrupted run and already admitted the delivery #when the retry reaches b #then the deduplicated send still waits on that hold on b", async () => {
+    const a = account({
+      engine: { ...ENGINE, pending: 0 },
+      liveState: { paused: true, holds: [{ kind: "session_hold", key: "interrupted-run" }] },
+      admitOutcome: {
+        kind: "ok" as const,
+        response: {
+          type: "response",
+          command: "admit_external_message",
+          success: true,
+          data: { kind: "already_admitted", turnId: "4" },
+        },
+      },
+    })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("to a held b, again", "k-held-again"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      deduplicated: true,
+      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+    })
+    relay.dispose()
+  })
+
+  test("#given b's engine answers held behind its engine-turn cap (senpi#7138) #when a message is sent #then the send is queued waiting on that cap on b, by name, never started", async () => {
+    const a = account({
+      engine: { ...ENGINE, pending: 0 },
+      admitOutcome: {
+        kind: "ok" as const,
+        response: {
+          type: "response",
+          command: "admit_external_message",
+          success: true,
+          data: { kind: "held", turnId: "8", engineTurnCap: { reason: "cap-per-resume-window", count: 8 } },
+        },
+      },
+    })
+    const { relay } = transport(a.remote)
+    expect(await relay.deliver(delivery("to a capped b", "k-cap"))).toMatchObject({
+      kind: "ok",
+      device: "b",
+      delivery: {
+        kind: "queued",
+        queue_position: 1,
+        waiting_on: { kind: "engine_turn_cap", reason: "cap-per-resume-window", count: 8, device: "b" },
+      },
+    })
+    expect(admits(a.sent)).toHaveLength(1)
+    relay.dispose()
+  })
 })
 
 describe("a listing row whose device left the roster is refused, never resolved onto another device", () => {
@@ -633,4 +708,49 @@ describe("a listing row whose device left the roster is refused, never resolved 
       expect(a.sent).toEqual([])
     },
   )
+})
+
+// #14358: b refuses the admission engine_capability_missing and names attach_required (the port already re-attached and
+// sent it once more): the send answers host_unavailable naming the cause, never "update omo and senpi".
+describe("an admission refused engine_capability_missing that names its cause", () => {
+  function refusing(detail: string | undefined) {
+    const a = account({ engine: { ...ENGINE, pending: 0 } })
+    const refusal = {
+      kind: "refused" as const,
+      reason: "engine_capability_missing",
+      ...(detail === undefined ? {} : { detail }),
+    }
+    const remote = {
+      ...a.remote,
+      sessions: {
+        ...a.remote.sessions,
+        sessionCommand: (...args: Parameters<typeof a.remote.sessions.sessionCommand>) =>
+          args[2]["type"] === "admit_external_message"
+            ? Promise.resolve(refusal)
+            : a.remote.sessions.sessionCommand(...args),
+      },
+    }
+    return transport(remote).relay
+  }
+
+  test("#given b refuses the admission naming attach_required #when a message is sent #then it answers host_unavailable naming the cause", async () => {
+    const relay = refusing("attach_required")
+    expect(await relay.deliver(delivery("to a session b serves from a terminal", "cm-attach"))).toMatchObject({
+      kind: "error",
+      error: {
+        code: "host_unavailable",
+        details: { device: "b", reason: "engine_capability_missing", cause: "attach_required" },
+      },
+    })
+    relay.dispose()
+  })
+
+  test("#given b refuses the admission naming no cause #when a message is sent #then it stays unsupported", async () => {
+    const relay = refusing(undefined)
+    expect(await relay.deliver(delivery("to an old engine", "cm-old"))).toMatchObject({
+      kind: "error",
+      error: { code: "unsupported" },
+    })
+    relay.dispose()
+  })
 })
