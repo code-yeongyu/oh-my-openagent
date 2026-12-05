@@ -7,29 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.1.97] - 2026-12-05
+## [5.1.99] - 2026-12-05
 
 ### Changed
 
 - omo now runs on senpi 2026.12.5. A ChatGPT account you signed out of no longer
   counts as a connected provider, and on macOS process checks no longer spawn `ps`. ([#16208](https://github.com/code-yeongyu/oh-my-openagent/pull/16208))
-- `omo setup`, `omo update` and `omo --version` answer from the omo SDK's install calls (`install.setup.detect`, `.plan` and `.apply`, `install.update`, `install.version`). What each command prints and its exit code are unchanged. ([#16201](https://github.com/code-yeongyu/oh-my-openagent/pull/16201))
 
 ### Added
 
-- The omo SDK serves application topics: `deviceService.topics.send({ device, topic, body })` sends a JSON message to a topic on one of the account's devices, and `deviceService.topics.subscribe({ topic, afterSeq? })` streams this device's messages on a topic in seq order, ending with the seq to resume after. A person or a script may call them; an agent session, a connector and a service are refused (`sender_not_allowed`). ([#16204](https://github.com/code-yeongyu/oh-my-openagent/pull/16204))
-- `omo remote topic send <device> <topic> <json|->` and `omo remote topic watch <topic> [--after SEQ] [--count N] [--json]` run the same calls from a terminal. ([#16204](https://github.com/code-yeongyu/oh-my-openagent/pull/16204))
-- `@oh-my-opencode/device-service-core`: application topics over the existing device service. `sendApplicationTopicMessage` sends a named topic message through the service's `mesh.message` op, `registerApplicationTopic` takes one consumer's ordered, resumable delivery from the service-owned inbox, and `readApplicationTopicInbox` reads that inbox. No second relay process is needed (refs #16192). ([#16199](https://github.com/code-yeongyu/oh-my-openagent/pull/16199))
 - The one-line installer writes a receipt beside the binary (`.omo-install.json`, with a `schema` field) as well as `~/.omo/install.json`, so each install has its own. A program that installs OmO into its own directory reads that one file to find the binary and its version; `docs/reference/omo-install-contract.md` says what it may rely on. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
-- List registered agent directories with `omo remote endpoints` or
-  `sdk.deviceService.endpoints()`. Withdraw one registration with
-  `omo remote endpoints forget <agent-dir>` or
-  `sdk.deviceService.unregisterEndpoint({ agentDir })`, preserving its files.
-  Withdrawing the current agent directory requires `--force` or `force: true`. ([#16194](https://github.com/code-yeongyu/oh-my-openagent/pull/16194))
 
 ### Fixed
 
-- Thread `message` aliases now apply the same structured input boundary as `prompt`, and connector self reads return the same refusal for `thread` and `thread_id`. Deadline parity evidence now checks every declared delivery and wake effect. The build and disclosure owners retain their existing runtime limits, assertions, and source freshness. ([#16200](https://github.com/code-yeongyu/oh-my-openagent/pull/16200))
 - The install receipt states the running version after `omo update`: the standalone binary corrects a receipt that names it each time it starts. Before, the receipt kept the version from the day of the install. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
 - `install.sh` writes a receipt that is valid JSON when the install path holds a quote, a backslash or a control character. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
 
