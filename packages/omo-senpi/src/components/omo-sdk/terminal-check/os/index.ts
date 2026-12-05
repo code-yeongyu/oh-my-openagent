@@ -1,3 +1,4 @@
+import { isatty } from "node:tty"
 import type { TerminalPorts } from "../ports"
 import { darwinTerminalPorts } from "./darwin"
 import { darwinNative } from "./darwin-native"
@@ -23,6 +24,10 @@ export async function realTerminalPorts(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<TerminalPorts> {
   if (process.platform === "linux") return linuxTerminalPorts(env)
-  if (process.platform === "darwin") return darwinTerminalPorts(await darwinNative(), env, process.getuid?.() ?? -1)
+  if (process.platform === "darwin") {
+    // Piped stdio already fails step 1. This negative check never admits a caller or substitutes for libproc.
+    if (!isatty(0) || !isatty(1)) return { ...refuseEverywhere(env), identityPlatform: "darwin" }
+    return darwinTerminalPorts(await darwinNative(), env, process.getuid?.() ?? -1)
+  }
   return refuseEverywhere(env)
 }
