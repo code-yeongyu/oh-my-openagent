@@ -17,10 +17,8 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) expandEnvVars
     "packages/claude-code-compat-core/src/features/claude-code-mcp-loader/env-expander.ts": ["expandEnvVars"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) formatLoadedServersForToast
-    "packages/claude-code-compat-core/src/features/claude-code-mcp-loader/loader.ts": ["formatLoadedServersForToast"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) resolveActualInstallPath, loadPluginManifest
-    "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/discovery.ts": ["resolveActualInstallPath", "loadPluginManifest"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) loadPluginManifest
+    "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/discovery.ts": ["loadPluginManifest"],
     // pre-existing at origin dev 4686e425b5: unused export(s) loadPluginAgents, loadPluginMcpServers, loadPluginHooksConfigs
     "packages/claude-code-compat-core/src/features/claude-code-plugin-loader/loader.ts": ["loadPluginAgents", "loadPluginMcpServers", "loadPluginHooksConfigs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) bunWrite

@@ -13,11 +13,11 @@ const record = (value: unknown): value is Record<string, unknown> =>
  * The delivery ids the session's newest `session-closed` record handed back unread (omo#14313), read from the shutting
  * session's own entries; `[]` when it names none.
  */
-export function returnedAtClose(eventCtx: unknown): readonly string[] {
+export async function returnedAtClose(eventCtx: unknown): Promise<readonly string[]> {
   const manager = record(eventCtx) ? eventCtx["sessionManager"] : undefined
   const getEntries = record(manager) ? manager["getEntries"] : undefined
   if (typeof getEntries !== "function") return []
-  const entries = getEntries.call(manager) as readonly SessionEntry[]
+  const entries = (await getEntries.call(manager)) as readonly SessionEntry[]
   for (let index = entries.length - 1; index >= 0; index--) {
     const entry = entries[index]
     if (entry?.type !== "custom" || entry.customType !== SESSION_CLOSED_ENTRY || !record(entry.data)) continue

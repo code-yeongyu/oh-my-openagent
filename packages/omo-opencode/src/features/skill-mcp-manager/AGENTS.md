@@ -54,7 +54,6 @@ interface SkillMcpManagerState {
 | `stdio-client.ts` | Stdio transport factory |
 | `http-client.ts` | HTTP transport factory |
 | `cleanup.ts` | SIGINT/SIGTERM handlers, idle timer (60s interval, 5min TTL) |
-| `oauth-handler.ts` | OAuth token management, refresh, step-up (403 scope escalation) |
 | `env-cleaner.ts` | Filter npm/pnpm/yarn config + 25+ secret patterns (_KEY, _SECRET, _TOKEN) |
 | `error-redaction.ts` | Redact sensitive data from error messages before logging |
 
@@ -102,7 +101,7 @@ class SkillMcpManager {
 ## RETRY SEMANTICS
 
 - `getOrCreateClientWithRetry()` — 3 attempts with force reconnect on failure
-- `withOperationRetry()` — OAuth-aware wrapper: step-up on 403, token refresh on 401
+- `withOperationRetry()` — reconnects on "not connected"; OAuth refresh and step-up happen per request in the core OAuth fetch (`mcp-client-core/src/skill-mcp-manager/oauth-fetch.ts`)
 
 ## SECURITY
 
