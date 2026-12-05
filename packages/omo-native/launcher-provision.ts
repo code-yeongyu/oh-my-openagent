@@ -1,0 +1,39 @@
+import { dirname } from "node:path"
+import {
+  materializeProvisionedExecutable,
+  provisionEmbeddedRuntime,
+  type EmbeddedFile,
+  type EmbeddedManifest,
+} from "./compile-runtime"
+import { releaseAssetName } from "./compiled-update"
+import { releaseVersionOf } from "./compiled-update-install"
+import { reconcileInstallReceipts } from "./install-receipt"
+
+/**
+ * What a start from an installed launcher leaves on disk before it answers anything, the informational
+ * `--version` / `-v` included: the runtime this build embeds, unpacked; the runtime's own copy of the
+ * executable; and install receipts that state this build.
+ *
+ * It runs before the fast path on purpose. The release smoke test asserts the provisioned binary exists after
+ * `--version`, and the installers and `omo update` all end with `<launcher> --version`: that one start is what
+ * makes the runtime ready and the receipt true before any of them returns. An already-provisioned install pays
+ * a marker read, two stats and at most two small receipt reads.
+ */
+export async function provisionLauncher(input: {
+  readonly manifest: EmbeddedManifest
+  readonly embedded: EmbeddedFile[]
+  /** The installed binary this process was started as. */
+  readonly launcher: string
+  /** The runtime's copy of the executable, under `<home>/.omo/binary-runtime/<version>/`. */
+  readonly runtime: string
+  readonly home: string
+}): Promise<void> {
+  await provisionEmbeddedRuntime(input.manifest, input.embedded, dirname(input.runtime))
+  materializeProvisionedExecutable(input.launcher, input.runtime)
+  reconcileInstallReceipts({
+    launcher: input.launcher,
+    version: releaseVersionOf(input.manifest.omoAiVersion),
+    asset: releaseAssetName(input.manifest.releaseTarget, process.platform, process.arch),
+    home: input.home,
+  })
+}

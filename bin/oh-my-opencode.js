@@ -11,6 +11,7 @@ import {
   getPlatformPackageCandidates,
   getBinaryPath,
   getPackageBareName,
+  packageRootFromModuleUrl,
   resolvePlatformPackageBaseName,
 } from "./platform.js"
 
@@ -92,7 +93,7 @@ function getWrapperPackageName() {
 }
 
 function getWrapperPackageRoot() {
-  return fileURLToPath(new URL("..", import.meta.url))
+  return packageRootFromModuleUrl(import.meta.url)
 }
 
 function readInstallerCommand(args) {
