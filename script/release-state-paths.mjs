@@ -52,11 +52,22 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
 
+// The committed config schemas the documented raw URL serves (#13256): only the release writes them (the stamp runs
+// `bun script/build-schema.ts assets`), so they describe the last release. No code reads them at run time; the
+// release-state pull request's build job (ubuntu) compares them with a fresh generator run, and
+// verify-release-stamp-tree.mjs rebuilds them at a pinned stamp.
+export const RELEASE_SCHEMA_FILES = ["assets/omo.schema.json", "assets/oh-my-opencode.schema.json"]
+
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
+
+export const isReleaseSchemaPath = (path) => RELEASE_SCHEMA_FILES.includes(path)
 
 export function isReleaseStatePath(path) {
   return (
-    matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path) || matches(LINUX_VERIFIED_GENERATED_PATHS, path)
+    matches(PROSE_PATHS, path) ||
+    matches(VERSION_STAMPED_PATHS, path) ||
+    matches(LINUX_VERIFIED_GENERATED_PATHS, path) ||
+    isReleaseSchemaPath(path)
   )
 }
 

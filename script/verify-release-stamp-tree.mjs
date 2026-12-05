@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process"
 import { lstatSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isGeneratedReleasePath, isReleaseNotesPath, stampRefusals, versionRefusals } from "./release-state-paths.mjs"
+import {
+  isGeneratedReleasePath,
+  isReleaseNotesPath,
+  isReleaseSchemaPath,
+  stampRefusals,
+  versionRefusals,
+} from "./release-state-paths.mjs"
 
 const [pin, stamp, version, nativeVersion] = process.argv.slice(2)
 const run = (cmd, args, cwd = process.cwd()) =>
@@ -49,7 +55,7 @@ try {
 
 // A path matching a bundle glob is not evidence. Remove changed outputs so a
 // generator that silently ignores a forged/extra file cannot validate it.
-for (const path of changed.filter(isGeneratedReleasePath)) {
+for (const path of changed.filter((path) => isGeneratedReleasePath(path) || isReleaseSchemaPath(path))) {
   if (!git("ls-tree", pin, "--", path) || !lstatSync(path).isFile())
     throw new Error(`unsupported generated output: ${path}`)
   rmSync(path)
@@ -60,6 +66,8 @@ run("node", ["packages/omo-senpi/plugin/scripts/build-extension.mjs"])
 run("bun", ["script/build-codex-install.ts"])
 run("bun", ["script/build-service-auth.ts"])
 run("bun", ["script/build-remote-sdk.ts"])
+// The committed config schemas are the release's own output (#13256), rebuilt here whether or not the stamp changed them.
+run("bun", ["script/build-schema.ts", "assets"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-extension.mjs", "--check"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-install.mjs", "--check"])
 run("bun", ["run", "bundle-inputs:check"])

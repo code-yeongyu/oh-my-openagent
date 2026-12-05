@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { z } from "zod"
 
 import { OmoTaskSettingsLayerSchema, OmoTaskSettingsSchema, resolveOmoTaskSettings, type OmoTaskSettings } from "./task"
 import { OmoConfigSchema } from "./config"
+
+// The JSON Schema the omo schema generator (script/build-omo-schema-document.ts) derives from OmoConfigSchema, with its
+// options. Not the committed assets/omo.schema.json: that file describes the last release (#13256).
+const generatedOmoJsonSchema = () => z.toJSONSchema(OmoConfigSchema, { target: "draft-7", unrepresentable: "any" })
 
 // 0 is the unbounded sentinel for the concurrency/residency caps: the engine already maps it to
 // Infinity (TaskConcurrency.getLimit) and to "admit every child" (residency admission), so the
@@ -24,7 +29,7 @@ describe("OmoTaskSettingsSchema zero-as-unlimited concurrency", () => {
   })
 
   test("#given generated schema #when global concurrency values validate #then zero and four pass and negative one fails", async () => {
-    const schemaText = await Bun.file("assets/omo.schema.json").text()
+    const schemaText = JSON.stringify(generatedOmoJsonSchema(), null, 2)
     expect(schemaText).toContain('"global_concurrency"')
     expect(schemaText).toContain('"minimum": 0')
     expect(OmoTaskSettingsSchema.safeParse({ global_concurrency: 4 }).success).toBe(true)
@@ -471,7 +476,7 @@ describe("OmoTaskSettingsSchema shared-daemon keys", () => {
 
   test("#given the generated json schema #when the daemon keys are looked up #then auto and the runner enum are published", async () => {
     // given
-    const schema: unknown = JSON.parse(await Bun.file("assets/omo.schema.json").text())
+    const schema: unknown = generatedOmoJsonSchema()
 
     // when
     const task = taskProperties(schema)
@@ -488,6 +493,6 @@ function taskProperties(schema: unknown): Record<string, unknown> {
   const definitions = schema as { $defs?: Record<string, unknown>; properties?: Record<string, unknown> }
   const task = definitions.properties?.["task"]
   const properties = (task as { properties?: Record<string, unknown> } | undefined)?.properties
-  if (properties === undefined) throw new Error("assets/omo.schema.json has no task properties block")
+  if (properties === undefined) throw new Error("the generated omo schema has no task properties block")
   return properties
 }

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "34f9441ac9fbc45f7429d4d23fec6fb477901454eee4733345177c0f76dc1ec3",
+  "workflowSha256": "f37861dc785cc47475cefad7c6a02c95e83d816f46c2d37b7d1592683154f2af",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -398,7 +398,7 @@
       "Build",
       "Verify build output",
       "Raw TLS client guard",
-      "Verify generated schema artifacts are committed",
+      "Verify release-written schema artifacts",
       "Verify dist bundle tests",
       "Write job summary"
     ],
@@ -443,15 +443,6 @@
       "Upload parity runs",
       "Write job summary"
     ],
-    "auto-commit-schema": [
-      "Run actions/checkout@v7",
-      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
-      "Install dependencies",
-      "Build",
-      "Auto-commit schema changes",
-      "Write job summary"
-    ],
     "draft-release": [
       "Run actions/checkout@v7",
       "Run git fetch --force --tags",
@@ -465,10 +456,6 @@
     {
       "job": "block-master-pr",
       "reason": "Guards pull requests that target master; push runs skip it."
-    },
-    {
-      "job": "auto-commit-schema",
-      "reason": "Commits regenerated schema on master pushes only."
     },
     {
       "job": "save-shard-timings",

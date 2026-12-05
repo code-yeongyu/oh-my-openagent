@@ -184,9 +184,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
         FULL_MATRIX: "${{ needs.ci-mode.outputs.full_matrix }}",
         RUNTIME_TOUCHING: "${{ needs.ci-mode.outputs.runtime_touching }}",
       })
-      for (const downstream of ["auto-commit-schema", "draft-release"]) {
-        expect(job(downstream).needs).toContain(id)
-      }
+      expect(job("draft-release").needs).toContain(id)
     },
   )
 })

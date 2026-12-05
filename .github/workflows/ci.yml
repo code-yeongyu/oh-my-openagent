@@ -1814,15 +1814,22 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run check:tls-client
 
-      # `bun run build` regenerates both JSON Schema artifacts, and every job
-      # builds before it tests, so tests/omo-schema-freshness.test.ts compares
-      # the regenerated file with itself in CI. Diffing against the commit is
-      # what actually catches a stale committed schema.
-      - name: Verify generated schema artifacts are committed
+      # Only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json (#13256): `bun run build`
+      # writes its schemas under dist/, and the changelog gate refuses any other PR that changes them. So the committed
+      # copy must equal a fresh generator run only in the release-state PR (a release/ branch of this repository), and
+      # every other run leaves them alone. The step always runs so the release push proof sees it succeed.
+      - name: Verify release-written schema artifacts
         if: needs.ci-mode.outputs.run_heavy == 'true'
+        env:
+          RELEASE_STATE_PR: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
+          if [ "$RELEASE_STATE_PR" != "true" ]; then
+            echo "Not the release-state PR: assets/*.schema.json describe the last release and are not compared."
+            exit 0
+          fi
+          bun script/build-schema.ts assets
           if ! git diff --exit-code -- assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "::error::Committed JSON Schema artifacts are stale. Run 'bun run build:schema && bun run build:omo-schema' and commit assets/*.schema.json."
+            echo "::error::The release-state PR's assets/*.schema.json differ from a fresh 'bun script/build-schema.ts assets' run."
             exit 1
           fi
 
@@ -1839,9 +1846,9 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds the distributable OpenCode/Codex packages.
             - Confirms `dist/index.js` and `dist/index.d.ts` exist.
-            - Fails when the build regenerates `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differently from the committed copy.
+            - In the release-state PR only, fails when `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differ from a fresh generator run.
             - Runs dist bundle regression tests.
-          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact is fixed by `bun run build:schema && bun run build:omo-schema` plus committing the result.
+          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact in the release-state PR means its stamp did not run `bun script/build-schema.ts assets` on the merged tree.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   omo-ai-payload-check:
@@ -2027,57 +2034,6 @@ jobs:
             - macOS: drives it and the omo-ai launcher through the same scripted session (eval JS/Python, grep, pty, tool search, webfetch, read, LSP, apply_patch, memory, task), omo doctor and omo setup --dry-run, and fails on any difference that is not a documented distribution line.
             - Windows: runs that session twice (the first run provisions the runtime, the second reuses it) and fails unless the eval and pty steps succeed with no extension load failure.
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
-
-  auto-commit-schema:
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9947.
-    runs-on: ubuntu-24.04
-    needs: [ci-mode, lint-ratchet, windows-test-1-status, windows-test-2-status, linux-test-status, macos-test-1-status, macos-test-2-status, typecheck, codex-compatibility, macos-codex-status, windows-senpi-status, linux-senpi-status, macos-senpi-status, build, omo-ai-payload-check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Build
-        run: bun run build
-
-      - name: Auto-commit schema changes
-        run: |
-          if git diff --quiet assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "No schema changes to commit"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add assets/oh-my-opencode.schema.json assets/omo.schema.json
-            git commit -m "chore: auto-update schema.json"
-            git push
-          fi
-
-      - name: Write job summary
-        if: always()
-        shell: bash
-        env:
-          JOB_SUMMARY_TITLE: Schema auto-commit
-          JOB_SUMMARY_STATUS: ${{ job.status }}
-          JOB_SUMMARY_DETAILS: |
-            - Rebuilds the schema artifacts on `master` pushes.
-            - Commits `assets/oh-my-opencode.schema.json` and `assets/omo.schema.json` only when generation changes them.
-          JOB_SUMMARY_NEXT: If this fails, inspect schema generation first, then check bot write permissions.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   draft-release:
