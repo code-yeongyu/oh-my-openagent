@@ -67,4 +67,3 @@ export function deviceServiceOwnerRuns(
   const exe = owner?.["exe"]
   return imageName(image) === imageName(typeof exe === "string" && exe !== "" ? exe : serviceImage(platform))
 }
-
