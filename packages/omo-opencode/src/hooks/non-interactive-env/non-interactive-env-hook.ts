@@ -5,7 +5,6 @@ import type { ShellType } from "../../shared/shell-env"
 import { openCodeShellTypeResolver } from "../../shared/opencode-shell"
 
 export * from "./constants"
-export * from "./detector"
 export * from "./types"
 
 const BANNED_COMMAND_PATTERNS = SHELL_COMMAND_PATTERNS.banned

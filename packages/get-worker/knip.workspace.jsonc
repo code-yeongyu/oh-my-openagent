@@ -23,14 +23,8 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) queryAnalytics, storeRollup
-    "packages/get-worker/src/downloads-rollup.ts": ["queryAnalytics", "storeRollup"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/get-worker/src/index.ts": ["default"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) GITHUB_REPOSITORY, CHANNELS, isBetaVersion
-    "packages/get-worker/src/release-names.ts": ["GITHUB_REPOSITORY", "CHANNELS", "isBetaVersion"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) IMMUTABLE
-    "packages/get-worker/src/serve-release.ts": ["IMMUTABLE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FakeBucket, FakeCache
     "packages/get-worker/test/fakes.ts": ["FakeBucket", "FakeCache"]
   }

@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./home-directory"
 import { posix, win32 } from "node:path"
 
 /**
@@ -26,7 +26,7 @@ export function isDarwinAutomountTriggerPath(path: string, options: AutomountTri
   const lexical = posix.resolve(path).toLowerCase()
   if (!DARWIN_AUTOMOUNT_TRIGGERS.some((trigger) => lexical === trigger || lexical.startsWith(`${trigger}/`)))
     return false
-  const home = posix.resolve(options.homeDir ?? homedir()).toLowerCase()
+  const home = posix.resolve(options.homeDir ?? userHomeDir()).toLowerCase()
   return home === "/" || !(lexical === home || lexical.startsWith(`${home}/`))
 }
 
