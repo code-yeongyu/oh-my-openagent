@@ -145,6 +145,7 @@ impl Window {
 
     pub fn desktop(&self) -> DesktopWindow {
         DesktopWindow {
+            identity: None,
             id: self.hwnd.to_string(),
             pid: Some(std::process::id()),
             title: "menu fixture".into(),
@@ -155,6 +156,7 @@ impl Window {
             height: 300,
             focused: false,
             elevated: Some(false),
+            is_on_screen: None,
         }
     }
 

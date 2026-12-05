@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const TuiSidebarConfigSchema = z.object({
+const TuiSidebarConfigSchema = z.object({
   enabled: z.boolean().default(true),
 })
 

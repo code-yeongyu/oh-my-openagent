@@ -10,8 +10,7 @@ const BUSY_CHILD_REJECTION =
   "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."
 
 function busyOn(type: HostSessionCommand["type"]): (command: HostSessionCommand) => Promise<void> {
-  return (command) =>
-    command.type === type ? Promise.reject(new Error(BUSY_CHILD_REJECTION)) : Promise.resolve()
+  return (command) => (command.type === type ? Promise.reject(new Error(BUSY_CHILD_REJECTION)) : Promise.resolve())
 }
 
 function prompts(sent: readonly HostSessionCommand[]): readonly HostSessionCommand[] {
@@ -33,7 +32,12 @@ describe("host session delivery semantics", () => {
 
     // then
     expect(prompts(port.sent)).toEqual([
-      { type: "prompt", message: "do the daemon child work", streamingBehavior: "steer" },
+      {
+        type: "prompt",
+        message: "do the daemon child work",
+        streamingBehavior: "steer",
+        clientMessageId: "st_29_delivery:0:1",
+      },
     ])
     await handle.dispose()
   })
@@ -47,7 +51,9 @@ describe("host session delivery semantics", () => {
     await handle.steer("keep going")
 
     // then
-    expect(prompts(port.sent)).toEqual([{ type: "prompt", message: "keep going", streamingBehavior: "followUp" }])
+    expect(prompts(port.sent)).toEqual([
+      { type: "prompt", message: "keep going", streamingBehavior: "followUp", clientMessageId: "st_29_delivery:0:2" },
+    ])
     await handle.dispose()
   })
 
@@ -175,12 +181,17 @@ describe("host session heartbeat", () => {
   test("#given a live session #when the heartbeat interval elapses #then it reads get_state and records lastSeen", async () => {
     // given
     const port = fakeSessionPort()
-    const handle = handleOverPort(port, 1)
+    const observed = Promise.withResolvers<void>()
+    const handle = handleOverPort(port, 1, () => {
+      observed.resolve()
+      return 7
+    })
     expect(handle.lastSeen()).toBeUndefined()
 
     // when
     await port.stateAsked()
     await port.answerState({ sessionId: "durable-routing-1" })
+    await observed.promise
 
     // then the durable session id and the liveness stamp both come from get_state
     expect(handle.lastSeen()).toBe(7)

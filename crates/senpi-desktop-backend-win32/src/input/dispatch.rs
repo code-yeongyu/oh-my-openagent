@@ -6,8 +6,8 @@
 //!   around `SendInput`; pointer input first waits for the compositor to
 //!   present the raised window ([`compositor`]).
 //! - `Target::Window` + background: `PostMessageW` when the toolkit class
-//!   matrix accepts the event, else `BackgroundUnavailable` - never a silent
-//!   fallback to the foreground.
+//!   matrix accepts the event and a key chord holds no modifier, else
+//!   `BackgroundUnavailable` - never a silent fallback to the foreground.
 //!
 //! Every window-targeted input first refuses an elevated window (UIPI).
 
@@ -34,7 +34,7 @@ pub(super) enum Via {
 }
 
 impl Via {
-    const fn route(self) -> Route {
+    pub(super) const fn route(self) -> Route {
         match self {
             Self::Enigo | Self::SendInput(_) => Route::System,
             Self::Post(window) => Route::Window(window.address()),
@@ -109,7 +109,7 @@ impl Win32Input {
                 })
             }
             (Target::Window(id), DeliveryMode::Background) => {
-                let window = background::key_target(id, self.integrity, keys)?;
+                let window = background::key_target(id, self.integrity, keys, &vks)?;
                 self.holding(Via::Post(window), &vks, |_| Ok(()))
             }
         }
@@ -144,7 +144,7 @@ impl Win32Input {
     }
 
     /// One key transition, recorded in the ledger once it was delivered.
-    fn transition(&mut self, via: Via, vk: u16, down: bool) -> CoreResult<()> {
+    pub(super) fn transition(&mut self, via: Via, vk: u16, down: bool) -> CoreResult<()> {
         let held = HeldKey {
             route: via.route(),
             vk,
@@ -239,7 +239,7 @@ pub(super) fn to_physical(x: f64, y: f64) -> CoreResult<(i32, i32)> {
         .ok_or_else(|| DesktopError::input_failed("Win32 reported no displays to map the point onto"))
 }
 
-fn char_stroke(key: KeyName) -> CoreResult<Stroke> {
+pub(super) fn char_stroke(key: KeyName) -> CoreResult<Stroke> {
     match key {
         KeyName::Char(character) => native::layout_stroke(character),
         named => Err(DesktopError::invalid_key(format!(

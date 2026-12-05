@@ -1,23 +1,11 @@
-import { join } from "node:path"
-import { runChild } from "./child-process.js"
-import { fetchNpmDistTagsSync } from "./npm-dist-tags.js"
-import { channelDistTagVersion, channelPackageSpec, packageManifest, readJson, releaseChannel, resolveSenpi, updateTarget } from "./package-paths.js"
+import { exitOf, INSTALL_UPDATE_EXITS, readInstalledVersion, update } from "./install-calls.js"
 import { isPrintOnlyUpdate, updateUsageAnswer } from "./update-args.js"
+import { versionedUpdateLines } from "./versioned-install.js"
 
-export { isPrintOnlyUpdate }
+export { isPrintOnlyUpdate, readInstalledVersion }
 
 export function formatUpdateCommand(update) {
   return `omo is updated via ${update.manager}: ${update.command}`
-}
-
-export function readInstalledVersion() {
-  let engine = "unknown"
-  try {
-    engine = readJson(join(resolveSenpi().packageRoot, "package.json")).version
-  } catch {
-    // The product version is still reportable when the engine tree cannot be resolved.
-  }
-  return { omo: packageManifest().version, engine }
 }
 
 export function formatVersionChange(before, after) {
@@ -34,9 +22,18 @@ export function formatVersionChange(before, after) {
  * prove the install moved (#9198). An unreachable registry falls back to the unpinned channel spec.
  * `run` defaults to `runChild` so tests inject a spawn without touching the child-process helper.
  *
+ * When the running package sits in a side-by-side versions layout (`<versions>/current -> <version>`,
+ * #12022), the update installs the target into a new version dir with bun and switches `current`
+ * (`versioned-install.js`) instead of `npm i -g`, which would install a copy PATH never runs.
+ *
+ * On Windows a manager failure whose stderr says a file is held (EPERM/EBUSY, #10090) is retried with
+ * backoff. If the file stays held, the report names the file, the processes of this install that hold it
+ * and one action, and only an install that can no longer be read is reinstalled at the previous version; any readable version is kept.
+ *
  * @typedef {{ omo: string, engine: string }} InstalledVersion
- * @typedef {{ status: number | null, signal: string | null }} ChildResult
- * @typedef {{ stdio?: "inherit", windowsHide?: boolean, env?: NodeJS.ProcessEnv }} RunOptions
+ * @typedef {{ status: number | null, signal: string | null, stderr?: string }} ChildResult
+ * @typedef {{ stdio?: "inherit", windowsHide?: boolean, env?: NodeJS.ProcessEnv, captureStderr?: boolean, cwd?: string }} RunOptions
+ * @typedef {import("./update-lock.js").ProcessEntry} ProcessEntry
  * @typedef {{ manager: string, command: string, argv: string[], env?: Record<string, string> }} UpdateTarget
  * @typedef {{
  *   resolveUpdate?: (targetVersion?: string) => UpdateTarget,
@@ -46,69 +43,128 @@ export function formatVersionChange(before, after) {
  *   run?: (command: string, args: string[], options?: RunOptions) => Promise<ChildResult>,
  *   readInstalled?: () => InstalledVersion,
  *   env?: NodeJS.ProcessEnv,
+ *   platform?: NodeJS.Platform,
+ *   sleep?: (ms: number) => Promise<void>,
+ *   listProcesses?: () => ProcessEntry[],
+ *   installDir?: string,
+ *   selfPids?: number[],
+ *   root?: string,
  * }} SelfUpdateOptions
  * @param {string[]} args
  * @param {SelfUpdateOptions} [options]
  * @returns {Promise<number>}
  */
 export async function runSelfUpdate(args, options = {}) {
-  const resolveUpdate = options.resolveUpdate
-    ?? ((targetVersion) => updateTarget(undefined, undefined, undefined, undefined, undefined, targetVersion))
-  const fetchDistTags = options.fetchDistTags ?? fetchNpmDistTagsSync
   const log = options.log ?? ((line) => console.log(line))
   const error = options.error ?? ((line) => console.error(line))
-  const run = options.run ?? runChild
-  const readInstalled = options.readInstalled ?? readInstalledVersion
-  const env = options.env ?? process.env
-
   const usage = updateUsageAnswer(args)
   if (usage !== undefined) {
     ;(usage.stream === "stderr" ? error : log)(usage.text)
     return usage.exitCode
   }
-
-  const before = readInstalled()
-  const channel = releaseChannel(before.omo)
-  const target = channelDistTagVersion(fetchDistTags(), before.omo)
-  const update = resolveUpdate(target)
-
-  if (target === undefined) {
-    log(`omo: could not confirm the ${channel} omo-ai version from the npm registry; installing the unpinned ${channelPackageSpec(before.omo)}`)
-  }
-  if (isPrintOnlyUpdate(args)) {
-    log(formatUpdateCommand(update))
+  const { log: _log, error: _error, ...ports } = options
+  const answer = await update(
+    { dry_run: isPrintOnlyUpdate(args) },
+    { ...ports, onProgress: (event) => renderProgress(event, log, error) },
+  )
+  if (answer.kind === "ok") {
+    const value = answer.value
+    if (value.state === "printed") log(formatUpdateCommand({ manager: value.manager, command: value.command_line }))
+    else if (value.state === "up_to_date")
+      log(`omo ${value.before.omo} is up to date (omo-ai@${value.channel} is ${value.version})`)
+    else if (value.versioned !== undefined) {
+      log(
+        `omo ${value.before.omo} -> ${value.version} (${value.versioned.final_dir}; ${value.versioned.kept} is kept for rollback)`,
+      )
+    } else log(formatVersionChange(value.before, value.after))
     return 0
   }
-  if (target !== undefined && target === before.omo) {
-    log(`omo ${before.omo} is up to date (omo-ai@${channel} is ${target})`)
-    return 0
-  }
-  log(formatUpdateCommand(update))
+  for (const line of failureLines(answer.error)) error(line)
+  return exitOf(INSTALL_UPDATE_EXITS, answer.error)
+}
 
-  const [command, ...argv] = update.argv
-  let result
-  try {
-    result = await run(command, argv, {
-      stdio: "inherit",
-      windowsHide: true,
-      env: { ...env, ...update.env },
-    })
-  } catch {
-    error(`omo: update failed; retry with: ${update.command}`)
-    return 1
+function renderProgress(event, log, error) {
+  if (event.kind === "unpinned") {
+    log(
+      `omo: could not confirm the ${event.channel} omo-ai version from the npm registry; installing the unpinned ${event.spec}`,
+    )
+  } else if (event.kind === "installing") log(formatUpdateCommand(event))
+  else if (event.kind === "retrying") {
+    log(
+      `omo: ${event.file ?? "a package file"} is held by another process; retrying in ${event.delay_ms / 1000}s (attempt ${event.attempt} of ${event.attempts})`,
+    )
+  } else if (event.kind === "held") {
+    error(
+      `omo: update stopped: Windows would not let the package manager replace ${event.file ?? "a package file"}; it was still held after ${event.attempts} attempts.`,
+    )
+    if (event.holders.length > 0) {
+      error(`omo: held by ${event.holders.map((holder) => `${holder.name} (pid ${holder.pid})`).join(", ")}`)
+      const names = [...new Set(event.holders.map((holder) => holder.name))].join(", ")
+      error(`omo: Quit ${names} and run omo update again.`)
+    } else {
+      error(
+        "omo: No omo command-line process was found holding it. Another app (for example the OmO desktop app or an editor) or antivirus may be holding it: close it, or wait a minute, then run omo update again.",
+      )
+    }
   }
+}
 
-  if (result.signal || (result.status ?? 1) !== 0) {
-    error(`omo: update failed; retry with: ${update.command}`)
-    return result.status ?? 1
-  }
+const VERSIONED_KIND = {
+  no_bun: "no_bun",
+  busy: "busy",
+  bun_install_failed: "install_failed",
+  wrong_version: "wrong_version",
+  path_still_old: "not_on_path",
+}
 
-  const after = readInstalled()
-  if (target !== undefined && after.omo !== target) {
-    error(`omo is still ${after.omo}; ${target} is published`)
-    error(`omo: update failed; retry with: ${update.command}`)
-    return 1
+function failureLines(failure) {
+  const details = failure.details ?? {}
+  const retry = `omo: update failed; retry with: ${details.command}`
+  switch (details.reason) {
+    case "registry_unconfirmed":
+      return [
+        `omo: could not confirm the ${details.channel} omo-ai version from the npm registry; ${details.versions_dir} installs exact versions only, so retry when the registry answers`,
+      ]
+    case "engine_missing":
+      return [
+        `omo ${details.before} is up to date, but its engine files are missing or incomplete; reinstall with: ${details.command}`,
+      ]
+    case "versioned": {
+      const lines = versionedUpdateLines(
+        {
+          kind: VERSIONED_KIND[details.cause],
+          finalDir: details.final_dir,
+          holder: details.holder,
+          reported: details.reported,
+          updated: details.updated,
+          onPath: details.on_path,
+          onPathReal: details.on_path_real,
+          seen: details.seen,
+          exitCode: details.exit_status,
+        },
+        {
+          install: { versionsDir: details.versions_dir, current: details.current, versionDir: details.version_dir },
+          before: details.before,
+          target: details.target,
+        },
+      )
+      return [...lines.log, ...lines.error]
+    }
+    case "not_moved":
+      return [`omo is still ${details.after}; ${details.target} is published`, retry]
+    case "file_held":
+      if (details.restore === "not_needed") {
+        return details.installed_now === details.before
+          ? [`omo: omo ${details.before} is still installed.`]
+          : [
+              `omo: omo ${details.installed_now} is installed, but the package manager did not finish; run omo update again afterwards to complete it.`,
+            ]
+      }
+      if (details.restore === "restored") return [`omo: restored omo ${details.before}.`]
+      return [
+        `omo: the previous omo ${details.before} could not be restored; ${details.holders.length > 0 ? "after quitting the holder" : "once the file is released"}, run: ${details.previous_command}`,
+      ]
+    default:
+      return [retry]
   }
-  log(formatVersionChange(before, after))
-  return 0
 }

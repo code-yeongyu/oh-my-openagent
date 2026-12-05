@@ -5,9 +5,10 @@
  */
 
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { join } from "node:path"
 import { readRow, readRows } from "./sqlite-rows.js"
+import { describeReadFailure } from "./read-failure.js"
 import { credentialGuidance } from "./setup-guidance.js"
 import { literalConfigValue, readAuthStore, writeAuthStore } from "./auth-store.js"
 import providerMap from "./provider-map.json" with { type: "json" }
@@ -50,7 +51,7 @@ function readOpencode(path, providerMap, plan) {
       }
     }
   } catch (error) {
-    plan.notices.push(`WARN opencode: could not parse auth.json: ${error.message}`)
+    plan.notices.push(`WARN opencode: could not parse auth.json: ${describeReadFailure(error)}`)
   }
 }
 
@@ -85,14 +86,14 @@ function readSqliteStore(id, path, expectedVersion, DatabaseSync, providerMap, p
       }
     }
   } catch (error) {
-    plan.notices.push(`WARN ${id}: could not inspect agent.db: ${error.message}`)
+    plan.notices.push(`WARN ${id}: could not inspect agent.db: ${describeReadFailure(error)}`)
   } finally {
     database?.close()
   }
 }
 
 function opencodeAuthPath(options) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   return join(env.XDG_DATA_HOME || join(home, ".local", "share"), "opencode", "auth.json")
 }
@@ -106,7 +107,7 @@ export function opencodeOauthProviders(options) {
 }
 
 async function readSources(options, providerMap) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const plan = { candidates: [], oauth: [], notices: [] }
   readOpencode(opencodeAuthPath(options), providerMap, plan)
   try {
@@ -151,7 +152,14 @@ export async function planCredentials(runtime, target, customProviderIds) {
   const current = readAuthStore(target)
   if (current.malformed) {
     const notices = [...sources.notices, "WARN senpi: malformed auth.json; credentials were not imported"]
-    return { target, current, notices, malformed: true, pending: 0, found: sources.candidates.length + sources.oauth.length }
+    return {
+      target,
+      current,
+      notices,
+      malformed: true,
+      pending: 0,
+      found: sources.candidates.length + sources.oauth.length,
+    }
   }
   const result = classify(sources, current.entries, customProviderIds)
   return {
@@ -165,31 +173,33 @@ export async function planCredentials(runtime, target, customProviderIds) {
   }
 }
 
-export function applyCredentials(plan) {
-  writeAuthStore(plan.target, plan.current, plan.result.additions)
+/**
+ * The stage's one writer. With `options.writeAuth` (the engine's locked credential store) the
+ * additions merge into whatever the store holds under its lock; the CLI path keeps its direct
+ * backup-and-write.
+ */
+export function applyCredentials(plan, options = {}) {
+  if (options.writeAuth !== undefined) return options.writeAuth(plan.target, plan.result.additions)
+  writeAuthStore(plan.target, plan.current, plan.result.additions, options.fs)
 }
 
-function list(label, ids) {
-  return `${label}: ${ids.length > 0 ? ids.join(", ") : "none"}`
-}
-
-export function credentialPlanLines(plan) {
+export function credentialPlanEntries(plan) {
   if (plan.malformed) return []
   return [
-    list("planned-add", plan.result.additions.map((item) => item.provider)),
-    list("skipped-existing", plan.result.skippedExisting),
-    list("skipped-oauth", plan.result.skippedOauth),
-    list("skipped-unmapped", plan.result.skippedUnmapped),
+    { key: "planned-add", value: plan.result.additions.map((item) => item.provider) },
+    { key: "skipped-existing", value: plan.result.skippedExisting },
+    { key: "skipped-oauth", value: plan.result.skippedOauth },
+    { key: "skipped-unmapped", value: plan.result.skippedUnmapped },
   ]
 }
 
-export function credentialCounts(plan) {
+export function credentialCountEntries(plan) {
   if (plan.malformed) return []
   return [
-    `imported: ${plan.result.additions.length}`,
-    `skipped-existing: ${plan.result.skippedExisting.length}`,
-    `skipped-oauth: ${plan.result.skippedOauth.length}`,
-    `skipped-unmapped: ${plan.result.skippedUnmapped.length}`,
+    { key: "imported", value: plan.result.additions.length },
+    { key: "skipped-existing", value: plan.result.skippedExisting.length },
+    { key: "skipped-oauth", value: plan.result.skippedOauth.length },
+    { key: "skipped-unmapped", value: plan.result.skippedUnmapped.length },
   ]
 }
 

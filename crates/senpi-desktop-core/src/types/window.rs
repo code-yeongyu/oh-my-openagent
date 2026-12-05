@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use super::DisplaySelector;
 
 /// One capturable top-level window in global logical desktop coordinates.
+/// `is_on_screen` distinguishes an on-Space window from a same-app window on
+/// another Space: both resolve as capture targets, but only an on-screen one
+/// is user-visible right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopWindow {
@@ -24,9 +27,27 @@ pub struct DesktopWindow {
     pub height: u32,
     /// Whether the window currently holds input focus.
     pub focused: bool,
+    /// Whether the window is on the active Space. `None` on backends that
+    /// cannot tell (X11/Win32/Wayland report every listed window on screen).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_on_screen: Option<bool>,
     /// Whether the owning process runs above the engine's integrity level
     /// (Windows); `None` where the platform has no such notion.
     pub elevated: Option<bool>,
+    /// Who owns the window, so a reused window number is told apart (object
+    /// mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<WindowIdentity>,
+}
+
+/// A window's identity: its number plus the owning process and that
+/// process's start time (`null` where the OS has none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowIdentity {
+    pub window_number: String,
+    pub pid: u32,
+    pub process_start: Option<u64>,
 }
 
 /// The front application/window snapshot a foreground action restores.
@@ -88,6 +109,8 @@ pub struct PointerOptions {
     pub count: Option<u32>,
     pub modifiers: Option<Vec<String>>,
     pub delivery_mode: Option<String>,
+    /// After this action the frame may not be used for input again.
+    pub consume: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -95,4 +118,15 @@ pub struct PointerOptions {
 pub struct DesktopPoint {
     pub x: f64,
     pub y: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DesktopWindow;
+
+    #[test]
+    fn desktop_window_retains_the_eq_trait_contract() {
+        fn require_eq<T: Eq>() {}
+        require_eq::<DesktopWindow>();
+    }
 }

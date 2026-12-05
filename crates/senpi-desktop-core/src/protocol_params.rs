@@ -5,6 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::RequestId;
+pub use crate::protocol_holds::{HoldKeysParams, HoldMouseParams};
 use crate::types::{AxQuery, AxSnapshotOptions, CaptureCaps, CaptureRegion, DesktopPoint, PointerOptions};
 
 /// Parameters of a method that takes none: `{}`.
@@ -12,11 +13,17 @@ use crate::types::{AxQuery, AxSnapshotOptions, CaptureCaps, CaptureRegion, Deskt
 pub struct EmptyParams {}
 
 /// `capture`: one target (`desktop` or a window id) under optional caps.
+/// `excludeWindowTitles` applies to display captures only: every window with
+/// a matching title is left out of the screenshot (B9, macOS ScreenCaptureKit;
+/// empty elsewhere and ignored by older engines).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureParams {
     pub target: String,
     pub caps: Option<CaptureCaps>,
+    /// Titles of windows to exclude from a display capture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_window_titles: Option<Vec<String>>,
 }
 
 /// `observe`: an atomic window screenshot and accessibility snapshot.
@@ -88,6 +95,9 @@ pub struct KeyChordParams {
     pub target: String,
     pub keys: Vec<String>,
     pub opts: Option<PointerOptions>,
+    /// Sends a chord the engine treats as dangerous (`cmd+q`, `alt+f4`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub force: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -183,6 +193,18 @@ pub struct AxSetValueParams {
 pub struct AxClickParams {
     #[serde(rename = "ref")]
     pub ref_: String,
+    pub opts: Option<PointerOptions>,
+}
+
+/// `ax.typeText`: types `text` into the element `ref` names. Only
+/// `opts.deliveryMode` is read: an omitted delivery is background (no focus
+/// change for the user); `foreground` raises the element's window under the
+/// control grant, like `ax.click`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AxTypeTextParams {
+    #[serde(rename = "ref")]
+    pub ref_: String,
+    pub text: String,
     pub opts: Option<PointerOptions>,
 }
 

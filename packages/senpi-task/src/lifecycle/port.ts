@@ -1,13 +1,20 @@
+import type { OwnerProcessView } from "./owner-process"
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import type { TeardownStepDeadline } from "./teardown-budget"
 
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { ForgetOptions } from "../manager/types"
-import type { TaskRecord } from "../state"
+import type { AwaitingInputReason, TaskRecord, TaskStatus } from "../state"
 import type { IsolationRuntime, OwnerProbe } from "../isolation"
 import type { TaskRecordStore } from "../store"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
-import type { HostEndpointPort, HostSessionCloser, HostSessionProbe, HostSessionRetryPolicy } from "./host-session"
+import type {
+  HostEndpointPort,
+  HostGenerationView,
+  HostSessionCloser,
+  HostSessionProbe,
+  HostSessionRetryPolicy,
+} from "./host-session"
 import type { BatchAdmissionOptions } from "./residency"
 import type { RevivePolicyPort } from "./revive-policy"
 
@@ -17,7 +24,6 @@ import type { RevivePolicyPort } from "./revive-policy"
 // children through the port, under the "cancel" deliberate-stop family.
 export type DestroyCause =
   | "cancel"
-  | "cancel_without_abort"
   | "evict"
   | "ttl"
   | "reconcile_lost"
@@ -25,11 +31,13 @@ export type DestroyCause =
   | "revive_failure"
   | "recovery_detach"
   | "target_gone"
+  | "redispatch"
 
 // The teardown surface the destruction port operates against. In production this wraps a live
 // ManagedChildHandle (in-process) or an rpc child handle (rpc); tests inject fakes. ONLY lifecycle
 // code ever calls abort/dispose/terminate on it - that is the single-writer rule.
 export type ResidentHandle = {
+  reconcileInputs?(): Promise<void>
   readonly task_id: string
   // "host-session" is a SESSION of the shared daemon: it has no pid, so nothing may signal it.
   readonly kind: "in-process" | "rpc" | "host-session"
@@ -42,6 +50,14 @@ export type ResidentHandle = {
   // Rpc: SIGTERM then SIGKILL escalation. Host-session: abort + close_session, never a signal.
   // In-process: no-op (no OS process to signal).
   terminate(): Promise<void>
+  // From here no transport recovery may bring the child back; a host reached again only ends it (omo#9403).
+  markStopping?(): void
+  // Host-session: the host ANSWERED this handle's end of the session (its close_session, or a close it
+  // reported itself). A released port - park, detach, transport loss - never counts (omo#11765).
+  hostEndAnswered?(): boolean
+  // Host-session: publish `task_status` in the session's context while still attached, so a successor
+  // host drops a finished session's park instead of reopening it unattended (omo#10778).
+  publishTaskStatus?(status: TaskStatus): Promise<void>
 }
 
 // The live view of which handles are resident in THIS process, plus pending-mail state. Records
@@ -76,6 +92,7 @@ export type ProcessSignaller = {
 
 export type RespawnFailureCode =
   | "model_unavailable"
+  | "usage_limit"
   | "tools_unavailable"
   | "spawn_spec_unavailable"
   | "session_unavailable"
@@ -87,10 +104,20 @@ export type RespawnFailureCode =
   // was opened nowhere and waits for the next reconcile.
   | "store_index_unavailable"
   | "host_incompatible"
+  // The recorded host cannot hold the child's instructions and tool policy (#13057): retryable, never lost.
+  | "host_persona_unsupported"
+  // The child's run is stopped: nothing launches until its Resume (which respawns it paused).
+  | "run_paused"
   | "respawn_failed"
 
 export type RespawnResult =
-  | { readonly ok: true; readonly handle: ManagedChildHandle }
+  | {
+      readonly ok: true
+      readonly handle: ManagedChildHandle
+      // The respawn re-joined a session whose last turn ended aborted (or never answered) and idle:
+      // the reattach stamps this on the record so the task reads "resumed, waiting for input" (senpi#3266).
+      readonly awaitingInput?: { readonly reason: AwaitingInputReason }
+    }
   | {
       readonly ok: false
       readonly disposition: "retryable" | "unrecoverable"
@@ -101,8 +128,7 @@ export type RespawnResult =
     }
 
 export type ReattachResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly kind: "already_attached" | "failed"; readonly reason: string }
+  { readonly ok: true } | { readonly ok: false; readonly kind: "already_attached" | "failed"; readonly reason: string }
 
 export type DetachedRevivalReservation = {
   commit(): void
@@ -111,17 +137,18 @@ export type DetachedRevivalReservation = {
 
 export type ColdRevivalFailureCode = "admission_refused" | "cwd_unavailable" | "config_generation_mismatch"
 export type DetachedRevivalResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string; readonly code?: ColdRevivalFailureCode }
+  { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly code?: ColdRevivalFailureCode }
 
 export type DetachedRevivalRollbackResult = "rolled_back" | "not_owner"
 
-export type CapacityReservation =
-  | { readonly ok: false }
-  | { readonly ok: true; release(): void }
+export type CapacityReservation = { readonly ok: false } | { readonly ok: true; release(): void }
 
 export type RespawnPort = (record: TaskRecord, resumeSessionPath?: string) => Promise<RespawnResult>
-export type ReattachPort = (record: TaskRecord, handle: ManagedChildHandle) => Promise<ReattachResult>
+export type ReattachPort = (
+  record: TaskRecord,
+  handle: ManagedChildHandle,
+  awaitingInput?: { readonly reason: AwaitingInputReason },
+) => Promise<ReattachResult>
 export type ReserveReattachPort = (record: TaskRecord) => CapacityReservation
 
 export type LifecycleReattachPorts = {
@@ -131,13 +158,16 @@ export type LifecycleReattachPorts = {
 }
 
 const registeredReattachPorts = new WeakMap<TaskRecordStore, LifecycleReattachPorts>()
-const registeredDetachedRevivals = new WeakMap<TaskRecordStore, (taskId: string, reservation: DetachedRevivalReservation) => Promise<DetachedRevivalResult>>()
-const registeredDetachedRevivalRollbacks = new WeakMap<TaskRecordStore, (prior: TaskRecord) => DetachedRevivalRollbackResult>()
+const registeredDetachedRevivals = new WeakMap<
+  TaskRecordStore,
+  (taskId: string, reservation: DetachedRevivalReservation) => Promise<DetachedRevivalResult>
+>()
+const registeredDetachedRevivalRollbacks = new WeakMap<
+  TaskRecordStore,
+  (prior: TaskRecord) => DetachedRevivalRollbackResult
+>()
 
-export function registerLifecycleReattachPorts(
-  store: TaskRecordStore,
-  ports: LifecycleReattachPorts,
-): void {
+export function registerLifecycleReattachPorts(store: TaskRecordStore, ports: LifecycleReattachPorts): void {
   registeredReattachPorts.set(store, ports)
 }
 
@@ -189,6 +219,7 @@ export type LifecycleDeps = {
   readonly config: OmoTaskSettings
   readonly now?: () => number
   readonly signaller?: ProcessSignaller
+  readonly ownerProcesses?: OwnerProcessView
   // Row 17: reclaims stale clones and salvages a crashed host's isolated deltas at session start.
   readonly isolation?: IsolationRuntime
   readonly isolationProbe?: OwnerProbe
@@ -217,6 +248,13 @@ export type LifecycleDeps = {
   // never reach a daemon, so a deployment without one behaves exactly as it does today.
   readonly hostSessionProbe?: HostSessionProbe
   readonly hostSessionClose?: HostSessionCloser
+  // The agent dir this session's task hosts are launched in: each wrote its launch key record there, so the default
+  // probe and closer prove a recorded host under it (senpi#7568). Absent, no host can be proven: the defaults send a
+  // host nothing (liveness falls back to the busy check, a close is not confirmed).
+  readonly hostKeyRoot?: string
+  // What a cancel reads once the serving generation does not list a child (omo#11765). Absent: "not listed"
+  // keeps reading as ended, as it did before the view existed.
+  readonly hostGenerationView?: HostGenerationView
   readonly hostRetry?: HostSessionRetryPolicy
   // REQUIRED so a composition cannot silently drop the revival ensure and the own-host guard. A
   // lifecycle without a task host passes `NO_HOST_ENDPOINT` explicitly.
