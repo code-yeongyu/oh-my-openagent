@@ -30,7 +30,10 @@ const served = (request: Reply): Reply => {
   if (request.type === "authenticate") return { success: true }
   const clientNonce = (request.auth as { client_nonce: string }).client_nonce
   const serverProof = proof("senpi-rpc-server", CURRENT, clientNonce, SERVER_NONCE)
-  return { success: true, data: { auth: { launch_id: CURRENT, server_nonce: SERVER_NONCE, server_proof: serverProof } } }
+  return {
+    success: true,
+    data: { auth: { launch_id: CURRENT, server_nonce: SERVER_NONCE, server_proof: serverProof } },
+  }
 }
 type Script = Reply | ((request: Reply) => Reply)
 

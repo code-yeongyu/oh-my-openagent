@@ -20,7 +20,9 @@ export class RpcHostRefusalError extends Error {
 /** A refusal's `errorData.retry_after_ms`, when it is a usable wait. */
 export function refusalRetryAfter(errorData: unknown): number | undefined {
   const value =
-    typeof errorData === "object" && errorData !== null ? (errorData as Record<string, unknown>).retry_after_ms : undefined
+    typeof errorData === "object" && errorData !== null
+      ? (errorData as Record<string, unknown>).retry_after_ms
+      : undefined
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 

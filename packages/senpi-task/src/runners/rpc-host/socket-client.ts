@@ -61,7 +61,8 @@ export async function withRpcSocket<T>(
           diagnostic?.redialed()
           continue
         }
-        const wait = attempt === 1 ? overloadedRedialDelay(error, deadline + meter.total() - performance.now()) : undefined
+        const wait =
+          attempt === 1 ? overloadedRedialDelay(error, deadline + meter.total() - performance.now()) : undefined
         if (wait !== undefined) {
           await waitBeforeRedial(wait, options.signal, abortedError)
           continue
