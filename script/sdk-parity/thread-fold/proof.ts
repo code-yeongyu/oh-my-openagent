@@ -24,28 +24,30 @@ export const caseDigest = (value: unknown) =>
     )
     .digest("hex")
 
-const withoutDocs = (value: unknown): unknown =>
+/** A schema with each doc reduced to whether it says anything, so rewording passes and deleting or emptying fails. */
+const docsPresent = (value: unknown): unknown =>
   Array.isArray(value)
-    ? value.map(withoutDocs)
+    ? value.map(docsPresent)
     : value && typeof value === "object"
       ? Object.fromEntries(
-          Object.entries(value)
-            .filter(([key, entry]) => !(key === "description" && typeof entry === "string"))
-            .map(([key, entry]) => [key, withoutDocs(entry)]),
+          Object.entries(value).map(([key, entry]) => [
+            key,
+            key === "description" && typeof entry === "string" ? entry.trim() !== "" : docsPresent(entry),
+          ]),
         )
       : value
 
 /**
- * Whether a registered tool schema is the expected fold of its base: names, types, bounds, aliases and required groups
- * exactly, field docs aside (they are prose the fold does not own, #15221 U7), except `deadline_ms`, whose doc states
- * its unit.
+ * Whether a registered tool schema is the expected fold of its base: names, types, bounds, aliases, required groups and
+ * which fields carry a doc exactly; a doc's wording is prose the fold does not own (#15221 U7), except `deadline_ms`,
+ * whose doc states its unit and is compared whole.
  */
 export function sameSchema(
   actual: { readonly properties?: Record<string, unknown> },
   expected: { readonly properties?: Record<string, unknown> },
 ) {
   return (
-    same(withoutDocs(actual), withoutDocs(expected)) &&
+    same(docsPresent(actual), docsPresent(expected)) &&
     same(actual.properties?.["deadline_ms"], expected.properties?.["deadline_ms"])
   )
 }
