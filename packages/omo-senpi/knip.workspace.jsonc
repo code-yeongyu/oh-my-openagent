@@ -7,6 +7,8 @@
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
       "entry": [
+        // Build-only re-export entry of omo-thread-client.js; new unnamed exports must be reported unused.
+        "src/components/thread/client-runtime.ts",
         // run by path from scripts/qa/thread-tools/run-all.mjs; they use the gateway kit lib/gateway.mjs, which script/qa/sdk-proof imports too
         "scripts/qa/thread-tools/adopt.mjs",
         "scripts/qa/thread-tools/busy-backlog.mjs",

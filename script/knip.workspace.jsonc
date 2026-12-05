@@ -83,6 +83,8 @@
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
         "script/release-latest-flag.ts",
+        // publish.yml runs both authority receipt creation and verification by path.
+        "script/release-parent-authority.mjs",
         "script/release-stamp-strict.mjs",
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
@@ -327,6 +329,7 @@
     // scenario-driver entries: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
     "script/sdk-parity/runs/config-reads.ts": ["runs"],
     "script/sdk-parity/runs/config-writes.ts": ["runs"],
+    "script/sdk-parity/runs/device-service.ts": ["runs"],
     "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],

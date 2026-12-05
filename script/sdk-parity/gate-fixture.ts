@@ -41,9 +41,13 @@ export const liveGolden = (id: string, versions: DeclaredVersions): Outcome => {
 }
 const originalBaseline = JSON.parse(original) as Baseline
 const stillUnresolved = new Set((JSON.parse(text(UNRESOLVED_PATH)) as Baseline).entries.map((entry) => entry.id))
+// A call the contract removed since the original baseline was sealed is no row any more, so it leaves the set too.
+const rowIds = new Set(rows.map((row) => row.id))
 export const unresolved: Baseline = {
   ...originalBaseline,
-  entries: originalBaseline.entries.filter((entry) => !FILLED.has(entry.id) || stillUnresolved.has(entry.id)),
+  entries: originalBaseline.entries.filter(
+    (entry) => rowIds.has(entry.id) && (!FILLED.has(entry.id) || stillUnresolved.has(entry.id)),
+  ),
 }
 export const HEAD = "a".repeat(40)
 export const PRODUCERS = outcomeProducers(REPO_ROOT)

@@ -9,6 +9,7 @@
     "types": ["bun-types"],
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "noEmit": true
   },
   "include": ["./*.ts", "installer/**/*.ts", "qa/**/*.ts", "sdk-parity/**/*.ts"],

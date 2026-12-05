@@ -129,9 +129,33 @@ describe("negative controls of the principal matrix (#14949)", () => {
   test("#given a refused cell with no scenario, or one that touches a port #then the refusal check names it", () => {
     if (refusal === undefined) throw new Error("no refusal")
     const gone = editScenario(refusal.scenario, () => undefined)
-    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, gone).join("\n")).toContain("no scenario")
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, gone, PRINCIPAL_MATRIX).join("\n")).toContain(
+      "no scenario",
+    )
     const effect = editScenario(refusal.scenario, (s) => ({ ...s, expect: s.expect.map((e) => ({ ...e, count: 1 })) }))
-    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, effect).join("\n")).toContain("before any side effect")
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, effect, PRINCIPAL_MATRIX).join("\n")).toContain(
+      "before any side effect",
+    )
+  })
+
+  test("#given a session's own extension effect #when its root is built for a principal the line refuses #then the refusal check names it (T1e #14953)", () => {
+    const id = "threads.extensions.sessionCall/stamps-session"
+    expect(
+      refusalScenarioProblems(
+        REFUSALS,
+        BEHAVIOUR_CHANGES,
+        editScenario(id, (s) => s),
+        PRINCIPAL_MATRIX,
+      ),
+    ).toEqual([])
+    const connector = editScenario(id, (s) => ({ ...s, principal: { kind: "connector", binding: "binding-1" } }))
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, connector, PRINCIPAL_MATRIX).join("\n")).toContain(
+      `scenario ${id}: builds its root for a principal, but no cell of the matrix refuses or allows it`,
+    )
+    const elsewhere = editScenario(id, (s) => ({ ...s, row: "threads.extensions.register" }))
+    expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, elsewhere, PRINCIPAL_MATRIX).join("\n")).toContain(
+      `scenario ${id}: builds its root for a principal`,
+    )
   })
 })
 

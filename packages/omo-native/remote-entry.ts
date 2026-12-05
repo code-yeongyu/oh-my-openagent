@@ -5,7 +5,7 @@ import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
 import { deviceServiceBootstrapSetup, omoBinaryPath, runLoginSetup } from "./remote-bootstrap"
 import { backgroundRemote } from "./remote-background-enable"
-import { prepareRemoteAttach, type RemoteVerbDependencies, runRemoteVerb } from "./remote-cli"
+import type { RemoteVerbDependencies } from "./remote-cli"
 import { coldWakeSetup, refreshColdWakeAtLaunch } from "./remote-cold-wake"
 import { remoteOptOut } from "./remote-opt-out"
 import { localRemoteDependencies } from "./remote-local"
@@ -50,6 +50,7 @@ export const refreshSessionHostUnit = (isOlder: (installedRuntimeVersion: string
 
 /** The launchers' entry for `omo remote attach`: the engine argv to run in place of this command, or undefined (exit code set). */
 export async function runRemoteAttachCommand(args: readonly string[]): Promise<readonly string[] | undefined> {
+  const { prepareRemoteAttach } = await import("./remote-cli")
   const prepared = await prepareRemoteAttach(remoteDependencies(), args.slice(2))
   if (typeof prepared === "number") {
     process.exitCode = prepared
@@ -86,5 +87,6 @@ export async function setUpRemoteAfterSignIn(
 
 /** `packageRoot`: the compiled binary's provisioned runtime directory (its staged `plugin/`); the npm launcher passes nothing. */
 export async function runRemoteCommand(args: readonly string[], packageRoot?: string): Promise<void> {
+  const { runRemoteVerb } = await import("./remote-cli")
   process.exitCode = await runRemoteVerb(remoteDependencies(packageRoot), args.slice(1))
 }

@@ -89,6 +89,7 @@ export function createLocalControl(
           ),
         timeoutMs,
         signal,
+        options.waitTimers,
       )
     },
     // The same rule thread_list applies: a queued or approval-waiting thread is mid-turn (tools/thread-state.ts).
