@@ -271,7 +271,7 @@ export function createSealedStore<T>(
       : null
   if (!secrets) {
     if (stateFile !== null) return { ...stateFile, storage: () => "file" }
-    throw new SignInError(
+    throw new CredentialStoreError(
       "OmO sign-in needs Bun 1.4 or newer with OS credential storage. No file fallback is available.",
     )
   }

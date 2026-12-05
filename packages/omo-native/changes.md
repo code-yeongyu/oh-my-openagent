@@ -1,3 +1,15 @@
+## 2026-11-29 - the device service client lists and withdraws registered agent dirs (#15666)
+
+`DeviceService` gains `endpoints()` (`endpoints.list`) and `unregisterEndpoints()` (`endpoints.unregister`). The SDK calls and the `omo remote endpoints` command on top of them are a follow-up (#15665). Fixes #15665.
+
+## 2026-11-29 - `omo account sign-in` redeems a device invite (#15631)
+
+`--stdin` takes `{"via":"invite","step":"keys"}` (fresh device keys, the private halves in an owner-only file in the account home, `invite_keys` printed) and `{"via":"invite","invite","issuer"}` (the redeem proof, the credential stored, the device service set up). `--check` answers `{"event":"ready","via":["code","invite"]}`. `omo account devices revoke` uses the shared `service-auth/devices.ts` `revokeDevice`.
+
+## 2026-11-16 - `omo remote interrupt` names the background jobs it stopped or left running
+
+`remote-render.ts` `sessionVerbLines`: an `interrupt` that stopped a turn adds `Stopped <n> background job(s): <description or id>, ...` and one `Could not stop background job <description or id>: <reason>.` line per failure. A `not_supported` result (an engine before senpi's `interrupt { background }`) adds `Background jobs that turn started were left running: the engine on <label> cannot stop them.`. `interrupted: false` still prints only `Nothing was running on <label>.`. Test: `test/remote-cli.test.ts` "interrupt without --json names the background jobs it stopped or left".
+
 ## 2026-11-27 - Recover refuses on a device that already syncs (#14464)
 
 `omo sync recover` answers that the device is already part of memory sync instead of recovering it again, and turns sync on through the recovery engine's own recover-then-turn-on path.

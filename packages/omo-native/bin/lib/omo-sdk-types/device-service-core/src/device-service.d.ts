@@ -160,6 +160,11 @@ export declare const WAKE_MARK_MIN_SERVICE_VERSION: string | null;
  */
 export declare const LOCATE_SINGLE_MIN_SERVICE_VERSION: string | null;
 /**
+ * omo#15863: the first device service that names why it asks for sign-in (`detail.sign_in_reason`, omo-relay-daemon #1031)
+ * when a status.get asks for it. Older services refuse the unknown field, so below it status.get keeps today's bytes.
+ */
+export declare const SIGN_IN_REASON_MIN_SERVICE_VERSION = "0.1.31";
+/**
  * Whether a service at `serviceVersion` serves the #13037 delivery protocol (`deliveries.serve` and its family), which
  * arrived with the wake mark (omo-relay-daemon #1076). An older one answers `unknown_type`, and asking again changes nothing.
  */

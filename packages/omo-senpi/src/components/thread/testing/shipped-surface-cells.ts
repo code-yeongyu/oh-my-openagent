@@ -9,7 +9,7 @@ import { createTwoDevices, NAMES, T, type TwoDeviceOptions } from "../address/te
 // in both trees; the dev answers are committed (shipped-surface.dev.json) and shipped-surface.diff.test.ts compares.
 
 type Td = ReturnType<typeof createTwoDevices>
-type Call = (td: Td, cleanups: Cleanups) => Promise<unknown>
+type Call = (td: Td, cleanups: Cleanups, onRename?: () => void) => Promise<unknown>
 export type Cell = { readonly key: string; readonly setup: TwoDeviceOptions; readonly call: Call }
 
 const ADDRESSES: Readonly<Record<string, string>> = {
@@ -31,8 +31,11 @@ const tool =
 const sdk =
   (member: string, input: (thread: string) => Record<string, unknown>): ((thread: string) => Call) =>
   (thread) =>
-  async (td, cleanups) => {
-    const surface = sdkOn(td, cleanups) as unknown as Record<string, (request: unknown) => Promise<unknown>>
+  async (td, cleanups, onRename) => {
+    const surface = sdkOn(td, cleanups, onRename === undefined ? {} : { onRename }) as unknown as Record<
+      string,
+      (request: unknown) => Promise<unknown>
+    >
     const call = surface[member]
     return call === undefined ? "absent" : await call(input(thread))
   }
@@ -130,15 +133,22 @@ export const CELLS: readonly Cell[] = [
 ]
 
 /** One cell on a fresh fixture: its answer, or the thrown error's message. */
-export async function runCell(cell: Cell): Promise<unknown> {
+export async function runCell(
+  cell: Cell,
+  observe?: (effects: { attempts: number; sent: readonly unknown[] }) => void,
+): Promise<unknown> {
   const cleanups: Cleanups = []
   const td = createTwoDevices({ ...cell.setup, sessionFiles: true })
   cleanups.push(td.cleanup)
+  let attempts = 0
   try {
-    return await cell.call(td, cleanups)
+    return await cell.call(td, cleanups, () => {
+      attempts++
+    })
   } catch (error) {
     return `threw: ${error instanceof Error ? error.message : String(error)}`
   } finally {
+    observe?.({ attempts, sent: [...td.account.sent] })
     for (const cleanup of cleanups.reverse()) await cleanup()
   }
 }

@@ -100,7 +100,14 @@ export const ADAPTER_RULES: AdapterRules = {
     LOOP_ADAPTER.test(file) ||
     TOOL_ADAPTER.test(file),
   testFile: isTestFile,
-  sdkEntries: [`${THREAD}sdk.ts`, "packages/omo-senpi/src/components/omo-sdk/index.ts", `${REMOTE}index.ts`],
+  sdkEntries: [
+    "packages/omo-native/sdk.ts",
+    "packages/omo-native/bin/lib/omo-sdk.generated.js",
+    "packages/omo-senpi/src/components/omo-sdk/session-entry.ts",
+    `${THREAD}sdk.ts`,
+    "packages/omo-senpi/src/components/omo-sdk/index.ts",
+    `${REMOTE}index.ts`,
+  ],
   forbidden: [
     `${THREAD}address/`,
     "packages/thread-address-core/",
@@ -196,7 +203,7 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/scripts/qa/task-rpc-e2e.mjs": 3,
   "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": 1,
   "packages/omo-senpi/scripts/qa/task-terminal-provider-error-qa.mjs": 4,
-  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 2,
+  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 1,
   "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": 7,
   "packages/omo-senpi/scripts/qa/todo-fanout-reminder-e2e.mjs": 1,
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,
