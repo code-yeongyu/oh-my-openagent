@@ -5,8 +5,16 @@ export type AnswerEnvelope = {
   readonly type: string
   readonly success: boolean
   readonly data: {
+    readonly accepted?: boolean
     readonly kind?: string
     readonly reason?: string
+    /** A `chain_count_limit` refusal's counts. */
+    readonly chain_count?: number
+    readonly limit?: number
+    /** A `pair_loop_guard` refusal's burst, window and wait. */
+    readonly burst?: number
+    readonly window_ms?: number
+    readonly retry_after_ms?: number
     readonly delivery_id?: string
     readonly stored_command_id?: string
     readonly queue_position?: number
@@ -63,6 +71,10 @@ export function createFakeDeliveryService(options: { readonly admitted: boolean 
   let holdsListener: ((event: DeliveryHoldsEvent) => void) | undefined
   const answers = new Map<string, (reply: AnswerEnvelope) => void>()
   const helds = new Map<string, (holds: boolean) => void>()
+  let markClosed: () => void = () => undefined
+  const closed = new Promise<void>((resolve) => {
+    markClosed = resolve
+  })
 
   const port: DeliveryServicePort = {
     serve: async (request) => {
@@ -120,6 +132,13 @@ export function createFakeDeliveryService(options: { readonly admitted: boolean 
         wakeListener = undefined
       }
     },
+    closed,
+    close: () => {
+      inboundListener = undefined
+      holdsListener = undefined
+      wakeListener = undefined
+      markClosed()
+    },
   }
 
   return {
@@ -135,9 +154,7 @@ export function createFakeDeliveryService(options: { readonly admitted: boolean 
       wakeListener?.(enabled)
     },
     drop: () => {
-      inboundListener = undefined
-      holdsListener = undefined
-      wakeListener = undefined
+      port.close?.()
     },
     refuseMarks: (code) => {
       marksRefusal = code

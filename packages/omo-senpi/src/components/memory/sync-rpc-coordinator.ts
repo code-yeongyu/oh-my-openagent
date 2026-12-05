@@ -1,8 +1,13 @@
 import type {
-  ApprovalProgress,
+  SyncAcknowledgeRequest,
+  SyncAcknowledgeResponse,
+  SyncEnableRequest,
   SyncApproveRequest,
   SyncApproveResponse,
+  SyncDisableResponse,
   SyncEnableResponse,
+  SyncRecoverRequest,
+  SyncRecoverResponse,
   SyncRpcProblem,
   SyncUnavailableCode,
   SyncStatusResponse,
@@ -15,7 +20,7 @@ import type {
   SyncRpcOptions,
 } from "./sync-rpc-ports"
 import {
-  identityOf,
+  LOGGABLE_CODE,
   refused,
   RetiredSyncOperation,
   runSyncRpcOperation,
@@ -25,12 +30,20 @@ import {
   type CeremonyOperation,
   type Operation,
 } from "./sync-rpc-operation"
+import { runRecover } from "./sync-rpc-recover"
+import { readSyncStatus } from "./sync-rpc-status"
+
+/** Where an unavailable read is reported: a standalone read, or the status poll's phrase-verify read (#13617). */
+type ReadPath = "read" | "phrase_verify"
+type UnavailablePath = "status" | ReadPath
 
 export function createSyncRpcCoordinator(options: SyncRpcOptions) {
   // The desktop polls status and the pending/devices reads, so a cause is logged once when it starts, not on every poll.
-  const lastUnavailable = new Map<"status" | "read", SyncUnavailableCode>()
+  // Each path keeps its own slot: the status poll's phrase-verify read (#13617) is not a generic read, and a device
+  // read that succeeds must not re-arm a verify warning whose cause has not changed.
+  const lastUnavailable = new Map<UnavailablePath, SyncUnavailableCode>()
   const reportUnavailable = (
-    path: "status" | "read",
+    path: UnavailablePath,
     code: SyncUnavailableCode,
     fields: Record<string, unknown> = {},
   ): SyncRpcProblem => {
@@ -139,7 +152,6 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
       ? (record.problem ?? refused())
       : { pendingId: record.pendingId ?? "", expiresAt: record.expiresAt, code: record.code, outcome: record.approval }
   const readEnable = (record: Operation): SyncEnableResponse => record.enable ?? unavailable()
-
   const start = (record: CeremonyOperation): void => {
     operations.add(record)
     record.done = runSyncRpcOperation(record, options, { current, authority, subscribe, cancel }).finally(() =>
@@ -172,7 +184,7 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
         return false
       }
     },
-    async enable(owner: SyncRpcContext): Promise<SyncEnableResponse> {
+    async enable(owner: SyncRpcContext, request: SyncEnableRequest = {}): Promise<SyncEnableResponse> {
       if (enable?.active) {
         if (!ensureOwned(enable, owner)) return refused()
         const record = enable
@@ -181,6 +193,7 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
       }
       if (enable !== undefined) disposeRecord(enable)
       const record = newRecord(owner, "enable")
+      if (request.method !== undefined) record.method = request.method
       enable = record
       start(record)
       await record.ready.promise
@@ -214,42 +227,92 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
       return progress(previous)
     },
     async status(owner: SyncRpcContext): Promise<SyncStatusResponse> {
-      const binding = lifetime.signal
-      let step: "account" | "identity" | "sync_status" | "recheck" = "account"
+      return readSyncStatus(
+        {
+          options,
+          binding: lifetime.signal,
+          current,
+          check,
+          visible: (context, identity) =>
+            records().filter((record) => ensureOwned(record, context) && record.identity === identity),
+          read: (context, use, path) => this.read(context, use, path),
+          reportUnavailable: (code, fields) => reportUnavailable("status", code, fields),
+          recovered: () => lastUnavailable.delete("status"),
+        },
+        owner,
+      )
+    },
+    async acknowledge(owner: SyncRpcContext, request: SyncAcknowledgeRequest): Promise<SyncAcknowledgeResponse> {
+      const acknowledgePhraseVoid = options.runtime.acknowledgePhraseVoid
+      if (acknowledgePhraseVoid === undefined) return unavailable()
+      return this.read(owner, (ports, account, auth) =>
+        acknowledgePhraseVoid({
+          account: account.descriptor.accountId,
+          serviceDeviceId: account.descriptor.serviceDeviceId,
+          serviceOrigin: account.descriptor.serviceOrigin,
+          keyring: ports.keyring,
+          chain: ports.chain,
+          pairing: ports.pairing,
+          pinDir: options.pinDir,
+          authority: auth,
+          signal: auth.signal,
+          purpose: request.purpose,
+          ...(request.credentialId !== undefined ? { credentialId: request.credentialId } : {}),
+        }),
+      )
+    },
+    async recover(owner: SyncRpcContext, request: SyncRecoverRequest): Promise<SyncRecoverResponse> {
+      const task = runRecover(
+        options,
+        {
+          current,
+          authority,
+          subscribe,
+          newRecord: (context) => newRecord(context, "read"),
+          disposeRecord,
+          enableActive: () => enable?.active === true,
+        },
+        owner,
+        request,
+      )
+      reads.add(task)
       try {
-        const account = await current(owner)
-        step = "identity"
-        const identity = identityOf(account)
-        step = "sync_status"
-        const sync = await options.syncStatus()
-        step = "recheck"
-        check(owner)
-        binding.throwIfAborted()
-        if (account.signal.aborted || !(await account.isCurrent()))
-          return reportUnavailable("status", "account_not_current", { step })
-        check(owner)
-        lastUnavailable.delete("status")
-        const visible = records().filter((record) => ensureOwned(record, owner) && record.identity === identity)
-        return {
-          ...(sync === undefined ? {} : { sync }),
-          enable: visible.find((record) => record.kind === "enable")?.enable ?? null,
-          approvals: visible
-            .filter((record) => record.kind === "approve" && record.expiresAt !== undefined)
-            .map((record): ApprovalProgress => ({
-              pendingId: record.pendingId ?? "",
-              expiresAt: record.expiresAt ?? 0,
-              code: record.code,
-              outcome: record.approval,
-            })),
-        }
-      } catch (error) {
-        return reportUnavailable("status", error instanceof RetiredSyncOperation ? error.code : "status_read_failed", {
-          step,
-          ...syncErrorFields(error),
-        })
+        return await task
+      } finally {
+        reads.delete(task)
       }
     },
-    async read<T>(owner: SyncRpcContext, use: (ports: SyncRpcOperation) => Promise<T>): Promise<T | SyncRpcProblem> {
+    /** Turns sync off on this device (#14093): `off`, or a typed problem that never carries the service's words. */
+    async disable(owner: SyncRpcContext): Promise<SyncDisableResponse> {
+      const result = await this.read(owner, async (ports, account, auth) => ({
+        outcome: await options.runtime.disableSync({
+          account: account.descriptor.accountId,
+          serviceDeviceId: account.descriptor.serviceDeviceId,
+          pairing: ports.pairing,
+          pinDir: options.pinDir,
+          authority: auth,
+          signal: auth.signal,
+        }),
+      }))
+      if ("kind" in result) return result
+      if (result.outcome.kind === "refused") {
+        const { code } = result.outcome
+        options.warn?.("memory sync disable refused", {
+          path: "disable",
+          ...(LOGGABLE_CODE.test(code) ? { code } : {}),
+        })
+        return { kind: "refused", reason: "The service did not turn memory sync off for this device." }
+      }
+      // The switch is off on the service and locally; an engine this process still runs for the device stops now,
+      // so the next status read already shows a device that does not sync.
+      await options.stopSync?.()
+      return { kind: "off" }
+    },
+    async read<T>(
+      owner: SyncRpcContext,
+      use: (ports: SyncRpcOperation, account: SyncRpcAccount, auth: SyncRpcAuthority) => Promise<T>,
+      path: ReadPath = "read",
+    ): Promise<T | SyncRpcProblem> {
       const record = newRecord(owner, "read")
       const task = (async () => {
         let ports: SyncRpcOperation | undefined
@@ -260,18 +323,18 @@ export function createSyncRpcCoordinator(options: SyncRpcOptions) {
           auth.admit(() => undefined)
           ports = await record.account.forOperation(auth)
           auth.admit(() => undefined)
-          const result = await use(ports)
+          const result = await use(ports, record.account, auth)
           auth.admit(() => undefined)
-          if (!(await record.account.isCurrent())) return reportUnavailable("read", "account_not_current")
+          if (!(await record.account.isCurrent())) return reportUnavailable(path, "account_not_current")
           auth.admit(() => undefined)
-          lastUnavailable.delete("read")
+          lastUnavailable.delete(path)
           return result
         } catch (error) {
           const problem = serviceProblem(error)
           // A refusal means the service answered, so an earlier unavailable cause has ended and its recurrence logs again.
-          if (problem.kind === "refused") lastUnavailable.delete("read")
+          if (problem.kind === "refused") lastUnavailable.delete(path)
           return problem.kind === "unavailable" && problem.code !== undefined
-            ? reportUnavailable("read", problem.code, syncErrorFields(error))
+            ? reportUnavailable(path, problem.code, syncErrorFields(error))
             : problem
         } finally {
           try {

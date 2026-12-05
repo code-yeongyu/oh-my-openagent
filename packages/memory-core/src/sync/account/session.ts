@@ -11,18 +11,22 @@ import type { Transport } from "../engine/ports.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
 import { openAccountChain } from "./account-chain.ts"
 import { createFreezeSettler } from "./freeze-settler.ts"
+import { isDeviceSyncOff } from "./device-switch.ts"
 import { createAccountHttp, type AccountHttp } from "./http.ts"
+import { loadWriteHold } from "../recovery/write-hold.ts"
 import { createRevocationView, type RevocationView } from "./revocation-view.ts"
 import { createChainSealer } from "./sealer.ts"
 import { createChainVerifier } from "./verifier.ts"
 
-export type AccountSessionIdle = "no_pin" | "corrupt_pin" | "not_member"
+export type AccountSessionIdle = "no_pin" | "corrupt_pin" | "not_member" | "sync_off"
 
 export type AccountSessionOutcome =
   { readonly ok: true; readonly session: SyncSession } | { readonly ok: false; readonly reason: AccountSessionIdle }
 
 interface AccountSessionShared {
   readonly account: string
+  /** The service's id for this device's sign-in; a turn-off is this device's (device-switch.ts). */
+  readonly serviceDeviceId: string
   readonly keyring: DeviceKeyring
   /** Where this device keeps its trust pins (one per account), outside every memory repository. */
   readonly pinDir: string
@@ -59,6 +63,9 @@ export type AccountSessionOptions = AccountSessionShared &
 
 export async function openAccountSession(options: AccountSessionOptions): Promise<AccountSessionOutcome> {
   if (options.spaceId.length !== 16) throw new TypeError("openAccountSession: a space id is 16 bytes")
+  // A device whose sync was turned off (device-switch.ts) stays idle before the pin or the network is read.
+  if (await isDeviceSyncOff(options.pinDir, options.account, options.serviceDeviceId))
+    return { ok: false, reason: "sync_off" }
   const pin = await loadTrustAnchor(options.pinDir, options.account)
   if (!pin.ok) return { ok: false, reason: pin.reason }
   const http =
@@ -75,6 +82,7 @@ export async function openAccountSession(options: AccountSessionOptions): Promis
     keyring: options.keyring,
     http,
     rejections,
+    ...(options.now === undefined ? {} : { now: options.now }),
   })
   if (!chain.isMember()) return { ok: false, reason: "not_member" }
   const revocationView =
@@ -102,6 +110,9 @@ export async function openAccountSession(options: AccountSessionOptions): Promis
     ok: true,
     session: {
       ...(freeze === undefined ? {} : { freeze }),
+      writeHeld: async () => (await loadWriteHold(options.pinDir, options.account)).held,
+      space: Buffer.from(options.spaceId).toString("hex"),
+      account: options.account,
       transport:
         options.transport ??
         createHttpTransport({

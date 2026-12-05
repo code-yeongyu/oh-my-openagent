@@ -3,6 +3,9 @@
 // wall of `custom` exactly on the rungs the product routes to; `product-identity.test.ts` pins that
 // coverage.
 //
+// claude-fable-5-5 is the provisional id the 2026-11 launch gate staged and later renamed to 5-2; the collector's
+// current pin still accepts it on every model attribute, and released clients can emit it, so the vocabulary keeps it
+// (the artifact is additive over the pin; removing it is a deliberate future pin change).
 // Masking treats the two halves differently, because they carry different privacy weight:
 //   - PROVIDER is user-authored configuration. A provider name outside this map is always `custom`;
 //     a self-hosted gateway's name can identify a company or a person and never leaves the machine.
@@ -14,12 +17,13 @@
 // `docs/reference/senpi-telemetry.md`; changing it means changing that disclosure too.
 
 export const KNOWN_MODELS = Object.freeze({
-  "alibaba-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max-preview"]),
-  "alibaba-token-plan-cn": Object.freeze(["qwen3.8-max-preview"]),
+  "alibaba-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max", "qwen3.8-max-preview"]),
+  "alibaba-token-plan-cn": Object.freeze(["qwen3.8-max", "qwen3.8-max-preview"]),
   anthropic: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -32,6 +36,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -48,6 +53,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -69,11 +75,16 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-sol-fast",
     "gpt-6.1-sol",
     "gpt-6.1-sol-fast",
+    "gpt-6.2-astra",
+    "gpt-6.2-astra-fast",
+    "gpt-6.2-sol",
+    "gpt-6.2-sol-fast",
   ]),
   "claude-sdk-oauth": Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -90,6 +101,7 @@ export const KNOWN_MODELS = Object.freeze({
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-4-6",
@@ -137,6 +149,10 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-sol-fast",
     "gpt-6.1-sol",
     "gpt-6.1-sol-fast",
+    "gpt-6.2-astra",
+    "gpt-6.2-astra-fast",
+    "gpt-6.2-sol",
+    "gpt-6.2-sol-fast",
   ]),
   "openai-codex": Object.freeze([
     "gpt-5.6-luna-fast",
@@ -150,11 +166,16 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-sol-fast",
     "gpt-6.1-sol",
     "gpt-6.1-sol-fast",
+    "gpt-6.2-astra",
+    "gpt-6.2-astra-fast",
+    "gpt-6.2-sol",
+    "gpt-6.2-sol-fast",
   ]),
   opencode: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-opus-4-6",
     "claude-opus-5",
     "claude-opus-5-5",
@@ -167,6 +188,8 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-astra",
     "gpt-6-luna",
     "gpt-6-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "grok-4.6",
     "kimi-k3",
   ]),
@@ -183,12 +206,13 @@ export const KNOWN_MODELS = Object.freeze({
     "minimax-m3",
     "qwen3.7-plus",
   ]),
-  "qwen-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max-preview"]),
-  "qwen-token-plan-cn": Object.freeze(["qwen3.8-max-preview"]),
+  "qwen-token-plan": Object.freeze(["qwen3.6-flash", "qwen3.8-max", "qwen3.8-max-preview"]),
+  "qwen-token-plan-cn": Object.freeze(["qwen3.8-max", "qwen3.8-max-preview"]),
   vercel: Object.freeze([
     "claude-fable-5",
     "claude-fable-5-1",
     "claude-fable-5-2",
+    "claude-fable-5-5",
     "claude-haiku-4-5",
     "claude-haiku-5-5",
     "claude-opus-5",
@@ -205,6 +229,8 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6.1-sol",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
     "grok-4.6",
     "kimi-k3",
     "kimi-k3.1-pro",

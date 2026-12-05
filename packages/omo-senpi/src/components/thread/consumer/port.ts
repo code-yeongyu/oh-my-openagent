@@ -26,6 +26,8 @@ export type DeliveryPendingPair = {
 export type DeliveryServeAck = { readonly wake?: boolean }
 
 export type DeliveryServicePort = {
+  /** Best-effort refusal notice, negotiated by the device service; never a session input. */
+  readonly notice?: (notice: import("../gateway/types").RefusalNotice) => Promise<void>
   readonly serve: (request: { readonly agent_dir: string; readonly v: number }) => Promise<unknown>
   /** Echoes the inbound's own pair: the service keys a waiting hand-off by (sender device, command id) (A5.1). */
   readonly answer: (
@@ -43,6 +45,9 @@ export type DeliveryServicePort = {
   readonly onHolds: (listener: (event: DeliveryHoldsEvent) => void) => () => void
   /** `delivery.wake { enabled }` on this serving connection: the device's wake switch changed (A7.2.3). */
   readonly onWake: (listener: (enabled: unknown) => void) => () => void
+  /** Settles when the serving connection ends; the declaration ends with it. */
+  readonly closed?: Promise<void>
+  readonly close?: () => void
 }
 
 /**

@@ -1,10 +1,11 @@
 import { once } from "node:events"
-import { mkdtempSync, rmSync } from "node:fs"
+import { rmSync } from "node:fs"
 import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 
 import { fakeHostTransport } from "../../../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 import { testBudgetSignal } from "../../../../../../../test-support/test-deadline"
+import { shortTempDir } from "../../../../../test-support/short-tmp"
 
 type Frame = Readonly<Record<string, unknown>>
 type Reply = Readonly<Record<string, unknown>>
@@ -24,6 +25,7 @@ export type EngineSnapshot = {
   readonly paused: boolean
   readonly isStreaming: boolean
   readonly pendingDialogs: readonly unknown[]
+  readonly pendingQuestions?: readonly unknown[]
 }
 
 export const FINISHED: EngineSnapshot = {
@@ -53,6 +55,17 @@ export const PARKED_APPROVAL: EngineSnapshot = {
   },
   isStreaming: true,
   pendingDialogs: [{ method: "select", title: "Permission required: eval" }],
+}
+/** A turn that ended asking its owner a question (the engine's own question wait): no prompt is open, nothing runs. */
+export const ASKED_AT_TURN_END: EngineSnapshot = {
+  ...FINISHED,
+  lifecycle: { state: "waiting_human", waitingOn: { children: 0, background: [], human: [{ kind: "question" }] } },
+}
+/** A question tool that is still open: the turn waits on the person's answer. */
+export const OPEN_QUESTION: EngineSnapshot = {
+  ...ASKED_AT_TURN_END,
+  isStreaming: true,
+  pendingQuestions: [{ method: "question", requestId: "q-1" }],
 }
 export const STALLED: EngineSnapshot = {
   ...FINISHED,
@@ -95,6 +108,14 @@ export type FakeEngineOptions = {
   /** Answers `release_session` as an unknown command (a host without the verb). */
   readonly releaseUnknown?: boolean
   readonly openRefusal?: (path: string) => Reply | undefined
+  /** Answers `warm`; absent, the host warms its default profile. */
+  readonly warm?: () => Reply
+  /**
+   * Runs the woken session's drain pass for `wake` and answers with what it admitted, only once that pass has ended, as
+   * senpi's host does (`host-session-control.ts`: the answer to `wake` is the outcome of the pass that covered it).
+   * Absent, `wake` answers at once with nothing admitted.
+   */
+  readonly wakePass?: (path: string) => Promise<readonly string[]>
 }
 
 /**
@@ -104,7 +125,7 @@ export type FakeEngineOptions = {
  * and `released: true` otherwise, even with background work (R4).
  */
 export async function startFakeEngineHost(options: FakeEngineOptions = {}): Promise<FakeEngineHost> {
-  const directory = mkdtempSync("/tmp/engine-host-")
+  const directory = shortTempDir("engine-host-")
   const socketPath = join(directory, "rpc.sock")
   const frames: Frame[] = []
   const sessions = new Map<string, FakeEngineSession>()
@@ -133,7 +154,7 @@ export async function startFakeEngineHost(options: FakeEngineOptions = {}): Prom
     ...(errorData === undefined ? {} : { errorData }),
   })
 
-  const answer = (socket: Socket, frame: Frame): Reply => {
+  const answer = (socket: Socket, frame: Frame): Reply | Promise<Reply> => {
     const held = holders.get(socket) ?? new Set<string>()
     holders.set(socket, held)
     switch (frame.type) {
@@ -170,8 +191,14 @@ export async function startFakeEngineHost(options: FakeEngineOptions = {}): Prom
               })),
           },
         }
-      case "wake":
-        return pathOf(frame) === undefined ? refuse("unknown_session") : { success: true, data: { admitted: [] } }
+      case "warm":
+        return options.warm?.() ?? { success: true, data: { state: "warmed" } }
+      case "wake": {
+        const path = pathOf(frame)
+        if (path === undefined) return refuse("unknown_session")
+        if (options.wakePass === undefined) return { success: true, data: { admitted: [] } }
+        return options.wakePass(path).then((admitted) => ({ success: true, data: { admitted } }))
+      }
       case "release_session": {
         const path = pathOf(frame)
         if (path === undefined) return refuse("unknown_session")
@@ -180,7 +207,10 @@ export async function startFakeEngineHost(options: FakeEngineOptions = {}): Prom
         if (entry.others > 0) return refuse("attached", { attachments: entry.others })
         const interrupt = frame.interrupt === true
         const { snapshot } = entry
-        const asking = snapshot.pendingDialogs.length > 0 || snapshot.lifecycle.state === "running"
+        const asking =
+          snapshot.pendingDialogs.length > 0 ||
+          (snapshot.pendingQuestions?.length ?? 0) > 0 ||
+          snapshot.lifecycle.state === "running"
         if (asking) return refuse("turn_active", { attachments: 1, busy: ["turn", "session_work"] })
         if (entry.heldDeliveries.length > 0 && !interrupt)
           return refuse("turn_active", { attachments: 1, busy: ["delivery"] })
@@ -231,8 +261,10 @@ export async function startFakeEngineHost(options: FakeEngineOptions = {}): Prom
           const frame = JSON.parse(buffer.slice(0, newline)) as Frame
           buffer = buffer.slice(newline + 1)
           if (frame.type !== "get_protocol_info") frames.push(frame)
-          const reply = answer(socket, frame)
-          socket.write(`${JSON.stringify({ id: frame.id, type: "response", command: frame.type, ...reply })}\n`)
+          void Promise.resolve(answer(socket, frame)).then((reply) => {
+            if (!socket.destroyed)
+              socket.write(`${JSON.stringify({ id: frame.id, type: "response", command: frame.type, ...reply })}\n`)
+          })
         }
       })
     }),
