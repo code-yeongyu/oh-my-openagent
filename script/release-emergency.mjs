@@ -128,7 +128,11 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
     const before = git(["rev-parse", "HEAD"]).trim()
     // Puts each regenerated path back to its bytes before the pick, or removes it when the base has none.
     const toBase = (paths) => {
-      const onBase = new Set(git(["ls-tree", "-r", "--name-only", before, "--", ...paths]).split("\n").filter(Boolean))
+      const onBase = new Set(
+        git(["ls-tree", "-r", "--name-only", before, "--", ...paths])
+          .split("\n")
+          .filter(Boolean),
+      )
       const kept = paths.filter((path) => onBase.has(path))
       const added = paths.filter((path) => !onBase.has(path))
       if (kept.length > 0) git(["checkout", before, "--", ...kept])
