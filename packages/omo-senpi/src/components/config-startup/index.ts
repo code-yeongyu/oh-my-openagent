@@ -41,6 +41,9 @@ export type SenpiStartupMigrationOptions = {
 export type SenpiStartupMigrationResult = {
   readonly error?: string
   readonly journalResumed: boolean
+  // A live peer host (e.g. a warmed spare starting beside the primary) holds the migration lock and
+  // is migrating this same home, so this host has nothing to report (#12115). Never a warning.
+  readonly peerMigrating?: true
   readonly migratedFrom: readonly string[]
   readonly results: readonly MigrationRunResult[]
 }
@@ -62,9 +65,13 @@ function homeDirectory(options: SenpiStartupMigrationOptions): string {
 }
 
 function migratedSources(results: readonly MigrationRunResult[]): readonly string[] {
-  return [...new Set(results.flatMap((result) => result.status === "migrated"
-    ? result.preview?.backupMoves.map((move) => move.from) ?? []
-    : []))].sort()
+  return [
+    ...new Set(
+      results.flatMap((result) =>
+        result.status === "migrated" ? (result.preview?.backupMoves.map((move) => move.from) ?? []) : [],
+      ),
+    ),
+  ].sort()
 }
 
 function legacyPlanOptions(
@@ -115,7 +122,7 @@ export function runSenpiStartupMigration(options: SenpiStartupMigrationOptions):
       ],
     })
     return {
-      ...(batch.status === "locked" ? { error: "Configuration migration is already running" } : {}),
+      ...(batch.status === "locked" ? { peerMigrating: true as const } : {}),
       journalResumed: batch.journalResumed,
       migratedFrom: migratedSources(batch.results),
       results: batch.results,
@@ -154,6 +161,8 @@ export function createConfigStartupComponent(options: ConfigStartupComponentOpti
       if (isMetadataOnlyLaunch(argv)) return
       const cwd = resolveCwd()
       const migration = runMigration({ cwd })
+      if (migration.peerMigrating === true)
+        ctx.logger.debug?.("OmO Native: configuration migration skipped; another host holds the migration lock")
       const config = loadConfig({ cwd })
       const notices = notificationMessages(migration, config)
       let reported = false
@@ -176,31 +185,38 @@ export function notificationMessages(
   config: SenpiOmoConfigResult,
 ): readonly StartupNotice[] {
   const messages: StartupNotice[] = []
-  if (migration.error !== undefined) messages.push({ message: `OmO Native: configuration migration: ${migration.error}`, type: "warning" })
-  else if (migration.migratedFrom.length > 0) messages.push({
-    message: `OmO Native: migrated legacy configuration from ${migration.migratedFrom.join(", ")}`,
-    type: "info",
-  })
-  else if (migration.journalResumed) messages.push({ message: "OmO Native: recovered an interrupted configuration migration", type: "info" })
+  if (migration.error !== undefined)
+    messages.push({ message: `OmO Native: configuration migration: ${migration.error}`, type: "warning" })
+  else if (migration.migratedFrom.length > 0)
+    messages.push({
+      message: `OmO Native: migrated legacy configuration from ${migration.migratedFrom.join(", ")}`,
+      type: "info",
+    })
+  else if (migration.journalResumed)
+    messages.push({ message: "OmO Native: recovered an interrupted configuration migration", type: "info" })
   const migrationDiagnostics = migration.results.flatMap((result) => result.diagnostics)
-  if (migrationDiagnostics.length > 0) messages.push({
-    message: `OmO Native: configuration migration: ${migrationDiagnostics.join("; ")}`,
-    type: "warning",
-  })
-  if (config.diagnostics.length > 0) messages.push({
-    message: `OmO Native: configuration diagnostics: ${config.diagnostics.map((diagnostic) => diagnostic.message).join("; ")}`,
-    type: "warning",
-  })
+  if (migrationDiagnostics.length > 0)
+    messages.push({
+      message: `OmO Native: configuration migration: ${migrationDiagnostics.join("; ")}`,
+      type: "warning",
+    })
+  if (config.diagnostics.length > 0)
+    messages.push({
+      message: `OmO Native: configuration diagnostics: ${config.diagnostics.map((diagnostic) => diagnostic.message).join("; ")}`,
+      type: "warning",
+    })
   const shadowed = categoryShadowedAgentNames(config.config)
-  if (shadowed.length > 0) messages.push({
-    message: `OmO Native: ${shadowed.map((name) => categoryShadowMessage(config.config, name)).join("; ")}`,
-    type: "warning",
-  })
+  if (shadowed.length > 0)
+    messages.push({
+      message: `OmO Native: ${shadowed.map((name) => categoryShadowMessage(config.config, name)).join("; ")}`,
+      type: "warning",
+    })
   const unserved = unservedDevinSelectors(config.config)
-  if (unserved.length > 0) messages.push({
-    message: `OmO Native: Devin does not serve ${unserved.map((entry) => `${entry.selector} (${entry.path})`).join(", ")}; SWE-2 runs as ${servedDevinLanes()}`,
-    type: "warning",
-  })
+  if (unserved.length > 0)
+    messages.push({
+      message: `OmO Native: Devin does not serve ${unserved.map((entry) => `${entry.selector} (${entry.path})`).join(", ")}; SWE-2 runs as ${servedDevinLanes()}`,
+      type: "warning",
+    })
   return messages
 }
 
@@ -210,7 +226,10 @@ type ConfiguredSelector = { readonly selector: string; readonly path: string }
 // model and then fails every request with permission_denied; say so once at startup instead.
 function unservedDevinSelectors(config: SenpiOmoConfigResult["config"]): readonly ConfiguredSelector[] {
   const selectors: ConfiguredSelector[] = []
-  for (const [section, entries] of [["categories", config.categories], ["agents", config.agents]] as const) {
+  for (const [section, entries] of [
+    ["categories", config.categories],
+    ["agents", config.agents],
+  ] as const) {
     for (const [name, entry] of Object.entries(entries ?? {})) {
       if (entry === undefined) continue
       const base = `${section}.${name}`
@@ -226,7 +245,12 @@ function listSelectors(value: unknown, path: string): readonly ConfiguredSelecto
   if (typeof value === "string") return [{ selector: value, path }]
   if (!Array.isArray(value)) return []
   return value.flatMap((item: unknown, index): readonly ConfiguredSelector[] => {
-    const selector = typeof item === "string" ? item : typeof item === "object" && item !== null ? Reflect.get(item, "model") : undefined
+    const selector =
+      typeof item === "string"
+        ? item
+        : typeof item === "object" && item !== null
+          ? Reflect.get(item, "model")
+          : undefined
     return typeof selector === "string" ? [{ selector, path: `${path}[${index}]` }] : []
   })
 }

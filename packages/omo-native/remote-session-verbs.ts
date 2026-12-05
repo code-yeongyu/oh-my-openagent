@@ -1,152 +1,120 @@
-import type { DeviceService } from "../device-service-core/src/index.ts"
-import type { ThreadToolResult } from "../omo-senpi/src/components/thread/contracts"
-import { createDeviceServiceSessions } from "../omo-senpi/src/components/thread/remote/device-service"
-import type { RemoteSessionRow, RemoteThreadSurface } from "../omo-senpi/src/components/thread/remote/ports"
-import { setModelRemote } from "../omo-senpi/src/components/thread/remote/remote-controls"
-import {
-  closeRemote,
-  followRemote,
-  interruptRemote,
-  openRemote,
-  promptRemote,
-  remoteAvailable,
-  type RemoteSendRequest,
-  runningTurnRemote,
-} from "../omo-senpi/src/components/thread/remote/remote-ops"
-import type { RemoteCommandDependencies } from "./remote-cli"
-import { REMOTE_EXIT, UsageError } from "./remote-exit"
-import { sessionVerbLines } from "./remote-render"
-import { localPermissionPreset } from "./remote-permission-preset"
-import type { SessionArgs } from "./remote-session-args"
+import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
+import type { RemoteCommandDependencies } from "./remote-local"
+import { REMOTE_EXIT } from "./remote-exit"
+import { closeLines, interruptLines, modelLines } from "./remote-render"
+import { STDIN_TEXT, type SessionArgs } from "./remote-session-args"
+import { type PersonRemote, type Refusal, sessionAnswer } from "./remote-session-answer"
+import { openOn } from "./remote-session-open"
+import { sendTo } from "./remote-session-send"
 
-// The surface the agent's thread tools reach other devices through, on this command's own connection. The chain count
-// (K8) starts at its first hop: a person at a terminal is no thread chain.
-const deviceServiceSurface = (service: DeviceService): RemoteThreadSurface => ({
-  sessions: createDeviceServiceSessions({ version: service.serviceVersion, connect: async () => service }),
-  chain: { stamp: record => record },
-})
-
-type Show = (result: ThreadToolResult, label: string) => number
-
-// The device service refuses a session the other device does not hold with session_not_found; the remote port reports
-// it as the engine's unknown_session (#12755). Either names a session that is not on this account.
-const NO_SUCH_SESSION: ReadonlySet<string> = new Set(["session_not_found", "unknown_session"])
+export type { PersonRemote } from "./remote-session-answer"
 
 /**
- * The session verbs: each is one of the thread tools' remote ops (omo-senpi thread/remote), so the agent and this CLI
- * reach another device's session the same way. --json prints the op's typed result as is.
+ * The session verbs (design v8-core r2, 4c-2; Appendix A): thin callers of the person client. The relay is checked
+ * first, the typed target is resolved by the one address resolver over the client's surface, and each verb is one
+ * `sessions.*` member call (a waiting send is its follow plus the send).
  */
-export async function runSession(service: DeviceService, args: SessionArgs, json: boolean, dependencies: RemoteCommandDependencies): Promise<number> {
-  const remote = (dependencies.remote ?? deviceServiceSurface)(service)
-  const show: Show = (result, label) => {
-    if (json) dependencies.output(JSON.stringify(result))
-    if (result.kind === "error") {
-      if (!json && label !== "" && NO_SUCH_SESSION.has(String(result.error.details?.["reason"]))) {
-        dependencies.error(`omo remote: no session ${label} on this account.`)
-        dependencies.error("Run omo remote sessions to see them.")
-      } else if (!json) {
-        dependencies.error(`omo remote: ${result.error.message}`)
-        dependencies.error(result.error.next_action)
-      }
-      return REMOTE_EXIT.failed
-    }
-    if (!json) for (const line of sessionVerbLines(args.verb, label, result)) dependencies.output(line)
-    return REMOTE_EXIT.ok
-  }
-  const unavailable = await remoteAvailable(remote)
-  if (unavailable !== undefined) return show(unavailable, "")
-  if (args.verb === "open") return await openOn(remote, args, { json, show }, dependencies)
-  const label = `${args.target.device}/${args.target.session}`
-  // Addressed directly, as the SDK does: its device refuses a session it does not hold (unknown_session). The
-  // account listing settles only with the slowest device (seconds) and lags a session just opened.
-  const row: RemoteSessionRow = { device: args.target.device, session_id: args.target.session, title: "", project: "", path: "", state: "idle", updated_ms: 0 }
-  switch (args.verb) {
-    case "model":
-      return show(await setModelRemote(remote, row, { model: args.model }), label)
-    case "interrupt":
-      return show(await interruptRemote(remote, row, undefined), label)
-    case "close":
-      return show(await closeRemote(remote, row), label)
-    case "send":
-      return sendTo(remote, row, args, { label, json, show }, dependencies)
-  }
-}
-
-async function openOn(
-  remote: RemoteThreadSurface,
-  args: Extract<SessionArgs, { readonly verb: "open" }>,
-  { json, show }: { readonly json: boolean; readonly show: Show },
+export async function runSession(
+  remote: PersonRemote,
+  args: SessionArgs,
+  json: boolean,
   dependencies: RemoteCommandDependencies,
 ): Promise<number> {
-  let mode: string
-  try {
-    mode = args.permissionPreset ?? (dependencies.localPermissionPreset ?? localPermissionPreset)()
-  } catch (error) {
-    if (!(error instanceof UsageError)) throw error
-    dependencies.error(error.message)
-    return REMOTE_EXIT.usage
-  }
-  const opened = await openRemote({ ...remote, permissionPreset: () => mode }, { kind: "create", device: args.device, ...(args.project === undefined ? {} : { cwd: args.project }) })
-  if (opened.kind !== "ok" || !("thread" in opened) || args.model === undefined) return show(opened, "")
-  const label = `${args.device}/${opened.thread.thread_id}`
-  const created: RemoteSessionRow = { device: args.device, session_id: opened.thread.thread_id, title: opened.thread.name, project: opened.thread.cwd, path: "", state: "idle", updated_ms: 0 }
-  const model = await setModelRemote(remote, created, { model: args.model })
-  if (model.kind === "error") {
-    // The session exists on its device (opened to be kept), so the failure names it: a retry must not leave another one
-    // behind unseen. --json: the model's typed error with the thread that was opened.
-    if (json) dependencies.output(JSON.stringify({ ...model, thread: opened.thread }))
-    else {
-      dependencies.output(label)
-      dependencies.error(`omo remote: opened ${label}, but its model was not set: ${model.error.message}`)
-      dependencies.error(`${model.error.next_action} The session is still open; end it with omo remote close ${label}.`)
-    }
-    return REMOTE_EXIT.failed
-  }
-  if (!("model" in model)) return show(model, label)
-  return show({ ...opened, model: model.model } as ThreadToolResult, "")
-}
-
-async function sendTo(
-  remote: RemoteThreadSurface,
-  row: RemoteSessionRow,
-  args: Extract<SessionArgs, { readonly verb: "send" }>,
-  { label, json, show }: { readonly label: string; readonly json: boolean; readonly show: Show },
-  dependencies: RemoteCommandDependencies,
-): Promise<number> {
-  let request: RemoteSendRequest = { message: args.text, delivery: args.delivery }
-  // A person steers whatever runs; the op still checks that turn, and the engine checks it again on arrival.
-  if (args.delivery === "steer") {
-    const running = await runningTurnRemote(remote, row)
-    if (running.kind === "error") return show(running, label)
-    if (!("turn_id" in running) || running.turn_id === undefined) {
-      dependencies.error(`omo remote: nothing is running on ${label} to steer.`)
-      dependencies.error("Send without --steer to start a turn.")
-      return REMOTE_EXIT.failed
-    }
-    request = { ...request, expected_turn_id: running.turn_id }
-  }
-  // The person at this terminal sends their own input as a prompt; a peer session's message is a delivery (#12882).
-  if (!args.wait) return show(await promptRemote(remote, row, request), label)
-  // Followed before the send, so no delta of the turn it starts can arrive unseen.
-  let reply = ""
-  const follow = await followRemote(remote, row, text => {
-    reply += text
-    if (!json) dependencies.write(text)
+  const answer = sessionAnswer(json, dependencies)
+  // omo remote needs the relay: a device service that is off, signed out or not set up is host_unavailable naming its
+  // state, for every verb. The address module would read those states as "no relay here" and search this device's
+  // (empty) book, answering not_found (#14305 delta review H1).
+  const unavailable = await relayUnavailable(remote.surface)
+  if (unavailable !== undefined) return answer.refuse(unavailable.error, "")
+  if (args.verb === "open") return openOn(remote.client, args, answer)
+  // The typed text is resolved by the one address resolver (#14305): a bare thread id, name, alias or id prefix, or
+  // `<device>/<thread>` with the device by id, name, prefix or `here`. A send needs only the address (its delivery
+  // queues); the control verbs need the device online, refused there by the resolver itself.
+  const resolved = await resolveTypedAddress(remote.surface, args.target, {
+    need: args.verb === "send" ? "address" : "online",
   })
-  if ("kind" in follow) return show(follow, label)
-  try {
-    const sent = await promptRemote(remote, row, request)
-    if (sent.kind === "error") return show(sent, label)
-    const end = await follow.settled
-    if (!json && reply.length > 0 && !reply.endsWith("\n")) dependencies.write("\n")
-    // --json: the send's typed result, with the answer it streamed.
-    if (json && end === "settled") dependencies.output(JSON.stringify({ ...sent, reply }))
-    if (end !== "settled") {
-      dependencies.error(`omo remote: the session on ${row.device} ended before its turn settled (${end}).`)
-      return REMOTE_EXIT.failed
+  if (resolved.kind === "error") return answer.refuse(resolved.error, args.target)
+  const { row } = resolved.where
+  // A listing key the person typed names the session in every --json answer (its handle, at `thread`), as before the
+  // address module (#14305 delta review 2, M2); any other address names it by its durable id. The output names it by
+  // its address.
+  const typedKey = args.target === row.session_id || args.target.endsWith(`/${row.session_id}`)
+  const thread = handleOf(row.device, typedKey ? row.session_id : (row.durable_id ?? row.session_id))
+  const label = resolved.address
+  if (row.state === "ended" && args.verb !== "send")
+    return answer.refuse(
+      {
+        code: "not_resumable",
+        message: "The thread has no live owner.",
+        next_action: "Retry when the target is live.",
+      },
+      label,
+    )
+  const { sessions } = remote.client
+  switch (args.verb) {
+    case "send": {
+      // omo#13905: `omo remote send <target> -` reads the message text from stdin; an empty stdin is a usage error.
+      const text = args.text === STDIN_TEXT ? await (dependencies.readStdin ?? readProcessStdin)() : args.text
+      if (text === "") {
+        dependencies.error("omo remote send: stdin was empty; pipe the message text in, or pass it as an argument")
+        return REMOTE_EXIT.usage
+      }
+      return sendTo(remote, thread, label, { ...args, text }, answer)
     }
-    return REMOTE_EXIT.ok
-  } finally {
-    follow.stop()
+    case "model": {
+      const set = await sessions.setModel(thread, args.model)
+      return set.kind === "error"
+        ? answer.refuse(set, label)
+        : answer.ok({ thread, ...set.value }, modelLines(label, set.value.model))
+    }
+    case "interrupt": {
+      const interrupted = await sessions.interrupt(thread)
+      if (interrupted.kind === "error") return answer.refuse(interrupted, label)
+      return answer.ok(interrupted.value, interruptLines(label, interrupted.value))
+    }
+    case "close": {
+      const closed = await sessions.close(thread, {
+        force: args.force,
+        ...(args.graceful === undefined ? {} : { graceful: args.graceful }),
+        ...(args.wait_ms === undefined ? {} : { wait_ms: args.wait_ms }),
+      })
+      if (closed.kind === "error") return answer.refuse(withForceHint(closed, label), label)
+      // omo#13905: a close that closed nothing fails; a script must never read a miss as success while it may still run.
+      if (!closed.value.closed)
+        return answer.refuse(
+          {
+            code: "not_found",
+            message: `${label} is not open on its device, so nothing was closed.`,
+            next_action:
+              "Run omo remote sessions to see the sessions each device holds, then close one by its address.",
+            details: { thread: label },
+          },
+          label,
+        )
+      return answer.ok({ thread, ...closed.value }, closeLines(label, closed.value))
+    }
   }
+}
+
+/**
+ * A close the engine refused because the session has messages it has not read (omo#14234) names the CLI's own option:
+ * the module's hint names `force`, which this command takes as `--force`, and the ids (or `unavailable`) are printed.
+ */
+function withForceHint<R extends Refusal>(refusal: R, label: string): R {
+  const pending = refusal.details?.["pending_deliveries"]
+  if (pending === undefined) return refusal
+  const ids = Array.isArray(pending)
+    ? `messages it has not read: ${pending.join(", ")}`
+    : "message ids: unavailable on that device's engine"
+  return {
+    ...refusal,
+    next_action: `${ids}. Run omo remote close ${label} --force to close it anyway; those messages are dropped.`,
+  }
+}
+
+/** The whole of this process's stdin as UTF-8, for `omo remote send <target> -` (omo#13905). */
+async function readProcessStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  return Buffer.concat(chunks).toString("utf8")
 }

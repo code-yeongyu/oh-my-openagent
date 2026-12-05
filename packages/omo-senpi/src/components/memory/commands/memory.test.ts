@@ -3,13 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
-import {
-  fakeCommandContext,
-  fakeDeps,
-  invoke,
-  seededRepo,
-  tempIdentity,
-} from "./commands.test-support"
+import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
 import { registerMemoryCommand } from "./memory"
 import { removeTree } from "../../../../../../test-support/remove-tree"
 
@@ -27,12 +21,13 @@ async function removeTempDir(dir: string): Promise<void> {
     // A killed Windows child can retain a temp-directory handle beyond the bounded retry window.
     // Ignore only that platform's known cleanup races; all other cleanup defects still fail loudly.
     if (
-      process.platform === "win32"
-      && error instanceof Error
-      && "code" in error
-      && typeof error.code === "string"
-      && WINDOWS_CLEANUP_RACE_CODES.has(error.code)
-    ) return
+      process.platform === "win32" &&
+      error instanceof Error &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      WINDOWS_CLEANUP_RACE_CODES.has(error.code)
+    )
+      return
     throw error
   }
 }
@@ -43,7 +38,10 @@ afterEach(async () => {
 
 const SEEDS = [
   { relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\nI am the test persona.\n" },
-  { relativePath: "system/projects/index.md", content: "---\ndescription: Project index\n---\nSee [[external/notes]].\n" },
+  {
+    relativePath: "system/projects/index.md",
+    content: "---\ndescription: Project index\n---\nSee [[external/notes]].\n",
+  },
   { relativePath: "external/notes.md", content: "scratch notes\n" },
   { relativePath: "skills/commit/SKILL.md", content: "---\nname: commit\ndescription: Commit helper\n---\n" },
 ]
@@ -80,7 +78,10 @@ describe("/memory", () => {
     const { root, identity } = await tempIdentity()
     tempDirs.push(root)
     await seededRepo(identity, SEEDS)
-    await writeFile(join(identity.identityPaths.repo, "system", "persona.md"), "---\ndescription: Persona\n---\nchanged\n")
+    await writeFile(
+      join(identity.identityPaths.repo, "system", "persona.md"),
+      "---\ndescription: Persona\n---\nchanged\n",
+    )
     await writeFile(join(identity.identityPaths.repo, "external", "fresh.md"), "untracked\n")
 
     const pi = new MemoryFakeExtensionAPI()
@@ -129,5 +130,30 @@ describe("/memory", () => {
     // then
     expect(text).toContain("not bound")
     expect(ctx.ui.notifications.at(-1)?.level).toBe("error")
+  })
+
+  test("#given an edit another process left in the repo #when /memory adopt runs #then it is committed as an external edit and the tree is clean (#15411)", async () => {
+    // given
+    const { root, identity } = await tempIdentity()
+    tempDirs.push(root)
+    const repo = await seededRepo(identity, SEEDS)
+    await writeFile(join(identity.identityPaths.repo, "system/persona.md"), "appended outside the tool\n", {
+      flag: "a",
+    })
+    const pi = new MemoryFakeExtensionAPI()
+    registerMemoryCommand(pi, fakeDeps(identity))
+    const ctx = fakeCommandContext()
+
+    // when
+    const text = await invoke(pi, "memory", "adopt", ctx)
+    const again = await invoke(pi, "memory", "adopt", ctx)
+
+    // then
+    expect(text).toContain("- system/persona.md")
+    expect(ctx.ui.notifications.at(-2)?.level).toBe("info")
+    expect(await repo.status()).toBe("")
+    expect((await repo.log({ limit: 1 }))[0]?.trailers["Omo-Writer"]).toBe("external")
+    expect(await repo.show("HEAD", "system/persona.md")).toContain("appended outside the tool")
+    expect(again).toContain("nothing to adopt")
   })
 })

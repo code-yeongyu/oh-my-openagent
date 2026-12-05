@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 
 import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 
+import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths } from "../../plugin/scripts/runtime-files.mjs"
 import { isRecord } from "./senpi-settings"
 
 export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
@@ -23,9 +24,12 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-telemetry-otlp.js"),
   // The sync engine sidecar and the Loro wasm it loads from beside itself.
   join("extensions", "omo-memory-sync.js"),
+  join("extensions", "omo-memory-sync-rpc.js"),
   join("extensions", "loro_wasm_bg.wasm"),
   join("extensions", "CaseFolding.txt"),
   join("extensions", "omo-thread-client.js"),
+  // The wake runtime sidecar: the thread component's wake shells load it lazily (#13511).
+  join("extensions", "omo-wake.js"),
   join("extensions", "omo-telemetry-recovery.js"),
   join("extensions", "omo-feedback.js"),
   join("extensions", "omo-desktop-toolkit.js"),
@@ -35,6 +39,9 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "memory-run-supervisor.mjs"),
   // The thread gateway store worker: the inbox drain cannot open its store without it.
   join("extensions", "gateway-store-worker.mjs"),
+  // The computer.run QuickJS cell worker and the wasm it loads, beside omo-computer-use.js.
+  join("extensions", "omo-computer-run-worker.mjs"),
+  join("extensions", "quickjs.wasm"),
   ...PERSONA_ASSET_FILES.map((filename) => join("extensions", filename)),
   join("skills", "ast-grep", "SKILL.md"),
   join("skills", "browser", "SKILL.md"),
@@ -48,7 +55,8 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("skills", "coding-agent-sessions", "SKILL.md"),
   join("skills", "debugging", "SKILL.md"),
   join("skills", "frontend", "SKILL.md"),
-  join("skills", "git-master", "SKILL.md"),
+  join("skills", "git", "SKILL.md"),
+  join("skills", "github", "SKILL.md"),
   join("skills", "init-deep", "SKILL.md"),
   join("skills", "lsp-setup", "SKILL.md"),
   join("skills", "programming", "SKILL.md"),
@@ -65,6 +73,8 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("skills-conditional", "x-search", "SKILL.md"),
   join("runtime", "agent-toolkit-sdk", "sdk.js"),
   join("runtime", "bunshin-ts", "sdk.js"),
+  ...runtimeArtifactPaths(),
+  RUNTIME_IMPORT_MAP,
   join("runtime", "thread-sdk", "sdk.js"),
   join("runtime", "ast-grep-mcp", "cli.js"),
   join("runtime", "lsp-daemon", "dist", "cli.js"),
@@ -87,13 +97,29 @@ export async function ensurePluginArtifacts(context: {
   readonly platform: NodeJS.Platform
 }): Promise<void> {
   if (context.allowBuild) {
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-extension.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "sync-skills.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-install.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-lsp-daemon-runtime.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-ast-grep-mcp-runtime.mjs")], { cwd: context.repoRoot })
-    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-x-search-skill.mjs")], { cwd: context.repoRoot })
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-extension.mjs")], {
+      cwd: context.repoRoot,
+    })
+    await context.runCommand(
+      "node",
+      [join("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")],
+      { cwd: context.repoRoot },
+    )
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "sync-skills.mjs")], {
+      cwd: context.repoRoot,
+    })
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-install.mjs")], {
+      cwd: context.repoRoot,
+    })
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-lsp-daemon-runtime.mjs")], {
+      cwd: context.repoRoot,
+    })
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-ast-grep-mcp-runtime.mjs")], {
+      cwd: context.repoRoot,
+    })
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "stage-x-search-skill.mjs")], {
+      cwd: context.repoRoot,
+    })
   }
 
   if (await hasMissingPluginArtifact(context.pluginPath)) {
@@ -138,7 +164,9 @@ async function verifyAstGrepRuntimeIntegrity(pluginPath: string, platform: NodeJ
 
   let actualSha256: string
   try {
-    actualSha256 = createHash("sha256").update(await readFile(runtimeEntry)).digest("hex")
+    actualSha256 = createHash("sha256")
+      .update(await readFile(runtimeEntry))
+      .digest("hex")
   } catch (error) {
     throw astGrepIntegrityError(runtimeEntry, `runtime hash could not be computed: ${messageOf(error)}`)
   }
@@ -152,14 +180,18 @@ async function verifyAstGrepRuntimeIntegrity(pluginPath: string, platform: NodeJ
   }
 }
 
-function isAstGrepRuntimeManifest(value: unknown): value is { readonly sha256: string; readonly mode: number; readonly stagedAtUtc: string } {
+function isAstGrepRuntimeManifest(
+  value: unknown,
+): value is { readonly sha256: string; readonly mode: number; readonly stagedAtUtc: string } {
   if (!isRecord(value)) return false
-  return typeof value.sha256 === "string"
-    && /^[a-f0-9]{64}$/.test(value.sha256)
-    && typeof value.mode === "number"
-    && Number.isInteger(value.mode)
-    && typeof value.stagedAtUtc === "string"
-    && !Number.isNaN(Date.parse(value.stagedAtUtc))
+  return (
+    typeof value.sha256 === "string" &&
+    /^[a-f0-9]{64}$/.test(value.sha256) &&
+    typeof value.mode === "number" &&
+    Number.isInteger(value.mode) &&
+    typeof value.stagedAtUtc === "string" &&
+    !Number.isNaN(Date.parse(value.stagedAtUtc))
+  )
 }
 
 function astGrepIntegrityError(runtimeEntry: string, reason: string): Error {

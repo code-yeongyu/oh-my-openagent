@@ -1,10 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from "bun:test"
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
+import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
 import type { StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js"
 import * as connectionModule from "./connection"
 import type { SkillMcpClientInfo, SkillMcpServerContext } from "./types"
 import type { ClaudeCodeMcpServer } from "../claude-code-mcp-loader/types"
+import type { McpOAuthLoginRequest } from "../mcp-oauth/provider"
 import type { OAuthTokenData } from "../mcp-oauth/storage"
 import { setHttpClientDependenciesForTesting } from "./http-client"
 import { setStdioClientDependenciesForTesting } from "./stdio-client"
@@ -17,7 +18,7 @@ function createMockClient(name: string): Client {
 
 const mockHttpConnect = mock(() => Promise.reject(new Error("Mocked HTTP connection failure")))
 const mockHttpClose = mock(() => Promise.resolve())
-let lastTransportInstance: { url?: URL; options?: { requestInit?: RequestInit } } = {}
+let lastTransportInstance: { url?: URL; options?: { requestInit?: RequestInit; fetch?: FetchLike } } = {}
 
 class MockHttpClient {
   readonly close = mock(() => Promise.resolve())
@@ -28,10 +29,7 @@ class MockHttpClient {
   readonly readResource = mock(async () => ({ contents: [] }))
   readonly getPrompt = mock(async () => ({ messages: [] }))
 
-  constructor(
-    _clientInfo: { name: string; version: string },
-    _options: { capabilities: Record<string, never> }
-  ) {}
+  constructor(_clientInfo: { name: string; version: string }, _options: { capabilities: Record<string, never> }) {}
 
   async connect(transport: Transport): Promise<void> {
     await transport.start()
@@ -39,7 +37,10 @@ class MockHttpClient {
 }
 
 class MockStreamableHTTPClientTransport {
-  constructor(public url: URL, public options?: { requestInit?: RequestInit }) {
+  constructor(
+    public url: URL,
+    public options?: { requestInit?: RequestInit; fetch?: FetchLike },
+  ) {
     lastTransportInstance = { url, options }
   }
 
@@ -71,11 +72,35 @@ function getHeaderValue(headers: HeadersInit | undefined, name: string): string 
   return headers[name]
 }
 
-const mockTokens = mock(() => null as OAuthTokenData | null)
-const mockLogin = mock(() => Promise.resolve({ accessToken: "test-token" } satisfies OAuthTokenData))
-const mockRefresh = mock((_: string) => Promise.resolve({ accessToken: "refreshed-token" } satisfies OAuthTokenData))
+// Sends one request through the OAuth fetch the transport received; the network
+// is a scripted global fetch that records each request's headers.
+async function sendThroughTransport(responses: Response[], headers?: Record<string, string>): Promise<Headers[]> {
+  const send = lastTransportInstance.options?.fetch
+  if (!send) throw new Error("the transport received no OAuth fetch")
+  const seen: Headers[] = []
+  const network = spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+    seen.push(new Headers(init?.headers))
+    return responses.shift() ?? new Response("{}")
+  })
+  try {
+    await send("https://mcp.example.com/mcp", { method: "POST", body: "{}", ...(headers ? { headers } : {}) })
+  } finally {
+    network.mockRestore()
+  }
+  return seen
+}
 
-afterAll(() => { mock.restore() })
+const mockTokens = mock(() => null as OAuthTokenData | null)
+const mockLogin = mock((_request?: McpOAuthLoginRequest) =>
+  Promise.resolve({ accessToken: "test-token" } satisfies OAuthTokenData),
+)
+const mockRefresh = mock((_refreshToken: string, _rejectedAccessToken?: string) =>
+  Promise.resolve({ accessToken: "refreshed-token" } satisfies OAuthTokenData),
+)
+
+afterAll(() => {
+  mock.restore()
+})
 
 describe("SkillMcpManager", () => {
   let manager: SkillMcpManager
@@ -90,8 +115,8 @@ describe("SkillMcpManager", () => {
     manager = new SkillMcpManager({
       createOAuthProvider: () => ({
         tokens: () => mockTokens(),
-        login: () => mockLogin(),
-        refresh: (refreshToken: string) => mockRefresh(refreshToken),
+        login: (request?: McpOAuthLoginRequest) => mockLogin(request),
+        refresh: (refreshToken: string, rejectedAccessToken?: string) => mockRefresh(refreshToken, rejectedAccessToken),
       }),
     })
     mockHttpConnect.mockClear()
@@ -122,9 +147,7 @@ describe("SkillMcpManager", () => {
         const config: ClaudeCodeMcpServer = {}
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /no valid connection configuration/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/no valid connection configuration/)
       })
 
       it("includes both HTTP and stdio examples in error message", async () => {
@@ -138,9 +161,7 @@ describe("SkillMcpManager", () => {
         const config: ClaudeCodeMcpServer = {}
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /HTTP[\s\S]*Stdio/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/HTTP[\s\S]*Stdio/)
       })
 
       it("includes server and skill names in error message", async () => {
@@ -149,14 +170,12 @@ describe("SkillMcpManager", () => {
           serverName: "custom-server",
           skillName: "custom-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {}
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /custom-server[\s\S]*custom-skill/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/custom-server[\s\S]*custom-skill/)
       })
     })
 
@@ -167,7 +186,7 @@ describe("SkillMcpManager", () => {
           serverName: "http-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "http",
@@ -175,9 +194,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then - should fail at connection, not config validation
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Failed to connect/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect/)
       })
 
       it("detects HTTP connection from explicit type='sse'", async () => {
@@ -186,7 +203,7 @@ describe("SkillMcpManager", () => {
           serverName: "sse-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "sse",
@@ -194,9 +211,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then - should fail at connection, not config validation
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Failed to connect/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect/)
       })
 
       it("detects HTTP connection from url field when type is not specified", async () => {
@@ -205,16 +220,14 @@ describe("SkillMcpManager", () => {
           serverName: "inferred-http",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           url: "https://example.com/mcp",
         }
 
         // when / #then - should fail at connection, not config validation
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Failed to connect[\s\S]*URL/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect[\s\S]*URL/)
       })
 
       it("detects stdio connection from explicit type='stdio'", async () => {
@@ -223,7 +236,7 @@ describe("SkillMcpManager", () => {
           serverName: "stdio-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "stdio",
@@ -232,9 +245,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then - should fail at connection, not config validation
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Failed to connect[\s\S]*Command/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect[\s\S]*Command/)
       })
 
       it("detects stdio connection from command field when type is not specified", async () => {
@@ -243,7 +254,7 @@ describe("SkillMcpManager", () => {
           serverName: "inferred-stdio",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           command: "node",
@@ -251,9 +262,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then - should fail at connection, not config validation
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Failed to connect[\s\S]*Command/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect[\s\S]*Command/)
       })
 
       it("prefers explicit type over inferred type", async () => {
@@ -262,7 +271,7 @@ describe("SkillMcpManager", () => {
           serverName: "mixed-config",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "stdio",
@@ -272,9 +281,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then - should use stdio (show Command in error, not URL)
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Command: node/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Command: node/)
       })
     })
 
@@ -285,7 +292,7 @@ describe("SkillMcpManager", () => {
           serverName: "bad-url-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "http",
@@ -293,9 +300,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /invalid URL/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/invalid URL/)
       })
 
       it("includes URL in HTTP connection error", async () => {
@@ -304,7 +309,7 @@ describe("SkillMcpManager", () => {
           serverName: "http-error-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           url: "https://nonexistent.example.com/mcp",
@@ -312,7 +317,7 @@ describe("SkillMcpManager", () => {
 
         // when / #then
         await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /https:\/\/nonexistent\.example\.com\/mcp/
+          /https:\/\/nonexistent\.example\.com\/mcp/,
         )
       })
 
@@ -322,7 +327,7 @@ describe("SkillMcpManager", () => {
           serverName: "hint-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           url: "https://nonexistent.example.com/mcp",
@@ -330,7 +335,7 @@ describe("SkillMcpManager", () => {
 
         // when / #then
         await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Hints[\s\S]*Verify the URL[\s\S]*authentication headers[\s\S]*MCP over HTTP/
+          /Hints[\s\S]*Verify the URL[\s\S]*authentication headers[\s\S]*MCP over HTTP/,
         )
       })
 
@@ -340,7 +345,7 @@ describe("SkillMcpManager", () => {
           serverName: "mock-test-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           url: "https://example.com/mcp",
@@ -367,7 +372,7 @@ describe("SkillMcpManager", () => {
           serverName: "missing-command",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           type: "stdio",
@@ -375,9 +380,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /missing 'command' field/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/missing 'command' field/)
       })
 
       it("includes command in stdio connection error", async () => {
@@ -386,7 +389,7 @@ describe("SkillMcpManager", () => {
           serverName: "test-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           command: "nonexistent-command-xyz",
@@ -394,9 +397,7 @@ describe("SkillMcpManager", () => {
         }
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /nonexistent-command-xyz --foo/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/nonexistent-command-xyz --foo/)
       })
 
       it("includes helpful hints for stdio connection failures", async () => {
@@ -405,16 +406,14 @@ describe("SkillMcpManager", () => {
           serverName: "test-server",
           skillName: "test-skill",
           sessionID: "session-1",
-        scope: "builtin",
+          scope: "builtin",
         }
         const config: ClaudeCodeMcpServer = {
           command: "nonexistent-command",
         }
 
         // when / #then
-        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-          /Hints[\s\S]*PATH[\s\S]*package exists/
-        )
+        await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Hints[\s\S]*PATH[\s\S]*package exists/)
       })
     })
   })
@@ -426,13 +425,13 @@ describe("SkillMcpManager", () => {
         serverName: "server1",
         skillName: "skill1",
         sessionID: "session-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const session2Info: SkillMcpClientInfo = {
         serverName: "server1",
         skillName: "skill1",
         sessionID: "session-2",
-      scope: "builtin",
+        scope: "builtin",
       }
 
       // when
@@ -466,7 +465,7 @@ describe("SkillMcpManager", () => {
         serverName: "signal-server",
         skillName: "signal-skill",
         sessionID: "session-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://example.com/mcp",
@@ -494,12 +493,12 @@ describe("SkillMcpManager", () => {
   describe("isConnected", () => {
     it("returns false for unconnected server", () => {
       // given
-        const info: SkillMcpClientInfo = {
-          serverName: "$1",
-          skillName: "$2",
-          sessionID: "$3",
-          scope: "builtin",
-        }
+      const info: SkillMcpClientInfo = {
+        serverName: "$1",
+        skillName: "$2",
+        sessionID: "$3",
+        scope: "builtin",
+      }
 
       // when / #then
       expect(manager.isConnected(info)).toBe(false)
@@ -513,58 +512,6 @@ describe("SkillMcpManager", () => {
     })
   })
 
-  describe("environment variable handling", () => {
-    it("always inherits process.env even when config.env is undefined", async () => {
-      // given
-      const info: SkillMcpClientInfo = {
-        serverName: "test-server",
-        skillName: "test-skill",
-        sessionID: "session-1",
-      scope: "builtin",
-      }
-      const configWithoutEnv: ClaudeCodeMcpServer = {
-        command: "node",
-        args: ["-e", "process.exit(0)"],
-      }
-
-      // when - attempt connection (will fail but exercises env merging code path)
-      // then - should not throw "undefined" related errors for env
-      try {
-        await manager.getOrCreateClient(info, configWithoutEnv)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        expect(message).not.toContain("env")
-        expect(message).not.toContain("undefined")
-      }
-    })
-
-    it("overlays config.env on top of inherited process.env", async () => {
-      // given
-      const info: SkillMcpClientInfo = {
-        serverName: "test-server",
-        skillName: "test-skill",
-        sessionID: "session-2",
-      scope: "builtin",
-      }
-      const configWithEnv: ClaudeCodeMcpServer = {
-        command: "node",
-        args: ["-e", "process.exit(0)"],
-        env: {
-          CUSTOM_VAR: "custom_value",
-        },
-      }
-
-      // when - attempt connection
-      // then - should not throw, env merging should work
-      try {
-        await manager.getOrCreateClient(info, configWithEnv)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        expect(message).toContain("Failed to connect")
-      }
-    })
-  })
-
   describe("HTTP headers handling", () => {
     it("accepts configuration with headers", async () => {
       // given
@@ -572,7 +519,7 @@ describe("SkillMcpManager", () => {
         serverName: "auth-server",
         skillName: "test-skill",
         sessionID: "session-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://example.com/mcp",
@@ -584,9 +531,7 @@ describe("SkillMcpManager", () => {
 
       // when / #then - should fail at connection, not config validation
       // Headers are passed through to the transport
-      await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-        /Failed to connect/
-      )
+      await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect/)
 
       // Verify headers were forwarded to transport
       expect(lastTransportInstance.options?.requestInit?.headers).toEqual({
@@ -601,7 +546,7 @@ describe("SkillMcpManager", () => {
         serverName: "no-auth-server",
         skillName: "test-skill",
         sessionID: "session-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://example.com/mcp",
@@ -609,9 +554,7 @@ describe("SkillMcpManager", () => {
       }
 
       // when / #then - should fail at connection, not config validation
-      await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(
-        /Failed to connect/
-      )
+      await expect(manager.getOrCreateClient(info, config)).rejects.toThrow(/Failed to connect/)
     })
   })
 
@@ -622,7 +565,7 @@ describe("SkillMcpManager", () => {
         serverName: "retry-server",
         skillName: "retry-skill",
         sessionID: "session-retry-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const context: SkillMcpServerContext = {
         config: {
@@ -661,7 +604,7 @@ describe("SkillMcpManager", () => {
         serverName: "fail-server",
         skillName: "fail-skill",
         sessionID: "session-fail-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const context: SkillMcpServerContext = {
         config: {
@@ -682,7 +625,7 @@ describe("SkillMcpManager", () => {
 
       // when / #then
       await expect(manager.callTool(info, context, "test-tool", {})).rejects.toThrow(
-        /Failed after 3 reconnection attempts/
+        /Failed after 3 reconnection attempts/,
       )
       expect(getOrCreateSpy).toHaveBeenCalledTimes(3)
     })
@@ -693,7 +636,7 @@ describe("SkillMcpManager", () => {
         serverName: "error-server",
         skillName: "error-skill",
         sessionID: "session-error-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const context: SkillMcpServerContext = {
         config: {
@@ -713,9 +656,7 @@ describe("SkillMcpManager", () => {
       getOrCreateSpy.mockResolvedValue(mockClient)
 
       // when / #then
-      await expect(manager.callTool(info, context, "test-tool", {})).rejects.toThrow(
-        "Tool not found"
-      )
+      await expect(manager.callTool(info, context, "test-tool", {})).rejects.toThrow("Tool not found")
       expect(getOrCreateSpy).toHaveBeenCalledTimes(1)
     })
   })
@@ -726,40 +667,42 @@ describe("SkillMcpManager", () => {
       mockLogin.mockClear()
     })
 
-    it("injects Authorization header when oauth config has stored tokens", async () => {
+    it("authorizes each request with the stored OAuth token instead of a fixed header", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "oauth-server",
         skillName: "oauth-skill",
         sessionID: "session-oauth-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
         oauth: {
           clientId: "my-client",
-          scopes: ["read", "write"],
         },
       }
       mockTokens.mockReturnValue({ accessToken: "stored-access-token" })
-
-      // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
+
+      // when
+      const seen = await sendThroughTransport([])
 
       // then
-      const headers = lastTransportInstance.options?.requestInit?.headers
-      expect(getHeaderValue(headers, "Authorization")).toBe("Bearer stored-access-token")
+      expect(getHeaderValue(lastTransportInstance.options?.requestInit?.headers, "Authorization")).toBeUndefined()
+      expect(seen[0]?.get("Authorization")).toBe("Bearer stored-access-token")
     })
 
-    it("does not inject Authorization header when no stored tokens exist and login fails", async () => {
+    it("sends no Authorization header and does not sign in before the server asks", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "oauth-no-token",
         skillName: "oauth-skill",
         sessionID: "session-oauth-2",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -768,25 +711,27 @@ describe("SkillMcpManager", () => {
         },
       }
       mockTokens.mockReturnValue(null)
-      mockLogin.mockRejectedValue(new Error("Login failed"))
-
-      // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
+
+      // when
+      const seen = await sendThroughTransport([])
 
       // then
-      const headers = lastTransportInstance.options?.requestInit?.headers
-      expect(getHeaderValue(headers, "Authorization")).toBeUndefined()
+      expect(seen[0]?.has("Authorization")).toBe(false)
+      expect(mockLogin).not.toHaveBeenCalled()
     })
 
-    it("preserves existing static headers alongside OAuth token", async () => {
+    it("preserves existing static headers alongside the per-request OAuth token", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "oauth-with-headers",
         skillName: "oauth-skill",
         sessionID: "session-oauth-3",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -798,25 +743,28 @@ describe("SkillMcpManager", () => {
         },
       }
       mockTokens.mockReturnValue({ accessToken: "oauth-token" })
-
-      // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
+
+      // when
+      const seen = await sendThroughTransport([], { "X-Custom": "custom-value" })
 
       // then
-      const headers = lastTransportInstance.options?.requestInit?.headers
-      expect(getHeaderValue(headers, "X-Custom")).toBe("custom-value")
-      expect(getHeaderValue(headers, "Authorization")).toBe("Bearer oauth-token")
+      expect(getHeaderValue(lastTransportInstance.options?.requestInit?.headers, "X-Custom")).toBe("custom-value")
+      expect(seen[0]?.get("X-Custom")).toBe("custom-value")
+      expect(seen[0]?.get("Authorization")).toBe("Bearer oauth-token")
     })
 
-    it("attempts silent refresh for expired stored tokens before login", async () => {
+    it("refreshes an expired stored token before sending", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "oauth-refresh",
         skillName: "oauth-skill",
         sessionID: "session-oauth-refresh",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -830,26 +778,28 @@ describe("SkillMcpManager", () => {
         expiresAt: Math.floor(Date.now() / 1000) - 60,
       })
       mockRefresh.mockResolvedValue({ accessToken: "refreshed-token" })
-
-      // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
+
+      // when
+      const seen = await sendThroughTransport([])
 
       // then
-      const headers = lastTransportInstance.options?.requestInit?.headers
-      expect(getHeaderValue(headers, "Authorization")).toBe("Bearer refreshed-token")
-      expect(mockRefresh).toHaveBeenCalledWith("refresh-token")
+      expect(seen[0]?.get("Authorization")).toBe("Bearer refreshed-token")
+      expect(mockRefresh).toHaveBeenCalledWith("refresh-token", "expired-token")
       expect(mockLogin).not.toHaveBeenCalled()
     })
 
-    it("falls back to login when silent refresh fails", async () => {
+    it("signs in when refresh fails and the server rejects the expired token", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "oauth-refresh-fallback",
         skillName: "oauth-skill",
         sessionID: "session-oauth-refresh-fallback",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -864,17 +814,18 @@ describe("SkillMcpManager", () => {
       })
       mockRefresh.mockRejectedValue(new Error("Refresh failed"))
       mockLogin.mockResolvedValue({ accessToken: "login-token" })
-
-      // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
+
+      // when
+      const seen = await sendThroughTransport([new Response("", { status: 401 })])
 
       // then
-      const headers = lastTransportInstance.options?.requestInit?.headers
-      expect(getHeaderValue(headers, "Authorization")).toBe("Bearer login-token")
-      expect(mockRefresh).toHaveBeenCalledWith("refresh-token")
       expect(mockLogin).toHaveBeenCalled()
+      expect(seen.at(-1)?.get("Authorization")).toBe("Bearer login-token")
     })
 
     it("does not create auth provider when oauth config is absent", async () => {
@@ -883,7 +834,7 @@ describe("SkillMcpManager", () => {
         serverName: "no-oauth-server",
         skillName: "test-skill",
         sessionID: "session-no-oauth",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -895,7 +846,9 @@ describe("SkillMcpManager", () => {
       // when
       try {
         await manager.getOrCreateClient(info, config)
-      } catch { /* connection fails in test */ }
+      } catch {
+        /* connection fails in test */
+      }
 
       // then
       const headers = lastTransportInstance.options?.requestInit?.headers
@@ -903,13 +856,13 @@ describe("SkillMcpManager", () => {
       expect(mockTokens).not.toHaveBeenCalled()
     })
 
-    it("handles step-up auth by triggering re-login on 403 with scope", async () => {
+    it("steps up with merged scopes when the server answers 403 insufficient_scope", async () => {
       // given
       const info: SkillMcpClientInfo = {
         serverName: "stepup-server",
         skillName: "stepup-skill",
         sessionID: "session-stepup-1",
-      scope: "builtin",
+        scope: "builtin",
       }
       const config: ClaudeCodeMcpServer = {
         url: "https://mcp.example.com/mcp",
@@ -918,35 +871,31 @@ describe("SkillMcpManager", () => {
           scopes: ["read"],
         },
       }
-      const context: SkillMcpServerContext = {
-        config,
-        skillName: "stepup-skill",
-      }
-
       mockTokens.mockReturnValue({ accessToken: "initial-token" })
       mockLogin.mockResolvedValue({ accessToken: "upgraded-token" })
-
-      let callCount = 0
-      const mockClient = {
-        callTool: mock(async () => {
-          callCount++
-          if (callCount === 1) {
-            throw new Error('403 WWW-Authenticate: Bearer scope="admin write"')
-          }
-          return { content: [{ type: "text", text: "success" }] }
-        }),
-        close: mock(() => Promise.resolve()),
+      try {
+        await manager.getOrCreateClient(info, config)
+      } catch {
+        /* connection fails in test */
       }
 
-      const getOrCreateSpy = spyOn(unsafeTestValue(manager), "getOrCreateClientWithRetry")
-      getOrCreateSpy.mockResolvedValue(mockClient)
-
       // when
-      const result = await manager.callTool(info, context, "test-tool", {})
+      const seen = await sendThroughTransport([
+        new Response("", {
+          status: 403,
+          headers: { "WWW-Authenticate": 'Bearer error="insufficient_scope", scope="admin write"' },
+        }),
+      ])
 
       // then
-      expect(result).toEqual({ content: [{ type: "text", text: "success" }] })
-      expect(mockLogin).toHaveBeenCalled()
+      expect(mockLogin).toHaveBeenCalledWith({
+        challenge: { error: "insufficient_scope", scopes: ["admin", "write"] },
+        stepUpScopes: ["read", "admin", "write"],
+      })
+      expect(seen.map((headers) => headers.get("Authorization"))).toEqual([
+        "Bearer initial-token",
+        "Bearer upgraded-token",
+      ])
     })
 
     it("does not attempt step-up when oauth config is absent", async () => {
@@ -955,7 +904,7 @@ describe("SkillMcpManager", () => {
         serverName: "no-stepup-server",
         skillName: "no-stepup-skill",
         sessionID: "session-no-stepup",
-      scope: "builtin",
+        scope: "builtin",
       }
       const context: SkillMcpServerContext = {
         config: {
@@ -1046,10 +995,10 @@ describe("SkillMcpManager", () => {
       expect(firstClient).toBe(secondClient)
       expect(getOrCreateSpy).toHaveBeenCalledTimes(2)
       expect(getOrCreateSpy.mock.calls[0]?.[0].clientKey).toBe(
-        "session-1:browser-skill:playwright::cdp=http://localhost:9222"
+        "session-1:browser-skill:playwright::cdp=http://localhost:9222",
       )
       expect(getOrCreateSpy.mock.calls[1]?.[0].clientKey).toBe(
-        "session-1:browser-skill:playwright::cdp=http://localhost:9222"
+        "session-1:browser-skill:playwright::cdp=http://localhost:9222",
       )
     })
 
@@ -1123,7 +1072,7 @@ describe("SkillMcpManager", () => {
       expect(defaultClient).not.toBe(cdpClient)
       expect(getOrCreateSpy.mock.calls[0]?.[0].clientKey).toBe("session-1:browser-skill:playwright")
       expect(getOrCreateSpy.mock.calls[1]?.[0].clientKey).toBe(
-        "session-1:browser-skill:playwright::cdp=http://localhost:9222"
+        "session-1:browser-skill:playwright::cdp=http://localhost:9222",
       )
     })
 
@@ -1156,7 +1105,9 @@ describe("SkillMcpManager", () => {
 
       // then
       expect(createTransport.mock.calls[0]?.[0].args).toEqual([
-        "@playwright/mcp@latest", "--cdp-endpoint", "http://localhost:9222",
+        "@playwright/mcp@latest",
+        "--cdp-endpoint",
+        "http://localhost:9222",
       ])
       expect(config.args).toEqual(["@playwright/mcp@latest"])
     })

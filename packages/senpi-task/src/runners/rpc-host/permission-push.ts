@@ -3,6 +3,7 @@ import { openHostSessionConnection } from "./session-client-opening"
 
 export interface PermissionPushPorts {
   readonly socketPath: string
+  readonly keyRoot: string
   readonly createClient: HostRpcClientFactory
   readonly probeProtocolInfo: HostProtocolProbe
   readonly socketAccepts: (socketPath: string) => Promise<boolean>
@@ -17,12 +18,18 @@ export interface PermissionPushPorts {
 export async function reapplyPermissionPreset(input: HostSessionOpenInput, ports: PermissionPushPorts): Promise<void> {
   let side: HostRpcClient | undefined
   try {
-    const { opened } = await openHostSessionConnection({ ...input, retainOnDisconnect: false }, {
-      ...ports,
-      onDisconnect: () => {},
-      onEvent: () => {},
-      bindClient: (client) => { side = client },
-    })
+    const { opened } = await openHostSessionConnection(
+      { ...input, retainOnDisconnect: false },
+      {
+        ...ports,
+        onDisconnect: () => {},
+        onEvent: () => {},
+        bindClient: (client) => {
+          side = client
+          return true
+        },
+      },
+    )
     if (opened.attached !== true) {
       await side?.closeSession(opened.sessionId)
       throw new Error("the child's session is no longer on its task host; its approval mode was not changed")

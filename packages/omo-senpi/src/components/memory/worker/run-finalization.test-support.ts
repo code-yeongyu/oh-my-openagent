@@ -40,10 +40,12 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     paths: buildIdentityPaths(root, "agent-test"),
   }
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
-  await repo.init({ seedFiles: [
-    { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
-    ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
-  ] })
+  await repo.init({
+    seedFiles: [
+      { relativePath: "system/base.md", content: "---\ndescription: Base\n---\nbase\n" },
+      ...Object.entries(dream?.seedFiles ?? {}).map(([relativePath, content]) => ({ relativePath, content })),
+    ],
+  })
   const journal = new TranscriptJournal({ journalDir: join(identity.paths.transcripts, "conversation-a") })
   await journal.reconcile([{ kind: "assistant", messageId: "assistant-1", textBlocks: ["remember"] }])
   const store = new ReflectionReservationStore({
@@ -119,6 +121,21 @@ export async function finalizationFixture(integrate = true, dream?: TargetedDrea
     if (integrated.outcome !== "merged") throw new Error(`expected a landed merge: ${integrated.outcome}`)
   }
   return { root, identity, repo, journal, store, worktree, runDir, ledger, validation }
+}
+
+/** A real run starts after its reservation; reconciliation skips an older ledger as a retired generation. */
+export async function startLedgerAfterReservation(item: Awaited<ReturnType<typeof finalizationFixture>>) {
+  const ledger: ReservationRunLedger = { ...item.ledger, startedAt: new Date().toISOString() }
+  await writeRunJsonAtomic(join(item.runDir, "ledger.json"), ledger)
+  return { ...item, ledger }
+}
+
+export async function branchExists(repoDir: string, branch: string): Promise<boolean> {
+  const ref = await createNodeGitExec().run(["show-ref", "--verify", `refs/heads/${branch}`], {
+    cwd: repoDir,
+    timeoutMs: 30_000,
+  })
+  return ref.code === 0
 }
 
 export async function runReceiptCount(repoDir: string): Promise<number> {

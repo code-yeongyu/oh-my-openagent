@@ -2,12 +2,21 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { chmod, mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 
 import { TeamModeConfigSchema } from "../config"
-import { discoverTeamSpecs, ensureBaseDirs, getInboxDir, getRuntimeStateDir, getTasksDir, getWorktreeDir, resolveBaseDir } from "./paths"
+import {
+  discoverTeamSpecs,
+  ensureBaseDirs,
+  getInboxDir,
+  getRuntimeStateDir,
+  getTasksDir,
+  getWorktreeDir,
+  resolveBaseDir,
+} from "./paths"
 
 const logCalls: Array<[string, unknown?]> = []
 
@@ -24,9 +33,11 @@ describe("paths", () => {
 
   afterEach(async () => {
     logCalls.splice(0)
-    await Promise.all(temporaryDirectories.splice(0).map(async (directoryPath) => {
-      await rm(directoryPath, { recursive: true, force: true })
-    }))
+    await Promise.all(
+      temporaryDirectories.splice(0).map(async (directoryPath) => {
+        await rm(directoryPath, { recursive: true, force: true })
+      }),
+    )
   })
 
   test("resolveBaseDir defaults to ~/.omo", () => {
@@ -37,7 +48,7 @@ describe("paths", () => {
     const resolvedBaseDir = resolveBaseDir(config)
 
     // then
-    expect(resolvedBaseDir).toBe(path.join(homedir(), ".omo"))
+    expect(resolvedBaseDir).toBe(path.join(userHomeDir(), ".omo"))
   })
 
   test("resolveBaseDir honors override", () => {
@@ -59,7 +70,7 @@ describe("paths", () => {
     const resolvedBaseDir = resolveBaseDir(config)
 
     // then
-    expect(resolvedBaseDir).toBe(path.join(homedir(), ".omo"))
+    expect(resolvedBaseDir).toBe(path.join(userHomeDir(), ".omo"))
   })
 
   test("#given team runtime ids contain traversal #when runtime paths are built #then they are rejected before escaping base dir", () => {
@@ -182,8 +193,8 @@ describe("paths", () => {
     // then: function does not throw, EPERM was reached, and one warning was logged.
     await expect(ensuredBaseDirectories).resolves.toBeUndefined()
     expect(chmodCalls).toBeGreaterThan(0)
-    const warnings = logCalls.filter(([message]) =>
-      message === "team-mode: chmod refused on base directory; continuing with existing permissions"
+    const warnings = logCalls.filter(
+      ([message]) => message === "team-mode: chmod refused on base directory; continuing with existing permissions",
     )
     expect(warnings.length).toBeGreaterThan(0)
     const firstWarning = warnings[0]?.[1]

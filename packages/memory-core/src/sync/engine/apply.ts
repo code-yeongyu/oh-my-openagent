@@ -13,6 +13,8 @@
 //     and the item doc is still at that frontier; once a capture moved past it, it stays.
 //  6. Replaying advance from any durable state, any number of times, renders each key at most once
 //     per (key, frontier) and leaves the same working tree, docs and pending ops.
+//  7. A render record carries the on-disk spelling it landed at, so staging after a crash uses the
+//     spelling HEAD tracks even when the file is already gone (a delete that landed, #12158 item 2).
 // A person's edit made after a crash is therefore captured against exactly the text it was made
 // on: the landed render (inv. 5), or the old baseline when the render never landed.
 
@@ -27,9 +29,9 @@ import type { EngineDeps } from "./engine-deps"
 import { dischargeOwed, oweRender } from "./held"
 import { acceptedItems, acceptedKeys, rejectItem } from "./item-keys"
 import { type CycleRecord, fromBase64, type RenderRecord, type SyncJournal } from "./journal"
-import { prepareLanding, readWorking } from "./landing"
+import { fsRefusal, prepareLanding, readWorking } from "./landing"
 import { adoptLegacyRenders } from "./legacy-cycle"
-import { diskLister, type ItemPaths, itemPaths, landingPath, scanWorkingTree } from "./working-tree"
+import { type ItemPaths, itemPathsOnDisk, landingPath } from "./working-tree"
 
 export interface Applied {
   readonly batches: number
@@ -37,9 +39,10 @@ export interface Applied {
   readonly memories: number
 }
 
-const itemPathsOnDisk = async (root: string): Promise<ItemPaths> => itemPaths((await scanWorkingTree(diskLister(root))).files)
-
-const textHash = (text: string | null): string => createHash("sha256").update(text === null ? "\u0000absent" : `t:${text}`).digest("hex")
+const textHash = (text: string | null): string =>
+  createHash("sha256")
+    .update(text === null ? "\u0000absent" : `t:${text}`)
+    .digest("hex")
 
 /** Who a cycle's commit names: its batches' authors and, for owed renders, the peers whose edit lands. */
 const cyclePrincipals = (cycle: CycleRecord): string[] =>
@@ -52,7 +55,12 @@ const latestByKey = (records: readonly RenderRecord[]): Map<string, RenderRecord
 }
 
 /** Invariant 5: a landed render becomes the baseline only while the doc is still at its frontier. */
-export async function adoptLandedRenders(deps: EngineDeps, journal: SyncJournal, cycle: CycleRecord, paths: ItemPaths): Promise<void> {
+export async function adoptLandedRenders(
+  deps: EngineDeps,
+  journal: SyncJournal,
+  cycle: CycleRecord,
+  paths: ItemPaths,
+): Promise<void> {
   const latest = latestByKey(await journal.renders(cycle.id))
   for (const record of latest.values()) {
     // A record an older build wrote for a key the grammar refuses must not revive that key's baseline.
@@ -61,11 +69,21 @@ export async function adoptLandedRenders(deps: EngineDeps, journal: SyncJournal,
     if ((await deps.store.version(record.key)) !== record.frontier) continue
     await deps.store.markMaterialized(record.key, record.text)
   }
-  await adoptLegacyRenders(deps, cycle, new Set(latest.keys()), (key) => readWorking(deps.repo.root, landingPath(paths, key) ?? key))
+  // A leaf this device refuses to read (a symlink, a FIFO, a socket) holds no legacy render: not adoptable.
+  await adoptLegacyRenders(deps, cycle, new Set(latest.keys()), (key) =>
+    readWorking(deps.repo.root, landingPath(paths, key) ?? key).catch((error: unknown) => {
+      if (fsRefusal(error) === null) throw error
+      return undefined
+    }),
+  )
 }
 
 /** `held`: keys capture held back this cycle, whose working files must not be rendered over. */
-export async function applyVerified(deps: EngineDeps, journal: SyncJournal, held: ReadonlySet<string> = new Set()): Promise<Applied> {
+export async function applyVerified(
+  deps: EngineDeps,
+  journal: SyncJournal,
+  held: ReadonlySet<string> = new Set(),
+): Promise<Applied> {
   const resumed = (await journal.state()).cycle
   if (resumed !== null) {
     await advance(deps, journal, resumed, held)
@@ -81,7 +99,10 @@ export async function applyVerified(deps: EngineDeps, journal: SyncJournal, held
   const keys = new Set<string>(owed.map((o) => o.key))
   for (const record of records) {
     // Re-checked on read-back: a record journaled by an older build may carry any key.
-    const items = (await acceptedItems(deps, journal, "apply", record.items)).map((i) => ({ key: i.key, ops: fromBase64(i.ops) }))
+    const items = (await acceptedItems(deps, journal, "apply", record.items)).map((i) => ({
+      key: i.key,
+      ops: fromBase64(i.ops),
+    }))
     if (record.snapshot) await deps.store.applySnapshot({ items })
     else for (const item of items) await deps.store.apply(item.key, item.ops)
     for (const item of items) keys.add(item.key)
@@ -106,7 +127,13 @@ export async function applyVerified(deps: EngineDeps, journal: SyncJournal, held
 }
 
 /** Move a staged render into place (or the working file aside, for a delete), durably. */
-async function land(journal: SyncJournal, root: string, cycleId: string, record: RenderRecord, path: string): Promise<void> {
+async function land(
+  journal: SyncJournal,
+  root: string,
+  cycleId: string,
+  record: RenderRecord,
+  path: string,
+): Promise<void> {
   const target = join(root, path)
   const staged = journal.stagedPath(cycleId, record.seq)
   if (record.text === null) {
@@ -123,7 +150,12 @@ async function land(journal: SyncJournal, root: string, cycleId: string, record:
   await syncJournalDirectory(dirname(staged))
 }
 
-export async function advance(deps: EngineDeps, journal: SyncJournal, start: CycleRecord, held: ReadonlySet<string> = new Set()): Promise<void> {
+export async function advance(
+  deps: EngineDeps,
+  journal: SyncJournal,
+  start: CycleRecord,
+  held: ReadonlySet<string> = new Set(),
+): Promise<void> {
   let cycle = start
   // A cycle an older build journaled may list a key the grammar refuses; it is dropped durably
   // before any stage runs, so every replay sees the same key set (invariant 6).
@@ -135,13 +167,28 @@ export async function advance(deps: EngineDeps, journal: SyncJournal, start: Cyc
   // Each key is read, rendered, landed and staged at its file's on-disk spelling (a new file at the
   // key's own), resolved once here from the tree as it stands when the cycle (re)starts.
   const paths = await itemPathsOnDisk(deps.repo.root)
-  const onDisk = (keys: readonly string[]): string[] => keys.map((key) => landingPath(paths, key) ?? key)
+  // The path staging must use for a key: the spelling its latest render landed at, else the fresh
+  // tree resolution. The recorded spelling wins because a delete that already landed leaves no
+  // file for the tree to resolve (inv. 7); a record without one falls back to the fresh resolution.
+  // A recorded spelling is used only when it is a spelling of its own key (keys are the NFC form of a
+  // path, working-tree.ts): the journal is read back from disk, and anything else is never a pathspec.
+  const stagedPath = (rendered: ReadonlyMap<string, RenderRecord>, key: string): string => {
+    const recorded = rendered.get(key)?.path
+    if (recorded !== undefined && recorded.normalize("NFC") === key) return recorded
+    return landingPath(paths, key) ?? key
+  }
   const save = async (next: CycleRecord, point: "rendered" | "committed" | "checkpointed") => {
     cycle = next
     // Every key the cycle rendered no longer owes a render (#12284 review H1); same write as the checkpoint.
-    await journal.updateState(point === "checkpointed" ? { cycle, applied: cycle.last, owed: dischargeOwed((await journal.state()).owed, cycle.keys) } : { cycle })
+    await journal.updateState(
+      point === "checkpointed"
+        ? { cycle, applied: cycle.last, owed: dischargeOwed((await journal.state()).owed, cycle.keys) }
+        : { cycle },
+    )
     deps.fault?.(point)
   }
+  // Each key's latest render record, which carries the spelling staging uses (inv. 7).
+  let rendered: Map<string, RenderRecord> | undefined
   if (cycle.stage === "merged") {
     const records = await journal.renders(cycle.id)
     const latest = latestByKey(records)
@@ -172,23 +219,35 @@ export async function advance(deps: EngineDeps, journal: SyncJournal, start: Cyc
       const frontier = await deps.store.version(key)
       const prior = latest.get(key)
       // Invariant 6: this (key, frontier) already rendered, landed and untouched.
-      if (prior !== undefined && prior.frontier === frontier && journal.renderLanded(cycle.id, prior) && textHash(working) === prior.hash) continue
+      if (
+        prior !== undefined &&
+        prior.frontier === frontier &&
+        journal.renderLanded(cycle.id, prior) &&
+        textHash(working) === prior.hash
+      )
+        continue
       const text = deps.store.render(key, working)
       seq += 1
-      const record: RenderRecord = { seq, key, frontier, hash: textHash(text), text }
+      const record: RenderRecord = { seq, key, frontier, hash: textHash(text), text, path: landing.path }
       // A crash at `staged` leaves a staged file with no record at this seq; it must not survive
       // into a delete record, where a present staged file means "landed" (invariant 4).
       await removeAtomic(journal.stagedPath(cycle.id, record.seq))
       if (text !== null) await writeAtomic(journal.stagedPath(cycle.id, record.seq), text)
       deps.fault?.("staged")
       await journal.appendRender(cycle.id, record)
+      latest.set(key, record)
       deps.fault?.("render-intent")
       await land(journal, deps.repo.root, cycle.id, record, landing.path)
       deps.fault?.("render-key")
     }
-    const treeId = await deps.repo.stageTree(onDisk(cycle.keys))
+    rendered = latest
+    const treeId = await deps.repo.stageTree(cycle.keys.map((key) => stagedPath(latest, key)))
     await save({ ...cycle, stage: "rendered", treeId }, "rendered")
   }
+  // Only a cycle resumed past `merged` reads its records here; the render loop above kept them in
+  // memory, so a fresh cycle reads each record a bounded number of times (#12285).
+  const recorded = rendered ?? latestByKey(await journal.renders(cycle.id))
+  const onDisk = (keys: readonly string[]): string[] => keys.map((key) => stagedPath(recorded, key))
   if (cycle.stage === "rendered") {
     // A render-only cycle covers no new seq: its marker is its own id, so it never matches another commit's.
     const range = cycle.batches.length === 0 ? `render-${cycle.id}` : `${cycle.first}-${cycle.last}`
@@ -196,7 +255,10 @@ export async function advance(deps: EngineDeps, journal: SyncJournal, start: Cyc
     if (changed && !(await deps.repo.hasSyncCommit(range))) {
       const principals = cyclePrincipals(cycle).join(", ")
       const count = cycle.keys.length
-      await deps.repo.commit(onDisk(cycle.keys), `sync: ${count} memories updated\n\nSync-Seq: ${range}\nSync-Principals: ${principals}`)
+      await deps.repo.commit(
+        onDisk(cycle.keys),
+        `sync: ${count} memories updated\n\nSync-Seq: ${range}\nSync-Principals: ${principals}`,
+      )
       deps.fault?.("git-commit")
     }
     await save({ ...cycle, stage: "committed" }, "committed")
