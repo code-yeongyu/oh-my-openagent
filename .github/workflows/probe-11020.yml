@@ -1,0 +1,56 @@
+# Probe for #11020, DO NOT MERGE: runs packages/senpi-task/src/runners/rpc-host-transport-loss.test.ts 50 times on
+# windows-latest with the shard's bunfig, never stopping at a failure, so the count of recurrences and each failing run's
+# hostTrace (printed by the "session is closed on the host" case since #10925) are kept. Logs are uploaded as an artifact.
+name: probe-11020
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/probe-11020.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  loop:
+    if: github.head_ref == 'probe/11020-windows-loop'
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run the transport-loss suite 50 times
+        shell: bash
+        run: |
+          set +e
+          mkdir -p probe-logs
+          failed=0
+          failed_runs=""
+          for run in $(seq 1 50); do
+            start=$(date +%s)
+            timeout 900 bun --config=bunfig.win2.parallel.windows.toml test packages/senpi-task/src/runners/rpc-host-transport-loss.test.ts > "probe-logs/run-$run.txt" 2>&1
+            code=$?
+            echo "PROBE run=$run exit=$code seconds=$(( $(date +%s) - start ))"
+            if [ "$code" -ne 0 ]; then
+              failed=$((failed + 1))
+              failed_runs="$failed_runs $run"
+              grep -n -E "\(fail\)|hostTrace|error:|Expected|Received" "probe-logs/run-$run.txt" | head -80
+            fi
+          done
+          echo "PROBE_SUMMARY runs=50 failed=$failed failed_runs=[$failed_runs ]"
+          [ "$failed" -eq 0 ]
+
+      - name: Upload probe logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-11020-logs
+          path: probe-logs
+          if-no-files-found: warn
