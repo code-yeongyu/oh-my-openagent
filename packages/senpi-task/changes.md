@@ -1,3 +1,9 @@
+## 2026-10-04 - `agents.<name>.prompt_append` now applies on the Native edition (#9560)
+
+`omo.json` `agents.<name>.prompt_append` was accepted by the strict schema but dropped on the way to a child spawn: the omo-senpi bridge mapped `prompt`, `model`, `tools` and the other fields onto the agent definition but never `prompt_append`, so the agent's instructions always stayed the base persona. It now follows the OpenCode edition's `mergeAgentConfig`: the value is composed onto the agent's prompt (only when a prompt exists, joined with a newline), and a `file://` value is expanded at config load - `~` expansion, paths relative to the project directory, allowed roots being the project directory, `~/.omo`, and `~/.senpi`.
+
+Anyone carrying an existing `agents.<name>.prompt_append` in `omo.json` will start seeing that text in the agent's instructions after upgrading, which is the intended parity behaviour. An unresolvable `file://` value (malformed URI, rejected path, missing file, unreadable file) is reported as a config diagnostic naming the agent, the value, and the reason, and the append is dropped so the agent spawns with its unmodified base persona; one broken agent never stops the others from loading.
+
 ## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
 
 senpi 2026.11.30-2 retired `qwen3.8-max-preview` for the GA `qwen3.8-max`, so the rung stopped resolving. The Qwen token plan accepts only low, medium and xhigh for the GA model, so the rung is split per lane: `qwen-token-plan|qwen-token-plan-cn` at `xhigh`, then `alibaba-token-plan|alibaba-token-plan-cn` at `high`. model-core keeps the preview id that models.dev still lists.

@@ -1,3 +1,13 @@
+## 2026-10-05 - `omo doctor` reports an unresolvable agent prompt_append value (#9560)
+
+`configDoctorLines` (`config-doctor-runtime.ts`) read only `omo-config-core`'s loader view, which never runs the
+omo-senpi `agents.<name>.prompt_append` resolution, so a `file://` value that cannot be read stayed invisible:
+the loader accepted it, the extension dropped the append and reported a diagnostic, and `omo doctor` printed
+nothing. Doctor now emits those diagnostics as
+`WARN config: <file>: agents.<name>.prompt_append could not be resolved (<reason>): <value>` through the same
+`loadSenpiOmoConfig` resolution the extension runs (exposed as the `@oh-my-opencode/omo-senpi/config-resolution`
+subpath), and a resolvable value adds no line.
+
 ## 2026-11-29 - the device service client lists and withdraws registered agent dirs (#15666)
 
 `DeviceService` gains `endpoints()` (`endpoints.list`) and `unregisterEndpoints()` (`endpoints.unregister`). The SDK calls and the `omo remote endpoints` command on top of them are a follow-up (#15665). Fixes #15665.

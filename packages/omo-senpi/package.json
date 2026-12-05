@@ -48,6 +48,10 @@
       "types": "./src/components/agent-home/resolve-agent-home.ts",
       "import": "./src/components/agent-home/resolve-agent-home.ts"
     },
+    "./config-resolution": {
+      "types": "./src/components/config-resolution/index.ts",
+      "import": "./src/components/config-resolution/index.ts"
+    },
     "./onboarding/session-history": {
       "types": "./src/components/onboarding/session-history/index.ts",
       "import": "./src/components/onboarding/session-history/index.ts"

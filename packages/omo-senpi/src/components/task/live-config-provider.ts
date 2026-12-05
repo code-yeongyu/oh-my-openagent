@@ -16,8 +16,9 @@ export interface LiveConfigProviderOptions {
  * file or the merged config rejected whole by validation), or a model catalog reference cycles. Adopting such
  * a reload could silently swap the user's categories for defaults. Every other kind still loads and applies:
  * an ignored unknown key, a pruned invalid value, a deprecated alias, a missing profile falling back to the
- * base view, and the model-reference `validation` notices (a profile shadowing a catalog entry, a profile name
- * spliced into a model chain), which name a config key rather than a file the loader read and drop nothing.
+ * base view, the model-reference `validation` notices (a profile shadowing a catalog entry, a profile name
+ * spliced into a model chain), which name a config key rather than a file the loader read and drop nothing, and an
+ * unresolvable `agents.<name>.prompt_append`, which drops only that agent's append.
  */
 function isErrorDiagnostic(diagnostic: SenpiConfigDiagnostic, result: SenpiOmoConfigResult): boolean {
   switch (diagnostic.kind) {
@@ -32,6 +33,7 @@ function isErrorDiagnostic(diagnostic: SenpiConfigDiagnostic, result: SenpiOmoCo
     case "deprecated-keys":
     case "invalid-value":
     case "profile":
+    case "prompt_append":
     case "unknown-keys":
       return false
   }
