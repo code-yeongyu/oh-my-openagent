@@ -82,10 +82,10 @@ try {
   await sdk.dispose()
   const newerDb = new Database(dbPath)
   try {
-    newerDb.exec(`DELETE FROM extension_objects WHERE name IN
-      (SELECT name FROM sqlite_schema WHERE tbl_name IN ('connector_children', 'connector_floor'));
-      DROP TABLE connector_children; DROP TABLE connector_floor;
-      PRAGMA user_version = 6`)
+    const { user_version: current } = newerDb.query("PRAGMA user_version").get()
+    const next = current + 1
+    newerDb.exec(`PRAGMA user_version = ${next}`)
+    newerDb.query("UPDATE gateway_meta SET value = ? WHERE key = 'reader_floor'").run(String(next))
   } finally {
     newerDb.close()
   }
