@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "noEmit": true,
     "strict": true,
     "esModuleInterop": true,
@@ -13,5 +14,5 @@
     "types": ["bun-types", "node"],
     "typeRoots": ["./node_modules/@types", "./node_modules"]
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.mts", "src/**/*.cts"]
 }

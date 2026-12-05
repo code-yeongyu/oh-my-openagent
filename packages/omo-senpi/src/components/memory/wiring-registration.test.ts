@@ -95,7 +95,12 @@ async function fixture(): Promise<Fixture> {
   })
   const branch = [{ type: "message", message: { role: "user", content: "Drain nodes before rollout." } }]
   const eventCtx = {
-    sessionManager: { getSessionId: () => sessionId, getEntries: () => branch, getBranch: () => branch },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getEntryCount: () => branch.length,
+      getEntries: async () => branch,
+      getBranch: async () => branch,
+    },
     hasPendingMessages: () => false,
     isIdle: () => false,
     modelRegistry: registry,

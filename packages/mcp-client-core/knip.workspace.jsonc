@@ -16,25 +16,7 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) buildAuthorizationUrl, generateCodeChallenge, generateCodeVerifier, runAuthorizationCodeRedirect
-    "packages/mcp-client-core/src/mcp-oauth/index.ts": ["buildAuthorizationUrl", "generateCodeChallenge", "generateCodeVerifier", "runAuthorizationCodeRedirect"],
     // pre-existing at origin dev 4686e425b5: unused export(s) generateCodeVerifier, generateCodeChallenge, buildAuthorizationUrl
     "packages/mcp-client-core/src/mcp-oauth/provider.ts": ["generateCodeVerifier", "generateCodeChallenge", "buildAuthorizationUrl"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isRefreshInProgress, getActiveRefreshCount
-    "packages/mcp-client-core/src/mcp-oauth/refresh-mutex.ts": ["isRefreshInProgress", "getActiveRefreshCount"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) writeTokenIndex
-    "packages/mcp-client-core/src/mcp-oauth/storage-index.ts": ["writeTokenIndex"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) getMcpOauthStorageDir, getMcpOauthServerHash
-    "packages/mcp-client-core/src/mcp-oauth/storage.ts": ["getMcpOauthStorageDir", "getMcpOauthServerHash"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) stopCleanupTimer
-    "packages/mcp-client-core/src/skill-mcp-manager/cleanup.ts": ["stopCleanupTimer"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) redactErrorSensitiveData
-    "packages/mcp-client-core/src/skill-mcp-manager/error-redaction.ts": ["redactErrorSensitiveData"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) createFileGrantStore, resolveGrantsStorePath
-    "packages/mcp-client-core/src/skill-mcp-manager/index.ts": ["createFileGrantStore", "resolveGrantsStorePath"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) getOrCreateAuthProvider
-    "packages/mcp-client-core/src/skill-mcp-manager/oauth-handler.ts": ["getOrCreateAuthProvider"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) SAFE_MCP_ENV_NAMES
-    "packages/mcp-client-core/src/skill-mcp-manager/project-env-policy.ts": ["SAFE_MCP_ENV_NAMES"]
   }
 }

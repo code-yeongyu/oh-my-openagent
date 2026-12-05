@@ -1,8 +1,8 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, it } from "bun:test"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+
+import { validateMcpServerDeclaration } from "@code-yeongyu/senpi/mcp"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentLogger } from "../../extension/types"
@@ -10,10 +10,6 @@ import { createBuiltinMcpsComponent } from "./index"
 
 // The installed host owns MCP declaration validation, so the real validator is the only proof that
 // these declarations survive `pi.registerMcpServer`; the loader throws on the error string it returns.
-const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const { validateMcpServerDeclaration } = (await import(
-  pathToFileURL(join(senpiDistDir, "core", "extensions", "builtin", "mcp", "config-schema.js")).href
-)) as { validateMcpServerDeclaration: (name: string, raw: unknown) => string | null }
 
 const silentLogger: ComponentLogger = {
   info: () => undefined,

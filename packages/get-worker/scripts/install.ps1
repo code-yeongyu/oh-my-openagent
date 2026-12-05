@@ -288,10 +288,14 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     return $edited
   }
 
+  # The receipt is what a client reads to learn where the launcher is and what runs there
+  # (docs/reference/omo-install-contract.md). One is written beside the launcher, for this install alone; the copy
+  # in ~\.omo records the most recent run. Both are written last and swapped in whole.
   function Write-OmoReceipt([string]$Channel, [string]$Version, [string]$Asset, [string]$BinPath) {
-    $dir = Join-Path $HOME '.omo'
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $stateDir = Join-Path $HOME '.omo'
+    New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
     $receipt = [ordered]@{
+      schema       = 1
       method       = 'standalone'
       channel      = $Channel
       version      = $Version
@@ -300,9 +304,12 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
       profileEdits = @()
       installedAt  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
     }
-    $tmp = Join-Path $dir "install.json.$([guid]::NewGuid().ToString('N'))"
-    [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $receipt) + "`n", (New-Object Text.UTF8Encoding $false))
-    Move-Item -LiteralPath $tmp -Destination (Join-Path $dir 'install.json') -Force
+    $record = (ConvertTo-Json -InputObject $receipt) + "`n"
+    foreach ($path in @((Join-Path (Split-Path -Parent $BinPath) '.omo-install.json'), (Join-Path $stateDir 'install.json'))) {
+      $tmp = "$path.$([guid]::NewGuid().ToString('N'))"
+      [IO.File]::WriteAllText($tmp, $record, (New-Object Text.UTF8Encoding $false))
+      Move-Item -LiteralPath $tmp -Destination $path -Force
+    }
   }
 
   function Get-OmoInstallOwner([string]$Path) {
@@ -438,7 +445,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     }
     Write-OmoSay ''
     Write-OmoSay 'OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.'
-    Write-OmoSay 'The data goes to PostHog in the United States.'
+    Write-OmoSay 'The data goes to PostHog in the United States (https://us.i.posthog.com) and the OmO telemetry collector (https://t.omo.dev).'
     Write-OmoSay 'Turn it off with DO_NOT_TRACK=1 (or OMO_DISABLE_TELEMETRY=1).'
     Write-OmoSay 'Details: https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/legal/privacy-policy.md'
   } finally {

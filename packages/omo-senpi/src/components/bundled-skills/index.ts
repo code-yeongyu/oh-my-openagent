@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import { readDisabledSkills, readDiscoverCwd } from "./contributed-skill"
+import { readDisabledSkills, readDiscoverCwd, readSkillAllowList } from "./contributed-skill"
 import { type BundledSkillsOverrideLogger, type NoticeUi, resolveBundledSkillsOverride } from "./override"
 
 export { type BundledSkillsOverrideLogger, resolveBundledSkillsOverride } from "./override"
@@ -45,25 +45,29 @@ export function createBundledSkillsComponent(options: BundledSkillsComponentOpti
       pi.on("resources_discover", (payload: unknown) => {
         const skillsDir = options.skillsDir ?? resolveBundledSkillsDir(undefined, env, ctx)
         if (skillsDir === undefined) return undefined
-        const disabled = readDisabledSkills(readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(), env)
+        const cwd = readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd()
+        const disabled = readDisabledSkills(cwd, env)
+        // senpi lists only these, whatever their source (senpi#7777); an older senpi ignores the field, so the bundled
+        // skills outside it are not contributed either.
+        const allowed = readSkillAllowList(cwd, env)
         const skillPaths: string[] = []
         const hidden: string[] = []
         for (const name of readdirSync(skillsDir).sort()) {
           const skillFile = join(skillsDir, name, "SKILL.md")
           if (!existsSync(skillFile)) continue
-          if (disabled.has(name)) {
+          if (disabled.has(name) || (allowed !== undefined && !allowed.includes(name))) {
             hidden.push(name)
             continue
           }
           skillPaths.push(skillFile)
         }
         if (hidden.length > 0) {
-          ctx.logger.debug?.("bundled skills hidden by disabled_skills", {
+          ctx.logger.debug?.("bundled skills hidden by disabled_skills or enabled_skills", {
             component: BUNDLED_SKILLS_COMPONENT_NAME,
             hidden,
           })
         }
-        return { skillPaths }
+        return { skillPaths, ...(allowed === undefined ? {} : { skillAllowList: allowed }) }
       })
     },
   }
