@@ -260,7 +260,12 @@ export function scanArgvComparisons(file: string, text: string): ArgvFinding[] {
 }
 
 export function nativeArgvInventory(repoRoot: string, entries: readonly string[] = NATIVE_ENTRY_POINTS): ArgvFinding[] {
-  return reachableModules(repoRoot, entries)
+  // A root call is the CLI's boundary: core inputs are not additional command-line arguments.
+  return reachableModules(
+    repoRoot,
+    entries,
+    new Set(["packages/omo-senpi/src/components/omo-sdk/index.ts", "packages/omo-native/sdk.ts"]),
+  )
     .filter((file) => !/\.test\.[cm]?[jt]s$/.test(file))
     .flatMap((file) => scanArgvComparisons(file, readFileSync(join(repoRoot, file), "utf8")))
     .toSorted((a, b) => a.token.localeCompare(b.token) || a.file.localeCompare(b.file) || a.line - b.line)

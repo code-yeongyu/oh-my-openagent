@@ -29,6 +29,7 @@ export const ADDRESS_PURITY_RULES: GuardRules = {
     // The barrels re-export the address core for the sidecar runtime; they hold no ladder of their own.
     `${THREAD}index.ts`,
     `${THREAD}live-surface.ts`,
+    `${THREAD}client-runtime.ts`,
     `${REMOTE}attach.ts`,
     `${REMOTE}client.ts`,
     `${REMOTE}resolve.ts`,
@@ -111,7 +112,8 @@ export const STALE_ROUTE_RULES: GuardRules = {
     // The barrels re-export the transport's pieces for the sidecar runtime; they recover nothing themselves.
     `${THREAD}index.ts`,
     `${THREAD}live-surface.ts`,
-    `${THREAD}tools/read-ops.ts`,
+    `${THREAD}client-runtime.ts`,
+    `${THREAD}sdk-core/reads.ts`,
   ],
   s3: { surface: () => false, layers: [], entries: [], declarations: { files: new Set(), reaches: "" } },
 }

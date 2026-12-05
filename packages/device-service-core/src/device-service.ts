@@ -340,6 +340,12 @@ export const WAKE_MARK_MIN_SERVICE_VERSION: string | null = "0.1.31"
  */
 export const LOCATE_SINGLE_MIN_SERVICE_VERSION: string | null = "0.1.13"
 
+/**
+ * omo#15863: the first device service that names why it asks for sign-in (`detail.sign_in_reason`, omo-relay-daemon #1031)
+ * when a status.get asks for it. Older services refuse the unknown field, so below it status.get keeps today's bytes.
+ */
+export const SIGN_IN_REASON_MIN_SERVICE_VERSION = "0.1.31"
+
 const serviceAtLeast = (serviceVersion: string, minimum: string | null): boolean =>
   minimum !== null && compareVersions(serviceVersion, minimum) >= 0
 
@@ -394,7 +400,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     takesSingleLocate,
     capabilities: client.welcome.capabilities,
     initialStatus: client.welcome.state,
-    status: () => client.request("status.get", {}),
+    status: () =>
+      client.request(
+        "status.get",
+        serviceAtLeast(client.welcome.service_version, SIGN_IN_REASON_MIN_SERVICE_VERSION)
+          ? { sign_in_reason: true }
+          : {},
+      ),
     watchStatus: async (listener) => {
       const stop = client.onEvent((event) => {
         if (event.kind === "status.changed") listener(event.status)
@@ -494,7 +506,10 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
         throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
       const target = endpoint
       const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
-      return { ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))), endpoint }
+      return {
+        ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))),
+        endpoint,
+      }
     },
     sessionCommand: (device, key, rpc, options) =>
       followDelegatedCommand(

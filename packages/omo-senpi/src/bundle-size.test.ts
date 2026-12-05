@@ -198,6 +198,9 @@ const builtExtensionPath = join(packageRoot, "plugin", "extensions", "omo.js")
 // omo-telemetry-otlp.js +325 B, with the projection module kept sidecar-only. With isOtlpEvent back on the lean otlp-events module (the split-telemetry audit), this branch's canonical build
 // measures 1,581,552 B (the same-head dev base rebuilds to 1,581,209 B; darwin/arm64, bun 1.4.5, re-measured on linux
 // by CI); budget = measured + 4 KiB (lead rule) = 1,585,760.
+// senpi 2026.12.1-6 pin (#16078) on dev 21ec339186 (dev omo.js 1,601,331 B, ceiling 1,601,331): the regen measures
+// 1,601,411 B (+80: the gateway's busy-admission requeue and the `turn` revert policy; linux/amd64, node 24.22 + bun
+// 1.4.4); the budget moves by the pin's own bytes: 1,601,331 + 80 = 1,601,411.
 const BUDGET_BYTES = bundleBudget.omoJsBytes
 
 describe("omo-senpi bundle size budget", () => {

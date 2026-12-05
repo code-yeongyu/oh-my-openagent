@@ -31,6 +31,12 @@ export type ResolveOptions = {
    * names no device cannot be told from a copy of its id elsewhere, so two holders are ambiguous_target.
    */
   readonly unique_holder?: boolean
+  /**
+   * #14910 `local`: an exact id this device holds as a session file stays this device's. A holder on another device,
+   * even one that runs it live, is ambiguous_target, never the target: the thread tools' permission shortcut approved
+   * the call for this device from that file alone, and `<device>/<id>` (which asks) reaches the other holder.
+   */
+  readonly file_here?: "local"
   /** `online`: a thread on a device that is offline is device_offline, nothing is queued. */
   readonly need?: "address" | "online"
 }
