@@ -48,13 +48,13 @@ import type { ConsentScope } from "./session-summary-storage"
 import {
   OMO_NATIVE_PROPERTY_ALLOWLISTS,
   OMO_NATIVE_SCHEMA_VERSION,
-  createOmoNativeProductConfig,
   getBuiltinSkillsRoot,
   getOmoNativeStateDir,
   hashSessionId,
   withOmoNativeAttribution,
   type OmoNativeEventName,
 } from "./product-identity"
+import { createOmoNativeProductConfig } from "./omo-native-posthog-config"
 
 type SharedState = NativeCaptureState & {
   /** The live transport's span sink; unset on the PostHog path. */
