@@ -1,4 +1,4 @@
-import { MODELS, LEVELS, modelOf } from "./thread-models"
+import { engineState, MODELS, LEVELS, modelOf } from "./thread-models"
 import { messagesOf, PAGED_MESSAGES, pagedEntries } from "./thread-host-messages"
 import { mkdirSync, writeFileSync, utimesSync } from "node:fs"
 import { join } from "node:path"
@@ -34,6 +34,7 @@ export function hostPort(
   const given = recorder.given("host")
   let current = modelOf(typeof given["model"] === "string" ? given["model"] : "openai/m-0"),
     thinkingLevel = String(given["thinkingLevel"] ?? "low")
+  const effects = new Set<string>()
   const ended = given["session"] === "ended" ? [given["thread"]] : []
   const moved = given["workspace"] === "elsewhere" ? [given["thread"]] : []
   const cwdOf = (thread: string): string =>
@@ -145,11 +146,16 @@ export function hostPort(
       : {}),
     getState: async (sessionId, durable) => {
       const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
+      // A stated failure is a read that got no answer (a lost reply): the socket client throws it the same way.
+      const failed = Reflect.get(Object(result), "code")
+      if (typeof failed === "string") throw new Error(`${failed}: the reply to get_state was lost`)
       return {
         isStreaming: Reflect.get(Object(result), "turn") === "running",
         model: current,
         thinkingLevel,
         ...(given["engine"] as object),
+        // #14939: a stated engine state (model, level, a switch held for compaction) is what the holder answers.
+        ...(typeof result === "object" && result !== null ? engineState(result as Record<string, unknown>) : {}),
       }
     },
     prompt: unused("prompt"),
@@ -173,13 +179,20 @@ export function hostPort(
     setSessionName: async (sessionId, name, durable) => {
       recorder.record("host", "rename_session", { thread: durableOf(sessionId, durable), name })
     },
-    setModel: async (route, provider, id, durable) => {
+    setModel: async (route, provider, id, durable, effectId) => {
+      // The engine's effect ledger (senpi runSetModel, #14939): a repeated effect id is answered as a replay of the first
+      // switch and switches nothing; another id is another switch.
+      const replay = effectId !== undefined && effects.has(effectId)
       recorder.record("host", "set_model", {
         thread: durableOf(route, durable),
         model: `${provider}/${id}`,
         provider,
         id,
+        ...(effectId === undefined ? {} : { effect: effectId }),
+        ...(replay ? { replay: true } : {}),
       })
+      if (replay) return { provider, id }
+      if (effectId !== undefined) effects.add(effectId)
       current = { provider, id }
       return current
     },
@@ -191,8 +204,11 @@ export function hostPort(
         level,
         ...(scope === undefined ? {} : { scope }),
       })
-      if (Reflect.get(Object(result), "code") === "invalid_level")
+      const code = Reflect.get(Object(result), "code")
+      if (code === "invalid_level" || code === "thinking_level_unsupported")
         throw new Error("thinking_level_unsupported:unsupported on fixture model")
+      // An engine that takes the level runs on it: the state read after the switch shows it (#14939 reads the outcome).
+      thinkingLevel = level
     },
     getAvailableThinkingLevels: async () => [...LEVELS],
     gateway: {

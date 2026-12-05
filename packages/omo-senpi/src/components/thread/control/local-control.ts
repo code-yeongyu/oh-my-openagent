@@ -46,8 +46,8 @@ export function createLocalControl(
     },
     getAvailableModels: async () => ({ models: await port.getAvailableModels(routing), held: false }),
     getModelState: async () => sessionModelState(await port.getState(routing, threadId)),
-    setModel: async (provider, id) => {
-      const selected = await callMutation(port.setModel, routing, provider, id, threadId)
+    setModel: async (provider, id, options) => {
+      const selected = await callMutation(port.setModel, routing, provider, id, threadId, options?.effectId)
       return { provider: selected.provider, id: selected.id }
     },
     getAvailableThinkingLevels: () => port.getAvailableThinkingLevels(routing),
