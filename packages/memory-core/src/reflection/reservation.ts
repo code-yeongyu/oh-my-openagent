@@ -57,6 +57,8 @@ export interface ReflectionReservationLockOptions {
 
 export interface ReflectionCompletionOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
+  /** A declined launch clears its active reservation, leaving pending work for a healthy launcher. */
+  readonly deferPending?: true
 }
 
 export interface CompletionResult {
@@ -158,6 +160,12 @@ export class ReflectionReservationStore {
       runId,
       async () => {
         const current = await this.readStateUnlocked()
+        if (options?.deferPending === true) {
+          if (current.active?.runId !== runId) throw new Error(`Reflection run is not active: ${runId}`)
+          const state = await this.parkFile.read()
+          await writeOptionalRun(this.activePath, undefined)
+          return { outcome, park: { state, parked: state.parkedAt !== undefined, justParked: false } }
+        }
         const conversationIds = new Set([
           ...(current.active?.request.conversationIds ?? []),
           ...(current.pending?.request.conversationIds ?? []),

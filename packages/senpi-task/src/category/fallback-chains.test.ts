@@ -133,11 +133,8 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
           model: "claude-sonnet-5",
           variant: "low",
         },
-        {
-          providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-          model: "qwen3.8-max-preview",
-          variant: "high",
-        },
+        { providers: ["qwen-token-plan", "qwen-token-plan-cn"], model: "qwen3.8-max", variant: "xhigh" },
+        { providers: ["alibaba-token-plan", "alibaba-token-plan-cn"], model: "qwen3.8-max", variant: "high" },
         { providers: ["deepseek", "opencode-go"], model: "deepseek-v4-pro", variant: "max" },
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
       ],
