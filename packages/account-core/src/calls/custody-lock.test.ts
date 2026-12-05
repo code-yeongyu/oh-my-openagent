@@ -99,9 +99,13 @@ describe("the custody log's lock", () => {
     expect([existsSync(lock), existsSync(`${lock}.break`)]).toEqual([false, false])
   })
 
-  test("#given twenty waiters over one dead holder's lock, ten rounds #then never two hold it at once", async () => {
+  test("#given twenty waiters over one dead holder's lock, ten rounds #then every acquisition is distinct and exclusive", async () => {
     for (let round = 0; round < 10; round++) {
-      const { log } = lockAt(await temporaryHome(), { pid: await deadPid(), start: null, scope: await processScope() })
+      const { log, lock } = lockAt(await temporaryHome(), {
+        pid: await deadPid(),
+        start: null,
+        scope: await processScope(),
+      })
       let inside = 0
       let most = 0
       const taken = await Promise.all(
@@ -111,15 +115,22 @@ describe("the custody log's lock", () => {
             async () => {
               inside++
               most = Math.max(most, inside)
+              const record = readFileSync(lock, "utf8")
               await new Promise<void>((resolve) => setImmediate(resolve))
               inside--
-              return true
+              return record
             },
             wait(2000, 10_000),
           ),
         ),
       )
-      expect({ round, most, taken: taken.filter(Boolean).length }).toEqual({ round, most: 1, taken: 20 })
+      const acquired = taken.filter((record) => record !== undefined)
+      expect({ round, most, taken: acquired.length, distinct: new Set(acquired).size }).toEqual({
+        round,
+        most: 1,
+        taken: 20,
+        distinct: 20,
+      })
     }
   })
 
@@ -128,11 +139,16 @@ describe("the custody log's lock", () => {
     const { log, lock } = lockAt(await temporaryHome(), own)
     let turn = 0
     const moving = setInterval(() => writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn })), 60)
-    setTimeout(() => {
+    const release = setTimeout(() => {
       clearInterval(moving)
       rmSync(lock, { force: true })
     }, 600)
-    expect(await withCustodyLock(log, async () => "held", wait(200, 2000))).toBe("held")
+    try {
+      expect(await withCustodyLock(log, async () => "held", wait(200, 2000))).toBe("held")
+    } finally {
+      clearTimeout(release)
+      clearInterval(moving)
+    }
   })
 
   test("#given the lock held by a live process #when a sign-out runs #then it writes no record and says the audit was unavailable", async () => {
@@ -167,7 +183,7 @@ describe("the custody log's lock", () => {
     const log = custodyLogPath(home)
     mkdirSync(dirname(log), { recursive: true })
     const written = await withCustodyLock(log, async () => JSON.parse(readFileSync(`${log}.lock`, "utf8")) as unknown)
-    expect(written).toEqual(await self())
+    expect(written).toEqual({ ...(await self()), acquisition: expect.any(String) })
   })
 
   test("#given a dead holder's lock while a live breaker holds the break lock #then no other waiter breaks it", async () => {
