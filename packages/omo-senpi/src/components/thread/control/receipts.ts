@@ -111,11 +111,9 @@ export function createReceipts(
   const running = new Set<string>()
   // The store sees the key only as its hash over the book's scope, so a lookup and the stored value agree and the store
   // cannot list anyone's keys (receipt-record.ts).
-  const storedScope = (scope: ReceiptScope): ReceiptScope => ({
-    ...scope,
-    idempotency_key: storedKey(scope.principal, scope.operation, scope.idempotency_key),
-  })
-  const keyOf = (scope: ReceiptScope) => storedScope(scope).idempotency_key
+  // The store keeps the key as its digest over the scope (#16076); this instance's own maps key by the same hash, so
+  // no caller key text is held here either.
+  const keyOf = (scope: ReceiptScope) => storedKey(scope.principal, scope.operation, scope.idempotency_key)
   // The input of each call this instance runs, for its record (references, never text) and a re-run read's settle.
   const inputs = new Map<string, unknown>()
   const rerunning = new Set<string>()
@@ -144,7 +142,7 @@ export function createReceipts(
     if (!inspect) slots.take(key)
     try {
       admission = await store.toolReceiptBegin({
-        ...storedScope(scope),
+        ...scope,
         now: at,
         args_hash: hashArgs(value),
         ...(inspect
@@ -241,13 +239,11 @@ export function createReceipts(
     // #14323: nothing was sent or changed, so the refusal is no outcome of the key; a receipt the store does not drop (one
     // a recovery holds under its first cause, or a failed release) is settled as before.
     const released =
-      undecided === undefined &&
-      isUnacted(result) &&
-      (await store.toolReceiptRelease(storedScope(scope)).catch(() => false))
+      undecided === undefined && isUnacted(result) && (await store.toolReceiptRelease(scope).catch(() => false))
     if (!released)
       await store
         .toolReceiptSettle({
-          ...storedScope(scope),
+          ...scope,
           now: now(),
           ...(undecided === undefined ? { result: record } : { error_note: undecided }),
         })
@@ -267,7 +263,7 @@ export function createReceipts(
     firstNotes.delete(keyOf(scope))
     if (rerunning.delete(keyOf(scope))) return
     await store
-      .toolReceiptSettle({ ...storedScope(scope), now: now(), error_note: note })
+      .toolReceiptSettle({ ...scope, now: now(), error_note: note })
       .catch(unrecorded(scope, `the call failed (${note})`))
     running.delete(keyOf(scope))
   }
@@ -283,11 +279,11 @@ export function createReceipts(
     inputs.delete(key)
     firstNotes.delete(key)
     if (retrying === undefined) {
-      const released = await store.toolReceiptRelease(storedScope(scope)).catch(() => false)
+      const released = await store.toolReceiptRelease(scope).catch(() => false)
       if (!released) slots.remember(key, now() + GATEWAY_RECEIPT_RETENTION_MS)
     } else
       await store
-        .toolReceiptSettle({ ...storedScope(scope), now: now(), error_note: first ?? CANCELLED_NOTE })
+        .toolReceiptSettle({ ...scope, now: now(), error_note: first ?? CANCELLED_NOTE })
         .catch(unrecorded(scope, "the recovery was cancelled before it started"))
     running.delete(key)
   }

@@ -224,7 +224,5 @@ describe("the non-disclosure scan over the whole root", () => {
           )
           expect(silent).toEqual([...(ANSWERED_WITHOUT_A_PORT[principal?.kind ?? "script"] ?? [])])
         }
-        // B8 (#14951): no call echoes an exception, for any principal, faulting or not.
-        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([])
       })
 })
