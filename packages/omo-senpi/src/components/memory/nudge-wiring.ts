@@ -113,8 +113,8 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
 
   return {
     register(pi): void {
-      pi.on("session_start", (_payload, eventCtx) => {
-        const session = readSession(eventCtx)
+      pi.on("session_start", async (_payload, eventCtx) => {
+        const session = await readSession(eventCtx)
         if (session === undefined) return
         sessionStarts.set(session.id, sessionStartedAt(eventCtx, session.entries) ?? new Date())
         scans.delete(session.id)
@@ -154,21 +154,24 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
         persist(pi, { ...current, priorUserTurns: current.priorUserTurns + 1 })
       })
 
-      pi.on("tool_call", (payload, eventCtx) => {
+      pi.on("tool_call", async (payload, eventCtx) => {
         if (!isRecord(payload) || !isMemoryToolName(payload.toolName) || !isRecord(payload.input)) return
-        delete payload.input.provenance
-        const session = readSession(eventCtx)
-        if (session === undefined) return
-        const context = options.resolveContext(session.id)
-        const state = sessions.get(session.id)
+        const input = payload.input
+        delete input.provenance
+        const sessionId = readSessionId(eventCtx)
+        if (sessionId === undefined) return
+        const context = options.resolveContext(sessionId)
+        const state = sessions.get(sessionId)
         if (context === undefined || state === undefined) return
-        payload.input.provenance = memoryToolProvenance({
-          sessionId: session.id,
+        const entries = (await activeBranchEntries(eventCtx)) ?? (await readSession(eventCtx))?.entries
+        if (entries === undefined) return
+        input.provenance = memoryToolProvenance({
+          sessionId,
           userTurns: state.priorUserTurns,
           context,
           toolCallId: payload.toolCallId,
-          input: payload.input,
-          entries: activeBranchEntries(eventCtx) ?? session.entries,
+          input,
+          entries,
         })
       })
     },
@@ -213,14 +216,14 @@ function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
   )
 }
 
-function readSession(eventCtx: unknown): { id: string; entries: readonly unknown[] } | undefined {
+async function readSession(eventCtx: unknown): Promise<{ id: string; entries: readonly unknown[] } | undefined> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
   const manager = eventCtx.sessionManager
   const getSessionId = manager.getSessionId
   const getEntries = manager.getEntries
   if (typeof getSessionId !== "function" || typeof getEntries !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const entries = Reflect.apply(getEntries, manager, [])
+  const entries: unknown = await Reflect.apply(getEntries, manager, [])
   return typeof id === "string" && id.length > 0 && Array.isArray(entries) ? { id, entries } : undefined
 }
 

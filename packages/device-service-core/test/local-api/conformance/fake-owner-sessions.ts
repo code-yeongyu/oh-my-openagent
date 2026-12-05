@@ -1,6 +1,7 @@
 import { blobEvents, chunkPayload, LOCAL_INLINE_MAX, lineBytes, sha256Hex } from "../../../src/local-api/chunking.ts"
 import { pageListing } from "../../../src/local-api/listing.ts"
 import type {
+  CommandOutcome,
   CommandRpc,
   JsonObject,
   ListingRow,
@@ -15,6 +16,7 @@ import type {
 import { MESSAGE_LIMIT_CHARS } from "../../../src/local-api/upload.ts"
 import { assertNever, jsonObject } from "../../../src/local-api/validate-fields.ts"
 import { readPage } from "./fake-owner-history.ts"
+import { engineReply, isProgress, terminalTakes } from "./fake-owner-modes.ts"
 import { rowsAs, rowsRefused } from "./fake-owner-rows.ts"
 import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse, utf8 } from "./fake-owner-state.ts"
 import type { WorldSession } from "./world.ts"
@@ -30,7 +32,7 @@ const matches = (row: ListingRow, filter: SessionFilter | undefined): boolean =>
   (filter?.state === undefined || row.state === filter.state)
 
 const list = (state: OwnerState, conn: Conn, request: SessionsList): Outcome => {
-  if (rowsRefused(request, state.world.listing.rowsNewest ?? 3)) return refuse("invalid_request", "rows")
+  if (rowsRefused(request, state.world.listing.rowsNewest ?? 7)) return refuse("invalid_request", "rows")
   const query_id = state.mint()
   const { revisions, devices } = state.world.listing
   const pending = Object.fromEntries(Object.keys(devices).map((d) => [d, "pending"]))
@@ -75,6 +77,7 @@ const attachTo = (state: OwnerState, conn: Conn, request: SessionAttach): Outcom
   state.attaches.set(attach, session)
   conn.attaches.add(attach)
   return ok({ attach }, () => {
+    if (state.mode === "attach-stall") return state.withheld("snapshot")
     if (session.attach_pending === true)
       conn.send(eventOf("session.attach_pending", { attach, reason: "stream_key_pending" }))
     const inline = eventOf("session.snapshot", { attach, ...session.snapshot })
@@ -85,6 +88,7 @@ const attachTo = (state: OwnerState, conn: Conn, request: SessionAttach): Outcom
       const target = { of: "state", position: { attach_id: session.snapshot.attach_id } } as const
       for (const event of blobEvents(attach, blob, target, utf8(JSON.stringify(session.snapshot)))) conn.send(event)
     }
+    if (state.mode === "silent-session") return state.withheld("records")
     sendRecords(conn, attach, session, state.mint)
   })
 }
@@ -122,6 +126,7 @@ const endpointCommand = (
   conn: Conn,
   request: Extract<SessionCommand, { readonly device: string }>,
 ): Outcome => {
+  if (!("rpc" in request)) return refuse("unsupported", "this test owner takes endpoint commands inline only")
   const listed = state.world.endpoints?.[request.device]
   if (listed === undefined) return refuse("unsupported", "that device names no engine endpoints")
   const answer = state.world.endpointCommand
@@ -138,23 +143,111 @@ const endpointCommand = (
   if (bound !== undefined) return ok({ command_id })
   state.bindings.set(command_id, binding)
   state.commands.push(request.rpc)
-  return ok({ command_id }, () => {
-    const response = {
-      type: "response",
-      id: request.rpc["id"] ?? null,
-      command: request.rpc["type"] ?? null,
-      success: true,
-      data: answer.data,
+  return ok({ command_id }, () =>
+    answerCommand(
+      state,
+      conn,
+      request.device,
+      command_id,
+      request.rpc,
+      { data: answer.data, frames: [] },
+      answer.outcome,
+    ),
+  )
+}
+
+// The host's answer to a dispatched command: the delegated frames, the engine's reply, then the outcome states. A
+// `terminal` endpoint answers a record it does not take as an unknown command; `ack-no-final` sends only the progress
+// states, as an engine that never finishes would.
+const answerCommand = (
+  state: OwnerState,
+  conn: Conn,
+  device: string,
+  command_id: string,
+  rpc: CommandRpc,
+  delegated: { readonly data: JsonObject; readonly frames: readonly JsonObject[] } | undefined,
+  outcome: readonly CommandOutcome[],
+): void => {
+  if (state.mode === "ack-no-final") {
+    for (const sent of outcome.filter(isProgress)) conn.send(eventOf("session.command_state", { command_id, ...sent }))
+    return state.withheld("final_state")
+  }
+  if (delegated !== undefined) {
+    const admitted = admittedPrompt(state, device, rpc)
+    if (admitted !== undefined) {
+      sendCommandEvent(conn, state.mint, device, { command_id, response: { ...admitted, id: rpc["id"] ?? null } })
+    } else {
+      for (const frame of delegated.frames) sendCommandEvent(conn, state.mint, device, { frame })
+      const accepted = state.mode !== "terminal" || terminalTakes(state.terminalCommands, rpc)
+      const response = engineReply(rpc, delegated.data, accepted)
+      admitPrompt(state, device, rpc, response)
+      sendCommandEvent(conn, state.mint, device, { command_id, response })
     }
-    sendCommandEvent(conn, state.mint, request.device, { command_id, response })
-    for (const outcome of answer.outcome) conn.send(eventOf("session.command_state", { command_id, ...outcome }))
-  })
+  }
+  for (const sent of outcome) conn.send(eventOf("session.command_state", { command_id, ...sent }))
+}
+
+// The engine admits one prompt per client message id on a session (senpi ClientAdmissions): a repeat of the same message
+// answers the first reply, the same id with a different message is client_message_id_conflict. Tests that repeat a
+// keyed send therefore see what a real holder does, not one prompt per call.
+const promptKey = (device: string, rpc: CommandRpc): string | undefined => {
+  const id = rpc["clientMessageId"]
+  return rpc["type"] === "prompt" && typeof id === "string"
+    ? `${device}\u0000${String(rpc["sessionId"])}\u0000${id}`
+    : undefined
+}
+
+const admittedPrompt = (state: OwnerState, device: string, rpc: CommandRpc): JsonObject | undefined => {
+  const key = promptKey(device, rpc)
+  const prior = key === undefined ? undefined : state.admittedPrompts.get(key)
+  if (prior === undefined) return undefined
+  if (prior.message === JSON.stringify(rpc["message"])) return prior.response
+  const reason = `clientMessageId ${String(rpc["clientMessageId"])} was already used for different input`
+  return {
+    type: "response",
+    command: "prompt",
+    success: false,
+    error: `client_message_id_conflict: ${reason}`,
+    errorCode: "client_message_id_conflict",
+    errorData: { reason, action: "send new input with a new clientMessageId" },
+  }
+}
+
+const admitPrompt = (state: OwnerState, device: string, rpc: CommandRpc, response: JsonObject): void => {
+  const key = promptKey(device, rpc)
+  if (key !== undefined && response["success"] === true)
+    state.admittedPrompts.set(key, { message: JSON.stringify(rpc["message"]), response })
+}
+
+// #393 part B: `session: "<device>.<key>"` names a session its device lists, delegated with no attach on this connection.
+const sessionTarget = (state: OwnerState, address: string): WorldSession | undefined => {
+  const dot = address.lastIndexOf(".")
+  const device = address.slice(0, dot)
+  const key = address.slice(dot + 1)
+  return dot <= 0 ? undefined : state.world.sessions.find((s) => s.device === device && s.session_id === key)
 }
 
 const command = (state: OwnerState, conn: Conn, request: SessionCommand): Outcome => {
   if ("device" in request) return endpointCommand(state, conn, request)
+  if ("session" in request) {
+    const target = sessionTarget(state, request.session)
+    if (target === undefined) return refuse("session_not_found", "no such session on that device")
+    return commandOn(state, conn, request, target, target.delegated)
+  }
+  if (!("attach" in request))
+    return refuse("unsupported", "this test owner takes attach, session and endpoint commands only")
   const session = state.attaches.get(request.attach)
   if (session === undefined || !conn.attaches.has(request.attach)) return refuse("not_attached", "attach first")
+  return commandOn(state, conn, request, session, request.delegated === true ? session.delegated : undefined)
+}
+
+const commandOn = (
+  state: OwnerState,
+  conn: Conn,
+  request: SessionCommand,
+  session: WorldSession,
+  delegated: WorldSession["delegated"],
+): Outcome => {
   const resolved = commandOf(state, request)
   if ("refused" in resolved) return resolved.refused
   const command_id = request.command_id ?? state.mint()
@@ -168,21 +261,9 @@ const command = (state: OwnerState, conn: Conn, request: SessionCommand): Outcom
   if (bound !== undefined) return ok({ command_id })
   state.bindings.set(command_id, binding)
   state.commands.push(resolved.rpc)
-  return ok({ command_id }, () => {
-    if (request.delegated === true && session.delegated !== undefined) {
-      const { data, frames } = session.delegated
-      for (const frame of frames) sendCommandEvent(conn, state.mint, session.device, { frame })
-      const response = {
-        type: "response",
-        id: resolved.rpc["id"] ?? null,
-        command: resolved.rpc["type"] ?? null,
-        success: true,
-        data,
-      }
-      sendCommandEvent(conn, state.mint, session.device, { command_id, response })
-    }
-    for (const outcome of session.outcome) conn.send(eventOf("session.command_state", { command_id, ...outcome }))
-  })
+  return ok({ command_id }, () =>
+    answerCommand(state, conn, session.device, command_id, resolved.rpc, delegated, session.outcome),
+  )
 }
 
 // A command event inline, or, when its line would pass LOCAL_INLINE_MAX, as a blob of the body's UTF-8 JSON.
@@ -197,7 +278,7 @@ const sendCommandEvent = (conn: Conn, mint: () => string, device: string, body: 
 }
 
 const part = (state: OwnerState, conn: Conn, request: SessionCommandPart): Outcome => {
-  if (!conn.attaches.has(request.attach)) return refuse("not_attached", "attach first")
+  if (!("attach" in request) || !conn.attaches.has(request.attach)) return refuse("not_attached", "attach first")
   const accepted = state.uploads.accept(request)
   if (accepted.kind === "accepted") return ok({ received: request.index })
   const abort = (): void =>

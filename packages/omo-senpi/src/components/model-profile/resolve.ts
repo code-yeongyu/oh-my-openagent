@@ -147,11 +147,18 @@ function unknownProfileMessage(name: string, known: readonly string[]): string {
 // is answered here, above, instead of letting the cold-cache branch guess a provider. A rung that
 // lists providers is served only by them, so a builtin lane never lands the session on a gateway's
 // copy of its model (#9146); only a user's bare model id, which names no provider, matches anywhere.
-function matchRung(rung: ModelProfileRung, availableModels: ReadonlySet<string>): RungMatch | undefined {
+// Only a builtin rung follows its family to the newest member the registry lists (#16240): a pin or a
+// user rung names exactly the model the user chose.
+function matchRung(
+  rung: ModelProfileRung,
+  availableModels: ReadonlySet<string>,
+  source: ModelProfileSummary["source"],
+): RungMatch | undefined {
   const selection = resolveModelForDelegateTask(
     {
       fallbackChain: [{ providers: [...rung.providers], model: rung.model }],
       allowUnlistedProviders: rung.providers.length === 0,
+      literalRungs: source !== "builtin",
       availableModels,
     },
     { connectedProviders: null, hasProviderModelsCache: true, hasConnectedProvidersCache: true },
@@ -203,7 +210,7 @@ function matchProfileRung(
   if (definition.profile.source === "user" && rung.providers.length > 0) {
     return matchScopedUserRung(rung, availableModels)
   }
-  const listed = matchRung(rung, availableModels)
+  const listed = matchRung(rung, availableModels, definition.profile.source)
   if (listed !== undefined || definition.profile.source !== "builtin") return listed
   return matchCustomProvider(rung, availableModels, customProviders)
 }
@@ -223,7 +230,7 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ModelProfi
   // truth exists and `settings.json` is never consulted for "the user pinned a model".
   if (active.includes("/")) {
     const profile: ModelProfileSummary = { id: active, displayName: active, source: "pin" }
-    const match = availableModels.size === 0 ? undefined : matchRung(userRung(active), availableModels)
+    const match = availableModels.size === 0 ? undefined : matchRung(userRung(active), availableModels, profile.source)
     return match === undefined
       ? { kind: "unavailable", profile, chain: [active] }
       : { kind: "resolved", profile, ...match, skipped: [] }

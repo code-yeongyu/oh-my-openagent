@@ -56,38 +56,20 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-fable-5-2",
-          variant: "max",
+          variant: "xhigh",
         },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-fable-5-1",
-          variant: "max",
+          variant: "xhigh",
         },
       ],
       ultrabrain: [
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["github-copilot"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6-astra", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol", variant: "max" },
-        { providers: ["github-copilot"], model: "gpt-5.6-sol", variant: "max" },
-        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-5.6-sol", variant: "max" },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
       ],
-      "deep-low": [
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol-fast", variant: "medium" },
-        {
-          providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-          model: "gpt-5.6-sol",
-          variant: "medium",
-        },
-        { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol-fast", variant: "medium" },
-      ],
+      "deep-low": [{ providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" }],
       "deep-high": [
-        {
-          providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-          model: "gpt-6-astra",
-          variant: "high",
-        },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
       ],
       artistry: [
         {
@@ -139,6 +121,7 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.6-pro", variant: "high" },
         { providers: ["xai", "github-copilot", "opencode-go"], model: "grok-4.7", variant: "xhigh" },
         { providers: ["zai", "zai-coding-cn", "opencode-go"], model: "glm-5.3", variant: "high" },
+        { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" },
         { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
         {
           providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
@@ -150,11 +133,8 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
           model: "claude-sonnet-5",
           variant: "low",
         },
-        {
-          providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-          model: "qwen3.8-max-preview",
-          variant: "high",
-        },
+        { providers: ["qwen-token-plan", "qwen-token-plan-cn"], model: "qwen3.8-max", variant: "xhigh" },
+        { providers: ["alibaba-token-plan", "alibaba-token-plan-cn"], model: "qwen3.8-max", variant: "high" },
         { providers: ["deepseek", "opencode-go"], model: "deepseek-v4-pro", variant: "max" },
         { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
       ],

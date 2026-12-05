@@ -14,7 +14,8 @@
     "test": "bun test src/"
   },
   "dependencies": {
-    "@oh-my-opencode/memory-core": "workspace:*"
+    "@oh-my-opencode/memory-core": "workspace:*",
+    "@oh-my-opencode/utils": "workspace:*"
   },
   "sideEffects": false
 }
