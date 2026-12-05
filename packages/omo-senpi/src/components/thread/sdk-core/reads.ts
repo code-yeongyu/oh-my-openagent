@@ -1,4 +1,5 @@
-import { thrown, THREAD_CLIENT_UNAVAILABLE } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { thrown } from "./failures"
 import { addressReads } from "./resolution"
 import { liveReadResult, liveItems, readDegraded, listResult, withBacklog } from "../tools/read-ops"
 import {

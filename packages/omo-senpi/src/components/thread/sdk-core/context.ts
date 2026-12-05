@@ -9,7 +9,8 @@ import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
-import { guarded, THREAD_CLIENT_UNAVAILABLE, thrown } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { guarded, thrown } from "./failures"
 import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
 /**
