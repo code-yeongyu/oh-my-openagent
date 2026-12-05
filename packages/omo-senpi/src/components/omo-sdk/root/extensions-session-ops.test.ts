@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -202,6 +202,13 @@ test("#given a root built for a script, a person, a connector or the service #wh
       error: { code: "caller_context_missing" },
     })
     expect(await opens(store)).toBe(0)
+    const release = spyOn(store, "dispose")
+    try {
+      await sdk.dispose()
+      expect(release).toHaveBeenCalledTimes(1)
+    } finally {
+      release.mockRestore()
+    }
   }
 })
 

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path"
 import { installCore } from "../../../packages/omo-native/bin/lib/sdk-install.js"
 import { REAL_SETUP_FS } from "../../../packages/omo-native/bin/lib/setup-fs.js"
 import type { ScenarioRun } from "../conformance-run"
+import { namedIn } from "../fakes/process-fs"
 import { type ScenarioFakes, scenarioSetup } from "../fakes/setup"
 import { loadScenarioTable } from "../scenario-table"
 
@@ -25,14 +26,6 @@ const ROWS = [
 
 const OPENCODE_KEY = "sk-c1c-fixture-not-a-secret"
 
-// The framework's fakes name the home "~" and the agent dir "/agent" (fakes/process-fs.ts); these recorded paths do too.
-const named = (fakes: ScenarioFakes, path: string): string =>
-  path.startsWith(fakes.agentDir)
-    ? `/agent${path.slice(fakes.agentDir.length)}`
-    : path.startsWith(fakes.home)
-      ? `~${path.slice(fakes.home.length)}`
-      : path
-
 const exists = (path: string): boolean => {
   try {
     lstatSync(path)
@@ -45,8 +38,9 @@ const exists = (path: string): boolean => {
 // The real setup file port, every effect recorded as the write or removal it makes: a rename's destination, a copy's
 // target. A temporary file written and renamed into place is one write of its destination.
 function recordedSetupFs(fakes: ScenarioFakes) {
+  const named = namedIn(fakes)
   const record = (op: "read" | "write" | "remove", path: string) =>
-    fakes.recorder.record("fs", op, { path: named(fakes, path) })
+    fakes.recorder.record("fs", op, { path: named(path) })
   return {
     ...REAL_SETUP_FS,
     read: (path: string) => {

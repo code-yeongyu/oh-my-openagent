@@ -119,5 +119,7 @@ export function restrictedThreadSurface(
       handOver: async () => NO_SESSION_CONTROL,
       setMetadata: async () => NO_SESSION_CONTROL,
       backlog: async () => NO_SESSION_CONTROL,
+      disposing,
+      dispose,
     }
 }
