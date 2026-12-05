@@ -30133,6 +30133,9 @@
               "type": "number",
               "minimum": 60000
             },
+            "retainFinishedSessions": {
+              "type": "boolean"
+            },
             "syncPollTimeoutMs": {
               "type": "number",
               "minimum": 60000

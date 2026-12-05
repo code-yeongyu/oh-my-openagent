@@ -25,7 +25,7 @@ export async function executeSyncTask(
   fallbackChain?: FallbackEntry[],
   deps: SyncTaskDeps = syncTaskDeps,
 ): Promise<string> {
-  const { client, directory, syncPollTimeoutMs, taskCleanupDelayMs } = executorCtx
+  const { client, directory, syncPollTimeoutMs, taskCleanupDelayMs, retainFinishedSessions } = executorCtx
   const toastManager = getTaskToastManager()
   let taskId: string | undefined
   let syncSessionID: string | undefined
@@ -185,7 +185,7 @@ export async function executeSyncTask(
           log(`[task] Failed to abort completed sync session:`, error)
         })
       }
-      scheduleSyncSessionDeletion(client, syncSessionID, taskCleanupDelayMs)
+      scheduleSyncSessionDeletion(client, syncSessionID, taskCleanupDelayMs, retainFinishedSessions)
     }
     if (concurrencyAcquired && typeof manager?.releaseSyncSubagentConcurrency === "function") {
       manager.releaseSyncSubagentConcurrency(concurrencyModel)

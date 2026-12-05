@@ -79,6 +79,7 @@ export function createCoreTools(args: {
     claudeCodeAgentsEnabled: pluginConfig.claude_code?.agents ?? true,
     syncPollTimeoutMs: pluginConfig.background_task?.syncPollTimeoutMs,
     taskCleanupDelayMs: pluginConfig.background_task?.taskCleanupDelayMs,
+    retainFinishedSessions: pluginConfig.background_task?.retainFinishedSessions,
     modelFallbackControllerAccessor: managers.modelFallbackControllerAccessor,
     onSyncSessionCreated: async (event) => {
       log("[index] onSyncSessionCreated callback", {

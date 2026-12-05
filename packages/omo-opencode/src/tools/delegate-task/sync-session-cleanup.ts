@@ -16,8 +16,10 @@ export function scheduleSyncSessionDeletion(
   client: OpencodeClient,
   sessionID: string,
   delayMs = TASK_CLEANUP_DELAY_MS,
+  retainFinishedSessions = false,
 ): void {
   cancelSyncSessionDeletion(sessionID)
+  if (retainFinishedSessions) return
   const deleteSession = client?.session?.delete?.bind(client.session)
   if (typeof deleteSession !== "function") return
   const timer = setTimeout(() => {

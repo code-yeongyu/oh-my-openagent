@@ -80,4 +80,36 @@ describe("BackgroundTaskConfigSchema", () => {
       })
     })
   })
+
+  describe("retainFinishedSessions", () => {
+    describe("#given retainFinishedSessions is true", () => {
+      test("#when parsed #then the value is kept", () => {
+        const result = BackgroundTaskConfigSchema.parse({ retainFinishedSessions: true })
+
+        expect(result.retainFinishedSessions).toBe(true)
+      })
+    })
+
+    describe("#given retainFinishedSessions is not provided", () => {
+      test("#when parsed #then field is undefined", () => {
+        const result = BackgroundTaskConfigSchema.parse({})
+
+        expect(result.retainFinishedSessions).toBeUndefined()
+      })
+    })
+
+    describe('#given retainFinishedSessions is non-boolean ("yes")', () => {
+      test("#when parsed #then throws ZodError", () => {
+        let thrownError: unknown
+
+        try {
+          BackgroundTaskConfigSchema.parse({ retainFinishedSessions: "yes" })
+        } catch (error) {
+          thrownError = error
+        }
+
+        expect(thrownError).toBeInstanceOf(ZodError)
+      })
+    })
+  })
 })
