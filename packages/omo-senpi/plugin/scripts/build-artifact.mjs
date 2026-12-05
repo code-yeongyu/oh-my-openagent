@@ -25,19 +25,19 @@ export async function normalizeBuiltinImports(output, builtinModuleNames) {
   if (normalized !== bundled) await writeFile(output, normalized)
 }
 
-export async function minifyBundle(output, modernSdk = false) {
+export async function minifyBundle(output, modernSdk = false, compactConfig = false) {
   if (process.versions.bun !== undefined) {
-    await minifyBundleWithNode(output, modernSdk)
+    await minifyBundleWithNode(output, modernSdk, compactConfig)
     return
   }
-  await minifyBundleInProcess(output, output, modernSdk)
+  await minifyBundleInProcess(output, output, modernSdk, compactConfig)
 }
 
-export async function minifiedText(text, modernSdk, label, { inline = true } = {}) {
+export async function minifiedText(text, modernSdk, label, { inline = true, hoistFunctions = false } = {}) {
   const result = await minify(text, {
     // Published SDK consumers already require Node 24. Keep modern syntax rather than expanding it to ES5 forms.
     ...(modernSdk ? { ecma: 2022 } : {}),
-    compress: modernSdk ? { ecma: 2022, passes: 2, inline } : true,
+    compress: modernSdk ? { ecma: 2022, passes: 2, inline, hoist_funs: hoistFunctions } : true,
     mangle: true,
     module: true,
   })
@@ -47,9 +47,9 @@ export async function minifiedText(text, modernSdk, label, { inline = true } = {
   return result.code
 }
 
-async function minifyBundleInProcess(output, destination = output, modernSdk = false) {
+async function minifyBundleInProcess(output, destination = output, modernSdk = false, compactConfig = false) {
   const source = modernSdk ? await linkSdkImports(output) : await readFile(output, "utf8")
-  await writeFile(destination, await minifiedText(source, modernSdk, output))
+  await writeFile(destination, await minifiedText(source, modernSdk, output, { hoistFunctions: compactConfig }))
 }
 
 // Bun leaves each source module's imports in the flat SDK. Link those duplicate bindings before Terser mangles them.
@@ -68,13 +68,13 @@ async function linkSdkImports(input) {
   return output[0].code
 }
 
-function minifyBundleWithNode(output, modernSdk) {
+function minifyBundleWithNode(output, modernSdk, compactConfig) {
   const id = ++minifierRequestId
   return new Promise((resolvePromise, reject) => {
     // The child writes beside the bundle and this process renames on its answer, so a child killed mid-write never
     // leaves a truncated bundle for the resend to minify.
     const minified = `${output}.minify-${id}.tmp`
-    sendMinifyRequest({ id, output, minified, modernSdk, resolve: resolvePromise, reject, resent: false })
+    sendMinifyRequest({ id, output, minified, modernSdk, compactConfig, resolve: resolvePromise, reject, resent: false })
   })
 }
 
@@ -96,7 +96,13 @@ function sendMinifyRequest(request) {
   clearTimeout(minifier.idleTimer)
   minifier.pending.set(request.id, request)
   minifier.child.stdin.write(
-    `${JSON.stringify({ id: request.id, output: request.output, minified: request.minified, modernSdk: request.modernSdk })}\n`,
+    `${JSON.stringify({
+      id: request.id,
+      output: request.output,
+      minified: request.minified,
+      modernSdk: request.modernSdk,
+      compactConfig: request.compactConfig,
+    })}\n`,
     (error) => {
       if (error === null || error === undefined) return
       if (minifier.pending.delete(request.id)) recoverUnanswered(request, error)
@@ -243,7 +249,7 @@ if (resolve(process.argv[1] ?? "") === resolve(BUILD_ARTIFACT_PATH)) {
     for await (const line of lines) {
       const request = JSON.parse(line)
       try {
-        await minifyBundleInProcess(request.output, request.minified, request.modernSdk)
+        await minifyBundleInProcess(request.output, request.minified, request.modernSdk, request.compactConfig)
         await holdReplyForTest()
         process.stdout.write(`${JSON.stringify({ id: request.id })}\n`)
       } catch (error) {
