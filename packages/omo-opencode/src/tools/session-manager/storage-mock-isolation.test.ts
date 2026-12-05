@@ -4,7 +4,8 @@ import { join } from "node:path"
 
 const repoRoot = join(import.meta.dir, "../../../../..")
 const sessionManagerDir = "./packages/omo-opencode/src/tools/session-manager"
-const CHILD_BUDGET_MS = 120_000
+// Kept under the runner's --timeout 20000 so a hung child fails here with its output, not as a runner timeout.
+const CHILD_BUDGET_MS = 15_000
 
 test.each(["storage.test.ts", "storage-fallback.test.ts"])(
   "#given %s ran alone in this process #when a later file reads the shared storage paths #then none points into its fixture (#13286)",
@@ -24,5 +25,4 @@ test.each(["storage.test.ts", "storage-fallback.test.ts"])(
     expect(output).not.toContain("temp entr")
     expect(run.status).toBe(0)
   },
-  CHILD_BUDGET_MS + 10_000,
 )
