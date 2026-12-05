@@ -15,7 +15,9 @@ const base = schema(
 )
 
 test("#given a field doc reworded #when compared #then the schema is still the expected fold", () => {
-  expect(sameSchema(schema({ description: "The thread value, an alias or a name." }, base.properties.deadline_ms), base)).toBe(true)
+  expect(
+    sameSchema(schema({ description: "The thread value, an alias or a name." }, base.properties.deadline_ms), base),
+  ).toBe(true)
 })
 
 test("#given a field doc deleted or emptied #when compared #then the schema is refused", () => {
