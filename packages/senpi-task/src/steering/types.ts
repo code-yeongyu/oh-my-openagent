@@ -65,12 +65,17 @@ export type SteeringPort = {
 
 export type SendDelivery = "steer" | "followUp"
 
+export type SendTargetIdentity = Pick<TaskRecord, "task_id" | "name" | "nickname">
+export type ObserveSendTarget = (target: SendTargetIdentity) => void
+
 export type SendInput = {
   readonly idOrName: string
   readonly message: string
   readonly deliverAs?: SendDelivery
   readonly callerSessionId?: string
   readonly allScope?: boolean
+  readonly canonicalOnly?: boolean
+  readonly onResolvedTarget?: ObserveSendTarget
   // Deliver only to the run a handle minted at this epoch names (fenceRun): any other run answers
   // `stale` and nothing is delivered. task_send never sets it.
   readonly expectedRunEpoch?: number

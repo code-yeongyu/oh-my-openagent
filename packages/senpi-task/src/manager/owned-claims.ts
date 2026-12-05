@@ -39,6 +39,7 @@ export function ownedStartResult(
     task_id: record.task_id,
     status: record.status,
     name: record.name ?? record.task_id,
+    ...(record.nickname === undefined ? {} : { nickname: record.nickname }),
     ...(record.resolved_model !== undefined ? { resolved_model: record.resolved_model } : {}),
   }
 }
