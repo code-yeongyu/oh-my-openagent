@@ -41,7 +41,7 @@ export async function offerNativeSetup(
   }
 }
 
-export function nativeSetupStartLine(binPath: string): string {
+function nativeSetupStartLine(binPath: string): string {
   return `Starting ${binPath} setup`
 }
 
