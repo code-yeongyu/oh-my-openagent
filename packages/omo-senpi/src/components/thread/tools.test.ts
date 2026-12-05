@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseThreadParams, threadToolParamSchemas, type ThreadToolName, type ThreadToolResult } from "./contracts"
-import { storedKey } from "./control/receipt-record"
 import type { GatewayEndpointRef } from "./gateway/adapter"
 import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
@@ -1427,12 +1426,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
   ): Promise<void> {
     const parsed = parseThreadParams(threadToolParamSchemas[operation], args)
     if (parsed.kind !== "ok") throw new Error(`invalid ${operation} args`)
-    // The book stores the key as its hash over the scope (#14951).
-    const scope = {
-      principal: "session:caller",
-      operation,
-      idempotency_key: storedKey("session:caller", operation, String(args["idempotency_key"])),
-    }
+    const scope = { principal: "session:caller", operation, idempotency_key: String(args["idempotency_key"]) }
     const now = Date.now()
     expect(await f.store.toolReceiptBegin({ ...scope, now, args_hash: hashArgs(parsed.value) })).toEqual({
       kind: "accepted",
