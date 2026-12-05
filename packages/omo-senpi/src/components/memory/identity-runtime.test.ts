@@ -281,7 +281,6 @@ describe("memory identity runtime", () => {
       expect(transitions[1]?.level).toBe("info")
       expect(JSON.stringify(transitions[0]?.details)).toContain("smoke test timed out")
     },
-    30_000,
   )
 
   test.skipIf(process.platform !== "linux")(
@@ -303,7 +302,6 @@ describe("memory identity runtime", () => {
       expect(JSON.stringify(transitions[0]?.details)).toContain("smoke test timed out")
       expect(JSON.stringify(transitions[1]?.details)).toContain("setting up uid map: Permission denied")
     },
-    30_000,
   )
 })
 
