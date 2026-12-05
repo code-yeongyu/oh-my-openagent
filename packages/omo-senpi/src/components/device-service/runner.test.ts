@@ -70,8 +70,7 @@ describe("the omo device service bootstrap worker", () => {
   // on that signal rather than after a fixed delay: a fixed delay assumes the handler is ready by
   // then, and on a slow start SIGTERM alone kills the child before the handler exists, so the test
   // would pass without ever proving the SIGKILL step. The grace is injected at 100 ms so the test
-  // no longer waits out the production 5 s. The 15 s budget is headroom for a slow start; Bun
-  // resets the default timeout to 5 s for later files of a multi-file run.
+  // no longer waits out the production 5 s.
   test("a worker that ignores SIGTERM is killed at its deadline and rejects as timed out", async () => {
     const omoBin = launcherScript(
       "process.on('SIGTERM', () => {})\nconsole.log(\"ready\")\nsetInterval(() => {}, 1000)\n",
@@ -90,7 +89,7 @@ describe("the omo device service bootstrap worker", () => {
     await expect(
       runBootstrapWorker(omoBin, { schedule: afterReady, readySignal: "ready", sigkillGraceMs: 100 }),
     ).rejects.toBeInstanceOf(BootstrapWorkerTimeout)
-  }, 15_000)
+  })
 
   // Bun words a missing executable differently per OS (POSIX "ENOENT", Windows "Executable not found in $PATH").
   test("an omo binary that cannot start rejects with the spawn error", async () => {
