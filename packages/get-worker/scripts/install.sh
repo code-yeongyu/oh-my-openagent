@@ -172,6 +172,27 @@ real_path() { # real_path <path>
 
 shell_quote() { printf '%q' "$1"; }
 
+json_string() { # json_string <value>; prints it as a JSON string, so a receipt parses whatever a path contains
+  local value="$1" code char
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  if [[ "$value" == *[[:cntrl:]]* ]]; then # rare, and each code costs two subshells
+    for code in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do
+      printf -v char "\\$(printf '%03o' "$code")"
+      value="${value//"$char"/$(printf '\\u%04x' "$code")}"
+    done
+  fi
+  printf '"%s"' "$value"
+}
+
+receipt_bin_path() { # receipt_bin_path <receipt>; prints the launcher it records, or nothing
+  local value
+  value="$(sed -n -E 's/.*"binPath"[[:space:]]*:[[:space:]]*"((\\.|[^"\\])*)".*/\1/p' "$1" | head -n1)"
+  # A quote is always written after an odd run of backslashes, so undoing it first leaves only pairs.
+  value="${value//\\\"/\"}"
+  printf '%s\n' "${value//\\\\/\\}"
+}
+
 classify_other_install() { # classify_other_install <candidate> <prior standalone launcher>; prints kind, target, command
   local candidate="$1" prior="$2" real package_root package_name manager root command
   real="$(real_path "$candidate")" || return 1
@@ -208,9 +229,7 @@ classify_other_install() { # classify_other_install <candidate> <prior standalon
 
 find_other_installs() { # find_other_installs <launcher> <output file> <search PATH>
   local launcher="$1" output="$2" search="$3" prior="" dir candidate seen=""
-  if [ -f "$HOME/.omo/install.json" ]; then
-    prior="$(sed -n 's/.*"binPath"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$HOME/.omo/install.json" | head -n1)"
-  fi
+  if [ -f "$HOME/.omo/install.json" ]; then prior="$(receipt_bin_path "$HOME/.omo/install.json")"; fi
   : >"$output"
   IFS=:
   for dir in $search; do
@@ -282,13 +301,21 @@ report_other_installs() { # report_other_installs <launcher> <remove flag> <work
   fi
 }
 
+# The receipt is what a client reads to learn where the launcher is and what runs there
+# (docs/reference/omo-install-contract.md). One is written beside the launcher, for this install alone; the copy in
+# ~/.omo records the most recent run. Both are written last and swapped in whole, so a reader sees a launcher that
+# has already run or the receipt from before. The launcher keeps them true when the binary is replaced later.
 write_receipt() { # write_receipt <channel> <version> <asset> <launcher> <profile>
+  local edits="" record receipt tmp
+  [ -z "$5" ] || edits="$(json_string "$5")"
+  record="$(printf '{\n  "schema": 1,\n  "method": "standalone",\n  "channel": %s,\n  "version": %s,\n  "asset": %s,\n  "binPath": %s,\n  "profileEdits": [%s],\n  "installedAt": "%s"\n}' \
+    "$(json_string "$1")" "$(json_string "$2")" "$(json_string "$3")" "$(json_string "$4")" "$edits" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
   mkdir -p "$HOME/.omo"
-  local tmp
-  tmp="$(mktemp "$HOME/.omo/install.json.XXXXXX")"
-  printf '{\n  "method": "standalone",\n  "channel": "%s",\n  "version": "%s",\n  "asset": "%s",\n  "binPath": "%s",\n  "profileEdits": [%s],\n  "installedAt": "%s"\n}\n' \
-    "$1" "$2" "$3" "$4" "${5:+\"$5\"}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmp"
-  mv -f "$tmp" "$HOME/.omo/install.json"
+  for receipt in "$(dirname "$4")/.omo-install.json" "$HOME/.omo/install.json"; do
+    tmp="$(mktemp "${receipt}.XXXXXX")"
+    printf '%s\n' "$record" >"$tmp"
+    mv -f "$tmp" "$receipt"
+  done
 }
 
 refuse_sudo_install() { # sudo/doas from a user would install into root's home; a root-only shell (proot-distro, containers) is its own user (#14344)
