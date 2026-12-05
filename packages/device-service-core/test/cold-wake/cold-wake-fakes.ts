@@ -80,38 +80,89 @@ export const actions = (runs: readonly string[]) =>
 
 export const LABEL_PLIST = (home: string, label: string) => join(home, "Library", "LaunchAgents", `${label}.plist`)
 
-/** launchctl and plutil over one in-memory table value; the relayd plist file only has to exist. */
-export function fakeLaunchd(options: { readonly bootstrapFailures?: number } = {}) {
+export const RELAYD_JOB = "gui/501/ai.omo.relay-daemon"
+
+/** omo#14069: OmO Desktop reinstalls the device service once, from a plist that kept or dropped the table. */
+export type Interloper = { readonly at: "bootout" | "bootstrap" | "settle"; readonly keepsTable: boolean }
+
+/**
+ * launchctl and plutil over one in-memory table value; the relayd plist file only has to exist, and its job starts
+ * loaded (pid 100). As launchd does, a bootstrap of a loaded job fails with "5: Input/output error". `lingerPrints`: a
+ * booted-out job still prints as loaded, with its old pid, that many times. `interloper`: another writer loads the
+ * device service job once, right after omo's bootout of it, right before omo's bootstrap of it, or after omo's
+ * bootstrap succeeded ("settle", at the next read of the table).
+ */
+export function fakeLaunchd(
+  options: {
+    readonly bootstrapFailures?: number
+    readonly lingerPrints?: number
+    readonly interloper?: Interloper
+  } = {},
+) {
   const home = mkdtempSync(join(tmpdir(), "cwd-"))
   tempHomes.push(home)
   const relayd = LABEL_PLIST(home, "ai.omo.relay-daemon")
   mkdirSync(dirname(relayd), { recursive: true })
   writeFileSync(relayd, "<plist/>")
-  const state: { table: string | undefined; loaded: Set<string>; failures: number } = {
+  const state: {
+    table: string | undefined
+    jobs: Map<string, string>
+    failures: number
+    lingering: { job: string; pid: string; prints: number } | undefined
+    nextPid: number
+  } = {
     table: undefined,
-    loaded: new Set(),
+    jobs: new Map([[RELAYD_JOB, "100"]]),
     failures: options.bootstrapFailures ?? 0,
+    lingering: undefined,
+    nextPid: 200,
+  }
+  let interloper = options.interloper
+  let relaydBootstrapped = false
+  const interlope = (at: Interloper["at"]) => {
+    if (interloper?.at !== at || (at !== "settle" && state.jobs.has(RELAYD_JOB))) return
+    if (!interloper.keepsTable) state.table = undefined
+    state.jobs.set(RELAYD_JOB, "900")
+    state.lingering = undefined
+    interloper = undefined
   }
   const runs: string[] = []
   const omo = fakeOmoHost(true)
   const run: RunCommand = async (argv) => {
     runs.push(argv.join(" "))
     if (argv[0] === "/usr/bin/env") return omo.answer(argv)
-    const [tool, verb, target, value] = argv
+    const [tool, verb, target = "", value] = argv
+    if (tool === "plutil" && verb === "-extract" && target !== "EnvironmentVariables" && relaydBootstrapped)
+      interlope("settle")
     if (tool === "plutil" && verb === "-extract")
       return target === "EnvironmentVariables" || state.table !== undefined
         ? ok(`${state.table ?? ""}\n`)
         : { exitCode: 1, output: "No value at that key path" }
     if (tool === "plutil" && verb === "-replace") state.table = argv[4]
     if (tool === "plutil" && verb === "-remove") state.table = undefined
-    if (tool === "launchctl" && verb === "print")
-      return state.loaded.has(target ?? "") ? ok() : { exitCode: 113, output: "not found" }
-    if (tool === "launchctl" && verb === "bootout") state.loaded.delete(target ?? "")
-    if (tool === "launchctl" && verb === "bootstrap") {
-      if (state.failures-- > 0) return { exitCode: 5, output: "Bootstrap failed: 5: Input/output error" }
-      state.loaded.add(
-        `${target}/${value?.endsWith("ai.omo.session-host.plist") ? "ai.omo.session-host" : "ai.omo.relay-daemon"}`,
-      )
+    if (tool !== "launchctl") return ok()
+    const lingering = state.lingering?.job === target && state.lingering.prints > 0 ? state.lingering : undefined
+    if (verb === "print") {
+      const pid = state.jobs.get(target)
+      if (pid !== undefined) return ok(`\tstate = running\n\tpid = ${pid}\n`)
+      if (lingering === undefined) return { exitCode: 113, output: "not found" }
+      lingering.prints--
+      return ok(`\tstate = running\n\tpid = ${lingering.pid}\n`)
+    }
+    if (verb === "bootout") {
+      const pid = state.jobs.get(target)
+      state.jobs.delete(target)
+      if (pid !== undefined) state.lingering = { job: target, pid, prints: options.lingerPrints ?? 0 }
+      if (target === RELAYD_JOB) interlope("bootout")
+    }
+    if (verb === "bootstrap") {
+      const job = `${target}/${value?.endsWith("ai.omo.session-host.plist") ? "ai.omo.session-host" : "ai.omo.relay-daemon"}`
+      if (job === RELAYD_JOB) interlope("bootstrap")
+      const stillLeaving = state.lingering?.job === job && state.lingering.prints > 0
+      if (stillLeaving || state.jobs.has(job) || state.failures-- > 0)
+        return { exitCode: 5, output: "Bootstrap failed: 5: Input/output error" }
+      state.jobs.set(job, String(state.nextPid++))
+      if (job === RELAYD_JOB) relaydBootstrapped = true
     }
     return ok()
   }
