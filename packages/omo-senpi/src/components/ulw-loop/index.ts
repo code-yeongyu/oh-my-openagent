@@ -185,11 +185,15 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         deliverContinuation(pi, ctx)
       })
 
-      pi.on("tool_result", async (payload, eventCtx) => {
-        if (!shouldRefreshFooterAfterToolResult(payload)) return
-        const status = await readSessionStatus(eventCtx)
-        footerStatus.sync(eventCtx, status?.active ?? false)
-      })
+      pi.on(
+        "tool_result",
+        async (payload, eventCtx) => {
+          if (!shouldRefreshFooterAfterToolResult(payload)) return
+          const status = await readSessionStatus(eventCtx)
+          footerStatus.sync(eventCtx, status?.active ?? false)
+        },
+        { tools: [...FOOTER_RESULT_TOOLS] },
+      )
 
       pi.on("session_before_switch", () => footerStatus.dispose())
       pi.on("session_shutdown", () => footerStatus.dispose())
@@ -329,16 +333,18 @@ function isUserSourcedInput(value: InputEventLike): boolean {
   return value.source !== "extension"
 }
 
+const FOOTER_RESULT_TOOLS: ReadonlySet<string> = new Set([
+  "create_goal",
+  "update_goal",
+  "bash",
+  "interactive_bash",
+  "eval",
+])
+
 function shouldRefreshFooterAfterToolResult(value: unknown): boolean {
   if (!isRecord(value)) return false
   const toolName = value["toolName"]
-  return (
-    toolName === "create_goal" ||
-    toolName === "update_goal" ||
-    toolName === "bash" ||
-    toolName === "interactive_bash" ||
-    toolName === "eval"
-  )
+  return typeof toolName === "string" && FOOTER_RESULT_TOOLS.has(toolName)
 }
 
 function cwdFromContext(value: unknown): string {

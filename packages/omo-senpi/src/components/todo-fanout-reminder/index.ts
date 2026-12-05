@@ -48,6 +48,7 @@ export function createTodoFanoutReminderComponent(arming: SessionArming = shared
           ctx.logger.info("omo-senpi todo-fanout-reminder injected", { sessionId, op: event.op })
           return { content: [...event.content, { type: "text", text: TODO_FANOUT_REMINDER }] }
         },
+        { tools: ["todo"] },
       )
 
       pi.on("session_compact", (payload: unknown, eventCtx: unknown): void => {

@@ -40,7 +40,7 @@ export interface FakeRpcEvent {
 export interface FakeHandlerRegistration {
   event: string
   handler: FakeEventHandler
-  options?: { previewSafe?: boolean; runs?: "brain" | "hand" }
+  options?: Parameters<SenpiExtensionAPI["on"]>[2]
 }
 
 type FakeExtensionEventHandler = (payload: unknown) => void
@@ -126,7 +126,7 @@ export class FakeExtensionAPI implements SenpiExtensionAPI {
 
   private readonly flagValues = new Map<string, boolean | string | undefined>()
 
-  on(event: string, handler: FakeEventHandler, options?: { previewSafe?: boolean; runs?: "brain" | "hand" }): void {
+  on(event: string, handler: FakeEventHandler, options?: Parameters<SenpiExtensionAPI["on"]>[2]): void {
     this.handlers.push({ event, handler, ...(options === undefined ? {} : { options }) })
   }
 

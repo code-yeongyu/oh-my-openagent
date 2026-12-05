@@ -21,20 +21,24 @@ export function createQuestionGatesComponent(): OmoSenpiComponent {
   return {
     name: "question-gates",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
-      pi.on("tool_call", (payload: unknown): undefined => {
-        const event = asToolCallEvent(payload)
-        if (event === undefined || !QUESTION_TOOLS.has(event.toolName)) return undefined
-        if (event.input["required"] === true) return undefined
-        const gate = matchGate(event.input)
-        if (gate === undefined) return undefined
-        event.input["required"] = true
-        ctx.logger.debug?.("omo-senpi question-gates forced required", {
-          tool: event.toolName,
-          header: gate.header,
-          rule: gate.rule,
-        })
-        return undefined
-      })
+      pi.on(
+        "tool_call",
+        (payload: unknown): undefined => {
+          const event = asToolCallEvent(payload)
+          if (event === undefined || !QUESTION_TOOLS.has(event.toolName)) return undefined
+          if (event.input["required"] === true) return undefined
+          const gate = matchGate(event.input)
+          if (gate === undefined) return undefined
+          event.input["required"] = true
+          ctx.logger.debug?.("omo-senpi question-gates forced required", {
+            tool: event.toolName,
+            header: gate.header,
+            rule: gate.rule,
+          })
+          return undefined
+        },
+        { tools: [...QUESTION_TOOLS] },
+      )
     },
   }
 }

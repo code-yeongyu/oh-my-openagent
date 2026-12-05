@@ -82,6 +82,7 @@ export function createGithubCliReminderComponent(options: GithubCliReminderCompo
           ctx.logger.info("omo-senpi github-cli-reminder injected", { sessionId: key })
           return { content: [...result.content, { type: "text", text: GITHUB_CLI_REMINDER }] }
         },
+        { tools: [...CHECKED_TOOLS] },
       )
     },
   }

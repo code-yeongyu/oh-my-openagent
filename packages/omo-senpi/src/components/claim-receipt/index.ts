@@ -161,22 +161,26 @@ export function createClaimReceiptComponent(
         return { entries: [...existing, ...drafts] }
       })
 
-      pi.on("tool_call", (payload: unknown, eventCtx: unknown): undefined => {
-        if (!surfaced() || !isRecord(payload) || payload["toolName"] !== "task" || !isRecord(payload["input"]))
+      pi.on(
+        "tool_call",
+        (payload: unknown, eventCtx: unknown): undefined => {
+          if (!surfaced() || !isRecord(payload) || payload["toolName"] !== "task" || !isRecord(payload["input"]))
+            return undefined
+          const flagged = sessions.get(keyOf(eventCtx))?.flagged ?? []
+          if (flagged.length === 0) return undefined
+          const input = payload["input"]
+          const items = Array.isArray(input["tasks"]) ? input["tasks"].filter(isRecord) : []
+          for (const target of [input, ...items]) {
+            const agent = target["subagent_type"] ?? input["subagent_type"]
+            const prompt = target["prompt"]
+            if (typeof agent !== "string" || !GATE_REVIEWER.test(agent) || typeof prompt !== "string") continue
+            if (prompt.includes(`<${GATE_FLAGS_TAG}>`)) continue
+            target["prompt"] = `${prompt}\n\n${gateFlagsBlock(flagged)}`
+          }
           return undefined
-        const flagged = sessions.get(keyOf(eventCtx))?.flagged ?? []
-        if (flagged.length === 0) return undefined
-        const input = payload["input"]
-        const items = Array.isArray(input["tasks"]) ? input["tasks"].filter(isRecord) : []
-        for (const target of [input, ...items]) {
-          const agent = target["subagent_type"] ?? input["subagent_type"]
-          const prompt = target["prompt"]
-          if (typeof agent !== "string" || !GATE_REVIEWER.test(agent) || typeof prompt !== "string") continue
-          if (prompt.includes(`<${GATE_FLAGS_TAG}>`)) continue
-          target["prompt"] = `${prompt}\n\n${gateFlagsBlock(flagged)}`
-        }
-        return undefined
-      })
+        },
+        { tools: ["task"] },
+      )
 
       pi.on("session_compact", (payload: unknown, eventCtx: unknown): void => {
         if (isRecord(payload) && payload["accepted"] === false) return
