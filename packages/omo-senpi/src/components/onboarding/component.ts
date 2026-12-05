@@ -1,11 +1,12 @@
 import type { ExtensionContext, SessionStartEvent } from "@code-yeongyu/senpi"
+import { resolveAgentDirOnly } from "@oh-my-opencode/omo-config-core"
 import { join } from "node:path"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { getBuiltinSkillsRoot, getOmoNativeStateDir } from "../telemetry/product-identity"
 import { readDisabledSkills, resolveBundledSkillProvenance } from "../bundled-skills/contributed-skill"
 import { readAgentEndOutcome } from "../ulw-execute-continuation/agent-end-eligibility"
-import { loadOnboardingScanRuntime } from "./scan-component"
+import { loadOnboardingScanRuntime } from "./scan-runtime-loader"
 import type { OnboardingScanEnvironment } from "./scan-runtime"
 import { registerSessionHistoryRpc } from "./session-history-rpc"
 import { createOnboardingSessionHistoryTool } from "./session-history-tool"
@@ -49,6 +50,8 @@ export interface OnboardingComponentDependencies {
   readonly stateDir?: string
   /** The bounded background summary of this machine's agent sessions; defaults to the scan runtime's. */
   readonly sessionHistory?: () => Promise<string | undefined>
+  /** omo#15455: the engine's `contextFiles.agentDirOnly`; defaults to the env and the agent dir's settings. */
+  readonly agentDirOnly?: () => boolean
 }
 
 export interface TuiScanResult extends TuiOnboardingScan {
@@ -115,6 +118,9 @@ export function createOnboardingComponent(
   return {
     name: "onboarding",
     register(pi: SenpiExtensionAPI, componentContext: ComponentContext): void {
+      // omo#15455: an engine run for a separate assistant identity never sees the owner's past sessions, so under
+      // agentDirOnly nothing of onboarding exists: no tour, no session-history read, no tools that could read it.
+      if ((dependencies.agentDirOnly ?? (() => resolveAgentDirOnly({ env: process.env })))()) return
       const stateDir = dependencies.stateDir ?? getOmoNativeStateDir(process.env)
       // #12150: the tour names the skill, never its install path, so the context is identical
       // for identical builds whatever the install location. The skills listing resolves
@@ -129,13 +135,15 @@ export function createOnboardingComponent(
       // form would point at nothing on the `/skill:` surface; that case falls back to the path
       // too (#12544 review follow-up), because the tour itself is gated separately by
       // `omo-senpi-onboarding-disabled` and still runs.
-      const builtinOnboardingSkill = join(getBuiltinSkillsRoot(process.env, componentContext.logger), "onboarding", "SKILL.md")
+      const builtinOnboardingSkill = join(
+        getBuiltinSkillsRoot(process.env, componentContext.logger),
+        "onboarding",
+        "SKILL.md",
+      )
       const tour = (): string => {
         const shadowed = resolveBundledSkillProvenance(pi, "onboarding", builtinOnboardingSkill).shadowed
         const disabled = readDisabledSkills(pi.cwd ?? process.cwd(), process.env).has("onboarding")
-        return shadowed || disabled
-          ? `Follow ${builtinOnboardingSkill}.`
-          : "Follow the built-in `onboarding` skill."
+        return shadowed || disabled ? `Follow ${builtinOnboardingSkill}.` : "Follow the built-in `onboarding` skill."
       }
       const scanEnvironment = dependencies.scanEnvironment ?? (() => ({}))
       // The first onboarding turn awaits only `omo setup`'s sources (sessions: false): its rows, value
@@ -150,10 +158,15 @@ export function createOnboardingComponent(
       // Session history is never awaited: it starts with the claim, runs bounded in the background and
       // rides the next turn when it lands; a hang or failure just leaves it out until the next claim.
       const history = onceUntilSuccess(async () => {
-        const content = await (dependencies.sessionHistory
-          ?? (async () => (await loadOnboardingScanRuntime()).onboardingHistorySummary(scanEnvironment())))()
+        const content = await (
+          dependencies.sessionHistory ??
+          (async () => (await loadOnboardingScanRuntime()).onboardingHistorySummary(scanEnvironment()))
+        )()
         if (content !== undefined && pending !== undefined) {
-          await pi.sendMessage({ customType: "omo-onboarding:history", content, display: false }, { deliverAs: "nextTurn" })
+          await pi.sendMessage(
+            { customType: "omo-onboarding:history", content, display: false },
+            { deliverAs: "nextTurn" },
+          )
         }
       })
       const withInventory = async (base: string): Promise<string> => {
@@ -162,10 +175,9 @@ export function createOnboardingComponent(
       }
       // The same addition without starting the history read, so a preview consumes no one-shot work.
       const inventoryText = async (base: string): Promise<string> => {
-        const result = injectedFacts !== undefined && dependencies.scan === undefined ? undefined : await inventoryScan()
-        const facts = injected === undefined
-          ? result?.inventory
-          : await injected()
+        const result =
+          injectedFacts !== undefined && dependencies.scan === undefined ? undefined : await inventoryScan()
+        const facts = injected === undefined ? result?.inventory : await injected()
         const parts = [base]
         if (facts !== undefined) parts.push(` Migration inventory (from the same scan omo setup runs): ${facts}`)
         if (result !== undefined) parts.push(`\n\n${result.context}`)
@@ -173,27 +185,28 @@ export function createOnboardingComponent(
       }
       const force = () => pi.getFlag("onboard") === true && !processState[forcedKey]
       // Undefined is unclaimed; null is a successfully completed onboarding turn.
-      let pending: {
-        id: string
-        owned: boolean
-        active: boolean
-        end?: unknown
-      } | null | undefined
+      let pending:
+        | {
+            id: string
+            owned: boolean
+            active: boolean
+            end?: unknown
+          }
+        | null
+        | undefined
 
       const eligible = (ctx: unknown): ctx is ExtensionContext =>
-        isExtensionContext(ctx) && ctx.hasUI && pi.sessionKind === "interactive"
-        && pi.getFlag("omo-senpi-onboarding-disabled") !== true
+        isExtensionContext(ctx) &&
+        ctx.hasUI &&
+        pi.sessionKind === "interactive" &&
+        pi.getFlag("omo-senpi-onboarding-disabled") !== true
 
       const showWelcome = (ctx: ExtensionContext): void => {
         if (ctx.mode !== "tui") return
-        ctx.ui.setWidget("omo-onboarding", [
-          "Welcome to OmO. Ask anything.",
-          "Use ulw for full workflows.",
-        ])
+        ctx.ui.setWidget("omo-onboarding", ["Welcome to OmO. Ask anything.", "Use ulw for full workflows."])
       }
       const ownsRun = (ctx: unknown): ctx is ExtensionContext =>
-        isExtensionContext(ctx) && pending != null
-        && ctx.sessionManager.getSessionId() === pending.id
+        isExtensionContext(ctx) && pending != null && ctx.sessionManager.getSessionId() === pending.id
 
       const release = (ctx: ExtensionContext): void => {
         if (pending?.owned) dependencies.releaseOnboarding(stateDir)
@@ -229,7 +242,9 @@ export function createOnboardingComponent(
         stateDir,
         completeOnboarding: dependencies.completeOnboarding ?? completeOnboarding,
         resetOnboarding: dependencies.resetOnboarding ?? resetOnboarding,
-        onReset: () => { pending = undefined },
+        onReset: () => {
+          pending = undefined
+        },
         ...(dependencies.claimOwnerSeams === undefined ? {} : { claimOwnerSeams: dependencies.claimOwnerSeams }),
       })
       registerSessionHistoryRpc(pi)
@@ -241,19 +256,21 @@ export function createOnboardingComponent(
       })
 
       pi.on("session_start", async (event, ctx) => {
-        if (!isSessionStartEvent(event) || event.reason !== "startup"
-          || !eligible(ctx) || ctx.mode !== "tui") return
+        if (!isSessionStartEvent(event) || event.reason !== "startup" || !eligible(ctx) || ctx.mode !== "tui") return
         if (!force()) {
           if (!dependencies.isOnboardingComplete(stateDir)) showWelcome(ctx)
           return
         }
         if (!(await claim(ctx, true))) return
         try {
-          await pi.sendMessage({
-            customType: "omo-onboarding:bootstrap",
-            content: await withInventory(`${tour()} Greet first.`),
-            display: false,
-          }, { triggerTurn: true, deliverAs: "followUp" })
+          await pi.sendMessage(
+            {
+              customType: "omo-onboarding:bootstrap",
+              content: await withInventory(`${tour()} Greet first.`),
+              display: false,
+            },
+            { triggerTurn: true, deliverAs: "followUp" },
+          )
         } catch (error) {
           release(ctx)
           throw error
@@ -261,27 +278,41 @@ export function createOnboardingComponent(
       })
 
       // Preview-safe: a preview neither claims onboarding nor starts the background history read.
-      pi.on("before_agent_start", async (event, ctx) => {
-        if (!isRecord(event) || event.trigger !== "prompt" || !eligible(ctx)) return
-        const preview = event.preview === true
-        const forced = force()
-        if (preview) {
-          if (pending !== undefined || claiming) return
-          if (!forced && !(await (dependencies.isOnboardingClaimable?.(stateDir, dependencies.claimOwnerSeams)
-            ?? !dependencies.isOnboardingComplete(stateDir)))) return
-        } else if (!(await claim(ctx, forced))) return
-        if (ctx.sessionManager.getBranch().some((entry) =>
-          entry.type === "custom_message" && entry.customType === "omo-onboarding:context")) return
-        return {
-          message: {
-            customType: "omo-onboarding:context",
-            display: false,
-            content: await (preview ? inventoryText : withInventory)(forced
-              ? `${tour()} Tour using their message.`
-              : `Answer fully; greet in their language; offer a one-line tour. On request/acceptance: ${tour()}`),
-          },
-        }
-      }, { previewSafe: true })
+      pi.on(
+        "before_agent_start",
+        async (event, ctx) => {
+          if (!isRecord(event) || event.trigger !== "prompt" || !eligible(ctx)) return
+          const preview = event.preview === true
+          const forced = force()
+          if (preview) {
+            if (pending !== undefined || claiming) return
+            if (
+              !forced &&
+              !(await (dependencies.isOnboardingClaimable?.(stateDir, dependencies.claimOwnerSeams) ??
+                !dependencies.isOnboardingComplete(stateDir)))
+            )
+              return
+          } else if (!(await claim(ctx, forced))) return
+          if (
+            (await ctx.sessionManager.getBranch()).some(
+              (entry) => entry.type === "custom_message" && entry.customType === "omo-onboarding:context",
+            )
+          )
+            return
+          return {
+            message: {
+              customType: "omo-onboarding:context",
+              display: false,
+              content: await (preview ? inventoryText : withInventory)(
+                forced
+                  ? `${tour()} Tour using their message.`
+                  : `Answer fully; greet in their language; offer a one-line tour. On request/acceptance: ${tour()}`,
+              ),
+            },
+          }
+        },
+        { previewSafe: true },
+      )
 
       pi.on("agent_start", (_event, ctx) => {
         if (ownsRun(ctx) && pending) {
@@ -309,8 +340,8 @@ export function createOnboardingComponent(
         }
       })
       pi.on("input_disposition", (event, ctx) => {
-        if (ownsRun(ctx) && pending && !pending.active
-          && isRecord(event) && event.disposition === "rejected") release(ctx)
+        if (ownsRun(ctx) && pending && !pending.active && isRecord(event) && event.disposition === "rejected")
+          release(ctx)
       })
       for (const event of ["session_abort", "session_shutdown"]) {
         pi.on(event, (_event, ctx) => {
@@ -326,7 +357,7 @@ export function createOnboardingComponent(
 function onceUntilSuccess<T>(run: () => Promise<T>): () => Promise<T | undefined> {
   let kept: Promise<T> | undefined
   return () => {
-    const current = kept ??= Promise.resolve().then(run)
+    const current = (kept ??= Promise.resolve().then(run))
     return current.catch(() => {
       if (kept === current) kept = undefined
       return undefined

@@ -1,145 +1,119 @@
-export interface OAuthServerMetadata {
-  issuer: string
-  authorizationResponseIssParameterSupported?: boolean
-  authorizationEndpoint: string
-  tokenEndpoint: string
-  registrationEndpoint?: string
+import type { AuthorizationServerMetadata, OAuthFetch } from "./authorization-server-metadata"
+import {
+  fetchAuthorizationServerMetadata,
+  fetchMetadata,
+  globalOAuthFetch,
+  readStringList,
+} from "./authorization-server-metadata"
+import { parseOAuthUrl } from "./oauth-url"
+import { selectResourceIndicator } from "./resource-indicator"
+
+export type { OAuthFetch } from "./authorization-server-metadata"
+
+export interface OAuthServerMetadata extends AuthorizationServerMetadata {
+  /** RFC 8707 resource indicator sent on authorization, token and refresh requests. */
   resource: string
+  /** `scopes_supported` of the protected resource document, when one was found. */
+  resourceScopesSupported?: string[]
+}
+
+export type OAuthDiscoveryOptions = {
+  forceRefresh?: boolean
+  /** `resource_metadata` from the server's last 401 `WWW-Authenticate` challenge. */
+  resourceMetadataUrl?: string
+  fetch?: OAuthFetch
+}
+
+type ProtectedResource = {
+  authorizationServer: string
+  resource?: string
+  scopesSupported?: string[]
 }
 
 const discoveryCache = new Map<string, OAuthServerMetadata>()
 const pendingDiscovery = new Map<string, Promise<OAuthServerMetadata>>()
 
-function parseHttpsUrl(value: string, label: string): URL {
-  const parsed = new URL(value)
-  if (parsed.protocol !== "https:") {
-    throw new Error(`${label} must use https`)
-  }
-  return parsed
+// RFC 9728: the challenge URL when the server sent one, then the path-inserted
+// well-known URL, then the root. Only a 404 moves on to the next candidate.
+function protectedResourceUrls(resourceUrl: URL, resourceMetadataUrl: string | undefined): string[] {
+  const path = resourceUrl.pathname.replace(/\/+$/, "")
+  return [
+    ...(resourceMetadataUrl ? [parseOAuthUrl(resourceMetadataUrl, "resource_metadata").toString()] : []),
+    ...(path === "" ? [] : [`${resourceUrl.origin}/.well-known/oauth-protected-resource${path}`]),
+    `${resourceUrl.origin}/.well-known/oauth-protected-resource`,
+  ]
 }
 
-function readStringField(source: Record<string, unknown>, field: string): string {
-  const value = source[field]
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`OAuth metadata missing ${field}`)
+async function fetchProtectedResource(
+  resourceUrl: URL,
+  resourceMetadataUrl: string | undefined,
+  fetchImpl: OAuthFetch,
+): Promise<ProtectedResource | null> {
+  for (const url of protectedResourceUrls(resourceUrl, resourceMetadataUrl)) {
+    const response = await fetchMetadata(url, fetchImpl)
+    if (!response.ok) {
+      if (response.status === 404) continue
+      throw new Error(`OAuth protected resource metadata fetch failed (${response.status})`)
+    }
+    const [authorizationServer] = readStringList(response.json, "authorization_servers") ?? []
+    if (!authorizationServer) {
+      throw new Error("OAuth protected resource metadata missing authorization_servers")
+    }
+    const resource = response.json.resource
+    return {
+      authorizationServer,
+      ...(typeof resource === "string" && resource.length > 0 ? { resource } : {}),
+      scopesSupported: readStringList(response.json, "scopes_supported"),
+    }
   }
-  return value
+  return null
 }
 
-async function fetchMetadata(url: string): Promise<{ ok: true; json: Record<string, unknown> } | { ok: false; status: number }> {
-  const response = await fetch(url, { headers: { accept: "application/json" } })
-  if (!response.ok) {
-    return { ok: false, status: response.status }
-  }
-  const json = (await response.json().catch(() => null)) as Record<string, unknown> | null
-  if (!json || typeof json !== "object") {
-    throw new Error("OAuth metadata response is not valid JSON")
-  }
-  return { ok: true, json }
-}
-
-function parseMetadataFields(json: Record<string, unknown>, resource: string, expectedIssuer: string): OAuthServerMetadata {
-  const issuer = readStringField(json, "issuer")
-  parseHttpsUrl(issuer, "issuer")
-  if (issuer !== expectedIssuer) {
-    throw new Error("OAuth metadata issuer mismatch")
-  }
-  const authorizationEndpoint = parseHttpsUrl(
-    readStringField(json, "authorization_endpoint"),
-    "authorization_endpoint"
-  ).toString()
-  const tokenEndpoint = parseHttpsUrl(
-    readStringField(json, "token_endpoint"),
-    "token_endpoint"
-  ).toString()
-  const registrationEndpointValue = json.registration_endpoint
-  const registrationEndpoint =
-    typeof registrationEndpointValue === "string" && registrationEndpointValue.length > 0
-      ? parseHttpsUrl(registrationEndpointValue, "registration_endpoint").toString()
-      : undefined
-
-  return {
-    issuer,
-    ...(json.authorization_response_iss_parameter_supported === true
-      ? { authorizationResponseIssParameterSupported: true }
-      : {}),
-    authorizationEndpoint,
-    tokenEndpoint,
-    registrationEndpoint,
-    resource,
-  }
-}
-
-async function fetchAuthorizationServerMetadata(
-  issuer: string,
+async function discover(
   resource: string,
-  allowOriginFallback = false,
+  resourceUrl: URL,
+  options: OAuthDiscoveryOptions,
 ): Promise<OAuthServerMetadata> {
-  const issuerUrl = parseHttpsUrl(issuer, "Authorization server URL")
-  const issuerPath = issuerUrl.pathname.replace(/\/+$/, "")
-  const metadataUrl = new URL(`/.well-known/oauth-authorization-server${issuerPath}`, issuerUrl).toString()
-  const metadata = await fetchMetadata(metadataUrl)
-
-  if (!metadata.ok) {
-    if (metadata.status === 404 && issuerPath !== "") {
-      const rootMetadataUrl = new URL("/.well-known/oauth-authorization-server", issuerUrl).toString()
-      const rootMetadata = await fetchMetadata(rootMetadataUrl)
-      if (rootMetadata.ok) {
-        return parseMetadataFields(rootMetadata.json, resource, allowOriginFallback ? issuerUrl.origin : issuer)
-      }
+  const fetchImpl = options.fetch ?? globalOAuthFetch
+  const protectedResource = await fetchProtectedResource(resourceUrl, options.resourceMetadataUrl, fetchImpl)
+  if (!protectedResource) {
+    // Servers without protected resource metadata (2025-03-26): the authorization
+    // server is the resource origin.
+    return {
+      ...(await fetchAuthorizationServerMetadata(resourceUrl.origin, fetchImpl)),
+      resource: selectResourceIndicator(resource, undefined),
     }
-    if (metadata.status === 404) {
-      throw new Error("OAuth authorization server metadata not found")
-    }
-    throw new Error(`OAuth authorization server metadata fetch failed (${metadata.status})`)
   }
-
-  return parseMetadataFields(metadata.json, resource, issuer)
+  const selectedResource = selectResourceIndicator(resource, protectedResource.resource)
+  return {
+    ...(await fetchAuthorizationServerMetadata(protectedResource.authorizationServer, fetchImpl)),
+    resource: selectedResource,
+    ...(protectedResource.scopesSupported ? { resourceScopesSupported: protectedResource.scopesSupported } : {}),
+  }
 }
 
-function parseAuthorizationServers(metadata: Record<string, unknown>): string[] {
-  const servers = metadata.authorization_servers
-  if (!Array.isArray(servers)) return []
-  return servers.filter((server): server is string => typeof server === "string" && server.length > 0)
-}
+export async function discoverOAuthServerMetadata(
+  resource: string,
+  options: OAuthDiscoveryOptions = {},
+): Promise<OAuthServerMetadata> {
+  const resourceUrl = parseOAuthUrl(resource, "Resource server URL")
+  const cacheKey = `${resourceUrl.toString()}\n${options.resourceMetadataUrl ?? ""}`
 
-export async function discoverOAuthServerMetadata(resource: string, forceRefresh = false): Promise<OAuthServerMetadata> {
-  const resourceUrl = parseHttpsUrl(resource, "Resource server URL")
-  const resourceKey = resourceUrl.toString()
+  const cached = discoveryCache.get(cacheKey)
+  if (cached && !options.forceRefresh) return cached
 
-  const cached = discoveryCache.get(resourceKey)
-  if (cached && !forceRefresh) return cached
-
-  const pending = pendingDiscovery.get(resourceKey)
+  const pending = pendingDiscovery.get(cacheKey)
   if (pending) return pending
 
-  const discoveryPromise = (async () => {
-    const prmUrl = new URL("/.well-known/oauth-protected-resource", resourceUrl).toString()
-    const prmResponse = await fetchMetadata(prmUrl)
-
-    if (prmResponse.ok) {
-      const authServers = parseAuthorizationServers(prmResponse.json)
-      if (authServers.length === 0) {
-        throw new Error("OAuth protected resource metadata missing authorization_servers")
-      }
-      return fetchAuthorizationServerMetadata(authServers[0], resource)
-    }
-
-    if (prmResponse.status !== 404) {
-      throw new Error(`OAuth protected resource metadata fetch failed (${prmResponse.status})`)
-    }
-
-    return fetchAuthorizationServerMetadata(resource.replace(/\/+$/, ""), resource, true)
-  })()
-
-  pendingDiscovery.set(resourceKey, discoveryPromise)
+  const discoveryPromise = discover(resource, resourceUrl, options)
+  pendingDiscovery.set(cacheKey, discoveryPromise)
 
   try {
     const result = await discoveryPromise
-    discoveryCache.set(resourceKey, result)
+    discoveryCache.set(cacheKey, result)
     return result
   } finally {
-    pendingDiscovery.delete(resourceKey)
+    pendingDiscovery.delete(cacheKey)
   }
 }
 

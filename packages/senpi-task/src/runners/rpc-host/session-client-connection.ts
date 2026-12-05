@@ -1,4 +1,11 @@
-import type { OpenedHostSession, HostSessionCommand, HostSessionParked, HostSessionClosed, HostSessionReplaced, HostSessionClientOptions } from "./session-client-contract"
+import type {
+  OpenedHostSession,
+  HostSessionCommand,
+  HostSessionParked,
+  HostSessionClosed,
+  HostSessionReplaced,
+  HostSessionClientOptions,
+} from "./session-client-contract"
 import type { RpcSessionState, RpcTransportGoneError } from "@code-yeongyu/senpi"
 import { log } from "@oh-my-opencode/utils"
 
@@ -7,16 +14,10 @@ import type { AutoAnswerableUiRequest } from "../rpc/ui-auto-answer"
 import { ChildParentLink } from "../parent-link"
 import type { ChildEventListener, RpcEntriesResult, RpcSwitchSessionResult } from "../types"
 import { createChildExtensionEvents } from "../child-extension-events"
-import { socketAcceptsConnection } from "./busy-host"
 import { SESSION_PARKED_CAUSE } from "./exit-mapping"
 import { dispatchHostCommand } from "./host-command-dispatch"
-import {
-  createSenpiRpcClient,
-  probeWithEngine,
-  type HostPendingInputs,
-  type HostRpcClient,
-  type HostSessionOpenInput,
-} from "./session-transport"
+import { hostClientPorts } from "./session-client-ports"
+import type { HostPendingInputs, HostRpcClient, HostSessionOpenInput } from "./session-transport"
 import {
   HostSessionDetachedError,
   isAgentSessionEvent,
@@ -29,7 +30,6 @@ import type { TaskParentWire } from "../task-parent-control"
 import { confirmHostSessionAbsent } from "./session-close-proof"
 import { openHostSessionConnection } from "./session-client-opening"
 import { reapplyPermissionPreset, type PermissionPushPorts } from "./permission-push"
-
 
 /**
  * ONE senpi `RpcClient` per child, over the machine-wide daemon's public socket. The client probes
@@ -59,17 +59,13 @@ export class HostSessionClient {
   private reattached = false
   private confirmingClose = false
   private openInput: HostSessionOpenInput | undefined
+  private detachments = 0
   private readonly parent: ChildParentLink
 
   constructor(options: HostSessionClientOptions) {
     this.socketPath = options.socketPath
     this.parent = options.parent ?? new ChildParentLink("host-child")
-    this.ports = {
-      socketPath: options.socketPath,
-      createClient: options.ports?.createClient ?? createSenpiRpcClient,
-      probeProtocolInfo: options.ports?.probeProtocolInfo ?? probeWithEngine,
-      socketAccepts: options.ports?.socketAccepts ?? socketAcceptsConnection,
-    }
+    this.ports = hostClientPorts(options)
     this.transportGone = this.transportLoss.promise
   }
 
@@ -93,11 +89,18 @@ export class HostSessionClient {
 
   async open(input: HostSessionOpenInput): Promise<OpenedHostSession> {
     this.openInput = this.parent.named(input)
+    const detachmentsAtOpen = this.detachments
     const { opened, identity } = await openHostSessionConnection(this.openInput, {
       ...this.ports,
       onDisconnect: (error) => this.handleTransportLoss(error),
       onEvent: (record) => this.ingest(record),
-      bindClient: (client) => { this.client = client },
+      bindClient: (client) => {
+        // detach() ran while this open was dialing and had nothing to stop: binding now would leave a live
+        // connection on a released client that no teardown ever ends.
+        if (client !== undefined && this.detachments !== detachmentsAtOpen) return false
+        this.client = client
+        return true
+      },
     })
     this.identity = identity
     this.routingId = opened.sessionId
@@ -182,7 +185,10 @@ export class HostSessionClient {
       // A stop failure after the host answered must not erase that answer (omo#11765).
       await client.stop().catch((error: unknown) => {
         if (!answered) throw error
-        log("senpi-task host session client stop failed after an answered close", { socket: this.socketPath, error: String(error) })
+        log("senpi-task host session client stop failed after an answered close", {
+          socket: this.socketPath,
+          error: String(error),
+        })
       })
     }
     return answered
@@ -203,6 +209,7 @@ export class HostSessionClient {
 
   /** Drop the connection and leave the session running on the daemon (retained, attachments 0). */
   async detach(): Promise<void> {
+    this.detachments += 1
     this.extensionEvents.clear()
     this.parent.close()
     const client = this.client
@@ -239,7 +246,8 @@ export class HostSessionClient {
         const sessionId = this.routingId ?? control.sessionId
         this.routingId = undefined
         try {
-          for (const listener of this.parkedListeners) listener({ sessionId, sessionPath: control.sessionPath, reason: SESSION_PARKED_CAUSE })
+          for (const listener of this.parkedListeners)
+            listener({ sessionId, sessionPath: control.sessionPath, reason: SESSION_PARKED_CAUSE })
         } finally {
           this.releaseEndedSession()
         }
@@ -282,11 +290,14 @@ export class HostSessionClient {
   // Never awaited, so a UI request cannot hold up the record stream or a command in flight: a forwardable dialog
   // waits for the parent's answer (#6189 F2d), anything else gets the deny/cancel default at once.
   private answerUi(request: AutoAnswerableUiRequest & Readonly<Record<string, unknown>>): void {
-    this.parent.answer(request, async (answer) => { await this.client?.sendExtensionUIResponse(answer) })
+    this.parent.answer(request, async (answer) => {
+      await this.client?.sendExtensionUIResponse(answer)
+    })
   }
 
   private async pushPermissionPreset(preset: string): Promise<void> {
-    if (this.openInput === undefined || this.routingId === undefined) throw new HostSessionDetachedError("set_permission_preset")
+    if (this.openInput === undefined || this.routingId === undefined)
+      throw new HostSessionDetachedError("set_permission_preset")
     await reapplyPermissionPreset({ ...this.openInput, permissionPreset: preset }, this.ports)
   }
 

@@ -9,15 +9,24 @@ import { isWorkpoolYieldTool } from "../workpool/worker-tool-identity"
 import {
   createRestoredChildHandle,
   createStagedChildHandle,
-  discardUnstartedChildSession,
   type ChildHandle,
   type ChildCompletionPolicy,
   type ChildSession,
 } from "./in-process/child-handle"
-import { buildChildSessionOptions, requireChildSessionDir, resolveMemberScopedToolNames } from "./in-process/child-options"
-import { defaultCreateChildSession, type ChildDialogBinding, type CreateChildSession } from "./in-process/create-child-session"
+import { discardUnstartedChildSession } from "./in-process/child-session-shutdown"
+import {
+  buildChildSessionOptions,
+  requireChildSessionDir,
+  resolveMemberScopedToolNames,
+} from "./in-process/child-options"
+import {
+  defaultCreateChildSession,
+  type ChildDialogBinding,
+  type CreateChildSession,
+} from "./in-process/create-child-session"
 import { assertPinnedModelHonoured } from "./in-process/pin-check"
 import { assertUsableSessionFile } from "./in-process/session-file-guard"
+import { sessionTailReconciliation } from "../manager/interrupted-turn"
 import { RunnerError } from "./in-process/runner-error"
 import type { ChildRetryOverride } from "./in-process/runtime-fallback-settings"
 import { buildSubagentPrompt } from "./in-process/subagent-prompt"
@@ -57,6 +66,7 @@ export type DepthPolicy = {
 // Per-child construction spec. `model`, `authStorage`, `modelRegistry` reuse senpi's own option
 // types so the parent's auth/models resolve normally against the parent's real agentDir.
 export type ChildSpec = {
+  readonly onProviderRequest?: () => void
   readonly taskId: string
   readonly cwd: string
   // Isolated persistence dir for the child's JSONL transcript:
@@ -195,9 +205,19 @@ export class InProcessRunner {
       const { SessionManager } = await loadSenpiBarrel()
       const options = buildChildSessionOptions({
         spec,
-        sessionManager: SessionManager.create(spec.cwd, requireChildSessionDir(spec), spec.ownApprovalMode !== undefined ? {} : {
-          spawnedBy: { parentSessionId: spec.parentSessionId, rootSessionId: spec.rootSessionId, taskId: spec.taskId },
-        }),
+        sessionManager: SessionManager.create(
+          spec.cwd,
+          requireChildSessionDir(spec),
+          spec.ownApprovalMode !== undefined
+            ? {}
+            : {
+                spawnedBy: {
+                  parentSessionId: spec.parentSessionId,
+                  rootSessionId: spec.rootSessionId,
+                  taskId: spec.taskId,
+                },
+              },
+        ),
         sharedParentTools: this.#sharedParentTools,
         uiOnlyToolNames: this.#uiOnlyToolNames,
         ...(this.#kernelToolBindings === undefined ? {} : { kernelToolBindings: this.#kernelToolBindings }),
@@ -231,17 +251,18 @@ export class InProcessRunner {
     // The bare envelope is the opt-out from the subagent ancestry wrapper: the spec's prompt is the
     // whole user message, byte-identical. Every other value (including undefined) wraps it in the
     // task envelope, which is what all existing callers rely on.
-    const promptText = spec.promptEnvelope === "bare"
-      ? spec.prompt
-      : buildSubagentPrompt({
-        taskId: spec.taskId,
-        parentSessionId: spec.parentSessionId,
-        rootSessionId: spec.rootSessionId,
-        depth: spec.depth,
-        prompt: spec.prompt,
-        ...(spec.agentType !== undefined && { agentType: spec.agentType }),
-        ...(spec.instructions !== undefined && { instructions: spec.instructions }),
-      })
+    const promptText =
+      spec.promptEnvelope === "bare"
+        ? spec.prompt
+        : buildSubagentPrompt({
+            taskId: spec.taskId,
+            parentSessionId: spec.parentSessionId,
+            rootSessionId: spec.rootSessionId,
+            depth: spec.depth,
+            prompt: spec.prompt,
+            ...(spec.agentType !== undefined && { agentType: spec.agentType }),
+            ...(spec.instructions !== undefined && { instructions: spec.instructions }),
+          })
 
     let staged: { readonly handle: ChildHandle; begin(): void }
     try {
@@ -254,7 +275,10 @@ export class InProcessRunner {
     } catch (error) {
       this.#kernelToolBindings?.release(spec.taskId)
       await discardUnstartedChildSession(session).catch((shutdownError: unknown) => {
-        throw new AggregateError([error, shutdownError], "child handle construction failed, and shutting down its session failed")
+        throw new AggregateError(
+          [error, shutdownError],
+          "child handle construction failed, and shutting down its session failed",
+        )
       })
       throw error
     }
@@ -275,7 +299,8 @@ export class InProcessRunner {
   async resume(spec: ChildSpec, sessionPath: string): Promise<ChildHandle> {
     const yields = (spec.memberScopedTools ?? []).filter(isWorkpoolYieldTool)
     const memberScopedTools = resolveMemberScopedToolNames(spec.memberScopedToolNames ?? [], [
-      ...this.#sharedParentTools.filter(tool => tool.name !== "workpool"), ...yields,
+      ...this.#sharedParentTools.filter((tool) => tool.name !== "workpool"),
+      ...yields,
     ])
     assertUsableSessionFile(sessionPath)
 
@@ -300,9 +325,12 @@ export class InProcessRunner {
       throw new RunnerError({ kind: "session_unavailable", message: sessionResumeMessage(error), cause: error })
     }
 
+    // omo#10487: the file's own lifecycle records decide whether its last answer was a held note.
+    const tail = await sessionTailReconciliation(sessionPath)
     return createRestoredChildHandle({
       taskId: spec.taskId,
       session,
+      workEvidence: tail?.workEvidence ?? "unrecorded",
       ...(spec.completion === undefined ? {} : { completion: spec.completion }),
     })
   }

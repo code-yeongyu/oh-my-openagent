@@ -1,25 +1,34 @@
 /// <reference types="bun-types" />
 
-// Platform contract (#10856): a pull request outside the full matrix must not take a hosted
-// macOS or Windows runner. The required matrix contexts keep their names because the leg still
-// reports, but it runs on ubuntu with every heavy step skipped; native binary parity, which is
-// not a required context, is skipped at the job level.
+// Platform contract (#16077): a pull request runs every job of every workflow on Linux, with no label, body line or
+// branch name that changes it. The matrix contexts keep their names because the leg still reports, but it runs on
+// ubuntu with every heavy step skipped; a job with no Linux leg is skipped at the job level. macOS and Windows run on
+// every push and dispatch, and a red dev push is answered by auto-revert.yml.
 
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { load } from "js-yaml"
+import { type ExpressionContext, evaluate } from "../test-support/github-expression"
 
 const workflowsDir = new URL("../.github/workflows/", import.meta.url)
 const NOT_FULL_MATRIX = "needs.ci-mode.outputs.full_matrix != 'true'"
+
+type Workflow = Record<string, unknown>
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function jobs(file: string): Record<string, unknown> {
+function workflow(file: string): Workflow {
   const parsed: unknown = load(readFileSync(new URL(file, workflowsDir), "utf8"))
-  if (!isRecord(parsed) || !isRecord(parsed["jobs"])) throw new Error(`${file} must define jobs`)
-  return parsed["jobs"]
+  if (!isRecord(parsed)) throw new Error(`${file} must parse as an object`)
+  return parsed
+}
+
+function jobs(file: string): Record<string, unknown> {
+  const found = workflow(file)["jobs"]
+  if (!isRecord(found)) throw new Error(`${file} must define jobs`)
+  return found
 }
 
 function job(file: string, name: string): Record<string, unknown> {
@@ -28,77 +37,269 @@ function job(file: string, name: string): Record<string, unknown> {
   return found
 }
 
-function toJavaScript(expression: string): string {
-  return expression
-    .replace(/([!=])=/g, "$1==")
-    .replaceAll("needs.ci-mode.", 'needs["ci-mode"].')
-    .replace(/(?<=[\w\]])\.(?=[A-Za-z_])/g, "?.")
+function isExpression(value: unknown): boolean {
+  return typeof value === "string" && value.includes("${{")
 }
 
-function resolveRunner(expression: string, os: string, fullMatrix: string): string {
-  const body = /^\$\{\{\s*(.+?)\s*\}\}$/.exec(expression)?.[1]
-  if (body === undefined) return expression
-  const evaluate = new Function("matrix", "needs", `return ${toJavaScript(body)}`)
-  const result: unknown = evaluate({ os }, { "ci-mode": { outputs: { full_matrix: fullMatrix } } })
-  if (typeof result !== "string") throw new Error(`runs-on must resolve to a label, got ${String(result)}`)
-  return result
+function matrixLegs(job: Record<string, unknown>, context: ExpressionContext): Record<string, unknown>[] {
+  const strategy = job["strategy"]
+  if (!isRecord(strategy)) return [{}]
+  const raw = isExpression(strategy["matrix"]) ? evaluate(strategy["matrix"], context) : strategy["matrix"]
+  if (!isRecord(raw)) throw new Error("matrix must resolve to an object")
+  const resolved = Object.fromEntries(
+    Object.entries(raw).map(([key, value]) => [key, isExpression(value) ? evaluate(value, context) : value]),
+  )
+  const { include = [], exclude, ...dimensions } = resolved
+  if (exclude !== undefined) throw new Error("matrix exclude is not modelled here")
+  if (!Array.isArray(include)) throw new Error("matrix include must resolve to a list")
+  const keys = Object.keys(dimensions)
+  let legs: Record<string, unknown>[] = keys.length === 0 ? [] : [{}]
+  for (const [key, values] of Object.entries(dimensions)) {
+    if (!Array.isArray(values)) throw new Error(`matrix ${key} must resolve to a list`)
+    legs = legs.flatMap((leg) => values.map((value: unknown) => ({ ...leg, [key]: value })))
+  }
+  const base = [...legs]
+  for (const row of include.filter(isRecord)) {
+    const matches =
+      keys.length === 0 ? [] : base.filter((leg) => keys.every((key) => !(key in row) || leg[key] === row[key]))
+    if (matches.length === 0) legs.push({ ...row })
+    for (const leg of matches) Object.assign(leg, row)
+  }
+  return legs
 }
+
+// ci-mode's linux_runner output, computed from the workflow's own expression for this event.
+function linuxRunner(file: string, github: Record<string, unknown>): unknown {
+  const ciMode = jobs(file)["ci-mode"]
+  const outputs = isRecord(ciMode) ? ciMode["outputs"] : undefined
+  const expression = isRecord(outputs) ? outputs["linux_runner"] : undefined
+  return expression === undefined ? undefined : evaluate(expression, { github })
+}
+
+function scheduledRunners(file: string, github: Record<string, unknown>, fullMatrix: string): string[] {
+  const needs = new Proxy(
+    {
+      "ci-mode": {
+        outputs: {
+          full_matrix: fullMatrix,
+          run_heavy: "true",
+          linux_runner: linuxRunner(file, github),
+        },
+      },
+    },
+    { get: (target, key) => Reflect.get(target, key) ?? { result: "success", outputs: { full_matrix: fullMatrix } } },
+  )
+  const runners: string[] = []
+  for (const [name, definition] of Object.entries(jobs(file))) {
+    if (!isRecord(definition) || definition["uses"] !== undefined) continue
+    const runsOn = definition["runs-on"]
+    if (typeof runsOn === "string" && !isExpression(runsOn) && runsOn.startsWith("ubuntu-")) continue
+    if (definition["if"] !== undefined && !evaluate(definition["if"], { github, needs })) continue
+    for (const matrix of matrixLegs(definition, { github, needs })) {
+      const label = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix }) : runsOn
+      runners.push(`${name}: ${String(label)}`)
+    }
+  }
+  return runners
+}
+
+const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
+
+function pullRequestWorkflows(): string[] {
+  return readdirSync(workflowsDir)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .filter((file) => {
+      const parsed = workflow(file)
+      const triggers = parsed["on"] ?? parsed["true"]
+      const events = isRecord(triggers) ? Object.keys(triggers) : [triggers].flat().map(String)
+      return events.includes("pull_request") || events.includes("pull_request_target")
+    })
+}
+
+const REPOSITORY = "code-yeongyu/oh-my-openagent"
+const pullRequest = (labels: readonly string[] = [], headRepository = REPOSITORY) => ({
+  event_name: "pull_request",
+  ref: "refs/pull/1/merge",
+  head_ref: "feature/change",
+  repository: REPOSITORY,
+  event: {
+    pull_request: {
+      number: 1,
+      labels: labels.map((name) => ({ name })),
+      head: { repo: { full_name: headRepository } },
+    },
+  },
+})
+const push = { event_name: "push", ref: "refs/heads/dev", repository: REPOSITORY, event: {} }
+
+describe("#given every workflow a pull request triggers", () => {
+  test.each([
+    ["no label", []],
+    ["the former opt-in label", ["ci:full-matrix"]],
+  ])("#then a pull request with %s schedules no macOS or Windows runner", (_name, labels) => {
+    const scheduled = pullRequestWorkflows().flatMap((file) =>
+      nonLinux(scheduledRunners(file, pullRequest(labels), "false")).map((runner) => `${file} ${runner}`),
+    )
+    expect(scheduled).toEqual([])
+  })
+
+  test("#then no workflow reads a platform label or a Platform-reason line", () => {
+    const readers = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .filter((file) =>
+        /ci:full-matrix|Platform-reason|pr-platform-decision/.test(readFileSync(new URL(file, workflowsDir), "utf8")),
+      )
+    expect(readers).toEqual([])
+  })
+})
+
+describe("#given a push to dev", () => {
+  test("#then ci.yml schedules macOS and Windows runners", () => {
+    const runners = nonLinux(scheduledRunners("ci.yml", push, "true"))
+    expect(runners.some((runner) => runner.endsWith(": macos-latest"))).toBe(true)
+    expect(runners.some((runner) => runner.endsWith(": windows-latest"))).toBe(true)
+  })
+
+  test("#then auto-revert.yml answers a red CI push run on dev and nothing else", () => {
+    const triggers = workflow("auto-revert.yml")["on"]
+    if (!isRecord(triggers) || !isRecord(triggers["workflow_run"]))
+      throw new Error("auto-revert must run on workflow_run")
+    expect(Object.keys(triggers)).toEqual(["workflow_run"])
+    expect(triggers["workflow_run"]).toEqual({
+      workflows: [workflow("ci.yml")["name"]],
+      types: ["completed"],
+      branches: ["dev"],
+    })
+    const condition = job("auto-revert.yml", "revert")["if"]
+    const runFor = (workflowRun: Record<string, unknown>) =>
+      evaluate(condition, {
+        github: {
+          repository: REPOSITORY,
+          event: {
+            workflow_run: {
+              event: "push",
+              head_branch: "dev",
+              conclusion: "failure",
+              head_repository: { full_name: REPOSITORY },
+              ...workflowRun,
+            },
+          },
+        },
+      })
+    expect(runFor({})).toBe(true)
+    expect(runFor({ conclusion: "success" })).toBe(false)
+    expect(runFor({ conclusion: "cancelled" })).toBe(false)
+    expect(runFor({ event: "pull_request" })).toBe(false)
+    expect(runFor({ head_branch: "master" })).toBe(false)
+    expect(runFor({ head_repository: { full_name: "someone/oh-my-openagent" } })).toBe(false)
+  })
+})
 
 describe("#given the OS matrix jobs that report required contexts", () => {
-  test.each(["test", "codex-compatibility", "senpi-compatibility"])(
+  test.each(["codex-compatibility"])(
     "#then %s allocates a macOS or Windows runner only for the full matrix",
     (name) => {
       const runsOn = String(job("ci.yml", name)["runs-on"])
       expect(runsOn).toContain(NOT_FULL_MATRIX)
+      const resolve = (os: string, fullMatrix: string) =>
+        evaluate(runsOn, {
+          github: push,
+          matrix: { os },
+          // The hosted Linux runner (a fork PR or a merge group); the InstaBox routing has its own tests below.
+          needs: { "ci-mode": { outputs: { full_matrix: fullMatrix, linux_runner: '"ubuntu-26.04"' } } },
+        })
       for (const os of ["macos-latest", "windows-latest"]) {
-        expect(resolveRunner(runsOn, os, "false")).toBe("ubuntu-26.04")
-        expect(resolveRunner(runsOn, os, "")).toBe("ubuntu-26.04")
-        expect(resolveRunner(runsOn, os, "true")).toBe(os)
+        expect(resolve(os, "false")).toBe("ubuntu-26.04")
+        expect(resolve(os, "")).toBe("ubuntu-26.04")
+        expect(resolve(os, "true")).toBe(os)
       }
-      expect(resolveRunner(runsOn, "ubuntu-latest", "true")).toBe("ubuntu-26.04")
-      expect(resolveRunner(runsOn, "ubuntu-latest", "false")).toBe("ubuntu-26.04")
+      expect(resolve("ubuntu-latest", "true")).toBe("ubuntu-26.04")
+      expect(resolve("ubuntu-latest", "false")).toBe("ubuntu-26.04")
     },
   )
 })
 
-describe("#given native binary parity, which has no ubuntu leg", () => {
-  test("#then the whole job is skipped outside the full matrix and heavy validation", () => {
-    const condition = String(job("ci.yml", "native-binary-parity")["if"])
-    expect(condition).toBe(
-      "needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'",
-    )
-  })
+describe("#given the platform jobs that have no ubuntu leg (native binary parity, the split Windows jobs)", () => {
+  test.each(["native-binary-parity", "test-windows-1", "test-windows-2", "senpi-tests-windows"])(
+    "#then %s is skipped outside the full matrix and heavy validation",
+    (name) => {
+      const condition = String(job("ci.yml", name)["if"])
+      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
+    },
+  )
 })
 
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {
-  test.each(["desktop-engine.yml", "desktop-windows-qa.yml", "desktop-linux-qa.yml", "get-worker-ci.yml"])(
-    "#then %s cancels a superseded PR run but lets a dev run finish and collapses pending dev runs",
-    (file) => {
-      const parsed: unknown = load(readFileSync(new URL(file, workflowsDir), "utf8"))
-      if (!isRecord(parsed) || !isRecord(parsed["concurrency"])) throw new Error(`${file} must define concurrency`)
-      const concurrency = parsed["concurrency"]
-      const evaluate = (expression: unknown, github: unknown) => {
-        const body = /^\$\{\{\s*(.+?)\s*\}\}$/.exec(String(expression))?.[1]
-        if (body === undefined) throw new Error(`${file} concurrency must be an expression`)
-        return new Function("github", `return ${toJavaScript(body)}`)(github)
-      }
-      const group = (github: unknown) => String(concurrency["group"]).replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_match, body: string) => String(new Function("github", `return ${toJavaScript(body)}`)(github)))
-      const pr = { workflow: "W", event_name: "pull_request", event: { pull_request: { number: 7 } }, ref: "refs/pull/7/merge", sha: "a" }
-      const push = (sha: string) => ({ workflow: "W", event_name: "push", event: {}, ref: "refs/heads/dev", sha })
+  test.each([
+    "computer-engine.yml",
+    "computer-fixtures.yml",
+    "desktop-engine.yml",
+    "desktop-windows-qa.yml",
+    "desktop-linux-qa.yml",
+    "engine-trust-helper.yml",
+    "get-worker-ci.yml",
+    "git-job-helper.yml",
+  ])("#then %s cancels a superseded PR run but lets a dev run finish and collapses pending dev runs", (file) => {
+    const concurrency = workflow(file)["concurrency"]
+    if (!isRecord(concurrency)) throw new Error(`${file} must define concurrency`)
+    const group = (github: unknown) =>
+      String(concurrency["group"]).replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_match, body: string) =>
+        String(evaluate(body, { github })),
+      )
+    const pr = { workflow: "W", event_name: "pull_request", event: { pull_request: { number: 7 } }, sha: "a" }
+    const pushAt = (sha: string) => ({ workflow: "W", event_name: "push", event: {}, ref: "refs/heads/dev", sha })
 
-      expect(group(pr)).toBe("W-7")
-      expect(evaluate(concurrency["cancel-in-progress"], pr)).toBe(true)
-      expect(group(push("a"))).toBe(group(push("b")))
-      expect(evaluate(concurrency["cancel-in-progress"], push("a"))).toBe(false)
-    },
-  )
+    expect(group(pr)).toBe("W-7")
+    expect(evaluate(concurrency["cancel-in-progress"], { github: pr })).toBe(true)
+    expect(group(pushAt("a"))).toBe(group(pushAt("b")))
+    expect(evaluate(concurrency["cancel-in-progress"], { github: pushAt("a") })).toBe(false)
+  })
 })
 
-describe("#given the label-triggered full-matrix run", () => {
-  test.each(["ci:full-matrix", "run-full-ci"])("#then the %s label starts it", (label) => {
-    const condition = String(job("ci-full-matrix-label.yml", "full-matrix")["if"])
-    const evaluate = new Function("github", `return ${toJavaScript(condition)}`)
-    expect(evaluate({ event: { label: { name: label } } })).toBe(true)
-    expect(evaluate({ event: { label: { name: "bug" } } })).toBe(false)
+// This repository is public: its Actions jobs run on GitHub-hosted runners. A pull request runs the Linux legs, a push
+// runs every OS (#16077). Only the publish workflows may use InstaBox, for a rare release run stuck in the hosted queue
+// (#15898). Security and cost contract.
+describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
+  const testLinux = (github: Record<string, unknown>) =>
+    scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
+
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest()],
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
+    ["a dev push", push],
+    ["a master push", { ...push, ref: "refs/heads/master" }],
+  ])("#then %s runs them on GitHub-hosted runners", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
+
+  // Free GitHub-hosted runners only: no self-hosted or InstaBox runner outside the publish workflows, and no paid
+  // third-party runner anywhere.
+  const PUBLISH_WORKFLOWS = new Set(["publish.yml", "publish-platform.yml"])
+  const runsOnLines = (file: string) =>
+    readFileSync(new URL(file, workflowsDir), "utf8")
+      .split("\n")
+      .filter((line) => /^\s*runs-on:/.test(line))
+
+  test("#then only the publish workflows may ask for a self-hosted or InstaBox runner", () => {
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file))
+      .filter((file) => runsOnLines(file).some((line) => /self-hosted|instabox/.test(line)))
+    expect(offenders).toEqual([])
+  })
+
+  test("#then no workflow asks for a paid third-party runner", () => {
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .filter((file) =>
+        runsOnLines(file).some((line) => /blacksmith|ubicloud|depot-|namespace-profile|warp-|runs-on=/.test(line)),
+      )
+    expect(offenders).toEqual([])
+  })
+
+  test.each([...PUBLISH_WORKFLOWS])(
+    "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
+    (file) => {
+      expect(pullRequestWorkflows()).not.toContain(file)
+    },
+  )
 })

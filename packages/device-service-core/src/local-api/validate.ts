@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate.ts
 import { LocalApiError } from "./errors.ts";
 import type {
   Empty,
@@ -14,10 +15,10 @@ import type {
 } from "./protocol.ts";
 import { LOCAL_UPLOAD_PARTS_MAX } from "./upload.ts";
 import { EVENT_KINDS, validateEventFields } from "./validate-events.ts";
+import { sessionWakeState } from "./validate-session-wake.ts";
 import {
   absolutePath,
   bool,
-  commandId,
   exactly,
   fail,
   InvalidMessage,
@@ -31,7 +32,10 @@ import {
   semver,
   uint,
 } from "./validate-fields.ts";
-import { endpointsData, locateData } from "./validate-delegated.ts";
+import { MACHINE_DATA } from "./validate-machine.ts";
+import { DELIVERIES_DATA } from "./validate-deliveries.ts";
+import { commandAnswerOf, refOf } from "./validate-session-answer.ts";
+import { endpointsData, endpointsListData } from "./validate-delegated.ts";
 import { isRequestType, REQUEST_TYPES, validateRequestFields } from "./validate-requests.ts";
 import {
   deviceRef,
@@ -174,6 +178,15 @@ const attachState = (v: unknown) => {
     changedAt: typeof changedAt === "string" ? changedAt : fail("changedAt"),
   };
 };
+const remoteCommandsState = (v: unknown) => {
+  const m = known(v, ["enabled", "changedAt", "overridden"], [], "data");
+  const changedAt = m["changedAt"];
+  return {
+    enabled: bool(m["enabled"], "enabled"),
+    changedAt: typeof changedAt === "string" ? changedAt : fail("changedAt"),
+    overridden: bool(m["overridden"], "overridden"),
+  };
+};
 const DATA: { readonly [T in RequestType]: (v: unknown) => ResponseData[T] } = {
   authenticate: empty,
   "status.get": statusOf,
@@ -187,24 +200,35 @@ const DATA: { readonly [T in RequestType]: (v: unknown) => ResponseData[T] } = {
   }),
   "endpoints.register": empty,
   "endpoints.unregister": empty,
+  "endpoints.list": (v) => endpointsListData(known(v, ["agent_dirs"], [], "data")),
+  "session.presenter_open": empty,
+  "session.presenter_send": empty,
   "devices.list": (v) => {
     const devices = one(v, "devices");
     return Array.isArray(devices) ? { devices: devices.map(deviceRowOf) } : fail("devices");
   },
   "sessions.list": (v) => ({ query_id: localId(one(v, "query_id"), "query_id") }),
+  "sessions.events.subscribe": empty,
   "session.attach": (v) => ({ attach: localId(one(v, "attach"), "attach") }),
   "session.detach": empty,
-  "session.command": (v) => ({ command_id: commandId(one(v, "command_id")) }),
+  "session.command": commandAnswerOf,
   "session.command_part": (v) => ({
     received: uint(one(v, "received"), 0, LOCAL_UPLOAD_PARTS_MAX - 1, "received"),
   }),
   "session.read": (v) => ({ query_id: localId(one(v, "query_id"), "query_id") }),
   "enforcement.report": empty,
   "owner.shutdown_for_upgrade": empty,
-  "session.endpoints": endpointsData,
-  "session.locate": locateData,
+  "owner.update_committed": empty,
   "control.attach.get": attachState,
   "control.attach.set": attachState,
+  "control.remote_commands.get": remoteCommandsState,
+  "control.remote_commands.set": remoteCommandsState,
+  "control.session_wake.get": sessionWakeState,
+  "control.session_wake.set": sessionWakeState,
+  "session.endpoints": endpointsData,
+  "session.locate": (v) => refOf(v, "session.locate data"),
+  ...MACHINE_DATA,
+  ...DELIVERIES_DATA,
 };
 
 export type ValidResponse<T extends RequestType> =

@@ -55,10 +55,26 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
   const providers = startHttpProviders(input.scripts)
   copyFileSync(input.settingsPath, join(agentDir, "settings.json"))
   writeFileSync(join(agentDir, "models.json"), providers.modelsJson)
-  writeFileSync(join(agentDir, "auth.json"), JSON.stringify(Object.fromEntries(Object.keys(ENGINE_MODELS).map((provider) => [provider, { type: "api_key", key: "test-key" }]))), { mode: 0o600 })
-  const env = { PATH: process.env["PATH"] ?? "", HOME: home, SENPI_CODING_AGENT_DIR: agentDir, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }
+  writeFileSync(
+    join(agentDir, "auth.json"),
+    JSON.stringify(
+      Object.fromEntries(
+        Object.keys(ENGINE_MODELS).map((provider) => [provider, { type: "api_key", key: "test-key" }]),
+      ),
+    ),
+    { mode: 0o600 },
+  )
+  const env = {
+    PATH: process.env["PATH"] ?? "",
+    HOME: home,
+    SENPI_CODING_AGENT_DIR: agentDir,
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+  }
   try {
-    const engine = kind === "process" ? processEngine(env, input.hiddenCapabilities ?? []) : await hostEngine(input.root, env)
+    const engine =
+      kind === "process"
+        ? processEngine(env, input.hiddenCapabilities ?? [])
+        : await hostEngine(input.root, env, agentDir)
     return {
       runner: engine.runner,
       calls: providers.calls,
@@ -86,7 +102,11 @@ function processEngine(env: Readonly<Record<string, string>>, hiddenCapabilities
     },
     buildSpawn: (spec) => buildRpcSpawn(spec, { parentEnv: env, resolveSenpiExecutable: () => null }),
     spawnChild: (descriptor) => {
-      const child = spawn(descriptor.command, [...descriptor.args], { cwd: descriptor.cwd, env: descriptor.env, stdio: ["pipe", "pipe", "pipe"] })
+      const child = spawn(descriptor.command, [...descriptor.args], {
+        cwd: descriptor.cwd,
+        env: descriptor.env,
+        stdio: ["pipe", "pipe", "pipe"],
+      })
       children.push(child)
       if (hiddenCapabilities.length > 0 && child.stdout !== null) {
         Object.defineProperty(child, "stdout", { value: child.stdout.pipe(withoutCapabilities(hiddenCapabilities)) })
@@ -112,12 +132,16 @@ function withoutCapabilities(hidden: readonly string[]): Transform {
   const rewrite = (line: string): string => {
     try {
       const frame: unknown = JSON.parse(line)
-      if (typeof frame !== "object" || frame === null || Reflect.get(frame, "command") !== "get_protocol_info") return line
+      if (typeof frame !== "object" || frame === null || Reflect.get(frame, "command") !== "get_protocol_info")
+        return line
       const data: unknown = Reflect.get(frame, "data")
       if (typeof data !== "object" || data === null) return line
       const capabilities: unknown = Reflect.get(data, "capabilities")
       if (!Array.isArray(capabilities)) return line
-      return JSON.stringify({ ...frame, data: { ...data, capabilities: capabilities.filter((entry) => !hidden.includes(entry)) } })
+      return JSON.stringify({
+        ...frame,
+        data: { ...data, capabilities: capabilities.filter((entry) => !hidden.includes(entry)) },
+      })
     } catch {
       return line
     }
@@ -144,7 +168,17 @@ export type SocketHost = {
 /** A real multi-session senpi host process listening on a short socket, with no extensions or skills. */
 export async function startSocketHost(root: string, engineEnv: Readonly<Record<string, string>>): Promise<SocketHost> {
   // A socket host advertises `extension_events` (a capability omo requires of a task host) only for this client set.
-  const env = { ...engineEnv, SENPI_RPC_CLIENT_CAPABILITIES: "extension_events" }
+  // The host's own temp files (its per-user RPC host lock dir among them) stay in this test's root, never the
+  // machine's shared temp dir. Windows resolves TEMP/TMP rather than TMPDIR.
+  const hostTmp = join(root, "host-tmp")
+  mkdirSync(hostTmp, { recursive: true })
+  const env = {
+    ...engineEnv,
+    TMPDIR: hostTmp,
+    TEMP: hostTmp,
+    TMP: hostTmp,
+    SENPI_RPC_CLIENT_CAPABILITIES: "extension_events",
+  }
   const { dir: socketDir, socket } = shortSocketDir("model-chain-host", "h.sock")
   const rpcEntry = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/rpc-entry"))
   const host = spawn(
@@ -165,28 +199,38 @@ export async function startSocketHost(root: string, engineEnv: Readonly<Record<s
   return { socket, pid: host.pid ?? 0, stop }
 }
 
-async function hostEngine(root: string, engineEnv: Readonly<Record<string, string>>): Promise<Engine> {
+async function hostEngine(
+  root: string,
+  engineEnv: Readonly<Record<string, string>>,
+  agentDir: string,
+): Promise<Engine> {
   const { socket, pid, stop } = await startSocketHost(root, engineEnv)
   const clients: HostSessionClient[] = []
   const runner = new RpcHostRunner({
-    createClient: (socketPath) => {
-      const client = new HostSessionClient({ socketPath })
+    createClient: (socketPath, _taskId, keyRoot) => {
+      const client = new HostSessionClient({ socketPath, keyRoot })
       clients.push(client)
       return client
     },
     policy: "upgrade",
-    agentDir: join(root, "host-index"),
+    // As in production, the runner's agent dir is the one its host was launched in (and wrote its launch key to).
+    agentDir,
     env: {},
     heartbeatIntervalMs: 60_000,
     closeGraceMs: 50,
     modelAdmission: () => Promise.resolve(),
     storeDir: join(root, "host-store"),
-    shardResolver: () => ({ socket, shard: { kind: "p", key: "0000000000000000", ownerSessionId: "root-0", inherited: false }, root: "primary" }),
+    shardResolver: () => ({
+      socket,
+      shard: { kind: "p", key: "0000000000000000", ownerSessionId: "root-0", inherited: false },
+      root: "primary",
+    }),
     ownHostSocket: () => undefined,
     insideHost: () => false,
     onNotice: () => undefined,
     shardEvents: {},
-    ensureDaemon: () => Promise.resolve({ action: "reuse", reason: "compatible", socket, pid, reused: true, upgradeable: true }),
+    ensureDaemon: () =>
+      Promise.resolve({ action: "reuse", reason: "compatible", socket, pid, reused: true, upgradeable: true }),
   })
   return {
     runner: createRpcManagedRunner(runner),
@@ -202,7 +246,10 @@ async function hostEngine(root: string, engineEnv: Readonly<Record<string, strin
 function hostListening(host: ChildProcess): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   let stderr = ""
-  const timer = setTimeout(() => reject(new Error(`senpi host did not listen within ${HOST_READY_TIMEOUT_MS} ms: ${stderr}`)), HOST_READY_TIMEOUT_MS)
+  const timer = setTimeout(
+    () => reject(new Error(`senpi host did not listen within ${HOST_READY_TIMEOUT_MS} ms: ${stderr}`)),
+    HOST_READY_TIMEOUT_MS,
+  )
   host.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString()
     if (stderr.includes(HOST_READY_LINE)) resolve()

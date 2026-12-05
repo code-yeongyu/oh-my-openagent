@@ -5,6 +5,7 @@ import { basename, isAbsolute, join, relative, sep } from "node:path"
 import { parseFactsExtractionRecord, type FactsExtractionRecord } from "@oh-my-opencode/memory-core"
 import type { CreateChildSession, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
 
+import { describeReadFailure } from "../../../../omo-native/bin/lib/read-failure.js"
 import type { ComponentLogger } from "../../extension/types"
 import { launchFactsInProcess } from "../memory/facts-in-process-launch"
 import type { InProcessMemoryChildState } from "../memory/in-process-memory-child"
@@ -74,7 +75,10 @@ async function agentsMdInside(root: string): Promise<string | undefined> {
   return realFile
 }
 
-async function readBounded(path: string, limit: number): Promise<{ readonly text: string; readonly bytes: number; readonly truncated: boolean } | undefined> {
+async function readBounded(
+  path: string,
+  limit: number,
+): Promise<{ readonly text: string; readonly bytes: number; readonly truncated: boolean } | undefined> {
   const handle = await open(path, "r").catch(() => undefined)
   if (handle === undefined) return undefined
   try {
@@ -97,7 +101,9 @@ export function stepPayload(read: StepRead, project: string | undefined, today: 
     "<session_digests>",
     ...read.digests.map((digest) => JSON.stringify(digest)),
     "</session_digests>",
-    ...(read.agentsMd === undefined ? [] : [`<agents_md path=${JSON.stringify(read.agentsMd.path)}>`, read.agentsMd.text, "</agents_md>"]),
+    ...(read.agentsMd === undefined
+      ? []
+      : [`<agents_md path=${JSON.stringify(read.agentsMd.path)}>`, read.agentsMd.text, "</agents_md>"]),
   ].join("\n")
 }
 
@@ -147,7 +153,8 @@ export async function runStep(input: {
         },
       })
     } catch (error) {
-      return { status: "failed", reason: error instanceof Error ? error.message : String(error), records: [] }
+      // A provider's error text can quote the request or a key fragment; the reason keeps the kind only (#15358).
+      return { status: "failed", reason: `the model call could not start: ${describeReadFailure(error)}`, records: [] }
     } finally {
       input.control.detach()
     }
@@ -161,12 +168,18 @@ export async function runStep(input: {
     await rm(runDir, { recursive: true, force: true })
     const released = [...children].flatMap((state) => (state.released === undefined ? [] : [state.released]))
     if (released.length > 0) {
-      input.onScratchCleanup(Promise.allSettled(released).then(async (settled) => {
-        for (const outcome of settled) {
-          if (outcome.status === "rejected") input.model.logger?.warn("onboarding understanding child disposal failed", { runId, error: String(outcome.reason) })
-        }
-        await rm(runDir, { recursive: true, force: true })
-      }))
+      input.onScratchCleanup(
+        Promise.allSettled(released).then(async (settled) => {
+          for (const outcome of settled) {
+            if (outcome.status === "rejected")
+              input.model.logger?.warn("onboarding understanding child disposal failed", {
+                runId,
+                error: String(outcome.reason),
+              })
+          }
+          await rm(runDir, { recursive: true, force: true })
+        }),
+      )
     }
   }
 }

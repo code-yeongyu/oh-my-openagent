@@ -3,6 +3,7 @@ import { log } from "@oh-my-opencode/utils"
 
 import type { HostEnginePolicy } from "../lazy/senpi-barrel"
 import { RunnerError } from "./in-process/runner-error"
+import { withProbeRequestExtension } from "./probe-request"
 import {
   admitChildStore,
   ensureChildEndpoint,
@@ -45,6 +46,12 @@ export interface HostSessionChannel extends HostSessionPort {
 export type { EnsureTaskDaemonPort, ShardResolver } from "./rpc-host/child-endpoint"
 // `taskId` names the child whose dialogs and approval mode the channel carries (#6189).
 export type CreateHostSessionChannel = (socketPath: string, taskId?: string) => HostSessionChannel
+/** Builds one child's client; `keyRoot` is the runner's agent dir, where every host the runner reaches wrote its launch key. */
+export type CreateHostSessionClient = (
+  socketPath: string,
+  taskId: string | undefined,
+  keyRoot: string,
+) => HostSessionChannel
 
 /** The per-child runner this one delegates to when the daemon cannot host a child. */
 export interface FallbackChildRunner {
@@ -57,7 +64,7 @@ export type RpcHostRunnerOptions = {
   readonly agentDir: string
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly ensureDaemon?: EnsureTaskDaemonPort
-  readonly createClient?: CreateHostSessionChannel
+  readonly createClient?: CreateHostSessionClient
   readonly modelAdmission?: RpcModelAdmission
   // The parent's `-e` extension entries, forwarded exactly as the per-child runner forwards them:
   // the daemon loads its own extension set, but admission and the fallback still need the parent's.
@@ -140,10 +147,24 @@ export class RpcHostRunner {
 
   constructor(options: RpcHostRunnerOptions) {
     this.options = options
-    this.createClient = options.createClient ?? ((socketPath, taskId) => new HostSessionClient({
-      socketPath,
-      ...(taskId === undefined ? {} : { parent: new ChildParentLink(taskId, options.dialogs, options.parentPermission, (message, token) => this.onWarning(message, token)) }),
-    }))
+    // Every host this runner reaches was launched in its agent dir (ensured there, or the session's own host), which is
+    // where the host wrote its launch key: each client and probe proves the host there and nowhere else (senpi#7568).
+    const keyRoot = options.agentDir
+    const createClient: CreateHostSessionClient =
+      options.createClient ??
+      ((socketPath, taskId, root) =>
+        new HostSessionClient({
+          socketPath,
+          keyRoot: root,
+          ...(taskId === undefined
+            ? {}
+            : {
+                parent: new ChildParentLink(taskId, options.dialogs, options.parentPermission, (message, token) =>
+                  this.onWarning(message, token),
+                ),
+              }),
+        }))
+    this.createClient = (socketPath, taskId) => createClient(socketPath, taskId, keyRoot)
     this.modelAdmission = options.modelAdmission ?? createRpcModelAdmission()
     this.inheritedExtensions = options.inheritedExtensions ?? []
     this.now = options.now ?? Date.now
@@ -161,7 +182,7 @@ export class RpcHostRunner {
       shardResolver: options.shardResolver,
       ownHostSocket: options.ownHostSocket,
       insideHost: options.insideHost,
-      probeHost: options.probeHost ?? probeWithEngine,
+      probeHost: options.probeHost ?? ((socket) => probeWithEngine(socket, keyRoot)),
       notice: onceNoticeSink(options.onNotice),
       now: this.now,
     }
@@ -181,52 +202,57 @@ export class RpcHostRunner {
   }
 
   async start(specInput: RpcRunnerSpec): Promise<RpcChildHandle> {
-    const spec =
+    const spec = withProbeRequestExtension(
       specInput.extensions === undefined && this.inheritedExtensions.length > 0
         ? { ...specInput, extensions: this.inheritedExtensions }
-        : specInput
+        : specInput,
+    )
     await this.modelAdmission(spec)
     const endpoint = resolveChildEndpoint(this.endpoint, spec)
-    const keyed = endpoint.shardKey === undefined ? spec : { ...spec, treeKey: endpoint.shardKey, shardKey: endpoint.shardKey }
+    const keyed =
+      endpoint.shardKey === undefined ? spec : { ...spec, treeKey: endpoint.shardKey, shardKey: endpoint.shardKey }
     const sessionPath =
       spec.resumeSessionPath ??
       resolveChildSessionPath(spec.state_dir, spec.task_id, new Date(this.now()), randomUUID())
     await admitChildStore(this.endpoint)
-    return await waitOutBusyHost(async () => {
-      for (let retried = false; ; retried = true) {
-        let socket: string
-        try {
-          socket = await ensureChildEndpoint(this.endpoint, endpoint)
-        } catch (error) {
-          if (RunnerError.is(error)) throw error
-          if (endpoint.recorded) throw recordedEndpointFailure(this.endpoint.notice, error, endpoint.socket)
-          return await this.delegate(error, spec, isHostTransportError(error))
-        }
-        await recordSidecarStore(this.endpoint, socket)
-        try {
-          return await this.sessionOpener.openChild(keyed, socket, sessionPath)
-        } catch (error) {
-          if (RunnerError.is(error)) throw error
-          // A recorded session never falls back to another endpoint, even when this host's
-          // capability refusal would allow a fresh child to start in its own process.
-          if (endpoint.recorded && error instanceof HostUnavailableError) {
-            throw recordedEndpointFailure(this.endpoint.notice, error, endpoint.socket)
+    return await waitOutBusyHost(
+      async () => {
+        for (let retried = false; ; retried = true) {
+          let socket: string
+          try {
+            socket = await ensureChildEndpoint(this.endpoint, endpoint)
+          } catch (error) {
+            if (RunnerError.is(error)) throw error
+            if (endpoint.recorded) throw recordedEndpointFailure(this.endpoint.notice, error, endpoint.socket)
+            return await this.delegate(error, spec, isHostTransportError(error))
           }
-          // An ensure answered from the cache can vouch for a host that died moments ago: drop it
-          // and ensure this same endpoint once more.
-          if (!retried && isHostGone(error) && isEnsuredEndpoint(this.endpoint, endpoint)) {
-            forgetTaskDaemon(socket)
-            continue
+          await recordSidecarStore(this.endpoint, socket)
+          try {
+            return await this.sessionOpener.openChild(keyed, socket, sessionPath)
+          } catch (error) {
+            if (RunnerError.is(error)) throw error
+            // A recorded session never falls back to another endpoint, even when this host's
+            // capability refusal would allow a fresh child to start in its own process.
+            if (endpoint.recorded && error instanceof HostUnavailableError) {
+              throw recordedEndpointFailure(this.endpoint.notice, error, endpoint.socket)
+            }
+            // An ensure answered from the cache can vouch for a host that died moments ago: drop it
+            // and ensure this same endpoint once more.
+            if (!retried && isHostGone(error) && isEnsuredEndpoint(this.endpoint, endpoint)) {
+              forgetTaskDaemon(socket)
+              continue
+            }
+            return await this.delegate(error, spec, false)
           }
-          return await this.delegate(error, spec, false)
         }
-      }
-    }, {
-      now: this.now,
-      sleep: this.sleep,
-      waitMs: this.admissionWaitMs,
-      onWarning: this.onWarning,
-    })
+      },
+      {
+        now: this.now,
+        sleep: this.sleep,
+        waitMs: this.admissionWaitMs,
+        onWarning: this.onWarning,
+      },
+    )
   }
 
   async settleTeardowns(): Promise<void> {
@@ -237,11 +263,7 @@ export class RpcHostRunner {
    * The LOUD, narrow fallback. `fallbackAllowed` is the engine's own verdict (`daemon.ts`), so the
    * set of reasons that may run a child as its own process is stated exactly once.
    */
-  private async delegate(
-    error: unknown,
-    spec: RpcRunnerSpec,
-    hostUnreachable: boolean,
-  ): Promise<RpcChildHandle> {
+  private async delegate(error: unknown, spec: RpcRunnerSpec, hostUnreachable: boolean): Promise<RpcChildHandle> {
     const fallback = this.options.fallback
     if (fallback === undefined || !(error instanceof HostUnavailableError) || !error.fallbackAllowed) {
       throw new RunnerError({
@@ -264,7 +286,6 @@ export class RpcHostRunner {
     }
     return await fallback.start(spec)
   }
-
 }
 
 function isHostGone(error: unknown): boolean {
