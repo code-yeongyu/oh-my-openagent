@@ -1,3 +1,5 @@
+import { senderPrincipal } from "./gateway/envelope"
+import { throughSendBook } from "./sdk-core/send-book"
 import { toThreadAddressEntries } from "./address-book"
 import type { resolve as Resolve } from "./address/contract"
 import type { ResolvePrincipal } from "./address/principal"
@@ -144,7 +146,7 @@ export async function sendToTarget(
       ? sessionSender(options, principal.id)
       : { kind: target.kind === "remote" ? "person" : "cli", uid: principal.uid, user: principal.user }
   const inboundHop = principal.kind === "session" ? options.callerChainHop?.() : undefined
-  const answer = await pipeline.deliver({
+  const delivery = {
     sender,
     caller_id: principal.kind === "session" ? principal.id : `${sender.kind}:${principal.uid}`,
     target,
@@ -170,8 +172,31 @@ export async function sendToTarget(
           ),
         }
       : {}),
-  })
-  return answer.kind === "ok" && value.summary !== undefined ? { ...answer, not_carried: ["summary"] } : answer
+  }
+  // A summary is not carried to the target; every answer says so, a send-book replay included.
+  const noted = <A extends { readonly kind: string }>(answer: A): A =>
+    answer.kind === "ok" && value.summary !== undefined ? { ...answer, not_carried: ["summary"] } : answer
+  // A key the caller named admits through the one send book before any transport (#15021).
+  const named = value.idempotency_key?.trim()
+  if (named === undefined || named === "") return noted(await pipeline.deliver(delivery))
+  const hashed = {
+    message: value.message,
+    delivery: delivery.mode,
+    expected_turn_id: value.expected_turn_id,
+    ...("collapse_key" in value ? { collapse_key: value.collapse_key } : {}),
+  }
+  // A repeat reports the delivery's current outcome as the gateway's replay does, read as this sender (another
+  // principal's delivery answers outcome_unavailable).
+  const outcomeOf = (sent: { readonly delivery_id: string; readonly thread_id: string }) =>
+    options.store.receiptOutcome({
+      now: options.store.now(),
+      principal: senderPrincipal(sender),
+      delivery_id: sent.delivery_id,
+      target_durable_id: sent.thread_id,
+    })
+  return noted(
+    await throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery), outcomeOf),
+  )
 }
 
 function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySender {
