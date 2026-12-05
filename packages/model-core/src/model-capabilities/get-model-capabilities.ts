@@ -226,40 +226,43 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           : "unknown"
       : "alias-backed"
 
-  return applyRegistryModelFacts({
-    requestedModelID: canonicalization.requestedModelID,
-    canonicalModelID: canonicalization.canonicalModelID,
-    family: snapshotEntry?.family ?? heuristicFamily?.family,
-    variants: runtimeVariants ?? providerOverride?.variants ?? override?.variants ?? heuristicFamily?.variants,
-    reasoningEfforts:
-      providerOverride?.reasoningEfforts ?? override?.reasoningEfforts ?? heuristicFamily?.reasoningEfforts,
-    reasoning: runtimeReasoning ?? snapshotEntry?.reasoning,
-    supportsThinking:
-      override?.supportsThinking ?? runtimeThinking ?? snapshotEntry?.reasoning ?? heuristicFamily?.supportsThinking,
-    supportsTemperature: runtimeTemperature ?? override?.supportsTemperature ?? snapshotEntry?.temperature,
-    supportsTopP: runtimeTopP ?? override?.supportsTopP,
-    contextWindow: snapshotEntry?.limit?.context,
-    maxOutputTokens: runtimeMaxOutputTokens ?? snapshotEntry?.limit?.output,
-    toolCall: runtimeToolCall ?? snapshotEntry?.toolCall,
-    modalities: runtimeModalities ?? snapshotEntry?.modalities,
-    diagnostics: {
-      resolutionMode,
-      canonicalization: {
-        source: canonicalization.source,
-        ...(canonicalization.ruleID ? { ruleID: canonicalization.ruleID } : {}),
+  return applyRegistryModelFacts(
+    {
+      requestedModelID: canonicalization.requestedModelID,
+      canonicalModelID: canonicalization.canonicalModelID,
+      family: snapshotEntry?.family ?? heuristicFamily?.family,
+      variants: runtimeVariants ?? providerOverride?.variants ?? override?.variants ?? heuristicFamily?.variants,
+      reasoningEfforts:
+        providerOverride?.reasoningEfforts ?? override?.reasoningEfforts ?? heuristicFamily?.reasoningEfforts,
+      reasoning: runtimeReasoning ?? snapshotEntry?.reasoning,
+      supportsThinking:
+        override?.supportsThinking ?? runtimeThinking ?? snapshotEntry?.reasoning ?? heuristicFamily?.supportsThinking,
+      supportsTemperature: runtimeTemperature ?? override?.supportsTemperature ?? snapshotEntry?.temperature,
+      supportsTopP: runtimeTopP ?? override?.supportsTopP,
+      contextWindow: snapshotEntry?.limit?.context,
+      maxOutputTokens: runtimeMaxOutputTokens ?? snapshotEntry?.limit?.output,
+      toolCall: runtimeToolCall ?? snapshotEntry?.toolCall,
+      modalities: runtimeModalities ?? snapshotEntry?.modalities,
+      diagnostics: {
+        resolutionMode,
+        canonicalization: {
+          source: canonicalization.source,
+          ...(canonicalization.ruleID ? { ruleID: canonicalization.ruleID } : {}),
+        },
+        snapshot: { source: snapshotSource },
+        family: { source: familySource },
+        variants: { source: variantsSource },
+        reasoningEfforts: { source: reasoningEffortsSource },
+        reasoning: { source: reasoningSource },
+        supportsThinking: { source: supportsThinkingSource },
+        supportsTemperature: { source: supportsTemperatureSource },
+        supportsTopP: { source: supportsTopPSource },
+        contextWindow: { source: contextWindowSource },
+        maxOutputTokens: { source: maxOutputTokensSource },
+        toolCall: { source: toolCallSource },
+        modalities: { source: modalitiesSource },
       },
-      snapshot: { source: snapshotSource },
-      family: { source: familySource },
-      variants: { source: variantsSource },
-      reasoningEfforts: { source: reasoningEffortsSource },
-      reasoning: { source: reasoningSource },
-      supportsThinking: { source: supportsThinkingSource },
-      supportsTemperature: { source: supportsTemperatureSource },
-      supportsTopP: { source: supportsTopPSource },
-      contextWindow: { source: contextWindowSource },
-      maxOutputTokens: { source: maxOutputTokensSource },
-      toolCall: { source: toolCallSource },
-      modalities: { source: modalitiesSource },
     },
-  }, input.registryModel)
+    input.registryModel,
+  )
 }
