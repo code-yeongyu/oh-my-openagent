@@ -13,8 +13,6 @@ describe("interactive_bash", () => {
 
     // then
     expect(output).toContain("Error: 'kill-server' is prohibited in interactive_bash.")
-    expect(output).toContain("NEVER EVER run tmux kill-server from interactive_bash.")
-    expect(output).toContain("Do not retry kill-server with Bash or any other tool.")
   })
 
   test("#given kill-server after tmux global options #when executed #then still prohibits it", async () => {

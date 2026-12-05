@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/transport.ts
 import { lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
@@ -126,7 +127,7 @@ export const listenLocal = async (
     const path = join(stateDir, SOCKET_FILE);
     removeStaleSocket(path);
     await listen(server, { path });
-    await secure(path, "socket");
+    await secure(path, "socket", "created");
   }
   return {
     accepted: () => accepted,

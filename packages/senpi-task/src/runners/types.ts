@@ -5,6 +5,7 @@ import type { EffectiveModel } from "./pinned-model-equivalence"
 import type { TaskRecord } from "../state"
 import type { HostTurnReconciliation } from "./rpc-host/reconcile-turn"
 import type { NativeRunPause } from "../pause/native-child-pause"
+import type { PendingWorkEvidence } from "./pending-async-work"
 
 export type RpcSwitchSessionResult = { readonly cancelled: boolean }
 
@@ -19,7 +20,18 @@ export type RpcSpawnSpec = {
   readonly memberEnv?: Readonly<Record<string, string>>
 }
 
-export type RpcRunnerSpec = {
+// The agent persona an out-of-process child must get, as an in-process child gets it through its
+// session options: as senpi flags for its own process (rpc/persona-args.ts), or as
+// `open_session.persona` for a daemon-hosted session (rpc-host/session-transport.ts).
+export type RpcPersona = {
+  readonly instructions?: string
+  readonly toolAllowlist?: readonly string[]
+  readonly toolDenylist?: readonly string[]
+  readonly memberScopedToolNames?: readonly string[]
+}
+
+export type RpcRunnerSpec = RpcPersona & {
+  readonly probeProviderRequest?: boolean
   readonly taskStoreDir?: string
   readonly task_id: string
   readonly cwd: string
@@ -41,8 +53,8 @@ export type RpcRunnerSpec = {
   // The resolved variant the child must apply as its thinking level (`--thinking`).
   readonly variant?: string
   // The child's own fallback chain after `model`, as `provider/model[:thinking]` selectors in try order.
-  // A daemon-hosted child sends it as `open_session.retryFallback` when the host advertises
-  // `retry_fallback_profile` (#9512); the per-child process runner does not carry it.
+  // A daemon-hosted child sends it as `open_session.retryFallback` (#9512) and a per-child process as
+  // `set_retry_fallback` (#9582); a child whose engine cannot hold it is never started (#12006).
   readonly fallbackModels?: readonly string[]
   // Extension entry paths the child must load (`-e`). The child is spawned with `--no-extensions` and
   // then ONLY these are loaded, so a keyless local provider (or a production `-e` extension) the parent
@@ -57,6 +69,8 @@ export type RpcRunnerSpec = {
   // The delegating turn's W3C traceparent, read back the same two ways (per-child env or daemon session
   // context) so the child's turn spans continue the parent's trace.
   readonly traceparent?: string
+  // The parent's approval mode a separate-process child launches with (`--permission-preset`, #6189 F2c).
+  readonly permissionPreset?: string
 }
 
 export type ChildEventListener = (event: AgentSessionEvent) => void
@@ -125,7 +139,9 @@ export type RpcChildHandle = ChildHandle & {
   // Fires when the child starts a run on its own after its turn settled (omo#9069).
   onSelfResumed?(listener: () => void): () => void
   // A revival found the turn already finished in the transcript: settle it with that answer (omo#9069).
-  adoptFinishedTurn?(finalResponse: string): Promise<void>
+  // `evidence`: what the transcript records about the child's own async work after that answer; work
+  // still pending makes it an interim note held on that work, never the result (omo#10487).
+  adoptFinishedTurn?(finalResponse: string, evidence: PendingWorkEvidence): Promise<void>
   switchSession?(sessionPath: string): Promise<RpcSwitchSessionResult>
   getEntries?(since?: string): Promise<RpcEntriesResult>
   terminate(options?: TerminateOptions): Promise<void>

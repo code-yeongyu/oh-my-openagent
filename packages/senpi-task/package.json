@@ -29,6 +29,10 @@
       "types": "./src/model-chains/index.ts",
       "import": "./src/model-chains/index.ts"
     },
+    "./model-decorators": {
+      "types": "./src/senpi/model-decorators.ts",
+      "import": "./src/senpi/model-decorators.ts"
+    },
     "./category-shadow": {
       "types": "./src/agents/category-shadow.ts",
       "import": "./src/agents/category-shadow.ts"
@@ -75,6 +79,7 @@
     "@oh-my-opencode/skills-loader-core": "workspace:*",
     "@oh-my-opencode/delegate-core": "workspace:*",
     "@oh-my-opencode/isolation-core": "workspace:*",
+    "@oh-my-opencode/memory-core": "workspace:*",
     "@oh-my-opencode/model-core": "workspace:*",
     "@oh-my-opencode/omo-config-core": "workspace:*",
     "@oh-my-opencode/team-core": "workspace:*",
@@ -82,8 +87,8 @@
     "typebox": "1.3.34"
   },
   "peerDependencies": {
-    "@code-yeongyu/senpi": "2026.11.2-1",
-    "@earendil-works/pi-tui": "2026.11.2-1",
+    "@code-yeongyu/senpi": "2026.12.5",
+    "@earendil-works/pi-tui": "2026.12.5",
     "typebox": "*"
   },
   "peerDependenciesMeta": {
@@ -98,8 +103,8 @@
     }
   },
   "devDependencies": {
-    "@code-yeongyu/senpi": "2026.11.2-1",
-    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.11.2-1",
+    "@code-yeongyu/senpi": "2026.12.5",
+    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.5",
     "typebox": "1.3.34"
   },
   "sideEffects": false

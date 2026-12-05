@@ -52,22 +52,30 @@ export function resolvePackageDir(packageName: string): string | undefined {
   return packageJsonPath === undefined ? undefined : dirname(packageJsonPath)
 }
 
-function readPackageDependencies(packageDir: string): readonly string[] {
-  const manifest: unknown = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"))
-  if (typeof manifest !== "object" || manifest === null) {
-    throw new Error(`package manifest is not an object: ${join(packageDir, "package.json")}`)
-  }
-  const dependencies = Reflect.get(manifest, "dependencies")
-  if (dependencies === undefined) return []
-  if (typeof dependencies !== "object" || dependencies === null || Array.isArray(dependencies)) {
-    throw new Error(`package manifest dependencies are not an object: ${join(packageDir, "package.json")}`)
-  }
-  return Object.keys(dependencies).sort()
+interface PackageDependency {
+  readonly name: string
+  readonly optional: boolean
 }
 
-interface PackageIdentity {
-  readonly name: string
-  readonly version: string
+function readDependencyMap(manifest: object, field: string, manifestPath: string): readonly string[] {
+  const dependencies = Reflect.get(manifest, field)
+  if (dependencies === undefined || dependencies === null) return []
+  if (typeof dependencies !== "object" || Array.isArray(dependencies)) {
+    throw new Error(`package manifest ${field} are not an object: ${manifestPath}`)
+  }
+  return Object.keys(dependencies)
+}
+
+/** `dependencies` and `optionalDependencies`, as senpi's own codemode sidecar copier walks them. */
+function readPackageDependencies(packageDir: string): readonly PackageDependency[] {
+  const manifestPath = join(packageDir, "package.json")
+  const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"))
+  if (typeof manifest !== "object" || manifest === null) {
+    throw new Error(`package manifest is not an object: ${manifestPath}`)
+  }
+  const optional = new Set(readDependencyMap(manifest, "optionalDependencies", manifestPath))
+  const names = new Set([...readDependencyMap(manifest, "dependencies", manifestPath), ...optional])
+  return [...names].sort().map((name) => ({ name, optional: optional.has(name) }))
 }
 
 function dependencyManifestPath(packageDir: string, dependencyName: string): string {
@@ -75,40 +83,78 @@ function dependencyManifestPath(packageDir: string, dependencyName: string): str
   return packageRequire.resolve(`${dependencyName}/package.json`)
 }
 
-function readPackageIdentity(manifestPath: string): PackageIdentity {
-  const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"))
-  if (typeof manifest !== "object" || manifest === null) {
-    throw new Error(`package manifest is not an object: ${manifestPath}`)
-  }
-  const name = Reflect.get(manifest, "name")
-  const version = Reflect.get(manifest, "version")
-  if (typeof name !== "string" || typeof version !== "string") {
-    throw new Error(`package manifest has no string name and version: ${manifestPath}`)
-  }
-  return { name, version }
+const RUNTIME_MANIFEST_EXPORT = "./runtime-manifest.json"
+
+function exportTarget(packageJson: unknown): string | undefined {
+  const exportsMap: unknown =
+    typeof packageJson === "object" && packageJson !== null ? Reflect.get(packageJson, "exports") : undefined
+  const entry: unknown =
+    typeof exportsMap === "object" && exportsMap !== null ? Reflect.get(exportsMap, RUNTIME_MANIFEST_EXPORT) : undefined
+  const target: unknown = typeof entry === "object" && entry !== null ? Reflect.get(entry, "default") : entry
+  return typeof target === "string" ? target : undefined
 }
 
-function resolveDependencyIdentity(
-  packageDir: string,
-  dependencyName: string,
-): PackageIdentity | undefined {
-  try {
-    return readPackageIdentity(dependencyManifestPath(packageDir, dependencyName))
-  } catch (error) {
-    if (isUnresolvable(error)) return undefined
-    throw error
+/**
+ * The specifiers the installed engine's extension loader serves to extensions: `extensionModules` in the engine's
+ * public `./runtime-manifest.json` export, which senpi's bundle build writes from the loader's own table (senpi#7662).
+ * Senpi's per-file `dist/` tree is never read. Anything the manifest does not state exactly fails the build.
+ */
+export function engineServedSpecifiers(hostPackageDir = senpiPackageDir): ReadonlySet<string> {
+  const packageJsonPath = join(hostPackageDir, "package.json")
+  const target = exportTarget(JSON.parse(readFileSync(packageJsonPath, "utf8")))
+  if (target === undefined) {
+    throw new Error(
+      `cannot read the engine's extension module table: ${packageJsonPath} has no ${RUNTIME_MANIFEST_EXPORT} export`,
+    )
   }
+  const manifestPath = join(hostPackageDir, target)
+  const fail = (reason: string): never => {
+    throw new Error(`cannot read the engine's extension module table from ${manifestPath}: ${reason}`)
+  }
+  if (!existsSync(manifestPath)) return fail("the runtime manifest does not exist")
+  const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"))
+  const modules: unknown =
+    typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "extensionModules") : undefined
+  if (!Array.isArray(modules)) return fail("it has no extensionModules list")
+  if (modules.length === 0) return fail("extensionModules is empty")
+  return new Set(
+    modules.map((specifier: unknown) =>
+      typeof specifier === "string" && specifier !== "" ? specifier : fail("extensionModules has a non-string entry"),
+    ),
+  )
+}
+
+function packageRoot(specifier: string): string {
+  return specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/")
+}
+
+/** The packages the engine serves whole: a served subpath alone (typebox/value) does not provide the package. */
+export function engineServedPackages(hostPackageDir = senpiPackageDir): ReadonlySet<string> {
+  return new Set(
+    [...engineServedSpecifiers(hostPackageDir)].filter((specifier) => packageRoot(specifier) === specifier),
+  )
 }
 
 function packageDependencySources(
   packageDir: string,
   targetRoot: string,
-  dependencyNames: readonly string[],
+  dependencies: readonly PackageDependency[],
+  served: ReadonlySet<string>,
   ancestors: ReadonlySet<string>,
 ): SidecarSource[] {
   const sources: SidecarSource[] = []
-  for (const dependencyName of dependencyNames) {
-    const dependencyManifest = dependencyManifestPath(packageDir, dependencyName)
+  for (const { name: dependencyName, optional } of dependencies) {
+    if (served.has(dependencyName)) continue
+    let dependencyManifest: string
+    try {
+      dependencyManifest = dependencyManifestPath(packageDir, dependencyName)
+    } catch (error) {
+      if (optional && isUnresolvable(error)) continue
+      throw error
+    }
     const dependencyDir = dirname(dependencyManifest)
     const realDependencyDir = realpathSync(dependencyDir)
     if (ancestors.has(realDependencyDir)) continue
@@ -120,37 +166,33 @@ function packageDependencySources(
       const assetPath = relative(dependencyDir, from).split(sep).join("/")
       sources.push({ from, to: `${dependencyTarget}/${assetPath}`, required: true })
     }
-    sources.push(...packageDependencySources(
-      dependencyDir,
-      dependencyTarget,
-      readPackageDependencies(dependencyDir),
-      new Set([...ancestors, realDependencyDir]),
-    ))
+    sources.push(
+      ...packageDependencySources(
+        dependencyDir,
+        dependencyTarget,
+        readPackageDependencies(dependencyDir),
+        served,
+        new Set([...ancestors, realDependencyDir]),
+      ),
+    )
   }
   return sources
 }
 
+/**
+ * codemode's runtime dependency closure, staged beside it in the binary. A dependency is skipped only when the engine's
+ * extension loader serves it (engineServedPackages); an optional dependency that is not installed is skipped too.
+ */
 export function codemodeRuntimeDependencySources(
   codemodeDir: string,
   hostPackageDir = senpiPackageDir,
 ): SidecarSource[] {
-  const hostDependencies = new Set(readPackageDependencies(hostPackageDir))
-  const externalDependencies = readPackageDependencies(codemodeDir)
-    .filter((dependencyName) => {
-      if (!hostDependencies.has(dependencyName)) return true
-      const codemodeIdentity = resolveDependencyIdentity(codemodeDir, dependencyName)
-      if (codemodeIdentity === undefined) {
-        throw new Error(`codemode dependency is not installed: ${dependencyName}`)
-      }
-      const hostIdentity = resolveDependencyIdentity(hostPackageDir, dependencyName)
-      if (hostIdentity === undefined) return true
-      return codemodeIdentity.name !== hostIdentity.name || codemodeIdentity.version !== hostIdentity.version
-    })
   const targetRoot = "node_modules/@code-yeongyu/senpi-codemode"
   return packageDependencySources(
     codemodeDir,
     targetRoot,
-    externalDependencies,
+    readPackageDependencies(codemodeDir),
+    engineServedPackages(hostPackageDir),
     new Set([realpathSync(codemodeDir)]),
   )
 }
