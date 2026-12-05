@@ -74,8 +74,9 @@ export function disposeCodexInstallSandboxes(): void {
   liveSandboxRoots.clear()
 }
 
-export function createCodexInstallSandbox(name = "sandbox"): CodexInstallSandbox {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), `omo-codex-${name}-`)))
+// parentDir: where the root is created; a test whose unix socket lives under codexHome passes a short one.
+export function createCodexInstallSandbox(name = "sandbox", parentDir = tmpdir()): CodexInstallSandbox {
+  const root = realpathSync(mkdtempSync(join(parentDir, `omo-codex-${name}-`)))
   liveSandboxRoots.add(root)
   const home = join(root, "home")
   const codexHome = join(home, ".codex")

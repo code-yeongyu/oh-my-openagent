@@ -1,14 +1,15 @@
 /// <reference path="../../../../bun-test.d.ts" />
 /// <reference types="bun-types" />
 
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findRepoRoot, findRepoRootFromImporter, resolveCodexInstallerBinDir, runCodexInstaller } from "./install-codex"
 import { createRepoWithBuiltComponentBins } from "./install-codex-test-fixtures"
-import { findMissingSpawnedScripts } from "./spawned-script-targets"
+import { findMissingSpawnedScripts, type SpawnedCommandInvocation } from "./spawned-script-targets"
 import {
+  legacyDaemonTempRoot,
   liveLegacyEndpointFor,
   startLegacyDaemonProcess,
   stopChild,
@@ -20,6 +21,40 @@ import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../s
 const INSTALL_CODEX_INTEGRATION_TEST_TIMEOUT_MS = process.platform === "win32" ? 120_000 : 20_000
 
 const skipAstGrepInstall = async () => ({ kind: "skipped" as const, reason: "test" })
+
+// The repository's own built plugin is the only payload the shipped-layout contracts can be checked against, and
+// installing it copies the whole plugin tree twice (cache and marketplace snapshot). One real install serves every
+// case that needs that payload, so a loaded host pays for it once per file; the other cases install the lightweight
+// fixture repo, which exercises the same installer code.
+interface RealInstall {
+  readonly codexHome: string
+  readonly repoRoot: string
+  readonly result: Awaited<ReturnType<typeof runCodexInstaller>>
+  readonly invocations: readonly SpawnedCommandInvocation[]
+}
+let realInstall: Promise<RealInstall> | undefined
+function installRealRepoOnce(): Promise<RealInstall> {
+  realInstall ??= (async () => {
+    const sandbox = createCodexInstallSandbox("install-codex-real")
+    const codexHome = sandbox.codexHome
+    const repoRoot = process.cwd()
+    const legacyCacheRoot = join(codexHome, "plugins", "cache", "code-yeongyu-codex-plugins", "omo", "0.1.0")
+    await mkdir(legacyCacheRoot, { recursive: true })
+    await writeFile(join(legacyCacheRoot, ".mcp.json"), JSON.stringify({ mcpServers: { lsp: { args: ["old-lsp"] } } }))
+    const invocations: SpawnedCommandInvocation[] = []
+    const result = await runCodexInstaller(
+      sandbox.options({
+        repoRoot,
+        astGrepInstaller: skipAstGrepInstall,
+        runCommand: async (command, args) => {
+          invocations.push({ command, args: [...args] })
+        },
+      }),
+    )
+    return { codexHome, repoRoot, result, invocations }
+  })()
+  return realInstall
+}
 
 async function listRelativeFiles(root: string, prefix = ""): Promise<string[]> {
   const entries = await readdir(join(root, prefix), { withFileTypes: true })
@@ -39,24 +74,31 @@ function formatTomlString(value: string): string {
   return JSON.stringify(value)
 }
 
-afterEach(disposeCodexInstallSandboxes)
-
 describe("install-codex", () => {
-  test("#given npm platform binary package #when resolving vendored repo root #then finds sibling wrapper package", async () => {
-    // given
-    const nodeModules = await mkdtemp(join(tmpdir(), "omo-codex-node-modules-"))
-    const importerDir = join(nodeModules, "oh-my-openagent-darwin-arm64", "bin")
-    const wrapperRoot = join(nodeModules, "oh-my-openagent")
-    await mkdir(join(importerDir), { recursive: true })
-    await mkdir(join(wrapperRoot, "packages", "omo-codex", "plugin", ".codex-plugin"), { recursive: true })
-    await writeFile(join(wrapperRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"), "{}")
+  // Disposed once per file, not per test: the memoized real install's sandbox serves several cases.
+  afterAll(disposeCodexInstallSandboxes)
 
-    // when
-    const repoRoot = findRepoRootFromImporter(importerDir)
+  test.each([
+    ["oh-my-openagent-darwin-arm64", "oh-my-openagent"],
+    ["oh-my-opencode-darwin-arm64", "oh-my-opencode"],
+  ])(
+    "#given npm platform binary package %s #when resolving vendored repo root #then finds sibling %s carrying the plugin",
+    async (platformPackage, carrierPackage) => {
+      // given
+      const nodeModules = await mkdtemp(join(tmpdir(), "omo-codex-node-modules-"))
+      const importerDir = join(nodeModules, platformPackage, "bin")
+      const carrierRoot = join(nodeModules, carrierPackage)
+      await mkdir(join(importerDir), { recursive: true })
+      await mkdir(join(carrierRoot, "packages", "omo-codex", "plugin", ".codex-plugin"), { recursive: true })
+      await writeFile(join(carrierRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"), "{}")
 
-    // then
-    expect(repoRoot).toBe(wrapperRoot)
-  })
+      // when
+      const repoRoot = findRepoRootFromImporter(importerDir)
+
+      // then
+      expect(repoRoot).toBe(carrierRoot)
+    },
+  )
 
   test("#given wrapper root env #when resolving vendored repo root #then prefers wrapper package root", async () => {
     // given
@@ -136,25 +178,9 @@ describe("install-codex", () => {
   test(
     "#given codex installer #when installing omo #then registers local marketplace and cached plugin",
     async () => {
-      // given
-      const sandbox = createCodexInstallSandbox("install-codex")
-      const codexHome = sandbox.codexHome
-      const repoRoot = process.cwd()
-      const legacyCacheRoot = join(codexHome, "plugins", "cache", "code-yeongyu-codex-plugins", "omo", "0.1.0")
-      await mkdir(legacyCacheRoot, { recursive: true })
-      await writeFile(
-        join(legacyCacheRoot, ".mcp.json"),
-        JSON.stringify({ mcpServers: { lsp: { args: ["old-lsp"] } } }),
-      )
-
-      // when
-      const first = await runCodexInstaller(
-        sandbox.options({
-          repoRoot,
-          astGrepInstaller: skipAstGrepInstall,
-          runCommand: async () => undefined,
-        }),
-      )
+      // given a Codex home holding the retired code-yeongyu-codex-plugins cache
+      // when the repository's own plugin is installed into it
+      const { codexHome, repoRoot, result: first } = await installRealRepoOnce()
 
       // then
       expect(first.marketplaceName).toBe("sisyphuslabs")
@@ -256,27 +282,8 @@ describe("install-codex", () => {
   test(
     "#given codex installer #when installing omo #then never spawns a repo script that is not shipped",
     async () => {
-      // given
-      const sandbox = createCodexInstallSandbox("install-codex")
-      const home = await mkdtemp(join(tmpdir(), "omo-codex-user-home-sot-"))
-      const repoRoot = process.cwd()
-      const invocations: Array<{
-        readonly command: string
-        readonly args: readonly string[]
-        readonly home: string | undefined
-      }> = []
-
-      // when
-      await runCodexInstaller(
-        sandbox.options({
-          repoRoot,
-          astGrepInstaller: skipAstGrepInstall,
-          env: { HOME: home },
-          runCommand: async (command, args, options) => {
-            invocations.push({ command, args: [...args], home: options.env?.HOME })
-          },
-        }),
-      )
+      // given / when the repository's own plugin is installed, recording every command it would spawn
+      const { invocations, repoRoot } = await installRealRepoOnce()
 
       // then
       const missingScripts = await findMissingSpawnedScripts({ invocations, repoRoot })
@@ -289,7 +296,7 @@ describe("install-codex", () => {
     "#given repoRoot without root CLI dist #when installing omo #then warns about the skipped omo runtime wrapper",
     async () => {
       // given
-      const sandbox = createCodexInstallSandbox("install-codex")
+      const sandbox = createCodexInstallSandbox("install-codex-no-dist")
       const binDir = sandbox.binDir
       const repoRoot = await createRepoWithBuiltComponentBins({ includeRootCliDist: false })
       const logs: string[] = []
@@ -320,8 +327,8 @@ describe("install-codex", () => {
     "#given a live unverifiable legacy daemon dir #when installing omo #then it warns and does not copy legacy IPC state into the OMO home",
     async () => {
       // given
-      // The legacy daemon's unix socket lives under this codexHome, so the sandbox root keeps the path short enough.
-      const sandbox = createCodexInstallSandbox("legacy-daemon")
+      // The legacy daemon's unix socket lives under this codexHome, so the sandbox is rooted where the path stays short.
+      const sandbox = createCodexInstallSandbox("legacy-daemon", legacyDaemonTempRoot())
       const codexHome = sandbox.codexHome
       const home = sandbox.home
       const endpoint = liveLegacyEndpointFor({ codexHome, version: "0.1.0" })
@@ -339,10 +346,9 @@ describe("install-codex", () => {
         // when
         await runCodexInstaller(
           sandbox.options({
-            repoRoot: process.cwd(),
+            repoRoot: await createRepoWithBuiltComponentBins(),
             astGrepInstaller: skipAstGrepInstall,
             runCommand: async () => undefined,
-            env: { HOME: home },
             log: (line) => logs.push(line),
           }),
         )
@@ -367,9 +373,9 @@ describe("install-codex", () => {
     "#given autonomous permissions requested #when installing omo #then writes Codex autonomy settings",
     async () => {
       // given
-      const sandbox = createCodexInstallSandbox("install-codex")
+      const sandbox = createCodexInstallSandbox("install-codex-autonomous")
       const codexHome = sandbox.codexHome
-      const repoRoot = process.cwd()
+      const repoRoot = await createRepoWithBuiltComponentBins()
 
       // when
       await runCodexInstaller(

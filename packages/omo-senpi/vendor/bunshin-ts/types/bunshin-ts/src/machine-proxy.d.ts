@@ -43,22 +43,6 @@ export type WriteCall = MachineCall & {
         readonly createParentDirs?: boolean;
     } | undefined;
 };
-export type PushTreeCall = MachineCall & {
-    readonly localDir: string;
-    readonly remotePath: string;
-    readonly options?: {
-        readonly ignore?: readonly string[];
-        readonly clean?: boolean;
-    } | undefined;
-};
-export type PullTreeCall = MachineCall & {
-    readonly remotePath: string;
-    readonly localDir: string;
-    readonly options?: {
-        readonly ignore?: readonly string[];
-        readonly include?: readonly string[];
-    } | undefined;
-};
 /** Hub-side operations the proxies delegate to; supplied by the connected client that owns the transport. */
 export type MachineProxyHost = {
     /** Projected onto every proxy as `transport`. */
@@ -69,8 +53,6 @@ export type MachineProxyHost = {
     read(call: ReadCall): Promise<Uint8Array>;
     readHandle(call: ReadCall): Promise<ReadHandle>;
     readText(call: ReadCall): Promise<string>;
-    pushTree(call: PushTreeCall): Promise<unknown>;
-    pullTree(call: PullTreeCall): Promise<unknown>;
     write(call: WriteCall): Promise<MachineWriteResult>;
     tool(machineId: string, capability: string, boundOptions: MachineCallOptions): ((args?: unknown, callOptions?: MachineCallOptions) => Promise<unknown>) | undefined;
     createTaskContext(taskId: string, options?: MachineTaskOptions): ProxyTaskContext;

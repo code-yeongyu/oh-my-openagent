@@ -1,5 +1,12 @@
 import type { ThreadAddressEntry } from "../addressing"
-import { rowFolder, rowStatus, type RemoteListing, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
+import {
+  rowCreatedAt,
+  rowFolder,
+  rowStatus,
+  type RemoteListing,
+  type RemoteSessionRow,
+  type RemoteThreadSurface,
+} from "./ports"
 
 // Decision 0027 section 1: the relay transport's address book. The account listing becomes entries of the SAME shape the
 // local book yields, so one resolver judges local and remote threads together: an exact durable id, then an account
@@ -16,7 +23,7 @@ export function relayAddressEntry(row: RemoteSessionRow, aliases?: readonly stri
     name: row.title,
     status: rowStatus(row),
     cwd: rowFolder(row),
-    created_at: updated,
+    created_at: rowCreatedAt(row),
     updated_at: updated,
     device: row.device,
     ...(aliases === undefined ? {} : { aliases }),
@@ -76,5 +83,13 @@ export async function deviceListing(remote: RemoteThreadSurface, device: string)
  */
 const REMOTE_NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
 /** No state at all = no device service is installed on this device: the relay is not set up either. */
-export const remoteNotSetUp = (state: unknown): boolean =>
+const remoteNotSetUp = (state: unknown): boolean =>
   state === undefined || (typeof state === "string" && REMOTE_NOT_SET_UP.has(state))
+
+// The remoteReady causes that can mean "not set up" (#15689); a plan without the relay never does.
+const UNREACHED: ReadonlySet<string> = new Set(["host_unavailable", "device_service_unavailable", "signed_out"])
+/** Whether a remoteReady refusal only says no relay is set up here, so a local address miss stays a local miss. */
+export const relayNotSetUp = (failure: {
+  readonly code: string
+  readonly details?: Readonly<Record<string, unknown>> | undefined
+}): boolean => UNREACHED.has(failure.code) && remoteNotSetUp(failure.details?.["state"])
