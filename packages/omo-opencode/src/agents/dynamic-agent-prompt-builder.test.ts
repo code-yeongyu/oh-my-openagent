@@ -74,21 +74,25 @@ describe("buildUltraworkSection", () => {
 })
 
 describe("buildParallelDelegationSection", () => {
-  const deepCategory: AvailableCategory = { name: "deep-low", description: "SENTINEL_DEEP" }
+  // #10114: unspecified-low is the default delegation lane and deep-low is retired as one, so the
+  // section turns on for unspecified-low and no longer for a deep-low-only category set.
+  const lowCategory: AvailableCategory = { name: "unspecified-low", description: "SENTINEL_LOW" }
   const highCategory: AvailableCategory = { name: "unspecified-high", description: "SENTINEL_HIGH" }
+  const deepLowCategory: AvailableCategory = { name: "deep-low", description: "SENTINEL_DEEP_LOW" }
   const otherCategory: AvailableCategory = { name: "quick", description: "SENTINEL_QUICK" }
 
   it("enables only the non-Claude delegation-category branches", () => {
-    const deepResult = buildParallelDelegationSection("google/gemini-3.1-pro", [deepCategory])
+    const lowResult = buildParallelDelegationSection("google/gemini-3.1-pro", [lowCategory])
     const highResult = buildParallelDelegationSection("openai/gpt-5.4", [highCategory])
 
-    const claudeResult = buildParallelDelegationSection("anthropic/CLAUDE-opus-4-7", [deepCategory])
+    const claudeResult = buildParallelDelegationSection("anthropic/CLAUDE-opus-4-7", [lowCategory])
+    const deepLowOnlyResult = buildParallelDelegationSection("openai/gpt-5.4", [deepLowCategory])
     const unrelatedCategoryResult = buildParallelDelegationSection("openai/gpt-5.4", [otherCategory])
 
-    expect(deepResult).toBe(highResult)
-    expect(deepResult).not.toBe(claudeResult)
-    expect(deepResult).not.toBe(unrelatedCategoryResult)
+    expect(highResult).not.toBe("")
+    expect(lowResult).toBe(highResult)
     expect(claudeResult).toBe("")
+    expect(deepLowOnlyResult).toBe("")
     expect(unrelatedCategoryResult).toBe("")
   })
 })

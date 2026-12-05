@@ -97,7 +97,7 @@ function routingFindings(input: PolicyInput): PolicyFinding[] {
         rule: "deep_low_changed",
         severity: "block",
         path: change.path,
-        message: "deep-low is the default deep lane; changing its routing moves most deep work",
+        message: "changing deep-low routing moves every task already routed to that lane",
         next_action: "ask the user before changing deep-low routing",
       })
   }

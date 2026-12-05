@@ -40,7 +40,7 @@ Want more control? Run `/ulw-plan` for interview-based planning, then `/ulw-exec
 You don't have to know model names to get a good main agent. Pick a profile by intent and omo picks the model:
 
 - **Capable**: the strongest generalist you have. Claude Fable 5.2, then Claude Fable 5.1, then Claude Opus 5.5, then Kimi K3, then GLM 5.3.
-- **Deep work**: maximum reasoning for hard problems. GPT-6.2 Astra for the hardest calls, GPT-6.2 Sol for the default deep lane.
+- **Deep work**: maximum reasoning for hard problems. GPT-6.2 Astra for the hardest calls, GPT-6.2 Sol for the `deep-low` lane.
 
 Set one key in `omo.json`:
 
