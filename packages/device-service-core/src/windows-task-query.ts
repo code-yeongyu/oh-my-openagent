@@ -6,7 +6,7 @@ $ErrorActionPreference = 'stop'
 $service = New-Object -ComObject Schedule.Service
 $service.Connect()
 try {
-  $task = $service.GetFolder('\OmO').GetTask('RelayDaemon')
+  $task = $service.GetFolder('\\OmO').GetTask('RelayDaemon')
 } catch {
   $e = $_.Exception
   while ($null -ne $e.InnerException) { $e = $e.InnerException }

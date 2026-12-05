@@ -1,4 +1,4 @@
-import { readPendingDeviceServiceUpdate } from "../../device-service-core/src/index"
+import { readPendingDeviceServiceUpdate, WINDOWS_RELAY_TASK_ENABLE_COMMAND } from "../../device-service-core/src/index"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -30,7 +30,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
     const deps: RemoteCommandDependencies = {
       accountShow: signedIn,
       stateDir,
-      readPendingUpdate: readPendingDeviceServiceUpdate,
+      readPendingUpdate: (dir, running) => readPendingDeviceServiceUpdate(dir, running, "windows-x64"),
       connect: async () => {
         throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" })
       },
@@ -52,11 +52,12 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
       write: () => undefined,
       error: (line) => err.push(line),
       windowsTaskState: "disabled",
+      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
     }
     const code = await runLocalRemoteVerb(deps, parse(["status"]))
     expect(code).toBe(REMOTE_EXIT.unavailable)
     expect(err.join("\n")).toContain("scheduled task (\\OmO\\RelayDaemon) is disabled")
-    expect(err.join("\n")).toContain("schtasks /Change")
+    expect(err.join("\n")).toContain(WINDOWS_RELAY_TASK_ENABLE_COMMAND)
   })
 
   test("omo#16139: reports running vs downloaded version in human and JSON status", async () => {
@@ -84,7 +85,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
     const base: Omit<RemoteCommandDependencies, "output"> = {
       accountShow: signedIn,
       stateDir,
-      readPendingUpdate: readPendingDeviceServiceUpdate,
+      readPendingUpdate: (dir, running) => readPendingDeviceServiceUpdate(dir, running, "windows-x64"),
       connect: async () => {
         throw new Error("unused")
       },

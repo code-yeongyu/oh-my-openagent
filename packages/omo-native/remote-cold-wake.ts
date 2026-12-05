@@ -10,6 +10,7 @@ import {
   runCommand,
   SessionHostLaunch,
   queryWindowsRelayTask,
+  type PendingDeviceServiceUpdate,
   readPendingDeviceServiceUpdate,
   WINDOWS_RELAY_TASK_ENABLE_COMMAND,
   type WindowsTaskState,
@@ -177,6 +178,7 @@ export async function applyColdWake(
 }
 
 export {
+  type PendingDeviceServiceUpdate,
   queryWindowsRelayTask,
   readPendingDeviceServiceUpdate,
   WINDOWS_RELAY_TASK_ENABLE_COMMAND,

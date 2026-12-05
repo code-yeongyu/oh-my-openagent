@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { compareVersions } from "./release/version.ts"
+import { type DeviceServiceHost, deviceServiceAssetName, deviceServiceHost } from "./release/release-assets.ts"
+import { compareVersions, isSemver } from "./release/version.ts"
 
 export type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
 
@@ -13,8 +14,6 @@ export type PendingDeviceServiceUpdate = {
   readonly reason?: string
 }
 
-const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
-
 const readJsonRecord = (path: string): Record<string, unknown> | undefined => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
@@ -24,59 +23,52 @@ const readJsonRecord = (path: string): Record<string, unknown> | undefined => {
   }
 }
 
-const hasServiceBinary = (dir: string): boolean => {
+const isRegularFile = (path: string): boolean => {
   try {
-    return readdirSync(dir).some((entry) => entry.startsWith("omo-device-service"))
+    return statSync(path).isFile()
   } catch {
     return false
   }
 }
 
 /**
- * Detects a downloaded or recorded device-service release newer than the currently running version (omo#16139).
- * Pure filesystem read (no subprocesses, no network).
+ * The newest device-service release staged in `<stateDir>/bin/<version>` that is newer than the running version, read
+ * from the layout acquire.ts writes (a complete release dir renamed into place, holding this host's exact asset), and the
+ * `update/update.json` record when it names that same release (omo#16139). Pure filesystem read.
  */
 export function readPendingDeviceServiceUpdate(
   stateDir: string,
-  runningVersion?: string,
+  runningVersion: string | undefined,
+  host: DeviceServiceHost | undefined = deviceServiceHost(process.platform, process.arch),
 ): PendingDeviceServiceUpdate | undefined {
+  if (host === undefined) return undefined
   const ownerVersion = readJsonRecord(join(stateDir, "owner.info"))?.["version"]
-  const running =
-    runningVersion !== undefined ? runningVersion : typeof ownerVersion === "string" ? ownerVersion : undefined
-  if (running === undefined || !SEMVER_RE.test(running)) return undefined
+  const running = runningVersion ?? (typeof ownerVersion === "string" ? ownerVersion : undefined)
+  if (running === undefined || !isSemver(running)) return undefined
 
-  let best: string | undefined
-  const binDir = join(stateDir, "bin")
-  if (existsSync(binDir)) {
-    try {
-      for (const entry of readdirSync(binDir, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !SEMVER_RE.test(entry.name)) continue
-        if (compareVersions(entry.name, running) <= 0) continue
-        if (!hasServiceBinary(join(binDir, entry.name))) continue
-        if (best === undefined || compareVersions(entry.name, best) > 0) best = entry.name
-      }
-    } catch {
-      /* ignore unreadable bin dir */
-    }
+  const asset = deviceServiceAssetName(host)
+  let staged: string | undefined
+  let entries: string[] = []
+  try {
+    entries = readdirSync(join(stateDir, "bin"))
+  } catch {
+    return undefined
   }
+  for (const version of entries) {
+    if (!isSemver(version) || compareVersions(version, running) <= 0) continue
+    if (!isRegularFile(join(stateDir, "bin", version, asset))) continue
+    if (staged === undefined || compareVersions(version, staged) > 0) staged = version
+  }
+  if (staged === undefined) return undefined
 
   const update = readJsonRecord(join(stateDir, "update", "update.json"))
-  const target = update?.["target_version"]
-  let status: string | undefined
-  let reason: string | undefined
-  if (typeof target === "string" && SEMVER_RE.test(target) && compareVersions(target, running) > 0) {
-    if (best === undefined || compareVersions(target, best) >= 0) {
-      best = target
-      if (typeof update?.["status"] === "string" && update["status"] !== "") status = update["status"]
-      if (typeof update?.["reason"] === "string" && update["reason"] !== "") reason = update["reason"]
-    }
-  }
-
-  if (best === undefined) return undefined
+  const record = update?.["target_version"] === staged ? update : undefined
+  const status = record?.["status"]
+  const reason = record?.["reason"]
   return {
-    downloadedVersion: best,
+    downloadedVersion: staged,
     runningVersion: running,
-    ...(status === undefined ? {} : { status }),
-    ...(reason === undefined ? {} : { reason }),
+    ...(typeof status === "string" && status !== "" ? { status } : {}),
+    ...(typeof reason === "string" && reason !== "" ? { reason } : {}),
   }
 }

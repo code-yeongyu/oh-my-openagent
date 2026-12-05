@@ -20,12 +20,7 @@ import {
   remoteClientForPerson,
 } from "../omo-senpi/src/components/remote/index"
 import { readAccountInProcess } from "./account-show"
-import {
-  type LocalStatus,
-  readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
-  type WindowsTaskState,
-} from "./remote-cold-wake"
+import type { LocalStatus, PendingDeviceServiceUpdate, WindowsTaskState } from "./remote-cold-wake"
 import packageJson from "./package.json" with { type: "json" }
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
@@ -82,6 +77,8 @@ export interface RemoteCommandDependencies {
   readonly localUnits?: LocalStatus
   /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
   readonly windowsTaskState?: WindowsTaskState
+  /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
+  readonly windowsTaskEnableCommand?: string
   /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
   readonly readPendingUpdate?: (stateDir: string, runningVersion: string) => PendingDeviceServiceUpdate | undefined
   /** `send <target> -`: the message text from stdin; this process's stdin by default. Test seam (omo#13905). */
@@ -353,8 +350,6 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
   }
 }
 
-const WINDOWS_RELAY_TASK_DISABLED_NOTICE =
-  'The OmO device service\'s scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE'
 const NOT_RUNNING = "The OmO device service is not running on this device."
 
 // A next action names an SDK member (B1, R7); the CLI shows the verb that runs it.
@@ -371,7 +366,9 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   if (json) dependencies.output(JSON.stringify(failure))
   const details = failure.details ?? {}
   const notRunningNotice = () =>
-    dependencies.windowsTaskState === "disabled" ? WINDOWS_RELAY_TASK_DISABLED_NOTICE : NOT_RUNNING
+    dependencies.windowsTaskState === "disabled" && dependencies.windowsTaskEnableCommand !== undefined
+      ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
+      : NOT_RUNNING
   if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
