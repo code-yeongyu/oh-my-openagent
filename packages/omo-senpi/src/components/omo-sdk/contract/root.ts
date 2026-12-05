@@ -2,6 +2,7 @@ import type { ThreadPublicInput } from "../../thread/contracts/aliases"
 import type { Static, TSchema } from "typebox"
 
 import type { CallOptions } from "./call-options"
+import type { ForeignMembers } from "../fap/types"
 import type { CallSpec, StreamResult } from "./call-spec"
 import type { ROOT_CALLS } from "./calls"
 import type { OmoStream, OmoThreadAnswer, OmoValue } from "./failure"
@@ -41,10 +42,12 @@ type Member<Spec, Key, Public = true> =
 
 type Head<Key extends string> = Key extends `${infer First}.${string}` ? First : Key
 type Rest<Key extends string, First extends string> = Key extends `${First}.${infer Tail}` ? Tail : never
+type PublicMember<K extends RootCallKey> = (K extends keyof ForeignMembers ? ForeignMembers[K] : unknown) &
+  Member<Calls[K], K>
 
 type Tree<Prefix extends string, Keys extends string> = {
   readonly [First in Head<Keys>]: First extends Keys
-    ? Member<Calls[`${Prefix}${First}` & RootCallKey], `${Prefix}${First}`>
+    ? PublicMember<`${Prefix}${First}` & RootCallKey>
     : Tree<`${Prefix}${First}.`, Rest<Keys, First>>
 }
 

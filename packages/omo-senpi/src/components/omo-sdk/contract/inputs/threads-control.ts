@@ -34,6 +34,9 @@ const FirstPrompt = Type.Optional(
 // `resume` and `all_scope` select thread_create's resume branch, which reaches threads.resume (contract row 30).
 export const ThreadsCreate = Type.Object({
   ...Type.Omit(ThreadCreateParams, ["resume"]).properties,
+  harness: Type.Optional(Type.String({ minLength: 1 })),
+  writes: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  json_schema: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   prompt: FirstPrompt,
   launch_spec: LaunchSpec,
 })

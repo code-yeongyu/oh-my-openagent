@@ -15,6 +15,7 @@ import { rootStateDir, shippedNamespaces } from "./root/shipped"
 import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
+import { loadedThreadCall } from "./root/thread-runtime-file"
 
 /**
  * What only the entry that ships the launcher library sets; never part of the public options (design 4.1). Each lazily
@@ -73,13 +74,23 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   // With no remote port of the caller's, the threads reach the account's other devices through the service stateDir names,
   // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
   return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
-    threadsServing(options, env, cwd, principal, true, assembly, {
-      version: createOmoNativeProductConfig().packageVersion,
-      origin: access.origin,
-      signedIn: access.signedIn,
-      stateDir,
-    }),
+    {
+      ...threadsServing(options, env, cwd, principal, true, assembly, {
+        version: createOmoNativeProductConfig().packageVersion,
+        origin: access.origin,
+        signedIn: access.signedIn,
+        stateDir,
+      }),
+      ...(principal.kind !== "script" ? {} : foreignServing(assembly.markerEnv?.OMO_SDK_FAP_CONFIG, cwd)),
+    },
   ])
+}
+
+function foreignServing(config: string | undefined, cwd: string): Pick<NamespaceServing, "foreignCall"> {
+  let opened: import("./fap/types").ForeignCall | undefined
+  return {
+    foreignCall: (...args) => loadedThreadCall((ops) => (opened ??= ops.delegation(config, cwd))(...args)),
+  }
 }
 
 /**

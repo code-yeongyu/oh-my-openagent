@@ -10,9 +10,11 @@ import {
 import { checkConnectorPreset } from "../../omo-sdk/root/connector-create-gate"
 import { bindThreadSession, operatorThreadCalls } from "../../omo-sdk/root/bind-thread-session"
 import { transferBacklog } from "./backlog"
+import { delegation } from "../../omo-sdk/fap/delegation"
 
 /** Internal operations shared between the thread SDK and its session adapters through the existing client sidecar. */
 export const threadOperations = {
+  delegation,
   unbuilt,
   prepareCreate,
   ATTACHMENT_REFUSAL,

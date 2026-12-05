@@ -288,6 +288,13 @@ describe("nested input at the root's boundary", async () => {
     },
     {
       key: "threads.create",
+      path: "json_schema.*",
+      mode: "copy",
+      input: (value) => ({ json_schema: { field: value } }),
+      at: (own) => (own["json_schema"] as Record<string, unknown>)["field"],
+    },
+    {
+      key: "threads.create",
       path: "metadata",
       mode: "copy",
       input: (value) => ({ metadata: value }),
@@ -494,6 +501,7 @@ describe("nested input at the root's boundary", async () => {
         "sync.enable:signal",
         "sync.recover:confirm",
         "sync.recover:signal",
+        "threads.create:json_schema.*",
         "threads.create:metadata",
         "threads.create:prompt.attachments[].bytes",
         "threads.extensions.call:args",

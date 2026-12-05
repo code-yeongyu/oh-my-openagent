@@ -241,6 +241,16 @@
   },
   {
     "key": "threads.create",
+    "name": "json_schema",
+    "kind": "object"
+  },
+  {
+    "key": "threads.create",
+    "name": "writes",
+    "kind": "array"
+  },
+  {
+    "key": "threads.create",
     "name": "prompt",
     "kind": "object"
   },

@@ -9,6 +9,34 @@ import { notImplemented } from "./not-implemented"
 type Node = Record<string, unknown>
 type Call = (...args: unknown[]) => unknown
 
+// Address routing runs on the same admitted snapshot as the member. A reserved address never goes to native
+// name resolution, including for controls which the foreign host does not implement.
+function threadCall(key: RootCallKey, native: Call, foreign: NamespaceServing["foreignCall"]): Call {
+  if (!key.startsWith("threads.")) return native
+  return (input, ...extra) => {
+    const row = input as Record<string, unknown> | undefined
+    if (
+      !row ||
+      !(
+        (key === "threads.create" && ["harness", "writes", "json_schema"].some((k) => Object.hasOwn(row, k))) ||
+        [row.thread, row.address, row.fork_from].some(
+          (target) => typeof target === "string" && target.trim().toLowerCase().startsWith("fap:"),
+        )
+      )
+    )
+      return native(input, ...extra)
+    if (foreign) return foreign(key, row, extra)
+    return {
+      kind: "error",
+      error: {
+        code: "unsupported",
+        message: "Foreign delegation is unavailable on this root.",
+        next_action: "Use the configured first-party script root.",
+      },
+    }
+  }
+}
+
 function place(tree: Node, key: string, value: unknown): void {
   const parts = key.split(".")
   const leaf = parts.pop() as string
@@ -242,6 +270,7 @@ export function assembleRoot(
 ): OmoSdkRoot {
   const tree: Node = {}
   const loads = namespaceLoads(loaders, context)
+  const foreign = servings.find((s) => s.foreignCall)?.foreignCall
   let disposed = false
   const pending = new Set<Promise<unknown>>()
   const lifecycle: Lifecycle = {
@@ -263,11 +292,16 @@ export function assembleRoot(
         ? first === undefined
           ? refusing(key, refused, servings)
           : gated(key, first, refusing(key, refused, servings), servings)
-        : member === undefined
+        : member === undefined && key === "threads.create"
           ? checked(key, notImplemented(key), servings, lifecycle)
           : serving?.legacy?.includes(key) === true
             ? legacyChecked(key, member as Call, lifecycle)
-            : checked(key, member as Call, servings, lifecycle)
+            : checked(
+                key,
+                threadCall(key, (member as Call | undefined) ?? notImplemented(key), foreign),
+                servings,
+                lifecycle,
+              )
     const gate = refused === undefined ? gates.get(key) : undefined
     place(
       tree,
