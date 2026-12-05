@@ -9,11 +9,13 @@ import {
   readRunJson,
   readRunTextTail,
   runOutcomeMatchesLedger,
+  unlinkRunArtifact,
   updateRunLedger,
   writeRunJsonAtomic,
   type RunChildExit,
   type RunOutcome,
 } from "./run-artifacts"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
 import { cleanupAndRecord, resolveFinalizationDecision } from "./run-finalization-git"
 import { settleReservationRun } from "./run-finalization-settlement"
@@ -125,6 +127,16 @@ export async function failReservationRun(
         return finalizeClaimedOutcome(context, runDir, ledger.runId)
       }
       const current = await readLedger(runDir, ledger.runId)
+      if (current.finalizeReason === REFLECTION_HOST_STOPPING) {
+        const decision: DurableFinalizationDecision = {
+          outcome: "failed",
+          reason: REFLECTION_HOST_STOPPING,
+          ...(current.finalizeDetail === undefined ? {} : { detail: current.finalizeDetail }),
+        }
+        await unlinkRunArtifact(join(runDir, "launch.json"))
+        await cleanupAndRecord(context, current, runDir)
+        return settleReservationRun(context, runDir, current, decision)
+      }
       if (options.recoverWorktreeTip === true && (await recoverUnpublishedWorktreeTip(context, runDir, current))) {
         return finalizeClaimedOutcome(context, runDir, current.runId)
       }
