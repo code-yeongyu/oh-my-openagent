@@ -2092,6 +2092,7 @@
     "packages/omo-senpi/src/components/thread/read-budget.ts",
     "packages/omo-senpi/src/components/thread/reader-file-window.ts",
     "packages/omo-senpi/src/components/thread/reader.ts",
+    "packages/omo-senpi/src/components/thread/refusal-texts-table.ts",
     "packages/omo-senpi/src/components/thread/refusal-texts.ts",
     "packages/omo-senpi/src/components/thread/remote/address-book.ts",
     "packages/omo-senpi/src/components/thread/remote/alias-registry.ts",
