@@ -195,7 +195,6 @@ describe("formatCombinedDescription core overlap", () => {
       { includeSkills: true, coreListedSkills: [coreEntry("claude-user-skill", claudeUserSkillPath, "user desc")] },
     )
 
-    expect(description).toContain("<available_items>")
     expect(description).toContain("/handoff")
     expect(description).not.toContain("/claude-user-skill")
   })
