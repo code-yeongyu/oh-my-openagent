@@ -131,6 +131,8 @@ export {
 export { createMinimalSenpiResourceLoader } from "./senpi/minimal-resource-loader"
 export type { MinimalSenpiResourceLoaderOptions } from "./senpi/minimal-resource-loader"
 export { readSettingsDefaultRoute, resolveExplicitTaskPin, splitModelDecorators } from "./senpi/explicit-pin"
+export { registryModelCapabilities, senpiModelCapabilities } from "./senpi/registry-model-capabilities"
+export type { SenpiThinkingLevelsReader } from "./senpi/registry-model-capabilities"
 export type {
   ExplicitPinFailure,
   ExplicitPinResolution,

@@ -17,7 +17,7 @@ test("#given complete Unicode and escaped oversized source #when admitted #then 
     primaryHuman: { slug: "human", aliases: [] },
   }
   const before = serializeFactsPayload(payload)
-  const model = { contextWindow: 1_048_576, maxTokens: 8192 }
+  const model = { provider: "mock", id: "mock-1", contextWindow: 1_048_576, maxTokens: 8192 }
   expect(Buffer.byteLength(before)).toBeGreaterThan(131_072)
   expect(admitOversizedFacts(payload, model)).toBe(true)
   expect(admitOversizedFacts(payload, { ...model, contextWindow: Buffer.byteLength(before) })).toBe(false)

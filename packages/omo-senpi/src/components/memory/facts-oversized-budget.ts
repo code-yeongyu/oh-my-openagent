@@ -1,4 +1,5 @@
 import { loadFactsPersona, serializeFactsPayload, type FactsPayload } from "@oh-my-opencode/memory-core"
+import { senpiModelCapabilities } from "@oh-my-opencode/senpi-task"
 
 import { FACTS_RECORD_TOOL_NAME, factsRecordContract } from "./facts-record-tool"
 
@@ -30,17 +31,13 @@ export function factsContextFits(context: unknown, model: FactsModelCapacity): b
   )
 }
 
+// The facts model's window and output cap come from its senpi registry entry, the first capability source.
 export function admitOversizedFacts(payload: FactsPayload, model: unknown): boolean {
-  if (
-    payload.entries.length !== 1 ||
-    model === null ||
-    typeof model !== "object" ||
-    !("contextWindow" in model) ||
-    typeof model.contextWindow !== "number" ||
-    !("maxTokens" in model) ||
-    typeof model.maxTokens !== "number"
-  )
-    return false
+  if (payload.entries.length !== 1) return false
+  const capabilities = senpiModelCapabilities(model)
+  const contextWindow = capabilities?.contextWindow
+  const maxTokens = capabilities?.maxOutputTokens
+  if (contextWindow === undefined || maxTokens === undefined) return false
   const text = serializeFactsPayload(payload)
   return (
     Buffer.byteLength(text, "utf8") <= FACTS_OVERSIZED_BYTES &&
@@ -50,7 +47,7 @@ export function admitOversizedFacts(payload: FactsPayload, model: unknown): bool
         messages: [{ role: "user", content: [{ type: "text", text: factsPrompt(text) }] }],
         tools: [factsRecordContract],
       },
-      { contextWindow: model.contextWindow, maxTokens: model.maxTokens },
+      { contextWindow, maxTokens },
     )
   )
 }
