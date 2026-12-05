@@ -20,6 +20,17 @@ describe("registryModelCapabilities (#16248)", () => {
     expect(capabilities.diagnostics.contextWindow.source).toBe("registry")
   })
 
+  test("#given a map-less reasoning model whose id senpi infers xhigh for #when resolved #then xhigh is offered (#16256)", () => {
+    const capabilities = registryModelCapabilities("vercel-ai-gateway", "deepseek/deepseek-v4-pro", {
+      provider: "vercel-ai-gateway",
+      id: "deepseek/deepseek-v4-pro",
+      api: "anthropic-messages",
+      reasoning: true,
+    })
+
+    expect(capabilities.variants).toEqual(["minimal", "low", "medium", "high", "xhigh"])
+  })
+
   test("#given a registry model without reasoning #when its heuristic family has levels #then the registry still offers none", () => {
     const capabilities = registryModelCapabilities("amazon-bedrock", "meta.llama3-3-70b-instruct-v1:0", {
       contextWindow: 128_000,

@@ -1,3 +1,4 @@
+import { type Api, getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai"
 import {
   getBundledModelCapabilitiesSnapshot,
   getModelCapabilities,
@@ -5,9 +6,6 @@ import {
   type ModelCapabilitiesSnapshot,
   type RegistryModelFacts,
 } from "@oh-my-opencode/model-core"
-
-const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const
-const EXTENDED_THINKING_LEVELS = new Set<string>(["xhigh", "max"])
 
 // Senpi ships no models.dev JSON (1.1 MB); its bundled fallback is model-core's curated snapshot entries.
 let bundledFallbackSnapshot: ModelCapabilitiesSnapshot | undefined
@@ -22,17 +20,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Senpi's rule for a registry model's thinking levels: none without `reasoning`; a level mapped to null
- * is unsupported; the extended tiers (`xhigh`, `max`) only when the map names them.
+ * The thinking levels senpi itself offers for a registry model (#16256): senpi-ai's own rule, map and
+ * id inference included, so this never drifts from the host. `off` is not a level the model offers.
  */
-function supportedThinkingLevels(reasoning: boolean, thinkingLevelMap: unknown): string[] {
-  if (!reasoning) return []
-  const map = isRecord(thinkingLevelMap) ? thinkingLevelMap : undefined
-  return THINKING_LEVELS.filter((level) => {
-    const mapped = map?.[level]
-    if (mapped === null) return false
-    return EXTENDED_THINKING_LEVELS.has(level) ? mapped !== undefined : true
-  })
+function supportedThinkingLevels(entry: Record<string, unknown>): string[] {
+  return getSupportedThinkingLevels(entry as unknown as Model<Api>).filter((level) => level !== "off")
 }
 
 /** The capability facts a senpi registry entry (`registry.find` / `registry.getAvailable()`) states. */
@@ -42,9 +34,7 @@ function readRegistryModelFacts(entry: unknown): RegistryModelFacts | undefined 
   return {
     ...(typeof contextWindow === "number" ? { contextWindow } : {}),
     ...(typeof maxTokens === "number" ? { maxOutputTokens: maxTokens } : {}),
-    ...(typeof reasoning === "boolean"
-      ? { reasoning, thinkingLevels: supportedThinkingLevels(reasoning, entry.thinkingLevelMap) }
-      : {}),
+    ...(typeof reasoning === "boolean" ? { reasoning, thinkingLevels: supportedThinkingLevels(entry) } : {}),
   }
 }
 
