@@ -36,8 +36,6 @@ export declare const ffiCurrentUser: (api: WindowsSecurityApi) => OwnerOnlyVerif
 export declare const ffiSidToken: (api: WindowsSecurityApi, sid: string) => string;
 /** The raw owner and DACL of `path` as SDDL, straight from Win32. */
 export declare const ffiReadSddl: (api: WindowsSecurityApi, path: string) => string;
-/** Sets `path`'s owner and protected DACL from `sddl` (the owner-only SDDL). */
-export declare const ffiApplySddl: (api: WindowsSecurityApi, path: string, sddl: string) => void;
 /**
  * The owner-only pass in-process: every entry gets the shared SDDL for this user, then every entry is read back and must
  * be exactly that (aliasedDaclVerdict, as the PowerShell pass judges it). Throws FfiCallError when a Win32 call fails and

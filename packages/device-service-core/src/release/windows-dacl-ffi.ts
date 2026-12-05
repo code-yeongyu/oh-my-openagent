@@ -183,7 +183,7 @@ export const ffiReadSddl = (api: WindowsSecurityApi, path: string): string => {
 }
 
 /** Sets `path`'s owner and protected DACL from `sddl` (the owner-only SDDL). */
-export const ffiApplySddl = (api: WindowsSecurityApi, path: string, sddl: string): void =>
+const ffiApplySddl = (api: WindowsSecurityApi, path: string, sddl: string): void =>
   withDescriptor(api, sddl, (descriptor) => {
     const owner = out()
     const dacl = out()

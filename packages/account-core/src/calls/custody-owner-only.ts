@@ -14,8 +14,8 @@ export const OWNER_ONLY_MARKER = ".owner-only"
 export const OWNER_ONLY_MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 // A pass that failed is recorded beside the marker, so later processes skip it for a day instead of paying a failing
 // PowerShell start on every command (#15784); each process still says once that the protection is missing.
-export const OWNER_ONLY_FAILED = ".owner-only-failed"
-export const OWNER_ONLY_FAILED_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const OWNER_ONLY_FAILED = ".owner-only-failed"
+const OWNER_ONLY_FAILED_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 type Marker = { readonly dir: string; readonly sid: string; readonly account: string; readonly at: string }
 
