@@ -5,6 +5,7 @@ import { hashArgs } from "../gateway/hash-args"
 import { isLockWaitExceeded } from "../gateway/lock-wait"
 import type { GatewayStore } from "../gateway/store"
 import { thrown } from "../sdk-core/failures"
+import { reportUnexpected, type UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import { failure, uncertainFailure } from "../tools/internals"
 import { decodeNote, decodeResult, encodeNote, encodeResult, rerunsOnRepeat, storedKey } from "./receipt-record"
 import { currentResult } from "../tools/thread-row"
@@ -98,6 +99,8 @@ function failureNote(error: unknown): string {
 export function createReceipts(
   store: Pick<GatewayStore, "toolReceiptBegin" | "toolReceiptSettle" | "toolReceiptRelease">,
   now: () => number,
+  /** Where a store exception no rule expected goes (security ruling B8); absent, nowhere. Never into an answer. */
+  onUnexpected?: UnexpectedPort,
 ) {
   // Receipts this process began but could not settle (the store gave up at its lock-wait bound): the row stays `prepared`
   // under this instance, which would answer `idempotency_in_progress` forever. A retry of such a key is
@@ -118,6 +121,7 @@ export function createReceipts(
   // filled, and its receipt keeps it as stored (references, never the input).
   const firstNotes = new Map<string, string | null>()
   const unrecorded = (scope: ReceiptScope, what: string) => (settleError: unknown) => {
+    reportUnexpected(onUnexpected, settleError)
     unsettled.set(keyOf(scope), `${what}, and its receipt could not be recorded.`)
   }
 
@@ -152,6 +156,7 @@ export function createReceipts(
       if (options.cancelled?.() === true) return { kind: "answer", result: CANCELLED_BEFORE_START }
       if (locked) return { kind: "answer", result: STORE_LOCKED }
       if (schema !== undefined) return { kind: "answer", result: { kind: "error", error: schema } }
+      reportUnexpected(onUnexpected, error)
       return { kind: "answer", result: STORE_FAILED }
     } finally {
       // The slot passes to the key's recovery entry when the failure left one; otherwise it is free again.

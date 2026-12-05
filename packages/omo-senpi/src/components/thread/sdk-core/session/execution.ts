@@ -55,7 +55,7 @@ export function createSessionExecution(
     return hostView(options, request)
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
-  const receipts = createReceipts(store, now)
+  const receipts = createReceipts(store, now, options.onUnexpected)
   async function execute<T extends ThreadToolName>(
     name: T,
     callId: string | undefined,
@@ -161,7 +161,7 @@ export function createSessionExecution(
     const failed = async (error: unknown): Promise<ThreadToolResult> => {
       const message = sessionErrorText(error)
       if (admitted) await receipts.fail(scope, error)
-      return sessionFailure(error, message, scope.idempotency_key, ensureFailure)
+      return sessionFailure(error, message, scope.idempotency_key, ensureFailure, options.onUnexpected)
     }
     // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
     // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
