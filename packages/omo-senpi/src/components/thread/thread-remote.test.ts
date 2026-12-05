@@ -221,6 +221,8 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: "2023-11-14T22:13:20.000Z",
         this_device: false,
         listing: "incomplete",
+        listing_cause: "no_answer",
+        listing_next_action: expect.any(String),
         host_counts: null,
         threads: 0,
       },
@@ -237,6 +239,34 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         threads: 0,
       },
     ])
+  })
+
+  test("#given three devices whose listing did not finish for different reasons #when thread_list runs #then each incomplete row names its own cause and next action: a slow-but-answering device, a silent one and a page-capped one never read the same (#15258)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const a = account({
+      devices: [roster("slow"), roster("silent"), roster("big")],
+      rows: [
+        B_ROW,
+        { ...B_ROW, device: "slow", session_id: "rk-slow", durable_id: "dur-on-slow", source: "live" },
+        // A cached row of the silent device is the relay's snapshot, no sign the device answered this round.
+        { ...B_ROW, device: "silent", session_id: "rk-silent", durable_id: "dur-on-silent", source: "cache" },
+        { ...B_ROW, device: "big", session_id: "rk-big", durable_id: "dur-on-big", source: "live" },
+      ],
+      incomplete: ["slow", "silent", "big"],
+      states: { b: "answered", slow: "timed_out", silent: "timed_out", big: "page_cap" },
+    })
+    const { run } = surface(a.remote)
+    const listed = await run("thread_list", { all_scope: true })
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    const row = (device: string) => devices.find((entry) => entry.device === device)
+    expect(row("b")).toMatchObject({ listing: "listed" })
+    expect(row("b")).not.toHaveProperty("listing_cause")
+    expect(row("slow")).toMatchObject({ listing: "incomplete", listing_cause: "slow", threads: 1 })
+    expect(row("silent")).toMatchObject({ listing: "incomplete", listing_cause: "no_answer" })
+    expect(row("big")).toMatchObject({ listing: "incomplete", listing_cause: "row_cap", threads: 1 })
+    const actions = ["slow", "silent", "big"].map((device) => row(device)?.listing_next_action)
+    for (const action of actions) expect(typeof action === "string" && action.length > 0).toBe(true)
+    expect(new Set(actions).size).toBe(3)
   })
 
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {
@@ -1333,6 +1363,40 @@ describe("a create on another device refused by its cause", () => {
     },
   )
 
+  // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
+  // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
+  test.each([
+    ["not_adopted", "omo remote bootstrap"],
+    ["device_revoked", "omo login --replace"],
+    ["reauth_required", "omo login"],
+  ] as const)(
+    "#given this device's service needs a sign-in because %s #when thread_create names device b #then it answers that reason and its command %s",
+    async (reason, command) => {
+      const a = account({ plan: "sign_in_required", signInReason: reason })
+      const { run, openSession } = surface(a.remote)
+      const result = await run("thread_create", { name: "lane-15863", device: "b" })
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "signed_out", details: { state: "sign_in_required", sign_in_reason: reason } },
+      })
+      expect(result.kind === "error" ? result.error.next_action : "").toContain(command)
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given this device's service needs a sign-in and gives no reason #when thread_create names device b #then it names both remedies, adopt and login", async () => {
+    const a = account({ plan: "sign_in_required" })
+    const { run } = surface(a.remote)
+    const result = await run("thread_create", { name: "lane-15863", device: "b" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
+    const next = result.kind === "error" ? result.error.next_action : ""
+    expect(next).toContain("omo remote bootstrap")
+    expect(next).toContain("omo login")
+  })
+
   test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
     const { run, openSession } = surface(undefined)
     expect(await run("thread_create", { name: "lane-15689", device: "b" })).toMatchObject({
@@ -1401,7 +1465,7 @@ describe("remote == local: the same call answers the same on b as on this device
     ],
     [
       "a thread held by an interactive terminal",
-      { terminal: true },
+      { terminal: "current" },
       { terminal: true },
       { kind: "error", code: "unsupported" },
     ],
@@ -1434,6 +1498,51 @@ describe("remote == local: the same call answers the same on b as on this device
       ).toBe("b")
     },
   )
+
+  // omo#14478: a terminal thread on b refused the unload as a bare `unsupported` and the caller was told to update omo.
+  test.each([
+    ["without graceful", {}],
+    ["with force", { force: true }],
+  ])(
+    "#given a thread held by an interactive terminal on b #when thread_close runs %s #then the refusal carries the graceful retry a local terminal close carries",
+    async (_name, extra) => {
+      const a = account({ terminal: "current" })
+      const { run } = surface(a.remote)
+
+      const result = await run("thread_close", { thread: "dur-on-b", ...extra })
+
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "unsupported", details: { device: "b", retry_with: { graceful: true } } },
+      })
+      expect((result as { error: { next_action: string } }).error.next_action).not.toContain("Update omo")
+      expect(await run("thread_close", { thread: "dur-on-b", graceful: true })).toMatchObject({
+        kind: "ok",
+        closed: true,
+      })
+    },
+  )
+
+  // omo#14446: a terminal from before graceful close was refused a bare `unsupported`, with no version named.
+  test("#given a thread held on b by a terminal from before graceful close #when thread_close runs #then it is refused engine_too_old naming its version and the first that closes it", async () => {
+    const a = account({ terminal: "pre_graceful" })
+    const { run } = surface(a.remote)
+
+    const result = await run("thread_close", { thread: "dur-on-b" })
+
+    expect(result).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          device: "b",
+          reason: "engine_too_old",
+          engine_version: "2026.11.5-1",
+          minimum_engine_version: "2026.11.19-4",
+        },
+      },
+    })
+  })
 
   test("#given a truncated read on both #when each follows its next_cursor #then the second pages match too", async () => {
     const a = account()

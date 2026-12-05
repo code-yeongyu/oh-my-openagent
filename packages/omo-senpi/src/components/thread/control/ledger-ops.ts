@@ -1,10 +1,11 @@
+import { dispatchCall } from "../../call-budget/call-deadline"
 import { isAbsolute } from "node:path"
 
 import type { ThreadToolResult } from "../contracts"
 import { applyLedgerChange, THREAD_LEDGER_RPC, type LedgerAnswer, type LedgerChange } from "../ledger-change"
 import { farExtensionRequest } from "../remote/far-request"
 import { thisDeviceId } from "../remote/this-device"
-import { resolveCallerDurableId } from "../tools/extension-tools"
+import { resolveCallerDurableId } from "../sdk-core/resolution"
 import { failure } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { locateControl, type LocatedControl } from "./locate"
@@ -161,4 +162,42 @@ export async function setThreadMetadataOp(
   const local = await applyLedgerChange(options.store, change)
   if (local.kind !== "ok") return refusal(local, target.thread)
   return { kind: "ok", thread: target.thread, ...(await spread(options, change, [target])) }
+}
+
+/** Record the engine-resolved opener of a newly created thread. Scripts and a self-open have no opener. */
+async function recordCreation(
+  options: ThreadToolSurfaceOptions,
+  view: ThreadHostView,
+  runtimeId: string,
+  createdId: string,
+  metadata?: unknown,
+): Promise<string | null> {
+  const creator = resolveCallerDurableId(options, view, runtimeId)
+  // The size was checked before the open; the hosting device stores the same value from the open's context.
+  if (metadata !== undefined)
+    await dispatchCall(() =>
+      options.store.setThreadMetadata({
+        durable_id: createdId,
+        value: metadata,
+        ...(creator === undefined ? {} : { updated_by: creator }),
+      }),
+    )
+  if (creator === undefined || creator === createdId) return null
+  await dispatchCall(() =>
+    options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId }),
+  )
+  return creator
+}
+
+/** The persisted thread_create result carries created_by even when a script created the thread. */
+export async function recordThreadCreator(
+  options: ThreadToolSurfaceOptions,
+  view: ThreadHostView,
+  runtimeId: string,
+  created: ThreadToolResult,
+  metadata?: unknown,
+): Promise<ThreadToolResult> {
+  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
+  const creator = await recordCreation(options, view, runtimeId, created.thread, metadata)
+  return { ...created, created_by: creator === null ? null : { thread: creator } }
 }

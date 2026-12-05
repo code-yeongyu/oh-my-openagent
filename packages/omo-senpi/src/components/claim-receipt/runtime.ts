@@ -4,6 +4,8 @@
 // matcher live here, outside the entry bundle's byte budget.
 
 import { classifyClaims } from "./classify"
+// The github-cli-reminder component shares this sidecar for the same shell parser, outside the entry budget.
+export { toolCallRunsGh } from "../github-cli-reminder/detect"
 import { buildTimeline, contentText } from "./evidence"
 import { type ClaimVerdict, isFlagged, matchClaims } from "./match"
 

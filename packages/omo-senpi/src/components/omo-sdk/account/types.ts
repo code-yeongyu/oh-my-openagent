@@ -23,6 +23,8 @@ export type SignedIn = {
   readonly device: { readonly id: string; readonly name: string }
   readonly replacedDeviceId?: string
   readonly deviceService: "on" | "kept_off" | "not_on" | "background"
+  /** A custody record could not be written (security design 8.2); the sign-in ran as it always has. */
+  readonly audit_unavailable?: true
 }
 
 /** One run of `omo account sign-in`, its stdout delivered line by line while it waits for approval. */

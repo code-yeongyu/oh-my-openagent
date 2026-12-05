@@ -1,4 +1,6 @@
-import type { AccessPorts } from "./access-types"
+import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import type { StorePort } from "@oh-my-opencode/account-core/calls/store"
+import type { AccountAccessPorts } from "./access"
 import type { SignInProcess } from "./account/types"
 import type { ConfigPorts } from "./config/types"
 import type { Endpoint, OmoPrincipal, OmoSdkRoot } from "./contract"
@@ -8,7 +10,7 @@ import type { EnrollPorts } from "./enroll"
 import type { ThreadNamespaceOptions, ThreadPorts } from "./root/threads"
 import type { ShippedOmoSdk } from "./shipped-types"
 
-export type OmoSdkPorts = AccessPorts &
+export type OmoSdkPorts = AccountAccessPorts &
   ConfigPorts &
   ThreadPorts & {
     readonly deviceServiceStatus?: DeviceServiceStatusPort
@@ -18,6 +20,10 @@ export type OmoSdkPorts = AccessPorts &
     readonly enroll?: Partial<Omit<EnrollPorts, "origin">>
     /** Runs `omo account sign-in`; absent, the omo launcher this engine was started from (`OMO_BIN`). */
     readonly signInProcess?: SignInProcess
+    /** OmO's own keychain as `account.store.*` reads and switches it; absent, the account core over the keychain helper. */
+    readonly accountStore?: StorePort
+    /** The custody log the custody-bearing account calls write (security design 8.2); absent, this user's account home's. */
+    readonly custody?: CustodyLog
   }
 
 export type OmoSdkOptions = {

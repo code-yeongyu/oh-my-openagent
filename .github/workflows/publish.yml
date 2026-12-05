@@ -1,5 +1,5 @@
 name: publish
-run-name: "${{ format('release {0}', inputs.version || inputs.bump) }}"
+run-name: "${{ format('release {0}{1}', inputs.version || inputs.bump, inputs.emergency_prs && ' emergency' || '') }}"
 
 on:
   workflow_dispatch:
@@ -44,16 +44,6 @@ on:
         description: "Internal: id of the ci.yml run the parent release dispatched for source_sha; revalidated here, used only with prepared_release_sha."
         required: false
         type: string
-      ci_basis_receipt:
-        description: "Maintainer-only: id of an exact-head CI basis receipt that waives the hosted ci.yml wait in gate-reuse. Requires prepared_release_sha and ci_basis_head. Leave empty to wait for hosted CI."
-        required: false
-        type: string
-        default: ""
-      ci_basis_head:
-        description: "Maintainer-only: the 40-hex commit the ci_basis_receipt covers; must be prepared_release_sha or an ancestor of it that differs only under .github/workflows/."
-        required: false
-        type: string
-        default: ""
       operator_darwin_artifacts:
         description: "Maintainer-only: draft release operator-darwin-<12 hex> holding operator-built, signed and notarized darwin artifacts. Replaces the hosted macOS legs of publish-platform. Requires prepared_release_sha and operator_darwin_manifest_sha256. Leave empty for the hosted legs."
         required: false
@@ -61,6 +51,38 @@ on:
         default: ""
       operator_darwin_manifest_sha256:
         description: "Maintainer-only: sha256 of that release's operator-darwin-manifest.json, as the operator printed it. The run refuses any other manifest, so a later edit of the draft cannot swap artifacts. Leave empty for the hosted legs."
+        required: false
+        type: string
+        default: ""
+      # #15779: the emergency route. Publish a released tag plus merged fix PRs without certifying dev's tip; run it with
+      # `bun script/emergency-release.ts` (docs/reference/release-process.md, "Emergency release"). Admin or maintain only.
+      emergency_prs:
+        description: "EMERGENCY: merged PR numbers to ship on top of emergency_base_tag (e.g. 15700,15701). Non-empty = emergency mode; needs emergency_reason and emergency_incident."
+        required: false
+        type: string
+        default: ""
+      emergency_parent_run:
+        description: "Internal: maintainer-started parent run issuing the tagged child's authority receipt."
+        required: false
+        type: string
+        default: ""
+      emergency_parent_attempt:
+        description: "Internal: exact parent attempt issuing the authority receipt."
+        required: false
+        type: string
+        default: ""
+      emergency_base_tag:
+        description: "EMERGENCY: the published release tag to start from (e.g. v5.1.89). Empty = the npm latest omo-ai version."
+        required: false
+        type: string
+        default: ""
+      emergency_reason:
+        description: "EMERGENCY: why this cannot wait for a normal release (one line)."
+        required: false
+        type: string
+        default: ""
+      emergency_incident:
+        description: "EMERGENCY: the incident issue URL (https://github.com/<owner>/<repo>/issues/<n>)."
         required: false
         type: string
         default: ""
@@ -80,7 +102,7 @@ jobs:
   # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
   # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
   pin-ci:
-    if: inputs.source_sha != '' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true
+    if: inputs.source_sha != '' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -106,7 +128,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          CI_BASIS_RECEIPT: ${{ inputs.ci_basis_receipt }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
         run: |
           set -euo pipefail
@@ -177,14 +198,90 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       exact_stamp_ci: ${{ steps.source_ci.outputs.exact_stamp_ci }}
+      emergency_base_tag: ${{ steps.emergency.outputs.base_tag }}
+      emergency_base_sha: ${{ steps.emergency.outputs.base_sha }}
+      emergency_picks: ${{ steps.emergency.outputs.picks }}
     permissions:
       actions: read
       contents: read
-      issues: read
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ inputs.source_sha && '0' || '1' }}
+          fetch-depth: ${{ (inputs.source_sha || inputs.prepared_release_sha || inputs.emergency_prs) && '0' || '1' }}
+
+      # #15779: an emergency release skips the release's own CI gate, so only admin or maintain may start one, it must
+      # say why and link its incident, and it never mixes with the pinned, LazyCodex-only or operator paths. The
+      # base and picks are resolved here (script/release-emergency.mjs admit); the tagged child repeats it and also proves
+      # its tree is exactly the base, the picks, the release tooling and a release stamp (check-delta).
+      - name: Admit the emergency release
+        id: emergency
+        if: inputs.emergency_prs != '' || inputs.emergency_base_tag != '' || inputs.emergency_reason != '' || inputs.emergency_incident != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs }}
+          EMERGENCY_BASE_TAG: ${{ inputs.emergency_base_tag }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+          EMERGENCY_INCIDENT: ${{ inputs.emergency_incident }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          OPERATOR_DARWIN_ARTIFACTS: ${{ inputs.operator_darwin_artifacts }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          EMERGENCY_PARENT_RUN: ${{ inputs.emergency_parent_run }}
+          EMERGENCY_PARENT_ATTEMPT: ${{ inputs.emergency_parent_attempt }}
+          VERSION: ${{ inputs.version }}
+          SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
+        run: |
+          set -uo pipefail
+          refused=0
+          refuse() { echo "::error::$1"; refused=1; }
+          [ -n "$EMERGENCY_PRS" ] || refuse "emergency_base_tag, emergency_reason or emergency_incident is set but emergency_prs is empty: name the merged PRs to ship, or clear the emergency inputs"
+          [ -n "${EMERGENCY_REASON// /}" ] || refuse "emergency_reason is empty: say in one line why this cannot wait for a normal release"
+          [ "${#EMERGENCY_REASON}" -le 300 ] || refuse "emergency_reason is ${#EMERGENCY_REASON} characters; at most 300 are allowed"
+          [[ "$EMERGENCY_INCIDENT" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+$ ]] || refuse "emergency_incident must be an issue URL like https://github.com/code-yeongyu/oh-my-openagent/issues/123"
+          [ -z "$SOURCE_SHA" ] || refuse "emergency_prs cannot be combined with source_sha: an emergency release's source is its base tag plus the picks"
+          [ "$LAZYCODEX_ONLY" != true ] || refuse "emergency_prs cannot be combined with lazycodex_only"
+          [ -z "$OPERATOR_DARWIN_ARTIFACTS" ] || refuse "emergency_prs cannot be combined with operator_darwin_artifacts"
+          if [ "$ACTOR" = 'github-actions[bot]' ]; then
+            [ "$refused" = 0 ] || exit 1
+            authority="$(node script/release-parent-authority.mjs verify)" || exit 1
+            read -r ACTOR TRIGGERING_ACTOR <<< "$authority"
+          fi
+          for login in "$ACTOR" "$TRIGGERING_ACTOR"; do
+            if ! [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$ ]]; then
+              refuse "actor '${login}' is not a GitHub login"
+            elif ! role="$(gh api "repos/${REPOSITORY}/collaborators/${login}/permission" --jq '.role_name')"; then
+              refuse "could not read the repository permission of ${login}"
+            elif [ "$role" != admin ] && [ "$role" != maintain ]; then
+              refuse "${login} has repository role '${role}'; only admin or maintain may start an emergency release"
+            fi
+          done
+          [ "$refused" = 0 ] || exit 1
+          git fetch -q --force --tags origin dev
+          # The admission code is the dispatch commit's own: the parent's dev head, or the child's tag (whose release
+          # tooling the parent copied from that same dev head).
+          work="$(mktemp -d "$RUNNER_TEMP/emergency.XXXXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          for file in release-emergency.mjs release-state-paths.mjs; do git show "${GITHUB_SHA}:script/${file}" > "$work/$file"; done
+          node "$work/release-emergency.mjs" admit || exit 1
+          if [ -n "$PREPARED_RELEASE_SHA" ]; then
+            [ "$PREPARED_RELEASE_SHA" = "$GITHUB_SHA" ] || { echo "::error::prepared_release_sha ${PREPARED_RELEASE_SHA} is not this run's tag commit ${GITHUB_SHA}"; exit 1; }
+            BASE_SHA="$(grep '^base_sha=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" \
+              PICKS="$(grep '^picks=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" \
+              HEAD_SHA="$PREPARED_RELEASE_SHA" node "$work/release-emergency.mjs" check-delta || exit 1
+          fi
+          {
+            echo "### Emergency release"
+            echo "- Actor: \`${ACTOR}\` (triggered by \`${TRIGGERING_ACTOR}\`)"
+            echo "- Reason: ${EMERGENCY_REASON}"
+            echo "- Incident: ${EMERGENCY_INCIDENT}"
+            echo "- Base and picks: $(grep -E '^(base_tag|picks)=' "$GITHUB_OUTPUT" | tr '\n' ' ')"
+            echo "- Skipped before publish: the release's own full-matrix CI, the release-state PR merge into dev, the stamp reproduction. The full matrix runs on hotfix/v<version> after the publish (emergency-verify), and the stamp lands on dev through a merge-back PR (emergency-land)."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Operator-built darwin artifacts (#13921) replace the hosted macOS legs only for a maintainer on the
       # prepared-source run. An empty input never enters the block.
@@ -246,34 +343,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "operator_darwin_artifacts ${OPERATOR_DARWIN_ARTIFACTS} admitted for ${ACTOR}."
 
-      # Pull requests run Linux only (#13802); a macOS/Windows job that fails on dev opens the ci:platform-red
-      # issue (platform-red-tracker.yml). Both the release cut and the publish run refuse while it is open.
-      - name: Refuse while a dev macOS/Windows job is red
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          open="$(gh issue list --label ci:platform-red --state open --json number,url --jq '.[] | "#\(.number) \(.url)"')"
-          if [ -n "$open" ]; then
-            echo "::error::A macOS/Windows job is red on dev; fix it (or close the issue with the reason) before releasing: $open"
-            exit 1
-          fi
-          echo "No open ci:platform-red issue."
-
       - name: Require successful CI for prepared release source
         id: source_ci
+        if: inputs.emergency_prs == ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
-          CI_BASIS_RECEIPT: ${{ inputs.ci_basis_receipt }}
-          CI_BASIS_HEAD: ${{ inputs.ci_basis_head }}
-          ACTOR: ${{ github.actor }}
-          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id || (inputs.prepared_release_sha != '' && inputs.source_ci_run) || '' }}
           RELEASE_CI_REF: ${{ needs.pin-ci.outputs.ci_ref }}
@@ -285,73 +363,6 @@ jobs:
             admit_release_source
           fi
           source .github/scripts/release-ci-reuse.sh
-
-          # Explicit, logged waiver of the hosted CI wait. An empty receipt keeps the default path below.
-          if [ -n "$CI_BASIS_RECEIPT" ]; then
-            LC_ALL=C # code-point ranges for the shape checks; this block always exits.
-            # An explicit space-to-tilde range, not [[:print:]]: Git Bash on Windows still classifies UTF-8 characters
-            # under LC_ALL=C, so [[:print:]] accepted a non-ASCII receipt there (#13955).
-            if [ "${#CI_BASIS_RECEIPT}" -gt 128 ] || [[ "$CI_BASIS_RECEIPT" == *[!\ -~]* ]]; then
-              echo "::error::ci_basis_receipt refused: it must be 1-128 printable ASCII characters with no newline or control character."
-              exit 1
-            fi
-            if [ -z "$PREPARED_RELEASE_SHA" ]; then
-              echo "::error::ci_basis_receipt refused: prepared_release_sha is empty; the waiver only applies to the prepared-source publish run."
-              exit 1
-            fi
-            if ! [[ "$PREPARED_RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::ci_basis_receipt refused: prepared_release_sha must be a full 40-character lowercase hex commit SHA."
-              exit 1
-            fi
-            if ! [[ "$CI_BASIS_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::ci_basis_receipt refused: ci_basis_head must be a full 40-character lowercase hex commit SHA."
-              exit 1
-            fi
-            for login in "$ACTOR" "$TRIGGERING_ACTOR"; do
-              if ! [[ "$login" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]]; then
-                echo "::error::ci_basis_receipt refused: actor '${login}' is not a GitHub user login and cannot be a maintainer."
-                exit 1
-              fi
-              if ! role="$(gh api "repos/${REPOSITORY}/collaborators/${login}/permission" --jq '.role_name')"; then
-                echo "::error::ci_basis_receipt refused: could not read the repository permission of ${login}."
-                exit 1
-              fi
-              if [ "$role" != "admin" ] && [ "$role" != "maintain" ]; then
-                echo "::error::ci_basis_receipt refused: ${login} has repository role '${role}'; only admin or maintain may waive hosted CI."
-                exit 1
-              fi
-            done
-            # The receipt covers ci_basis_head; the prepared source may add workflow-only commits on top of it.
-            # The fetch depth bounds the ancestry search; an ancestor beyond it is refused, never assumed.
-            if ! git fetch --no-tags --depth=200 origin "$CI_BASIS_HEAD" "$PREPARED_RELEASE_SHA"; then
-              echo "::error::ci_basis_receipt refused: could not fetch ci_basis_head ${CI_BASIS_HEAD} and prepared_release_sha ${PREPARED_RELEASE_SHA}."
-              exit 1
-            fi
-            if ! git merge-base --is-ancestor "$CI_BASIS_HEAD" "$PREPARED_RELEASE_SHA"; then
-              echo "::error::ci_basis_receipt refused: ci_basis_head ${CI_BASIS_HEAD} is not an ancestor of prepared_release_sha ${PREPARED_RELEASE_SHA} within 200 commits."
-              exit 1
-            fi
-            delta="$(git diff --no-renames --name-only "$CI_BASIS_HEAD" "$PREPARED_RELEASE_SHA" --)"
-            outside="$(grep -v '^\.github/workflows/' <<< "$delta" || true)"
-            if [ -n "$outside" ]; then
-              echo "::error::ci_basis_receipt refused: ${CI_BASIS_HEAD}..${PREPARED_RELEASE_SHA} changes files outside .github/workflows/: $(tr '\n' ' ' <<< "$outside")"
-              exit 1
-            fi
-            {
-              echo "- ci_basis_receipt: ${CI_BASIS_RECEIPT}"
-              echo "- ci_basis_head: ${CI_BASIS_HEAD}"
-              echo "- prepared_release_sha: ${PREPARED_RELEASE_SHA}"
-              echo "- actor: ${ACTOR} (triggered by ${TRIGGERING_ACTOR})"
-              echo "- hosted CI wait waived by ci_basis_receipt"
-              echo ""
-              echo "Workflow-only delta (git diff --stat ${CI_BASIS_HEAD}..${PREPARED_RELEASE_SHA}):"
-              echo ""
-              echo '```'
-              git diff --no-renames --stat "${CI_BASIS_HEAD}..${PREPARED_RELEASE_SHA}" --
-              echo '```'
-            } | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
 
           if [ -z "$PREPARED_RELEASE_SHA" ] && [ -z "$SOURCE_SHA" ]; then
             echo "Skipping duplicate gates on the release preparation dispatch."
@@ -452,9 +463,9 @@ jobs:
                 echo "Found finished release-ci run ${owned} (${reuse#*$'\t'}) for ${sha}."
               fi
             fi
-            # Its own run starts with the release, so it gets a full CI run's time (about 70 minutes) plus margin.
+            # A push or the release's own run is the full matrix, so it gets a full CI run's time (about 70 minutes) plus margin.
             local attempts=120
-            if [ -n "$owned" ]; then attempts=400; fi
+            if [ "$event" = "push" ]; then attempts=400; fi
             for attempt in $(seq 1 "$attempts"); do
               RUNS="$(retry_gh "Read CI workflow runs" gh api --method GET \
                 "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
@@ -503,37 +514,29 @@ jobs:
                   return 0
                 fi
                 echo "CI workflow run ${SUCCESS_ID} succeeded for ${sha}."
-                # An unpinned release can reuse platform CI only for a verified stamp over a green base.
-                LEGS="$(retry_gh "Read CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${SUCCESS_ID}/jobs?filter=latest&per_page=100" \
-                  --jq "$(cat .github/scripts/platform-jobs.jq)" | cut -f2)"
-                if [ -n "$LEGS" ] && ! grep -qvx success <<< "$LEGS"; then
-                  echo "Its macOS/Windows legs ran and passed."
-                  return 0
-                fi
-                git fetch --no-tags --depth=2 origin "$sha"
-                PLATFORM_BASE="$(git rev-parse "${sha}^")"
-                if ! node script/release-state-paths.mjs --check-stamp "$PLATFORM_BASE" "$sha"; then
-                  echo "::error::CI run ${SUCCESS_ID} did not run macOS/Windows, and ${sha} changes more than the release stamp over ${PLATFORM_BASE}; run the full matrix on it."
-                  return 1
-                fi
-                if [ "$(GH_REPO="$REPOSITORY" BASE_SHA="$PLATFORM_BASE" bash .github/scripts/base-platform-green.sh)" != "true" ]; then
-                  echo "::error::CI run ${SUCCESS_ID} did not run macOS/Windows, and the base ${PLATFORM_BASE} has no dev push run whose macOS/Windows legs ran green."
-                  return 1
-                fi
-                echo "Its macOS/Windows legs did not run; base ${PLATFORM_BASE} proved them and the delta is the release stamp only."
                 return 0
               fi
 
               # With its own run, the release judges only that run: another run's verdict (a superseded push, an older
               # attempt) never decides it. It fails fast: a job that already concluded red decides the outcome now, not when
               # the run ends (the 5.1.84 cut's run went red at minute 11 of 66). A cancelled job is not a verdict.
+              # A failed macOS/Windows test job is advisory (release-platform-advisory.mjs): it waits for the finished run,
+              # which the push proof accepts when every other job passed (Q 12-01: platform reds are not tracked as issues).
               if [ -n "$owned" ]; then
                 if [ "$owned_status" = completed ]; then
+                  if [ "$owned_conclusion" = failure ] && [ "$sha" = "$SOURCE_SHA" ]; then
+                    push_run="$(printf '%s\t%s\t%s' "$owned_id" "$owned_attempt" "$owned_sha")"
+                    if require_push_validation "$REPOSITORY" "$push_run"; then
+                      echo "CI run ${owned} passed required validation for ${sha}; its macOS/Windows test reds are advisory."
+                      return 0
+                    fi
+                  fi
                   echo "::error::The release's own CI run ${owned} for ${sha} concluded ${owned_conclusion}."
                   return 1
                 fi
                 RED="$(retry_gh "Read the release's own CI run jobs" gh api "repos/${REPOSITORY}/actions/runs/${owned}/jobs?filter=latest&per_page=100" \
-                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join(", ")')"
+                  --jq '[.jobs[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "startup_failure")) | "\(.name)=\(.conclusion)"] | join("\n")')"
+                RED="$(release_ci_deciding_reds "$RED")"
                 if [ -n "$RED" ]; then
                   echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
                   return 1
@@ -565,14 +568,15 @@ jobs:
             return 1
           }
 
+          # The push proof is dispatch code: load it before the checkout moves to the source it judges.
+          proof_dir="$(mktemp -d "$RUNNER_TEMP/release-proof.XXXXXXXXXX")"
+          trap 'rm -rf "$proof_dir"' EXIT
+          git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
+          git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+          git show "${GITHUB_SHA}:.github/scripts/release-platform-advisory.mjs" > "$proof_dir/release-platform-advisory.mjs"
+          git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
+          source "$proof_dir/release-push-proof.sh"
           if [ -n "$SOURCE_SHA" ]; then
-            # The push proof is dispatch code: load it before the checkout moves to the source it judges.
-            proof_dir="$(mktemp -d "$RUNNER_TEMP/release-proof.XXXXXXXXXX")"
-            trap 'rm -rf "$proof_dir"' EXIT
-            git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
-            git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
-            git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
-            source "$proof_dir/release-push-proof.sh"
             wait_for_ci "$SOURCE_SHA" "push"
             if [ -z "$PREPARED_RELEASE_SHA" ]; then exit 0; fi
             # Read the checker from the green basis, not from the delta it is judging.
@@ -587,7 +591,26 @@ jobs:
             echo "exact_stamp_ci=${PREPARED_RELEASE_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # An unpinned release's prepared SHA has only its release-state pull request's run, which is Linux only. macOS and
+          # Windows are proven by the full-matrix push run of the dev head the stamp sits on, and only when the delta is the
+          # release stamp; anything else needs a pinned release (source_sha), which runs its own full-matrix CI.
           wait_for_ci "$PREPARED_RELEASE_SHA"
+          # A prepared SHA that is itself a dev head (already stamped) has its own push run.
+          own_push="$(retry_gh "Read push CI runs" gh api --method GET "repos/${REPOSITORY}/actions/workflows/ci.yml/runs" \
+            -f event=push -f head_sha="$PREPARED_RELEASE_SHA" -f per_page=1 --jq .total_count)"
+          if [ "$own_push" != 0 ]; then
+            wait_for_ci "$PREPARED_RELEASE_SHA" "push"
+            exit 0
+          fi
+          stamp_base="$(git rev-parse "${PREPARED_RELEASE_SHA}^1")"
+          # Read the checker from the base, not from the delta it is judging.
+          git checkout --detach "$stamp_base"
+          if ! node script/release-state-paths.mjs --check-stamp "$stamp_base" "$PREPARED_RELEASE_SHA"; then
+            echo "::error::${PREPARED_RELEASE_SHA} changes more than the release stamp over ${stamp_base}; pin the release with source_sha so it runs its own full-matrix CI."
+            exit 1
+          fi
+          wait_for_ci "$stamp_base" "push"
+          echo "Platform validation for ${PREPARED_RELEASE_SHA}: push CI of its base ${stamp_base}." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
@@ -596,9 +619,8 @@ jobs:
           JOB_SUMMARY_TITLE: Release gate reuse decision
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - A pinned source requires push CI that ran and passed required validation before stamping. Only a verified release stamp can reuse it.
-            - Otherwise checks CI at the exact prepared SHA, skipping the wait on unpinned preparation. When macOS/Windows did not run, requires a verified stamp over a base that proved them.
-            - A repository admin or maintainer may waive that wait with a ci_basis_receipt whose head differs from the prepared SHA only under .github/workflows/; the waiver and delta are logged.
+            - A pinned source requires its own full-matrix CI run (or a push run) that ran and passed required validation before stamping. Only a verified release stamp can reuse it.
+            - An unpinned release requires green CI at the exact prepared SHA plus a verified release stamp over a base whose full-matrix push run proves the release validation contract.
             - Fails closed when CI fails, is cancelled, times out, or cannot be read.
           JOB_SUMMARY_NEXT: Rerun CI on the prepared SHA or fix its failed workflow before publishing.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -907,7 +929,7 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_sha: ${{ steps.publish_state_r2.outputs.release_sha || steps.publish_state_r1.outputs.release_sha || steps.publish_state.outputs.release_sha || steps.prepare.outputs.release_sha }}
+      release_sha: ${{ steps.emergency_push.outputs.release_sha || steps.publish_state_r2.outputs.release_sha || steps.publish_state_r1.outputs.release_sha || steps.publish_state.outputs.release_sha || steps.prepare.outputs.release_sha }}
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
@@ -936,7 +958,28 @@ jobs:
         with:
           node-version: "24"
 
+      # #15779: the emergency source the stamp below runs on: the base tag, the picked merge commits and the dispatch
+      # commit's release tooling (script/release-emergency.mjs build, loaded from the dispatch commit). It reaches the stamp
+      # as its SOURCE_SHA, like a pin. Generation only, no credential.
+      - name: Build the emergency source (generation)
+        id: emergency
+        if: inputs.emergency_prs != '' && inputs.prepared_release_sha == ''
+        env:
+          BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
+          PICKS: ${{ needs.gate-reuse.outputs.emergency_picks }}
+          BRANCH: hotfix/v${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config --global user.email "code.yeon.gyu@gmail.com"
+          git config --global user.name "YeonGyu-Kim"
+          work="$(mktemp -d "$RUNNER_TEMP/emergency.XXXXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          for file in release-emergency.mjs release-state-paths.mjs; do git show "${GITHUB_SHA}:script/${file}" > "$work/$file"; done
+          node "$work/release-emergency.mjs" build
+          bun install --frozen-lockfile --ignore-scripts || bun install --ignore-scripts
+
       - name: Install dependencies
+        if: inputs.emergency_prs == '' || inputs.prepared_release_sha != ''
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Prepare release state (generation)
@@ -945,6 +988,7 @@ jobs:
         # managers, so it carries NO form of the release PAT in its environment.
         # Credential-bearing operations live in the next step.
         env:
+          SOURCE_SHA: ${{ inputs.source_sha || steps.emergency.outputs.source_sha }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
@@ -1071,8 +1115,8 @@ jobs:
             # checker without staging it in the stamp or changing the published tree.
             git restore --source="$GITHUB_SHA" --worktree -- script/release-state-paths.mjs
           fi
-          # The stamp may change only RELEASE_STATE_PATHS: ci-fast-path.mjs keeps a release-state pull request on Linux
-          # when its base is platform-green and its diff is inside that list, so a stamp outside it must stop here.
+          # The stamp may change only RELEASE_STATE_PATHS: gate-reuse proves an unpinned release's macOS/Windows by its
+          # base's push run only for a stamp inside that list (--check-stamp), so a stamp outside it must stop here.
           git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check
           git diff --cached --quiet || GIT_COMMITTER_DATE="$stamp_time" git commit -m "release: v${VERSION}"
 
@@ -1191,7 +1235,7 @@ jobs:
 
       - name: Publish prepared release state
         id: publish_state
-        if: steps.prepare.outputs.needs_push == 'true'
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.emergency_prs == ''
         # The only credential-bearing step: git push + gh PR operations. It runs
         # no repo-controlled generation scripts. The PAT is injected into the
         # git remote URL just for the push and removed immediately after.
@@ -1418,6 +1462,48 @@ jobs:
       # `landing` or `publish_state` exactly as the dispatch commit's publish.yml declares it (read with yq; actionlint
       # 1.7.x rejects YAML aliases), so there is one copy of each. The last round refuses instead of asking for another
       # (REFRESH_ALLOWED=false): three landings in total, then a named refusal.
+      # #15779: an emergency stamp publishes from hotfix/v<version> without a release-state PR; its delta is scanned for
+      # secrets first (the picked PRs already passed the hosted scan; this covers the stamp and the tooling copy).
+      - name: Scan the emergency delta for secrets
+        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
+        env:
+          BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="${BASE_SHA}..HEAD" .
+          {
+            echo "### Emergency delta"
+            echo '```'
+            git diff --stat "${BASE_SHA}" HEAD
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the emergency source
+        id: emergency_push
+        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          BRANCH: hotfix/v${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          stamp="$(git rev-parse HEAD)"
+          existing="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
+          if [ -n "$existing" ] && [ "$existing" != "$stamp" ]; then
+            echo "::error::${BRANCH} already exists at ${existing}, not this stamp ${stamp}; bump to an unused version."
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
+          [ -n "$existing" ] || git push origin "HEAD:refs/heads/${BRANCH}"
+          echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
+          echo "Emergency stamp ${stamp} published as ${BRANCH}; no release-state PR before the publish."
+
       - name: Land pinned stamp on the moved base, round 2 (generation)
         id: landing_r1
         if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
@@ -1575,7 +1661,7 @@ jobs:
   dispatch-provenance-safe-publish:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9936.
     runs-on: ubuntu-24.04
-    needs: [pin-ci, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
+    needs: [pin-ci, gate-reuse, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
@@ -1610,6 +1696,29 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Bind emergency child authority to this parent attempt
+        id: emergency_authority
+        if: inputs.emergency_prs != ''
+        env:
+          RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs }}
+          EMERGENCY_BASE_TAG: ${{ needs.gate-reuse.outputs.emergency_base_tag }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+          EMERGENCY_INCIDENT: ${{ inputs.emergency_incident }}
+          SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
+        run: node script/release-parent-authority.mjs receipt
+
+      - name: Upload emergency child authority
+        if: inputs.emergency_prs != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.emergency_authority.outputs.name }}
+          path: ${{ runner.temp }}/emergency-authority.txt
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Tag prepared source and dispatch provenance-safe publish
         env:
           INDEPENDENT_CI_REQUIRED: ${{ needs.verify-exact-pinned-stamp.outputs.independent_ci_required }}
@@ -1621,6 +1730,10 @@ jobs:
           SKIP_PLATFORM: ${{ inputs.skip_platform }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs }}
+          EMERGENCY_BASE_TAG: ${{ needs.gate-reuse.outputs.emergency_base_tag }}
+          EMERGENCY_REASON: ${{ inputs.emergency_reason }}
+          EMERGENCY_INCIDENT: ${{ inputs.emergency_incident }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -1631,6 +1744,12 @@ jobs:
           fi
 
           source_args=(-f "prepared_release_sha=${RELEASE_SHA}")
+          # #15779: the child repeats the emergency admission on the resolved base and proves its tree (check-delta).
+          if [ -n "${EMERGENCY_PRS:-}" ]; then
+            source_args+=(-f "emergency_prs=${EMERGENCY_PRS}" -f "emergency_base_tag=${EMERGENCY_BASE_TAG}" \
+              -f "emergency_reason=${EMERGENCY_REASON}" -f "emergency_incident=${EMERGENCY_INCIDENT}" \
+              -f "emergency_parent_run=${GITHUB_RUN_ID}" -f "emergency_parent_attempt=${GITHUB_RUN_ATTEMPT}")
+          fi
           if [ -n "$SOURCE_SHA" ]; then
             pin="$(git rev-parse --verify "$SOURCE_SHA")"
             if [ "$(git rev-parse HEAD^1)" != "$pin" ]; then
@@ -1649,6 +1768,7 @@ jobs:
               # A reused stamp may already have exact push CI even though it cannot reuse the pin's CI.
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
+              git show "${GITHUB_SHA}:.github/scripts/release-platform-advisory.mjs" > "$proof_dir/release-platform-advisory.mjs"
               git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
               source "$proof_dir/release-push-proof.sh"
               runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
@@ -2273,7 +2393,7 @@ jobs:
   release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform]
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
     outputs:
       created: ${{ steps.github-release.outputs.created }}
     if: >-
@@ -3222,4 +3342,158 @@ jobs:
             - Verifies the omo-ai live install and smoke-tests the published LazyCodex package.
             - Runs after the GitHub release so propagation delays cannot strand a published release.
           JOB_SUMMARY_NEXT: Investigate the failing registry probe; the release itself already exists.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # #15779: after an emergency release, its stamp lands on dev through the same landing the pinned route uses: a merge
+  # whose first parent is dev and whose second parent is the published stamp, regenerated stamp paths rebuilt on dev,
+  # opened as the release-state PR with auto-merge armed (the dispatch commit's own landing and publish_state scripts,
+  # read with yq like the refresh rounds). It runs after the release and never blocks or fails what was published; a
+  # failure files an issue so the landing is finished by hand (#14818).
+  emergency-land:
+    needs: [release-metadata, release]
+    if: >-
+      always() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.prepared_release_sha != '' &&
+      inputs.emergency_prs != '' &&
+      needs.release.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      RELEASE_REF: dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Land the emergency stamp on dev (generation)
+        id: landing
+        env:
+          STAMP_SHA: ${{ inputs.prepared_release_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          git config --global user.email "code.yeon.gyu@gmail.com"
+          git config --global user.name "YeonGyu-Kim"
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
+          [ -s "$round" ] || { echo "::error::The dispatch commit's publish.yml declares no step landing."; exit 1; }
+          bash "$round"
+
+      - name: Open and merge the merge-back pull request
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_BRANCH: release/v${{ needs.release-metadata.outputs.version }}-source-state
+          STAMP_SHA: ${{ inputs.prepared_release_sha }}
+          LANDING_BASE: ${{ steps.landing.outputs.landing_base }}
+          REFRESH_ALLOWED: "false"
+        run: |
+          set -euo pipefail
+          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
+          [ -s "$round" ] || { echo "::error::The dispatch commit's publish.yml declares no step publish_state."; exit 1; }
+          # The landing's second parent is the stamp, whose first parent is the emergency source: the pinned shape the
+          # step verifies after the merge (SOURCE_SHA set means "judge the landing").
+          SOURCE_SHA="$(git rev-parse "${STAMP_SHA}^1")" bash "$round"
+
+      - name: File an issue when the merge-back did not land
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          INCIDENT: ${{ inputs.emergency_incident }}
+        run: |
+          gh issue create --title "Emergency v${VERSION}: merge-back to dev did not land" --body "v${VERSION} was published by the emergency route (incident: ${INCIDENT}), but its stamp did not land on dev: ${RUN_URL}
+
+          Land it by hand: merge hotfix/v${VERSION} into dev with the stamp's regenerated paths rebuilt on dev (#14818). Until then dev still declares the previous version, so the next release must pick a version above v${VERSION}."
+
+  # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
+  # publish. A red run files an issue naming it; the published release is judged there, never blocked.
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Emergency merge-back to dev
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Lands the published emergency stamp on dev as the release-state PR (the pinned-release landing) and arms auto-merge; never gates the published release.
+          JOB_SUMMARY_NEXT: "If this failed, the issue it filed names the run; land the stamp by hand (#14818)."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  emergency-verify:
+    needs: [release-metadata, release]
+    if: >-
+      always() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.prepared_release_sha != '' &&
+      inputs.emergency_prs != '' &&
+      needs.release.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      actions: write
+      contents: read
+      issues: write
+    steps:
+      - name: Run the full matrix on the published source
+        id: matrix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/ci.yml/dispatches" -f ref="hotfix/v${VERSION}" \
+            -F return_run_details=true --jq '.workflow_run_id // empty')"
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Dispatching ci.yml on hotfix/v${VERSION} returned no run id ('${run_id}')."
+            exit 1
+          fi
+          echo "run_url=${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${run_id}" >> "$GITHUB_OUTPUT"
+          echo "Full matrix for v${VERSION}: ${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${run_id}" >> "$GITHUB_STEP_SUMMARY"
+          gh run watch "$run_id" --repo "$GH_REPO" --interval 60 --exit-status > /dev/null
+
+      - name: File an issue when the matrix is red
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          MATRIX_RUN: ${{ steps.matrix.outputs.run_url }}
+          INCIDENT: ${{ inputs.emergency_incident }}
+        run: |
+          gh issue create --title "Emergency v${VERSION}: post-publish full matrix is red" --body "The full CI matrix on hotfix/v${VERSION} did not pass after the emergency publish (incident: ${INCIDENT}): ${MATRIX_RUN:-the dispatch itself failed, see ${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}}
+
+          Judge it here. If the published version is broken, move the npm dist-tag back (npm-dist-tag-rollback.yml) and ship a fixed emergency release; if the failure is unrelated to the picked PRs, say so and close this issue."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Emergency post-publish full matrix
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs the full ci.yml matrix on hotfix/v<version> after the publish and files an issue when it is red; never gates the published release.
+          JOB_SUMMARY_NEXT: "Judge the filed issue; roll latest back if the release is broken, else close it with the reason."
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
