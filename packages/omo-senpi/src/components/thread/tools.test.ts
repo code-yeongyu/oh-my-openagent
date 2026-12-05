@@ -195,6 +195,7 @@ describe("thread tool registration", () => {
       "thread_set_reasoning",
       "thread_archive",
       "harnesses",
+      "devices",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")

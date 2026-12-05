@@ -20,6 +20,7 @@ const THREAD_TOOL_NAMES = [
   "thread_set_reasoning",
   "thread_archive",
   "harnesses",
+  "devices",
 ] as const
 
 const sampleParameters: ToolInfo["parameters"] = {
@@ -90,6 +91,7 @@ describe("thread family metadata shape", () => {
       "Set session reasoning level",
       "Archive session",
       "List harnesses",
+      "List devices",
     ])
   })
 

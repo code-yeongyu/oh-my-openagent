@@ -14,6 +14,7 @@ export const THREAD_CALLS = {
   "threads.wait": threadCall<result.ThreadWaitResult>()(read.ThreadsWait),
   "threads.locate": threadCall<result.ThreadLocateResult>()(read.ThreadsLocate),
   "threads.harnesses": threadCall<result.ThreadHarnessesResult>()(read.ThreadsHarnesses),
+  "threads.devices": threadCall<result.ThreadDevicesResult>()(read.ThreadsDevices),
   "threads.send": threadCall<result.ThreadSendAnswer>()(input.ThreadsSend),
   "threads.create": threadCall<result.ThreadCreateResult>()(input.ThreadsCreate),
   "threads.resume": threadCall<result.ThreadResumeResult>()(input.ThreadsResume),

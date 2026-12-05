@@ -146,10 +146,18 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
           }
         }),
       ),
-    // The host's capabilities read can throw with whatever its connection held: answered with fixed text (ruling B8).
+    // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
+    // connection held, so it answers fixed text (ruling B8).
     "threads.harnesses": answeredInTime(async () => {
       try {
         return answered(await use(async (core) => onRoot((await core.harnesses()) as result.ThreadHarnessesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
+    "threads.devices": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.devices()) as result.ThreadDevicesResult)))
       } catch {
         return UNEXPECTED
       }

@@ -666,6 +666,7 @@ const THREAD_TOOLS = [
   "thread_set_reasoning",
   "thread_archive",
   "harnesses",
+  "devices",
 ]
 
 describe("thread component production registration", () => {
