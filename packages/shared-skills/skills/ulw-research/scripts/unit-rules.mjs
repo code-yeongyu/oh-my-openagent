@@ -24,7 +24,7 @@ import {
   sumShape,
 } from "./unit-rules-shapes.mjs"
 import { convertFactor, dimensionOf } from "./units.mjs"
-export { canonicalUnit, inferExpr, isAffine, RuleError }
+export { canonicalUnit, isAffine, RuleError }
 
 const EXPR_HINT = "currencies never convert by table: add a dated rate row and use --op expr"
 const compare = (a, b) => a.num * b.den - b.num * a.den
@@ -275,7 +275,7 @@ export function ruleOf(op) {
     )
   return OPERATION_RULES[op]
 }
-export function operandUnit(row) {
+function operandUnit(row) {
   if (canonicalUnit(row.unit) !== row.unit || inputScale(row.unit))
     refuse(`${row.fact_id} unit must be canonical stored text`, undefined, "noncanonical_operand", {
       unit: canonicalUnit(row.unit),

@@ -53,11 +53,11 @@ function safeJson(text: string): unknown {
   }
 }
 
-function persistedNames(eventCtx: unknown): readonly string[] | undefined {
+async function persistedNames(eventCtx: unknown): Promise<readonly string[] | undefined> {
   const manager = (
-    eventCtx as { readonly sessionManager?: { readonly getEntries?: () => readonly unknown[] } } | undefined
+    eventCtx as { readonly sessionManager?: { readonly getEntries?: () => Promise<readonly unknown[]> } } | undefined
   )?.sessionManager
-  const entries = typeof manager?.getEntries === "function" ? manager.getEntries() : []
+  const entries = typeof manager?.getEntries === "function" ? await manager.getEntries() : []
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index] as
       | { readonly type?: unknown; readonly customType?: unknown; readonly data?: { readonly names?: unknown } }
@@ -79,8 +79,8 @@ export function registerInitialSkills(pi: SenpiExtensionAPI, ctx: ComponentConte
   let names: readonly string[] | undefined
   const bodies = new Map<string, string>()
   const warned = new Set<string>()
-  pi.on("session_start", (_event, eventCtx) => {
-    const persisted = persistedNames(eventCtx)
+  pi.on("session_start", async (_event, eventCtx) => {
+    const persisted = await persistedNames(eventCtx)
     const fromContext = namesFrom(
       (pi.sessionContext as Readonly<Record<string, unknown>> | undefined)?.[INITIAL_SKILLS_CONTEXT_KEY],
     )
