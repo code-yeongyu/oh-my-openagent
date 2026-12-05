@@ -5,7 +5,10 @@ import { LspClientTransport } from "./transport.js"
 interface InitializeCapabilities {
   readonly diagnosticProvider?: unknown
   readonly documentFormattingProvider?: unknown
+  readonly executeCommandProvider?: { readonly commands?: readonly string[] }
 }
+
+export const TYPESCRIPT_TSSERVER_REQUEST = "typescript.tsserverRequest"
 
 function supportsDiagnosticPull(capabilities: InitializeCapabilities | undefined): boolean {
   if (capabilities === undefined) return false
@@ -26,6 +29,8 @@ function supportsDocumentFormatting(capabilities: InitializeCapabilities | undef
 }
 
 export class LspClientConnection extends LspClientTransport {
+  protected supportsTypeScriptServerRequests = false
+
   async initialize(): Promise<void> {
     const rootUri = pathToFileURL(this.root).href
     const result = await this.sendRequest<{ readonly capabilities?: InitializeCapabilities }>(
@@ -87,6 +92,8 @@ export class LspClientConnection extends LspClientTransport {
     )
     this.setDiagnosticPullSupported(supportsDiagnosticPull(result?.capabilities))
     this.setDocumentFormattingSupported(supportsDocumentFormatting(result?.capabilities))
+    const commands = result?.capabilities?.executeCommandProvider?.commands
+    this.supportsTypeScriptServerRequests = Array.isArray(commands) && commands.includes(TYPESCRIPT_TSSERVER_REQUEST)
     await this.sendNotification("initialized", {})
     await this.sendNotification("workspace/didChangeConfiguration", {
       settings: { json: { validate: { enable: true } } },
