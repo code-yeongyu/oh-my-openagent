@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import { boundBuild, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
 
-const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url))
+const packageRoot = fileURLToPath(new URL("../../", import.meta.url))
 const recipeFiles = [
   "build-extension-asset-sources.mjs",
   "build-extension-core.mjs",
@@ -24,14 +24,10 @@ let restored
 const changedArtifacts = []
 
 beforeAll(async () => {
-  fixture = await mkdtemp(join(repoRoot, ".build-recipe-"))
+  // Let the Node child find workspace-local Terser through its normal ancestor lookup.
+  fixture = await mkdtemp(join(packageRoot, ".build-recipe-"))
   const scripts = join(fixture, "packages", "omo-senpi", "plugin", "scripts")
   await mkdir(scripts, { recursive: true })
-  await symlink(
-    fileURLToPath(new URL("../../node_modules", import.meta.url)),
-    join(scripts, "..", "..", "node_modules"),
-    "junction",
-  )
   await Promise.all(
     [...recipeFiles, "build-extension.mjs", "build-artifact.mjs"].map((name) =>
       copyFile(new URL(name, import.meta.url), join(scripts, name)),
