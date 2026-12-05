@@ -162,7 +162,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           // The reaper moves a torn active.lock aside first (reconciliation cannot read past it), then reconciles.
           await reconcileThroughStaleLockReaper({
             runtimeDir: identity.identityPaths.runtime,
-            reconcile: () => runtimeFor(identity).reconcile(signal),
+            reconcile: () => runtimeFor(identity).reconcile(signal, { skipUnchanged: true }),
             onLoadFailure: (error) => {
               if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
             },
