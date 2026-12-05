@@ -254,9 +254,13 @@ describe("device service bootstrap", () => {
     test(`on Windows, a handshake timeout while relayd ${ownerRuns ? "holds" : "does not hold"} the state dir installs ${installs ? "over the stale endpoint" : "nothing"}`, async () => {
       const stateDir = home()
       await ownerAt(stateDir, PIN)
+      let ownerChecks = 0
       const { deps, calls } = harness(stateDir, {
         platform: "win32",
-        ownerRuns: () => ownerRuns,
+        ownerRuns: () => {
+          ownerChecks += 1
+          return ownerRuns
+        },
         connect: async () => {
           calls.connect += 1
           throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
@@ -264,6 +268,7 @@ describe("device service bootstrap", () => {
       })
       expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
       expect(calls.install).toBe(installs)
+      expect(ownerChecks).toBe(ownerRuns ? 2 : 1)
     })
 
   test("a bad server_proof drops the connection with zero adopts and installs nothing", async () => {

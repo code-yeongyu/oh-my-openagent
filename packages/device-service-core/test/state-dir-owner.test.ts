@@ -38,6 +38,12 @@ describe("relayd's own process holds the state dir (omo#15963)", () => {
     expect(deviceServiceOwnerRuns(stateDir(OWNER), "win32", image("chrome.exe"), alive)).toBe(false)
   })
 
+  test.skipIf(process.platform !== "win32")("Windows reads and checks the live PID's actual process image", () => {
+    const owner = { ...OWNER, pid: process.pid }
+    expect(deviceServiceOwnerRuns(stateDir({ ...owner, exe: process.execPath }))).toBe(true)
+    expect(deviceServiceOwnerRuns(stateDir({ ...owner, exe: "different-service.exe" }))).toBe(false)
+  })
+
   test("an exited process, an unreadable image, a removed program or no record does not", () => {
     expect(
       deviceServiceOwnerRuns(stateDir({ ...OWNER, pid: 7 }), "win32", image("omo-device-service.exe"), alive),

@@ -94,10 +94,9 @@ const connectCurrent = async (deps: BootstrapDependencies): Promise<DeviceServic
   try {
     service = await deps.connect()
   } catch (first) {
-    // A slow owner (POSIX handshake timeout) gets one more try before the bootstrap stops as degraded.
-    if (!isHandshakeTimeout(first) || isServiceStopped(first, deps)) {
-      return isServiceStopped(first, deps) ? "absent" : stopped("service_degraded", failureNotice(first))
-    }
+    if (isServiceStopped(first, deps)) return "absent"
+    // A slow owner gets one more try before the bootstrap stops as degraded.
+    if (!isHandshakeTimeout(first)) return stopped("service_degraded", failureNotice(first))
     try {
       service = await deps.connect()
     } catch (error) {
