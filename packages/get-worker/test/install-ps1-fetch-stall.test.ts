@@ -29,9 +29,9 @@ function invokeOmoFetchSource(): string {
 /** Stall window used in place of the shipped 1 KB/s-for-60 s so the test stays fast; same semantics, smaller numbers. */
 const TEST_SPEED_LIMIT = "50"
 const TEST_SPEED_TIME = "1"
+/** The shipped --retry reruns a stalled transfer with backoff; one attempt proves the stall bound fires. */
+const TEST_RETRY = "0"
 const STALL_CIRCUIT_BREAKER_MS = 15_000
-// A test that runs curl must outlive the circuit breaker, so a missing stall bound fails with its own message.
-const CURL_TEST_TIMEOUT_MS = STALL_CIRCUIT_BREAKER_MS + 5_000
 const SLOW_FIXTURE = { slowBytes: 65_536, slowChunkBytes: 2048, slowIntervalMs: 50 } // ~40 KB/s
 
 type CurlArgs = { argv: string[]; hasStallBound: boolean }
@@ -62,6 +62,11 @@ function substituteTokens(
       argv.push("--speed-limit", TEST_SPEED_LIMIT)
       i += 1
       hasStallBound = true
+      continue
+    }
+    if (token === "--retry") {
+      argv.push("--retry", TEST_RETRY)
+      i += 1
       continue
     }
     if (token === "--speed-time") {
@@ -140,59 +145,47 @@ afterEach(() => {
 })
 
 describe("install.ps1 Invoke-OmoFetch curl arguments (#12344)", () => {
-  test(
-    "abort a transfer with no progress inside the stall window",
-    async () => {
-      fixture = await startFixtureServer(SLOW_FIXTURE)
-      const root = mkdtempSync(join(tmpdir(), "omo-ps1-stall-"))
-      roots.push(root)
-      const outFile = join(root, "stalled.out")
-      const { argv, hasStallBound } = extractGetCurlArgs(invokeOmoFetchSource(), `${fixture.origin}/stall`, outFile)
-      const result = await runCurl(argv)
-      expect(
-        result.breakerFired,
-        `the shipped curl arguments ${hasStallBound ? "carry a stall bound that did not fire" : "carry no stall bound (--speed-limit/--speed-time missing)"}; the stalled transfer outlived ${STALL_CIRCUIT_BREAKER_MS} ms`,
-      ).toBe(false)
-      expect(result.code).not.toBe(0)
-      expect(result.stderr).toContain("28")
-    },
-    CURL_TEST_TIMEOUT_MS,
-  )
+  test("abort a transfer with no progress inside the stall window", async () => {
+    fixture = await startFixtureServer(SLOW_FIXTURE)
+    const root = mkdtempSync(join(tmpdir(), "omo-ps1-stall-"))
+    roots.push(root)
+    const outFile = join(root, "stalled.out")
+    const { argv, hasStallBound } = extractGetCurlArgs(invokeOmoFetchSource(), `${fixture.origin}/stall`, outFile)
+    const result = await runCurl(argv)
+    expect(
+      result.breakerFired,
+      `the shipped curl arguments ${hasStallBound ? "carry a stall bound that did not fire" : "carry no stall bound (--speed-limit/--speed-time missing)"}; the stalled transfer outlived ${STALL_CIRCUIT_BREAKER_MS} ms`,
+    ).toBe(false)
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain("28")
+  })
 
-  test(
-    "complete a slow but progressing transfer under the same arguments",
-    async () => {
-      fixture = await startFixtureServer(SLOW_FIXTURE)
-      const root = mkdtempSync(join(tmpdir(), "omo-ps1-slow-"))
-      roots.push(root)
-      const outFile = join(root, "slow.out")
-      const { argv } = extractGetCurlArgs(invokeOmoFetchSource(), `${fixture.origin}/slow`, outFile)
-      const result = await runCurl(argv)
-      expect(result.stderr).toBe("")
-      expect(result.code).toBe(0)
-      expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
-    },
-    CURL_TEST_TIMEOUT_MS,
-  )
+  test("complete a slow but progressing transfer under the same arguments", async () => {
+    fixture = await startFixtureServer(SLOW_FIXTURE)
+    const root = mkdtempSync(join(tmpdir(), "omo-ps1-slow-"))
+    roots.push(root)
+    const outFile = join(root, "slow.out")
+    const { argv } = extractGetCurlArgs(invokeOmoFetchSource(), `${fixture.origin}/slow`, outFile)
+    const result = await runCurl(argv)
+    expect(result.stderr).toBe("")
+    expect(result.code).toBe(0)
+    expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
+  })
 })
 
 describe("install.ps1 size HEAD curl arguments (#12344)", () => {
-  test(
-    "follow the redirect chain so the reported size is the final asset's",
-    async () => {
-      fixture = await startFixtureServer(SLOW_FIXTURE)
-      const argv = extractHeadCurlArgs(script, `${fixture.origin}/r302`)
-      const result = await runCurl(argv)
-      expect(result.code).toBe(0)
-      const lengths = [...result.stdout.matchAll(/^content-length:\s*(\d+)/gim)].map((m) => m[1])
-      expect(
-        lengths.length,
-        `no final-asset length in HEAD output; the mirror's redirect answered instead:\n${result.stdout}`,
-      ).toBeGreaterThan(0)
-      expect(lengths[lengths.length - 1]).toBe("123456")
-    },
-    CURL_TEST_TIMEOUT_MS,
-  )
+  test("follow the redirect chain so the reported size is the final asset's", async () => {
+    fixture = await startFixtureServer(SLOW_FIXTURE)
+    const argv = extractHeadCurlArgs(script, `${fixture.origin}/r302`)
+    const result = await runCurl(argv)
+    expect(result.code).toBe(0)
+    const lengths = [...result.stdout.matchAll(/^content-length:\s*(\d+)/gim)].map((m) => m[1])
+    expect(
+      lengths.length,
+      `no final-asset length in HEAD output; the mirror's redirect answered instead:\n${result.stdout}`,
+    ).toBeGreaterThan(0)
+    expect(lengths[lengths.length - 1]).toBe("123456")
+  })
 })
 
 describe("install.ps1 downloader contracts only PowerShell can execute (#12344)", () => {
