@@ -78,26 +78,26 @@ function view(cwds: readonly string[]): ThreadHostView {
 }
 
 describe("thread_list git spawns", () => {
-  test("#given threads in many distinct cwds #when thread_list runs with all_scope #then it spawns no git process and lists every thread", () => {
+  test("#given threads in many distinct cwds #when thread_list runs with all_scope #then it spawns no git process and lists every thread", async () => {
     const root = scratch()
     const cwds = Array.from({ length: 40 }, () => scratch())
     const spawned = gitSpawns()
 
-    const result = listThreads(options(root), view(cwds), true)
+    const result = await listThreads(options(root), view(cwds), true)
 
     if (result.kind === "error" || !("threads" in result)) throw new Error("thread list did not return rows")
     expect(result.threads).toHaveLength(40)
     expect(spawned).toEqual([])
   })
 
-  test("#given a scoped thread_list over many cwds #when it runs again #then the second call resolves no cwd a second time", () => {
+  test("#given a scoped thread_list over many cwds #when it runs again #then the second call resolves no cwd a second time", async () => {
     const root = scratch()
     const cwds = Array.from({ length: 40 }, () => scratch())
     const spawned = gitSpawns()
 
-    listThreads(options(root), view(cwds), false)
+    await listThreads(options(root), view(cwds), false)
     const first = spawned.length
-    listThreads(options(root), view(cwds), false)
+    await listThreads(options(root), view(cwds), false)
 
     expect(first).toBeGreaterThan(0)
     expect(new Set(spawned).size).toBe(spawned.length)

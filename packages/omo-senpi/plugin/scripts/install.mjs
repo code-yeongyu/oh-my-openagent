@@ -270,6 +270,16 @@ var SDK_RUNTIME_FILES = [
     packages: ["zod"]
   },
   {
+    name: "topics",
+    entry: "src/components/omo-sdk/topics/runtime-entry.ts",
+    output: "runtime/omo-sdk/topics.js",
+    specifier: "#omo-sdk-topics-runtime",
+    lazy: true,
+    ceiling: 98040,
+    staticSet: "omo-sdk-topics-static-modules.json",
+    packages: []
+  },
+  {
     name: "account",
     entry: "src/components/omo-sdk/account/runtime-entry.ts",
     output: "runtime/omo-sdk/account.js",

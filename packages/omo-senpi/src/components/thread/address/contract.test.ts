@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { fixtureProblems } from "../../../../../../script/sdk-parity/fixture-transitions/verify"
+import transitions from "../../../../../../script/sdk-parity/fixture-transitions/declared.json"
+import original from "../../../../../../script/sdk-parity/fixture-transitions/merge-base.json"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { resolve, type ResolveRequest } from "./contract"
 import { B, createTwoDevices, HERE, NAMES, T, type TwoDeviceOptions } from "./testing/two-devices"
 
@@ -36,13 +39,11 @@ const ROWS: readonly Row[] = [
     want: "local HERE/hereLive",
   },
   {
-    // Held (held-answers.ts handoff-exact-ambiguity): the base answer stands until T1c clears threads.handoff, which
-    // flips this row to ambiguous_target in the same commit that removes the entry.
-    rule: "fuzzy: an exact ambiguous_target is ranked past while the hand-off row is held, answering not_found",
+    rule: "fuzzy: an exact ambiguous_target names its candidates without reranking",
     address: T.bLive.slice(0, 8),
     request: { ...DELIVER, match: "fuzzy" },
     setup: { prefixTwin: true },
-    want: "not_found",
+    want: "ambiguous_target",
   },
   {
     rule: "a reply resolves to the sender it answers, by id",
@@ -193,6 +194,8 @@ describe("resolve: the canonical thread string round-trips", () => {
 })
 
 describe("resolve: design section 5's policy table", () => {
+  const observed: Record<string, unknown> = {}
+  afterAll(() => expect(fixtureProblems("address", original.address, observed, transitions)).toEqual([]))
   test.each(ROWS.map((row) => [row.rule, row] as const))("%s", async (_rule, row) => {
     const td = createTwoDevices(row.setup)
     cleanups.push(td.cleanup)
@@ -205,6 +208,8 @@ describe("resolve: design section 5's policy table", () => {
       resolved.kind === "error"
         ? resolved.code
         : `${resolved.leg} ${sym(resolved.device?.id ?? HERE.id)}/${sym(resolved.id)}${resolved.all_scope === true ? " all_scope" : ""}`
+    const id = row.setup?.prefixTwin === true ? "handoff fuzzy | exact prefix twin" : row.rule
+    observed[id] = id === "handoff fuzzy | exact prefix twin" ? { result: resolved, sent: td.account.sent } : got
     expect(got).toBe(row.want)
   })
 })

@@ -13,6 +13,11 @@ export const ThreadAddress = Type.String({
     "Recipient thread: the thread value of a thread_list row (tool.thread_list() in an eval cell) or of any thread tool result, an alias, a unique name, or the first 8+ characters of a thread value when only one thread starts with them. A name or prefix shared by several threads returns ambiguous_target with candidates. self addresses the caller's own session.",
 })
 
+/** A call budget, in milliseconds, never a request to wait for a reply. */
+export const DeadlineMs = Type.Optional(
+  Type.Integer({ minimum: 1, maximum: 2147483647, description: "Milliseconds before the call times out." }),
+)
+
 export const AllScope = Type.Optional(
   Type.Boolean({
     description:
@@ -92,3 +97,18 @@ export const ThreadDeliveryMode = Type.Union([Type.Literal("auto"), Type.Literal
  * wait and end as an untyped lost reply while the holder still drains (omo#14324 review M1).
  */
 export const REMOTE_GRACEFUL_MAX_WAIT_MS = 35_000
+
+export const ThreadSetReasoningParams = Type.Object({
+  thread: ThreadAddress,
+  reasoning: thinkingLevel(
+    "Thinking level to apply; a level the thread's active model cannot run returns thinking_level_unsupported with the supported list and leaves the thread unchanged.",
+  ),
+  scope: Type.Optional(
+    Type.Union([Type.Literal("session"), Type.Literal("turn")], {
+      description:
+        "session (default) or turn; either changes only this thread's level and never the level the device remembers for the model.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})

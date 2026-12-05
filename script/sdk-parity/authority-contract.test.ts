@@ -12,7 +12,6 @@ import {
   sessionAnswerAccepts,
   SESSION_RESULTS,
   inputAccepts,
-  OMO_CODE_REGISTRY,
   PRINCIPAL_ID,
   PRINCIPAL_KINDS,
   PRINCIPAL_MATRIX,
@@ -21,6 +20,7 @@ import {
   type RootCallInput,
   SOURCE_CODES,
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
+import { CODE_NAMESPACES } from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
 import {
   behaviourChangeProblems,
   awaitingPairProblems,
@@ -122,7 +122,7 @@ describe("principals of slice P1a-s (#14949)", () => {
       expect(awaitingPairProblems(AWAITING_OWNER_ROWS, document, ids, lined)).toEqual([])
       const inventory = inventoryProblems(PRINCIPAL_MATRIX, REFUSALS, document, ids, CALL_ALIASES, AWAITING_OWNER_ROWS)
       expect(withoutAwaited(inventory, AWAITING_REVISION)).toEqual([])
-      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files)).toEqual([])
+      expect(refusalScenarioProblems(REFUSALS, BEHAVIOUR_CHANGES, files, PRINCIPAL_MATRIX)).toEqual([])
     },
   )
 
@@ -212,10 +212,7 @@ describe("the table P1a held, slice P1a-s (#14949)", () => {
     const own = new Set(REFUSALS.map((refusal) => refusal.scenario))
     for (const scenario of files.flatMap((file) => file.scenarios))
       if (scenario.refusal !== undefined && (own.has(scenario.id) || scenario.id.includes("/authority-")))
-        expect(OMO_CODE_REGISTRY).toHaveProperty(
-          [scenario.refusal, "namespaces"],
-          expect.arrayContaining([scenario.row.split(".")[0]]),
-        )
+        expect(CODE_NAMESPACES).toHaveProperty([scenario.refusal], expect.arrayContaining([scenario.row.split(".")[0]]))
   })
 })
 

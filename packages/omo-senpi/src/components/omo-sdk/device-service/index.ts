@@ -27,7 +27,7 @@ export const noDeviceServiceHome = (): OmoResult<never> =>
 export function createDeviceServiceApi(options: {
   readonly stateDir: () => string | undefined
   readonly status?: DeviceServiceStatusPort
-}): DeviceServiceApi {
+}): Pick<DeviceServiceApi, "status"> {
   const status = options.status ?? readStatus
   return {
     async status(callOptions = {}) {

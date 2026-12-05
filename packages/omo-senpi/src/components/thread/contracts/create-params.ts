@@ -1,8 +1,9 @@
 import { Type } from "typebox"
 
-import { IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
+import { DeadlineMs, IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
 
 export const ThreadCreateParams = Type.Object({
+  deadline_ms: DeadlineMs,
   resume: Type.Optional(
     Type.Literal(true, { description: "Resume an existing interrupted run. Never releases a person's Stop." }),
   ),

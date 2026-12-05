@@ -1,3 +1,5 @@
+import { selectReceipt, classifyReceipt, insertReceipt } from "./delivery-receipts"
+import { receiptStorageKey } from "./receipt-storage-key"
 /**
  * Every statement the gateway store runs. Loaded only inside the store worker thread, which owns
  * the one `DatabaseSync` connection, so nothing here ever runs on a session loop.
@@ -135,7 +137,7 @@ const DELIVERY_COLUMNS = [
 
 const DURABLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
 
-function refused(
+export function refused(
   code: StoreRefusal["code"],
   message: string,
   details?: Readonly<Record<string, unknown>>,
@@ -218,7 +220,7 @@ export function selectRows(
     .map(rowFrom)
 }
 
-function selectRow(ctx: StoreContext, deliveryId: string): DeliveryRow | undefined {
+export function selectRow(ctx: StoreContext, deliveryId: string): DeliveryRow | undefined {
   return selectRows(ctx, "delivery_id = ?", [deliveryId])[0]
 }
 
@@ -229,7 +231,7 @@ export function write(ctx: StoreContext, sql: string, params: readonly SqlValue[
   return changed
 }
 
-function queuePosition(ctx: StoreContext, row: DeliveryRow): number {
+export function queuePosition(ctx: StoreContext, row: DeliveryRow): number {
   if (row.state !== "queued" && row.state !== "admitting" && row.state !== "admitted") return 0
   const found = ctx.sql.one(
     ["n"],
@@ -592,83 +594,6 @@ export async function migrate(ctx: StoreContext): Promise<void> {
   }
 }
 
-type ReceiptRecord = {
-  readonly args_hash: string
-  readonly status: "prepared" | "completed" | "uncertain"
-  readonly delivery_id: string | null
-  readonly owner_instance: string
-  readonly result: string | null
-  readonly expires_at: number
-}
-
-function selectReceipt(ctx: StoreContext, principal: string, key: string): ReceiptRecord | undefined {
-  const found = ctx.sql.one(
-    ["args_hash", "status", "delivery_id", "owner_instance", "result", "expires_at"],
-    "SELECT args_hash, status, delivery_id, owner_instance, result, expires_at FROM receipts WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-    [principal, key],
-  )
-  if (found === undefined) return undefined
-  return {
-    args_hash: String(found.args_hash),
-    status: found.status as ReceiptRecord["status"],
-    delivery_id: found.delivery_id === null ? null : String(found.delivery_id),
-    owner_instance: String(found.owner_instance),
-    result: found.result === null ? null : String(found.result),
-    expires_at: Number(found.expires_at),
-  }
-}
-
-type ReceiptRetry = Pick<EnqueueRequest, "now" | "sender_principal" | "endpoint_kind"> & {
-  readonly receipt: Pick<EnqueueRequest["receipt"], "idempotency_key" | "args_hash">
-}
-
-/** How a retry under an existing delivery receipt is answered. */
-function classifyReceipt(ctx: StoreContext, request: ReceiptRetry, receipt: ReceiptRecord): EnqueueOutcome {
-  if (receipt.args_hash !== request.receipt.args_hash) {
-    return refused("idempotency_conflict", "The idempotency key was already used with different arguments.")
-  }
-  if (receipt.status === "completed" && receipt.result !== null)
-    return { kind: "replay", result: JSON.parse(receipt.result) }
-  // The row is read before the owner: a decided row proves the outcome whoever began the receipt,
-  // including this process when both of its receipt writes failed (the receipt then stays prepared).
-  const row = receipt.delivery_id === null ? undefined : selectRow(ctx, receipt.delivery_id)
-  const decided = row !== undefined && (row.state === "admitted" || row.state === "applied" || row.state === "refused")
-  if (receipt.status === "prepared" && !decided && receipt.owner_instance === ctx.config.instance_id) {
-    return refused("idempotency_in_progress", "The same delivery is already in progress.")
-  }
-  if (receipt.status === "prepared" && decided) {
-    // Lost ACK with proof: the target's row records the admission outcome, so the stored result
-    // is rebuilt from it and the receipt completes - never a second send.
-    const result = { ...resultFromRow(row, queuePosition(ctx, row), request.endpoint_kind, true, false) }
-    write(
-      ctx,
-      "UPDATE receipts SET status = 'completed', result = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-      [JSON.stringify(result), request.now, request.sender_principal, request.receipt.idempotency_key],
-    )
-    return { kind: "replay", result }
-  }
-  if (receipt.status === "prepared") {
-    write(
-      ctx,
-      "UPDATE receipts SET status = 'uncertain', error_note = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ?",
-      [
-        "the sender lost the acknowledgement before the target admitted the delivery",
-        request.now,
-        request.sender_principal,
-        request.receipt.idempotency_key,
-      ],
-    )
-  }
-  return refused(
-    "idempotency_uncertain",
-    "The earlier delivery may or may not reach the target; it is never sent twice.",
-    {
-      delivery_id: receipt.delivery_id,
-      state: row?.state ?? null,
-    },
-  )
-}
-
 type CausalPlacement = {
   readonly root_id: string
   readonly hop: number
@@ -806,10 +731,24 @@ export async function enqueue(
   try {
     const cleared = deleteExpiredReceipt(
       ctx,
-      { principal: request.sender_principal, operation: "deliver", idempotency_key: request.receipt.idempotency_key },
+      {
+        principal: request.sender_principal,
+        operation: "deliver",
+        idempotency_key: receiptStorageKey(
+          ctx,
+          request.sender_principal,
+          "deliver",
+          request.receipt.idempotency_key,
+          request.now,
+        ),
+      },
       request.now,
     )
-    const receipt = selectReceipt(ctx, request.sender_principal, request.receipt.idempotency_key)
+    const receipt = selectReceipt(
+      ctx,
+      request.sender_principal,
+      receiptStorageKey(ctx, request.sender_principal, "deliver", request.receipt.idempotency_key, request.now),
+    )
     if (receipt !== undefined) {
       const outcome = classifyReceipt(ctx, request, receipt)
       ctx.sql.exec(commitSql)
@@ -965,25 +904,6 @@ function collapseEarlier(
     )
   }
   return { superseded: earlier.map((row) => row.delivery_id) }
-}
-
-function insertReceipt(ctx: StoreContext, request: EnqueueRequest, deliveryId: string, answer: unknown): void {
-  write(
-    ctx,
-    "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, result, created_at, updated_at, expires_at) VALUES (?, 'deliver', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [
-      request.sender_principal,
-      request.receipt.idempotency_key,
-      request.receipt.args_hash,
-      answer === undefined ? "prepared" : "completed",
-      deliveryId,
-      ctx.config.instance_id,
-      answer === undefined ? null : JSON.stringify(answer),
-      request.now,
-      request.now,
-      request.now + GATEWAY_RECEIPT_RETENTION_MS,
-    ],
-  )
 }
 
 function transcriptText(sessionPath: string | null, cache: Map<string, string>): string {
@@ -1272,11 +1192,12 @@ export async function claimRefusalNotice(
     )
       return false
     const key = `outcome-notice:${n.device}`
+    const stored = receiptStorageKey(ctx, key, "outcome_notice", n.row_id, request.now)
     if (
       ctx.sql.one(
         ["delivery_id"],
         "SELECT delivery_id FROM receipts WHERE principal = ? AND operation = 'outcome_notice' AND idempotency_key = ?",
-        [key, n.row_id],
+        [key, stored],
       ) !== undefined
     )
       return false
@@ -1291,7 +1212,7 @@ export async function claimRefusalNotice(
       "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES (?, 'outcome_notice', ?, ?, 'completed', ?, ?, ?, ?, ?)",
       [
         key,
-        n.row_id,
+        stored,
         n.reason,
         n.row_id,
         ctx.config.instance_id,
@@ -1574,53 +1495,7 @@ export async function refuseReturned(
   })
 }
 
-export async function completeReceipt(
-  ctx: StoreContext,
-  request: {
-    readonly now: number
-    readonly principal: string
-    readonly idempotency_key: string
-    readonly result: unknown
-  },
-): Promise<boolean> {
-  return await transaction(
-    ctx,
-    "complete_receipt",
-    () =>
-      write(
-        ctx,
-        "UPDATE receipts SET status = 'completed', result = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ? AND status = 'prepared' AND owner_instance = ?",
-        [
-          JSON.stringify(request.result),
-          request.now,
-          request.principal,
-          request.idempotency_key,
-          ctx.config.instance_id,
-        ],
-      ) === 1,
-  )
-}
-
-export async function abandonReceipt(
-  ctx: StoreContext,
-  request: {
-    readonly now: number
-    readonly principal: string
-    readonly idempotency_key: string
-    readonly error_note: string
-  },
-): Promise<boolean> {
-  return await transaction(
-    ctx,
-    "abandon_receipt",
-    () =>
-      write(
-        ctx,
-        "UPDATE receipts SET status = 'uncertain', error_note = ?, updated_at = ? WHERE principal = ? AND operation = 'deliver' AND idempotency_key = ? AND status = 'prepared' AND owner_instance = ?",
-        [request.error_note, request.now, request.principal, request.idempotency_key, ctx.config.instance_id],
-      ) === 1,
-  )
-}
+export { completeReceipt, abandonReceipt } from "./delivery-receipts"
 
 export function deliveryView(
   ctx: StoreContext,

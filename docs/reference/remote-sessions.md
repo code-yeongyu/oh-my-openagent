@@ -14,10 +14,14 @@ remote operation's typed result as one JSON line (`packages/omo-native/remote-se
 ```bash
 omo remote status [--json]       # the device service's connection state
 omo remote devices [--json]      # the devices on this account, this device first
+omo remote endpoints [forget <agent-dir> [--force]] [--json]
+                                 # list this service's registered agent dirs, or withdraw one registration
 omo remote sessions [--device D] [--project P] [--state running|idle|ended] [--json]
 omo remote enable | disable [--json]   # set this device up and turn remote sessions on, or turn them off
 omo remote control [on|off]      # whether your other devices may view and command this device's sessions
 omo remote wake [on|off|default] # whether a message from your other devices may start a session here that is not running
+omo remote topic send <device> <topic> <json|-> [--json]   # send a JSON message to an application topic on a device
+omo remote topic watch <topic> [--after SEQ] [--count N] [--json]   # print this device's messages on a topic as they arrive
 omo remote bootstrap [--json]    # set up the device service for your sign-in (every omo start runs it)
 omo remote attach <session>      # open a session in the terminal UI, to watch and type
 omo remote open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
@@ -130,8 +134,10 @@ again changes nothing that is already in place. Signed out, it stops before anyt
 `omo remote status` reads the result back. Besides the service's own state it shows this device's two units as the
 service manager reports them (the session host unit: running or not, enabled, and whether its host is pinned; the
 device service's unit; whether the device service's table names the session host for a cold wake) and the agent dir
-omo registers. The service has no read for registered agent dirs yet, so that line is the dir every omo start and
-`enable` register, not a confirmation from the service. With `--json` these are the `local` object next to the
+omo registers. That line is the dir every omo start and `enable` register; `omo remote endpoints --json`
+reads the service's actual registration list. `omo remote endpoints forget <agent-dir>` withdraws only a listed
+absolute directory, preserves its files, and requires `--force` for the caller's own agent dir. With `--json`,
+these commands return the SDK's `{kind, value}` or typed failure envelope. The status fields are the `local` object next to the
 service's `Status` fields:
 
 ```json
