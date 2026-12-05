@@ -1,0 +1,79 @@
+name: EQ.omo darwin-arm64 goldens
+
+# Re-records the darwin-arm64 EQ.omo goldens (E21-E24) on GitHub's hosted Apple-silicon runner, the one darwin-arm64
+# host every pin bump can use. CI compares only the linux-x64 goldens (ci.yml senpi-eq), and the golden freshness
+# test (fused-equivalence-golden-freshness.test.mjs) refuses a pin more than 7 days from any platform's recorded
+# engine, so every senpi pin bump needs the darwin-arm64 set recorded again with the new engine. A pin bump changes
+# runtime-build.json; its author dispatches this workflow on the pin-bump branch (a pull request runs Linux only,
+# #16077). The recorded files are an artifact; the PR author commits them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: record darwin-arm64 EQ.omo goldens
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Build the Senpi plugin
+        run: bun run build:senpi-plugin
+
+      # Same harness, pins and inputs as ci.yml senpi-eq, in record mode: written only when both repeats agree.
+      - name: Record EQ.omo E21-E24 (darwin-arm64)
+        shell: bash
+        env:
+          SENPI_EQ_HARNESS_SHA: 5ab795e3392325c961596d7944a1740f4d0a9e20
+        run: |
+          set -euo pipefail
+          test "$(uname -s)-$(uname -m)" = "Darwin-arm64"
+          cargo build --release -p senpi-desktop-engine --locked
+          git init -q "$RUNNER_TEMP/senpi-eq"
+          git -C "$RUNNER_TEMP/senpi-eq" fetch -q --depth 1 https://github.com/code-yeongyu/senpi.git "$SENPI_EQ_HARNESS_SHA"
+          git -C "$RUNNER_TEMP/senpi-eq" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          npm install --prefix "$RUNNER_TEMP/eq-lsp" --no-save --no-audit --no-fund typescript-language-server@5.3.0 typescript@5.9.3
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts --no-audit --no-fund
+          node packages/omo-senpi/scripts/qa/fused-equivalence-e2e.mjs --record --repeat 2 --placement fused \
+            --senpi-repo "$RUNNER_TEMP/senpi-eq" --lsp-dir "$RUNNER_TEMP/eq-lsp/node_modules/.bin" \
+            --evidence-dir "$RUNNER_TEMP/eq-omo"
+          git status --short -- packages/omo-senpi/scripts/qa/fused-equivalence-golden/darwin-arm64
+
+      - name: Upload recorded goldens
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eq-goldens-darwin-arm64
+          path: |
+            packages/omo-senpi/scripts/qa/fused-equivalence-golden/darwin-arm64
+            ${{ runner.temp }}/eq-omo
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: EQ.omo darwin-arm64 goldens
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Records E21-E24 on macos-15 (Apple silicon) with the pinned senpi, twice, and uploads the darwin-arm64 golden directory.
+          JOB_SUMMARY_NEXT: Download the eq-goldens-darwin-arm64 artifact and commit its darwin-arm64 directory on the pin-bump branch.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
