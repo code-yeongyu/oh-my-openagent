@@ -3,13 +3,16 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
+import { runtimeArtifactPaths } from "../../plugin/scripts/runtime-files.mjs"
+
 const REQUIRED_SKILL_NAMES = [
   "ast-grep",
   "browser",
   "coding-agent-sessions",
   "debugging",
   "frontend",
-  "git-master",
+  "git",
+  "github",
   "init-deep",
   "lsp-setup",
   "programming",
@@ -47,6 +50,7 @@ export async function createPluginFixture(
   await writeFixtureFile(join(pluginPath, "extensions", "omo-telemetry-posthog.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-telemetry-otlp.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-memory-sync.js"), "export {}\n")
+  await writeFixtureFile(join(pluginPath, "extensions", "omo-memory-sync-rpc.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "loro_wasm_bg.wasm"), "")
   await writeFixtureFile(join(pluginPath, "extensions", "CaseFolding.txt"), "")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-thread-client.js"), "export {}\n")
@@ -58,7 +62,7 @@ export async function createPluginFixture(
   await writeFixtureFile(join(pluginPath, "extensions", "assets.generated.json"), "{}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "agent-toolkit-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "bunshin-ts", "sdk.js"), "export {}\n")
-  await writeFixtureFile(join(pluginPath, "runtime", "omo-sdk", "sdk.js"), "export {}\n")
+  for (const artifact of runtimeArtifactPaths()) await writeFixtureFile(join(pluginPath, artifact), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-member.js"), "export default {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "memory-run-supervisor.mjs"), "export {}\n")

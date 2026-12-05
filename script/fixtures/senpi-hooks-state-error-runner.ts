@@ -30,7 +30,7 @@ mock.module("node:fs", () => ({
 }))
 
 const { FileHookStateStorage } = await import(
-  "../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/hooks/trust-storage.js"
+  "@code-yeongyu/senpi/hook-state"
 )
 const root = actualFs.mkdtempSync(join(tmpdir(), "omo-hooks-errors-"))
 const cwd = join(root, "project")
