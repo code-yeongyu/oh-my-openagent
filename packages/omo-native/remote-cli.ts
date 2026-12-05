@@ -1,7 +1,13 @@
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
-import { applyColdWake, type ColdWake } from "./remote-cold-wake"
+import {
+  applyColdWake,
+  type ColdWake,
+  queryWindowsRelayTask,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+} from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
 import { refusalLines } from "./remote-render"
@@ -102,6 +108,10 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
+      // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
+      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask()),
+      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+      readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,
   )

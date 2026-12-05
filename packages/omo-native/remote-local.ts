@@ -20,7 +20,7 @@ import {
   remoteClientForPerson,
 } from "../omo-senpi/src/components/remote/index"
 import { readAccountInProcess } from "./account-show"
-import type { LocalStatus } from "./remote-cold-wake"
+import type { LocalStatus, PendingDeviceServiceUpdate, WindowsTaskState } from "./remote-cold-wake"
 import packageJson from "./package.json" with { type: "json" }
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
@@ -75,6 +75,12 @@ export interface RemoteCommandDependencies {
   readonly packageRoot?: string
   /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
   readonly localUnits?: LocalStatus
+  /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
+  readonly windowsTaskState?: () => WindowsTaskState
+  /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
+  readonly windowsTaskEnableCommand?: string
+  /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
+  readonly readPendingUpdate?: (stateDir: string, runningVersion: string) => PendingDeviceServiceUpdate | undefined
   /** `send <target> -`: the message text from stdin; this process's stdin by default. Test seam (omo#13905). */
   readonly readStdin?: () => Promise<string>
 }
@@ -275,8 +281,38 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
       const local = dependencies.localUnits
       return show(
         await client.service.status(),
-        (status) => statusLines(status, status.service_version, local === undefined ? [] : localRows(local)),
-        (status) => (local === undefined ? status : { ...status, local }),
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          const extra: (readonly [string, string])[] = [
+            ...(local === undefined ? [] : localRows(local)),
+            ...(pending === undefined
+              ? []
+              : [
+                  [
+                    "Update",
+                    `${pending.downloadedVersion} downloaded (running ${pending.runningVersion}${pending.reason === undefined ? "" : `; ${pending.reason}`}; run omo remote bootstrap to apply)`,
+                  ] as const,
+                ]),
+          ]
+          return statusLines(status, status.service_version, extra)
+        },
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          return {
+            ...status,
+            ...(local === undefined ? {} : { local }),
+            ...(pending === undefined
+              ? {}
+              : {
+                  pending_update: {
+                    downloaded_version: pending.downloadedVersion,
+                    running_version: pending.runningVersion,
+                    ...(pending.status === undefined ? {} : { status: pending.status }),
+                    ...(pending.reason === undefined ? {} : { reason: pending.reason }),
+                  },
+                }),
+          }
+        },
       )
     }
     case "devices":
@@ -329,10 +365,14 @@ const withVerbs = (text: string): string =>
 function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteFailure, json: boolean): number {
   if (json) dependencies.output(JSON.stringify(failure))
   const details = failure.details ?? {}
+  const notRunningNotice = () =>
+    dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
+      ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
+      : NOT_RUNNING
   if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
-        ? NOT_RUNNING
+        ? notRunningNotice()
         : "The OmO device service is not set up on this device. Install the OmO desktop app to set it up.",
     )
     return REMOTE_EXIT.unavailable
@@ -340,7 +380,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
   if (failure.code === "host_unavailable" && details["phase"] === "connect") {
-    dependencies.error(NOT_RUNNING)
+    dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }
   // Two wake causes, two answers: this build carries no wake switch yet (no update of the service enables it), or the
