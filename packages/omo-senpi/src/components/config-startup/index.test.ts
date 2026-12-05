@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { posix } from "node:path"
 
 import {
+  migrationLockPath,
   runMigrations,
   type MigrationBatchRunResult,
   type MigrationFileSystem,
@@ -32,10 +33,19 @@ function memoryFileSystem() {
     readonly realpathSync: (path: string) => string
   } = {
     files,
-    copyFileSync(source, destination) { files.set(key(destination), this.readFileSync(source, "utf-8")) },
-    existsSync(path) { return files.has(key(path)) || directories.has(key(path)) },
-    lstatSync() { return { isSymbolicLink: () => false } },
-    mkdirSync(path) { directories.add(key(path)); return undefined },
+    copyFileSync(source, destination) {
+      files.set(key(destination), this.readFileSync(source, "utf-8"))
+    },
+    existsSync(path) {
+      return files.has(key(path)) || directories.has(key(path))
+    },
+    lstatSync() {
+      return { isSymbolicLink: () => false }
+    },
+    mkdirSync(path) {
+      directories.add(key(path))
+      return undefined
+    },
     readFileSync(path) {
       const content = files.get(key(path))
       if (content === undefined) throw fileError("ENOENT", `Missing ${path}`)
@@ -73,7 +83,9 @@ function memoryFileSystem() {
       if (files.has(key(path))) throw fileError("EEXIST", `Exists ${path}`)
       files.set(key(path), content)
     },
-    writeFileSync(path, content) { files.set(key(path), content) },
+    writeFileSync(path, content) {
+      files.set(key(path), content)
+    },
     realpathSync(path) {
       if (!this.existsSync(path)) throw fileError("ENOENT", `Missing ${path}`)
       return key(path)
@@ -113,7 +125,10 @@ describe("runSenpiStartupMigration", () => {
   test("#given both legacy source groups without an OpenCode boot #when Senpi starts #then the core migration engine migrates both into the unified config", () => {
     // given
     const fileSystem = memoryFileSystem()
-    fileSystem.files.set("/home/alice/.config/opencode/oh-my-openagent.jsonc", '{"agents":{"finder":{"model":"provider/finder"}}}')
+    fileSystem.files.set(
+      "/home/alice/.config/opencode/oh-my-openagent.jsonc",
+      '{"agents":{"finder":{"model":"provider/finder"}}}',
+    )
     fileSystem.files.set("/home/alice/.omo/config.jsonc", '{"[opencode]":{"disabled_hooks":["startup-toast"]}}')
 
     // when
@@ -143,34 +158,40 @@ describe("runSenpiStartupMigration", () => {
   test("#given OpenCode and Senpi race on the first legacy migration #when Senpi holds the injected core lock #then exactly one caller migrates", () => {
     // given
     const fileSystem = memoryFileSystem()
-    fileSystem.files.set("/home/alice/.config/opencode/oh-my-openagent.jsonc", '{"agents":{"finder":{"model":"provider/finder"}}}')
+    fileSystem.files.set(
+      "/home/alice/.config/opencode/oh-my-openagent.jsonc",
+      '{"agents":{"finder":{"model":"provider/finder"}}}',
+    )
     const options = migrationOptions(fileSystem)
     let opencodeResult: MigrationBatchRunResult | undefined
     let raced = false
 
     // when
-    const senpiResult = withProcessPlatform("win32", () => runSenpiStartupMigration({
-      ...options,
-      onBoundary: (boundary) => {
-        if (boundary !== "journal-written" || raced) return
-        raced = true
-        opencodeResult = runMigrations({
-          clock: options.clock,
-          discover: () => createLegacyConfigMigrationPlans({
-            cwd: options.cwd,
-            environment: options.environment,
+    const senpiResult = withProcessPlatform("win32", () =>
+      runSenpiStartupMigration({
+        ...options,
+        onBoundary: (boundary) => {
+          if (boundary !== "journal-written" || raced) return
+          raced = true
+          opencodeResult = runMigrations({
+            clock: options.clock,
+            discover: () =>
+              createLegacyConfigMigrationPlans({
+                cwd: options.cwd,
+                environment: options.environment,
+                fileSystem,
+                homeDir: options.homeDir,
+                pathOperations: posix,
+                platform: options.platform,
+              }),
+            env: options.env,
             fileSystem,
-            homeDir: options.homeDir,
-            pathOperations: posix,
-            platform: options.platform,
-          }),
-          env: options.env,
-          fileSystem,
-          isProcessAlive: options.isProcessAlive,
-          pid: 42,
-        })
-      },
-    }))
+            isProcessAlive: options.isProcessAlive,
+            pid: 42,
+          })
+        },
+      }),
+    )
 
     // then
     if (opencodeResult === undefined) throw new Error("Expected OpenCode race result")
@@ -182,12 +203,82 @@ describe("runSenpiStartupMigration", () => {
       "2026-08-reasoning-unification",
     ])
   })
+
+  // #12115: a desktop starts its primary engine host and a warmed spare against one home at once.
+  test("#given two Senpi hosts starting against one home #when the second finds the first holding the lock #then it reports no warning and the first still migrates", async () => {
+    // given
+    const fileSystem = memoryFileSystem()
+    fileSystem.files.set(
+      "/home/alice/.config/opencode/oh-my-openagent.jsonc",
+      '{"agents":{"finder":{"model":"provider/finder"}}}',
+    )
+    const options = migrationOptions(fileSystem)
+    let spare: SenpiStartupMigrationResult | undefined
+
+    // when the spare host starts while the primary holds the migration lock
+    const primary = withProcessPlatform("win32", () =>
+      runSenpiStartupMigration({
+        ...options,
+        onBoundary: (boundary) => {
+          if (boundary !== "journal-written" || spare !== undefined) return
+          spare = runSenpiStartupMigration({ ...options, pid: 42 })
+        },
+      }),
+    )
+
+    // then
+    if (spare === undefined) throw new Error("Expected the spare host's startup result")
+    expect(spare.peerMigrating).toBe(true)
+    expect(spare.error).toBeUndefined()
+    expect(notificationMessages(spare, { config: {}, diagnostics: [], layers: [], sources: [] })).toEqual([])
+    expect(primary.peerMigrating).toBeUndefined()
+    expect(primary.results.filter((entry) => entry.status === "migrated")).toHaveLength(2)
+
+    const migration = spare
+    const pi = new FakeExtensionAPI()
+    const logs: string[] = []
+    const notifications: string[] = []
+    await createConfigStartupComponent({
+      loadConfig: () => ({ config: {}, diagnostics: [], layers: [], sources: [] }),
+      resolveCwd: () => options.cwd,
+      runMigration: () => migration,
+    }).register(pi, context(logs))
+    await pi.dispatch("session_start", {}, { ui: { notify: (message: string) => notifications.push(message) } })
+    expect(notifications).toEqual([])
+    expect(logs).toEqual(["debug:OmO Native: configuration migration skipped; another host holds the migration lock"])
+  })
+
+  test("#given an expired lock whose holder process is gone #when Senpi starts #then it reclaims the lock and migrates instead of reporting a peer", () => {
+    // given the lock file a dead host left behind: its lease expired before this start's clock (1_000)
+    const fileSystem = memoryFileSystem()
+    fileSystem.files.set(
+      "/home/alice/.config/opencode/oh-my-openagent.jsonc",
+      '{"agents":{"finder":{"model":"provider/finder"}}}',
+    )
+    const options = migrationOptions(fileSystem)
+    fileSystem.files.set(migrationLockPath(options.env), `${JSON.stringify({ leaseExpiresAt: 1, pid: 99 })}\n`)
+
+    // when
+    const result = withProcessPlatform("win32", () =>
+      runSenpiStartupMigration({ ...options, isProcessAlive: (pid) => pid !== 99 }),
+    )
+
+    // then
+    expect(result.peerMigrating).toBeUndefined()
+    expect(result.error).toBeUndefined()
+    expect(result.results.filter((entry) => entry.status === "migrated")).toHaveLength(2)
+  })
 })
 
 function context(logs: string[]): ComponentContext {
   return {
     config: { getFlag: () => undefined },
-    logger: { error() {}, info: (message) => logs.push(`info:${message}`), warn: (message) => logs.push(`warn:${message}`) },
+    logger: {
+      debug: (message) => logs.push(`debug:${message}`),
+      error() {},
+      info: (message) => logs.push(`info:${message}`),
+      warn: (message) => logs.push(`warn:${message}`),
+    },
   }
 }
 
@@ -207,7 +298,7 @@ describe("createConfigStartupComponent", () => {
       layers: [],
       sources: [],
     }
-    createConfigStartupComponent({
+    await createConfigStartupComponent({
       loadConfig: () => config,
       resolveCwd: () => "/project",
       runMigration: () => migration,
@@ -238,7 +329,7 @@ describe("createConfigStartupComponent", () => {
     const migration = runSenpiStartupMigration(migrationOptions(fileSystem))
     const pi = new FakeExtensionAPI()
     const logs: string[] = []
-    createConfigStartupComponent({
+    await createConfigStartupComponent({
       loadConfig: () => ({ config: {}, diagnostics: [], layers: [], sources: [] }),
       resolveCwd: () => "/project",
       runMigration: () => migration,
@@ -257,7 +348,7 @@ describe("createConfigStartupComponent", () => {
         type: "info",
       },
       {
-        message: "OmO Native: configuration migration: skipped: [opencode].model_fallback legacy=true kept=false",
+        message: "OmO Native: configuration migration: skipped: [opencode].model_fallback",
         type: "warning",
       },
     ])
@@ -274,7 +365,7 @@ describe("createConfigStartupComponent", () => {
       layers: [],
       sources: [],
     }
-    createConfigStartupComponent({
+    await createConfigStartupComponent({
       loadConfig: () => config,
       resolveCwd: () => "/project",
       runMigration: () => ({ journalResumed: false, migratedFrom: [], results: [] }),
@@ -298,7 +389,7 @@ describe("createConfigStartupComponent", () => {
       layers: [],
       sources: [],
     }
-    createConfigStartupComponent({
+    await createConfigStartupComponent({
       loadConfig: () => config,
       resolveCwd: () => "/project",
       runMigration: () => ({ journalResumed: false, migratedFrom: [], results: [] }),
@@ -354,10 +445,80 @@ describe("notificationMessages", () => {
     const notices = notificationMessages(quietMigration, config)
 
     // then
-    expect(notices).toEqual([{
-      message: "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep-low.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
-      type: "warning",
-    }])
+    expect(notices).toEqual([
+      {
+        message:
+          "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep-low.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
+        type: "warning",
+      },
+    ])
+  })
+
+  test("#given categories named after a builtin and a configured agent #when notices are built #then one warning names each ignored category key and its agents key", () => {
+    // given
+    const config: SenpiOmoConfigResult = {
+      config: {
+        categories: {
+          "plan-consultant": { model: "omo-mock/mock-1" },
+          scout: { model: "omo-mock/mock-2" },
+          quick: { model: "omo-mock/mock-3" },
+        },
+        agents: { scout: { description: "Project scout" } },
+      },
+      diagnostics: [],
+      layers: [],
+      sources: [],
+    }
+
+    // when
+    const notices = notificationMessages(quietMigration, config)
+
+    // then
+    expect(notices).toEqual([
+      {
+        message:
+          'OmO Native: categories."plan-consultant" is not read for subagent_type "plan-consultant" spawns (categories only route task(category: ...)), so that agent runs its default model chain. Move the chain to the agent: "agents": { "plan-consultant": { "models": ["omo-mock/mock-1"] } }. If you also use task(category: "plan-consultant") on purpose, the key keeps working there; giving the agent its own models silences this warning; categories."scout" is not read for subagent_type "scout" spawns (categories only route task(category: ...)), so that agent runs its default model chain. Move the chain to the agent: "agents": { "scout": { "models": ["omo-mock/mock-2"] } }. If you also use task(category: "scout") on purpose, the key keeps working there; giving the agent its own models silences this warning',
+        type: "warning",
+      },
+    ])
+  })
+
+  test("#given a category named after an agent that already sets its own models #when notices are built #then no category-shadow warning is produced", () => {
+    // given
+    const config: SenpiOmoConfigResult = {
+      config: {
+        categories: { explore: { model: "a/b" } },
+        agents: { explore: { models: ["x/y"] } },
+      },
+      diagnostics: [],
+      layers: [],
+      sources: [],
+    }
+
+    // when
+    const notices = notificationMessages(quietMigration, config)
+
+    // then
+    expect(notices).toEqual([])
+  })
+
+  test("#given a category named after an agent that sets a single model #when notices are built #then no category-shadow warning is produced", () => {
+    // given
+    const config: SenpiOmoConfigResult = {
+      config: {
+        categories: { explore: { model: "a/b" } },
+        agents: { explore: { model: "x/y" } },
+      },
+      diagnostics: [],
+      layers: [],
+      sources: [],
+    }
+
+    // when
+    const notices = notificationMessages(quietMigration, config)
+
+    // then
+    expect(notices).toEqual([])
   })
 
   test("#given only canonical and custom agent keys #when notices are built #then no alias-deprecated notice is produced", () => {

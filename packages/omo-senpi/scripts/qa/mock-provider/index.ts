@@ -29,8 +29,7 @@ const { dirname, join } = process.getBuiltinModule<PathModule>("path")
 const { fileURLToPath, pathToFileURL } = process.getBuiltinModule<UrlModule>("url")
 
 export type MockStep =
-  | { type: "text"; text: string }
-  | { type: "tool_call"; name: string; arguments: Record<string, unknown>; id?: string }
+  { type: "text"; text: string } | { type: "tool_call"; name: string; arguments: Record<string, unknown>; id?: string }
 
 interface MockScript {
   steps: MockStep[]
@@ -52,20 +51,29 @@ interface Context {
   tools?: Array<{ name?: unknown }>
 }
 
+interface DeclaredTool {
+  name?: unknown
+}
+
+interface TranscriptMessage {
+  role?: unknown
+  toolsAdded?: DeclaredTool[]
+  toolsRemoved?: DeclaredTool[]
+}
+
 interface SimpleStreamOptions {
   signal?: AbortSignal
 }
 
 type AssistantContent =
-  | { type: "text"; text: string }
-  | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
+  { type: "text"; text: string } | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> }
 
 interface AssistantMessage {
   role: "assistant"
   content: AssistantContent[]
   api: Api
   provider: "omo-mock"
-  model: "mock-1"
+  model: string
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; cost: number }
   stopReason: StopReason
   timestamp: number
@@ -85,7 +93,11 @@ interface MockProvider {
     contextWindow: number
     maxTokens: number
   }>
-  streamSimple(model: Model<Api>, context: Context, options?: SimpleStreamOptions): AsyncIterable<LocalStreamEvent> & {
+  streamSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ): AsyncIterable<LocalStreamEvent> & {
     result(): Promise<AssistantMessage>
   }
 }
@@ -100,6 +112,17 @@ interface LocalAssistantMessageEventStream extends AsyncIterable<LocalStreamEven
   fail(error: unknown): void
   result(): Promise<AssistantMessage>
 }
+
+// Ids the receiver detectors recognize (`omo-mock/gpt-6.2-astra`, ...), so a live driver can prove
+// which ultrawork directive each kind of receiver gets without a real provider route.
+const RECEIVER_MOCK_MODEL_IDS = [
+  "gpt-6.2-astra",
+  "gpt-6.2-astra-ultrafast",
+  "gpt-6.2-sol",
+  "gpt-6-astra",
+  "gpt-5.6-sol",
+  "claude-fable-5-2",
+]
 
 const model = {
   id: "mock-1",
@@ -120,7 +143,7 @@ export default function registerMockProvider(pi: ExtensionAPI): void {
     baseUrl: "file://mock-provider",
     apiKey: "mock",
     api: "openai-completions",
-    models: [model],
+    models: [model, ...RECEIVER_MOCK_MODEL_IDS.map((id) => ({ ...model, id, name: `Mock ${id}` }))],
     streamSimple(streamModel: Model<Api>, context: Context, options?: SimpleStreamOptions) {
       return streamMockResponse(streamModel, context, options)
     },
@@ -140,7 +163,7 @@ export function loadMockScript(cwd: string): MockScript {
   return parsed
 }
 
-export function stepToAssistantMessage(step: MockStep, callCount: number): AssistantMessage {
+export function stepToAssistantMessage(step: MockStep, callCount: number, modelId = "mock-1"): AssistantMessage {
   const content =
     step.type === "text"
       ? [{ type: "text" as const, text: step.text }]
@@ -158,7 +181,7 @@ export function stepToAssistantMessage(step: MockStep, callCount: number): Assis
     content,
     api: "openai-completions",
     provider: "omo-mock",
-    model: "mock-1",
+    model: modelId,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0 },
     stopReason: step.type === "tool_call" ? "toolUse" : "stop",
     timestamp: Date.now(),
@@ -167,26 +190,55 @@ export function stepToAssistantMessage(step: MockStep, callCount: number): Assis
 
 let callCount = 0
 
+/**
+ * The tool names a request declares. Senpi's `normalizeContext` moves declarations out of `tools` into the
+ * transcript's system messages as `toolsAdded`/`toolsRemoved` deltas, replayed in order like its
+ * `getCurrentTools`. `null` means the request carried no declaration source at all, which is not "no tools".
+ */
+export function declaredToolNames(context: Context): string[] | null {
+  if (Array.isArray(context.tools))
+    return context.tools.map((tool) => tool.name).filter((name): name is string => typeof name === "string")
+  const systemMessages = (Array.isArray(context.messages) ? (context.messages as TranscriptMessage[]) : []).filter(
+    (message) => message?.role === "system",
+  )
+  if (systemMessages.length === 0) return null
+  const current = new Set<string>()
+  for (const message of systemMessages) {
+    for (const tool of message.toolsRemoved ?? []) if (typeof tool.name === "string") current.delete(tool.name)
+    for (const tool of message.toolsAdded ?? []) if (typeof tool.name === "string") current.add(tool.name)
+  }
+  return [...current]
+}
+
 /** A driver that drops `mock-record-tools` in the cwd gets one line per request naming the tools it declared. */
 function recordDeclaredTools(cwd: string, context: Context): void {
   if (!existsSync(join(cwd, "mock-record-tools"))) return
-  const names = (context.tools ?? []).map((tool) => tool.name).filter((name) => typeof name === "string")
-  appendFileSync(join(cwd, "mock-tools.jsonl"), `${JSON.stringify(names)}\n`)
+  appendFileSync(join(cwd, "mock-tools.jsonl"), `${JSON.stringify(declaredToolNames(context))}\n`)
 }
 
-function streamMockResponse(_model: Model<Api>, context: Context, options?: SimpleStreamOptions) {
+/** A driver that drops `mock-record-context` in the cwd gets one line per request: the receiving model and the messages it was sent. */
+function recordContext(cwd: string, modelId: string, context: Context): void {
+  if (!existsSync(join(cwd, "mock-record-context"))) return
+  appendFileSync(
+    join(cwd, "mock-context.jsonl"),
+    `${JSON.stringify({ model: modelId, messages: context.messages ?? null })}\n`,
+  )
+}
+
+function streamMockResponse(streamModel: Model<Api>, context: Context, options?: SimpleStreamOptions) {
   const cwd = context.cwd ?? process.cwd()
   recordDeclaredTools(cwd, context)
+  recordContext(cwd, streamModel.id, context)
   const script = loadMockScript(cwd)
   const step = script.steps[Math.min(callCount, script.steps.length - 1)]
   callCount += 1
-  return streamMockStep(step, callCount, options)
+  return streamMockStep(step, callCount, streamModel.id, options)
 }
 
 /** Streams one scripted step; for drivers that choose the step themselves instead of by call order. */
-export function streamMockStep(step: MockStep, callCount: number, options?: SimpleStreamOptions) {
+export function streamMockStep(step: MockStep, callCount: number, modelId: string, options?: SimpleStreamOptions) {
   const stream = createLocalAssistantMessageEventStream()
-  const message = stepToAssistantMessage(step, callCount)
+  const message = stepToAssistantMessage(step, callCount, modelId)
 
   queueMicrotask(() => {
     if (options?.signal?.aborted) {
@@ -282,7 +334,9 @@ function isTerminalAssistantMessageEvent(
   return false
 }
 
-function extractAssistantMessageResult(event: { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage }) {
+function extractAssistantMessageResult(
+  event: { type: "done"; message: AssistantMessage } | { type: "error"; error: AssistantMessage },
+) {
   return event.type === "done" ? event.message : event.error
 }
 

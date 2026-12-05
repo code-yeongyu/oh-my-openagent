@@ -1,190 +1,198 @@
-import { spawnSync } from "node:child_process"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { builtinModules } from "node:module"
+import { copyFile, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 
 import {
-  attachBuildMarker,
-  minifyBundle,
-  normalizeBuiltinImports,
-} from "./build-artifact.mjs"
+  computerRunWorkerEntryPath,
+  computerPreludeAssetSource,
+  COMPUTER_RUN_WORKER_NAME,
+  COMPUTER_RUN_WASM_NAME,
+  computerRunWasmSourcePath,
+  COMPUTER_PRELUDE_ASSET_NAME,
+} from "./build-extension-asset-sources.mjs"
+import { buildEntry } from "./build-extension-entry.mjs"
+import {
+  entryPath,
+  taskEntryPath,
+  memberEntryPath,
+  supervisorEntryPath,
+  gatewayStoreWorkerEntryPath,
+  toolkitSdkEntryPath,
+  bunshinTsEntryPath,
+  threadSdkEntryPath,
+  advisorRuntimeEntryPath,
+  sidePanelRuntimeEntryPath,
+  onboardingScanRuntimeEntryPath,
+  computerUseEntryPath,
+  memoryDoctorEntryPath,
+  memoryMemfsEntryPath,
+  memoryPalaceEntryPath,
+  deviceAccountEntryPath,
+  memoryCommandsEntryPath,
+  sessionHistoryEntryPath,
+  recallStoreEntryPath,
+  deviceServiceEntryPath,
+  telemetryPosthogEntryPath,
+  telemetryOtlpEntryPath,
+  memorySyncEntryPath,
+  memorySyncRpcEntryPath,
+  threadClientEntryPath,
+  wakeEntryPath,
+  telemetryRecoveryEntryPath,
+  feedbackEntryPath,
+  desktopToolkitEntryPath,
+  claimReceiptEntryPath,
+  rollbackRuntimeEntryPath,
+  extensionBuildPaths,
+} from "./build-extension-locations.mjs"
+import { resolveOutputs } from "./build-extension-outputs.mjs"
+import { buildSdkRuntimeFiles } from "./build-extension-sdk.mjs"
+import {
+  externalSpecifiers,
+  sdkExternalSpecifiers,
+  threadClientExternalSpecifiers,
+} from "./build-extension-settings.mjs"
 import { stageRuntimePersonas } from "./persona-artifacts.mjs"
 
-export function resolveBunExecutable(platform = process.platform) {
-  return platform === "win32" ? "bun.exe" : "bun"
-}
+const { packageRoot, repoRoot } = extensionBuildPaths
 
-export const SENPI_LOADER_ALIASES = [
-  "@earendil-works/pi-coding-agent",
-  "@earendil-works/pi-agent-core",
-  "@earendil-works/pi-tui",
-  "@earendil-works/pi-ai",
-  "@earendil-works/pi-ai/compat",
-  "@earendil-works/pi-ai/oauth",
-  "@code-yeongyu/senpi",
-  "@mariozechner/pi-coding-agent",
-  "@mariozechner/pi-agent-core",
-  "@mariozechner/pi-tui",
-  "@mariozechner/pi-ai",
-  "@mariozechner/pi-ai/compat",
-  "@mariozechner/pi-ai/oauth",
-  "typebox",
-  "typebox/compile",
-  "typebox/value",
-  "@sinclair/typebox",
-  "@sinclair/typebox/compile",
-  "@sinclair/typebox/value",
-]
+export {
+  COMPUTER_RUN_WORKER_NAME,
+  COMPUTER_RUN_WASM_NAME,
+  computerRunWasmSourcePath,
+  MEMORY_SYNC_WASM_NAME,
+  MEMORY_SYNC_ASSET_NAMES,
+  memorySyncAssetSources,
+  loroWasmSourcePath,
+  COMPUTER_PRELUDE_ASSET_NAME,
+} from "./build-extension-asset-sources.mjs"
+export {
+  GATEWAY_STORE_WORKER_NAME,
+  THREAD_SDK_RELATIVE_PATH,
+  extensionBuildPaths,
+} from "./build-extension-locations.mjs"
+export { resolveOutputs } from "./build-extension-outputs.mjs"
+export {
+  buildOmoSdkRuntime,
+  buildRuntimeFile,
+  buildSdkRuntimeFiles,
+  sdkRuntimeStampPath,
+  runtimeFileExternals,
+} from "./build-extension-sdk.mjs"
+export { SENPI_LOADER_ALIASES, digestSettingsFor } from "./build-extension-settings.mjs"
+export { resolveBunExecutable, runBuildCommand } from "./build-extension-entry.mjs"
 
-const scriptDir = dirname(fileURLToPath(import.meta.url))
-const buildScriptPath = fileURLToPath(new URL("./build-extension.mjs", import.meta.url))
-const pluginRoot = dirname(scriptDir)
-const packageRoot = dirname(pluginRoot)
-const repoRoot = join(packageRoot, "..", "..")
-const entryPath = join(packageRoot, "src", "extension", "bundled-index.ts")
-const outputPath = process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined
-  ? join(pluginRoot, "extensions", "omo.js")
-  : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "extensions", "omo.js")
-const taskEntryPath = join(packageRoot, "src", "extension", "omo-task.ts")
-const taskOutputPath = process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined ? join(pluginRoot, "extensions", "omo-task.js") : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "extensions", "omo-task.js")
-const memberEntryPath = join(repoRoot, "packages", "senpi-task", "src", "team", "member-extension", "index.ts")
-const memberOutputPath = process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined ? join(pluginRoot, "extensions", "omo-member.js") : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "extensions", "omo-member.js")
-const supervisorEntryPath = join(packageRoot, "src", "components", "memory", "worker", "memory-run-supervisor.ts")
-const supervisorOutputPath = process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined ? join(pluginRoot, "extensions", "memory-run-supervisor.mjs") : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "extensions", "memory-run-supervisor.mjs")
-// The thread gateway's store runs in a worker thread (`new Worker(url)`), which a bundler cannot
-// inline, so it ships as its own entry beside omo.js; `gateway/store.ts` resolves this name from
-// its own module location and falls back to `store-worker.ts` in source.
-export const GATEWAY_STORE_WORKER_NAME = "gateway-store-worker.mjs"
-const gatewayStoreWorkerEntryPath = join(packageRoot, "src", "components", "thread", "gateway", "store-worker.ts")
-const gatewayStoreWorkerOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", GATEWAY_STORE_WORKER_NAME)
-// The gateway_rules store extension's ops module is imported by the store worker through a file
-// URL, so it ships as its own entry beside omo.js; the gateway component resolves this name.
-export const GATEWAY_RULES_EXTENSION_NAME = "gateway-rules-extension.mjs"
-const gatewayRulesExtensionEntryPath = join(packageRoot, "src", "components", "gateway", "store-extension", "index.ts")
-const gatewayRulesExtensionOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", GATEWAY_RULES_EXTENSION_NAME)
-const toolkitSdkEntryPath = join(packageRoot, "src", "extension", "agent-toolkit-sdk.ts")
-const toolkitSdkOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "runtime", "agent-toolkit-sdk", "sdk.js")
-// The `omo thread` CLI and connector scripts import this SDK without an agent session; it points
-// the gateway store at the worker sidecar in `extensions/` (two levels up from its own file).
-export const THREAD_SDK_RELATIVE_PATH = join("runtime", "thread-sdk", "sdk.js")
-const threadSdkEntryPath = join(packageRoot, "src", "extension", "thread-sdk.ts")
-const threadSdkOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, THREAD_SDK_RELATIVE_PATH)
-const advisorRuntimeEntryPath = join(packageRoot, "src", "components", "init-deep-advisor", "runtime.ts")
-const advisorRuntimeOutputPath = process.env.OMO_SENPI_PLUGIN_OUTPUT === undefined ? join(pluginRoot, "extensions", "omo-init-deep-advisor.js") : join(process.env.OMO_SENPI_PLUGIN_OUTPUT, "extensions", "omo-init-deep-advisor.js")
-const computerUseEntryPath = join(packageRoot, "src", "components", "computer-use", "runtime.ts")
-const computerUseOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-computer-use.js")
-const memoryDoctorEntryPath = join(packageRoot, "src", "components", "memory", "commands", "doctor-runtime.ts")
-const memoryMemfsEntryPath = join(packageRoot, "src", "components", "memory", "commands", "memfs-runtime.ts")
-const memoryDoctorOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-memory-doctor.js")
-const memoryMemfsOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "extensions", "omo-memory-memfs.js")
-// The computer-use prelude JSON: bundled modules read it from beside the bundle (extensions/), the
-// same contract as the staged personas, so omo.js carries none of the ~29 KB of prelude text (#9113).
-export const COMPUTER_PRELUDE_ASSET_NAME = "assets.generated.json"
-const computerPreludeAssetSource = join(repoRoot, "packages", "senpi-desktop-prelude", "src", "assets.generated.json")
-const rollbackRuntimeEntryPath = join(packageRoot, "src", "extension", "rollback-migrate-runtime.ts")
-const rollbackRuntimeOutputPath = join(process.env.OMO_SENPI_PLUGIN_OUTPUT ?? pluginRoot, "runtime", "rollback-migrate.js")
-const builtinModuleNames = builtinModules.filter((moduleName) => !moduleName.startsWith("_")).sort()
-const externalSpecifiers = [
-  "#omo-task-runtime",
-  "#omo-computer-use-runtime",
-  "#omo-memory-doctor-runtime",
-  "#omo-memory-memfs-runtime",
-  "#omo-agent-toolkit-sdk",
-  ...SENPI_LOADER_ALIASES,
-  ...builtinModuleNames,
-  ...builtinModuleNames.map((moduleName) => `node:${moduleName}`),
-]
-const sdkExternalSpecifiers = [...builtinModuleNames, ...builtinModuleNames.map(name => `node:${name}`)]
-const BUILD_SETTINGS = JSON.stringify({
-  target: "node",
-  format: "esm",
-  minifySyntax: true,
-  minifyWhitespace: true,
-  minifyIdentifiers: false,
-  secondaryMinifier: "terser@5.44.0",
-  loaderAliases: SENPI_LOADER_ALIASES,
-})
-
-export const extensionBuildPaths = {
-  scriptDir,
-  pluginRoot,
-  packageRoot,
-  repoRoot,
-  outputPath,
-  taskOutputPath,
-  memberOutputPath,
-  supervisorOutputPath,
-  toolkitSdkOutputPath,
-  threadSdkOutputPath,
-  advisorRuntimeOutputPath,
-  rollbackRuntimeOutputPath,
-  computerUseOutputPath,
-  memoryDoctorOutputPath,
-  memoryMemfsOutputPath,
-  gatewayStoreWorkerOutputPath,
-  gatewayRulesExtensionOutputPath,
-}
-
-// An explicit path wins; with only `outputPath` set, every sidecar lands beside it.
-export function resolveOutputs(options) {
-  const output = options.outputPath ?? outputPath
-  const sibling = (explicit, fallback, relativePath) =>
-    explicit ?? (options.outputPath === undefined ? fallback : join(dirname(output), relativePath))
-  return {
-    output,
-    taskOutput: sibling(options.taskOutputPath, taskOutputPath, "omo-task.js"),
-    memberOutput: sibling(options.memberOutputPath, memberOutputPath, "omo-member.js"),
-    supervisorOutput: sibling(options.supervisorOutputPath, supervisorOutputPath, "memory-run-supervisor.mjs"),
-    advisorRuntimeOutput: sibling(options.advisorRuntimeOutputPath, advisorRuntimeOutputPath, "omo-init-deep-advisor.js"),
-    toolkitSdkOutput: sibling(options.toolkitSdkOutputPath, toolkitSdkOutputPath, join("runtime", "agent-toolkit-sdk", "sdk.js")),
-    threadSdkOutput: sibling(options.threadSdkOutputPath, threadSdkOutputPath, THREAD_SDK_RELATIVE_PATH),
-    rollbackRuntimeOutput: sibling(options.rollbackRuntimeOutputPath, rollbackRuntimeOutputPath, join("runtime", "rollback-migrate.js")),
-    memoryDoctorOutput: sibling(options.memoryDoctorOutputPath, memoryDoctorOutputPath, "omo-memory-doctor.js"),
-    memoryMemfsOutput: sibling(options.memoryMemfsOutputPath, memoryMemfsOutputPath, "omo-memory-memfs.js"),
-    computerUseOutput: sibling(options.computerUseOutputPath, computerUseOutputPath, "omo-computer-use.js"),
-    gatewayStoreWorkerOutput: sibling(options.gatewayStoreWorkerOutputPath, gatewayStoreWorkerOutputPath, GATEWAY_STORE_WORKER_NAME),
-    gatewayRulesExtensionOutput: sibling(options.gatewayRulesExtensionOutputPath, gatewayRulesExtensionOutputPath, GATEWAY_RULES_EXTENSION_NAME),
-  }
-}
+export const omoSenpiBuildDefines = (version) => ({ OMO_SENPI_PACKAGE_VERSION: version, OMO_SENPI_BUNDLED: true })
 
 export async function buildExtension(options = {}) {
   const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
   if (typeof packageManifest.version !== "string" || packageManifest.version.length === 0) {
     throw new Error("omo-senpi package manifest must contain a version")
   }
-  const buildDefines = {
-    OMO_SENPI_PACKAGE_VERSION: packageManifest.version,
-    OMO_SENPI_BUNDLED: true,
-  }
+  const buildDefines = omoSenpiBuildDefines(packageManifest.version)
   const {
     output,
     taskOutput,
     memberOutput,
     supervisorOutput,
     advisorRuntimeOutput,
+    sidePanelRuntimeOutput,
+    onboardingScanRuntimeOutput,
     toolkitSdkOutput,
+    bunshinTsOutput,
+    sdkRuntimeOutputs,
     threadSdkOutput,
     rollbackRuntimeOutput,
     computerUseOutput,
     memoryDoctorOutput,
     memoryMemfsOutput,
+    memoryPalaceOutput,
+    deviceAccountOutput,
+    memoryCommandsOutput,
+    sessionHistoryOutput,
+    recallStoreOutput,
+    deviceServiceOutput,
+    telemetryPosthogOutput,
+    telemetryOtlpOutput,
+    memorySyncOutput,
+    memorySyncRpcOutput,
+    threadClientOutput,
+    wakeOutput,
+    telemetryRecoveryOutput,
+    feedbackOutput,
+    desktopToolkitOutput,
+    claimReceiptOutput,
     gatewayStoreWorkerOutput,
-    gatewayRulesExtensionOutput,
   } = resolveOutputs(options)
   const toolkitSdkInputs = await buildEntry(toolkitSdkEntryPath, toolkitSdkOutput, buildDefines, sdkExternalSpecifiers)
+  const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
+  // The root's thread core carries the same parked-session wake as the thread SDK below (#14972), loaded the same way.
+  const sdkRuntimeInputs = await buildSdkRuntimeFiles(sdkRuntimeOutputs, buildDefines)
   const mainInputs = await buildEntry(entryPath, output, buildDefines)
   const taskInputs = await buildEntry(taskEntryPath, taskOutput, buildDefines)
   const memberInputs = await buildEntry(memberEntryPath, memberOutput, buildDefines)
   const supervisorInputs = await buildEntry(supervisorEntryPath, supervisorOutput, buildDefines)
   const advisorRuntimeInputs = await buildEntry(advisorRuntimeEntryPath, advisorRuntimeOutput, buildDefines)
-  const rollbackRuntimeInputs = await buildEntry(rollbackRuntimeEntryPath, rollbackRuntimeOutput, buildDefines, sdkExternalSpecifiers)
+  const sidePanelRuntimeInputs = await buildEntry(sidePanelRuntimeEntryPath, sidePanelRuntimeOutput, buildDefines)
+  const onboardingScanRuntimeInputs = await buildEntry(
+    onboardingScanRuntimeEntryPath,
+    onboardingScanRuntimeOutput,
+    buildDefines,
+  )
+  const rollbackRuntimeInputs = await buildEntry(
+    rollbackRuntimeEntryPath,
+    rollbackRuntimeOutput,
+    buildDefines,
+    sdkExternalSpecifiers,
+  )
   const memoryDoctorInputs = await buildEntry(memoryDoctorEntryPath, memoryDoctorOutput, buildDefines)
   const memoryMemfsInputs = await buildEntry(memoryMemfsEntryPath, memoryMemfsOutput, buildDefines)
+  const memoryPalaceInputs = await buildEntry(memoryPalaceEntryPath, memoryPalaceOutput, buildDefines)
+  const deviceAccountInputs = await buildEntry(deviceAccountEntryPath, deviceAccountOutput, buildDefines)
+  const memoryCommandsInputs = await buildEntry(memoryCommandsEntryPath, memoryCommandsOutput, buildDefines)
+  const sessionHistoryInputs = await buildEntry(sessionHistoryEntryPath, sessionHistoryOutput, buildDefines)
+  const recallStoreInputs = await buildEntry(recallStoreEntryPath, recallStoreOutput, buildDefines)
+  const deviceServiceInputs = await buildEntry(deviceServiceEntryPath, deviceServiceOutput, buildDefines)
+  const telemetryPosthogInputs = await buildEntry(telemetryPosthogEntryPath, telemetryPosthogOutput, buildDefines)
+  const telemetryOtlpInputs = await buildEntry(telemetryOtlpEntryPath, telemetryOtlpOutput, buildDefines)
+  const memorySyncInputs = await buildEntry(memorySyncEntryPath, memorySyncOutput, buildDefines, externalSpecifiers, {
+    assets: true,
+  })
+  const memorySyncRpcInputs = await buildEntry(memorySyncRpcEntryPath, memorySyncRpcOutput, buildDefines)
+  const threadClientInputs = await buildEntry(
+    threadClientEntryPath,
+    threadClientOutput,
+    buildDefines,
+    threadClientExternalSpecifiers,
+  )
+  const wakeInputs = await buildEntry(wakeEntryPath, wakeOutput, buildDefines)
+  const telemetryRecoveryInputs = await buildEntry(telemetryRecoveryEntryPath, telemetryRecoveryOutput, buildDefines)
+  const feedbackInputs = await buildEntry(feedbackEntryPath, feedbackOutput, buildDefines)
+  const desktopToolkitInputs = await buildEntry(desktopToolkitEntryPath, desktopToolkitOutput, buildDefines)
+  const claimReceiptInputs = await buildEntry(claimReceiptEntryPath, claimReceiptOutput, buildDefines)
   const computerUseInputs = await buildEntry(computerUseEntryPath, computerUseOutput, buildDefines)
-  const gatewayStoreWorkerInputs = await buildEntry(gatewayStoreWorkerEntryPath, gatewayStoreWorkerOutput, buildDefines, sdkExternalSpecifiers)
-  const gatewayRulesExtensionInputs = await buildEntry(gatewayRulesExtensionEntryPath, gatewayRulesExtensionOutput, buildDefines)
-  const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, sdkExternalSpecifiers)
+  const computerRunWorkerInputs = await buildEntry(
+    computerRunWorkerEntryPath,
+    join(dirname(computerUseOutput), COMPUTER_RUN_WORKER_NAME),
+    buildDefines,
+    sdkExternalSpecifiers,
+  )
+  await copyFile(computerRunWasmSourcePath(), join(dirname(computerUseOutput), COMPUTER_RUN_WASM_NAME))
+  const gatewayStoreWorkerInputs = await buildEntry(
+    gatewayStoreWorkerEntryPath,
+    gatewayStoreWorkerOutput,
+    buildDefines,
+    sdkExternalSpecifiers,
+  )
+  // #14616: the SDK's default account surface loads the plugin's thread client and device-account sidecars at run time
+  // through the plugin manifest's import map, so neither is inlined into it; its send loads the wake sidecar the same way
+  // to wake a parked session (#14972).
+  const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, [
+    ...sdkExternalSpecifiers,
+    "#omo-thread-client-runtime",
+    "#omo-thread-session-runtime",
+    "#omo-device-account-runtime",
+    "#omo-wake-runtime",
+  ])
   // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
   // so the persona and the computer-use prelude are staged into the directory the loader runs from.
   await Promise.all([
@@ -197,45 +205,33 @@ export async function buildExtension(options = {}) {
     memberInputs,
     supervisorInputs,
     advisorRuntimeInputs,
+    sidePanelRuntimeInputs,
+    onboardingScanRuntimeInputs,
     toolkitSdkInputs,
+    bunshinTsInputs,
+    sdkRuntimeInputs,
     rollbackRuntimeInputs,
     computerUseInputs,
+    computerRunWorkerInputs,
     memoryDoctorInputs,
     memoryMemfsInputs,
+    memoryPalaceInputs,
+    deviceAccountInputs,
+    memoryCommandsInputs,
+    sessionHistoryInputs,
+    recallStoreInputs,
+    deviceServiceInputs,
+    telemetryPosthogInputs,
+    telemetryOtlpInputs,
+    memorySyncInputs,
+    memorySyncRpcInputs,
+    threadClientInputs,
+    wakeInputs,
+    telemetryRecoveryInputs,
+    feedbackInputs,
+    desktopToolkitInputs,
+    claimReceiptInputs,
     gatewayStoreWorkerInputs,
-    gatewayRulesExtensionInputs,
     threadSdkInputs,
   }
-}
-
-async function buildEntry(entry, output, buildDefines, externals = externalSpecifiers) {
-  await mkdir(dirname(output), { recursive: true })
-  const metafile = `${output}.meta.json`
-  try {
-    runBuildCommand(resolveBunExecutable(), [
-      "build", entry, "--target", "node", "--format", "esm", "--outfile", output,
-      "--minify-syntax", "--minify-whitespace", `--metafile=${metafile}`,
-      ...Object.entries(buildDefines).flatMap(([name, value]) => ["--define", `${name}=${JSON.stringify(value)}`]),
-      ...externals.flatMap((specifier) => ["--external", specifier]),
-    ])
-    await normalizeBuiltinImports(output, builtinModuleNames)
-    await minifyBundle(output)
-    return await attachBuildMarker({
-      output,
-      entry,
-      metafile,
-      buildDefines,
-      repoRoot,
-      buildSettings: JSON.stringify({ settings: BUILD_SETTINGS, externals }),
-      buildScriptPath,
-    })
-  } finally {
-    await rm(metafile, { force: true })
-  }
-}
-
-export function runBuildCommand(command, args) {
-  const result = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit" })
-  if (result.error !== undefined) throw result.error
-  if (result.status !== 0) process.exit(result.status ?? 1)
 }

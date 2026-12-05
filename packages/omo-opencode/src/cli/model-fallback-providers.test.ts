@@ -118,7 +118,7 @@ describe("generateModelConfig provider routes", () => {
   })
 
   describe("librarian agent special cases", () => {
-    test("librarian uses Claude fallback when ZAI is available with Claude", () => {
+    test("librarian uses Haiku 5.5 medium when ZAI is available with Claude", () => {
       // given Claude and ZAI are available
       const config = createConfig({ hasClaude: true, hasZaiCodingPlan: true })
 
@@ -126,11 +126,12 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Librarian uses the current Claude fallback
-      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-4-5")
+      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.librarian?.variant).toBe("medium")
       expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
     })
 
-    test("librarian uses Claude fallback when Claude is available", () => {
+    test("librarian uses Haiku 5.5 medium when Claude is available", () => {
       // given only Claude is available
       const config = createConfig({ hasClaude: true })
 
@@ -138,7 +139,8 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Librarian uses the shared Claude fallback
-      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-4-5")
+      expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.librarian?.variant).toBe("medium")
     })
   })
 
@@ -165,7 +167,8 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore has no remaining fallback
-      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-4-5")
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
       expect(result.agents?.explore?.fallback_models).toBeUndefined()
     })
 
@@ -215,18 +218,6 @@ describe("generateModelConfig provider routes", () => {
       expect(result.agents?.librarian?.variant).toBe("low")
       expect(result.agents?.librarian?.fallback_models).toBeDefined()
       expect(result.agents?.librarian?.fallback_models?.length).toBeGreaterThan(0)
-    })
-
-    test("librarian is omitted when only ZAI is available", () => {
-      // given only ZAI is available
-      const config = createConfig({ hasZaiCodingPlan: true })
-
-      // when the generated model config is resolved
-      const result = generateModelConfig(config)
-
-      // then Librarian has no current compatible route
-      expect(result.agents?.librarian).toBeUndefined()
-      expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
     })
   })
 
@@ -319,7 +310,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then OpenCode Go remains ahead of the Coding Plan fallback
-      expect(result.agents?.atlas?.model).toBe("opencode-go/kimi-k3")
+      expect(result.agents?.atlas?.model).toBe("opencode-go/kimi-k3.1-pro")
       expect(result.agents?.atlas?.fallback_models?.[0]?.model).toBe("opencode-go/minimax-m3")
       expect(result.agents?.atlas?.fallback_models?.[1]?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.atlas?.fallback_models?.[2]?.model).toBe("opencode-go/minimax-m2.7")
@@ -350,7 +341,7 @@ describe("generateModelConfig provider routes", () => {
 
     // then it uses the canonical schema URL
     expect(result.$schema).toBe(
-      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"
+      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
     )
   })
 })

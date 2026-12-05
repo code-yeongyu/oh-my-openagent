@@ -2,6 +2,7 @@ import { join } from "node:path"
 
 import {
   loadOmoConfig,
+  type OmoConfig,
   resolveModelReferences,
   type OmoConfigDiagnostic,
   type OmoModelReferenceDiagnostic,
@@ -13,6 +14,7 @@ import type { AgentDefinition, AgentLoaderDiagnostic, LoadAgentsOptions } from "
 
 type OmoAgentOverlayResult = {
   readonly agents: readonly AgentDefinition[]
+  readonly config: OmoConfig
   readonly diagnostics: readonly AgentLoaderDiagnostic[]
 }
 
@@ -52,7 +54,7 @@ export function loadOmoAgentOverlays(options: Required<LoadAgentsOptions>): OmoA
     const { promptAppend: _unresolved, ...base } = definition
     agents.push(base)
   }
-  return { agents, diagnostics }
+  return { agents, config: resolvedModels.view, diagnostics }
 }
 
 function toAgentLoaderDiagnostic(diagnostic: ConfigDiagnostic): AgentLoaderDiagnostic {

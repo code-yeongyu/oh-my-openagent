@@ -85,14 +85,15 @@ describe("omo-senpi package shape", () => {
       "./config-resolution",
       "./extension",
       "./install",
+      "./onboarding/session-history",
     ])
     expect(scripts).toMatchObject({
       typecheck: "tsgo --noEmit -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
     })
-    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.10.10")
+    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.12.5")
     expect(peerDependenciesMeta["@code-yeongyu/senpi"]).toMatchObject({ optional: true })
-    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.10.10")
+    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.12.5")
     expect(dependencies).toMatchObject({
       "@oh-my-opencode/utils": "workspace:*",
       "@oh-my-opencode/comment-checker-core": "workspace:*",
@@ -137,6 +138,6 @@ describe("omo-senpi package shape", () => {
     expect(workspaces).toContain("packages/omo-senpi")
     expect(workspaces).not.toContain("packages/lsp-daemon")
     expect(devDependencies["@oh-my-opencode/omo-senpi"]).toBe("workspace:*")
-    expect(typecheckPackages).toContain("tsgo --noEmit -p packages/omo-senpi/tsconfig.json")
+    expect(typecheckPackages).toContain("bun check --no-script --all -p packages/omo-senpi/tsconfig.json")
   })
 })

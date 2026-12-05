@@ -17,6 +17,7 @@ export type AgentDefinition = {
   readonly mode?: string
   readonly model?: string
   readonly models?: readonly AgentModelEntry[]
+  readonly models_distribution?: "sequential" | "round_robin"
   /** Ordered model-policy categories; the first that resolves supplies the model. Model only: the
    *  agent keeps its own prompt/tools; category prompt_append and tools are never applied. */
   readonly categories?: readonly string[]
@@ -35,7 +36,13 @@ export type AgentDefinition = {
 
 export type AgentDefinitionInput = AgentDefinition
 
-export type AgentLoaderDiagnosticKind = "frontmatter" | "read" | "validation" | "config_parse" | "prompt_append"
+export type AgentLoaderDiagnosticKind =
+  | "frontmatter"
+  | "read"
+  | "validation"
+  | "config_parse"
+  | "category_shadows_agent"
+  | "prompt_append"
 
 export type AgentLoaderDiagnostic = {
   readonly kind: AgentLoaderDiagnosticKind

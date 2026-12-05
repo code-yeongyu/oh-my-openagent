@@ -4,11 +4,12 @@ use image::Rgba;
 use senpi_desktop_core::backend::DeliveryMode;
 use senpi_desktop_core::error::{CoreResult, DesktopError, ErrorCode};
 use senpi_desktop_core::types::{DesktopCapabilities, DesktopDisplay, DesktopPoint, DesktopWindow, Target};
+use std::collections::BTreeMap;
 
 use crate::ax_tree::AxTree;
-use crate::faults::Faults;
-use crate::method::FakeMethod;
-use crate::scenario::{DelayMs, FakeScenario, ResizeWindow};
+use crate::faults::{Faults, Reply};
+use crate::method::{AxWrite, FakeMethod};
+use crate::scenario::{DelayMs, FakeMenuNode, FakeScenario, ResizeWindow};
 use crate::sink::{RecordingSink, SinkOp};
 
 /// Scripted headless `Backend` + `AxBackend`: serves a [`FakeScenario`],
@@ -27,21 +28,53 @@ pub struct FakeBackend {
     pub(crate) capture_color: Rgba<u8>,
     delays: DelayMs,
     pub(crate) resize_window: Option<ResizeWindow>,
+    pub(crate) legacy_capture: bool,
+    pub(crate) remote_screens: BTreeMap<u32, crate::remote_impl::FakeRemoteScreen>,
     pub(crate) ax_tree: AxTree,
     pub(crate) ax_owner_unknown: bool,
+    pub(crate) menus: BTreeMap<String, Vec<FakeMenuNode>>,
     pub(crate) sink: RecordingSink,
+    pub(crate) user_input: std::sync::Arc<crate::user_input_impl::FakeUserInput>,
+    pub(crate) user_input_feed: bool,
     faults: Faults,
+    openings: std::collections::VecDeque<crate::scenario::FakeOpening>,
+    pub(crate) scripted: crate::scripting_impl::Scripted,
 }
 
 impl FakeBackend {
-    pub fn new(scenario: FakeScenario) -> Self {
+    pub fn new(mut scenario: FakeScenario) -> Self {
         let faults = Faults::default();
         for failure in &scenario.fail_next {
-            faults.fail_next(failure.method, failure.code);
+            let error = match &failure.reason {
+                Some(reason) => DesktopError::new(failure.code, format!("injected {:?} failure", failure.method))
+                    .with_capture_unavailable_reason(reason),
+                None => DesktopError::new(failure.code, format!("injected {:?} failure", failure.method)),
+            };
+            faults.fail_next_with(failure.method, error);
         }
+        for write in &scenario.ax_cannot_complete {
+            faults.cannot_complete_next(*write);
+        }
+        let user_input = std::sync::Arc::new(crate::user_input_impl::FakeUserInput::default());
+        user_input.script(std::mem::take(&mut scenario.user_presses));
+        user_input.script_timeline(&scenario.user_input_timeline);
+        for (window, identity) in &scenario.identity {
+            if let Some(pid) = scenario.windows.iter().find(|w| &w.id == window).and_then(|w| w.pid) {
+                user_input.set_started(pid, identity.process_start);
+            }
+        }
+        let mut ax_tree = AxTree::build(&scenario.ax);
+        for (window, count) in &scenario.ax_node_count {
+            ax_tree.pad(window, *count);
+        }
+        let scripted = crate::scripting_impl::Scripted::new(&mut scenario);
         Self {
-            ax_tree: AxTree::build(&scenario.ax),
+            scripted,
+            user_input,
+            user_input_feed: scenario.user_input_feed,
+            ax_tree,
             ax_owner_unknown: scenario.ax_owner_unknown,
+            menus: scenario.menus,
             displays: scenario.displays,
             windows: scenario.windows,
             capabilities: scenario.capabilities,
@@ -50,14 +83,23 @@ impl FakeBackend {
             capture_color: Rgba(scenario.capture_color),
             delays: scenario.delay_ms,
             resize_window: scenario.resize_window,
+            legacy_capture: scenario.legacy_capture,
+            remote_screens: scenario.remote_screens,
             sink: RecordingSink::default(),
             faults,
+            openings: scenario.opens_on_write.into(),
         }
     }
 
     /// A handle on the op log that stays valid after the backend is boxed.
     pub fn sink(&self) -> RecordingSink {
         self.sink.clone()
+    }
+
+    /// Measures every node's `ready_after_ms` on `clock` instead of the
+    /// host's time; set it before the first read.
+    pub fn set_ax_clock(&mut self, clock: crate::clock::FakeClock) {
+        self.ax_tree.time = crate::ax_tree::AxTime::Fake(clock);
     }
 
     /// A handle on the failure queues that stays valid after the backend is boxed.
@@ -71,11 +113,24 @@ impl FakeBackend {
     }
 
     /// Entry of every fallible call: scripted delay, then a queued failure.
-    pub(crate) fn begin(&self, method: FakeMethod) -> CoreResult<()> {
+    pub(crate) fn begin(&mut self, method: FakeMethod) -> CoreResult<()> {
+        self.advance_timeline(method);
+        self.delay(method);
+        self.faults.take(method).map_or(Ok(()), Err)
+    }
+
+    /// [`Self::begin`] for an AX write: the reply to report once the write
+    /// has landed ([`Reply::confirm`]).
+    pub(crate) fn begin_write(&mut self, write: AxWrite) -> CoreResult<Reply> {
+        self.advance_timeline(write.method());
+        self.delay(write.method());
+        self.faults.take_write(write)
+    }
+
+    fn delay(&self, method: FakeMethod) {
         if let Some(delay) = self.delays.for_method(method) {
             std::thread::sleep(delay);
         }
-        self.faults.take(method).map_or(Ok(()), Err)
     }
 
     pub(crate) fn window(&self, id: &str) -> CoreResult<&DesktopWindow> {
@@ -86,6 +141,14 @@ impl FakeBackend {
     }
 
     /// Refuses input the scenario's capabilities say this host cannot deliver.
+    /// The window `target` names and the remote screen its process shows, if any.
+    pub(crate) fn remote_window(&self, target: &Target) -> Option<(DesktopWindow, crate::remote_impl::FakeRemoteScreen)> {
+        let Target::Window(id) = target else { return None };
+        let window = self.windows.iter().find(|window| &window.id == id)?;
+        let remote = *self.remote_screens.get(&window.pid?)?;
+        Some((window.clone(), remote))
+    }
+
     pub(crate) fn input_gate(&self, target: &Target, mode: DeliveryMode) -> CoreResult<()> {
         if !self.capabilities.input {
             return Err(DesktopError::input_failed(
@@ -107,7 +170,7 @@ impl FakeBackend {
             )));
         }
         match target {
-            Target::Desktop => Ok(()),
+            Target::Desktop | Target::Display(_) => Ok(()),
             Target::Window(id) => {
                 self.window(id)?;
                 if mode == DeliveryMode::Background && !self.capabilities.background_window_input {
@@ -130,6 +193,16 @@ impl FakeBackend {
     pub(crate) fn focus_window(&mut self, id: &str) {
         for window in &mut self.windows {
             window.focused = window.id == id;
+        }
+    }
+
+    /// Opens the next scripted window, if any, after an action landed.
+    pub(crate) fn open_next_surface(&mut self) {
+        if let Some(opening) = self.openings.pop_front() {
+            if let Some(ax) = &opening.ax {
+                self.ax_tree.add_window(&opening.window.id, ax);
+            }
+            self.windows.push(opening.window);
         }
     }
 

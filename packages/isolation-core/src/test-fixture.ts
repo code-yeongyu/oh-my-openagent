@@ -1,21 +1,22 @@
-import { afterEach } from "bun:test"
+import { onTestFinished } from "bun:test"
 import { mkdtemp, mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import type { IsolationBackend } from "./backend"
+import { settleInFlightGit } from "./git-in-flight"
 import { removeTree } from "../../../test-support/remove-tree"
 
-const roots: string[] = []
-afterEach(async () => {
-  // win32 tears a killed tree down asynchronously: a survivor keeps its
-  // working directory locked and the removal only lands once the tree is gone
-  // (the EBUSY family #8610 absorbed with rmSync retries). The documented rm
-  // retries absorb that latency instead of failing the next test's cleanup.
-  await Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 500 })))
-})
 export async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "isolation-core-"))
-  roots.push(root)
+  // Per test, not a module-level afterEach: bun binds a helper module's hook only to the first test file that
+  // imports it, so every other file leaked its roots (#9766). win32 tears a killed tree down asynchronously and a
+  // survivor keeps its directory locked, so the removal retries (the EBUSY family #8610 absorbed). The git work
+  // this test started settles first: a killed child's rejection must not be reported between tests and charged
+  // to the next one, and the tree must not be removed from under a still-running child (#9988).
+  onTestFinished(async () => {
+    await settleInFlightGit()
+    await removeTree(root, { maxRetries: 10, retryDelay: 500 })
+  })
   const homeDir = join(root, "home")
   const repoRoot = join(root, "repo")
   await mkdir(join(homeDir, ".omo"), { recursive: true })
@@ -27,7 +28,9 @@ export function backend(overrides: Partial<IsolationBackend> = {}): IsolationBac
     kind: "rcopy",
     clonesTree: false,
     probe: async () => ({ available: true }),
-    start: async (_lower, merged) => { await mkdir(merged) },
+    start: async (_lower, merged) => {
+      await mkdir(merged)
+    },
     stop: async () => {},
     ...overrides,
   }

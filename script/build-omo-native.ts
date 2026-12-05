@@ -31,7 +31,16 @@ export { REQUIRED_PLUGIN_ARTIFACTS }
 export const PAYLOAD_DIRECTORIES = ["extensions", "skills", "skills-conditional", "runtime"] as const
 // Root-level plugin files. The daemon launch spec is the task daemon's only argv source; it is
 // generated at build time and must reach every payload, not just the source tree.
-export const PAYLOAD_FILES = ["package.json", "CHANGELOG.md", "README.md", "NOTICE", "LICENSE", "daemon-launch-spec.json"] as const
+export const PAYLOAD_FILES = [
+  "package.json",
+  "CHANGELOG.md",
+  "README.md",
+  "NOTICE",
+  "LICENSE",
+  "daemon-launch-spec.json",
+  "telemetry-schema.json",
+  "telemetry-schema.omo-cloud.json",
+] as const
 export const PAYLOAD_SCRIPT = join("scripts", "install.mjs")
 
 // Native-only runtime: `omo doctor` / `omo setup` import it to classify task-category coverage with
@@ -41,7 +50,13 @@ export const CATEGORY_COVERAGE_ENTRY = join(packageDir, "category-coverage-entry
 export const CATEGORY_COVERAGE_ARTIFACT = join("runtime", "category-coverage", "index.js")
 // The bundle inlines the computer-use doctor, whose prelude assets are read from beside the bundle
 // at import time: the same contract build-extension-core.mjs keeps for extensions/ (#9193).
-const COMPUTER_PRELUDE_ASSET_SOURCE = join(repoRoot, "packages", "senpi-desktop-prelude", "src", "assets.generated.json")
+const COMPUTER_PRELUDE_ASSET_SOURCE = join(
+  repoRoot,
+  "packages",
+  "senpi-desktop-prelude",
+  "src",
+  "assets.generated.json",
+)
 export const CATEGORY_COVERAGE_PRELUDE_ASSET = join("runtime", "category-coverage", "assets.generated.json")
 // Native-only runtime: `omo daemon` resolves its settings (task.host_engine_policy and task.host_idle_exit_ms)
 // through the omo-config-core loader with it (packages/omo-native/task-config-entry.ts), loaded fail-open like
@@ -88,6 +103,15 @@ function parseArgs(argv: readonly string[]): BuildOptions {
 const PREBUILT_NATIVE_INPUTS = [
   { artifactPath: join("packages", "lsp-daemon", "dist"), buildScript: "build:lsp-daemon" },
   { artifactPath: join("packages", "ast-grep-mcp", "dist", "cli.js"), buildScript: "build:ast-grep-mcp" },
+  // The browser skill's bundled omowright runtime is gitignored and produced only by
+  // build:materialize-frontend (stage-omowright-runtime.mjs). runSenpiPluginBuild passes
+  // OMO_SKIP_MATERIALIZE=1 to the native chain, which skips that staging, so without this input a
+  // fresh checkout ships the binary payload's browser skill with no runtime and loadOmowright()
+  // always fails (issue #9661). Stage it up front like the other prebuilt inputs.
+  {
+    artifactPath: join("packages", "shared-skills", "skills", "browser", "runtime", "omowright", "index.js"),
+    buildScript: "build:materialize-frontend",
+  },
 ] as const
 
 export interface PrebuiltInputDependencies {
@@ -157,14 +181,25 @@ function runSenpiPluginBuild(outputDir: string): void {
 function buildRuntimeBundle(entry: string, outfile: string, name: string): void {
   const result = spawnSync(
     "bun",
-    ["build", entry, "--target", "node", "--format", "esm", "--minify-syntax", "--minify-whitespace", "--outfile", outfile],
+    [
+      "build",
+      entry,
+      "--target",
+      "node",
+      "--format",
+      "esm",
+      "--minify-syntax",
+      "--minify-whitespace",
+      "--outfile",
+      outfile,
+    ],
     { cwd: repoRoot, stdio: "inherit" },
   )
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) throw new Error(`${name} runtime build failed with exit code ${result.status ?? 1}`)
 }
 
-function buildCategoryCoverageRuntime(outfile: string): void {
+export function buildCategoryCoverageRuntime(outfile: string): void {
   buildRuntimeBundle(CATEGORY_COVERAGE_ENTRY, outfile, "category-coverage")
   copyFileSync(COMPUTER_PRELUDE_ASSET_SOURCE, join(dirname(outfile), "assets.generated.json"))
 }
@@ -219,9 +254,7 @@ function main(argv: readonly string[]): number {
   }
   const missing = findMissingArtifact(options.outputDir)
   if (missing !== undefined) {
-    console.error(
-      `omo-native payload completeness check failed: missing required artifact: ${missing}`,
-    )
+    console.error(`omo-native payload completeness check failed: missing required artifact: ${missing}`)
     return 1
   }
   // Only the default package plugin dir is git-ignored; staging builds (--output)
@@ -237,8 +270,8 @@ function main(argv: readonly string[]): number {
 
 try {
   if (import.meta.main) {
-  process.exit(main(process.argv.slice(2)))
-}
+    process.exit(main(process.argv.slice(2)))
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exit(1)

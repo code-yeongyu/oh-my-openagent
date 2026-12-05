@@ -48,22 +48,32 @@ export function parseRollupRows(payload: unknown): RollupRow[] {
     }
     if (typeof day !== "string" || !DAY.test(day)) throw new RollupError("Analytics Engine row has no day")
     if (!Number.isFinite(count) || count < 0) throw new RollupError("Analytics Engine row has no count")
-    return { day, kind: text("kind"), source: text("source"), version: text("version"), asset: text("asset"), count: Math.round(count) }
+    return {
+      day,
+      kind: text("kind"),
+      source: text("source"),
+      version: text("version"),
+      asset: text("asset"),
+      count: Math.round(count),
+    }
   })
 }
 
-export async function queryAnalytics(env: Env, fetcher: typeof fetch = fetch): Promise<RollupRow[]> {
+async function queryAnalytics(env: Env, fetcher: typeof fetch = fetch): Promise<RollupRow[]> {
   if (!env.ANALYTICS_TOKEN) throw new RollupError("ANALYTICS_TOKEN is not configured")
-  const response = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${env.ACCOUNT_ID}/analytics_engine/sql`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${env.ANALYTICS_TOKEN}` },
-    body: rollupQuery(env.ANALYTICS_DATASET),
-  })
+  const response = await fetcher(
+    `https://api.cloudflare.com/client/v4/accounts/${env.ACCOUNT_ID}/analytics_engine/sql`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.ANALYTICS_TOKEN}` },
+      body: rollupQuery(env.ANALYTICS_DATASET),
+    },
+  )
   if (!response.ok) throw new RollupError(`Analytics Engine SQL returned ${response.status}`, response.status)
   return parseRollupRows(await response.json())
 }
 
-export async function storeRollup(db: D1Database, rows: readonly RollupRow[]): Promise<number> {
+async function storeRollup(db: D1Database, rows: readonly RollupRow[]): Promise<number> {
   if (rows.length === 0) return 0
   const upsert = db.prepare(
     `INSERT INTO downloads_daily (day, kind, source, version, asset, count) VALUES (?, ?, ?, ?, ?, ?)
@@ -73,6 +83,19 @@ export async function storeRollup(db: D1Database, rows: readonly RollupRow[]): P
   return rows.length
 }
 
+/**
+ * Rows on or after ROLLUP_FIRST_DAY only. A day that started on another Cloudflare account (the 2026-10-09 move) is in
+ * D1 from that account's rollup plus a one-time backfill; this account's Analytics Engine has only part of it, and an
+ * upsert would replace the whole day with that part on every hourly run until it leaves the 7-day window.
+ */
+export function rowsFrom(rows: readonly RollupRow[], firstDay: string | undefined): RollupRow[] {
+  if (firstDay === undefined || firstDay === "") return [...rows]
+  if (!DAY.test(firstDay)) throw new RollupError(`ROLLUP_FIRST_DAY is not YYYY-MM-DD: ${firstDay}`)
+  return rows.filter((row) => row.day >= firstDay)
+}
+
 export async function runDownloadsRollup(env: Env, fetcher: typeof fetch = fetch): Promise<number> {
-  return storeRollup(env.DB, await queryAnalytics(env, fetcher))
+  // Checked before the query, so a malformed floor never reaches Analytics Engine or D1.
+  rowsFrom([], env.ROLLUP_FIRST_DAY)
+  return storeRollup(env.DB, rowsFrom(await queryAnalytics(env, fetcher), env.ROLLUP_FIRST_DAY))
 }

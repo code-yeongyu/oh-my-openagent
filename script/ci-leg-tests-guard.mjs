@@ -10,30 +10,29 @@ import { pathToFileURL } from "node:url"
 
 const ranOutcomes = new Set(["success", "failure", "cancelled"])
 
-export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, runtimeTouching, jobStatus }) {
-  if (outcomes.some((outcome) => ranOutcomes.has(outcome))) {
+export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, jobStatus }) {
+  if (jobStatus !== "skipped" && outcomes.some((outcome) => ranOutcomes.has(outcome))) {
     return { exitCode: 0, level: "none", message: `Tests ran on ${os}.` }
   }
-  if (jobStatus !== "success") {
+  if (jobStatus !== "success" && jobStatus !== "skipped") {
     return {
       exitCode: 1,
       level: "error",
       message: `tests not run on ${os}: an earlier step failed or the run was cancelled before the tests started.`,
     }
   }
-  // run_heavy=false is the classifier's deliberate skip (web-only change or a
-  // generated release merge, whose version bumps still touch runtime paths).
-  const required = runHeavy && (runtimeTouching || os === "ubuntu-latest" || fullMatrix)
+  // A full matrix is required even if the classifier also said to skip heavy work.
+  const required = fullMatrix || (runHeavy && os === "ubuntu-latest")
   if (required) {
     return {
       exitCode: 1,
       level: "error",
-      message: `tests not run: add ci:full-matrix. This change needs the tests on ${os}, but every test step of this leg was skipped.`,
+      message: `tests not run: this change needs the tests on ${os}, but every test step of this leg was skipped.`,
     }
   }
   const message = runHeavy
-    ? `tests intentionally not run on ${os}: no runtime path changed, so only ubuntu runs the tests. Add the ci:full-matrix label to run them here.`
-    : `tests intentionally not run on ${os}: the change is web or docs only, or a generated release merge, so no leg runs the heavy tests.`
+    ? `tests intentionally not run on ${os}: pull requests run the tests on Linux only and the post-merge push to dev runs every OS.`
+    : `tests intentionally not run on ${os}: the pull request is web or docs only.`
   return { exitCode: 0, level: "notice", message }
 }
 
@@ -71,11 +70,12 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     return value === "" ? true : parseBoolean(name, value)
   }
   const verdict = judgeLeg({
-    outcomes: required(values, "outcomes").split(/\s+/).filter((outcome) => outcome.length > 0),
+    outcomes: required(values, "outcomes")
+      .split(/\s+/)
+      .filter((outcome) => outcome.length > 0),
     os: required(values, "os"),
     runHeavy: flag("run-heavy"),
     fullMatrix: flag("full-matrix"),
-    runtimeTouching: flag("runtime-touching"),
     jobStatus: required(values, "job-status"),
   })
   if (verdict.level !== "none") {

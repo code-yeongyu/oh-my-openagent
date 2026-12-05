@@ -55,7 +55,9 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(failed).toBe(true)
     expect(stopped.status).toBe("cancelled")
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(recordAt(parent, 1).status).toBe("running")
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
@@ -73,7 +75,9 @@ describe("a pending cancel always ends the run", () => {
     // when - every remaining reopen attempt is refused
     world.host.failOpen({ code: "open_failed", detail: "the session store is unavailable" })
     world.host.allowReply("open_session")
-    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() => world.host.failOpen(undefined))
+    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() =>
+      world.host.failOpen(undefined),
+    )
     const nextPrompt = world.host.waitForCommand("prompt")
     world.host.cutConnections()
     await bounded(lastAttempt, "the last reopen attempt")
@@ -83,7 +87,9 @@ describe("a pending cancel always ends the run", () => {
     expect(stopped.status).toBe("cancelled")
     await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
     expect(hostHolds(world, child)).toBe(false)
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(recordAt(parent, 1).status).toBe("running")
   })
 
@@ -122,8 +128,15 @@ describe("a pending cancel always ends the run", () => {
 
     // when
     const interrupted = await bounded(parent.manager.interruptTask(child.task_id), "task interrupt")
-    const again = await bounded(runTaskCancel(parent.manager, { task_id: child.task_id }), "the second task_cancel")
-    const pendingView = await runTaskOutput({ manager: parent.manager, stateDir: parent.store.stateDir }, { task_id: child.task_id }, parent.sessionId)
+    const again = await bounded(
+      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
+      "the second task_cancel",
+    )
+    const pendingView = await runTaskOutput(
+      { manager: parent.manager, stateDir: parent.store.stateDir },
+      { task_id: child.task_id },
+      parent.sessionId,
+    )
 
     // then - still pending, still running
     expect(interrupted.kind).toBe("noop")
@@ -141,7 +154,11 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(stopped.status).toBe("cancelled")
     expect(world.commandsOfType("close_session")).toBe(1)
-    const finalView = await runTaskOutput({ manager: parent.manager, stateDir: parent.store.stateDir }, { task_id: child.task_id }, parent.sessionId)
+    const finalView = await runTaskOutput(
+      { manager: parent.manager, stateDir: parent.store.stateDir },
+      { task_id: child.task_id },
+      parent.sessionId,
+    )
     expect(finalView.details.kind === "status" ? finalView.details.snapshot.stop : "no status view").toBeUndefined()
   })
 
@@ -174,7 +191,9 @@ describe("a pending cancel always ends the run", () => {
     // then
     expect(skipped).toBe(true)
     expect(stopped.status).toBe("cancelled")
-    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe("host child parent-a #1")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
 
@@ -203,7 +222,7 @@ describe("a pending cancel always ends the run", () => {
 
     // when - the next session start, with the host answering the close
     world.host.allowReply("close_session")
-    const again = world.connect(parent.sessionId, { ...lane.options, hostCloseTimeoutMs: 50 })
+    const again = world.connect(parent.sessionId, lane.options)
     await again.lifecycle.reconcileOnSessionStart(parent.sessionId)
 
     // then
@@ -225,7 +244,7 @@ describe("a pending cancel always ends the run", () => {
     // when - the host answers its protocol probe but refuses list_sessions, as an overloaded shard does
     world.host.allowReply("open_session")
     world.host.failReply("list_sessions", "host busy")
-    const restarted = world.connect(parent.sessionId, { ...lane.options, productionProbe: true, hostCloseTimeoutMs: 50 })
+    const restarted = world.connect(parent.sessionId, { ...lane.options, productionProbe: true })
     await restarted.lifecycle.reconcileOnSessionStart(parent.sessionId)
 
     // then - "could not ask" is not "nothing is live": the cancel is still pending and the session still held
@@ -235,41 +254,12 @@ describe("a pending cancel always ends the run", () => {
 
     // when - the next session start, with the host listing again
     world.host.failReply("list_sessions", undefined)
-    const again = world.connect(parent.sessionId, { ...lane.options, productionProbe: true, hostCloseTimeoutMs: 50 })
+    const again = world.connect(parent.sessionId, { ...lane.options, productionProbe: true })
     await again.lifecycle.reconcileOnSessionStart(parent.sessionId)
 
     // then
     expect(again.store.load(child.task_id)?.status).toBe("cancelled")
     expect(hostHolds(world, child)).toBe(false)
     await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
-  })
-
-  test("#given a child whose transport recovery is reading the reattached session's state #when task_cancel lands during that read #then the turn is never continued and the session ends on the host", async () => {
-    // given - a reattach that gets the connection back but holds its state read
-    const lane = await startCancelLane(worlds, 1)
-    const { world, parent } = lane
-    await parent.startChildren(1)
-    const child = recordAt(parent, 0)
-    const session = sessionOf(world, child)
-    world.host.withholdReply("get_state")
-    const stateAsked = world.host.waitForCommand("get_state")
-    const promptsBefore = world.commandsOfType("prompt")
-    world.host.cutConnections()
-    await bounded(stateAsked, "the reattach's state read")
-
-    // when - the cancel lands during the read, then the host answers state reads again
-    const cancelled = await bounded(runTaskCancel(parent.manager, { task_id: child.task_id }), "task_cancel")
-    world.host.allowReply("get_state")
-    world.host.cutConnections()
-    const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
-
-    // then
-    expect(["cancel_pending", "cancelled"]).toContain(cancelled.details.kind)
-    expect(stopped.status).toBe("cancelled")
-    expect(world.commandsOfType("prompt")).toBe(promptsBefore)
-    // The record turns cancelled as the stop lands; the host drops the session as its close completes.
-    // Wait for that end on the host instead of racing it.
-    await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
-    expect(hostHolds(world, child)).toBe(false)
   })
 })

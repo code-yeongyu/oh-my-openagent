@@ -1,7 +1,7 @@
 import { log } from "@oh-my-opencode/utils"
 
 import type { ReattachResult } from "../lifecycle/port"
-import type { TaskRecord } from "../state"
+import { nextRunEpoch, type AwaitingInputReason, type TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
 import { discardManagedHandle, releaseSupersededHandle, type ManagedChildHandle } from "./child-handle"
 import { childIdentityOf, hasChildIdentity, isTerminalRecord, nowIso, recordSpawnedRunner } from "./manager-helpers"
@@ -18,8 +18,8 @@ async function letGoOfRejected(handle: ManagedChildHandle): Promise<void> {
 
 /**
  * Bind a freshly respawned handle back onto its record: verify this host still holds the claim,
- * refuse a task that already has a live handle, then either refresh a terminal record's launch
- * facts or open a NEW run epoch for a continuing one. Every failure path tears the handle down, so
+ * refuse a task that already has a live handle, then refresh a terminal or paused record's launch
+ * facts or open a NEW run epoch for an ordinary continuing one. Every failure path tears the handle down, so
  * a rejected reattach never leaves a child nobody owns.
  */
 export async function reattachManagedTask(input: {
@@ -33,16 +33,25 @@ export async function reattachManagedTask(input: {
   readonly detachLive: (taskId: string, handle: ManagedChildHandle, unsubscribe: () => void) => void
   readonly destroyAttached: (taskId: string) => Promise<void>
   readonly armOutcome: (record: TaskRecord, handle: ManagedChildHandle, epoch: number) => void
+  // The respawn that minted this handle re-joined a session whose last turn ended aborted (or never
+  // answered) and idle: the new run is stamped "resumed, waiting for input" (senpi#3266).
+  readonly awaitingInput?: { readonly reason: AwaitingInputReason }
+  // The respawn delivered a continuation to this handle: the reattach ends when its run is decided.
+  readonly followContinuation?: () => Promise<void>
 }): Promise<ReattachResult> {
-  const fresh = input.store.load(input.record.task_id)
-  if (fresh?.host_pid !== input.hostPid || fresh.residency_state !== "resident") {
+  let fresh = input.store.load(input.record.task_id)
+  if (fresh?.host_pid !== input.hostPid || fresh.residency_state !== "resident" || fresh.killed === true) {
     await letGoOfRejected(input.handle)
     return { ok: false, kind: "failed", reason: "task ownership claim is not held by this host" }
   }
   // The revival that launched this handle must still hold the claim it launched under: another revival
   // may have claimed the task since (at the same epoch when the task was interrupted or terminal), and
   // an obsolete handle must not attach on that newer claim.
-  if (input.record.residency_claim !== undefined && (fresh.residency_claim !== input.record.residency_claim || fresh.notification.run_epoch !== input.record.notification.run_epoch)) {
+  if (
+    input.record.residency_claim !== undefined &&
+    (fresh.residency_claim !== input.record.residency_claim ||
+      fresh.notification.run_epoch !== input.record.notification.run_epoch)
+  ) {
     await letGoOfRejected(input.handle)
     return { ok: false, kind: "failed", reason: "the revival's residency claim was superseded" }
   }
@@ -61,27 +70,36 @@ export async function reattachManagedTask(input: {
   try {
     unsubscribe = input.attachLive(fresh, input.handle)
     attached = true
-    if (isTerminalRecord(fresh)) {
-      // The result stays, but the child now lives behind THIS handle: a daemon session reopened on a
-      // newer generation answers under a new instance and routing id, so its identity is restamped.
+    const reconciled = input.store.load(fresh.task_id)
+    if (reconciled !== null) fresh = reconciled
+    if (isTerminalRecord(fresh) || fresh.status === "paused") {
+      // Binding a paused child only restores control. Run Resume owns its next
+      // turn and subscription; observing the aborted old turn here would end it.
+      // A daemon reopened on a newer generation also needs its identity restamped.
       const identity = childIdentityOf(input.handle)
       const sessionId = input.handle.sessionId
       const childSession = sessionId === undefined || sessionId.length === 0 ? {} : { child_session_id: sessionId }
       if (hasChildIdentity(identity) || childSession.child_session_id !== undefined) {
         input.store.mutate(fresh.task_id, (current) => ({ ...current, ...identity, ...childSession }))
       }
+      // The host's notice marked the turn interrupted while the continuation it was sent is about to
+      // reopen the record: the revival is not done until that run reopened it or ended (#15125).
+      if (fresh.status === "interrupted" && input.followContinuation !== undefined) await input.followContinuation()
       return { ok: true }
     }
     const {
       error_message: _error,
       failure_kind: _failureKind,
+      interrupt_cause: _interruptCause,
       failure_reason: _failureReason,
       final_response: _final,
       killed: _killed,
       fallback_handoff_epoch: _handoff,
+      provisional_exit: _provisionalExit,
+      awaiting_input: _awaitingInput,
       ...rest
     } = fresh
-    const epoch = fresh.notification.run_epoch + 1
+    const epoch = nextRunEpoch(fresh)
     const timestamp = nowIso(input.now)
     const sessionId = input.handle.sessionId
     // A revived daemon child is identified by its session, exactly as a fresh spawn stamps it.
@@ -94,6 +112,9 @@ export async function reattachManagedTask(input: {
       notification: { ...fresh.notification, run_epoch: epoch },
       ...(input.handle.pid === undefined ? {} : { pid: input.handle.pid }),
       ...(sessionId === undefined || sessionId.length === 0 ? {} : { child_session_id: sessionId }),
+      ...(input.awaitingInput === undefined
+        ? {}
+        : { awaiting_input: { reason: input.awaitingInput.reason, since: timestamp } }),
     }
     input.store.replace(reattached)
     input.armOutcome(reattached, input.handle, epoch)

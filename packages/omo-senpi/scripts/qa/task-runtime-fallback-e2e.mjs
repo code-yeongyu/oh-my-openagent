@@ -13,12 +13,13 @@ import {
 } from "node:fs"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { createSandbox, credentialDigest, seedSandbox } from "./drive.mjs"
 import { parseJsonEvents } from "./task-e2e-analysis.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
+import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const providerEntry = join(scriptDir, "task-runtime-fallback-mock-provider.ts")
@@ -42,18 +43,18 @@ const runners = [
   {
     name: "in-process",
     task: { default_execution_mode: "in-process" },
-    runner: (task) => task?.execution_mode === "in-process" ? "PASS" : "FAIL",
+    runner: (task) => (task?.execution_mode === "in-process" ? "PASS" : "FAIL"),
   },
   {
     name: "child-process",
     task: { default_execution_mode: "process", process_runner: "child-process" },
-    runner: (task) => task?.execution_mode === "process" && task?.runner_kind !== "host-session" ? "PASS" : "FAIL",
+    runner: (task) => (task?.execution_mode === "process" && task?.runner_kind !== "host-session" ? "PASS" : "FAIL"),
   },
   {
     name: "host-session",
     task: { default_execution_mode: "process", process_runner: "host" },
     daemon: true,
-    runner: (task) => task?.execution_mode === "process" && task?.runner_kind === "host-session" ? "PASS" : "FAIL",
+    runner: (task) => (task?.execution_mode === "process" && task?.runner_kind === "host-session" ? "PASS" : "FAIL"),
   },
 ]
 
@@ -72,20 +73,19 @@ const scenarios = [
       categories: {
         fallbackcat: {
           model: "omo-fallback-mock/dead-primary",
-          fallback_models: ["omo-fallback-mock/healthy-fallback"],
+          fallback_models: ["omo-fallback-healthy/healthy-fallback"],
         },
       },
     },
     checks: (artifacts, stdoutText) => ({
       final_text: stdoutText.includes(finalText) ? "PASS" : "FAIL",
       fallback_event: fallbackRecorded(artifacts.log),
-      final_model: artifacts.task?.model === "omo-fallback-mock/healthy-fallback" ? "PASS" : "FAIL",
-      fallback_attempts: JSON.stringify(
-        artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`),
-      ) === JSON.stringify([
-        "omo-fallback-mock/dead-primary",
-        "omo-fallback-mock/healthy-fallback",
-      ]) ? "PASS" : "FAIL",
+      final_model: artifacts.task?.model === "omo-fallback-healthy/healthy-fallback" ? "PASS" : "FAIL",
+      fallback_attempts:
+        JSON.stringify(artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`)) ===
+        JSON.stringify(["omo-fallback-mock/dead-primary", "omo-fallback-healthy/healthy-fallback"])
+          ? "PASS"
+          : "FAIL",
     }),
   },
   {
@@ -95,15 +95,13 @@ const scenarios = [
       final_text: stdoutText.includes(finalText) ? "PASS" : "FAIL",
       fallback_event: fallbackRecorded(artifacts.log),
       final_model: artifacts.task?.model === "deepseek/deepseek-flash" ? "PASS" : "FAIL",
-      requested_model: artifacts.task?.requested_model?.display === "chatgpt-subscription/gpt-6-luna-fast"
-        ? "PASS"
-        : "FAIL",
-      fallback_attempts: JSON.stringify(
-        artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`),
-      ) === JSON.stringify([
-        "chatgpt-subscription/gpt-6-luna-fast",
-        "deepseek/deepseek-flash",
-      ]) ? "PASS" : "FAIL",
+      requested_model:
+        artifacts.task?.requested_model?.display === "chatgpt-subscription/gpt-6-luna-fast" ? "PASS" : "FAIL",
+      fallback_attempts:
+        JSON.stringify(artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`)) ===
+        JSON.stringify(["chatgpt-subscription/gpt-6-luna-fast", "deepseek/deepseek-flash"])
+          ? "PASS"
+          : "FAIL",
     }),
   },
   // Usage-limit scenarios (#8296): a visual-engineering-shaped chain, two rungs on one account and a
@@ -121,7 +119,11 @@ const scenarios = [
         ["omo-fallback-mock/limit-fable", "omo-fallback-mock/limit-opus", "omo-fallback-other/limit-kimi"],
       ],
     },
-    { name: "limit-model", finalModel: "omo-fallback-mock/limit-opus", attempts: ["omo-fallback-mock/limit-fable", "omo-fallback-mock/limit-opus"] },
+    {
+      name: "limit-model",
+      finalModel: "omo-fallback-mock/limit-opus",
+      attempts: ["omo-fallback-mock/limit-fable", "omo-fallback-mock/limit-opus"],
+    },
   ].map((limit) => ({
     name: limit.name,
     omoConfig: {
@@ -133,10 +135,13 @@ const scenarios = [
       },
     },
     checks: (artifacts, stdoutText) => {
-      const attempts = JSON.stringify(artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`))
-      const accepted = artifacts.task?.execution_mode === "in-process" && limit.senpiOwnedAttempts !== undefined
-        ? limit.senpiOwnedAttempts
-        : [limit.attempts]
+      const attempts = JSON.stringify(
+        artifacts.task?.fallback_attempts?.map((model) => `${model.provider}/${model.model_id}`),
+      )
+      const accepted =
+        artifacts.task?.execution_mode === "in-process" && limit.senpiOwnedAttempts !== undefined
+          ? limit.senpiOwnedAttempts
+          : [limit.attempts]
       return {
         final_text: stdoutText.includes(finalText) ? "PASS" : "FAIL",
         fallback_event: fallbackRecorded(artifacts.log),
@@ -145,33 +150,83 @@ const scenarios = [
       }
     },
   })),
-  // #9512: the child's primary makes a tool call, then hits a usage limit inside the same turn. A
-  // host-session child carries its own chain on open_session (retry_fallback_profile), so the hop
-  // happens inside the session; the user's settings file must not be touched by it.
-  {
-    name: "limit-after-tool",
+  // #9512 / #9582: the child's primary makes a tool call, then hits a usage limit inside the same turn. Every
+  // process runner now hands the child its own chain (a host session on open_session.retryFallback, a per-child
+  // process on set_retry_fallback), so the hop happens inside the session, after the tool call, and the user's
+  // settings file is never touched. "limit-near-compaction" adds a context near the compaction threshold, so the
+  // engine's pre-retry compaction runs on the spent model first; the child must still reach its fallback.
+  ...[
+    { name: "limit-after-tool", model: "omo-fallback-mock/limit-after-tool", tool: "limit-after-tool-ran" },
+    {
+      name: "limit-near-compaction",
+      model: "omo-fallback-mock/limit-near-compaction",
+      tool: "limit-near-compaction-ran",
+    },
+  ].map((turn) => ({
+    name: turn.name,
     omoConfig: {
       categories: {
         toolcat: {
-          model: "omo-fallback-mock/limit-after-tool",
-          fallback_models: ["omo-fallback-mock/healthy-fallback"],
+          model: turn.model,
+          fallback_models: ["omo-fallback-healthy/healthy-fallback"],
         },
       },
     },
-    checks: (artifacts, stdoutText, runner) => ({
+    checks: (artifacts, stdoutText) => ({
       final_text: stdoutText.includes(finalText) ? "PASS" : "FAIL",
       fallback_event: fallbackRecorded(artifacts.log),
-      // The task event log records each finished tool call as `tool_execution`; the in-session hop must come
-      // after it. Only a host-session child carries its own chain (retry_fallback_profile, #9512); a per-child
-      // process cannot receive one, so its manager-level fallback is a different path and is not judged here.
-      tool_ran_before_limit: runner.name !== "host-session"
-        ? "N/A"
-        : /"type":"tool_execution","payload":\{"tool":"bash"/.test(artifacts.log) ? "PASS" : "FAIL",
-      settings_byte_identical: artifacts.settingsBefore !== undefined && artifacts.settingsBefore === artifacts.settingsAfter
-        ? "PASS"
-        : "FAIL",
+      // The task event log records each finished tool call as `tool_execution`; the hop must come after it.
+      tool_ran_before_limit: /"type":"tool_execution","payload":\{"tool":"bash"/.test(artifacts.log) ? "PASS" : "FAIL",
+      final_model: artifacts.task?.model === "omo-fallback-healthy/healthy-fallback" ? "PASS" : "FAIL",
+      settings_byte_identical:
+        artifacts.settingsBefore !== undefined && artifacts.settingsBefore === artifacts.settingsAfter
+          ? "PASS"
+          : "FAIL",
     }),
-  },
+  })),
+  // #12006 / #11781: every model the child's category names is spent while the parent session runs on another,
+  // working account. The child must never run on the parent's model: it fails typed and names the spent model
+  // and its reset; after a tool call the tool still ran exactly once. Settings stay untouched. The user's own
+  // retry.fallbackChains chain the spent model to the parent's and to a healthy model, so a runner that lets the
+  // child's engine apply the user's settings is caught moving it.
+  ...[
+    { name: "designated-only-limit", category: "limitsolo", model: "omo-fallback-mock/limit-fable", toolRuns: 0 },
+    {
+      name: "designated-only-after-tool",
+      category: "toolsolo",
+      model: "omo-fallback-mock/limit-after-tool",
+      toolRuns: 1,
+    },
+  ].map((solo) => ({
+    name: solo.name,
+    parent: { provider: "omo-fallback-parent", model: "parent-gpt" },
+    userSettings: {
+      retry: {
+        fallbackChains: { [solo.model]: ["omo-fallback-parent/parent-gpt", "omo-fallback-healthy/healthy-fallback"] },
+      },
+    },
+    omoConfig: { categories: { [solo.category]: { model: solo.model } } },
+    checks: (artifacts) => ({
+      task_failed: artifacts.task?.status === "error" ? "PASS" : "FAIL",
+      failure_kind: artifacts.task?.failure_kind === "model_chain_exhausted" ? "PASS" : "FAIL",
+      never_on_parent:
+        artifacts.task?.model === solo.model &&
+        artifacts.task?.effective_model?.provider !== "omo-fallback-parent" &&
+        !artifacts.log.includes("omo-fallback-parent/parent-gpt")
+          ? "PASS"
+          : "FAIL",
+      user_chain_unused: !artifacts.log.includes("omo-fallback-healthy/healthy-fallback") ? "PASS" : "FAIL",
+      refusal_listed: (artifacts.task?.error_message ?? "").includes(`${solo.model}: usage limit`) ? "PASS" : "FAIL",
+      tool_runs:
+        (artifacts.log.match(/"type":"tool_execution","payload":\{"tool":"bash"/g) ?? []).length === solo.toolRuns
+          ? "PASS"
+          : "FAIL",
+      settings_byte_identical:
+        artifacts.settingsBefore !== undefined && artifacts.settingsBefore === artifacts.settingsAfter
+          ? "PASS"
+          : "FAIL",
+    }),
+  })),
   {
     name: "chain-exhausted",
     omoConfig: {},
@@ -184,9 +239,7 @@ const scenarios = [
 
 function readTaskArtifacts(stateDir) {
   const tasksDir = join(stateDir, "tasks")
-  const names = existsSync(tasksDir)
-    ? readdirSync(tasksDir).filter((name) => name.endsWith(".json"))
-    : []
+  const names = existsSync(tasksDir) ? readdirSync(tasksDir).filter((name) => name.endsWith(".json")) : []
   const taskFile = names[0] === undefined ? undefined : join(tasksDir, names[0])
   const task = taskFile === undefined ? undefined : JSON.parse(readFileSync(taskFile, "utf8"))
   const logFile = task === undefined ? undefined : join(stateDir, "logs", `${task.task_id}.jsonl`)
@@ -211,6 +264,13 @@ function seedDaemonPlugin(sandbox) {
   writeFileSync(settingsPath, `${JSON.stringify({ ...settings, packages: [sandboxPlugin] }, null, 2)}\n`)
 }
 
+// The user's own settings, written before the run the way a user configures them.
+function mergeUserSettings(sandbox, userSettings) {
+  const settingsPath = join(sandbox.agentDir, "settings.json")
+  const settings = existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) : {}
+  writeFileSync(settingsPath, `${JSON.stringify({ ...settings, ...userSettings }, null, 2)}\n`)
+}
+
 // The user's settings file as the parent and every child see it; a per-session fallback chain must
 // never be written there.
 function settingsDigest(sandbox) {
@@ -218,18 +278,74 @@ function settingsDigest(sandbox) {
   return existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined
 }
 
-function sandboxProcesses(sandbox) {
-  const table = execFileSync("ps", ["-axo", "pid=,args="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
+// SENPI_BIN or `senpi` on PATH (repo node_modules/.bin first). On Windows the bin is a `.exe`/`.cmd` shim,
+// so PATHEXT names are tried; the spawn below never uses a shell.
+function resolveSenpi() {
+  const bin = process.env.SENPI_BIN?.trim() || "senpi"
+  const names =
+    process.platform !== "win32" || extname(bin) !== ""
+      ? [bin]
+      : [
+          ...(process.env.PATHEXT?.trim() || ".COM;.EXE;.BAT;.CMD")
+            .split(";")
+            .filter(Boolean)
+            .map((ext) => `${bin}${ext}`),
+          bin,
+        ]
+  const dirs =
+    isAbsolute(bin) || bin.includes("/") || bin.includes("\\")
+      ? [""]
+      : [join(process.cwd(), "node_modules", ".bin"), ...(process.env.PATH ?? "").split(delimiter)]
+  for (const dir of new Set(dirs)) {
+    for (const name of names) {
+      const candidate = dir === "" ? resolve(name) : resolve(dir, name)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return bin
+}
+
+// One process table for both platforms: `ps` on POSIX, the CIM process list on Windows (no `ps`/`pgrep`).
+function processTable() {
+  if (process.platform === "win32") {
+    const json = execFileSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+    )
+    const rows = JSON.parse(json || "[]")
+    return (Array.isArray(rows) ? rows : [rows]).map((row) => ({
+      pid: Number(row.ProcessId),
+      ppid: Number(row.ParentProcessId),
+      args: String(row.CommandLine ?? ""),
+    }))
+  }
+  const table = execFileSync("ps", ["-axo", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
   return table.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(.*)$/.exec(line)
-    return match !== null && match[2].includes(sandbox.root) ? [Number(match[1])] : []
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    return match === null ? [] : [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3] }]
   })
 }
 
-function descendants(pid) {
-  const result = spawnSync("pgrep", ["-P", String(pid)], { encoding: "utf8" })
-  const direct = (result.stdout ?? "").split("\n").filter(Boolean).map(Number)
-  return direct.flatMap((child) => [child, ...descendants(child)])
+function sandboxProcesses(sandbox, table = processTable()) {
+  return table.filter((row) => row.args.includes(sandbox.root) && row.pid !== process.pid).map((row) => row.pid)
+}
+
+function descendants(pid, table) {
+  if (process.platform === "win32") {
+    const args = windowsTreeKillArgs(pid)
+    return args
+      .filter((_arg, index) => args[index - 1] === "/PID")
+      .map(Number)
+      .filter((child) => child !== pid)
+  }
+  const direct = table.filter((row) => row.ppid === pid).map((row) => row.pid)
+  return direct.flatMap((child) => [child, ...descendants(child, table)])
 }
 
 function alive(pid) {
@@ -256,8 +372,9 @@ function signal(pids, name) {
 // the receipt fails when anything naming the sandbox, or any stopped pid, survives. Process exit of
 // a non-child pid has no event to await, so the grace period is a bounded liveness re-check.
 async function stopSandboxProcesses(sandbox) {
-  const found = sandboxProcesses(sandbox)
-  const owned = [...new Set(found.flatMap((pid) => [pid, ...descendants(pid)]))]
+  const table = processTable()
+  const found = sandboxProcesses(sandbox, table)
+  const owned = [...new Set(found.flatMap((pid) => [pid, ...descendants(pid, table)]))]
   signal(owned, "SIGTERM")
   const deadline = Date.now() + 10_000
   while (owned.some(alive) && Date.now() < deadline) {
@@ -265,6 +382,13 @@ async function stopSandboxProcesses(sandbox) {
   }
   signal(owned.filter(alive), "SIGKILL")
   return { stopped: owned, survivors: [...sandboxProcesses(sandbox), ...owned.filter(alive)] }
+}
+
+const senpiBin = resolveSenpi()
+// A `.cmd`/`.bat` shim only runs through a shell, which would re-split the prompt argument; bun installs a
+// `.exe` shim, and SENPI_BIN can name the engine itself.
+if (process.platform === "win32" && /\.(cmd|bat)$/i.test(senpiBin)) {
+  throw new Error(`SENPI_BIN resolved to a shell shim (${senpiBin}); point it at senpi.exe or the engine binary`)
 }
 
 async function runScenario(scenario, runner, outDir) {
@@ -282,6 +406,7 @@ async function runScenario(scenario, runner, outDir) {
   try {
     seedSandbox(sandbox)
     if (runner.daemon === true) seedDaemonPlugin(sandbox)
+    if (scenario.userSettings !== undefined) mergeUserSettings(sandbox, scenario.userSettings)
     const omoDir = join(sandbox.cwd, ".omo")
     mkdirSync(omoDir, { recursive: true })
     const omoConfig = { ...scenario.omoConfig, task: runner.task }
@@ -294,7 +419,7 @@ async function runScenario(scenario, runner, outDir) {
     mkdirSync(homeDir, { recursive: true })
     settingsBefore = settingsDigest(sandbox)
     runResult = spawnSync(
-      process.env.SENPI_BIN?.trim() || "senpi",
+      senpiBin,
       [
         "-e",
         providerEntry,
@@ -302,9 +427,9 @@ async function runScenario(scenario, runner, outDir) {
         "--mode",
         "json",
         "--provider",
-        "omo-fallback-mock",
+        scenario.parent?.provider ?? "omo-fallback-mock",
         "--model",
-        "parent",
+        scenario.parent?.model ?? "parent",
         "--session-dir",
         sessionDir,
         "run the fallback category task and report its result",
@@ -321,7 +446,9 @@ async function runScenario(scenario, runner, outDir) {
           OMO_FALLBACK_SCENARIO: scenario.name,
         },
         encoding: "utf8",
-        timeout: 120_000,
+        windowsHide: true,
+        // A cold Windows runner needs well over a minute for a parent turn plus a child and its fallback.
+        timeout: process.platform === "win32" ? 240_000 : 120_000,
         maxBuffer: 64 * 1024 * 1024,
       },
     )
@@ -347,7 +474,7 @@ async function runScenario(scenario, runner, outDir) {
     real_credentials_untouched: afterCredentials === beforeCredentials ? "PASS" : "FAIL",
     cleanup,
   }
-  const result = Object.values(checks).every((value) => value === "PASS" || value === "N/A") ? "PASS" : "FAIL"
+  const result = Object.values(checks).every((value) => value === "PASS") ? "PASS" : "FAIL"
   const verdict = {
     result,
     runner: runner.name,
@@ -365,10 +492,15 @@ async function runScenario(scenario, runner, outDir) {
 }
 
 async function run() {
-  const outDir = resolve(process.env.TASK_RUNTIME_FALLBACK_OUT_DIR ?? join(process.cwd(), ".omo", "evidence", "task-runtime-fallback"))
+  const outDir = resolve(
+    process.env.TASK_RUNTIME_FALLBACK_OUT_DIR ?? join(process.cwd(), ".omo", "evidence", "task-runtime-fallback"),
+  )
   mkdirSync(outDir, { recursive: true })
   const pick = (variable, entries, label) => {
-    const names = process.env[variable]?.split(",").map((name) => name.trim()).filter(Boolean)
+    const names = process.env[variable]
+      ?.split(",")
+      .map((name) => name.trim())
+      .filter(Boolean)
     const unknown = names?.filter((name) => !entries.some((entry) => entry.name === name)) ?? []
     if (unknown.length > 0) throw new Error(`unknown ${label}(s): ${unknown.join(", ")}`)
     return entries.filter((entry) => names === undefined || names.includes(entry.name))
