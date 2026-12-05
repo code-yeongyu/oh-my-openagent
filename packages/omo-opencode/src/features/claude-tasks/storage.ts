@@ -40,7 +40,7 @@ export function resolveTaskListId(config: Partial<OhMyOpenCodeConfig> = {}): str
   return sanitizePathSegment(basename(process.cwd()))
 }
 
-export function ensureDir(dirPath: string): void {
+function ensureDir(dirPath: string): void {
   if (!existsSync(dirPath)) {
     mkdirSync(dirPath, { recursive: true })
   }
@@ -103,7 +103,7 @@ export interface AcquireLockOptions {
   retryDelayMs?: number
 }
 
-export function resolveLockWaitTimeoutMs(): number {
+function resolveLockWaitTimeoutMs(): number {
   const raw = process.env.OMO_TASK_LOCK_WAIT_TIMEOUT_MS?.trim()
   if (!raw) return DEFAULT_LOCK_WAIT_TIMEOUT_MS
 
