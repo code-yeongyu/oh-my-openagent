@@ -7,6 +7,7 @@ import { GitCommandError, GitError, GitNotFoundError, GitTimeoutError } from "..
 import { SyncFormatError } from "../crypto/vendor/sync-format/jcs"
 import { SyncCommitError } from "./adapters/git-sync-repo"
 import { SyncHttpError } from "./adapters/http-transport"
+import { SyncLockHoldTimeoutError } from "./lock-hold"
 import type { SyncLog } from "./ports"
 
 /** The step of a cycle that threw. */
@@ -27,6 +28,7 @@ export interface SyncFailureCause {
 const NAMED_CLASSES: ReadonlyArray<readonly [new (...args: never[]) => Error, string]> = [
   [SyncHttpError, "SyncHttpError"],
   [SyncCommitError, "SyncCommitError"],
+  [SyncLockHoldTimeoutError, "SyncLockHoldTimeoutError"],
   [SyncFormatError, "SyncFormatError"],
   [GitCommandError, "GitCommandError"],
   [GitTimeoutError, "GitTimeoutError"],
@@ -55,6 +57,7 @@ function errorClassOf(error: unknown): string {
 function ownCode(error: Error): string | undefined {
   if (error instanceof SyncHttpError) return SERVICE_CODE.test(error.code) ? error.code : undefined
   if (error instanceof SyncFormatError) return SERVICE_CODE.test(error.reason) ? error.reason : undefined
+  if (error instanceof SyncLockHoldTimeoutError) return error.code
   const code = "code" in error ? error.code : undefined
   return typeof code === "string" && ERRNO_CODE.test(code) ? code : undefined
 }

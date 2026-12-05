@@ -9,6 +9,7 @@ import { StrandedGitLockError } from "../../git/repo-lock-sweep"
 import { OwnershipUndecidedError, OwnershipUnprovenError } from "./account-journal"
 import { SyncAuthError, SyncHttpError, SyncNetworkError } from "./adapters/http-transport"
 import { causeOf, type SyncFailureCause, type SyncStage } from "./failure-cause"
+import { SyncLockHoldTimeoutError } from "./lock-hold"
 
 export type SyncFailure =
   | {
@@ -20,6 +21,18 @@ export type SyncFailure =
   | { readonly kind: "auth_expired"; readonly reason: string; readonly action: string }
   | { readonly kind: "offline"; readonly reason: string; readonly action: string }
   | { readonly kind: "ownership_undecided"; readonly reason: string; readonly action: string }
+  | {
+      /** A step under the memory-write lock outlived its bound and was abandoned; the lock was given back (#16063). */
+      readonly kind: "apply_stalled"
+      readonly stage: SyncStage
+      /** When the stalled step took the lock. */
+      readonly heldSince: number
+      /** The stopped step had not ended, so sync still holds the memory-write lock: memory writes wait for a restart. */
+      readonly unsettled: boolean
+      readonly reason: string
+      readonly action: string
+      readonly cause: SyncFailureCause
+    }
   | {
       /** A full disk, a refused write, a service refusal, else unknown: each says what failed in `cause`. */
       readonly kind: "disk_full" | "no_write_access" | "service_refused" | "client_update_required" | "unknown"
@@ -175,7 +188,34 @@ export function describeOversizedItems(
   }
 }
 
+const minutesText = (ms: number): string => {
+  const minutes = Math.round(ms / 60_000)
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`
+}
+
+function describeStall(error: SyncLockHoldTimeoutError, stage: SyncStage): SyncFailure {
+  return {
+    kind: "apply_stalled",
+    stage: error.stage,
+    heldSince: error.since,
+    unsettled: error.unsettled,
+    ...(error.unsettled
+      ? {
+          reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"} and did not stop when asked, so sync keeps the lock to protect your memory. Memory writes on this device wait until OmO restarts.`,
+          action:
+            "Restart OmO on this device to release the memory-write lock; with OMO_DEBUG=1 the memory log names the step.",
+        }
+      : {
+          reason: `Memory sync stalled: its ${error.stage} step held the memory-write lock for ${minutesText(error.heldMs)} ${error.bound === "idle" ? "without making progress" : "without finishing"}, so sync stopped it and gave the lock back. Memory writes on this device work; nothing syncs until that step ends.`,
+          action:
+            "Sync retries on its own once the stalled step ends. If this stays, restart OmO; with OMO_DEBUG=1 the memory log names the step.",
+        }),
+    cause: causeOf(error, stage),
+  }
+}
+
 export function describeSyncFailure(error: unknown, stage: SyncStage): SyncFailure {
+  if (error instanceof SyncLockHoldTimeoutError) return describeStall(error, stage)
   if (error instanceof StrandedGitLockError) {
     return {
       kind: "stranded_lock",

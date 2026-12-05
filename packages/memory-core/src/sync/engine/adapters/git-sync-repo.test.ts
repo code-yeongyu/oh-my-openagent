@@ -3,8 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { GitAbortedError } from "../../../git/errors"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
 import { StrandedGitLockError } from "../../../git/repo-lock-sweep"
+import { holdSignal } from "../hold-signal"
 import { createGitSyncRepo } from "./git-sync-repo"
 import { initGitSyncTestRepo } from "./git-sync-repo.test-support"
 
@@ -114,4 +116,22 @@ test("a stranded .git/index.lock whose owner cannot be proven dead stops the ind
   )
   expect(failure).toBeInstanceOf(StrandedGitLockError)
   expect((failure as StrandedGitLockError).paths).toContain(lock)
+})
+
+test("#given a stopped memory-write lock hold #when the sync repo commits inside it #then git is stopped with GitAbortedError and HEAD stays (#16063)", async () => {
+  const root = await repo()
+  const sync = createGitSyncRepo({ root })
+  const before = await git(root, "rev-parse", "HEAD")
+  await writeFile(join(root, "late.md"), "a write a stalled sync must not commit\n")
+  const stop = new AbortController()
+  stop.abort()
+
+  const error = await holdSignal
+    .run(stop.signal, () =>
+      sync.commit(["late.md"], "sync: 1 memories updated\n\nSync-Seq: 1-1\nSync-Principals: device:a"),
+    )
+    .catch((failure: unknown) => failure)
+
+  expect(error).toBeInstanceOf(GitAbortedError)
+  expect(await git(root, "rev-parse", "HEAD")).toBe(before)
 })
