@@ -1,6 +1,7 @@
 import {
   fuzzyMatchModel,
   matchFallbackRungOnProvider,
+  newestFamilyModelOnProvider,
   normalizeModel,
   parseModelString,
   parseVariantFromModelID,
@@ -27,6 +28,12 @@ export type DelegateModelResolutionInput = {
    * model (#9146). Only a caller whose rungs come from the user's own selection opts in.
    */
   readonly allowUnlistedProviders?: boolean
+  /**
+   * Match every rung by its own id only. A chain built from the user's own selection (a pinned model, a
+   * user profile rung) names exactly that model, so it never follows its family to a newer member; only
+   * omo's builtin chains do (#16240).
+   */
+  readonly literalRungs?: boolean
   readonly availableModels: ReadonlySet<string>
   readonly systemDefaultModel?: string
 }
@@ -176,7 +183,12 @@ export function resolveModelForDelegateTask(
 
     const parts = categoryDefault.split("/")
     const providerHint = parts.length >= 2 && parts[0] ? [parts[0]] : undefined
-    const match = fuzzyMatchModel(categoryDefault, new Set(input.availableModels), providerHint)
+    // A builtin category default naming the latest member of its family follows the newest GA member
+    // its provider lists (#16240); a user-configured default returned above, untouched.
+    const familyMatch = providerHint
+      ? newestFamilyModelOnProvider(categoryDefault, providerHint[0], input.availableModels)
+      : null
+    const match = familyMatch ?? fuzzyMatchModel(categoryDefault, new Set(input.availableModels), providerHint)
     if (match) {
       if (isExplicitHighModel(categoryDefault) && match !== categoryDefault) {
         return { model: categoryDefault }
@@ -264,7 +276,13 @@ export function resolveModelForDelegateTask(
           // A listed provider may publish the rung id as the chain spells it rather than transformed
           // (kimi-coding/kimi-k3 for a kimi-k3 rung); both spellings stay on this provider.
           const candidateIds = transformedModelId === entryModelId ? [entryModelId] : [transformedModelId, entryModelId]
-          const match = matchFallbackRungOnProvider(entry.model, provider, new Set(input.availableModels), candidateIds)
+          const available = new Set(input.availableModels)
+          const match =
+            input.literalRungs === true
+              ? (candidateIds
+                  .map((modelId) => fuzzyMatchModel(`${provider}/${modelId}`, available, [provider]))
+                  .find((candidate) => candidate !== null) ?? null)
+              : matchFallbackRungOnProvider(entry.model, provider, available, candidateIds)
           if (match) {
             if (explicitHighModel && entry.variant === "high" && match === explicitHighBaseModel) {
               return { model: explicitHighModel, fallbackEntry: entry, matchedFallback: true }
