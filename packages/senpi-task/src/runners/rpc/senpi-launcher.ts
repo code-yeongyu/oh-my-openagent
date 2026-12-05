@@ -13,7 +13,13 @@ type SenpiLauncher = {
   readonly prefixArgs: readonly string[]
 }
 
-export type { SenpiLauncher }
+/** The launcher to spawn and the engine version it will run; undefined when that version is unreadable. */
+type SenpiLaunchTarget = {
+  readonly launcher: SenpiLauncher | null
+  readonly engineVersion: string | undefined
+}
+
+export type { SenpiLauncher, SenpiLaunchTarget }
 
 /**
  * Detect whether the current process is a Bun compiled binary, mirroring
@@ -158,12 +164,33 @@ function normalizeSenpiLauncher(executable: string, runtime: RpcSpawnRuntime): S
     return { command: executable, prefixArgs: [] }
   }
   const shimDir = dirname(executable)
-  const cliCandidates = [
-    join(shimDir, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js"),
-    join(shimDir, "..", "@code-yeongyu", "senpi", "dist", "cli.js"),
-  ]
-  const cliPath = cliCandidates.find((candidate) => existsSync(candidate))
-  return cliPath === undefined ? null : { command: runtime.execPath, prefixArgs: [cliPath] }
+  const packageRoot = [
+    join(shimDir, "node_modules", "@code-yeongyu", "senpi"),
+    join(shimDir, "..", "@code-yeongyu", "senpi"),
+  ].find((candidate) => existsSync(join(candidate, "package.json")))
+  if (packageRoot === undefined) return null
+  const cliPath = declaredSenpiCli(packageRoot)
+  return { command: runtime.execPath, prefixArgs: [cliPath] }
+}
+
+/**
+ * The CLI an npm shim's senpi package declares as its `senpi` bin (`dist/bundle/cli.js` once the package ships only its
+ * bundle). The shim names this package, so a declared entry that is missing is an error, never a reason to launch some
+ * other engine.
+ */
+export function declaredSenpiCli(packageRoot: string): string {
+  const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")) as { bin?: unknown }
+  const bin = manifest.bin
+  const relative =
+    typeof bin === "string" ? bin : isRecord(bin) && typeof bin["senpi"] === "string" ? bin["senpi"] : undefined
+  if (relative === undefined) throw new Error(`senpi package at ${packageRoot} declares no senpi bin`)
+  const cliPath = join(packageRoot, relative)
+  if (!existsSync(cliPath)) throw new Error(`senpi package at ${packageRoot} declares ${cliPath}, which is missing`)
+  return cliPath
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -180,18 +207,34 @@ function isRunningCompiledEngine(executable: string, runtime: RpcSpawnRuntime): 
 }
 
 export function resolveSenpiLauncher(runtime: RpcSpawnRuntime): SenpiLauncher | null {
+  return resolveSenpiLaunchTarget(runtime).launcher
+}
+
+/**
+ * The launcher plus the version of the engine it actually starts: the running engine for the compiled
+ * engine and the `execPath + rpc-entry` fallback (null launcher), otherwise the launched package's own
+ * manifest, read the same way for SENPI_BIN, sibling, PATH and Windows shim targets.
+ */
+export function resolveSenpiLaunchTarget(runtime: RpcSpawnRuntime): SenpiLaunchTarget {
+  const fromManifest = (launcher: SenpiLauncher): SenpiLaunchTarget => ({
+    launcher,
+    engineVersion: readCandidateSenpiVersion(launcher.prefixArgs[0] ?? launcher.command),
+  })
   const executable = (runtime.resolveSenpiExecutable ?? resolveSenpiExecutable)(runtime)
   if (executable !== null) {
-    if (isRunningCompiledEngine(executable, runtime)) return { command: executable, prefixArgs: [] }
+    if (isRunningCompiledEngine(executable, runtime)) {
+      return { launcher: { command: executable, prefixArgs: [] }, engineVersion: runtime.engineVersion }
+    }
     const normalized = normalizeSenpiLauncher(executable, runtime)
-    if (normalized !== null) return normalized
+    if (normalized !== null) return fromManifest(normalized)
   }
-  if (runtime.platform !== "win32") return null
-  for (const name of ["senpi.cmd", "senpi"]) {
-    const npmShim = scanPathForExecutable(name, runtime.parentEnv.PATH)
-    if (npmShim === null) continue
-    const normalized = normalizeSenpiLauncher(npmShim, runtime)
-    if (normalized !== null) return normalized
+  if (runtime.platform === "win32") {
+    for (const name of ["senpi.cmd", "senpi"]) {
+      const npmShim = scanPathForExecutable(name, runtime.parentEnv.PATH)
+      if (npmShim === null) continue
+      const normalized = normalizeSenpiLauncher(npmShim, runtime)
+      if (normalized !== null) return fromManifest(normalized)
+    }
   }
-  return null
+  return { launcher: null, engineVersion: runtime.engineVersion }
 }

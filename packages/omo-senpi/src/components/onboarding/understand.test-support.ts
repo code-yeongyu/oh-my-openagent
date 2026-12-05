@@ -5,7 +5,11 @@ import { basename, join } from "node:path"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
 
 import { FACTS_RECORD_TOOL_NAME, type FactsRecordTool } from "../memory/facts-record-tool"
+import { registrySnapshot } from "../memory/facts-runner.test-support"
 import type { SessionDigest } from "./session-history"
+import type { OnboardingUnderstandBudgetLimits, OnboardingUnderstandEvent } from "./understand-contract"
+import { OnboardingUnderstandingControl } from "./understand-control"
+import { runOnboardingUnderstanding } from "./understand-runtime"
 
 export const UNDERSTAND_MODEL = "omo-mock/mock-1"
 
@@ -14,6 +18,37 @@ export type FakeTurn = (turn: {
   readonly start: number
   readonly record: (text: string) => Promise<boolean>
 }) => Promise<"completed" | "error" | "hang" | "throw">
+
+export async function runUnderstanding(input: {
+  readonly digests: readonly SessionDigest[]
+  readonly turn: FakeTurn
+  readonly control?: OnboardingUnderstandingControl
+  readonly budget?: OnboardingUnderstandBudgetLimits
+  readonly env?: NodeJS.ProcessEnv
+  readonly projectRoots?: ReadonlySet<string>
+  readonly now?: () => number
+  readonly onAbort?: (spec: ChildSpec) => Promise<void>
+}) {
+  const model = fakeModel(input.turn, input.onAbort === undefined ? {} : { onAbort: input.onAbort })
+  const events: OnboardingUnderstandEvent[] = []
+  const done = await runOnboardingUnderstanding(
+    {
+      understandId: "understand-1",
+      scanId: "scan-1",
+      model: UNDERSTAND_MODEL,
+      digests: input.digests,
+      projectRoots: input.projectRoots ?? new Set(input.digests.map((item) => item.cwd)),
+      ...(input.now === undefined ? {} : { now: input.now }),
+      modelRegistry: registrySnapshot(),
+      control: input.control ?? new OnboardingUnderstandingControl(),
+      createRunner: model.createRunner,
+      env: input.env ?? { HOME: "/nonexistent-home" },
+      ...(input.budget === undefined ? {} : { budget: input.budget }),
+    },
+    (event) => events.push(event),
+  )
+  return { done, events, starts: model.starts }
+}
 
 /**
  * A fake model behind the real facts launch path: `launchFactsInProcess` builds the child spec and the
@@ -25,7 +60,8 @@ export function fakeModel(turn: FakeTurn, hooks: { readonly onAbort?: (spec: Chi
   const createRunner = (): InProcessRunnerLike => ({
     start: async (spec: ChildSpec): Promise<ChildHandle> => {
       starts.push(spec)
-      const tool = spec.memberScopedTools?.find((candidate) => candidate.name === FACTS_RECORD_TOOL_NAME) as unknown as FactsRecordTool | undefined
+      const tool = spec.memberScopedTools?.find((candidate) => candidate.name === FACTS_RECORD_TOOL_NAME) as unknown as
+        FactsRecordTool | undefined
       if (tool === undefined) throw new Error("the facts child was started without record_fact")
       const record = async (text: string): Promise<boolean> => {
         call += 1
@@ -34,18 +70,23 @@ export function fakeModel(turn: FakeTurn, hooks: { readonly onAbort?: (spec: Chi
       }
       const outcome = await turn({ spec, start: starts.length, record })
       if (outcome === "throw") throw new Error("model provider unavailable")
-      const idle = outcome === "hang"
-        ? new Promise<never>(() => undefined)
-        : Promise.resolve(outcome === "completed"
-          ? { status: "completed" as const, finalResponse: "" }
-          : { status: "error" as const, failure: { kind: "child_failed", message: "503 upstream" } as never })
+      const idle =
+        outcome === "hang"
+          ? new Promise<never>(() => undefined)
+          : Promise.resolve(
+              outcome === "completed"
+                ? { status: "completed" as const, finalResponse: "" }
+                : { status: "error" as const, failure: { kind: "child_failed", message: "503 upstream" } as never },
+            )
       return {
         task_id: spec.taskId,
         sessionId: `session-${spec.taskId}`,
         effectiveModel: () => undefined,
         steer: async () => undefined,
         followUp: async () => undefined,
-        abort: async () => { await hooks.onAbort?.(spec) },
+        abort: async () => {
+          await hooks.onAbort?.(spec)
+        },
         subscribe: () => () => undefined,
         waitForIdle: () => idle,
         lastAssistantText: () => undefined,

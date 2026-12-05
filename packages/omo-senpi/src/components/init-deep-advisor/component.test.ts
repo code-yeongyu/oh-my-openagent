@@ -3,10 +3,7 @@
 import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test"
 import * as childProcess from "node:child_process"
 
-import {
-  createInitDeepAdvisorComponent,
-  runAdvisor,
-} from "./component"
+import { createInitDeepAdvisorComponent, runAdvisor } from "./component"
 import {
   advisorStateDir,
   componentContext,
@@ -46,14 +43,16 @@ describe("createInitDeepAdvisorComponent", () => {
       // then
       expect(select).toHaveBeenCalledWith("Init-deep", choices, { timeout: 60_000 })
       if (choice === "Run now") {
-        expect(pi.messages).toEqual([{
-          message: {
-            customType: "omo-init-deep-advisor:run",
-            content: expect.stringContaining("Read the init-deep skill at"),
-            display: false,
+        expect(pi.messages).toEqual([
+          {
+            message: {
+              customType: "omo-init-deep-advisor:run",
+              content: expect.stringContaining("Read the init-deep skill at"),
+              display: false,
+            },
+            options: { triggerTurn: true, deliverAs: "followUp" },
           },
-          options: { triggerTurn: true, deliverAs: "followUp" },
-        }])
+        ])
         expect(pi.appendEntry).toHaveBeenCalledWith("omo-init-deep-advisor:proposed", {
           repo,
           trigger: "coverage-gap",
@@ -105,9 +104,9 @@ describe("createInitDeepAdvisorComponent", () => {
       },
     }).register(pi, componentContext)
     const originalExecFileSync = childProcess.execFileSync.bind(childProcess)
-    const execFileSync = spyOn(childProcess, "execFileSync").mockImplementation(
-      ((...args: Parameters<typeof childProcess.execFileSync>) => originalExecFileSync(...args)) as typeof childProcess.execFileSync,
-    )
+    const execFileSync = spyOn(childProcess, "execFileSync").mockImplementation(((
+      ...args: Parameters<typeof childProcess.execFileSync>
+    ) => originalExecFileSync(...args)) as typeof childProcess.execFileSync)
 
     // when
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, eventCtx)
@@ -150,8 +149,7 @@ describe("createInitDeepAdvisorComponent", () => {
       selected.resolve()
       return "Run now"
     })
-    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight })
-      .register(pi, componentContext)
+    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight }).register(pi, componentContext)
 
     // when
     const registration = pi.handlers.find((entry) => entry.event === "before_agent_start")
@@ -170,14 +168,16 @@ describe("createInitDeepAdvisorComponent", () => {
     expect(registration?.options).toEqual({ previewSafe: true })
     expect(select).toHaveBeenCalledTimes(1)
     expect(select).toHaveBeenCalledWith("Init-deep", choices, { timeout: 60_000 })
-    expect(pi.messages).toEqual([{
-      message: {
-        customType: "omo-init-deep-advisor:run",
-        content: expect.stringContaining("Read the init-deep skill at"),
-        display: false,
+    expect(pi.messages).toEqual([
+      {
+        message: {
+          customType: "omo-init-deep-advisor:run",
+          content: expect.stringContaining("Read the init-deep skill at"),
+          display: false,
+        },
+        options: { triggerTurn: true, deliverAs: "followUp" },
       },
-      options: { triggerTurn: true, deliverAs: "followUp" },
-    }])
+    ])
   })
 
   for (const excluded of ["preview", "worker", "extension", "delivery", "headless"] as const) {
@@ -310,7 +310,13 @@ describe("createInitDeepAdvisorComponent", () => {
     const cases: Array<{ eligibility: EligibilityResult; expected: OmoInitDeepProposedData }> = [
       {
         eligibility: { trigger: "coverage-gap", coverage: { missingRatio: 0.75, candidateDirs: 4, coveredDirs: 1 } },
-        expected: { repo: "repo", trigger: "coverage-gap", coverage: { missingRatio: 0.75, candidateDirs: 4, coveredDirs: 1 }, drift: null, suggestedMode: "local" },
+        expected: {
+          repo: "repo",
+          trigger: "coverage-gap",
+          coverage: { missingRatio: 0.75, candidateDirs: 4, coveredDirs: 1 },
+          drift: null,
+          suggestedMode: "local",
+        },
       },
       ...(["commit-and-touch", "loc-churn", "snapshot-age"] as const).map(
         (trigger): { eligibility: EligibilityResult; expected: OmoInitDeepProposedData } => ({
@@ -320,7 +326,13 @@ describe("createInitDeepAdvisorComponent", () => {
       ),
       {
         eligibility: { trigger: "snapshot-invalid", drift: { stale: true } },
-        expected: { repo: "repo", trigger: "snapshot-invalid", coverage: null, drift: { stale: true }, suggestedMode: "local" },
+        expected: {
+          repo: "repo",
+          trigger: "snapshot-invalid",
+          coverage: null,
+          drift: { stale: true },
+          suggestedMode: "local",
+        },
       },
     ]
 
@@ -340,9 +352,7 @@ describe("createInitDeepAdvisorComponent", () => {
     await runAdvisor(pi, componentContext, eventCtx)
 
     // then
-    expect(writeLastProposedHead.mock.invocationCallOrder[0]).toBeLessThan(
-      select.mock.invocationCallOrder[0],
-    )
+    expect(writeLastProposedHead.mock.invocationCallOrder[0]).toBeLessThan(select.mock.invocationCallOrder[0])
   })
 
   test("#given the first real prompt #when the handler returns #then ui.select has not run synchronously", async () => {
@@ -353,15 +363,11 @@ describe("createInitDeepAdvisorComponent", () => {
       selected.resolve()
       return undefined
     })
-    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight })
-      .register(pi, componentContext)
+    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight }).register(pi, componentContext)
     const handler = pi.handlers.find((entry) => entry.event === "before_agent_start")!.handler
 
     // when
-    const result = handler(
-      { type: "before_agent_start", trigger: "prompt", prompt: "Fix the failing test" },
-      eventCtx,
-    )
+    const result = handler({ type: "before_agent_start", trigger: "prompt", prompt: "Fix the failing test" }, eventCtx)
 
     // then
     expect(result).toBeUndefined()
@@ -374,8 +380,7 @@ describe("createInitDeepAdvisorComponent", () => {
     jest.useFakeTimers()
     const root = makeCoverageRepo()
     const { pi, select, eventCtx } = createHarness(root)
-    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight })
-      .register(pi, componentContext)
+    createInitDeepAdvisorComponent({ runAfterPreflight: runAdvisorAfterPreflight }).register(pi, componentContext)
     const handler = pi.handlers.find((entry) => entry.event === "before_agent_start")!.handler
 
     // when
@@ -393,9 +398,9 @@ describe("createInitDeepAdvisorComponent", () => {
     const dir = makeTempDir("omo-init-deep-nongit-")
     const { pi, select, eventCtx } = createHarness(dir)
     const originalExecFileSync = childProcess.execFileSync.bind(childProcess)
-    const execFileSync = spyOn(childProcess, "execFileSync").mockImplementation(
-      ((...args: Parameters<typeof childProcess.execFileSync>) => originalExecFileSync(...args)) as typeof childProcess.execFileSync,
-    )
+    const execFileSync = spyOn(childProcess, "execFileSync").mockImplementation(((
+      ...args: Parameters<typeof childProcess.execFileSync>
+    ) => originalExecFileSync(...args)) as typeof childProcess.execFileSync)
 
     // when
     await runAdvisor(pi, componentContext, eventCtx)

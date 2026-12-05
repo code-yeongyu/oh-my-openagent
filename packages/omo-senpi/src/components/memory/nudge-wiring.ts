@@ -4,9 +4,7 @@ import type { GitMemoryRepo, MemoryToolProvenance } from "@oh-my-opencode/memory
 import type { MemoryExtensionAPI } from "./capabilities"
 import type { MemoryIdentityContext } from "./context"
 import { activeBranchEntries, memoryToolProvenance } from "./memory-tool-provenance"
-import {
-  MEMORY_TOOL_NAME,
-} from "./tool-metadata"
+import { MEMORY_TOOL_NAME } from "./tool-metadata"
 import { joinFields, noticeComponent } from "./worker/entry-renderers"
 
 export const ACCEPTED_TURNS_ENTRY_TYPE = "omo-memory:accepted-turns"
@@ -93,12 +91,15 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
       timeoutMs: NUDGE_GIT_TIMEOUT_MS,
       ...(previous !== undefined
         ? { range: `${previous.head}..${head}` }
-        : since === undefined ? {} : { since: new Date(since.getTime() - SESSION_START_MARGIN_MS) }),
+        : since === undefined
+          ? {}
+          : { since: new Date(since.getTime() - SESSION_START_MARGIN_MS) }),
     })
-    const save = commits.find((commit) =>
-      commit.trailers["Omo-Writer"] === "memory-tool"
-      && commit.trailers["Omo-Session"] === sessionId
-      && parseTurn(commit.trailers["Omo-Turn"]) !== undefined
+    const save = commits.find(
+      (commit) =>
+        commit.trailers["Omo-Writer"] === "memory-tool" &&
+        commit.trailers["Omo-Session"] === sessionId &&
+        parseTurn(commit.trailers["Omo-Turn"]) !== undefined,
     )
     const savedTurn = save === undefined ? previous?.savedTurn : parseTurn(save.trailers["Omo-Turn"])
     scans.set(sessionId, { head, savedTurn })
@@ -112,8 +113,8 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
 
   return {
     register(pi): void {
-      pi.on("session_start", (_payload, eventCtx) => {
-        const session = readSession(eventCtx)
+      pi.on("session_start", async (_payload, eventCtx) => {
+        const session = await readSession(eventCtx)
         if (session === undefined) return
         sessionStarts.set(session.id, sessionStartedAt(eventCtx, session.entries) ?? new Date())
         scans.delete(session.id)
@@ -153,21 +154,24 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
         persist(pi, { ...current, priorUserTurns: current.priorUserTurns + 1 })
       })
 
-      pi.on("tool_call", (payload, eventCtx) => {
+      pi.on("tool_call", async (payload, eventCtx) => {
         if (!isRecord(payload) || !isMemoryToolName(payload.toolName) || !isRecord(payload.input)) return
-        delete payload.input.provenance
-        const session = readSession(eventCtx)
-        if (session === undefined) return
-        const context = options.resolveContext(session.id)
-        const state = sessions.get(session.id)
+        const input = payload.input
+        delete input.provenance
+        const sessionId = readSessionId(eventCtx)
+        if (sessionId === undefined) return
+        const context = options.resolveContext(sessionId)
+        const state = sessions.get(sessionId)
         if (context === undefined || state === undefined) return
-        payload.input.provenance = memoryToolProvenance({
-          sessionId: session.id,
+        const entries = (await activeBranchEntries(eventCtx)) ?? (await readSession(eventCtx))?.entries
+        if (entries === undefined) return
+        input.provenance = memoryToolProvenance({
+          sessionId,
           userTurns: state.priorUserTurns,
           context,
           toolCallId: payload.toolCallId,
-          input: payload.input,
-          entries: activeBranchEntries(eventCtx) ?? session.entries,
+          input,
+          entries,
         })
       })
     },
@@ -178,8 +182,8 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
       const settings = options.resolveSettings(identity)
       if (!settings.enabled) return undefined
       const head = await repo.head()
-      const savedAt = (head === null ? undefined : await latestSaveTurn(repo, sessionId, head))
-        ?? state.sessionBaselineTurns
+      const savedAt =
+        (head === null ? undefined : await latestSaveTurn(repo, sessionId, head)) ?? state.sessionBaselineTurns
       const pendingTurn = [...pendingInputs.values()].some((pendingSessionId) => pendingSessionId === sessionId) ? 1 : 0
       const turns = state.priorUserTurns + pendingTurn - savedAt
       return turns >= settings.everyUserTurns ? turns : undefined
@@ -192,10 +196,7 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
   }
 }
 
-function findLatestAcceptedTurns(
-  entries: readonly unknown[],
-  sessionId: string,
-): AcceptedTurnsRecord | undefined {
+function findLatestAcceptedTurns(entries: readonly unknown[], sessionId: string): AcceptedTurnsRecord | undefined {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]
     if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== ACCEPTED_TURNS_ENTRY_TYPE) continue
@@ -205,22 +206,24 @@ function findLatestAcceptedTurns(
 }
 
 function isAcceptedTurnsRecord(value: unknown): value is AcceptedTurnsRecord {
-  return isRecord(value)
-    && value.version === 1
-    && typeof value.sessionId === "string"
-    && isTurn(value.priorUserTurns)
-    && isTurn(value.sessionBaselineTurns)
-    && value.sessionBaselineTurns <= value.priorUserTurns
+  return (
+    isRecord(value) &&
+    value.version === 1 &&
+    typeof value.sessionId === "string" &&
+    isTurn(value.priorUserTurns) &&
+    isTurn(value.sessionBaselineTurns) &&
+    value.sessionBaselineTurns <= value.priorUserTurns
+  )
 }
 
-function readSession(eventCtx: unknown): { id: string; entries: readonly unknown[] } | undefined {
+async function readSession(eventCtx: unknown): Promise<{ id: string; entries: readonly unknown[] } | undefined> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx.sessionManager)) return undefined
   const manager = eventCtx.sessionManager
   const getSessionId = manager.getSessionId
   const getEntries = manager.getEntries
   if (typeof getSessionId !== "function" || typeof getEntries !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const entries = Reflect.apply(getEntries, manager, [])
+  const entries: unknown = await Reflect.apply(getEntries, manager, [])
   return typeof id === "string" && id.length > 0 && Array.isArray(entries) ? { id, entries } : undefined
 }
 
@@ -229,7 +232,10 @@ function sessionStartedAt(eventCtx: unknown, entries: readonly unknown[]): Date 
   const manager = isRecord(eventCtx) && isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   const getHeader = manager?.getHeader
   const header = typeof getHeader === "function" ? Reflect.apply(getHeader, manager, []) : undefined
-  const stamps = [isRecord(header) ? header.timestamp : undefined, ...entries.map((entry) => isRecord(entry) ? entry.timestamp : undefined)]
+  const stamps = [
+    isRecord(header) ? header.timestamp : undefined,
+    ...entries.map((entry) => (isRecord(entry) ? entry.timestamp : undefined)),
+  ]
   let earliest: number | undefined
   for (const stamp of stamps) {
     const time = typeof stamp === "string" ? Date.parse(stamp) : typeof stamp === "number" ? stamp : Number.NaN

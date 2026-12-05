@@ -1,0 +1,498 @@
+// knip config owned by this directory, composed by the root knip.ts (script/knip-config.ts).
+{
+  "workspaces": {
+    "packages/omo-opencode": {
+      "includeEntryExports": true,
+      // knip's default entry patterns (an explicit "entry" replaces them), files run by path from package.json scripts or CI
+      // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
+      // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
+      "entry": [
+        "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "src/cli/index.ts",
+        "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "**/*.test-d.ts",
+        "src/features/team-mode/team-tasklist/test-support.ts",
+        "src/hooks/runtime-fallback/test-timeout-clock.test-support.ts",
+        "src/tools/skill/zauc-mocks-skill-tools/test-support.ts",
+        "test/fixtures/config-migration/opencode-side-effect-import.ts",
+        // Test fixtures run as their own process by path (`bun run <dir>/fixtures/<name>.ts`), so nothing imports them.
+        "src/hooks/prometheus-md-only/fixtures/*.ts",
+        // Preloaded by path (`bun --preload <file>`) into the launcher child of state-file-cli.test.ts.
+        "src/cli/service-auth/state-file-cli.fixture.ts",
+      ],
+      "ignoreFiles": [
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/packages/pkg-one/src/file-16.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/packages/pkg-one/src/file-17.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/packages/pkg-one/src/file-18.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/packages/pkg-one/src/file-19.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/packages/pkg-one/src/file-20.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-01.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-02.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-03.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-04.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-05.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-06.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-07.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-08.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-09.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/app/file-10.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/lib/file-11.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/lib/file-12.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/lib/file-13.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/lib/file-14.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/__tests__/perf/fixtures/in-tree/src/lib/file-15.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-bins.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-bundled-mcps.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-command-shim.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-fs.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-install.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-legacy-bins.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-local-dependencies.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-mcp-manifest.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-paths.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache-prune.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cache.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cached-marketplace-manifest.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-cleanup-config.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-agents.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-features.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-marketplaces.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-permissions.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-plugins.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-reasoning.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-config-toml.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-hook-trust.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-installation-detection.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-installer-bin-dir.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-marketplace-snapshot.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-marketplace.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-model-catalog.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-multi-agent-v2-config.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-package-layout.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-process.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-project-local-cleanup-best-effort.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/codex-project-local-cleanup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/git-bash.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/install-codex-test-fixtures.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/lazycodex-version-stamp.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/link-cached-plugin-agents.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/lsp-daemon-reaper.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/toml-section-editor.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/install-codex/types.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/service-auth/accounts-closed.fixture.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/cli/service-auth/cli-keystore.fixture.ts",
+        // a --preload fixture: closed-device-login.test.ts runs it in a launcher child, nothing imports it (#12639)
+        "src/cli/service-auth/closed-device-login.fixture.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-agent-loader/agent-definitions-loader.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-agent-loader/claude-model-mapper.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-agent-loader/json-agent-loader.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-agent-loader/loader.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-agent-loader/types.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-mcp-loader/loader.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-mcp-loader/scope-filter.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/claude-code-mcp-loader/transformer.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/mcp-oauth/oauth-authorization-flow.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/mcp-oauth/refresh-mutex.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-runtime-skills/skill-markdown.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-runtime-skills/source-server.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/allowed-tools-parser.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/loaded-skill-from-path.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/loaded-skill-template-extractor.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/merger.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/merger/scope-priority.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/merger/skill-definition-merger.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/merger/skills-config-normalizer.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-deduplication.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-definition-record.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-directory-loader.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-mcp-config.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-resolution-options.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/opencode-skill-loader/skill-template-resolver.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/skill-mcp-manager/connection-type.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/skill-mcp-manager/error-redaction.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/member-parser.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-layout-tmux/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-layout-tmux/rebalance-team-window.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-mailbox/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-registry/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-registry/validator.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-runtime/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/active-resume.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/creating-resume.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/deleting-resume.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/error-normalization.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/reservation-reconciliation.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/resume-report.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/runtime-cleanup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/session-liveness.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-state-store/worker-resume-status.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-worktree/cleanup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/team-worktree/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/team-mode/tools/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/tmux-subagent/cleanup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/tmux-subagent/session-deleted-handler.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/features/tui-sidebar/config-validator.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/help/schema/acp.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/help/schema/doctor.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/help/schema/sandbox.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/help/schema/status.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/hooks/comment-checker/__fixtures__/download-probe.fixture.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/hooks/interactive-bash-session/parser.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/daemon.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-discord.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-log.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-paths.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-poll-loop.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-process.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-signature.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-sleep.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-spawn.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-startup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-state.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-status.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-stop.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener-telegram.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/reply-listener.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/session-registry-lock.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/session-registry-paths.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/session-registry-storage.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/session-registry-types.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/openclaw/types.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/plugin-config/agent-order-warnings.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/command-executor/embedded-commands.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/command-executor/execute-command.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/command-executor/home-directory.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/command-executor/shell-path.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/git-worktree/format-file-changes.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/git-worktree/parse-diff-numstat.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/git-worktree/parse-status-porcelain.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/git-worktree/types.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/migration/agent-category.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/migration/hook-names.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/migration/model-versions.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/tmux/tmux-utils/index.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/tmux/tmux-utils/spawn-process.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/zip-entry-listing/python-zip-entry-listing.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/shared/zip-entry-listing/read-zip-symlink-target.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/autocorrect-replacement-lines.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/edit-deduplication.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/edit-operation-primitives.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/edit-ordering.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/edit-text-normalization.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/hashline-chunk-formatter.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "src/tools/hashline-edit/hashline-edit-diff.ts",
+      ],
+      // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
+      "ignoreBinaries": ["gdbus", "nonexistent-binary-that-does-not-exist-12345", "sips"],
+      "ignoreIssues": {
+        // pre-existing at origin dev 4686e425b5: imports of undeclared packages @code-yeongyu/comment-checker
+        "src/cli/doctor/checks/dependencies.ts": ["unlisted"],
+        // pre-existing at origin dev 4686e425b5: duplicate export(s) checkModels, checkModelResolution
+        "src/cli/doctor/checks/model-resolution.ts": ["duplicates"],
+        // pre-existing at origin dev 4686e425b5: duplicate export(s) BuiltinAgentNameSchema, AgentNameSchema
+        "src/config/schema/agent-names.ts": ["duplicates"],
+        // pre-existing at origin dev 4686e425b5: duplicate export(s) TaskObjectSchema, TaskSchema
+        "src/tools/task/types.ts": ["duplicates"],
+      },
+    }
+  },
+  "preExistingExports": {
+    // pre-existing at origin dev 4686e425b5: unused export(s) createSisyphusJuniorAgentWithOverrides, SISYPHUS_JUNIOR_DEFAULTS
+    "packages/omo-opencode/src/agents/index.ts": ["createSisyphusJuniorAgentWithOverrides", "SISYPHUS_JUNIOR_DEFAULTS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findPluginEntry
+    "packages/omo-opencode/src/cli/doctor/checks/system-plugin.ts": ["findPluginEntry"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) runDoctor, formatDoctorOutput, formatJsonOutput
+    "packages/omo-opencode/src/cli/doctor/index.ts": ["runDoctor", "formatDoctorOutput", "formatJsonOutput"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) runCheck, calculateSummary, determineExitCode
+    "packages/omo-opencode/src/cli/doctor/runner.ts": ["runCheck", "calculateSummary", "determineExitCode"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) scanOmoBins
+    "packages/omo-opencode/src/cli/install-native/index.ts": ["scanOmoBins"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) login, logout, status
+    "packages/omo-opencode/src/cli/mcp-oauth/index.ts": ["login", "logout", "status"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveRunAgent, resolveRunModel, createServerConnection, resolveSession, createJsonOutputManager, executeOnCompleteHook, createEventState, processEvents
+    "packages/omo-opencode/src/cli/run/index.ts": ["resolveRunAgent", "resolveRunModel", "createServerConnection", "resolveSession", "createJsonOutputManager", "executeOnCompleteHook", "createEventState", "processEvents"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) expandHome
+    "packages/omo-opencode/src/cli/worktree-sweep/classify.ts": ["expandHome"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) runGit
+    "packages/omo-opencode/src/cli/worktree-sweep/git.ts": ["runGit"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) CONFIG_FILE_NAMES
+    "packages/omo-opencode/src/config-migration/discovery-paths.ts": ["CONFIG_FILE_NAMES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) transformReasoningUnification
+    "packages/omo-opencode/src/config-migration/index.ts": ["transformReasoningUnification"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isInteractiveBashEnabled
+    "packages/omo-opencode/src/create-runtime-tmux-config.ts": ["isInteractiveBashEnabled"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) MIN_STABILITY_TIME_MS
+    "packages/omo-opencode/src/features/background-agent/constants.ts": ["MIN_STABILITY_TIME_MS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) markBtwSideSession, resetBtwSideSessionRegistryForTesting
+    "packages/omo-opencode/src/features/btw-side/index.ts": ["markBtwSideSession", "resetBtwSideSessionRegistryForTesting"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) OPENCODE_STORAGE
+    "packages/omo-opencode/src/features/hook-message-injector/constants.ts": ["OPENCODE_STORAGE"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) injectHookMessage
+    "packages/omo-opencode/src/features/hook-message-injector/index.ts": ["injectHookMessage"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) TaskToastManager
+    "packages/omo-opencode/src/features/task-toast-manager/index.ts": ["TaskToastManager"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) createConfig, createSpec
+    "packages/omo-opencode/src/features/team-mode/team-runtime/shutdown-test-fixtures.ts": ["createConfig", "createSpec"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) parseToolResult
+    "packages/omo-opencode/src/features/team-mode/tools/lifecycle-test-fixture.ts": ["parseToolResult"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) MIN_SPLIT_WIDTH
+    "packages/omo-opencode/src/features/tmux-subagent/tmux-grid-constants.ts": ["MIN_SPLIT_WIDTH"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) parseAnthropicTokenLimitError, executeCompact, getLastAssistant
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/index.ts": ["parseAnthropicTokenLimitError", "executeCompact", "getLastAssistant"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) getMessageDir
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/message-storage-directory.ts": ["getMessageDir"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) createMockContext
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/recovery-hook.test-support.ts": ["createMockContext"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) countTruncatedResults, findLargestToolResult, findToolResultsBySize, getTotalToolOutputSize, truncateToolResultAsync
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/storage.ts": ["countTruncatedResults", "findLargestToolResult", "findToolResultsBySize", "getTotalToolOutputSize", "truncateToolResultAsync"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) hasContent
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/storage/part-content.ts": ["hasContent"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) readPartsFromSDK
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/storage/parts-reader.ts": ["readPartsFromSDK"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findLargestToolResult, getTotalToolOutputSize, countTruncatedResults
+    "packages/omo-opencode/src/hooks/anthropic-context-window-limit-recovery/tool-result-storage.ts": ["findLargestToolResult", "getTotalToolOutputSize", "countTruncatedResults"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME
+    "packages/omo-opencode/src/hooks/atlas/index.ts": ["HOOK_NAME"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) INSTALLED_PACKAGE_JSON
+    "packages/omo-opencode/src/hooks/auto-update-checker/constants.ts": ["INSTALLED_PACKAGE_JSON"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) invalidatePackage
+    "packages/omo-opencode/src/hooks/auto-update-checker/index.ts": ["invalidatePackage"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCommentCheckerPathFromPath
+    "packages/omo-opencode/src/hooks/comment-checker/cli.ts": ["resolveCommentCheckerPathFromPath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME
+    "packages/omo-opencode/src/hooks/compaction-context-injector/constants.ts": ["HOOK_NAME"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) AGENTS_FILENAME
+    "packages/omo-opencode/src/hooks/directory-agents-injector/constants.ts": ["AGENTS_FILENAME"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) createInteractiveBashSessionTracker
+    "packages/omo-opencode/src/hooks/interactive-bash-session/index.ts": ["createInteractiveBashSessionTracker"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isGptModel, isGeminiModel, isGlmModel
+    "packages/omo-opencode/src/hooks/keyword-detector/ultrawork/index.ts": ["isGptModel", "isGeminiModel", "isGlmModel"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isGptModel, isGeminiModel, isGlmModel
+    "packages/omo-opencode/src/hooks/keyword-detector/ultrawork/source-detector.ts": ["isGptModel", "isGeminiModel", "isGlmModel"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) getSessionFallbackChain
+    "packages/omo-opencode/src/hooks/model-fallback/hook.ts": ["getSessionFallbackChain"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) readState, writeState
+    "packages/omo-opencode/src/hooks/ralph-loop/index.ts": ["readState", "writeState"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) getStateFilePath
+    "packages/omo-opencode/src/hooks/ralph-loop/storage.ts": ["getStateFilePath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) findProjectRoot, findRuleFiles
+    "packages/omo-opencode/src/hooks/rules-injector/index.ts": ["findProjectRoot", "findRuleFiles"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) safeRealpathSync
+    "packages/omo-opencode/src/hooks/rules-injector/rule-file-scanner.ts": ["safeRealpathSync"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME
+    "packages/omo-opencode/src/hooks/tasks-todowrite-disabler/constants.ts": ["HOOK_NAME"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isRecord
+    "packages/omo-opencode/src/hooks/tool-pair-validator/tool-part-ids.ts": ["isRecord"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) HOOK_NAME, detectWorktreePath
+    "packages/omo-opencode/src/hooks/ulw-execute/index.ts": ["HOOK_NAME", "detectWorktreePath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) websearch
+    "packages/omo-opencode/src/mcp/websearch.ts": ["websearch"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig
+    "packages/omo-opencode/src/plugin-handlers/config-handler.ts": ["resolveCategoryConfig"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) detectUltrawork
+    "packages/omo-opencode/src/plugin/ultrawork-model-override.ts": ["detectUltrawork"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) validateAgentOrder
+    "packages/omo-opencode/src/shared/agent-ordering.ts": ["validateAgentOrder"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) createConnectedProvidersCacheStore, findProviderModelMetadata
+    "packages/omo-opencode/src/shared/connected-providers-cache.ts": ["createConnectedProvidersCacheStore", "findProviderModelMetadata"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) containsPath
+    "packages/omo-opencode/src/shared/contains-path.ts": ["containsPath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isPlainObject
+    "packages/omo-opencode/src/shared/deep-merge.ts": ["isPlainObject"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isSymbolicLink
+    "packages/omo-opencode/src/shared/file-utils.ts": ["isSymbolicLink"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) SessionCategoryRegistry
+    "packages/omo-opencode/src/shared/index.ts": ["SessionCategoryRegistry"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) getSidecarPath
+    "packages/omo-opencode/src/shared/migration.ts": ["getSidecarPath"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) readModelCapabilitiesCache, hasModelCapabilitiesCache, writeModelCapabilitiesCache
+    "packages/omo-opencode/src/shared/model-capabilities-cache.ts": ["readModelCapabilitiesCache", "hasModelCapabilitiesCache", "writeModelCapabilitiesCache"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resetSqliteBackendCache
+    "packages/omo-opencode/src/shared/opencode-storage-detection.ts": ["resetSqliteBackendCache"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) __setOsProviderForTesting, createPluginPostHog
+    "packages/omo-opencode/src/shared/posthog.ts": ["__setOsProviderForTesting", "createPluginPostHog"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) shellSingleQuote
+    "packages/omo-opencode/src/shared/shell-env.ts": ["shellSingleQuote"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isServerRunning, markServerRunningInProcess, getPaneDimensions, sweepTmuxSessionsWith, buildTmuxAttachCommand, buildTmuxPlaceholderCommand
+    "packages/omo-opencode/src/shared/tmux/tmux-utils.ts": ["isServerRunning", "markServerRunningInProcess", "getPaneDimensions", "sweepTmuxSessionsWith", "buildTmuxAttachCommand", "buildTmuxPlaceholderCommand"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig, buildSystemContent, buildTaskPrompt
+    "packages/omo-opencode/src/tools/delegate-task/index.ts": ["resolveCategoryConfig", "buildSystemContent", "buildTaskPrompt"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig
+    "packages/omo-opencode/src/tools/delegate-task/tools.ts": ["resolveCategoryConfig"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) computeLineHash
+    "packages/omo-opencode/src/tools/hashline-edit/index.ts": ["computeLineHash"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) startTmuxCheck, createTeamSendMessageTool
+    "packages/omo-opencode/src/tools/index.ts": ["startTmuxCheck", "createTeamSendMessageTool"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) readSessionTranscript
+    "packages/omo-opencode/src/tools/session-manager/storage.ts": ["readSessionTranscript"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) TOOL_NAME
+    "packages/omo-opencode/src/tools/skill/constants.ts": ["TOOL_NAME"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) skill
+    "packages/omo-opencode/src/tools/skill/index.ts": ["skill"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) skill
+    "packages/omo-opencode/src/tools/skill/tools.ts": ["skill"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) syncTaskToTodo, syncAllTasksToTodos
+    "packages/omo-opencode/src/tools/task/index.ts": ["syncTaskToTodo", "syncAllTasksToTodos"]
+  }
+}

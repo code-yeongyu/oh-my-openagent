@@ -1,30 +1,37 @@
 import type { BeforeAgentStartEventResult } from "@code-yeongyu/senpi"
+import { join } from "node:path"
 import {
   GitMemoryRepo,
   MemoryBlockCache,
   markMemoryBlock,
   replaceMemoryBlock,
+  stripMemoryBlock,
   type AgreementItem,
   type ExternalProjectionLimits,
 } from "@oh-my-opencode/memory-core"
+import { existsSync } from "@oh-my-opencode/memory-core/fs"
 
 import type { MemoryIdentityContext } from "./context"
+import { newlyExpired } from "./projection-expiry"
 import {
   createProjectionPins,
-  renderProjectedChangesLine,
   type ProjectionPinRecord,
   type ProjectionPins,
   type ProjectionRepinReason,
   type ProjectionTurn,
 } from "./projection-pin"
+import { renderMemoryNotice } from "./prompt-notice"
 import { estimateSystemTokensCached, MEMORY_PRESSURE_SOFT_RATIO } from "./status"
+import { readUi } from "./wiring-context"
 
+export {
+  MEMORY_AGREEMENT_METADATA_TOKEN,
+  MEMORY_NUDGE_METADATA_TOKEN,
+  MEMORY_SOUL_METADATA_TOKEN,
+} from "./prompt-notice"
 export const MEMORY_PROMPT_TEMPLATE = "omo-senpi:before_agent_start:v3"
 export const MEMORY_NOTICE_CUSTOM_TYPE = "omo-memory:notice"
-export const MEMORY_NUDGE_METADATA_TOKEN = "user turns since your last memory save"
 export const MEMORY_PRESSURE_METADATA_TOKEN = "memory pressure:"
-export const MEMORY_SOUL_METADATA_TOKEN = "Soul updated by"
-export const MEMORY_AGREEMENT_METADATA_TOKEN = "Agreement NEEDS-HUMAN"
 
 export interface MemoryPromptSession {
   readonly id: string
@@ -43,11 +50,7 @@ export interface MemoryPromptInjectionOptions {
   readonly onRepin?: (sessionId: string, reason: Exclude<ProjectionRepinReason, "first-turn">) => void
   readonly resolveCompileWarnTokens?: (identity: string) => number
   readonly resolveProjectionLimits?: (identity: string) => ExternalProjectionLimits
-  readonly resolveNudgeTurns?: (
-    repo: GitMemoryRepo,
-    sessionId: string,
-    identity: string,
-  ) => Promise<number | undefined>
+  readonly resolveNudgeTurns?: (repo: GitMemoryRepo, sessionId: string, identity: string) => Promise<number | undefined>
   readonly resolveSoulNotice?: (
     repo: GitMemoryRepo,
     sessionId: string,
@@ -85,6 +88,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
   const pins = options.pins ?? createProjectionPins()
   const recordPin = options.recordPin ?? (() => undefined)
   const createRepo = options.createRepo ?? defaultCreateRepo
+  const repositoryNoticeSessions = new Set<string>()
   // The pressure estimate is a pure function of the commit, like the compiled block above it. Without
   // this memo every prompt listed the tree and read every system blob again (one git process each):
   // 45 git spawns between Enter and the provider request in a 2.7k-commit identity.
@@ -98,8 +102,11 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     let pending = pressureInFlight.get(revision)
     if (pending === undefined) {
       // estimateSystemTokens throws on a failed read, so a stored estimate is always the commit's own.
-      pending = cache.remember(repo, "system-token-estimate", revision, async () =>
-        ({ value: String(await estimateSystemTokensCached(repo, revision, pressureEstimates)), persist: true }))
+      pending = cache
+        .remember(repo, "system-token-estimate", revision, async () => ({
+          value: String(await estimateSystemTokensCached(repo, revision, pressureEstimates)),
+          persist: true,
+        }))
         .then((stored) => {
           const tokens = Number(stored)
           pressureEstimates.set(revision, tokens)
@@ -126,19 +133,58 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     const projection = options.resolveProjectionLimits?.(context.identity)
     return { agentId: context.identity, ...(projection === undefined ? {} : { projection }) }
   }
+  async function project(
+    repo: GitMemoryRepo,
+    session: MemoryPromptSession,
+    context: MemoryIdentityContext,
+    preview: boolean,
+  ) {
+    const head = await repo.head()
+    // A not-yet-initialized identity is normal; a Git repository without HEAD is not.
+    if (head === null && existsSync(join(repo.dir, ".git"))) return undefined
+    const pinInput = { repo, sessionId: session.id, branch: session.branch, head }
+    const turn = preview ? await previewTurn(pins, pinInput) : await pins.advance({ ...pinInput, record: recordPin })
+    const { block, expiries } = await cache.compileWithExpiries(
+      repo,
+      `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
+      blockOptions(context),
+      turn.revision,
+      turn.asOfMs,
+    )
+    const pressureBlock = await addMemoryPressureMetadata(
+      block,
+      turn.revision,
+      options.resolveCompileWarnTokens?.(context.identity),
+      (revision) => estimatePressure(repo, revision),
+    )
+    return { turn, expiries, pressureBlock }
+  }
   const handler = async (payload: unknown, eventCtx?: unknown): Promise<BeforeAgentStartEventResult | undefined> => {
     const preview = isRecord(payload) && payload.preview === true
     const systemPrompt = readSystemPrompt(payload)
     if (systemPrompt === undefined) return undefined
-    const session = readPromptSession(eventCtx)
+    const session = await readPromptSession(eventCtx)
     if (session === undefined) return undefined
     const context = options.resolveContext(session.id)
     if (context === undefined) return undefined
 
-    // One HEAD read per prompt: the nudge count, the soul notice and the pin all ask for it, and each read is
-    // a git process (about 10 ms). Each consumer bounds its git ranges by this HEAD, so a commit that lands
-    // during the prompt is seen by the next prompt instead of half-seen by this one.
+    // The projection and notice inputs share one HEAD read. A commit that lands during the
+    // prompt is seen by the next prompt instead of half-seen by this one.
     const repo = withHeadReadOnce(createRepo(context))
+    const ui = !preview && !repositoryNoticeSessions.has(session.id) ? readUi(eventCtx) : undefined
+    // Like the nudge reads (#9667), projection failures must not cross the extension boundary.
+    const projection = await project(repo, session, context, preview).catch(() => undefined)
+    if (projection === undefined) {
+      if (ui !== undefined && !repositoryNoticeSessions.has(session.id)) {
+        repositoryNoticeSessions.add(session.id)
+        ui.notify(
+          `Memory is unavailable: the repository at ${repo.dir} could not be read. Run /memory doctor for repair guidance.`,
+          "warning",
+        )
+      }
+      return { systemPrompt: stripMemoryBlock(systemPrompt) }
+    }
+    const { turn, expiries, pressureBlock } = projection
     // A preview (senpi's prompt-cache prewarm) keeps only the systemPrompt: compose at the revision the
     // real turn will use, and record no pin, consume no watermark, announce no repin. The notice inputs
     // only feed the message a preview discards, so their reads (a git log each) are skipped too.
@@ -150,20 +196,26 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       : await noticeInput("soul", session.id, () => options.resolveSoulNotice?.(repo, session.id, context.identity))
     const flaggedAgreements = preview
       ? undefined
-      : await noticeInput("agreements", session.id, () => options.resolveAgreementsNotice?.(repo, session.id, context.identity))
-    const pinInput = { repo, sessionId: session.id, branch: session.branch, head: await repo.head() }
-    const turn: ProjectionTurn = preview
-      ? { revision: await pins.peek(pinInput) }
-      : await pins.advance({ ...pinInput, record: recordPin })
+      : await noticeInput("agreements", session.id, () =>
+          options.resolveAgreementsNotice?.(repo, session.id, context.identity),
+        )
     if (turn.repinned !== undefined && turn.repinned !== "first-turn") options.onRepin?.(session.id, turn.repinned)
-    const block = await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), turn.revision)
-    const pressureBlock = await addMemoryPressureMetadata(
-      block,
-      turn.revision,
-      options.resolveCompileWarnTokens?.(context.identity),
-      (revision) => estimatePressure(repo, revision),
-    )
-    const notice = renderMemoryNotice(session.compactedMessageCount, nudgeTurns, soulNotice, turn, flaggedAgreements ?? [])
+    const expired = preview
+      ? []
+      : newlyExpired(expiries, {
+          pinnedAtMs: turn.asOfMs,
+          noticedThroughMs: turn.expiryNoticedThroughMs,
+          nowMs: turn.nowMs,
+        })
+    if (expired.length > 0) pins.noticeExpiries({ sessionId: session.id, throughMs: turn.nowMs, record: recordPin })
+    const notice = renderMemoryNotice({
+      compactedMessageCount: session.compactedMessageCount,
+      nudgeTurns,
+      soulNotice,
+      turn,
+      expired,
+      flaggedAgreements: flaggedAgreements ?? [],
+    })
     const nextPrompt = replaceMemoryBlock(systemPrompt, markMemoryBlock(context.identity, pressureBlock))
     if (notice === undefined) return { systemPrompt: nextPrompt }
     return {
@@ -176,12 +228,15 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     }
   }
   return Object.assign(handler, {
-    async prebuild(context: MemoryIdentityContext): Promise<void> {
-      const repo = createRepo(context)
-      const head = await repo.head()
-      if (head === null) return
-      await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), head)
-      if (options.resolveCompileWarnTokens?.(context.identity) !== undefined) await estimatePressure(repo, head)
+    prebuild(context: MemoryIdentityContext): Promise<void> {
+      // Through the cache, so the shutdown drain's cache.settled() also waits for this HEAD read (#11135).
+      return cache.track(async () => {
+        const repo = createRepo(context)
+        const head = await repo.head()
+        if (head === null) return
+        await cache.compile(repo, `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`, blockOptions(context), head)
+        if (options.resolveCompileWarnTokens?.(context.identity) !== undefined) await estimatePressure(repo, head)
+      })
     },
   })
 }
@@ -203,33 +258,13 @@ async function addMemoryPressureMetadata(
   return `${block.slice(0, metadataEnd)}${line}\n${block.slice(metadataEnd)}`
 }
 
-/**
- * Session-volatile lines only. Every line is a fact about THIS session's state; standing facts (what
- * memory is, that recall arrives on its own) live in the compiled block. No line means no notice.
- */
-function renderMemoryNotice(
-  compactedMessageCount: number,
-  nudgeTurns: number | undefined,
-  soulNotice: { readonly sha: string } | undefined,
-  turn: ProjectionTurn,
-  flaggedAgreements: readonly AgreementItem[],
-): string | undefined {
-  const lines = [
-    ...(compactedMessageCount === 0
-      ? []
-      : [`- ${compactedMessageCount} earlier messages were compacted out of the live context; what still matters from them arrives on its own as <recalled-memory> blocks`]),
-    ...(nudgeTurns === undefined
-      ? []
-      : [`- ${nudgeTurns} ${MEMORY_NUDGE_METADATA_TOKEN}. Save durable facts now, or decide nothing qualifies.`]),
-    ...(soulNotice === undefined
-      ? []
-      : [`- ${MEMORY_SOUL_METADATA_TOKEN} reflection ${soulNotice.sha.slice(0, 7)} since your last run`]),
-    ...(turn.changes === undefined ? [] : [renderProjectedChangesLine(turn.changes, turn.revision, turn.sources)]),
-    ...flaggedAgreements.map((item) =>
-      `- ${MEMORY_AGREEMENT_METADATA_TOKEN} (broken x${item.n}): "${item.text}" Do not break it again this session; if the task needs it, stop and ask your person.`),
-  ]
-  if (lines.length === 0) return undefined
-  return ["<memory_notice>", ...lines, "</memory_notice>"].join("\n")
+/** A preview composes the real turn's bytes (same revision, same expiry instant) without touching the pin. */
+async function previewTurn(
+  pins: ProjectionPins,
+  input: Parameters<ProjectionPins["peek"]>[0],
+): Promise<ProjectionTurn> {
+  const { revision, asOfMs } = await pins.peek(input)
+  return { revision, asOfMs, expiryNoticedThroughMs: asOfMs, nowMs: asOfMs }
 }
 
 function defaultCreateRepo(context: MemoryIdentityContext): GitMemoryRepo {
@@ -242,7 +277,7 @@ function readSystemPrompt(payload: unknown): string | undefined {
   return typeof payload.systemPrompt === "string" ? payload.systemPrompt : undefined
 }
 
-function readPromptSession(eventCtx: unknown): MemoryPromptSession | undefined {
+async function readPromptSession(eventCtx: unknown): Promise<MemoryPromptSession | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = isRecord(eventCtx.sessionManager) ? eventCtx.sessionManager : undefined
   if (manager === undefined) return undefined
@@ -250,7 +285,7 @@ function readPromptSession(eventCtx: unknown): MemoryPromptSession | undefined {
   const getBranch = manager.getBranch
   if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const branch = Reflect.apply(getBranch, manager, [])
+  const branch: unknown = await Reflect.apply(getBranch, manager, [])
   if (typeof id !== "string" || id.length === 0 || !Array.isArray(branch)) return undefined
   return { id, compactedMessageCount: countCompactedMessages(branch), branch }
 }
@@ -270,9 +305,8 @@ function countCompactedMessages(branch: readonly unknown[]): number {
     firstKeptEntryId = typeof entry.firstKeptEntryId === "string" ? entry.firstKeptEntryId : undefined
   }
   if (compactionIndex < 0) return 0
-  const keptIndex = firstKeptEntryId === undefined
-    ? -1
-    : branch.findIndex((entry) => isRecord(entry) && entry.id === firstKeptEntryId)
+  const keptIndex =
+    firstKeptEntryId === undefined ? -1 : branch.findIndex((entry) => isRecord(entry) && entry.id === firstKeptEntryId)
   const boundary = keptIndex < 0 ? compactionIndex : keptIndex
   return branch.slice(0, boundary).filter((entry) => isRecord(entry) && entry.type === "message").length
 }
@@ -287,10 +321,11 @@ function withHeadReadOnce(repo: GitMemoryRepo): GitMemoryRepo {
   return new Proxy(repo, {
     get(target, property, receiver) {
       if (property === "head") {
-        return () => (head ??= target.head().catch((error: unknown) => {
-          head = undefined
-          throw error
-        }))
+        return () =>
+          (head ??= target.head().catch((error: unknown) => {
+            head = undefined
+            throw error
+          }))
       }
       const value = Reflect.get(target, property, receiver)
       return typeof value === "function" ? value.bind(target) : value
