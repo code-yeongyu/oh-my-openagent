@@ -68,6 +68,7 @@
   },
   "dependencies": {
     "@code-yeongyu/lsp-daemon": "file:../lsp-daemon",
+    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.5",
     "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.5",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/ast-grep-mcp": "workspace:*",
@@ -105,7 +106,6 @@
   "devDependencies": {
     "@code-yeongyu/senpi": "2026.12.5",
     "@code-yeongyu/senpi-agent-core": "2026.12.5",
-    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.5",
     "@oh-my-opencode/senpi-desktop-sdk": "workspace:*",
     "@types/node": "26.6.2",
     "@types/proper-lockfile": "4.1.4",
