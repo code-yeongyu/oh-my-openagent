@@ -52,6 +52,14 @@ function makeCheckout() {
   return { root, plugin: join(root, PLUGIN) }
 }
 
+// The same checkout with the plugin bundle committed, as dev tracks it until #13192 lands.
+function makeTrackedCheckout() {
+  const checkout = makeCheckout()
+  write(checkout.root, ".gitignore", `/${PLUGIN}/${BUILD_STAMP_FILE}\n`)
+  commitAll(checkout.root, "track the built bundle")
+  return checkout
+}
+
 describe("build stamp", () => {
   test("#given an in-tree build #when the stamp is written #then it records the checkout commit", () => {
     // given
@@ -66,6 +74,22 @@ describe("build stamp", () => {
       version: 1,
       commit: git(root, "rev-parse", "HEAD"),
     })
+  })
+
+  // The build chains run the script by path right after build-extension.mjs; it stamps the plugin it lives in.
+  test("#given the script inside a checkout's plugin #when it runs as the build step #then it stamps that plugin", () => {
+    // given
+    const { root, plugin } = makeCheckout()
+    write(root, `${PLUGIN}/scripts/build-stamp.mjs`, readFileSync(new URL("./build-stamp.mjs", import.meta.url)))
+    const env = { ...process.env }
+    delete env.OMO_SENPI_PLUGIN_OUTPUT
+
+    // when
+    const run = spawnSync("node", [join(plugin, "scripts", "build-stamp.mjs")], { cwd: root, encoding: "utf8", env })
+
+    // then
+    expect(run.status).toBe(0)
+    expect(JSON.parse(readFileSync(join(plugin, BUILD_STAMP_FILE), "utf8")).commit).toBe(git(root, "rev-parse", "HEAD"))
   })
 
   test("#given a build into an output override #when the stamp step runs #then no stamp is written", () => {
@@ -143,6 +167,39 @@ describe("build stamp", () => {
     writeBuildStamp(plugin, {})
     write(root, INPUTS, `${JSON.stringify({ version: 1, files: [], directories: [] })}\n`)
     commitAll(root, "an input left the set")
+
+    // when
+    const warning = staleBuildWarning(plugin)
+
+    // then
+    expect(warning).toContain("bun run build:senpi-plugin")
+  })
+
+  // While the plugin bundles are tracked (until #13192 untracks them), a pull carries HEAD's committed build, which CI
+  // keeps current: the build that runs is not the stamped one, so there is nothing to rebuild.
+  test("#given tracked bundles that match HEAD after an input change #when checked #then it is silent", () => {
+    // given
+    const { root, plugin } = makeTrackedCheckout()
+    writeBuildStamp(plugin, {})
+    write(root, "packages/omo-senpi/src/index.ts", "export const a = 2\n")
+    write(root, `${PLUGIN}/extensions/omo.js`, "// built from a = 2\n")
+    commitAll(root, "change an input and its committed bundle")
+
+    // when
+    const warning = staleBuildWarning(plugin)
+
+    // then
+    expect(warning).toBeUndefined()
+  })
+
+  test("#given tracked bundles that differ from HEAD after an input change #when checked #then it warns", () => {
+    // given
+    const { root, plugin } = makeTrackedCheckout()
+    write(root, `${PLUGIN}/extensions/omo.js`, "// a local build that git does not carry\n")
+    writeBuildStamp(plugin, {})
+    write(root, "packages/omo-senpi/src/index.ts", "export const a = 2\n")
+    git(root, "add", "packages/omo-senpi/src/index.ts")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "change an input")
 
     // when
     const warning = staleBuildWarning(plugin)

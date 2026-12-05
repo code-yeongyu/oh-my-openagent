@@ -1,14 +1,18 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
 /**
  * The commit a checkout's plugin build was made from (#13232).
  *
- * The plugin bundles are build outputs that git does not track (#13192), so a local install keeps running the last
- * build after the checkout moves. `build-extension.mjs` writes this stamp beside the bundles after an in-tree build, and
- * the local launcher (`src/install/local-launcher.ts`) imports this module from the checkout to warn once when a plugin
- * build input changed since. Uncommitted edits are out of scope: the stamp compares commits only.
+ * A local install runs the checkout's plugin build. Once the bundles are build outputs git does not track (#13192), it
+ * keeps running the last build after the checkout moves; while they are tracked, a pull carries HEAD's committed build
+ * unless a local build changed it. The in-tree builds (`build:senpi-plugin:stage` and the local installer's build) run
+ * this script right after `build-extension.mjs` to write the stamp beside the bundles; it is a separate step because
+ * `build-extension.mjs` is part of every bundle's source digest. The local launcher (`src/install/local-launcher.ts`) imports this module from the checkout to warn once when a
+ * plugin build input changed since and the checkout does not carry HEAD's build. Uncommitted edits are out of scope:
+ * the stamp compares commits only.
  *
  * Built-ins only, and no process is spawned unless the checkout's commit differs from the stamp.
  */
@@ -17,6 +21,8 @@ export const BUILD_STAMP_FILE = ".build-stamp"
 const BUILD_INPUTS = "packages/omo-senpi/bundle-inputs.json"
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 const BUILD_COMMAND = "bun run build:senpi-plugin"
+// The plugin's generated bundles, relative to the plugin root.
+const BUILD_OUTPUTS = ["extensions", "runtime", "scripts/install.mjs"]
 
 function readText(path) {
   try {
@@ -121,6 +127,25 @@ function changedPaths(root, from, to) {
   return result.stdout.split("\0").filter((path) => path.length > 0)
 }
 
+/**
+ * Whether the checkout carries HEAD's committed build: the bundles are tracked and none differs from the index. While
+ * dev tracks them (until #13192 untracks them), a pull that changes a plugin input also brings the regenerated bundles,
+ * which CI keeps current, so the build that runs is HEAD's and not the stamped one. Untracked bundles, or a tracked
+ * bundle a local build changed, are the stamped build.
+ */
+function checkoutCarriesBuild(pluginRoot) {
+  const result = spawnSync("git", ["ls-files", "-z", "-t", "--cached", "--modified", "--", ...BUILD_OUTPUTS], {
+    cwd: pluginRoot,
+    encoding: "utf8",
+    timeout: 10_000,
+    windowsHide: true,
+  })
+  if (result.status !== 0 || typeof result.stdout !== "string") return false
+  // `-t` tags each entry: "H " for a tracked path, "C " for one that differs from the index (modified or deleted).
+  const entries = result.stdout.split("\0")
+  return entries.some((entry) => entry.startsWith("H ")) && !entries.some((entry) => entry.startsWith("C "))
+}
+
 function isBuildInput(path, inputs) {
   if (path === BUILD_INPUTS) return true
   return inputs.files.has(path) || inputs.directories.some((directory) => path.startsWith(`${directory}/`))
@@ -154,5 +179,10 @@ export function staleBuildWarning(pluginRoot) {
   const inputs = readBuildInputs(root)
   const changed = inputs === undefined ? undefined : changedPaths(root, stamped, head)
   if (changed === undefined || !changed.some((path) => isBuildInput(path, inputs))) return undefined
+  if (checkoutCarriesBuild(pluginRoot)) return undefined
   return `omo: the plugin build at ${pluginRoot} predates this checkout's plugin sources (built from ${stamped.slice(0, 12)}, checkout at ${head.slice(0, 12)}); run \`${BUILD_COMMAND}\` in that checkout`
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  writeBuildStamp(join(dirname(fileURLToPath(import.meta.url)), ".."))
 }
