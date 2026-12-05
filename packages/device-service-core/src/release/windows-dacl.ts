@@ -3,7 +3,6 @@ import type { SecureFile } from "../local-api/access.ts"
 import {
   applyExactDacl,
   type DaclDescription,
-  DESCRIBE_DACL_SCRIPT,
   describeDacl,
   exactDaclVerdict,
   parseSddl,
@@ -72,21 +71,19 @@ export type OwnerOnlyEntry = { readonly path: string; readonly kind: "dir" | "fi
 /** Who the pass verified the entries for: the user's SID and its `DOMAIN\\user` account name. */
 export type OwnerOnlyVerified = { readonly sid: string; readonly account: string }
 
-// The SDDL reader's type definition, without the vendored script's own read of $env:LA_PATH.
-const SDDL_READER = DESCRIBE_DACL_SCRIPT.slice(0, DESCRIBE_DACL_SCRIPT.lastIndexOf("[LaSddl]::Read"))
-
 // One PowerShell process for the whole pass (#15784): every start of Windows PowerShell costs about a second on a cold
 // machine, and a pass of separate scripts (SID, apply, read-back with its C# compile, alias) for each entry made each omo
 // command spend many of them. Each entry gets the shared owner-only SDDL (owner-only-sddl.ts, the same string the
 // in-process pass writes): icacls sets the owner (it enables the restore privilege an elevated token holds disabled, so
-// the owner is the user's SID, never Administrators), then the DACL is set from the SDDL. The read-back is the vendored
-// Win32 reader; the verdict is judged here, as windowsSecureFile judges it. Inputs travel in the environment.
+// the owner is the user's SID, never Administrators), then the DACL is set from the SDDL. Read back Windows' raw descriptor
+// without compiling a C# reader on first use or projecting the ACEs through Get-Acl. Inputs travel in the environment.
 // The entry list is parsed into a variable before the loop: Windows PowerShell 5.1 sends a JSON array down a pipeline
 // as ONE object, so `@($json | ConvertFrom-Json)` looped once over every path at once (#15784).
 const OWNER_ONLY_PASS_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-${SDDL_READER}
+$reader = New-Object -ComObject ADsSecurityUtility
+$reader.SecurityMask = 5 # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 $read = @()
@@ -99,7 +96,11 @@ foreach ($entry in $entries) {
   $security = $item.GetAccessControl('Access')
   $security.SetSecurityDescriptorSddlForm($sddl, 'Access')
   $item.SetAccessControl($security)
-  $read += [pscustomobject]@{ index = [int]$entry.index; sddl = [LaSddl]::Read($entry.path) }
+  # ADS_PATH_FILE, ADS_SD_FORMAT_RAW: read the descriptor from the file, not from the object we wrote.
+  $raw = $reader.GetSecurityDescriptor($entry.path, 1, 2)
+  $bytes = [byte[]]($raw | ForEach-Object { $_ -band 255 })
+  $descriptor = [System.Security.AccessControl.RawSecurityDescriptor]::new($bytes, 0)
+  $read += [pscustomobject]@{ index = [int]$entry.index; sddl = $descriptor.GetSddlForm('Owner,Access') }
 }
 $token = (New-Object System.Security.AccessControl.RawSecurityDescriptor("O:$sid")).GetSddlForm('Owner')
 [pscustomobject]@{ sid = $sid; account = $identity.Name; token = $token; entries = @($read) } | ConvertTo-Json -Compress -Depth 4
