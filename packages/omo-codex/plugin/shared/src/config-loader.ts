@@ -1,7 +1,8 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../../../../utils/src/home-directory.ts"
 
 import {
   isOmoTelemetryEnabled,
+  isTelemetrySwitchedOffInUserConfig,
   loadOmoConfig,
   type LoadOmoConfigOptions,
   type MigrationEnvironment,
@@ -32,7 +33,7 @@ export type CodexOmoConfig = OmoConfig & {
 
 function resolveHomeDir(options: CodexOmoConfigOptions): string {
   const env = options.env ?? process.env
-  return options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? homedir()
+  return options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? userHomeDir()
 }
 
 function environmentWithHome(env: OmoConfigEnv, homeDir: string): OmoConfigEnv {
@@ -57,6 +58,7 @@ export function runCodexStartupMigration(options: CodexStartupMigrationOptions):
  * unreadable config keeps the documented default (on).
  */
 export function isCodexTelemetryConfigEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   try {
     return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config)
   } catch {

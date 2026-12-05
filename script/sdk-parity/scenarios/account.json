@@ -26,6 +26,29 @@
       ]
     },
     {
+      "id": "account.devices/lists-the-accounts-devices",
+      "row": "account.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": {
+            "device": {
+              "id": "dev-1",
+              "name": "laptop"
+            }
+          }
+        },
+        {
+          "port": "session",
+          "op": "devices.list"
+        }
+      ]
+    },
+    {
       "id": "account.whoami/signed-out",
       "row": "account.whoami",
       "kind": "refusal",
@@ -70,6 +93,37 @@
           "result": {
             "error": {
               "status": 401
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "account.whoami/account-not-found",
+      "row": "account.whoami",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": {
+            "device": {
+              "id": "dev-1",
+              "name": "laptop"
+            }
+          }
+        },
+        {
+          "port": "session",
+          "op": "me",
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 404,
+              "code": "not_found"
             }
           }
         }

@@ -16,9 +16,7 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) AST_GREP_ERROR_CODES, AST_GREP_MCP_TOOLS, runMcpStdioServer
-    "packages/ast-grep-mcp/src/index.ts": ["AST_GREP_ERROR_CODES", "AST_GREP_MCP_TOOLS", "runMcpStdioServer"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) AST_GREP_SERVER_NAME, AST_GREP_SERVER_VERSION, coerceToolArguments
-    "packages/ast-grep-mcp/src/mcp.ts": ["AST_GREP_SERVER_NAME", "AST_GREP_SERVER_VERSION", "coerceToolArguments"]
+    // pre-existing at origin dev 4686e425b5: unused export(s) coerceToolArguments
+    "packages/ast-grep-mcp/src/mcp.ts": ["coerceToolArguments"]
   }
 }

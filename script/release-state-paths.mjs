@@ -17,6 +17,7 @@ const VERSION_STAMPED_PATHS = [
   /^bun\.lock$/,
   /^packages\/omo-native\/package\.json$/,
   /^packages\/oh-my-opencode-[^/]+\/package\.json$/,
+  /^packages\/oh-my-openagent-wrapper\/package\.json$/,
   /^packages\/omo-senpi\/package\.json$/,
   /^packages\/omo-senpi\/plugin\/package\.json$/,
   /^packages\/omo-codex\/package\.json$/,
@@ -32,16 +33,23 @@ const VERSION_STAMPED_PATHS = [
 // stale or hand-edited copy fails there. extensions/*.js|mjs and these runtime files: senpi-compatibility (ubuntu-latest)
 // "Verify committed Senpi plugin bundle is current" (build-extension.mjs --check). runtime/dag/ is not compared there.
 // install-local.mjs: script/codex-install-bundle-freshness.test.ts. service-auth.generated.js:
-// script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js:
-// script/build-remote-sdk.test.ts "the bundle and its declarations match their source" (test, ubuntu-latest); its declaration
-// tree carries no version, so a stamp never changes it.
+// script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js
+// and omo-sdk.generated.js: script/build-remote-sdk.test.ts "every bundle and its declarations match their source" (test,
+// ubuntu-latest); their declaration trees carry no version, so a stamp never changes them.
+// The SDK root's lazily loaded runtime files (runtime/omo-sdk/<row>.js, slice P1c #15031) are rows of
+// plugin/scripts/runtime-files.mjs; this file stays self-contained (publish.yml runs a copy of it alone), so
+// release-state-paths.test.ts proves every row's output is admitted here.
 const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config|account|sign-in)\.js$/,
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody|topics)\.js$/,
+  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
-  /^packages\/omo-native\/bin\/lib\/remote-sdk\.generated\.js$/,
+  /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
 
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
@@ -88,7 +96,49 @@ export function versionRefusals(pin, stamp, version, nativeVersion) {
   )) {
     if (value !== version) errors.push(`package.json: expected optional dependency ${name} at ${version}`)
   }
+  if (git(["ls-tree", "--name-only", stamp, "--", WRAPPER_MANIFEST]).trim() === WRAPPER_MANIFEST) {
+    errors.push(...wrapperPinRefusals(JSON.parse(git(["show", `${stamp}:${WRAPPER_MANIFEST}`])), version))
+  }
   return errors
+}
+
+const WRAPPER_MANIFEST = "packages/oh-my-openagent-wrapper/package.json"
+
+// oh-my-openagent pins its payload exactly: a wrapper at the release version whose pin names another version would
+// install a payload from a different release.
+export function wrapperPinRefusals(manifest, version) {
+  const errors = []
+  if (manifest.version !== version) errors.push(`${WRAPPER_MANIFEST}: expected release version ${version}`)
+  if (manifest.dependencies?.["oh-my-opencode"] !== version) {
+    errors.push(`${WRAPPER_MANIFEST}: expected dependency oh-my-opencode at exactly ${version}`)
+  }
+  return errors
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+// bun.lock as a release stamp writes it, by text: never re-resolved, so nothing but the versions moves.
+// - The resolved entries of the previous release's own platform packages (`"oh-my-opencode-<platform>":
+//   ["oh-my-opencode-<platform>@<previous version>", ...]`) are dropped: a lock refreshed after that release was on npm
+//   holds them (the 5.1.90 merge-back), and the new version is not published yet, so a re-resolve drops them (5.1.91's
+//   stamp at 4dd5a371 was refused for it). Only those entries, only at the previous root version.
+// - Bun records both release lines in one file; stable versions can be identical, so the native entry moves on its own.
+function stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeStamp }) {
+  const ownPlatform = new RegExp(
+    `^    "(oh-my-opencode-[a-z0-9-]+)": \\["\\1@${escapeRegExp(rootVersion)}", [^\\n]*\\],\\n\\n?`,
+    "gm",
+  )
+  const lock = original.replace(ownPlatform, "")
+  const nativeEntry = /("packages\/omo-native":\s*\{\s*"name":\s*"omo-ai",\s*"version":\s*")([^"]+)(")/
+  const match = nativeEntry.exec(lock)
+  if (!match || match[2] !== nativeVersion) return lock.replaceAll(rootVersion, rootStamp)
+  return (
+    lock.slice(0, match.index).replaceAll(rootVersion, rootStamp) +
+    match[1] +
+    nativeStamp +
+    match[3] +
+    lock.slice(match.index + match[0].length).replaceAll(rootVersion, rootStamp)
+  )
 }
 
 // Every reason base..head is not a release stamp; empty when it is one. Renames are listed as a delete plus an add, so a
@@ -110,19 +160,9 @@ export function stampRefusals(base, head) {
       const original = git(["show", `${base}:${path}`])
       let expected
       if (path === nativeManifest) expected = original.replaceAll(nativeVersion, nativeStamp)
-      else if (path === "bun.lock") {
-        // Bun records both release lines in one file; stable versions can be identical.
-        const nativeEntry = /("packages\/omo-native":\s*\{\s*"name":\s*"omo-ai",\s*"version":\s*")([^"]+)(")/
-        const match = nativeEntry.exec(original)
-        if (match && match[2] === nativeVersion) {
-          expected =
-            original.slice(0, match.index).replaceAll(rootVersion, rootStamp) +
-            match[1] +
-            nativeStamp +
-            match[3] +
-            original.slice(match.index + match[0].length).replaceAll(rootVersion, rootStamp)
-        } else expected = original.replaceAll(rootVersion, rootStamp)
-      } else expected = original.replaceAll(rootVersion, rootStamp)
+      else if (path === "bun.lock")
+        expected = stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeStamp })
+      else expected = original.replaceAll(rootVersion, rootStamp)
       if (git(["show", `${head}:${path}`]) !== expected) refusals.push(`${path}: changes more than the version`)
     }
   }
@@ -132,6 +172,25 @@ export function stampRefusals(base, head) {
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, base, head] = process.argv.slice(2)
   let refusals
+  if (mode === "--select-regenerated") {
+    // The stamp paths a landing on a newer base rewrites with the stamp procedure instead of merging (#15513): every
+    // listed path except the release notes. NUL-separated paths in and out.
+    const regenerated = readFileSync(0, "utf8")
+      .split("\0")
+      .filter((path) => path.length > 0 && isReleaseStatePath(path) && !isReleaseNotesPath(path))
+    process.stdout.write(regenerated.map((path) => `${path}\0`).join(""))
+    process.exit(0)
+  }
+  if (mode === "--stamp-lock") {
+    // bun.lock on stdin, the stamped lock on stdout: <previous root> <root> <previous native> <native> follow the mode.
+    const [rootVersion, rootStamp, nativeVersion, nativeStamp] = process.argv.slice(3)
+    if (!rootVersion || !rootStamp || !nativeVersion || !nativeStamp)
+      throw new Error(
+        "usage: release-state-paths.mjs --stamp-lock <previous root> <root> <previous native> <native> < bun.lock",
+      )
+    process.stdout.write(stampedLock(readFileSync(0, "utf8"), { rootVersion, rootStamp, nativeVersion, nativeStamp }))
+    process.exit(0)
+  }
   if (mode === "--check") {
     // NUL-separated paths on stdin (git diff --no-renames --name-only -z).
     refusals = readFileSync(0, "utf8")
@@ -144,7 +203,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     refusals = stampRefusals(base, head)
   } else {
     throw new Error(
-      "usage: release-state-paths.mjs --check < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
+      "usage: release-state-paths.mjs --check < paths | --select-regenerated < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
     )
   }
   if (refusals.length > 0) {

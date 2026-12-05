@@ -89,9 +89,11 @@ export const startFakeOwner = async (options: FakeOwnerOptions): Promise<FakeOwn
     log: [],
     adoptions: 0,
     adoptRequests: [],
+    statusRequests: [],
     attaches: new Map(),
     bindings: new Map(),
     commands: [],
+    admittedPrompts: new Map(),
     uploads: new UploadAssembler(),
     endpoints: new Set(),
     reports: [],
@@ -228,8 +230,10 @@ export const startFakeOwner = async (options: FakeOwnerOptions): Promise<FakeOwn
 
 // A relayd at or above 0.1.3 (relay-spec ADOPT_ACCOUNT_MIN_SERVICE_VERSION) accepts device.adopt's optional `account`
 // (omo-relay-daemon#730); an older one runs the shipped strict validator, which refuses any unknown field. Every
-// raw device.adopt is recorded as sent, so a test can see exactly which fields went over the wire.
+// raw device.adopt and status.get is recorded as sent, so a test can see exactly which fields went over the wire.
 const acceptAdoptAccount = (state: OwnerState, message: unknown): unknown => {
+  if (typeof message === "object" && message !== null && Reflect.get(message, "type") === "status.get")
+    state.statusRequests.push({ ...message })
   if (typeof message !== "object" || message === null || Reflect.get(message, "type") !== "device.adopt") return message
   state.adoptRequests.push({ ...message })
   if (compareVersions(state.world.service_version, "0.1.3") < 0 || !("account" in message)) return message

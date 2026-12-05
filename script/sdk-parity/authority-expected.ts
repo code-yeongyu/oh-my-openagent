@@ -1,3 +1,5 @@
+import { ACCOUNT_DEVICES_ROW } from "../../packages/omo-senpi/src/components/omo-sdk/contract/principal-matrix/account"
+import { SETUP_APPLY_CONDITIONS_ROW } from "../../packages/omo-senpi/src/components/omo-sdk/contract/principal-matrix/host"
 import type { AwaitingRevision, CallAlias } from "./authority-check"
 import type { Taken } from "./custody-check"
 
@@ -51,7 +53,7 @@ export const HELD: readonly Taken[] = [
     "toolkit.status",
     "toolkit.steer",
   ),
-  ...typed("threads.send#author", "threads.sendAndFollow#author", "threads.create#launch_spec"),
+  ...typed("threads.send#author", "threads.create#launch_spec"),
   ...typed("threads.create#prompt.author", "threads.extensions.register#sessionCallable"),
   ...typed("daemon.ensure#launch_spec", "daemon.ensure#mcp_presenter_enforcement", "daemon.handoff#launch_spec"),
   ...typed("install.plugin#codex_autonomous", "engine.models.list#setup", "engine.promptSizes#setup"),
@@ -79,12 +81,14 @@ const PROVIDER_DELIVERED = ["delivered", "provider", "expires_at", ...DELIVERED_
 
 export const CUSTODY_FIELDS: Readonly<Record<string, readonly string[]>> = {
   "account.credentials.handOver": ["delivered", ...DEVICE, "expires_at", "owner", ...DELIVERED_TO],
-  "account.adopt": [...DEVICE, "storage"],
-  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service"],
+  // audit_unavailable: as on account.signIn, the literal true when a custody record could not be written, never text.
+  "account.adopt": [...DEVICE, "storage", "audit_unavailable"],
+  // audit_unavailable: the literal true when a custody record could not be written (security design 8.2), never text.
+  "account.signIn": ["api", ...DEVICE, "replaced_device", "device_service", "audit_unavailable"],
   "account.keys.init": KEYRING,
   "account.keys.status": KEYRING,
-  "sync.enable": ["enabled"],
-  "sync.recover": ["recovered"],
+  "sync.enable": ["enabled", "history", "check_reason"],
+  "sync.recover": ["recovered", "sync", "writable", "sync_reason"],
   "engine.auth.check": [
     "status",
     "provider",
@@ -174,6 +178,18 @@ export const CALL_ALIASES: readonly CallAlias[] = [
     calls: [],
     why: "named as the row's exception, not as one of its calls",
   },
+  {
+    docRow: ACCOUNT_DEVICES_ROW,
+    token: "devices.list",
+    calls: [],
+    why: "named as the separate read this row is told apart from; its own line is the account-read row above",
+  },
+  {
+    docRow: SETUP_APPLY_CONDITIONS_ROW,
+    token: "install.setup.plan",
+    calls: [],
+    why: "named as the call whose answer is the only plan apply takes; the conditions govern install.setup.apply alone",
+  },
 ]
 
 /** Where the matrix follows a ruling ahead of the document; each fails as stale once the revision lands. None open. */
@@ -192,8 +208,3 @@ export const SESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
     "accounts[].check",
   ],
 }
-
-/** The day omo's engine pin exports the engine's contract, delete the snapshot and import it (the engine pin's PR owns it). */
-export const AWAITING_ENGINE_PIN = {
-  why: "the engine exports AuthStatus, SessionAuthStatus and RESULT_FREE_FIELDS only at senpi#7463 (56cddc3b81), not at omo's pin",
-} as const

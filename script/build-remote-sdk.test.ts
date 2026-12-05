@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, posix, relative, sep, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
-import { buildRemoteSdk } from "./build-remote-sdk"
+import { buildSdkBundles, emitDeclarations, indexedFiles, OUTPUTS, staleArtifacts } from "./build-remote-sdk"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const lib = join(root, "packages/omo-native/bin/lib")
@@ -31,18 +31,40 @@ if (devices.kind === "ok") {
 remote.close()
 `
 
-const consumerTypecheck = (moduleResolution: "nodenext" | "bundler") => {
-  const dir = mkdtempSync(join(tmpdir(), "omo-remote-sdk-consumer-"))
+// The same for omo-ai/sdk (#15641): the published root's sync calls and its endpoint option type-check in a project with
+// no typebox installed, and the root takes no ports from its caller.
+const SDK_PROBE = `import { createOmoSdk, type OmoSdk, type SyncStatusReport } from "omo-ai/sdk"
+const sdk: OmoSdk = createOmoSdk({ endpoint: { socket: "/tmp/omo.sock", key_root: "/tmp/keys" } })
+// @ts-expect-error the published root takes no ports
+createOmoSdk({ ports: {} })
+// @ts-expect-error an endpoint names paths only
+createOmoSdk({ endpoint: { socket: 1 } })
+const status = await sdk.sync.status()
+if (status.kind === "ok") {
+  const report: SyncStatusReport = status.value
+  console.log(report.account)
+} else console.log(status.error.code, status.error.next_action)
+const waiting = await sdk.sync.ownership.list({ repo: "memory" })
+if (waiting.kind === "ok") console.log(waiting.value.waiting.length)
+sdk.close()
+`
+
+const SUBPATHS = { remote: { name: "remote-sdk", probe: PROBE }, sdk: { name: "omo-sdk", probe: SDK_PROBE } } as const
+
+const consumerTypecheck = (subpath: keyof typeof SUBPATHS, moduleResolution: "nodenext" | "bundler") => {
+  const { name, probe } = SUBPATHS[subpath]
+  const dir = mkdtempSync(join(tmpdir(), `omo-${name}-consumer-`))
   try {
     const pkg = join(dir, "node_modules/omo-ai")
     mkdirSync(join(pkg, "bin/lib"), { recursive: true })
-    cpSync(join(lib, "remote-sdk-types"), join(pkg, "bin/lib/remote-sdk-types"), { recursive: true })
-    for (const file of ["remote-sdk.generated.js", "remote-sdk.generated.d.ts"])
+    cpSync(join(lib, `${name}-types`), join(pkg, `bin/lib/${name}-types`), { recursive: true })
+    for (const file of [`${name}.generated.js`, `${name}.generated.d.ts`])
       cpSync(join(lib, file), join(pkg, "bin/lib", file))
     cpSync(join(root, "packages/omo-native/package.json"), join(pkg, "package.json"))
     symlinkSync(join(root, "node_modules/@types"), join(dir, "node_modules/@types"))
     writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }))
-    writeFileSync(join(dir, "probe.ts"), PROBE)
+    expect(existsSync(join(dir, "node_modules/typebox"))).toBe(false)
+    writeFileSync(join(dir, "probe.ts"), probe)
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -69,13 +91,122 @@ const consumerTypecheck = (moduleResolution: "nodenext" | "bundler") => {
   }
 }
 
-describe("omo-ai/remote build", () => {
-  test("the bundle and its declarations match their source", async () => {
-    await buildRemoteSdk(true)
+// Published-types contract (#15641): the omo SDK's namespace types are read from leaf files, so the declarations omo-ai
+// will publish for them reach no npm dependency and not the engine. The thread contract's types (results, plain inputs,
+// the resume answer, the located thread) are leaves too, ready for the threads namespace; the rest of the SDK contract
+// joins later.
+const SDK_CONTRACT_LEAVES = [
+  "omo-senpi/src/components/omo-sdk/access-types.ts",
+  "omo-senpi/src/components/omo-sdk/account/types.ts",
+  "omo-senpi/src/components/omo-sdk/config/types.ts",
+  "omo-senpi/src/components/omo-sdk/device-service/types.ts",
+  "omo-senpi/src/components/omo-sdk/devices/types.ts",
+  "omo-senpi/src/components/thread/contracts/param-types.ts",
+  "omo-senpi/src/components/thread/contracts/results.ts",
+  "omo-senpi/src/components/thread/control/resume-types.ts",
+  "omo-senpi/src/components/thread/sdk-core/located-types.ts",
+]
+
+describe("the omo SDK's published namespace types", () => {
+  test("#given the access, account, config, device-service, devices and thread contract leaf types #when their declarations are emitted #then every one resolves from omo-ai alone", async () => {
+    const emitted = await emitDeclarations(SDK_CONTRACT_LEAVES.map((leaf) => join(root, "packages", leaf)))
+    for (const leaf of SDK_CONTRACT_LEAVES)
+      expect(emitted.has(leaf.replace(/\.ts$/, ".d.ts").split("/").join(sep))).toBe(true)
   })
 
-  for (const moduleResolution of ["nodenext", "bundler"] as const)
-    test(`#given omo-ai installed in a bare project #when its ${moduleResolution} consumer type-checks with skipLibCheck off #then the shipped declarations resolve and type the API`, () => {
-      expect(consumerTypecheck(moduleResolution)).toEqual({ code: 0, output: "" })
+  // #15784 (package contract): the Windows owner-only pass loads bun:ffi at runtime only; the types omo-ai publishes for
+  // it must not import anything from bun:, which a node or TypeScript consumer cannot resolve.
+  test("#given the owner-only module and its in-process Win32 pass #when their declarations are emitted #then none imports from bun:", async () => {
+    const emitted = await emitDeclarations([join(root, "packages", "device-service-core/src/owner-only.ts")])
+    expect(emitted.has(join("device-service-core", "src", "release", "windows-dacl-ffi.d.ts"))).toBe(true)
+    const bunImports = [...emitted]
+      .filter(([, text]) => /(?:from\s+|import\(\s*)["']bun:/.test(text))
+      .map(([path]) => path)
+    expect(bunImports).toEqual([])
+  })
+})
+
+describe("omo-ai SDK builds", () => {
+  // Package size contract (#15641): omo-ai/sdk serves the shipped surface and the launcher cores, so its bundle reaches no
+  // module of the thread component's implementation, the graph the thread namespace would add to every install. The root's
+  // call table still validates the thread rows' inputs, so the thread contract schemas and error codes stay (~17 KB).
+  const THREAD_CONTRACT = /omo-senpi\/src\/components\/thread\/(?:contracts\/|errors\.ts$)/
+  test("#given the omo-ai/sdk entry #when it is bundled #then no thread implementation module is in it", async () => {
+    const row = OUTPUTS.find((output) => output.name === "omo-sdk")
+    const built = await Bun.build({
+      entrypoints: [join(root, "packages/omo-native/sdk.ts")],
+      target: "node",
+      format: "esm",
+      metafile: true,
+      external: [...(row?.external ?? [])],
+      define: { ...row?.define },
     })
+    expect(built.success).toBe(true)
+    const inputs = Object.keys(built.metafile?.inputs ?? {})
+    expect(inputs.length).toBeGreaterThan(0)
+    const thread = inputs.filter((path) => path.includes("omo-senpi/src/components/thread/"))
+    expect(thread.filter((path) => !THREAD_CONTRACT.test(path))).toEqual([])
+    // The engine package is the runtime the launcher spawns, never a library a script bundles (~8.9 MB of dist chunks).
+    expect(inputs.filter((path) => /@code-yeongyu[/+]senpi/.test(path))).toEqual([])
+  })
+
+  test("every bundle and its declarations match their source", async () => {
+    await buildSdkBundles(true)
+  })
+
+  // --check judges what a commit ships, git's index, never the working tree (#15186): a car checkout without the
+  // generated outputs reports them stale instead of crashing, and an install's prepare build that rewrote the tree
+  // cannot make stale committed bytes look current.
+  // Every key is built with the platform's path module (backslashes on Windows), so the comparison runs with both.
+  const BUILT = { "types/a.d.ts": "export {}\n", "bundle.js": "new" } as const
+  const ROWS = [
+    ["current", BUILT, []],
+    ["nothing indexed (a car without the outputs)", {}, ["types/a.d.ts", "bundle.js"]],
+    ["an artifact indexed with other bytes", { ...BUILT, "bundle.js": "old" }, ["bundle.js"]],
+    ["a declaration built but never added", { "bundle.js": "new" }, ["types/a.d.ts"]],
+    ["an indexed declaration the build no longer emits", { ...BUILT, "types/gone.d.ts": "" }, ["types/gone.d.ts"]],
+    ["a sibling folder whose name starts with the types folder's", { ...BUILT, "types-old/b.d.ts": "" }, []],
+  ] as const
+  const PLATFORMS = [
+    ["posix", posix, "/repo"],
+    ["win32", win32, "C:\\repo"],
+  ] as const
+  test.each(
+    PLATFORMS.flatMap(([platform, paths, base]) => ROWS.map((row) => [platform, ...row, paths, base] as const)),
+  )("#given %s paths and %s #when compared #then the stale paths are listed", (_, __, index, expected, paths, base) => {
+    const at = (path: string) => paths.join(base, path)
+    const artifacts = new Map(Object.entries(BUILT).map(([path, text]) => [at(path), text]))
+    const indexed = new Map(Object.entries(index).map(([path, text]) => [at(path), text]))
+    const stale = staleArtifacts(artifacts, at("types"), indexed, paths)
+    expect(stale.map((path) => paths.relative(base, path).split(paths.sep).join("/"))).toEqual([...expected])
+  })
+
+  test("#given stale bytes committed and fresh bytes rebuilt but not committed #when the index is read #then the output is stale", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "omo-remote-sdk-index-"))
+    try {
+      const run = (...args: string[]) => {
+        const done = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo })
+        expect(done.exitCode).toBe(0)
+      }
+      run("init", "-q")
+      mkdirSync(join(repo, "lib/types"), { recursive: true })
+      writeFileSync(join(repo, "lib/types/a.d.ts"), "export {} // stale\n")
+      run("add", "-A")
+      run("commit", "-q", "-m", "stale")
+      writeFileSync(join(repo, "lib/types/a.d.ts"), "export {}\n")
+      const artifacts = new Map([[join(repo, "lib/types/a.d.ts"), "export {}\n"]])
+      const indexed = await indexedFiles(repo, join(repo, "lib"))
+      expect(staleArtifacts(artifacts, join(repo, "lib/types"), indexed).map((path) => relative(repo, path))).toEqual([
+        join("lib", "types", "a.d.ts"),
+      ])
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  for (const subpath of ["remote", "sdk"] as const)
+    for (const moduleResolution of ["nodenext", "bundler"] as const)
+      test(`#given omo-ai installed in a bare project with no typebox #when its ${moduleResolution} consumer of omo-ai/${subpath} type-checks with skipLibCheck off #then the shipped declarations resolve and type the API`, () => {
+        expect(consumerTypecheck(subpath, moduleResolution)).toEqual({ code: 0, output: "" })
+      })
 })

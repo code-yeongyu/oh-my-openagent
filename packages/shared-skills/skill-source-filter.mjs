@@ -16,7 +16,7 @@ export const ignoredSkillSourceDirNames = Object.freeze([
   "__pycache__",
 ])
 // knip.workspace.jsonc: the repository's knip config fragment for a skill directory (script/knip-config.ts), dev-only.
-export const ignoredSkillSourceFileNames = Object.freeze([
+const ignoredSkillSourceFileNames = Object.freeze([
   ".gitignore",
   ".npmignore",
   "pyrightconfig.json",

@@ -90,7 +90,7 @@ const categoryList = (repo: unknown): Category[] =>
     slug: str(c, "slug"),
   }));
 
-export const pickCategory = (
+const pickCategory = (
   r: Repo,
   given: string,
   all: readonly Category[],
