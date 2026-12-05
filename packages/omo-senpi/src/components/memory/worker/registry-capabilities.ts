@@ -36,7 +36,7 @@ function supportedThinkingLevels(reasoning: boolean, thinkingLevelMap: unknown):
 }
 
 /** The capability facts a senpi registry entry (`registry.find` / `registry.getAvailable()`) states. */
-export function readRegistryModelFacts(entry: unknown): RegistryModelFacts | undefined {
+function readRegistryModelFacts(entry: unknown): RegistryModelFacts | undefined {
   if (!isRecord(entry)) return undefined
   const { contextWindow, maxTokens, reasoning } = entry
   return {
