@@ -18,7 +18,8 @@ async function main(): Promise<void> {
   const notes = extractReleaseNotes(await Bun.file(path).text(), version)
   const contributorsFile = process.argv[3]
   const contributors = contributorsFile ? await Bun.file(contributorsFile).text() : ""
-  process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version)))
+  const fullNotesUrl = `https://github.com/code-yeongyu/oh-my-openagent/blob/v${version}/CHANGELOG.md`
+  process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version), fullNotesUrl))
 }
 
 if (import.meta.main) await main()

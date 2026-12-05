@@ -239,6 +239,122 @@ async function scenario1() {
   record("S1 memory body in next-run prompt", dump.includes("senpi is a pi harness"), readbackLog)
 }
 
+async function scenarioNoopDescription() {
+  const sandbox = scenarioSandbox()
+  writeOmoConfig(sandbox)
+  const file = { file_path: "reference/fixture.md", description: "Fixture" }
+  const env = {
+    PI_OFFLINE: "1",
+    OMO_SENPI_QA: "1",
+    HOME: sandbox.homeDir,
+    XDG_DATA_HOME: sandbox.xdgDataHome,
+    XDG_CACHE_HOME: sandbox.xdgCacheHome,
+    XDG_STATE_HOME: join(sandbox.root, "xdg-state"),
+  }
+  writeMockScript(sandbox, {
+    parentSteps: [
+      {
+        type: "tool_call",
+        id: "seed",
+        name: "memory",
+        arguments: { command: "create", ...file, file_text: "Test", reason: "Seed" },
+      },
+      {
+        type: "tool_call",
+        id: "noop",
+        name: "memory",
+        arguments: { command: "update_description", ...file, reason: "Confirm" },
+      },
+      { type: "text", text: "Description already set." },
+    ],
+    retryPreviousToolOnErrorOrNudge: "noop",
+    childSteps: [],
+  })
+  const run = runSenpi(sandbox, { prompt: "Confirm the fixture description.", env })
+  const writes = memoryExecutions(run.stdout)
+  const seed = writes.find((event) => event.toolCallId === "seed")
+  const noop = writes.find((event) => event.toolCallId === "noop")
+  record(
+    "a redundant edit succeeds and the next model turn receives no retry prompt",
+    run.status === 0 &&
+      writes.length === 2 &&
+      seed?.isError === false &&
+      noop?.isError === false &&
+      noop.result.content.some((part) => part.text?.includes("made no changes")),
+    `memory executions=${writes.length}, noop.isError=${noop?.isError}, exit=${run.status}`,
+  )
+  const memoryHome = join(sandbox.root, "memory")
+  const [seeded] = memoryRepos(memoryHome)
+  if (seeded === undefined) return record("seed created an isolated memory repo", false, sandbox.agentDir)
+  const repo = stageExistingProject(sandbox, seeded)
+  const git = (args) => runGit(sandbox, repo, args)
+  const head = git(["rev-parse", "HEAD"]).stdout?.trim()
+  const seedSha = seed?.result.details?.writeNotice?.sha
+  record(
+    "the redundant edit creates neither a commit nor a write notice",
+    Boolean(head) && head === seedSha && noop?.result.details?.writeNotice === undefined,
+    `seed=head=${Boolean(head) && head === seedSha}, notice=${noop?.result.details?.writeNotice !== undefined}`,
+  )
+
+  const lockedPath = "locked.md"
+  writeFileSync(join(repo, lockedPath), "---\ndescription: Locked\nread_only: true\n---\nFixture\n")
+  const stage = git(["add", "--", lockedPath])
+  if (stage.status !== 0) return record("staged read-only control", false, stage.stderr)
+  const commit = git([
+    "-c",
+    "user.name=Memory QA",
+    "-c",
+    "user.email=memory-qa@example.invalid",
+    "commit",
+    "-m",
+    "Seed locked fixture",
+  ])
+  if (commit.status !== 0) return record("seeded read-only control", false, commit.stderr)
+  const beforeInvalid = git(["rev-parse", "HEAD"]).stdout?.trim()
+  for (const [id, path, expected] of [
+    ["bad-path", "reference/not-markdown.txt", "markdown file"],
+    ["read-only", lockedPath, "is read_only"],
+  ]) {
+    writeMockScript(sandbox, {
+      parentSteps: [
+        {
+          type: "tool_call",
+          name: "memory",
+          id,
+          arguments: { command: "update_description", ...file, file_path: path, reason: `Try ${id} edit` },
+        },
+        { type: "text", text: "The invalid edit was refused." },
+      ],
+      childSteps: [],
+    })
+    const invalid = runSenpi(sandbox, { prompt: `Try the ${id} edit.`, env })
+    const event = memoryExecutions(invalid.stdout).find((item) => item.toolCallId === id)
+    record(
+      `${id} is still an error`,
+      invalid.status === 0 &&
+        event?.isError === true &&
+        event.result.content.some((part) => part.text?.includes(expected)),
+      `isError=${event?.isError}`,
+    )
+  }
+  const afterInvalid = git(["rev-parse", "HEAD"]).stdout?.trim()
+  const status = git(["status", "--porcelain"])
+  record(
+    "invalid edits leave HEAD and the worktree unchanged",
+    Boolean(beforeInvalid) && beforeInvalid === afterInvalid && status.status === 0 && status.stdout === "",
+    `same HEAD=${Boolean(beforeInvalid) && beforeInvalid === afterInvalid}, clean=${status.stdout === ""}`,
+  )
+  console.log(`isolated Senpi agent dir: ${sandbox.agentDir}`)
+}
+
+function memoryExecutions(stdout) {
+  return stdout
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.type === "tool_execution_end" && event.toolName === "memory")
+}
+
 async function scenario2() {
   const sandbox = scenarioSandbox()
   writeOmoConfig(sandbox)
@@ -406,7 +522,7 @@ async function scenario3And4() {
       "session_start",
       {},
       buildCommandContext(sandbox, {
-        sessionManager: { getSessionId: () => "palace-session", getEntries: () => [] },
+        sessionManager: { getSessionId: () => "palace-session", getEntries: async () => [] },
       }),
     )
     let palacePath = ""
@@ -486,10 +602,13 @@ async function scenario5() {
 
 async function main() {
   console.log(`senpi: ${senpiBin}`)
-  await scenario1()
-  await scenario2()
-  await scenario3And4()
-  await scenario5()
+  await scenarioNoopDescription()
+  if (!process.argv.includes("--noop-description")) {
+    await scenario1()
+    await scenario2()
+    await scenario3And4()
+    await scenario5()
+  }
 
   for (const sandbox of sandboxes) {
     const defaultAgent = join(sandbox.homeDir, ".senpi", "agent")

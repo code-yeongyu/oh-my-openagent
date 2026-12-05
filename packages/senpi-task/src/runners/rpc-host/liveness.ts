@@ -3,6 +3,7 @@ import { log } from "@oh-my-opencode/utils"
 import { socketAcceptsConnection } from "./busy-host"
 import { askHost, isRecord, type HostReply } from "./host-request"
 import { probeWithEngine } from "./session-transport"
+import { resolveRpcSocketTransport } from "./socket-client"
 
 /**
  * The two questions the lifecycle asks a daemon once per pass: "are you there?" (`get_protocol_info`
@@ -18,15 +19,16 @@ const LIST_TIMEOUT_MS = 10_000
 // Bounded so a wedged accept can never hold a draining host open; the socket is destroyed on connect.
 const BUSY_CONNECT_TIMEOUT_MS = 500
 
-export async function daemonReachable(socket: string): Promise<boolean> {
+export async function daemonReachable(socket: string, keyRoot: string | undefined): Promise<boolean> {
+  // With no key root named the host cannot be proven, so it is asked nothing: only the busy check below runs.
   try {
-    if ((await probeWithEngine(socket)) !== undefined) return true
+    if (keyRoot !== undefined && (await probeWithEngine(socket, keyRoot)) !== undefined) return true
   } catch (error) {
     log("senpi-task daemon probe failed", { socket, error: String(error) })
   }
   // A daemon whose loop is blocked still completes the connect from its listen backlog: it is busy,
   // not gone, and parking its children as daemon_unavailable strands live sessions (omo#9069).
-  if (process.platform !== "win32" && (await socketAcceptsConnection(socket, BUSY_CONNECT_TIMEOUT_MS))) {
+  if (await endpointAcceptsConnection(socket)) {
     log("senpi-task daemon probe unanswered but the socket accepts; treating the daemon as busy", { socket })
     return true
   }
@@ -34,12 +36,25 @@ export async function daemonReachable(socket: string): Promise<boolean> {
 }
 
 /**
+ * Connects to the endpoint's transport and closes without sending anything: the socket itself on POSIX, the named
+ * pipe derived from `<socket>.secret` on win32. Win32 needs this as much as POSIX does: with no key root named, the
+ * engine probe is skipped, and this check is the only thing that tells a live host from a gone one.
+ */
+async function endpointAcceptsConnection(socket: string): Promise<boolean> {
+  const transport = await resolveRpcSocketTransport(socket)
+  return transport !== undefined && (await socketAcceptsConnection(transport.address, BUSY_CONNECT_TIMEOUT_MS))
+}
+
+/**
  * Asked on the wire, never through the engine's `RpcClient.listSessions()`: that client sends a bare
  * `list_sessions` and drops `include_workers`, so every task child would read as gone - and a live
  * child that reads as gone is claimed by the next omo session that reconciles the store (#8932).
  */
-export async function liveSessionPaths(socket: string, agentDir?: string): Promise<readonly string[]> {
-  const reply = await askDaemon(socket, { id: LIST_REQUEST_ID, type: "list_sessions", include_workers: true }, agentDir)
+export async function liveSessionPaths(socket: string, keyRoot: string | undefined): Promise<readonly string[]> {
+  // With no key root named the host cannot be proven: the listing fails, which the lifecycle reads as "could not ask".
+  if (keyRoot === undefined)
+    throw new Error(`no key root is named for the host on ${socket}; its sessions are not listed`)
+  const reply = await askDaemon(socket, { id: LIST_REQUEST_ID, type: "list_sessions", include_workers: true }, keyRoot)
   if (reply === undefined) {
     log("senpi-task daemon session list failed", { socket })
     throw new Error(`list_sessions failed on ${socket}`)
@@ -52,12 +67,8 @@ export async function liveSessionPaths(socket: string, agentDir?: string): Promi
 }
 
 // A refusal answers undefined, exactly like no answer: both mean "holds nothing we can see".
-async function askDaemon(
-  socket: string,
-  request: HostReply,
-  agentDir: string | undefined,
-): Promise<HostReply | undefined> {
-  const reply = await askHost(socket, request, LIST_TIMEOUT_MS, agentDir === undefined ? {} : { agentDir })
+async function askDaemon(socket: string, request: HostReply, keyRoot: string): Promise<HostReply | undefined> {
+  const reply = await askHost(socket, request, LIST_TIMEOUT_MS, { keyRoot })
   if (reply?.success !== true) return undefined
   return isRecord(reply.data) ? reply.data : {}
 }

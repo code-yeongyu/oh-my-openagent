@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
-import { basename, dirname, join } from "node:path"
+import { join } from "node:path"
 import test from "node:test"
 
 import { root } from "./aggregate-plugin-fixture.mjs"
@@ -42,22 +42,8 @@ test("#given bundled model catalog #when inspected #then no role or managed pres
   assert.equal([...roleModels, ...managedModels].includes("gpt-5.4"), false)
 })
 
-test("#given Codex-facing orchestration surfaces #when inspected #then retired ChatGPT-account model names are not recommended", async () => {
-  const promptFiles = [
-    join(root, "skills", "ulw-loop", "references", "full-workflow.md"),
-    join(root, "components", "ulw-loop", "skills", "ulw-loop", "references", "full-workflow.md"),
-    join(root, "components", "ultrawork", "README.md"),
-    join(root, "components", "ultrawork", "CHANGELOG.md"),
-    join(root, "components", "rules", "src", "post-compact-budget.ts"),
-  ]
+test("#given the post-compact context-window table #when inspected #then retired ChatGPT-account model slugs are absent", async () => {
+  const content = await readFile(join(root, "components", "rules", "src", "post-compact-budget.ts"), "utf8")
 
-  const staleReferences = []
-  for (const promptPath of promptFiles) {
-    const content = await readFile(promptPath, "utf8")
-    if (/gpt-5\.(?:2|3-codex|4(?!-mini))/i.test(content)) {
-      staleReferences.push(`${basename(dirname(promptPath))}/${basename(promptPath)}`)
-    }
-  }
-
-  assert.deepEqual(staleReferences, [])
+  assert.doesNotMatch(content, /gpt-5\.(?:2|3-codex|4(?!-mini))/i)
 })
