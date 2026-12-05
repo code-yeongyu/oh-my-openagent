@@ -22,7 +22,7 @@ export function registerJournalSettleDelivery(pi: SenpiExtensionAPI, input: Jour
       const sessionId = sessionIdFrom(eventCtx)
       if (sessionId === undefined || input.resolveContext(sessionId) === undefined) return
       input.activeSession.current = sessionId
-      const branch = readBranchSurface(eventCtx)
+      const branch = await readBranchSurface(eventCtx)
       await input.deliver?.(sessionId, branch === undefined ? [] : projectSessionEntries(branch.entries))
     },
     { hookLabel: "onSettled.journal.delivery", settleDelivery: true },
