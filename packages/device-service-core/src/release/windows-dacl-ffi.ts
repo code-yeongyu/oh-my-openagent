@@ -1,3 +1,5 @@
+/// <reference types="bun-types" />
+
 import { parseSddl } from "../local-api/dacl.ts"
 import { LocalApiError } from "../local-api/errors.ts"
 import { ownerOnlySddl } from "./owner-only-sddl.ts"
