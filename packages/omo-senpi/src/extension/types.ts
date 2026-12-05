@@ -15,6 +15,8 @@ export type ReadClassifier = (input: {
 }) => CompactReadClassification | undefined
 
 export interface BeforeAgentStartHandlerOptions {
+  /** Exact Senpi tool_call/tool_result targets. Omit for global observers. */
+  tools?: readonly string[]
   previewSafe?: boolean
   /** senpi `runs`: the side of a split session this handler belongs on; a fused session registers it either way. */
   runs?: "brain" | "hand"

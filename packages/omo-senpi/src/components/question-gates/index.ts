@@ -34,7 +34,7 @@ export function createQuestionGatesComponent(): OmoSenpiComponent {
           rule: gate.rule,
         })
         return undefined
-      })
+      }, { tools: [...QUESTION_TOOLS] })
     },
   }
 }

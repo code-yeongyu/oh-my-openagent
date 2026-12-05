@@ -176,7 +176,7 @@ export function createClaimReceiptComponent(
           target["prompt"] = `${prompt}\n\n${gateFlagsBlock(flagged)}`
         }
         return undefined
-      })
+      }, { tools: ["task"] })
 
       pi.on("session_compact", (payload: unknown, eventCtx: unknown): void => {
         if (isRecord(payload) && payload["accepted"] === false) return

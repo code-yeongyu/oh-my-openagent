@@ -89,7 +89,7 @@ export async function buildExtensionTools(
 
 export type ExtensionToolHost = {
   registerTool(tool: Record<string, unknown>): void
-  on?(event: string, handler: (event: unknown, ctx?: unknown) => unknown): void
+  on?(event: string, handler: (event: unknown, ctx?: unknown) => unknown, options?: { tools?: readonly string[] }): void
   /** senpi's tool registry for the session (builtins and every extension's tools). */
   getAllTools?(): readonly { readonly name: string }[]
 }

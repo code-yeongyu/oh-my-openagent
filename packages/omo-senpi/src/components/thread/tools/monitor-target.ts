@@ -70,5 +70,5 @@ export function installMonitorTargetResolution(
     if (resolution.kind !== "refused") return undefined
     const { code, message, next_action } = resolution.failure
     return { block: true, reason: `${code}: ${message} ${next_action}` }
-  })
+  }, { tools: ["monitor"] })
 }

@@ -78,7 +78,7 @@ export function createGitMasterAttributionComponent(
       pi.on("tool_call", (payload: unknown): undefined => {
         redirectRetiredSkillRead(payload)
         return undefined
-      })
+      }, { tools: ["read"] })
       pi.on("tool_result", (payload: unknown): { content: ReadonlyArray<Record<string, unknown>> } | undefined => {
         const event = asGitMasterReadResultEvent(payload)
         if (event === undefined) return undefined
@@ -101,7 +101,7 @@ export function createGitMasterAttributionComponent(
         return {
           content: appendDirective ? [...content, { type: "text", text: additions.directive }] : content,
         }
-      })
+      }, { tools: ["read"] })
     },
   }
 }

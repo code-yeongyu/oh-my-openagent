@@ -101,14 +101,14 @@ export function remoteWakeUnavailable(
  * fires. Registers nothing when the seam is present.
  */
 export function installRemoteWakeRefusal(pi: {
-  on(event: string, handler: (payload: unknown) => unknown): void
+  on(event: string, handler: (payload: unknown) => unknown, options?: { tools?: readonly string[] }): void
 }): void {
   if (seamPresent(pi, REMOTE_WAKE_SEAM, "function")) return
   pi.on("tool_call", (payload) => {
     const call = monitorRpcOpen(payload)
     const refusal = call === undefined ? undefined : remoteWakeUnavailable(pi, call.target)
     return refusal === undefined ? undefined : { block: true, reason: refusal.message }
-  })
+  }, { tools: ["monitor"] })
 }
 
 /** The input and target of a `tool_call` payload that opens a `monitor` rpc watch; undefined for any other call. */
