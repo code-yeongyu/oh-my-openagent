@@ -241,7 +241,10 @@ describe("one OpenCode config file that fails to read among readable ones", () =
     const planned = await setup.plan({}, { ...ports, fs })
     if (planned.kind !== "ok") throw new Error(`plan failed: ${planned.error.code}`)
     expect(planned.value.summary.notes).toContainEqual(
-      expect.objectContaining({ code: "assets", text: expect.stringContaining(`could not parse ${unreadable}: EACCES`) }),
+      expect.objectContaining({
+        code: "assets",
+        text: expect.stringContaining(`could not parse ${unreadable}: EACCES`),
+      }),
     )
     expect(planned.value.stages.find((stage) => stage.id === "assets")?.entries).toContainEqual(
       expect.objectContaining({ key: "planned-mcp", value: ["docs"] }),
