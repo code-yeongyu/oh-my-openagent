@@ -6,4 +6,5 @@ export type {
   ModelCapabilitiesDiagnostics,
   ModelCapabilitiesSnapshot,
   ModelCapabilitiesSnapshotEntry,
+  RegistryModelCapabilities,
 } from "./types"

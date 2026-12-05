@@ -24,7 +24,7 @@ export type ModelCapabilitiesSnapshot = {
 }
 
 export type ModelCapabilitiesDiagnostics = {
-  resolutionMode: "snapshot-backed" | "alias-backed" | "heuristic-backed" | "unknown"
+  resolutionMode: "registry-backed" | "snapshot-backed" | "alias-backed" | "heuristic-backed" | "unknown"
   canonicalization: {
     source: "canonical" | "exact-alias" | "pattern-alias"
     ruleID?: string
@@ -34,12 +34,15 @@ export type ModelCapabilitiesDiagnostics = {
   }
   family: { source: "snapshot" | "heuristic" | "none" }
   variants: { source: "none" | "runtime" | "override" | "heuristic" | "canonical" }
-  reasoningEfforts: { source: "none" | "override" | "heuristic" }
-  reasoning: { source: "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
-  supportsThinking: { source: "runtime" | "override" | "heuristic" | "runtime-snapshot" | "bundled-snapshot" | "none" }
+  reasoningEfforts: { source: "registry" | "none" | "override" | "heuristic" }
+  reasoning: { source: "registry" | "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
+  supportsThinking: {
+    source: "registry" | "runtime" | "override" | "heuristic" | "runtime-snapshot" | "bundled-snapshot" | "none"
+  }
   supportsTemperature: { source: "runtime" | "override" | "runtime-snapshot" | "bundled-snapshot" | "none" }
   supportsTopP: { source: "runtime" | "override" | "none" }
-  maxOutputTokens: { source: "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
+  contextWindow: { source: "registry" | "runtime-snapshot" | "bundled-snapshot" | "none" }
+  maxOutputTokens: { source: "registry" | "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
   toolCall: { source: "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
   modalities: { source: "runtime" | "runtime-snapshot" | "bundled-snapshot" | "none" }
 }
@@ -54,6 +57,7 @@ export type ModelCapabilities = {
   supportsThinking?: boolean
   supportsTemperature?: boolean
   supportsTopP?: boolean
+  contextWindow?: number
   maxOutputTokens?: number
   toolCall?: boolean
   modalities?: {
@@ -67,9 +71,23 @@ export type GetModelCapabilitiesInput = {
   providerID: string
   modelID: string
   runtimeModel?: ModelMetadata | Record<string, unknown>
+  registryModel?: RegistryModelCapabilities
   runtimeSnapshot?: ModelCapabilitiesSnapshot
   bundledSnapshot?: ModelCapabilitiesSnapshot
   providerCache?: ProviderCache
+}
+
+/**
+ * What the harness's own model registry states about one model (senpi's `ModelRegistry`). When a
+ * harness supplies it, it is the first source for these fields and the snapshots only fill the gaps;
+ * the OpenCode path supplies none, so its snapshot stays primary. `thinkingLevels` are the engine's
+ * level names (`off` for no reasoning).
+ */
+export type RegistryModelCapabilities = {
+  contextWindow?: number
+  maxOutputTokens?: number
+  reasoning?: boolean
+  thinkingLevels?: readonly string[]
 }
 
 export type ModelCapabilityOverride = {

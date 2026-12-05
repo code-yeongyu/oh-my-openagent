@@ -14,6 +14,7 @@ import {
   readRuntimeModelTopPSupport,
   readRuntimeModelVariants,
 } from "./runtime-model-readers"
+import { readRegistryModel } from "./registry-model-readers"
 import type {
   GetModelCapabilitiesInput,
   ModelCapabilities,
@@ -145,6 +146,8 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
   const bundledSnapshotEntry = findSnapshotEntry(bundledSnapshot, input.providerID, snapshotModelIDs)
   const snapshotEntry = runtimeSnapshotEntry ?? bundledSnapshotEntry
   const heuristicFamily = detectHeuristicModelFamily(canonicalization.canonicalModelID)
+  // The harness registry (senpi) answers first; the snapshots fill only what it leaves out.
+  const registry = readRegistryModel(input.registryModel)
 
   const runtimeVariants = readRuntimeModelVariants(runtimeModel)
   const runtimeReasoning = readRuntimeModelReasoningSupport(runtimeModel)
@@ -175,7 +178,9 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           ? "heuristic"
           : "none"
   const reasoningEffortsSource: ModelCapabilitiesDiagnostics["reasoningEfforts"]["source"] =
-    providerOverride?.reasoningEfforts
+    registry.reasoningEfforts
+      ? "registry"
+      : providerOverride?.reasoningEfforts
       ? "override"
       : override?.reasoningEfforts
         ? "override"
@@ -183,9 +188,17 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           ? "heuristic"
           : "none"
   const reasoningSource: ModelCapabilitiesDiagnostics["reasoning"]["source"] =
-    runtimeReasoning === undefined ? (snapshotEntry?.reasoning === undefined ? "none" : snapshotSource) : "runtime"
+    registry.reasoning !== undefined
+      ? "registry"
+      : runtimeReasoning === undefined
+        ? snapshotEntry?.reasoning === undefined
+          ? "none"
+          : snapshotSource
+        : "runtime"
   const supportsThinkingSource: ModelCapabilitiesDiagnostics["supportsThinking"]["source"] =
-    override?.supportsThinking !== undefined
+    registry.reasoning !== undefined
+      ? "registry"
+      : override?.supportsThinking !== undefined
       ? "override"
       : runtimeThinking !== undefined
         ? "runtime"
@@ -204,8 +217,16 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           : "none"
   const supportsTopPSource: ModelCapabilitiesDiagnostics["supportsTopP"]["source"] =
     runtimeTopP !== undefined ? "runtime" : override?.supportsTopP !== undefined ? "override" : "none"
+  const contextWindowSource: ModelCapabilitiesDiagnostics["contextWindow"]["source"] =
+    registry.contextWindow !== undefined
+      ? "registry"
+      : snapshotEntry?.limit?.context !== undefined
+        ? snapshotSource
+        : "none"
   const maxOutputTokensSource: ModelCapabilitiesDiagnostics["maxOutputTokens"]["source"] =
-    runtimeMaxOutputTokens !== undefined
+    registry.maxOutputTokens !== undefined
+      ? "registry"
+      : runtimeMaxOutputTokens !== undefined
       ? "runtime"
       : snapshotEntry?.limit?.output !== undefined
         ? snapshotSource
@@ -216,7 +237,9 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
     runtimeModalities !== undefined ? "runtime" : snapshotEntry?.modalities !== undefined ? snapshotSource : "none"
   const resolutionMode: ModelCapabilitiesDiagnostics["resolutionMode"] =
     canonicalization.source === "canonical"
-      ? snapshotSource !== "none"
+      ? registry.present
+        ? "registry-backed"
+        : snapshotSource !== "none"
         ? "snapshot-backed"
         : familySource === "heuristic" || variantsSource === "heuristic" || reasoningEffortsSource === "heuristic"
           ? "heuristic-backed"
@@ -229,13 +252,21 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
     family: snapshotEntry?.family ?? heuristicFamily?.family,
     variants: runtimeVariants ?? providerOverride?.variants ?? override?.variants ?? heuristicFamily?.variants,
     reasoningEfforts:
-      providerOverride?.reasoningEfforts ?? override?.reasoningEfforts ?? heuristicFamily?.reasoningEfforts,
-    reasoning: runtimeReasoning ?? snapshotEntry?.reasoning,
+      registry.reasoningEfforts ??
+      providerOverride?.reasoningEfforts ??
+      override?.reasoningEfforts ??
+      heuristicFamily?.reasoningEfforts,
+    reasoning: registry.reasoning ?? runtimeReasoning ?? snapshotEntry?.reasoning,
     supportsThinking:
-      override?.supportsThinking ?? runtimeThinking ?? snapshotEntry?.reasoning ?? heuristicFamily?.supportsThinking,
+      registry.reasoning ??
+      override?.supportsThinking ??
+      runtimeThinking ??
+      snapshotEntry?.reasoning ??
+      heuristicFamily?.supportsThinking,
     supportsTemperature: runtimeTemperature ?? override?.supportsTemperature ?? snapshotEntry?.temperature,
     supportsTopP: runtimeTopP ?? override?.supportsTopP,
-    maxOutputTokens: runtimeMaxOutputTokens ?? snapshotEntry?.limit?.output,
+    contextWindow: registry.contextWindow ?? snapshotEntry?.limit?.context,
+    maxOutputTokens: registry.maxOutputTokens ?? runtimeMaxOutputTokens ?? snapshotEntry?.limit?.output,
     toolCall: runtimeToolCall ?? snapshotEntry?.toolCall,
     modalities: runtimeModalities ?? snapshotEntry?.modalities,
     diagnostics: {
@@ -252,6 +283,7 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
       supportsThinking: { source: supportsThinkingSource },
       supportsTemperature: { source: supportsTemperatureSource },
       supportsTopP: { source: supportsTopPSource },
+      contextWindow: { source: contextWindowSource },
       maxOutputTokens: { source: maxOutputTokensSource },
       toolCall: { source: toolCallSource },
       modalities: { source: modalitiesSource },
