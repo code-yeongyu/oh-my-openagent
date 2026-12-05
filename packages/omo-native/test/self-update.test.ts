@@ -24,8 +24,8 @@ describe("updateTarget", () => {
       const root = bunRoot("/tmp/custom-bun/install/global/node_modules/omo-ai")
       expect(updateTarget(root)).toEqual({
         manager: "bun",
-        command: `bun add -g ${SPEC}`,
-        argv: ["bun", "add", "-g", SPEC],
+        command: `bun add -g --trust ${SPEC}`,
+        argv: ["bun", "add", "-g", "--trust", SPEC],
         env: { BUN_INSTALL: "/tmp/custom-bun" },
       })
     })
@@ -34,8 +34,8 @@ describe("updateTarget", () => {
       const root = String.raw`C:\Users\omo user\.bun\install\global\node_modules\omo-ai`
       expect(updateTarget(root, "win32")).toEqual({
         manager: "bun",
-        command: `bun add -g ${SPEC}`,
-        argv: ["bun", "add", "-g", SPEC],
+        command: `bun add -g --trust ${SPEC}`,
+        argv: ["bun", "add", "-g", "--trust", SPEC],
         env: { BUN_INSTALL: "C:/Users/omo user/.bun" },
       })
     })
@@ -43,7 +43,7 @@ describe("updateTarget", () => {
     test("#then a path with shell metacharacters is carried in BUN_INSTALL, not quoted into the command", () => {
       const root = "/tmp/custom $HOME's bun/install/global/node_modules/omo-ai"
       const target = updateTarget(root)
-      expect(target.command).toBe(`bun add -g ${SPEC}`)
+      expect(target.command).toBe(`bun add -g --trust ${SPEC}`)
       expect(target.env).toEqual({ BUN_INSTALL: "/tmp/custom $HOME's bun" })
     })
   })
@@ -63,7 +63,7 @@ describe("omo self-update", () => {
   describe("#given a resolved update target", () => {
     const bunUpdate = {
       manager: "bun",
-      command: `bun add -g ${SPEC}`,
+      command: `bun add -g --trust ${SPEC}`,
       argv: ["bun", "add", "-g", SPEC],
       env: { BUN_INSTALL: "/tmp/custom-bun" },
     }
@@ -133,7 +133,7 @@ describe("omo self-update", () => {
         ])
         expect(lines).toEqual([
           unconfirmedNotice("5.0.0-0.beta.88"),
-          `omo is updated via bun: bun add -g ${SPEC}`,
+          `omo is updated via bun: bun add -g --trust ${SPEC}`,
           "omo 5.0.0-0.beta.88 -> 5.0.0-0.beta.89 (engine: senpi 2026.9.24)",
         ])
         expect(
@@ -181,8 +181,11 @@ describe("omo self-update", () => {
           error: (line) => errors.push(line),
         })
         expect(code).toBe(7)
-        expect(lines).toEqual([unconfirmedNotice("5.0.0-0.beta.88"), `omo is updated via bun: bun add -g ${SPEC}`])
-        expect(errors).toEqual([`omo: update failed; retry with: bun add -g ${SPEC}`])
+        expect(lines).toEqual([
+          unconfirmedNotice("5.0.0-0.beta.88"),
+          `omo is updated via bun: bun add -g --trust ${SPEC}`,
+        ])
+        expect(errors).toEqual([`omo: update failed; retry with: bun add -g --trust ${SPEC}`])
       })
 
       test("#then a spawn error exits 1 with the same retry command", async () => {

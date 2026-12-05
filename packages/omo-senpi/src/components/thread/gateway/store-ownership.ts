@@ -11,6 +11,23 @@ export type RegisterIncarnationRequest = {
   readonly endpoint?: { readonly socket: string; readonly kind: GatewayEndpointKind }
 }
 export type ClearEndpointRequest = Pick<RegisterIncarnationRequest, "durable_id" | "incarnation">
+export type PublishedSession = { readonly durable_id: string; readonly socket: string }
+
+/** The same ownership records a send reads, selected by their published sockets for a listing. */
+export function sessionsPublishedOn(ctx: StoreContext, sockets: readonly string[]): readonly PublishedSession[] {
+  if (sockets.length === 0) return []
+  return ctx.sql
+    .all(
+      ["durable_id", "endpoint_socket"],
+      `SELECT durable_id, endpoint_socket FROM session_meta WHERE incarnation IS NOT NULL AND endpoint_socket IN (${sockets.map(() => "?").join(", ")})`,
+      [...sockets],
+    )
+    .flatMap((row) =>
+      typeof row.durable_id === "string" && typeof row.endpoint_socket === "string"
+        ? [{ durable_id: row.durable_id, socket: row.endpoint_socket }]
+        : [],
+    )
+}
 
 /** The endpoint and its fencing token become visible in the same transaction. */
 export async function registerIncarnation(ctx: StoreContext, request: RegisterIncarnationRequest): Promise<void> {
