@@ -71,7 +71,7 @@ export function checkExtensionCurrent(
   options?: CheckExtensionCurrentOptions,
 ): Promise<
   | { ok: true; output: string; gatewayStoreWorkerOutput: string; threadSdkOutput: string }
-  | { ok: false; reason: "missing-output" | "stale-output"; output: string }
+  | { ok: false; reason: "missing-output" | "stale-output" | "untracked-output" | "ignored-output"; output: string }
 >
 export const GATEWAY_STORE_WORKER_NAME: "gateway-store-worker.mjs"
 export const THREAD_SDK_RELATIVE_PATH: string
