@@ -63,7 +63,7 @@ function judgeTurn(entry: unknown): RecallTranscriptTurn | undefined {
   return { role: message.role, text }
 }
 
-export function readSession(eventCtx: unknown): RecallSession | undefined {
+export async function readSession(eventCtx: unknown): Promise<RecallSession | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
@@ -71,7 +71,7 @@ export function readSession(eventCtx: unknown): RecallSession | undefined {
   const getBranch = manager.getBranch
   if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const entries = Reflect.apply(getBranch, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [])
   if (typeof id !== "string" || id.length === 0 || !Array.isArray(entries)) return undefined
   return { id, entries }
 }

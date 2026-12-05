@@ -81,11 +81,11 @@ describe("local omo launcher", () => {
           update: {
             packageName: "omo-ai",
             distTag: "latest",
-            command: "bun add -g omo-ai",
+            command: "bun add -g --trust omo-ai",
             changelogUrl: "https://github.com/code-yeongyu/oh-my-openagent/releases",
           },
         })
-        expect(source).toContain("omo is updated via bun: bun add -g omo-ai")
+        expect(source).toContain("omo is updated via bun: bun add -g --trust omo-ai")
         expect(source).not.toContain("omo-ai@beta")
         expect(source).toContain("--extension")
         expect(source).toContain("OMO_SENPI_CLI_PATH")
@@ -99,8 +99,8 @@ describe("local omo launcher", () => {
         const source = renderLocalLauncher({ ...BASE, version: "5.0.0-beta.90" })
         const brand = JSON.parse(source.match(/const brand = (\{.*\})/)?.[1] ?? "{}")
 
-        expect(brand.update).toMatchObject({ distTag: "beta", command: "bun add -g omo-ai@beta" })
-        expect(source).toContain("omo is updated via bun: bun add -g omo-ai@beta")
+        expect(brand.update).toMatchObject({ distTag: "beta", command: "bun add -g --trust omo-ai@beta" })
+        expect(source).toContain("omo is updated via bun: bun add -g --trust omo-ai@beta")
       })
     })
 

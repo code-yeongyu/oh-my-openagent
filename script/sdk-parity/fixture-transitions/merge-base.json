@@ -1,0 +1,46 @@
+{
+  "source": "20c2dc1dc00f1ec5ecd31630ac5b625f47c84cb6",
+  "address": {
+    "exact: a partial name is not a name": "not_found",
+    "fuzzy (hand-off only): a partial name ranks to its leader": "local HERE/hereLive",
+    "handoff fuzzy | exact prefix twin": {
+      "result": {
+        "kind": "error",
+        "code": "not_found",
+        "message": "No thread scored close enough to \"0bb00001\" (best 0.000).",
+        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value, or retry with a longer, more distinctive query.",
+        "details": {
+          "kind": "thread"
+        }
+      },
+      "sent": []
+    },
+    "a reply resolves to the sender it answers, by id": "local HERE/hereSlash",
+    "a reply resolves to the sender it answers, by its stated name": "local HERE/hereLive",
+    "a reply whose address resolves to another thread is refused by name, without sending": "reply_target_mismatch",
+    "a reply to a sender on another device is pinned to that device": "relay B/bLive all_scope",
+    "the reply grant: a sender here in another workspace is answered without all_scope": "local HERE/hereSlash all_scope",
+    "without the reply grant, another workspace's thread is a scope refusal": "scope_denied",
+    "all_scope widens this device's workspace scope": "local HERE/hereLive all_scope",
+    "a sender this device does not hold is looked up account-wide": "relay B/bLive all_scope",
+    "a renamed sender is answered through its recorded id": "local HERE/hereSlash all_scope",
+    "a send never targets its own caller by an id prefix": "not_found",
+    "self resolves for a session principal": "local HERE/hereLive",
+    "self is caller_context_missing for a script": "caller_context_missing",
+    "text with a slash naming no device is a bare address": "local HERE/hereSlash",
+    "text with a slash both a device and this device's book answer is ambiguous": "ambiguous_target",
+    "a device reading names the thread on that device": "relay B/bLive all_scope",
+    "without unique_holder a session file here defers to the one live holder elsewhere": "relay B/stale all_scope",
+    "with unique_holder a second holder is ambiguous": "ambiguous_target"
+  },
+  "legacy": {
+    "sdk rename | here live": {
+      "attempts": 1,
+      "sent": []
+    },
+    "sdk rename | another live here": {
+      "attempts": 1,
+      "sent": []
+    }
+  }
+}

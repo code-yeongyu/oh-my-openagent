@@ -10,6 +10,7 @@ import {
   createLockRecord,
   findFactsBatchReceipt,
   getProcessStartIdentity,
+  isUnappliedStaleFactsRecovery,
   memoryWriterLockPath,
   validateFactsRecovery,
   withLock,
@@ -195,11 +196,10 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
     records: options.records,
     ...(agreements.length === 0 ? {} : { agreements }),
   }
-  let recovery: FactsApplyRecovery
-  if (options.ledger.applyRecovery !== undefined) {
-    recovery = options.ledger.applyRecovery
-    validateFactsRecovery(recovery, batch)
-  } else {
+  let recovery: FactsApplyRecovery | undefined = options.ledger.applyRecovery
+  if (recovery !== undefined) validateFactsRecovery(recovery, batch)
+  // A stored plan from an older HEAD that wrote nothing is re-planned, never left to fail for good (#15417).
+  if (recovery === undefined || (await isUnappliedStaleFactsRecovery(options.repo, recovery))) {
     const { planFactsMutation, FactsPlanParentDirtyError } = await import("#omo-memory-commands-runtime")
     try {
       recovery = await planFactsMutation(
@@ -216,7 +216,7 @@ async function applyClaimed(options: ClaimedApplyOptions): Promise<Applied> {
         (event) => logAgreementEvent(options.logger, options.ledger.batchId, event),
       )
     } catch (error) {
-      if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty" }
+      if (error instanceof FactsPlanParentDirtyError) return { outcome: "parent_dirty", detail: error.message }
       throw error
     }
     if (recovery.paths.length === 0) return { outcome: "unchanged" }

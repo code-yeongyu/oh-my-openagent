@@ -65,6 +65,50 @@ async function stateOf(h: GatewayHarness, id: string): Promise<string | null> {
 }
 
 describe("all_fifteen_delivery_state_cases", () => {
+  test("a sender reads expiry at 24h without waking or draining the target", async () => {
+    const h = open()
+    const sender = h.session("A")
+    h.phantom("B")
+    const retry = () => send(h, "A", "B", "one", { idempotency_key: "one" })
+    const id = okId(await retry())
+    h.clock.now += 86_400_000 - 1
+    expect(await retry()).toMatchObject({ delivery_id: id, outcome: { kind: "pending" } })
+    h.clock.now++
+    expect(await retry()).toMatchObject({ delivery_id: id, outcome: { kind: "refused", reason: "expired" } })
+    h.clock.now++
+    expect(await retry()).toMatchObject({ delivery_id: id, outcome: { kind: "refused", reason: "expired" } })
+    expect(await sender.store.list({ target_durable_id: "B" })).toMatchObject([
+      { delivery_id: id, state: "refused", reason: "expired", attempt: 0 },
+    ])
+    expect(h.wakes).toHaveLength(0)
+  })
+
+  test("a historically queued follow-up replays application only after the engine writes it", async () => {
+    const h = open()
+    h.session("A")
+    const target = h.session("B")
+    target.runtime.phaseValue = "mid_turn"
+    const retry = () => send(h, "A", "B", "one", { mode: "follow_up", idempotency_key: "one" })
+    const id = okId(await retry())
+    h.clock.now += 86_400_000
+    expect(target.runtime.transcriptEntries(id)).toBe(0)
+    expect(await retry()).toMatchObject({
+      delivery_id: id,
+      delivery: { kind: "queued" },
+      outcome: { kind: "admitted" },
+    })
+    target.runtime.endTurn()
+    await h.quiesce()
+    expect(target.runtime.transcriptEntries(id)).toBe(1)
+    expect(await retry()).toMatchObject({
+      delivery_id: id,
+      delivery: { kind: "queued" },
+      outcome: { kind: "applied" },
+    })
+    expect(target.runtime.enqueueCount(id)).toBe(1)
+    expect(h.wakes).toHaveLength(1)
+  })
+
   test("#given a target in each runtime state #when A sends with each mode #then the sender sees the table's outcome and the row lands in the matching state", async () => {
     const h = open()
     h.session("A")
@@ -208,7 +252,17 @@ describe("wake_reached_no_drain", () => {
     h.session("A")
     const target = h.session("T", { drainRegistered: false })
     for (const mode of ["auto", "follow_up"] as const) {
-      expect(summary(await send(h, "A", "T", `brief ${mode}`, { mode }))).toBe("queued_offline")
+      const result = await send(h, "A", "T", `brief ${mode}`, { mode })
+      expect(summary(result)).toBe("queued_offline")
+      // The offline answer names the reopen that drains the queue (#15249): nothing wakes this
+      // target on its own, so the next action is the explicit thread_create reopen.
+      expect(
+        result.kind === "ok" && result.delivery.kind === "queued_offline" ? result.delivery.next_action : undefined,
+      ).toEqual({
+        resume: "reopen",
+        tool: "thread_create",
+        thread: "T",
+      })
     }
     await h.quiesce()
     expect(h.wakes.filter((wake) => wake.target === "T")).toHaveLength(2)
@@ -278,11 +332,38 @@ describe("lost_ack_and_durable_recovery", () => {
     h.session("A")
     h.session("B")
     const first = await send(h, "A", "B", "hello", { idempotency_key: "k1" })
+    // "Completed" is established, not assumed: the applied transition is recorded after the send returns.
+    await h.quiesce()
+    expect(await stateOf(h, okId(first))).toBe("applied")
     const again = await send(h, "A", "B", "hello", { idempotency_key: "k1" })
     const changed = await send(h, "A", "B", "hello!", { idempotency_key: "k1" })
-    expect(again).toEqual({ ...(first as Extract<GatewayDeliveryResult, { kind: "ok" }>), deduplicated: true })
+    expect(again).toEqual({
+      ...(first as Extract<GatewayDeliveryResult, { kind: "ok" }>),
+      deduplicated: true,
+      outcome: { kind: "applied" },
+    })
+    expect(h.get("B").runtime.transcriptEntries(okId(first))).toBe(1)
     expect(summary(changed)).toBe("error:idempotency_conflict")
     expect(await h.get("B").store.list({ target_durable_id: "B" })).toHaveLength(1)
+  })
+
+  test("#given a delivery the target still holds unapplied #when the same key is retried before and after it is applied #then each replay answers the delivery's state at that moment", async () => {
+    const h = open()
+    h.session("A")
+    const b = h.session("B")
+    b.runtime.beginUserTurn()
+    const first = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
+    const id = okId(first)
+    await b.drain.drain({ reason: "command" })
+    expect(await stateOf(h, id)).toBe("admitted")
+    const held = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
+    expect(held).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "admitted" } })
+    b.runtime.endTurn()
+    await h.quiesce()
+    expect(await stateOf(h, id)).toBe("applied")
+    const done = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
+    expect(done).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "applied" } })
+    expect(b.runtime.enqueueCount(id)).toBe(1)
   })
 
   test("#given the sender dies after COMMIT and before its receipt completes #when another process retries #then an unadmitted row answers idempotency_uncertain forever and an admitted one replays its outcome", async () => {
@@ -661,6 +742,25 @@ describe("held_draft_quiescence", () => {
       marker: existsSync(marker),
       entries: b.runtime.transcriptEntries(id),
     }).toEqual({ state: "applied", marker: false, entries: 1 })
+  })
+})
+
+describe("busy_admission", () => {
+  // senpi#7890: `busy` means the engine enqueued nothing and the delivery stays with its sender; it is never admitted.
+  test("#given the receiver answers busy #when a delivery arrives #then it stays queued and nothing is enqueued, and it is admitted once the receiver accepts", async () => {
+    const h = open()
+    h.session("A")
+    const b = h.session("B")
+    b.runtime.answersBusy = true
+    const id = okId(await send(h, "A", "B", "later"))
+    await b.drain.drain({ reason: "inbox" })
+    expect({ state: (await b.store.deliveryView(id))?.row.state, enqueued: b.runtime.enqueueCalls }).toEqual({
+      state: "queued",
+      enqueued: [],
+    })
+    b.runtime.answersBusy = false
+    await b.drain.drain({ reason: "inbox" })
+    expect(b.runtime.enqueueCalls.map((call) => call.delivery_id)).toEqual([id])
   })
 })
 

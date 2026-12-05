@@ -18,6 +18,48 @@ The `/publish` command accepts `patch`, `minor`, `major`, or an explicit semanti
 
 For the `omo-ai` package (OmO Native), see the [omo-ai publishing runbook](./omo-ai-publishing.md): the version-derived channel (stable on `latest`, prereleases on `beta`), the Trusted Publisher merge gate, and the release checklist.
 
+## Release a green commit while dev moves
+
+Use `source_sha` when commits after a green `dev` revision should stay out of the release:
+
+```bash
+gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=patch
+```
+
+The pin must be an ancestor of `origin/dev` with a successful `ci.yml` **push** run at that exact SHA. The workflow stamps the version directly on the pin and merges the release-state PR into `dev`. It tags and publishes the stamp, not the merge commit, and refuses to tag it if its first parent is not the pin.
+
+The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta. Otherwise it requires successful CI at the stamp SHA. A tag whose workflow predates `source_sha` uses its existing exact-stamp CI gate. Leave `source_sha` empty for the ordinary release; it cannot be combined with `lazycodex_only`.
+
+## Platform validation
+
+Pull requests run Linux only; every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. An unpinned release takes green CI at the prepared SHA (its release-state pull request) and proves macOS and Windows through the full-matrix push run of the `dev` head the stamp sits on, only when `release-state-paths.mjs --check-stamp` verifies the delta is the release stamp. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.
+
+## Emergency release
+
+Use it when the published release is broken for users and the fix is already merged to `dev`. It publishes **the last release tag plus the merged fix PRs**, so a red, flaky or moving `dev` does not hold it (#15779). Admin or maintain only.
+
+```bash
+bun script/emergency-release.ts --prs 15700 --reason "crash at start on Windows" --incident https://github.com/code-yeongyu/oh-my-openagent/issues/15699
+# several PRs: --prs 15700,15701; another base: --base v5.1.88; an explicit version: --version 5.1.91
+```
+
+It checks the PRs, reason, incident and base locally, then runs the equivalent of:
+
+```bash
+gh workflow run publish.yml --repo code-yeongyu/oh-my-openagent --ref dev -f bump=patch \
+  -f emergency_prs=15700 -f emergency_reason="crash at start on Windows" \
+  -f emergency_incident=https://github.com/code-yeongyu/oh-my-openagent/issues/15699   # optional: -f emergency_base_tag=v5.1.88
+```
+
+What the run does:
+
+1. `gate-reuse` admits it: the actor and triggering actor hold admin or maintain, the reason and incident are set, the base tag (default: npm `latest` of `omo-ai`) is published, and every PR is merged into `dev` with its merge commit on `dev`. It refuses `source_sha`, `lazycodex_only` and operator darwin artifacts alongside. `pin-ci` and the CI wait do not run.
+2. `prepare-release-state` builds the source on `hotfix/v<version>`: the base tag, each merge commit cherry-picked in merge order (`-m 1`), and the release tooling (`publish.yml`, `publish-platform.yml`, `installer-mirror.yml`, `.github/scripts/`, `script/release-*`) from the dispatch commit, all through `script/release-emergency.mjs`. A conflict only in files the stamp regenerates (committed bundles, lockfiles) takes the pick's side; the stamp rebuilds them. The workflow's own stamp procedure stamps it, gitleaks scans `base..HEAD`, and the stamp is pushed. No release-state PR is opened and nothing waits for `dev` before the publish.
+3. The tagged child repeats the admission and proves its tree is exactly the base, the picks, the release tooling and a release stamp (`release-emergency.mjs check-delta`). Then `publish-platform` (builds, per-platform smoke, signing and notarization), `publish-main`, `publish-wrapper`, the GitHub release, `registry-wait`, `post-publish-verify` and the installer mirror run as for every release.
+4. After the release, without gating it: `emergency-land` lands the stamp on `dev` as the release-state PR (the same landing a pinned release uses) and arms auto-merge, and `emergency-verify` runs the full `ci.yml` matrix on `hotfix/v<version>`. Either one files an issue when it fails.
+
+A pick that does not apply stops the run before anything is pushed. Then add the merged PRs the fix builds on to `emergency_prs`, or release a green `dev` commit through `source_sha` (above). A fix that needs a new senpi version ships by picking its merged pin PR along with it.
+
 ## Resuming a Failed Publish
 
 For a transient failure, retry only the failed jobs and their dependencies:
