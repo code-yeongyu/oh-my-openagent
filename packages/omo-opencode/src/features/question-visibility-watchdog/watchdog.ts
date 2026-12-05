@@ -103,10 +103,7 @@ export function createQuestionVisibilityWatchdog(deps: QuestionVisibilityWatchdo
 
 type SessionMessagesClient = {
   session: {
-    messages: (args: {
-      path: { id: string }
-      query?: { directory?: string }
-    }) => Promise<unknown>
+    messages: (args: { path: { id: string }; query?: { directory?: string } }) => Promise<unknown>
   }
 }
 
