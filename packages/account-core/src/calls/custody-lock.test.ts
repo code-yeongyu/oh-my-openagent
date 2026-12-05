@@ -144,7 +144,8 @@ describe("the custody log's lock", () => {
       async () => ok({ signedOut: true, revoked: true }),
     )
     expect(answer).toEqual({ kind: "ok", value: { signedOut: true, revoked: true, auditUnavailable: true } })
-    expect(await Bun.file(log).exists()).toBe(false)
+    // On Windows the owner-only pass creates the log empty before the lock (#15784); no record is written either way.
+    expect((await Bun.file(log).exists()) ? await Bun.file(log).text() : "").toBe("")
   })
 
   // Custody review of 09d971691e, L3 (b) and (c), L4 (a): each rule below had a mutant no test turned red.

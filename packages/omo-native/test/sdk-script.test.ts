@@ -15,7 +15,7 @@ const pkgRoot = join(import.meta.dir, "..")
 const repoRoot = join(pkgRoot, "..", "..")
 const pluginRoot = join(repoRoot, "packages", "omo-senpi", "plugin")
 const PROBE = `import { createOmoSdk } from "omo-ai/sdk"
-const sdk = createOmoSdk({ env: {} })
+const sdk = createOmoSdk({ api: \`https://\${crypto.randomUUID()}.invalid\`, env: {} })
 const answers = {
   status: await sdk.sync.status(),
   list: await sdk.sync.ownership.list(),
@@ -127,10 +127,14 @@ const RUNTIMES = [
   ["bun", process.execPath],
 ] as const
 
+// Plain Node has no OS credential API. Only Linux supports a private file store instead.
+const whoamiCode = (runtime: string) =>
+  runtime === "node" && process.platform !== "linux" ? "credential_store_unavailable" : "signed_out"
+
 describe("omo-ai/sdk from the packed tarball", () => {
   test.each(RUNTIMES)(
     "#given a %s script and no terminal #when it calls sync and config #then the reads run, config.status runs the shipped core, and use, enable, recover and the hand-over refuse",
-    async (_name, runtime) => {
+    async (name, runtime) => {
       const answers = await runScript(runtime, "current")
       expect(answers["status"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
       expect(answers["list"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
@@ -138,7 +142,7 @@ describe("omo-ai/sdk from the packed tarball", () => {
       expect(answers["enable"]).toMatchObject(refusedAtTerminal)
       expect(answers["recover"]).toMatchObject(refusedAtTerminal)
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
+      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: whoamiCode(name) } })
       expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
     },
   )
@@ -162,10 +166,10 @@ describe("omo-ai/sdk from the packed tarball", () => {
 
   test.each(RUNTIMES)(
     "#given a %s script whose project maps every runtime specifier to its own file #when it calls config.status, account.whoami and the hand-over #then the package's files run and the project's file is never imported",
-    async (_name, runtime) => {
+    async (name, runtime) => {
       const answers = await runScript(runtime, "planted")
       expect(answers["config"]).toMatchObject({ kind: "ok" })
-      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: "signed_out" } })
+      expect(answers["whoami"]).toMatchObject({ kind: "error", error: { code: whoamiCode(name) } })
       expect(answers["handOver"]).toMatchObject(refusedAtTerminal)
       expect(existsSync(join(dir, "planted", "planted-loaded"))).toBe(false)
     },

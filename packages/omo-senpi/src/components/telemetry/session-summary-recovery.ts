@@ -11,6 +11,7 @@ import type { LiveWindow } from "./omo-native-session-summary"
 import { adoptForeignWindow } from "./session-summary-adopt"
 import { withRecoveryOps, type RecoveryStorage } from "./session-summary-recovery-storage"
 import { purgeOptedOutQueue } from "./session-summary-optout-purge"
+import { prepareProcessStartTime } from "./session-summary-process-start"
 import { newSummaryEpoch } from "./session-summary-window"
 import { currentProcessOwner } from "./session-summary-owner"
 import {
@@ -65,11 +66,13 @@ export const RESEND_BACKOFF_MS = { first: 60_000, max: 60 * 60_000 } as const
  * The liveness-aware half of the opt-out purge: dead owners' temps, claims and registry entries, decided by owner
  * liveness. The storage is built here, so the entry bundle never carries the storage or owner modules.
  */
-export function purgeOptedOutStorage(input: {
+export async function purgeOptedOutStorage(input: {
   readonly stateDir: string
   readonly isScopeConsented: (scope: ConsentScope) => boolean
   readonly isPidAlive?: (pid: number) => boolean
-}): void {
+}): Promise<void> {
+  // Opted-out starts never build the recorder that normally prepares the Darwin probe.
+  await prepareProcessStartTime()
   const storage = createSummaryStorage({
     stateDir: input.stateDir,
     owner: currentProcessOwner(),
