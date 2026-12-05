@@ -20,12 +20,15 @@ import { createOncePerSessionGuard } from "./usage-guidance"
  * - revival (always on): at `session_start`, ensure the recorded socket of every suspended host-session
  *   child the reconcile will revive (capacity included) except the session's own endpoint, so the host
  *   boots while the reconcile scans and the lifecycle's revival ensure hits the per-socket ensure cache;
- * - `task.host_shard_prewarm` `"first-turn"` (default) / `"session-start"`: the session's own host, through
- *   the execution-mode gate's `warm()`. Only the root of a session tree warms: an omo-spawned session (any
- *   session role) either runs inside its tree's host, which is already serving it, or is a per-process child
- *   whose own host would boot for nothing; an explicit `default_execution_mode: "in-process"` never routes a
- *   child to a host. A session inside a Desktop thread host (`i-*`) replaces `first-turn` with the first
- *   delegation intent: the streamed start of a `task` or `task_send` call. The warm is admitted exactly
+ * - `task.host_shard_prewarm` `"intent"` (default) / `"first-turn"` / `"session-start"`: the session's own
+ *   host, through the execution-mode gate's `warm()`. `intent` waits for the first delegation intent, the
+ *   streamed start of a `task` or `task_send` call, so a session that never delegates boots no host (a
+ *   pre-warmed host is a supervisor plus a second engine process, omo#15558); `first-turn` warms on the first
+ *   prompt and `session-start` at `session_start`. Only the root of a session tree warms: an omo-spawned
+ *   session (any session role) either runs inside its tree's host, which is already serving it, or is a
+ *   per-process child whose own host would boot for nothing; an explicit `default_execution_mode: "in-process"`
+ *   never routes a child to a host. A session inside a Desktop thread host (`i-*`) replaces `first-turn`
+ *   with the delegation intent as well. The warm is admitted exactly
  *   like a spawn: the session's task store is registered in the agent-dir store index first, and when
  *   that fails nothing is ensured (the spawn then fails `store_index_unavailable` on its own). A failed
  *   warm is logged and settles nothing, so the first spawn ensures as usual. Once the host answers, the
