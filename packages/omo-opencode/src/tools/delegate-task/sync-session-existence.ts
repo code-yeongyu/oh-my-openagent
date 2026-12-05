@@ -5,7 +5,7 @@ type SessionLookupResult = { data?: unknown; error?: unknown }
 // Only a definite not-found (HTTP 404 or the SDK's NotFoundError body) counts as deleted:
 // a transport blip, a 5xx or any other error must not end a live task, so those read as
 // "still exists" and the normal poll bounds apply.
-export function isDefiniteSessionNotFound(error: unknown): boolean {
+function isDefiniteSessionNotFound(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false
   if ("status" in error && error.status === 404) return true
   return "name" in error && error.name === "NotFoundError"

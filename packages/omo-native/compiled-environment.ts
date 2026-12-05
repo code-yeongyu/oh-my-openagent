@@ -1,15 +1,23 @@
 import { existsSync } from "node:fs"
 import { delimiter, join } from "node:path"
 import { buildLabel, parseBuildInfo } from "./build-info"
-import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { canonicalAgentDir, ensureAgentDir } from "./bin/lib/agent-dir.js"
 import { OMO_BRAND_LOGO } from "./bin/lib/brand-logo.generated.js"
 import { nearestNodeBin, readJson } from "./bin/lib/package-paths.js"
+import { INSTALLED_LAUNCHER_ENV } from "../omo-senpi/src/components/thread/wake/installed-launcher-env"
 
-export function remapSenpiEnvironment(source: NodeJS.ProcessEnv = process.env, execDir: string): NodeJS.ProcessEnv {
+/** `launcher`: the installed binary this runtime was handed off from; an engine re-run has none and keeps the inherited one. */
+export function remapSenpiEnvironment(
+  source: NodeJS.ProcessEnv = process.env,
+  execDir: string,
+  launcher?: string,
+): NodeJS.ProcessEnv {
   const env = { ...source }
+  if (launcher !== undefined) env[INSTALLED_LAUNCHER_ENV] = launcher
   delete env.OMO_BIN
   delete env.SENPI_BIN
   const agentDir = canonicalAgentDir(env)
+  ensureAgentDir(agentDir)
   env.OMO_CODING_AGENT_DIR = agentDir
   env.SENPI_CODING_AGENT_DIR = agentDir
   // The engine resolves its package dir from PACKAGE_DIR before falling back to
@@ -50,6 +58,8 @@ export function remapSenpiEnvironment(source: NodeJS.ProcessEnv = process.env, e
     envPrefix: "OMO",
     userAgent: "omo",
     originator: "omo",
+    // The plugin buildSenpiArgs prepends with --extension, so an attaching start never counts it as a user flag (#14465).
+    extensions: [join(execDir, "plugin")],
     changelog: {
       path: join(execDir, "plugin", "CHANGELOG.md"),
       ...(changelogVersion === undefined ? {} : { version: changelogVersion }),

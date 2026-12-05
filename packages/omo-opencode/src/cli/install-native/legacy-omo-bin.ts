@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { dirname, isAbsolute, join, posix, win32 } from "node:path"
 
-export const NATIVE_OMO_PACKAGE = "omo-ai"
-export const LEGACY_OMO_BIN_PACKAGES: readonly string[] = ["oh-my-openagent", "oh-my-opencode", "lazycodex"]
+const NATIVE_OMO_PACKAGE = "omo-ai"
+const LEGACY_OMO_BIN_PACKAGES: readonly string[] = ["oh-my-openagent", "oh-my-opencode", "lazycodex"]
 
 // Pre-rename Codex Light installs wrote `omo` as a generated shell wrapper into ~/.local/bin, not as a
 // package-manager link. The Light installer retires it by this marker; the cache path names the version.

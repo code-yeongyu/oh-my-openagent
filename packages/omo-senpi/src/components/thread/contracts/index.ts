@@ -4,8 +4,10 @@ export {
   THREAD_MESSAGE_MAX_BYTES,
   THREAD_READ_DEFAULT_BYTES,
   THREAD_READ_MAX_BYTES,
-  THREAD_SUMMARY_MAX_LENGTH,
+  THREAD_TAIL_DEFAULT_ITEMS,
+  THREAD_TAIL_MAX_ITEMS,
   ThreadDeliveryMode,
+  DEFAULT_THREAD_DELIVERY,
 } from "./fields"
 export * from "./params"
 export * from "./parse"
