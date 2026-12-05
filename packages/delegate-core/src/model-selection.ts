@@ -1,5 +1,6 @@
 import {
   fuzzyMatchModel,
+  matchFallbackRungOnProvider,
   normalizeModel,
   parseModelString,
   parseVariantFromModelID,
@@ -263,9 +264,7 @@ export function resolveModelForDelegateTask(
           // A listed provider may publish the rung id as the chain spells it rather than transformed
           // (kimi-coding/kimi-k3 for a kimi-k3 rung); both spellings stay on this provider.
           const candidateIds = transformedModelId === entryModelId ? [entryModelId] : [transformedModelId, entryModelId]
-          const match = candidateIds
-            .map((modelId) => fuzzyMatchModel(`${provider}/${modelId}`, new Set(input.availableModels), [provider]))
-            .find((candidate) => candidate !== null)
+          const match = matchFallbackRungOnProvider(entry.model, provider, new Set(input.availableModels), candidateIds)
           if (match) {
             if (explicitHighModel && entry.variant === "high" && match === explicitHighBaseModel) {
               return { model: explicitHighModel, fallbackEntry: entry, matchedFallback: true }
