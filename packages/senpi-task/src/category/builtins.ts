@@ -1,4 +1,5 @@
 import { transformModelForProvider, type DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
+import { newestFamilyModelOnProvider } from "@oh-my-opencode/model-core"
 import type { OmoCategoryConfig } from "@oh-my-opencode/omo-config-core"
 
 import { ANTHROPIC_CATEGORIES } from "./anthropic-categories"
@@ -63,16 +64,19 @@ function categoryChainProviders(categoryName: string): readonly string[] {
 // tables spell it (claude-fable-5-1) or through the provider-specific id transform delegate-core
 // applies at resolution time (github-copilot: claude-fable-5.1, kimi-coding: k3). The provider is
 // part of the check: a gateway re-publishing the model (openrouter/anthropic/claude-opus-5.5) serves
-// no builtin rung, because a builtin chain resolves only on the providers it lists (#9146).
+// no builtin rung, because a builtin chain resolves only on the providers it lists (#9146). A model that
+// names the latest member of its family is also served by a newer GA member of that family (#16240),
+// matched by an anchored pattern, so `gpt-6.2-sol` is never served by a `-sol-fast` id (#14155).
 function providerServesModel(provider: string, model: string, availableModels: ReadonlySet<string>): boolean {
   return (
     availableModels.has(`${provider}/${model}`) ||
-    availableModels.has(`${provider}/${transformModelForProvider(provider, model)}`)
+    availableModels.has(`${provider}/${transformModelForProvider(provider, model)}`) ||
+    newestFamilyModelOnProvider(model, provider, availableModels) !== null
   )
 }
 
 // `availableModels` holds live registry models as `provider/id`. A gate opens only when a provider
-// this category's chain lists serves a gate model; family and version comparison stays exact.
+// this category's chain lists serves a gate model, exactly or as a newer GA member of its family.
 export function isCategoryGateSatisfied(
   categoryName: string,
   hasExplicitUserConfig: boolean,
