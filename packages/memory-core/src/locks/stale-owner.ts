@@ -6,7 +6,7 @@ import type { LockRecord } from "./lock-record"
 import { isSameOwner, readOwner, releaseLock, type OwnerSnapshot } from "./lock-owner"
 import { getPidLiveness, getProcessStartIdentity, startIdentitiesConflict } from "./process-identity"
 import { recordProvenDeadTakeover } from "./proven-dead-takeovers"
-import { isUnlinkSharingError, publishExclusive } from "./publish"
+import { currentCandidateFs, isUnlinkSharingError, publishExclusive } from "./publish"
 
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
@@ -131,6 +131,12 @@ export async function recoverStaleOwner(
     } catch (error) {
       // The proven-dead primary vanished between the fence read and this unlink (Windows CI,
       // #11644): it is already reclaimed. Every other failure still surfaces.
+      // A dead record can still be its live owner's to release: a counting lease retained for a
+      // child records the child's pid, so once the child exits its supervisor releases a record this
+      // contender has just proven dead (#12089). A Windows sharing error means that release (or a
+      // reader) still holds the file open or delete-pending: the race is lost, nothing is reclaimed,
+      // and the next poll sees the lock free or still held.
+      if (isUnlinkSharingError(error, currentCandidateFs().isSharingError)) return false
       if (errorCode(error) !== "ENOENT") throw error
     }
     // Record the reclaimed previous owner so consumers that gate on dead-owner evidence (the
