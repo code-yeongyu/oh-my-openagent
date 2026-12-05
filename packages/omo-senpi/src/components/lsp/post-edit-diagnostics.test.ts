@@ -3,12 +3,7 @@ import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-e
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
-import {
-  createLspComponent,
-  createLspDiagnosticsRunner,
-  createLspPostEditSessionState,
-  handlePostEditDiagnosticsToolResult,
-} from "./index"
+import { createLspComponent, createLspPostEditSessionState, handlePostEditDiagnosticsToolResult } from "./index"
 
 interface WidgetCall {
   readonly key: string
@@ -53,12 +48,16 @@ function setup(): TestContext {
 describe("omo-senpi lsp post-edit diagnostics", () => {
   it("reports a freshness timeout without asking the model to fix the edited file (#9271)", async () => {
     const message = "The server has not published diagnostics for this edit."
-    const run = createLspDiagnosticsRunner("/session/project", async () => ({
-      content: [{ type: "text", text: message }],
-      details: { errorKind: "freshness_timeout" },
-    }))
-    const result = await handlePostEditDiagnosticsToolResult(mutationEvent("src/file.ts"), sessionContext("s"), run)
-    const feedback = result?.content?.at(-1)?.text
+    const { pi, ctx } = setup()
+    createLspComponent({
+      callDaemonTool: async () => ({
+        content: [{ type: "text", text: message }],
+        details: { errorKind: "freshness_timeout" },
+      }),
+    }).register(pi, ctx)
+
+    const result = await pi.dispatch("tool_result", mutationEvent("src/file.ts"), sessionContext("s"))
+    const feedback = JSON.stringify(result)
     expect(feedback).toContain(message)
     expect(feedback).not.toContain("please fix")
   })
