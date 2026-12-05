@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:4d973c8c42b2c3a4aef661365eb9dcdbed3be8996c844c9148ddd94e6a085c66:1ad7188a2b5274499af00d222b238a36705cc14aa7ba50d709363bc439bff1db
+// omo-codex-install:415137e62f935ef1fb4cbb7b28251b4a312fc6ba9006d325d7e78a7ce783973a:64570aae9f61e1190cd926c29896d9a8ddaba0f188fb5125086eba9b0f4ed11e
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19899,8 +19899,9 @@ function hasCommandShimHeader(content) {
 `, 2)[1]?.trimEnd() === COMMAND_SHIM_MARKER;
 }
 function windowsNodeDiscoveryLines() {
+  const skip = "if not defined OMO_NODE_BINARY goto omo_node_from_path";
   return [
-    "setlocal EnableExtensions EnableDelayedExpansion",
+    "setlocal EnableExtensions DisableDelayedExpansion",
     'set "OMO_NODE_BINARY="',
     'set "OMO_NODE_REPL_NODE_PATH=%NODE_REPL_NODE_PATH%"',
     'if exist "%CODEX_HOME%\\config.toml" (',
@@ -19908,14 +19909,17 @@ function windowsNodeDiscoveryLines() {
     '    set "OMO_NODE_REPL_NODE_PATH=%%B"',
     "  )",
     ")",
-    "if defined OMO_NODE_REPL_NODE_PATH (",
-    '  set "OMO_NODE_BINARY=!OMO_NODE_REPL_NODE_PATH!"',
-    '  for /f "tokens=* delims= " %%N in ("!OMO_NODE_BINARY!") do set "OMO_NODE_BINARY=%%N"',
-    `  if "!OMO_NODE_BINARY:~0,1!"=="'" set "OMO_NODE_BINARY=!OMO_NODE_BINARY:~1!"`,
-    `  if "!OMO_NODE_BINARY:~-1!"=="'" set "OMO_NODE_BINARY=!OMO_NODE_BINARY:~0,-1!"`,
-    '  set "OMO_NODE_BINARY=!OMO_NODE_BINARY:"=!"',
-    '  if defined OMO_NODE_BINARY if not exist "!OMO_NODE_BINARY!" set "OMO_NODE_BINARY="',
-    ")",
+    "if not defined OMO_NODE_REPL_NODE_PATH goto omo_node_from_path",
+    'set "OMO_NODE_BINARY=%OMO_NODE_REPL_NODE_PATH:"=%"',
+    skip,
+    'for /f "tokens=* delims= " %%N in ("%OMO_NODE_BINARY%") do set "OMO_NODE_BINARY=%%N"',
+    skip,
+    `if "%OMO_NODE_BINARY:~0,1%"=="'" set "OMO_NODE_BINARY=%OMO_NODE_BINARY:~1%"`,
+    skip,
+    `if "%OMO_NODE_BINARY:~-1%"=="'" set "OMO_NODE_BINARY=%OMO_NODE_BINARY:~0,-1%"`,
+    skip,
+    'if not exist "%OMO_NODE_BINARY%" set "OMO_NODE_BINARY="',
+    ":omo_node_from_path",
     'if not defined OMO_NODE_BINARY where node >nul 2>nul && set "OMO_NODE_BINARY=node"'
   ];
 }
