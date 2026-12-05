@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { getClaudeConfigDir } from "./claude-config-dir"
 
@@ -17,7 +17,7 @@ describe("getClaudeConfigDir", () => {
 
     const result = getClaudeConfigDir()
 
-    expect(result).toBe(join(homedir(), ".claude"))
+    expect(result).toBe(join(userHomeDir(), ".claude"))
   })
 
   test("returns ~/.claude when env var is empty string", () => {
@@ -25,7 +25,7 @@ describe("getClaudeConfigDir", () => {
 
     const result = getClaudeConfigDir()
 
-    expect(result).toBe(join(homedir(), ".claude"))
+    expect(result).toBe(join(userHomeDir(), ".claude"))
   })
 
   test("handles absolute paths with trailing slash", () => {

@@ -147,7 +147,7 @@ const NAMED_CHROMATIC = new Set([
 
 const CHROMA_THRESHOLD = 0.2
 
-export function classifyName(name: string): ColorClass {
+function classifyName(name: string): ColorClass {
   const parts = name
     .toLowerCase()
     .replace(/^-+/, "")

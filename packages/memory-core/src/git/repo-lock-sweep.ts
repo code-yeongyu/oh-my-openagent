@@ -36,7 +36,8 @@ export interface GitLockSweepReport {
 }
 
 const KEPT_REASON_TEXT: Record<KeptGitLockReason, string> = {
-  "owner-not-proven-dead": "the process that last held the memory-write lock cannot be proven dead",
+  "owner-not-proven-dead":
+    "its owner is unknown: this session did not take the memory-write lock over from a writer proven dead, so another git process may own it",
   "repo-in-use": "a live process is still working in the repository, or that could not be ruled out",
   "changed-during-settle": "it changed while it was being checked, so a git process is still using it",
   "open-holder": "a process holds it open, or open holders could not be determined",
