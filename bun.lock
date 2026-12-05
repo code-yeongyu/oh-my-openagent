@@ -78,7 +78,7 @@
         "knip": "6.43.0",
         "libsodium-wrappers": "^0.8.4",
         "node-pty": "^1.1.0",
-        "omowright": "^0.3.18",
+        "omowright": "^0.3.19",
         "oxc-parser": "0.148.0",
         "oxlint": "1.89.0",
         "picocolors": "^1.1.1",
@@ -1858,7 +1858,7 @@
 
     "omo-ai": ["omo-ai@workspace:packages/omo-native"],
 
-    "omowright": ["omowright@0.3.18", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-0LWwEs3qiHLmZdeoE1UjgyIez2PEm3UEfa2UOK4+U9v0BgE1oQiVn7fsjRs26m/8CpqJb0wiCSz0NLiGGwfChg=="],
+    "omowright": ["omowright@0.3.19", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-oXnlUOPl9s1QiKPLlmuQkiKMXJfe7w07g7ZpsGN2P/DqYIGgRnffsg2148h9y/GOQojpExeYcBVCHg3lmJ8NLw=="],
 
     "on-finished": ["on-finished@2.4.1", "", { "dependencies": { "ee-first": "1.1.1" } }, "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg=="],
 
