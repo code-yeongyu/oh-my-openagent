@@ -8,6 +8,7 @@ import type { ThreadThinkingLevel } from "./results"
 type DeliveryMode = "auto" | "steer" | "follow_up"
 
 export type ThreadCreateInput = {
+  deadline_ms?: number
   resume?: true
   all_scope?: boolean
   thread?: string
@@ -37,6 +38,7 @@ export type ThreadListInput = {
 }
 
 export type ThreadReadInput = {
+  deadline_ms?: number
   thread: string
   delivery_id?: string
   cursor?: string
@@ -49,6 +51,7 @@ export type ThreadReadInput = {
 }
 
 export type ThreadSendInput = {
+  deadline_ms?: number
   thread: string
   message: string
   delivery?: DeliveryMode
@@ -79,6 +82,7 @@ export type ThreadCloseInput = {
 }
 
 export type ThreadHandoffInput = {
+  deadline_ms?: number
   thread: string
   match?: "exact" | "fuzzy"
   message: string
@@ -108,7 +112,7 @@ export type ThreadSetModelInput = {
 
 export type ThreadSetReasoningInput = {
   thread: string
-  level: ThreadThinkingLevel
+  reasoning: ThreadThinkingLevel
   scope?: "session" | "turn"
   all_scope?: boolean
   idempotency_key?: string

@@ -1,0 +1,272 @@
+[
+  {
+    "inventory": "legacy",
+    "id": "sdk rename | here live",
+    "before": {
+      "result": {
+        "kind": "error",
+        "error": {
+          "code": "internal_error",
+          "message": "Thread operation failed: not used by locate",
+          "next_action": "Run omo thread list and retry after checking the target."
+        }
+      },
+      "attempts": 1,
+      "sent": []
+    },
+    "after": {
+      "result": {
+        "kind": "error",
+        "error": {
+          "code": "internal_error",
+          "message": "The thread operation failed unexpectedly.",
+          "next_action": "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target."
+        }
+      },
+      "attempts": 1,
+      "sent": []
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk rename | another live here",
+    "before": {
+      "result": {
+        "kind": "error",
+        "error": {
+          "code": "internal_error",
+          "message": "Thread operation failed: not used by locate",
+          "next_action": "Run omo thread list and retry after checking the target."
+        }
+      },
+      "attempts": 1,
+      "sent": []
+    },
+    "after": {
+      "result": {
+        "kind": "error",
+        "error": {
+          "code": "internal_error",
+          "message": "The thread operation failed unexpectedly.",
+          "next_action": "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target."
+        }
+      },
+      "attempts": 1,
+      "sent": []
+    }
+  },
+  {
+    "inventory": "address",
+    "id": "handoff fuzzy | exact prefix twin",
+    "before": {
+      "result": {
+        "kind": "error",
+        "code": "not_found",
+        "message": "No thread scored close enough to \"0bb00001\" (best 0.000).",
+        "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value, or retry with a longer, more distinctive query.",
+        "details": {
+          "kind": "thread"
+        }
+      },
+      "sent": []
+    },
+    "after": {
+      "result": {
+        "kind": "error",
+        "code": "ambiguous_target",
+        "message": "2 threads have an id starting with \"0bb00001\".",
+        "next_action": "Pass a longer prefix or the exact thread value from the candidates.",
+        "details": {
+          "kind": "thread",
+          "candidates": [
+            {
+              "thread": "0bb00001-0000-4000-8000-000000000001",
+              "name": "beta",
+              "cwd": "/work/b",
+              "preview": "",
+              "updatedAt": "2023-11-14T22:13:20.000Z",
+              "state": "live",
+              "device": "b7c41e09d2a64f1e",
+              "address": "b7c41e09d2a64f1e/0bb00001-0000-4000-8000-000000000001",
+              "device_name": "Studio Laptop"
+            },
+            {
+              "thread": "0bb00001-ffff-4000-8000-00000000000f",
+              "name": "beta twin",
+              "cwd": "/work/b",
+              "preview": "",
+              "updatedAt": "2023-11-14T22:13:20.000Z",
+              "state": "live",
+              "device": "b7c41e09d2a64f1e",
+              "address": "b7c41e09d2a64f1e/0bb00001-ffff-4000-8000-00000000000f",
+              "device_name": "Studio Laptop"
+            }
+          ]
+        },
+        "candidates": [
+          {
+            "thread": "0bb00001-0000-4000-8000-000000000001",
+            "name": "beta",
+            "cwd": "/work/b",
+            "preview": "",
+            "updatedAt": "2023-11-14T22:13:20.000Z",
+            "state": "live",
+            "device": "b7c41e09d2a64f1e",
+            "address": "b7c41e09d2a64f1e/0bb00001-0000-4000-8000-000000000001",
+            "device_name": "Studio Laptop"
+          },
+          {
+            "thread": "0bb00001-ffff-4000-8000-00000000000f",
+            "name": "beta twin",
+            "cwd": "/work/b",
+            "preview": "",
+            "updatedAt": "2023-11-14T22:13:20.000Z",
+            "state": "live",
+            "device": "b7c41e09d2a64f1e",
+            "address": "b7c41e09d2a64f1e/0bb00001-ffff-4000-8000-00000000000f",
+            "device_name": "Studio Laptop"
+          }
+        ]
+      },
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "model dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ anthropic/claude",
+    "before": {
+      "code": 0,
+      "out": [
+        "dev-peer-1/0bb00001-0000-7000-8000-000000000001 now uses anthropic/claude."
+      ],
+      "err": [],
+      "sent": [
+        "get_available_models",
+        "set_model"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [],
+      "err": [
+        "omo remote: The thread has no live owner.",
+        "Retry when the target is live."
+      ],
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "model dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ anthropic/claude --json",
+    "before": {
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"model\":\"anthropic/claude\"}"
+      ],
+      "err": [],
+      "sent": [
+        "get_available_models",
+        "set_model"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [
+        "{\"kind\":\"error\",\"code\":\"not_resumable\",\"message\":\"The thread has no live owner.\",\"next_action\":\"Retry when the target is live.\"}"
+      ],
+      "err": [],
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "interrupt dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+    "before": {
+      "code": 0,
+      "out": [
+        "Interrupted dev-peer-1/0bb00001-0000-7000-8000-000000000001.",
+        "Background jobs that turn started were left running: the engine on dev-peer-1/0bb00001-0000-7000-8000-000000000001 cannot stop them."
+      ],
+      "err": [],
+      "sent": [
+        "interrupt"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [],
+      "err": [
+        "omo remote: The thread has no live owner.",
+        "Retry when the target is live."
+      ],
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "interrupt dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ --json",
+    "before": {
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"turn_id\":\"7\",\"interrupted\":true,\"background\":{\"status\":\"not_supported\"},\"device\":\"dev-peer-1\"}"
+      ],
+      "err": [],
+      "sent": [
+        "interrupt"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [
+        "{\"kind\":\"error\",\"code\":\"not_resumable\",\"message\":\"The thread has no live owner.\",\"next_action\":\"Retry when the target is live.\"}"
+      ],
+      "err": [],
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "close dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+    "before": {
+      "code": 0,
+      "out": [
+        "Closed dev-peer-1/0bb00001-0000-7000-8000-000000000001."
+      ],
+      "err": [],
+      "sent": [
+        "unload_session"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [],
+      "err": [
+        "omo remote: The thread has no live owner.",
+        "Retry when the target is live."
+      ],
+      "sent": []
+    }
+  },
+  {
+    "inventory": "ended-cli",
+    "id": "close dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ --json",
+    "before": {
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"closed\":true,\"dropped_deliveries\":[]}"
+      ],
+      "err": [],
+      "sent": [
+        "unload_session"
+      ]
+    },
+    "after": {
+      "code": 1,
+      "out": [
+        "{\"kind\":\"error\",\"code\":\"not_resumable\",\"message\":\"The thread has no live owner.\",\"next_action\":\"Retry when the target is live.\"}"
+      ],
+      "err": [],
+      "sent": []
+    }
+  }
+]

@@ -105,9 +105,10 @@ function unknownFieldScenarios(rows: readonly Row[]): ToolScenario[] {
       if (!entry.name.startsWith("thread_") || out.has(entry.name)) continue
       const args: Record<string, unknown> = { unknown_field: 1 }
       for (const field of schemas[entry.name]?.required ?? []) {
-        if (!(field in REQUIRED_SAMPLES))
+        const spelling = entry.name === "thread_set_reasoning" && field === "reasoning" ? "level" : field
+        if (!(spelling in REQUIRED_SAMPLES))
           throw new Error(`scenarios.ts: ${entry.name} requires ${field}, which REQUIRED_SAMPLES has no sample for`)
-        args[field] = REQUIRED_SAMPLES[field]
+        args[spelling] = REQUIRED_SAMPLES[spelling]
       }
       out.set(entry.name, tool(`unknown-field-${entry.name}`, row.id, entry.name, args))
     }

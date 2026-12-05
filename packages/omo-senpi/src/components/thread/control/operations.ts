@@ -290,7 +290,7 @@ async function restoreModelState(
 
 export async function setThinkingLevelOn(
   control: SessionControl,
-  level: ThreadSetReasoningInput["level"],
+  level: ThreadSetReasoningInput["reasoning"],
   scope: ThreadSetReasoningInput["scope"],
 ): Promise<ThreadToolResult> {
   const refusal = await applyThinkingLevel(control, level)

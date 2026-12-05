@@ -2,6 +2,59 @@
   "domain": "deviceService",
   "rows": [
     {
+      "id": "deviceService.endpoints",
+      "kind": "capability",
+      "sdk": "deviceService.endpoints",
+      "today": "yes",
+      "slices": ["A2a"],
+      "input": { "properties": {}, "required": [] },
+      "cli": [{
+        "edition": "native",
+        "via": "launcher",
+        "route": ["remote", "endpoints"],
+        "flags": { "--json": "render" },
+        "positionals": {},
+        "values": []
+      }],
+      "tool": [],
+      "planned": {},
+      "omitted": { "tool": "SDK read available in eval; withdrawal is person or script only" },
+      "projection": {},
+      "scenarios": {
+        "effect": ["deviceService.endpoints/registered-directories"],
+        "refusal": ["deviceService.endpoints/service-absent", "deviceService.endpoints/cancelled", "deviceService.endpoints/timeout"]
+      },
+      "modules": ["script/sdk-parity/runs/devices.ts"]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint",
+      "kind": "capability",
+      "sdk": "deviceService.unregisterEndpoint",
+      "today": "yes",
+      "slices": ["A2a"],
+      "input": {
+        "properties": { "agentDir": { "type": "string", "minLength": 1 }, "force": { "type": "boolean" } },
+        "required": ["agentDir"]
+      },
+      "cli": [{
+        "edition": "native",
+        "via": "launcher",
+        "route": ["remote", "endpoints", "forget"],
+        "flags": { "--json": "render", "--force": "force=true" },
+        "positionals": { "agent-dir": "agentDir" },
+        "values": []
+      }],
+      "tool": [],
+      "planned": {},
+      "omitted": { "tool": "SDK read available in eval; withdrawal is person or script only" },
+      "projection": {},
+      "scenarios": {
+        "effect": ["deviceService.unregisterEndpoint/listed-directory", "deviceService.unregisterEndpoint/forced-own-directory"],
+        "refusal": ["deviceService.unregisterEndpoint/own-directory", "deviceService.unregisterEndpoint/unlisted-directory", "deviceService.unregisterEndpoint/cancelled", "deviceService.unregisterEndpoint/timeout", "deviceService.unregisterEndpoint/service-switch-refuses-connector", "deviceService.unregisterEndpoint/service-switch-refuses-session", "deviceService.unregisterEndpoint/service-switch-refuses-service"]
+      },
+      "modules": ["script/sdk-parity/runs/devices.ts"]
+    },
+    {
       "id": "deviceService.bootstrap",
       "kind": "capability",
       "sdk": "deviceService.bootstrap",
@@ -380,9 +433,151 @@
         "refusal": []
       },
       "modules": []
+    },
+    {
+      "id": "deviceService.topics.send",
+      "sdk": "deviceService.topics.send",
+      "kind": "capability",
+      "today": "yes",
+      "slices": [
+        "A2a"
+      ],
+      "tool": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "remote",
+            "topic",
+            "send"
+          ],
+          "flags": {
+            "--json": "render"
+          },
+          "positionals": {
+            "device": "device",
+            "topic": "topic",
+            "body": "body"
+          },
+          "values": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: an agent session has thread_send and no raw application-topic path (security design 4.2)"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "deviceService.topics.send/appends-to-device-inbox"
+        ],
+        "refusal": [
+          "deviceService.topics.send/service-topics-refuses-connector",
+          "deviceService.topics.send/service-topics-refuses-session",
+          "deviceService.topics.send/service-topics-refuses-service"
+        ]
+      },
+      "modules": [],
+      "input": {
+        "properties": {
+          "device": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "body": {}
+        },
+        "required": [
+          "device",
+          "topic",
+          "body"
+        ]
+      }
+    },
+    {
+      "id": "deviceService.topics.subscribe",
+      "sdk": "deviceService.topics.subscribe",
+      "kind": "capability",
+      "today": "yes",
+      "slices": [
+        "A2a"
+      ],
+      "tool": [],
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "remote",
+            "topic",
+            "watch"
+          ],
+          "flags": {
+            "--json": "render",
+            "--after": "afterSeq",
+            "--count": "process"
+          },
+          "positionals": {
+            "topic": "topic"
+          },
+          "values": []
+        }
+      ],
+      "planned": {},
+      "omitted": {
+        "tool": "Tool omitted: an agent session has thread_send and no raw application-topic path (security design 4.2)"
+      },
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "deviceService.topics.subscribe/proves-service-then-registers"
+        ],
+        "refusal": [
+          "deviceService.topics.subscribe/service-topics-refuses-connector",
+          "deviceService.topics.subscribe/service-topics-refuses-session",
+          "deviceService.topics.subscribe/service-topics-refuses-service"
+        ]
+      },
+      "modules": [],
+      "input": {
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "afterSeq": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      }
     }
   ],
   "tables": [
+    {
+      "table": "6.5",
+      "position": 6,
+      "ids": ["deviceService.endpoints", "deviceService.unregisterEndpoint"],
+      "cells": [
+        "`deviceService.endpoints()`, `.unregisterEndpoint({ agentDir, force? })`",
+        "`omo remote endpoints [forget <agent-dir> [--force]]`",
+        "none",
+        "yes: service registration inventory and exact withdrawal",
+        "SDK read available in eval; withdrawal is person or script only",
+        "A2a"
+      ]
+    },
     {
       "table": "6.5",
       "position": 1,
@@ -459,6 +654,22 @@
         "none",
         "partial: remote module, `admin.ts`",
         "Tool omitted: it downloads and installs a service",
+        "A2a"
+      ]
+    },
+    {
+      "table": "6.5",
+      "position": 6,
+      "ids": [
+        "deviceService.topics.send",
+        "deviceService.topics.subscribe"
+      ],
+      "cells": [
+        "`deviceService.topics.send({ device, topic, body })`, `.topics.subscribe({ topic, afterSeq? })` (application topics on the device service's inbox, #16192), person and script only",
+        "`omo remote topic send <device> <topic> <json\\|->`; `omo remote topic watch <topic> [--after SEQ] [--count N]`",
+        "none",
+        "yes",
+        "Tool omitted: an agent session has thread_send and no raw application-topic path",
         "A2a"
       ]
     }

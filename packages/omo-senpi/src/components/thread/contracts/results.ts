@@ -178,6 +178,8 @@ export type ThreadDelivery =
  * endpoint internal (#14044): only the SDK's send (`endpoint_kind`, for `omo thread send` and connectors) reports it.
  */
 export type ThreadGatewayDeliveryFacts = {
+  /** Fields the sender supplied but the engine did not carry (amendment 24); never their contents. */
+  readonly not_carried?: readonly ["summary"]
   readonly outcome?: ReceiptOutcome
   readonly delivery_id?: string
   readonly effective_mode?: "auto" | "start" | "steer" | "follow_up"

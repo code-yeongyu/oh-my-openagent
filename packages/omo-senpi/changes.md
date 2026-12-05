@@ -1,3 +1,14 @@
+## 2026-12-04 - Application topics on the omo SDK (#16192)
+
+The topic core (`components/remote/topics.ts`) runs on a device-service connection of its own, the one `devices.list` reads through, and ships as the lazily loaded runtime file `runtime/omo-sdk/topics.js` (row `topics`), so the root, the sign-in file and the threads file carry none of it. A subscription first proves the device service with `device.info`, so a device with no service answers `host_unavailable` instead of a subscription that never receives anything. A stream call behind an asynchronous gate now answers its stream synchronously (`root/assemble.ts`).
+
+## 2026-12-04 - Expose registered endpoint inventory and withdrawal (#16194)
+
+The SDK reuses the device service's registered-directory operations, normalizes
+the requested path against the listing and sends its original spelling.
+Unlisted directories and unforced withdrawal of the current directory are
+refused. Existing service-read and service-switch authority groups apply.
+
 ## 2026-11-30 - enroll under a person's enrollment grant (#15762)
 
 `src/components/omo-sdk/enroll/`: `EnrollWithInvite` takes `grant`, `session` and `provider`; the invite step spends the grant through the new `spendGrant` port (the mint's signing path, `withSigningKey` lending the key to the signature alone) and, with no device name, reads the grant's prefix through `grantNamePrefix`. `grant-revoke.ts` (`revokeUnderGrant`, in the enroll runtime file only) revokes a device enrolled under a grant in the same session; no root call serves it yet. The root gains the three input fields, six registry codes and the `enroll-grant` matrix line, which the agent-session gate exempts by the r3 LEAD's ruling. The wire code is service-auth's: `spendEnrollmentGrant` (`device-invite-mint.ts`) shares the mint's signed request and refusal reading, `device-invite.ts` adds the spend transcript (`omo-enrollment-grant-spend/v1`), and `enrollment-grant.ts` reads a grant's prefix and calls the scoped revoke `POST /v1/account/enrollment-grants/:id/devices/:deviceId/revoke` with the spend's session.
