@@ -55,6 +55,7 @@ describe("projectItemOps", () => {
     expect(out).toEqual({
       owner: "acme",
       number: 5,
+      truncated: false,
       items: [
         {
           id: "PVTI_1",

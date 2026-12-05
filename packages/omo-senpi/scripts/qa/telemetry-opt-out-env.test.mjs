@@ -131,7 +131,9 @@ describe("the QA helper never ships", () => {
   test("#given a win32 path api #when a leaking shipped file has a backslash in its name #then it is reported with forward slashes", () => {
     const root = mkdtempSync(join(tmpdir(), "qa-helper-ship-win32-"))
     try {
-      mkdirSync(join(root, "extensions"))
+      // On a win32 file system the backslash is a separator, so its parent must exist; on POSIX the name keeps the
+      // backslash and this directory stays empty (#15784).
+      mkdirSync(join(root, "extensions", "side"), { recursive: true })
       writeFileSync(join(root, "extensions", "clean.js"), "export const clean = true\n")
       writeFileSync(join(root, "extensions", "side\\car.js"), "const env = withTelemetryOptOut(process.env)\n")
       expect(shippedHelperReferences(root, { relative: win32.relative, sep: win32.sep })).toEqual({

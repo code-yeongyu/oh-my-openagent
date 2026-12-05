@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:8dbc84e10efa46144c019eb54f7e03c7858ebc72d04d38fb1bdd5dd5bdc15f66:dd2d36ce771123378c3e3847ee656319bf656cfff2bf12ed54a212a84c8866bc
+// omo-codex-install:4d973c8c42b2c3a4aef661365eb9dcdbed3be8996c844c9148ddd94e6a085c66:1ad7188a2b5274499af00d222b238a36705cc14aa7ba50d709363bc439bff1db
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -3271,7 +3271,7 @@ function isBackEdge(ctx, value) {
   const backEdges = ctx[STATE]?.backEdges;
   return backEdges !== undefined && isRef(value) && backEdges.has(value);
 }
-var $ZodCyclicError, STATE = "~memo", NO_ISSUES, recursive, NONE = 0, ASSUMED = 1, PROVEN = 2, handoff, open, memo;
+var $ZodCyclicError, STATE = "~memo", NO_ISSUES, recursive, NONE = 0, ASSUMED = 1, PROVEN = 2, handoff, open2, memo;
 var init_memoizer = __esm(() => {
   init_util();
   $ZodCyclicError = class $ZodCyclicError extends Error {
@@ -3282,7 +3282,7 @@ var init_memoizer = __esm(() => {
   };
   NO_ISSUES = [];
   recursive = /* @__PURE__ */ new WeakMap;
-  open = [];
+  open2 = [];
   memo = {
     alloc(_inst, payload, empty) {
       const bucket = handoff;
@@ -3291,7 +3291,7 @@ var init_memoizer = __esm(() => {
       handoff = undefined;
       const entry = { value: empty, issues: null };
       bucket.set(payload.value, entry);
-      open.push(entry);
+      open2.push(entry);
       return empty;
     },
     guard(inst) {
@@ -3362,10 +3362,10 @@ var init_memoizer = __esm(() => {
             return payload;
           }
           handoff = bucket;
-          const depth = open.length;
+          const depth = open2.length;
           const result = base(payload, ctx);
           handoff = undefined;
-          const entry = open.length > depth ? open.pop() : undefined;
+          const entry = open2.length > depth ? open2.pop() : undefined;
           if (result instanceof Promise) {
             return result.then((r) => {
               if (entry)
@@ -6428,6 +6428,15 @@ var init_keyword_detector = __esm(() => {
   });
 });
 
+// packages/omo-config-core/src/schema/github-cli-reminder.ts
+var OmoGithubCliReminderSettingsSchema;
+var init_github_cli_reminder = __esm(() => {
+  init_zod();
+  OmoGithubCliReminderSettingsSchema = object({
+    enabled: boolean2().optional()
+  }).strict();
+});
+
 // packages/omo-config-core/src/schema/harness.ts
 var HARNESS_IDS, OMO_CONFIG_HARNESS_IDS, OmoHarnessIdSchema, OMO_CONFIG_LEGACY_HARNESS_ALIASES, OMO_CONFIG_LEGACY_HARNESS_IDS;
 var init_harness = __esm(() => {
@@ -7117,6 +7126,7 @@ var init_config = __esm(() => {
   init_computer();
   init_git_master();
   init_keyword_detector();
+  init_github_cli_reminder();
   init_memory();
   init_model_catalog();
   init_model_pad();
@@ -7156,6 +7166,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional()
   }).strict();
   OmoConfigProfileSchema = object({
@@ -7180,6 +7191,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7209,6 +7221,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7241,6 +7254,7 @@ var init_config = __esm(() => {
     disabled_skills: OmoDisabledSkillsSchema.optional(),
     enabled_skills: OmoEnabledSkillsSchema.optional(),
     keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -7372,6 +7386,7 @@ var init_schema = __esm(() => {
   init_git_master();
   init_harness();
   init_keyword_detector();
+  init_github_cli_reminder();
   init_legacy_category_names();
   init_legacy_harness_names();
   init_memory();
@@ -8290,7 +8305,7 @@ var init_types = __esm(() => {
 });
 
 // packages/omo-config-core/src/loader/agent-dir-only.ts
-import { join as join19, resolve as resolve7 } from "node:path";
+import { join as join20, resolve as resolve8 } from "node:path";
 function envFlag(value) {
   switch (value?.trim().toLowerCase()) {
     case "1":
@@ -8311,7 +8326,7 @@ function explicitAgentDir(env = process.env) {
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim();
     if (configured)
-      return resolve7(configured);
+      return resolve8(configured);
   }
   return;
 }
@@ -8326,7 +8341,7 @@ function resolveAgentDirOnly(options) {
   if (agentDir === undefined)
     return false;
   const fileSystem = options.fileSystem ?? DEFAULT_READ_FILE_SYSTEM;
-  const file = [join19(agentDir, "settings.jsonc"), join19(agentDir, "settings.json")].find((path) => fileSystem.existsSync(path));
+  const file = [join20(agentDir, "settings.jsonc"), join20(agentDir, "settings.json")].find((path) => fileSystem.existsSync(path));
   if (file === undefined)
     return false;
   let raw;
@@ -8728,23 +8743,23 @@ var init_posix_path = () => {};
 
 // packages/omo-config-core/src/loader/paths.ts
 import { userInfo } from "node:os";
-import { dirname as dirname8, join as join20, posix, resolve as resolve8 } from "node:path";
+import { dirname as dirname8, join as join21, posix, resolve as resolve9 } from "node:path";
 function resolveHomeDir(env = process.env) {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd();
-  return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve8(homeDir));
+  return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
 }
 function resolveUserOmoConfigDirectory(env = process.env) {
   const agentDir = explicitAgentDir(env);
   if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir }))
     return agentDir;
-  return join20(resolveHomeDir(env), ".omo");
+  return join21(resolveHomeDir(env), ".omo");
 }
 function detectUserOmoJsonPath(env, fileSystem) {
   const configDir = resolveUserOmoConfigDirectory(env);
-  const jsoncPath = join20(configDir, "omo.jsonc");
+  const jsoncPath = join21(configDir, "omo.jsonc");
   if (fileSystem.existsSync(jsoncPath))
     return jsoncPath;
-  const jsonPath = join20(configDir, "omo.json");
+  const jsonPath = join21(configDir, "omo.json");
   return fileSystem.existsSync(jsonPath) ? jsonPath : jsoncPath;
 }
 function isSymlinkedProjectPath(path, fileSystem) {
@@ -8762,13 +8777,13 @@ function isLoadableProjectConfigFile(path, fileSystem) {
   return fileSystem.existsSync(path) && !isSymlinkedProjectPath(path, fileSystem);
 }
 function detectOmoJsonPath(dir, fileSystem) {
-  const omoDir = join20(dir, ".omo");
+  const omoDir = join21(dir, ".omo");
   if (isSymlinkedProjectPath(omoDir, fileSystem))
     return null;
-  const jsoncPath = join20(omoDir, "omo.jsonc");
+  const jsoncPath = join21(omoDir, "omo.jsonc");
   if (isLoadableProjectConfigFile(jsoncPath, fileSystem))
     return jsoncPath;
-  const jsonPath = join20(omoDir, "omo.json");
+  const jsonPath = join21(omoDir, "omo.json");
   return isLoadableProjectConfigFile(jsonPath, fileSystem) ? jsonPath : null;
 }
 function realpathOrSelf(path, fileSystem) {
@@ -8781,8 +8796,8 @@ function realpathOrSelf(path, fileSystem) {
   }
 }
 function findProjectConfigPathsFarthestFirst(cwd, homeDir, fileSystem, accountHomeDir = homeDir) {
-  const startDir = resolve8(cwd);
-  const boundaryDirs = [...new Set([resolve8(homeDir), resolve8(accountHomeDir)])];
+  const startDir = resolve9(cwd);
+  const boundaryDirs = [...new Set([resolve9(homeDir), resolve9(accountHomeDir)])];
   const realBoundaryDirs = new Set(boundaryDirs.map((path) => realpathOrSelf(path, fileSystem)));
   const nearestFirst = [];
   let currentDir = startDir;
@@ -9064,6 +9079,32 @@ var init_loader = __esm(() => {
   };
 });
 
+// packages/omo-config-core/src/loader/telemetry-switch.ts
+import { userInfo as userInfo2 } from "node:os";
+import { join as join22 } from "node:path";
+function isTelemetrySwitchedOffInUserConfig(env = process.env, fileSystem = DEFAULT_READ_FILE_SYSTEM) {
+  try {
+    const directory = join22(env.HOME ?? env.USERPROFILE ?? userInfo2().homedir, ".omo");
+    const jsoncPath = join22(directory, "omo.jsonc");
+    const path = fileSystem.existsSync(jsoncPath) ? jsoncPath : join22(directory, "omo.json");
+    if (!fileSystem.existsSync(path))
+      return false;
+    const { data } = parseJsoncSafe(fileSystem.readFileSync(path, "utf-8"));
+    if (data === null || typeof data !== "object" || Array.isArray(data))
+      return false;
+    const telemetry = data["telemetry"];
+    if (telemetry === null || typeof telemetry !== "object" || Array.isArray(telemetry))
+      return false;
+    return telemetry["enabled"] === false;
+  } catch {
+    return false;
+  }
+}
+var init_telemetry_switch = __esm(() => {
+  init_jsonc_parse();
+  init_types();
+});
+
 // packages/omo-config-core/src/loader/index.ts
 var init_loader2 = __esm(() => {
   init_agent_dir_only();
@@ -9073,6 +9114,7 @@ var init_loader2 = __esm(() => {
   init_merge();
   init_paths();
   init_resolution();
+  init_telemetry_switch();
   init_types();
 });
 
@@ -9299,9 +9341,9 @@ var init_atomic_write = __esm(() => {
 
 // packages/telemetry-core/src/day-claim.ts
 import { closeSync as closeSync2, mkdirSync as mkdirSync3, openSync as openSync2, readdirSync as readdirSync2, rmSync as rmSync2 } from "node:fs";
-import { join as join36 } from "node:path";
+import { join as join38 } from "node:path";
 function getTelemetryDayClaimFilePath(stateDir, dayUTC) {
-  return join36(stateDir, `${CLAIM_PREFIX}${dayUTC}${CLAIM_SUFFIX}`);
+  return join38(stateDir, `${CLAIM_PREFIX}${dayUTC}${CLAIM_SUFFIX}`);
 }
 function claimUtcDay(stateDir, dayUTC) {
   try {
@@ -9327,7 +9369,7 @@ function pruneSupersededClaims(stateDir, dayUTC) {
     if (!entry.startsWith(CLAIM_PREFIX) || !entry.endsWith(CLAIM_SUFFIX))
       continue;
     try {
-      rmSync2(join36(stateDir, entry), { force: true });
+      rmSync2(join38(stateDir, entry), { force: true });
     } catch {}
   }
 }
@@ -9336,20 +9378,20 @@ var init_day_claim = () => {};
 
 // packages/telemetry-core/src/activity-state.ts
 import { existsSync as existsSync6, mkdirSync as mkdirSync4, readFileSync as readFileSync4 } from "node:fs";
-import { basename as basename6, join as join37 } from "node:path";
+import { basename as basename6, join as join39 } from "node:path";
 function resolveTelemetryStateDir(product, options = {}) {
   const dataDir = resolveXdgDataDir(product.cacheDirName, {
     env: options.env,
     osProvider: options.osProvider
   });
-  const xdgStateDir = options.env?.XDG_DATA_HOME === undefined ? undefined : join37(options.env.XDG_DATA_HOME, product.cacheDirName);
+  const xdgStateDir = options.env?.XDG_DATA_HOME === undefined ? undefined : join39(options.env.XDG_DATA_HOME, product.cacheDirName);
   if (dataDir === xdgStateDir || xdgStateDir === undefined && basename6(dataDir) === product.cacheDirName) {
     return dataDir;
   }
-  return join37(dataDir, product.cacheDirName);
+  return join39(dataDir, product.cacheDirName);
 }
 function getTelemetryActivityStateFilePath(stateDir) {
-  return join37(stateDir, POSTHOG_ACTIVITY_STATE_FILE);
+  return join39(stateDir, POSTHOG_ACTIVITY_STATE_FILE);
 }
 function getDailyActiveCaptureState(input) {
   const dayUTC = getUtcDayString(input.now ?? new Date);
@@ -9430,9 +9472,9 @@ var init_consent_gated_fetch = () => {};
 
 // packages/telemetry-core/src/diagnostics.ts
 import { appendFileSync, existsSync as existsSync7, mkdirSync as mkdirSync5, readFileSync as readFileSync5 } from "node:fs";
-import { join as join38 } from "node:path";
+import { join as join40 } from "node:path";
 function getTelemetryDiagnosticsFilePath(diagnosticsDir) {
-  return join38(diagnosticsDir, DIAGNOSTICS_FILE_NAME);
+  return join40(diagnosticsDir, DIAGNOSTICS_FILE_NAME);
 }
 function writeTelemetryDiagnostic(input, options) {
   const now = options.now ?? new Date;
@@ -19165,6 +19207,9 @@ var init_telemetry_delivery_error = __esm(() => {
       this.status = status;
       this.permanent = status !== undefined && PERMANENT_STATUSES.has(status);
     }
+    static isPermanent(error) {
+      return error instanceof Error && error.name === "TelemetryDeliveryError" && Reflect.get(error, "permanent") === true;
+    }
   };
 });
 
@@ -19262,9 +19307,9 @@ var init_events = () => {};
 // packages/telemetry-core/src/install-id.ts
 import { createHash as createHash5, randomBytes } from "node:crypto";
 import { mkdirSync as mkdirSync6, readFileSync as readFileSync6, writeFileSync as writeFileSync3 } from "node:fs";
-import { dirname as dirname12, join as join39 } from "node:path";
+import { dirname as dirname12, join as join41 } from "node:path";
 function getTelemetryInstallDistinctId(stateDir) {
-  return createHash5("sha256").update(readOrCreateInstallId(join39(stateDir, TELEMETRY_INSTALL_ID_FILE_NAME))).digest("hex");
+  return createHash5("sha256").update(readOrCreateInstallId(join41(stateDir, TELEMETRY_INSTALL_ID_FILE_NAME))).digest("hex");
 }
 function readOrCreateInstallId(path) {
   const persisted = readInstallId(path);
@@ -19350,7 +19395,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.88",
+    version: "5.1.99",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -19439,6 +19484,8 @@ var init_data_path = __esm(() => {
 
 // packages/omo-codex/src/telemetry/config-gate.ts
 function isOmoConfigTelemetryEnabled(env = process.env) {
+  if (isTelemetrySwitchedOffInUserConfig(env))
+    return false;
   try {
     return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config);
   } catch {
@@ -19556,7 +19603,7 @@ var init_telemetry2 = __esm(() => {
 
 // packages/omo-codex/src/install/install-local-cli.ts
 import { readFile as readFile26 } from "node:fs/promises";
-import { dirname as dirname14, join as join44, resolve as resolve12 } from "node:path";
+import { dirname as dirname14, join as join46, resolve as resolve13 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/telemetry-core/src/install-disclosure.ts
@@ -19838,15 +19885,19 @@ var defaultRunCommand = async (command, args, options) => {
 
 // packages/omo-codex/src/install/install-codex.ts
 init_home_directory();
-import { join as join40, resolve as resolve11 } from "node:path";
+import { join as join42, resolve as resolve12 } from "node:path";
 import { existsSync as existsSync8 } from "node:fs";
 
 // packages/omo-codex/src/install/codex-cache-bins.ts
 import { chmod, lstat as lstat4, mkdir, readFile as readFile3, readdir as readdir2, readlink as readlink3, rm as rm3, stat as stat2, symlink, writeFile } from "node:fs/promises";
-import { basename, isAbsolute as isAbsolute2, join as join4, relative, resolve as resolve2, sep } from "node:path";
+import { basename, isAbsolute as isAbsolute2, join as join5, relative, resolve as resolve3, sep } from "node:path";
 
 // packages/omo-codex/src/install/codex-cache-command-shim.ts
 var COMMAND_SHIM_MARKER = ":: generated by oh-my-openagent Codex installer";
+function hasCommandShimHeader(content) {
+  return content.split(`
+`, 2)[1]?.trimEnd() === COMMAND_SHIM_MARKER;
+}
 function windowsNodeDiscoveryLines() {
   return [
     "setlocal EnableExtensions EnableDelayedExpansion",
@@ -19996,8 +20047,52 @@ function hasOmoCodexPluginPrefix(parts, endExclusive) {
 }
 
 // packages/omo-codex/src/install/codex-cache-legacy-bins.ts
-import { lstat as lstat3, readFile as readFile2, readlink as readlink2, rm as rm2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { lstat as lstat3, readlink as readlink2, rm as rm2 } from "node:fs/promises";
+import { join as join3 } from "node:path";
+
+// packages/omo-codex/src/install/codex-generated-file.ts
+init_home_directory();
+import { open, readFile as readFile2 } from "node:fs/promises";
+import { join as join2, resolve as resolve2 } from "node:path";
+var HEADER_BYTES = 4096;
+var EXECUTABLE_MAGIC = [
+  [127, 69, 76, 70],
+  [254, 237, 250, 206],
+  [254, 237, 250, 207],
+  [206, 250, 237, 254],
+  [207, 250, 237, 254],
+  [202, 254, 186, 190],
+  [190, 186, 254, 202],
+  [77, 90]
+];
+function isExecutableImage(head) {
+  return EXECUTABLE_MAGIC.some((magic) => magic.every((byte, index) => head[index] === byte));
+}
+async function readGeneratedFileHead(path, homeDir = userHomeDir()) {
+  if (await isNativeInstallTarget(path, homeDir))
+    return;
+  const handle = await open(path, "r");
+  try {
+    const head = new Uint8Array(HEADER_BYTES);
+    const { bytesRead } = await handle.read(head, 0, HEADER_BYTES, 0);
+    const bytes = head.subarray(0, bytesRead);
+    return isExecutableImage(bytes) ? undefined : Buffer.from(bytes).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+async function isNativeInstallTarget(path, homeDir) {
+  let record;
+  try {
+    record = JSON.parse(await readFile2(join2(homeDir, ".omo", "install.json"), "utf8"));
+  } catch {
+    return false;
+  }
+  const binPath = typeof record === "object" && record !== null ? Reflect.get(record, "binPath") : undefined;
+  return typeof binPath === "string" && binPath !== "" && resolve2(binPath) === resolve2(path);
+}
+
+// packages/omo-codex/src/install/codex-cache-legacy-bins.ts
 var LEGACY_CODEX_COMPONENT_BINS = [
   { name: "omo", component: "ulw-loop" },
   { name: "codex-comment-checker", component: "comment-checker" },
@@ -20010,7 +20105,7 @@ var LEGACY_CODEX_COMPONENT_BINS = [
 var LEGACY_CODEX_COMPONENT_BIN_NAMES = LEGACY_CODEX_COMPONENT_BINS.map((entry) => entry.name);
 async function removeLegacyCodexComponentBins(binDir, platform) {
   for (const entry of LEGACY_CODEX_COMPONENT_BINS) {
-    const linkPath = join2(binDir, platform === "win32" ? `${entry.name}.cmd` : entry.name);
+    const linkPath = join3(binDir, platform === "win32" ? `${entry.name}.cmd` : entry.name);
     await removeLegacyCodexComponentBin(linkPath, entry.component, platform);
   }
 }
@@ -20027,8 +20122,8 @@ async function removeLegacyCodexComponentBin(linkPath, component, platform) {
     }
     if (!stat.isFile())
       return;
-    const content = await readFile2(linkPath, "utf8");
-    if (content.includes(COMMAND_SHIM_MARKER))
+    const head = await readGeneratedFileHead(linkPath);
+    if (head !== undefined && hasCommandShimHeader(head))
       await rm2(linkPath, { force: true });
   } catch (error) {
     if (isNodeErrorWithCode2(error) && error.code === "ENOENT")
@@ -20061,10 +20156,15 @@ function isNodeErrorWithCode2(error) {
 }
 
 // packages/omo-codex/src/install/codex-cache-runtime-wrapper.ts
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 var RUNTIME_WRAPPER_MARKER = "OMO_GENERATED_RUNTIME_WRAPPER";
+function hasRuntimeWrapperHeader(content) {
+  const markerLine = content.split(`
+`, 2)[1]?.trimEnd();
+  return markerLine === `# ${RUNTIME_WRAPPER_MARKER}` || markerLine === `rem ${RUNTIME_WRAPPER_MARKER}`;
+}
 function posixRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath) {
-  const ulwLoopBin = toPosixPath(join3(binDir, "omo-ulw-loop"));
+  const ulwLoopBin = toPosixPath(join4(binDir, "omo-ulw-loop"));
   const nodeCli = escapePosixDoubleQuoted(toPosixPath(nodeCliPath));
   const escapedCliPath = escapePosixDoubleQuoted(toPosixPath(cliPath));
   const escapedCodexHome = escapePosixDoubleQuoted(toPosixPath(codexHome));
@@ -20111,7 +20211,7 @@ function posixRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath) {
 `);
 }
 function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath) {
-  const ulwLoopBin = join3(binDir, "omo-ulw-loop.cmd");
+  const ulwLoopBin = join4(binDir, "omo-ulw-loop.cmd");
   return [
     "@echo off",
     `rem ${RUNTIME_WRAPPER_MARKER}`,
@@ -20180,34 +20280,34 @@ async function removeCachedManagedNpmBinShims(pluginRoot) {
   const binLinks = await discoverPackageBins(pluginRoot);
   if (binLinks.length === 0)
     return;
-  const npmBinDir = join4(pluginRoot, "node_modules", ".bin");
+  const npmBinDir = join5(pluginRoot, "node_modules", ".bin");
   if (!await isFileSystemEntry2(npmBinDir))
     return;
   const managedBinNames = new Set(binLinks.map((link) => link.name));
   for (const name of managedBinNames) {
     for (const suffix of ["", ".cmd", ".ps1"]) {
-      await rm3(join4(npmBinDir, `${name}${suffix}`), { force: true });
+      await rm3(join5(npmBinDir, `${name}${suffix}`), { force: true });
     }
   }
 }
 async function linkRootRuntimeBin(input) {
-  const cliPath = join4(input.repoRoot, "dist", "cli", "index.js");
+  const cliPath = join5(input.repoRoot, "dist", "cli", "index.js");
   const platform = input.platform ?? process.platform;
-  const legacyPath = join4(input.binDir, platform === "win32" ? "omo.cmd" : "omo");
+  const legacyPath = join5(input.binDir, platform === "win32" ? "omo.cmd" : "omo");
   if (!await isFile(cliPath)) {
     await removeGeneratedRuntimeWrapper(legacyPath);
     return null;
   }
   const binName = "omo-agent-toolkit";
-  const nodeCliPath = join4(input.repoRoot, "dist", "cli-node", "index.js");
+  const nodeCliPath = join5(input.repoRoot, "dist", "cli-node", "index.js");
   await mkdir(input.binDir, { recursive: true });
   if (platform === "win32") {
-    const linkPath = join4(input.binDir, `${binName}.cmd`);
+    const linkPath = join5(input.binDir, `${binName}.cmd`);
     await replaceRuntimeWrapper(linkPath, windowsRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath));
     await removeGeneratedRuntimeWrapper(legacyPath);
     return { name: binName, path: linkPath, target: cliPath };
   }
-  const linkPath = join4(input.binDir, binName);
+  const linkPath = join5(input.binDir, binName);
   await replaceRuntimeWrapper(linkPath, posixRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath));
   await chmod(linkPath, 493);
   await removeGeneratedRuntimeWrapper(legacyPath);
@@ -20215,11 +20315,11 @@ async function linkRootRuntimeBin(input) {
 }
 async function linkCachedPluginBin(binDir, link, platform) {
   if (platform === "win32") {
-    const linkPath = join4(binDir, `${link.name}.cmd`);
+    const linkPath = join5(binDir, `${link.name}.cmd`);
     await replaceCommandShim(linkPath, link.target);
     return linkPath;
   }
-  const linkPath = join4(binDir, link.name);
+  const linkPath = join5(binDir, link.name);
   await replaceSymlink(linkPath, link.target);
   return linkPath;
 }
@@ -20250,14 +20350,14 @@ async function discoverPackageBins(root) {
 async function collectPackageBins(directory, root, links) {
   const entries = await readdir2(directory, { withFileTypes: true });
   if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) {
-    await appendPackageBinLinks(join4(directory, "package.json"), directory, root, links);
+    await appendPackageBinLinks(join5(directory, "package.json"), directory, root, links);
   }
   for (const entry of entries) {
     if (!entry.isDirectory())
       continue;
     if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist")
       continue;
-    const childPath = join4(directory, entry.name);
+    const childPath = join5(directory, entry.name);
     if (!childPath.startsWith(root))
       continue;
     await collectPackageBins(childPath, root, links);
@@ -20299,8 +20399,8 @@ function isReservedNestedBinName(name, packageRoot, root) {
 function resolvePackageBinTarget(packageRoot, target) {
   if (target.includes("\x00"))
     throw new Error("Package bin target must stay inside package root");
-  const root = resolve2(packageRoot);
-  const resolvedTarget = resolve2(root, target);
+  const root = resolve3(packageRoot);
+  const resolvedTarget = resolve3(root, target);
   const relativeTarget = relative(root, resolvedTarget);
   if (relativeTarget === "" || relativeTarget !== ".." && !relativeTarget.startsWith(`..${sep}`) && !isAbsolute2(relativeTarget)) {
     return resolvedTarget;
@@ -20329,8 +20429,8 @@ async function removeGeneratedRuntimeWrapper(path) {
     const entry = await lstat4(path);
     if (!entry.isFile() && !entry.isSymbolicLink())
       return;
-    const content = await readGeneratedWrapperContent(path);
-    if (content.includes(RUNTIME_WRAPPER_MARKER))
+    const head = await readGeneratedWrapperHead(path);
+    if (head !== undefined && hasRuntimeWrapperHeader(head))
       await rm3(path, { force: true });
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT")
@@ -20338,12 +20438,12 @@ async function removeGeneratedRuntimeWrapper(path) {
     throw error;
   }
 }
-async function readGeneratedWrapperContent(path) {
+async function readGeneratedWrapperHead(path) {
   try {
-    return await readFile3(path, "utf8");
+    return await readGeneratedFileHead(path);
   } catch (error) {
     if (isNodeErrorWithCode(error) && (error.code === "ENOENT" || error.code === "EISDIR"))
-      return "";
+      return;
     throw error;
   }
 }
@@ -20354,8 +20454,8 @@ async function existingNonRuntimeWrapper(path) {
       return false;
     if (!stat.isFile())
       return true;
-    const content = await readFile3(path, "utf8");
-    return !content.includes(RUNTIME_WRAPPER_MARKER);
+    const head = await readGeneratedFileHead(path);
+    return head === undefined || !hasRuntimeWrapperHeader(head);
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT")
       return false;
@@ -20367,8 +20467,8 @@ async function existingNonShim(path) {
     const stat = await lstat4(path);
     if (!stat.isFile())
       return true;
-    const content = await readFile3(path, "utf8");
-    if (content.includes(COMMAND_SHIM_MARKER))
+    const head = await readGeneratedFileHead(path);
+    if (head !== undefined && hasCommandShimHeader(head))
       return false;
     throw new Error(`${path} already exists and is not a generated command shim`);
   } catch (error) {
@@ -20392,11 +20492,11 @@ async function existingNonSymlink(path) {
 }
 // packages/omo-codex/src/install/codex-cache-install.ts
 import { cp as cp3, mkdir as mkdir3, readFile as readFile8, readdir as readdir5, rename as rename2, rm as rm5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join11, sep as sep6 } from "node:path";
+import { basename as basename2, dirname as dirname4, join as join12, sep as sep6 } from "node:path";
 
 // packages/omo-codex/src/install/codex-cache-bundled-mcps.ts
 import { cp, mkdir as mkdir2, readFile as readFile4, stat as stat3 } from "node:fs/promises";
-import { dirname as dirname2, join as join5, resolve as resolve3 } from "node:path";
+import { dirname as dirname2, join as join6, resolve as resolve4 } from "node:path";
 var BUNDLED_MCP_RUNTIMES = [
   {
     label: "Git Bash MCP",
@@ -20414,7 +20514,7 @@ var BUNDLED_MCP_RUNTIMES = [
   }
 ];
 async function copyBundledMcpRuntimeDists(input) {
-  const sourceArgs = await readSourceMcpArgs(join5(input.sourceRoot, ".mcp.json"));
+  const sourceArgs = await readSourceMcpArgs(join6(input.sourceRoot, ".mcp.json"));
   for (const runtime of BUNDLED_MCP_RUNTIMES) {
     if (!sourceArgs.has(runtime.sourceArg))
       continue;
@@ -20423,14 +20523,14 @@ async function copyBundledMcpRuntimeDists(input) {
 }
 function resolveBundledMcpRuntimeArg(pluginRoot, arg) {
   const runtime = BUNDLED_MCP_RUNTIMES.find((candidate) => candidate.sourceArg === arg);
-  return runtime ? join5(pluginRoot, runtime.destinationArg) : null;
+  return runtime ? join6(pluginRoot, runtime.destinationArg) : null;
 }
 async function copyBundledMcpRuntimeDist(pluginRoot, sourceRoot, runtime) {
-  const sourcePath = resolve3(sourceRoot, runtime.sourceDistFromPlugin);
+  const sourcePath = resolve4(sourceRoot, runtime.sourceDistFromPlugin);
   if (!await isDirectory(sourcePath)) {
     throw new Error(`missing built ${runtime.label} dist at ${sourcePath}`);
   }
-  const destinationPath = join5(pluginRoot, runtime.destinationDistFromPlugin);
+  const destinationPath = join6(pluginRoot, runtime.destinationDistFromPlugin);
   await mkdir2(dirname2(destinationPath), { recursive: true });
   await cp(sourcePath, destinationPath, { recursive: true });
 }
@@ -20469,15 +20569,15 @@ async function isDirectory(path) {
 // packages/omo-codex/src/install/codex-cache-local-dependencies.ts
 import { realpathSync } from "node:fs";
 import { readFile as readFile5, readdir as readdir3, writeFile as writeFile2 } from "node:fs/promises";
-import { dirname as dirname3, isAbsolute as isAbsolute4, join as join7, relative as relative3, resolve as resolve5, sep as sep2 } from "node:path";
+import { dirname as dirname3, isAbsolute as isAbsolute4, join as join8, relative as relative3, resolve as resolve6, sep as sep2 } from "node:path";
 
 // packages/omo-codex/src/install/codex-cache-paths.ts
-import { isAbsolute as isAbsolute3, join as join6, relative as relative2, resolve as resolve4 } from "node:path";
+import { isAbsolute as isAbsolute3, join as join7, relative as relative2, resolve as resolve5 } from "node:path";
 function resolveCachedRuntimePath(pluginRoot, sourceRoot, runtimePath) {
-  const targetPath = resolve4(pluginRoot, runtimePath);
+  const targetPath = resolve5(pluginRoot, runtimePath);
   if (isPathInside(targetPath, pluginRoot))
     return targetPath;
-  return resolve4(sourceRoot, runtimePath);
+  return resolve5(sourceRoot, runtimePath);
 }
 function isPathInside(candidatePath, rootPath) {
   const pathFromRoot = relative2(rootPath, candidatePath);
@@ -20496,7 +20596,7 @@ async function rewriteCachedPackageLocalFileDependencies(pluginRoot, sourceRoot)
     if (!isPlainRecord(parsed))
       continue;
     const packageDir = dirname3(packageJsonPath);
-    const sourcePackageDir = join7(sourceRoot, relative3(pluginRoot, packageDir));
+    const sourcePackageDir = join8(sourceRoot, relative3(pluginRoot, packageDir));
     let changed = false;
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
       const dependencies = parsed[field];
@@ -20508,10 +20608,10 @@ async function rewriteCachedPackageLocalFileDependencies(pluginRoot, sourceRoot)
         const filePath = specifier.slice("file:".length);
         if (filePath.length === 0 || isAbsolute4(filePath))
           continue;
-        const targetPath = resolve5(packageDir, filePath);
+        const targetPath = resolve6(packageDir, filePath);
         if (isPathInside(targetPath, pluginRoot))
           continue;
-        const sourceTargetPath = resolve5(sourcePackageDir, filePath);
+        const sourceTargetPath = resolve6(sourcePackageDir, filePath);
         dependencies[name] = `file:${sourceTargetPath}`;
         rewritePackageLockFileDependency({
           dependencyName: name,
@@ -20537,7 +20637,7 @@ async function rewriteCachedPackageLocalFileDependencies(pluginRoot, sourceRoot)
   return rewroteAnyPackageJson;
 }
 async function readPackageLock(pluginRoot) {
-  const path = join7(pluginRoot, "package-lock.json");
+  const path = join8(pluginRoot, "package-lock.json");
   try {
     const parsed = JSON.parse(await readFile5(path, "utf8"));
     return { path, value: isPlainRecord(parsed) ? parsed : null, changed: false };
@@ -20598,14 +20698,14 @@ function canonicalizeExistingPath(path) {
 async function collectPackageJsonPaths(directory, root, paths) {
   const entries = await readdir3(directory, { withFileTypes: true });
   if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) {
-    paths.push(join7(directory, "package.json"));
+    paths.push(join8(directory, "package.json"));
   }
   for (const entry of entries) {
     if (!entry.isDirectory())
       continue;
     if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist")
       continue;
-    const childPath = join7(directory, entry.name);
+    const childPath = join8(directory, entry.name);
     if (!isPathInside(childPath, root))
       continue;
     await collectPackageJsonPaths(childPath, root, paths);
@@ -20614,10 +20714,10 @@ async function collectPackageJsonPaths(directory, root, paths) {
 
 // packages/omo-codex/src/install/codex-cache-mcp-manifest.ts
 import { readFile as readFile6, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join8, sep as sep3 } from "node:path";
+import { join as join9, sep as sep3 } from "node:path";
 var CONTEXT7_API_KEY_ENV = "CONTEXT7_API_KEY";
 async function rewriteCachedMcpManifest(pluginRoot, sourceRoot = pluginRoot) {
-  const manifestPath = join8(pluginRoot, ".mcp.json");
+  const manifestPath = join9(pluginRoot, ".mcp.json");
   if (!await fileExistsStrict(manifestPath))
     return;
   const raw = await readFile6(manifestPath, "utf8");
@@ -20710,7 +20810,7 @@ function isPlaceholderContext7ApiKey(value) {
   return normalized.length === 0 || normalized === "your api key";
 }
 async function rewriteCachedManifestRoot(pluginRoot, fromRoot, toRoot) {
-  const manifestPath = join8(pluginRoot, ".mcp.json");
+  const manifestPath = join9(pluginRoot, ".mcp.json");
   if (!await fileExistsStrict(manifestPath))
     return;
   const raw = await readFile6(manifestPath, "utf8");
@@ -20746,7 +20846,7 @@ async function rewriteCachedManifestRoot(pluginRoot, fromRoot, toRoot) {
 
 // packages/omo-codex/src/install/codex-cache-payload.ts
 import { cp as cp2, lstat as lstat5, mkdtemp, readdir as readdir4, rename, rm as rm4, stat as stat4 } from "node:fs/promises";
-import { join as join9, relative as relative4, sep as sep4 } from "node:path";
+import { join as join10, relative as relative4, sep as sep4 } from "node:path";
 var NPM_BIN_PATH_SEGMENT = `${sep4}node_modules${sep4}.bin${sep4}`;
 var isNpmBinEntry = (pluginRoot, path) => `${sep4}${relative4(pluginRoot, path)}`.includes(NPM_BIN_PATH_SEGMENT);
 async function finalizeCachedPluginPayload(pluginRoot) {
@@ -20758,7 +20858,7 @@ async function finalizeCachedPluginPayload(pluginRoot) {
 var unsupportedEntryError = (paths) => new Error(`Codex plugin contains unsupported entry types: ${[...paths].sort().join(", ")}`);
 async function materializeDirectory(pluginRoot, directory) {
   for (const name of await readdir4(directory)) {
-    const path = join9(directory, name);
+    const path = join10(directory, name);
     let entry = await lstat5(path);
     if (isNpmBinEntry(pluginRoot, path) && !entry.isFile() && !entry.isDirectory()) {
       await rm4(path, { recursive: true, force: true });
@@ -20769,9 +20869,9 @@ async function materializeDirectory(pluginRoot, directory) {
         return;
       }) === undefined)
         throw unsupportedEntryError([relative4(pluginRoot, path)]);
-      const staging = await mkdtemp(join9(directory, ".omo-materialize-"));
+      const staging = await mkdtemp(join10(directory, ".omo-materialize-"));
       try {
-        const copyPath = join9(staging, "entry");
+        const copyPath = join10(staging, "entry");
         await cp2(path, copyPath, {
           recursive: true,
           dereference: true,
@@ -20796,7 +20896,7 @@ async function materializeDirectory(pluginRoot, directory) {
 async function unsupportedEntries(root, directory) {
   const unsupported = [];
   for (const name of await readdir4(directory)) {
-    const path = join9(directory, name);
+    const path = join10(directory, name);
     const entry = await lstat5(path);
     if (entry.isDirectory())
       unsupported.push(...await unsupportedEntries(root, path));
@@ -20808,7 +20908,7 @@ async function unsupportedEntries(root, directory) {
 
 // packages/omo-codex/src/install/codex-hook-targets.ts
 import { readFile as readFile7 } from "node:fs/promises";
-import { join as join10, sep as sep5 } from "node:path";
+import { join as join11, sep as sep5 } from "node:path";
 var PLUGIN_ROOT_TARGET_PATTERN = /\$\{PLUGIN_ROOT\}[\\/]+([^"']+)/g;
 async function findMissingHookCommandTargets(pluginRoot) {
   const commands = [];
@@ -20825,7 +20925,7 @@ async function findMissingHookCommandTargets(pluginRoot) {
       const targetSuffix = match[1];
       if (targetSuffix === undefined)
         continue;
-      const target = join10(pluginRoot, ...targetSuffix.split(/[\\/]+/));
+      const target = join11(pluginRoot, ...targetSuffix.split(/[\\/]+/));
       if (seen.has(target))
         continue;
       seen.add(target);
@@ -20836,17 +20936,17 @@ async function findMissingHookCommandTargets(pluginRoot) {
   return missing;
 }
 async function hookManifestPaths(pluginRoot) {
-  const pluginManifestPath = join10(pluginRoot, ".codex-plugin", "plugin.json");
+  const pluginManifestPath = join11(pluginRoot, ".codex-plugin", "plugin.json");
   if (!await fileExistsStrict(pluginManifestPath))
-    return [join10(pluginRoot, "hooks", "hooks.json")];
+    return [join11(pluginRoot, "hooks", "hooks.json")];
   const parsed = JSON.parse(await readFile7(pluginManifestPath, "utf8"));
   if (!isPlainRecord(parsed))
     return [];
   if (typeof parsed.hooks === "string" && parsed.hooks.trim() !== "") {
-    return [join10(pluginRoot, stripDotSlash(parsed.hooks))];
+    return [join11(pluginRoot, stripDotSlash(parsed.hooks))];
   }
   if (Array.isArray(parsed.hooks)) {
-    return parsed.hooks.filter((hookPath) => typeof hookPath === "string" && hookPath.trim() !== "").map((hookPath) => join10(pluginRoot, stripDotSlash(hookPath)));
+    return parsed.hooks.filter((hookPath) => typeof hookPath === "string" && hookPath.trim() !== "").map((hookPath) => join11(pluginRoot, stripDotSlash(hookPath)));
   }
   return [];
 }
@@ -20884,7 +20984,7 @@ async function installCachedPlugin(input) {
     await maybeRunNpmInstall(input.sourcePath, input.runCommand, npmInstallEnv);
     await maybeRunNpmBuild(input.sourcePath, input.runCommand, env);
   }
-  const targetPath = join11(input.codexHome, "plugins", "cache", input.marketplaceName, input.name, input.version);
+  const targetPath = join12(input.codexHome, "plugins", "cache", input.marketplaceName, input.name, input.version);
   const tempPath = createTempSiblingPath(targetPath);
   await rm5(tempPath, { recursive: true, force: true });
   try {
@@ -20910,7 +21010,7 @@ async function installCachedPlugin(input) {
         continue;
       if (!/^[a-zA-Z0-9_+-][a-zA-Z0-9._+-]*$/.test(entry.name))
         continue;
-      await rm5(join11(dirname4(targetPath), entry.name), { recursive: true, force: true });
+      await rm5(join12(dirname4(targetPath), entry.name), { recursive: true, force: true });
     }
   } catch (error) {
     await rm5(tempPath, { recursive: true, force: true });
@@ -20919,14 +21019,14 @@ async function installCachedPlugin(input) {
   return { name: input.name, version: input.version, path: targetPath };
 }
 async function maybeRunNpmInstall(cwd, runCommand, env, args = ["install"]) {
-  if (!await fileExistsStrict(join11(cwd, "package.json")))
+  if (!await fileExistsStrict(join12(cwd, "package.json")))
     return;
   await runCommand("npm", args, { cwd, env });
 }
 async function maybeRunNpmBuild(cwd, runCommand, env) {
-  if (!await fileExistsStrict(join11(cwd, "package.json")))
+  if (!await fileExistsStrict(join12(cwd, "package.json")))
     return;
-  const packageJson = JSON.parse(await readFile8(join11(cwd, "package.json"), "utf8"));
+  const packageJson = JSON.parse(await readFile8(join12(cwd, "package.json"), "utf8"));
   if (!isPlainRecord(packageJson))
     return;
   const scripts = packageJson.scripts;
@@ -20935,9 +21035,9 @@ async function maybeRunNpmBuild(cwd, runCommand, env) {
   await runCommand("npm", ["run", "build"], { cwd, env });
 }
 async function maybeRunNpmSyncSkills(cwd, runCommand, env) {
-  if (!await fileExistsStrict(join11(cwd, "package.json")))
+  if (!await fileExistsStrict(join12(cwd, "package.json")))
     return;
-  const packageJson = JSON.parse(await readFile8(join11(cwd, "package.json"), "utf8"));
+  const packageJson = JSON.parse(await readFile8(join12(cwd, "package.json"), "utf8"));
   if (!isPlainRecord(packageJson))
     return;
   const scripts = packageJson.scripts;
@@ -20949,10 +21049,10 @@ function sanitizeNpmInstallEnv(env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== "npm_config_allow_scripts"));
 }
 function createTempSiblingPath(targetPath) {
-  return join11(dirname4(targetPath), `.tmp-${basename2(targetPath)}-${process.pid}-${Date.now()}`);
+  return join12(dirname4(targetPath), `.tmp-${basename2(targetPath)}-${process.pid}-${Date.now()}`);
 }
 function createBackupSiblingPath(targetPath) {
-  return join11(dirname4(targetPath), `.backup-${basename2(targetPath)}-${process.pid}-${Date.now()}`);
+  return join12(dirname4(targetPath), `.backup-${basename2(targetPath)}-${process.pid}-${Date.now()}`);
 }
 async function copyDirectory(sourcePath, targetPath) {
   await mkdir3(dirname4(targetPath), { recursive: true });
@@ -21000,18 +21100,18 @@ var removedSparkshellPromptSurfaceFiles = new Set(["directive.md", "plugin.json"
 var removedSparkshellTextFilePattern = /\.(?:json|md|toml|ya?ml)$/i;
 async function assertNoRemovedSparkshellPromptReferences(pluginRoot) {
   for (const filePath of await listRemovedSparkshellPromptSurfaceFiles(pluginRoot, "")) {
-    const content = await readFile8(join11(pluginRoot, filePath), "utf8");
+    const content = await readFile8(join12(pluginRoot, filePath), "utf8");
     if (!removedSparkshellReferencePattern.test(content))
       continue;
     throw new Error(`removed sparkshell reference found in Codex plugin prompt surface: ${filePath}`);
   }
 }
 async function listRemovedSparkshellPromptSurfaceFiles(pluginRoot, relativeDirectory) {
-  const directory = relativeDirectory === "" ? pluginRoot : join11(pluginRoot, relativeDirectory);
+  const directory = relativeDirectory === "" ? pluginRoot : join12(pluginRoot, relativeDirectory);
   const entries = await readdir5(directory, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
-    const relativePath = relativeDirectory === "" ? entry.name : join11(relativeDirectory, entry.name);
+    const relativePath = relativeDirectory === "" ? entry.name : join12(relativeDirectory, entry.name);
     if (entry.isDirectory()) {
       if (shouldDescendIntoRemovedSparkshellPromptSurface(relativePath)) {
         files.push(...await listRemovedSparkshellPromptSurfaceFiles(pluginRoot, relativePath));
@@ -21051,23 +21151,23 @@ async function copyRootRuntimeDists(input) {
   if (repoRoot === null)
     return;
   for (const runtimePath of ["dist/cli", "dist/cli-node"]) {
-    const sourcePath = join11(repoRoot, runtimePath);
-    if (!await fileExistsStrict(join11(sourcePath, "index.js")))
+    const sourcePath = join12(repoRoot, runtimePath);
+    if (!await fileExistsStrict(join12(sourcePath, "index.js")))
       continue;
-    await mkdir3(dirname4(join11(input.pluginRoot, runtimePath)), { recursive: true });
-    await cp3(sourcePath, join11(input.pluginRoot, runtimePath), { recursive: true });
+    await mkdir3(dirname4(join12(input.pluginRoot, runtimePath)), { recursive: true });
+    await cp3(sourcePath, join12(input.pluginRoot, runtimePath), { recursive: true });
   }
 }
-var canonicalPromptRelativePaths = [join11("packages", "prompts-core", "prompts", "ultrawork", "codex.md")];
+var canonicalPromptRelativePaths = [join12("packages", "prompts-core", "prompts", "ultrawork", "codex.md")];
 async function copyCanonicalPromptSources(input) {
   const repoRoot = repoRootForCodexPluginSource(input.sourcePath);
   if (repoRoot === null)
     return;
   for (const relativePath of canonicalPromptRelativePaths) {
-    const sourceFile = join11(repoRoot, relativePath);
+    const sourceFile = join12(repoRoot, relativePath);
     if (!await fileExistsStrict(sourceFile))
       continue;
-    const targetFile = join11(input.pluginRoot, relativePath);
+    const targetFile = join12(input.pluginRoot, relativePath);
     await mkdir3(dirname4(targetFile), { recursive: true });
     await cp3(sourceFile, targetFile);
   }
@@ -21085,9 +21185,9 @@ function repoRootForCodexPluginSource(sourcePath) {
 }
 // packages/omo-codex/src/install/codex-cache-prune.ts
 import { lstat as lstat6, readdir as readdir6, rm as rm6, stat as stat5 } from "node:fs/promises";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 async function pruneMarketplaceCache(input) {
-  const cacheRoot = join12(input.codexHome, "plugins", "cache", input.marketplaceName);
+  const cacheRoot = join13(input.codexHome, "plugins", "cache", input.marketplaceName);
   if (!await fileExistsStrict(cacheRoot))
     return;
   const keep = new Set(input.keepPluginNames);
@@ -21095,15 +21195,15 @@ async function pruneMarketplaceCache(input) {
   for (const entry of entries) {
     if (!entry.isDirectory() || keep.has(entry.name))
       continue;
-    await rm6(join12(cacheRoot, entry.name), { recursive: true, force: true });
+    await rm6(join13(cacheRoot, entry.name), { recursive: true, force: true });
   }
 }
 async function pruneMarketplacePluginCaches(input) {
-  const cacheRoot = join12(input.codexHome, "plugins", "cache", input.marketplaceName);
+  const cacheRoot = join13(input.codexHome, "plugins", "cache", input.marketplaceName);
   if (!await fileExistsStrict(cacheRoot))
     return;
   for (const pluginName of input.pluginNames) {
-    await rm6(join12(cacheRoot, pluginName), { recursive: true, force: true });
+    await rm6(join13(cacheRoot, pluginName), { recursive: true, force: true });
   }
   const remainingEntries = await readCacheEntryNames(cacheRoot);
   if (remainingEntries.length === 0) {
@@ -21150,17 +21250,17 @@ async function isBrokenCacheSymlink(path) {
 }
 // packages/omo-codex/src/install/codex-cached-marketplace-manifest.ts
 import { mkdir as mkdir4, rename as rename3, rm as rm7, stat as stat6, writeFile as writeFile4 } from "node:fs/promises";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 async function writeCachedMarketplaceManifest(input) {
-  const marketplaceDir = join13(input.marketplaceRoot, ".agents", "plugins");
+  const marketplaceDir = join14(input.marketplaceRoot, ".agents", "plugins");
   await mkdir4(marketplaceDir, { recursive: true });
   for (const plugin of input.plugins) {
-    const pluginPath = join13(input.marketplaceRoot, plugin.name, plugin.version);
+    const pluginPath = join14(input.marketplaceRoot, plugin.name, plugin.version);
     if (!await isDirectory2(pluginPath))
       throw new Error(`Cannot write cached marketplace manifest: ${pluginPath} does not exist`);
   }
-  const manifestPath = join13(marketplaceDir, "marketplace.json");
-  const tempPath = join13(marketplaceDir, `.marketplace.json.tmp-${process.pid}-${Date.now()}`);
+  const manifestPath = join14(marketplaceDir, "marketplace.json");
+  const tempPath = join14(marketplaceDir, `.marketplace.json.tmp-${process.pid}-${Date.now()}`);
   try {
     await writeFile4(tempPath, `${JSON.stringify({
       name: input.marketplaceName,
@@ -21189,7 +21289,7 @@ async function isDirectory2(path) {
 // packages/omo-codex/src/install/codex-package-layout.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { readFile as readFile9 } from "node:fs/promises";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 var PACKAGED_CODEX_INSTALLER_NAMES = new Set([
   "@code-yeongyu/lazycodex",
   "@code-yeongyu/lazycodex-ai",
@@ -21199,9 +21299,9 @@ var PACKAGED_CODEX_INSTALLER_NAMES = new Set([
   "oh-my-openagent"
 ]);
 async function shouldBuildSourcePackages(repoRoot) {
-  if (existsSync2(join14(repoRoot, "packages", "omo-opencode", "src", "index.ts")))
+  if (existsSync2(join15(repoRoot, "packages", "omo-opencode", "src", "index.ts")))
     return true;
-  const packageJsonPath = join14(repoRoot, "package.json");
+  const packageJsonPath = join15(repoRoot, "package.json");
   if (!existsSync2(packageJsonPath))
     return true;
   const packageJson = JSON.parse(await readFile9(packageJsonPath, "utf8"));
@@ -21809,12 +21909,12 @@ function tomlKeySegment(value) {
 
 // packages/omo-codex/src/install/codex-config-atomic-write.ts
 import { lstat as lstat7, readlink as readlink4, realpath, rename as rename4, unlink, writeFile as writeFile5 } from "node:fs/promises";
-import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute5, join as join15, resolve as resolve6 } from "node:path";
+import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute5, join as join16, resolve as resolve7 } from "node:path";
 var RENAME_RETRY_DELAYS_MS = [10, 25, 50];
 var RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"]);
 async function writeFileAtomic(targetPath, data) {
   const writeTarget = await resolveSymlinkTarget(targetPath);
-  const temporaryPath = join15(dirname5(writeTarget), `.tmp-${basename3(writeTarget)}-${process.pid}-${Date.now()}`);
+  const temporaryPath = join16(dirname5(writeTarget), `.tmp-${basename3(writeTarget)}-${process.pid}-${Date.now()}`);
   await writeFile5(temporaryPath, data);
   try {
     await renameWithRetry(temporaryPath, writeTarget);
@@ -21843,7 +21943,7 @@ async function resolveSymlinkTarget(targetPath) {
     if (!(error instanceof Error))
       throw error;
     const linkValue = await readlink4(targetPath);
-    return isAbsolute5(linkValue) ? linkValue : resolve6(dirname5(targetPath), linkValue);
+    return isAbsolute5(linkValue) ? linkValue : resolve7(dirname5(targetPath), linkValue);
   }
 }
 async function renameWithRetry(fromPath, toPath) {
@@ -22314,7 +22414,7 @@ function isRootSetting(line, key) {
 
 // packages/omo-codex/src/install/codex-model-catalog.ts
 import { readFile as readFile10 } from "node:fs/promises";
-import { join as join16 } from "node:path";
+import { join as join17 } from "node:path";
 var CODEX_ASTRA_MODEL = "gpt-6.2-astra";
 var FALLBACK_CODEX_MODEL_CATALOG = {
   current: {
@@ -22352,7 +22452,7 @@ var FALLBACK_CODEX_MODEL_CATALOG = {
   ]
 };
 async function readCodexModelCatalog(codexPackageRoot) {
-  const catalogPath = join16(codexPackageRoot, "plugin", "model-catalog.json");
+  const catalogPath = join17(codexPackageRoot, "plugin", "model-catalog.json");
   try {
     const parsed = JSON.parse(await readFile10(catalogPath, "utf8"));
     return parseCodexModelCatalog(parsed) ?? FALLBACK_CODEX_MODEL_CATALOG;
@@ -22436,7 +22536,7 @@ function isRootSetting2(line, key) {
 
 // packages/omo-codex/src/install/codex-multi-agent-v2-config.ts
 import { readFileSync } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute6, join as join17 } from "node:path";
+import { dirname as dirname6, isAbsolute as isAbsolute6, join as join18 } from "node:path";
 var CODEX_AGENTS_HEADER = "agents";
 var CODEX_MULTI_AGENT_V2_HEADER = "features.multi_agent_v2";
 function ensureCodexMultiAgentV2Config(config, options = {}) {
@@ -22464,8 +22564,8 @@ function resolveCodexMultiAgentVersion(config, configPath) {
 }
 function resolveCatalogPath(configuredPath, configPath) {
   if (configuredPath === null)
-    return join17(dirname6(configPath), "models_cache.json");
-  return isAbsolute6(configuredPath) ? configuredPath : join17(dirname6(configPath), configuredPath);
+    return join18(dirname6(configPath), "models_cache.json");
+  return isAbsolute6(configuredPath) ? configuredPath : join18(dirname6(configPath), configuredPath);
 }
 function readCatalogMultiAgentVersion(model, cachePath) {
   let raw;
@@ -22628,7 +22728,7 @@ function isMissingFileError(error) {
 // packages/omo-codex/src/install/codex-hook-trust.ts
 import { createHash } from "node:crypto";
 import { readFile as readFile12 } from "node:fs/promises";
-import { join as join18 } from "node:path";
+import { join as join19 } from "node:path";
 var EVENT_LABELS = new Map([
   ["PreToolUse", "pre_tool_use"],
   ["PermissionRequest", "permission_request"],
@@ -22642,7 +22742,7 @@ var EVENT_LABELS = new Map([
   ["Stop", "stop"]
 ]);
 async function trustedHookStatesForPlugin(input) {
-  const manifestPath = join18(input.pluginRoot, ".codex-plugin", "plugin.json");
+  const manifestPath = join19(input.pluginRoot, ".codex-plugin", "plugin.json");
   if (!await exists(manifestPath))
     return [];
   const manifest = JSON.parse(await readFile12(manifestPath, "utf8"));
@@ -22650,7 +22750,7 @@ async function trustedHookStatesForPlugin(input) {
     return [];
   const states = [];
   for (const hookPath of hookManifestPaths2(manifest.hooks)) {
-    const hooksPath = join18(input.pluginRoot, hookPath);
+    const hooksPath = join19(input.pluginRoot, hookPath);
     if (!await exists(hooksPath))
       continue;
     const parsed = JSON.parse(await readFile12(hooksPath, "utf8"));
@@ -22836,7 +22936,7 @@ function recordAt(value, key) {
 
 // packages/omo-codex/src/install/codex-marketplace-snapshot.ts
 import { cp as cp4, mkdir as mkdir6, rename as rename5, rm as rm8, writeFile as writeFile6 } from "node:fs/promises";
-import { join as join21, sep as sep7 } from "node:path";
+import { join as join23, sep as sep7 } from "node:path";
 var INSTALLED_MARKETPLACES_DIR = ".tmp/marketplaces";
 async function writeInstalledMarketplaceSnapshot(input) {
   const marketplaceRoot = installedMarketplaceRoot(input.codexHome, input.marketplace.name);
@@ -22849,21 +22949,21 @@ async function writeInstalledMarketplaceSnapshot(input) {
   return snapshotPlugins;
 }
 function installedMarketplaceRoot(codexHome, marketplaceName) {
-  return join21(codexHome, INSTALLED_MARKETPLACES_DIR, marketplaceName);
+  return join23(codexHome, INSTALLED_MARKETPLACES_DIR, marketplaceName);
 }
 async function writeMarketplaceManifest(marketplaceRoot, marketplace) {
-  const manifestDir = join21(marketplaceRoot, ".agents", "plugins");
+  const manifestDir = join23(marketplaceRoot, ".agents", "plugins");
   await mkdir6(manifestDir, { recursive: true });
-  const tempPath = join21(manifestDir, `.marketplace-${process.pid}-${Date.now()}.json.tmp`);
+  const tempPath = join23(manifestDir, `.marketplace-${process.pid}-${Date.now()}.json.tmp`);
   await writeFile6(tempPath, `${JSON.stringify(marketplace, null, "\t")}
 `);
-  await rename5(tempPath, join21(manifestDir, "marketplace.json"));
+  await rename5(tempPath, join23(manifestDir, "marketplace.json"));
 }
 async function writeSnapshotPlugin(marketplaceRoot, plugin) {
-  const pluginsDir = join21(marketplaceRoot, "plugins");
+  const pluginsDir = join23(marketplaceRoot, "plugins");
   await mkdir6(pluginsDir, { recursive: true });
-  const targetPath = join21(pluginsDir, plugin.name);
-  const tempPath = join21(pluginsDir, `.tmp-${plugin.name}-${process.pid}-${Date.now()}`);
+  const targetPath = join23(pluginsDir, plugin.name);
+  const tempPath = join23(pluginsDir, `.tmp-${plugin.name}-${process.pid}-${Date.now()}`);
   await rm8(tempPath, { recursive: true, force: true });
   await cp4(plugin.sourcePath, tempPath, {
     recursive: true,
@@ -22885,15 +22985,15 @@ function shouldCopyMarketplaceSourcePath(path, root) {
 
 // packages/omo-codex/src/install/link-cached-plugin-agents.ts
 import { copyFile, lstat as lstat11, mkdir as mkdir7, readdir as readdir8, readFile as readFile17, rm as rm12, writeFile as writeFile9 } from "node:fs/promises";
-import { basename as basename4, join as join26 } from "node:path";
+import { basename as basename4, join as join28 } from "node:path";
 
 // packages/omo-codex/src/install/agent-model-overrides.ts
 import { readFile as readFile14, rm as rm9, writeFile as writeFile8 } from "node:fs/promises";
-import { join as join23 } from "node:path";
+import { join as join25 } from "node:path";
 
 // packages/omo-codex/src/install/preserved-agent-settings.ts
 import { lstat as lstat8, readFile as readFile13, readdir as readdir7, writeFile as writeFile7 } from "node:fs/promises";
-import { join as join22 } from "node:path";
+import { join as join24 } from "node:path";
 
 // packages/omo-codex/src/install/managed-agent-reasoning-defaults.ts
 var PREVIOUS_CODEX_ASTRA_MODEL = "gpt-6-astra";
@@ -23135,7 +23235,7 @@ function resolveManagedAgentReasoning(input) {
 
 // packages/omo-codex/src/install/preserved-agent-settings.ts
 async function capturePreservedAgentReasoning(input) {
-  const agentsDir = join22(input.codexHome, "agents");
+  const agentsDir = join24(input.codexHome, "agents");
   if (!await exists2(agentsDir))
     return new Map;
   const preserved = new Map;
@@ -23143,7 +23243,7 @@ async function capturePreservedAgentReasoning(input) {
   for (const entry of agentEntries) {
     if (!entry.name.endsWith(".toml"))
       continue;
-    const content = await readTextIfExists(join22(agentsDir, entry.name));
+    const content = await readTextIfExists(join24(agentsDir, entry.name));
     if (content === null)
       continue;
     const effort = extractReasoningEffort(content);
@@ -23157,7 +23257,7 @@ async function capturePreservedAgentReasoning(input) {
   return preserved;
 }
 async function capturePreservedAgentServiceTier(input) {
-  const agentsDir = join22(input.codexHome, "agents");
+  const agentsDir = join24(input.codexHome, "agents");
   if (!await exists2(agentsDir))
     return new Map;
   const preserved = new Map;
@@ -23165,7 +23265,7 @@ async function capturePreservedAgentServiceTier(input) {
   for (const entry of agentEntries) {
     if (!entry.name.endsWith(".toml"))
       continue;
-    const content = await readTextIfExists(join22(agentsDir, entry.name));
+    const content = await readTextIfExists(join24(agentsDir, entry.name));
     if (content === null)
       continue;
     preserved.set(agentNameFromToml(entry.name), extractServiceTier(content));
@@ -23356,7 +23456,7 @@ async function applyAgentOverride(input) {
   await writeFile8(input.linkPath, content);
 }
 function receiptPath(codexHome) {
-  return join23(codexHome, "agents", RECEIPT_FILE);
+  return join25(codexHome, "agents", RECEIPT_FILE);
 }
 function parseJson(content) {
   try {
@@ -23389,7 +23489,7 @@ function handEditedAgentModel(installedModel, receipt) {
 
 // packages/omo-codex/src/install/retired-managed-agent-purge.ts
 import { lstat as lstat9, readFile as readFile15, rm as rm10 } from "node:fs/promises";
-import { join as join24 } from "node:path";
+import { join as join26 } from "node:path";
 var RETIRED_MANAGED_AGENT_FILES = [
   {
     fileName: "codex-ultrawork-reviewer.toml",
@@ -23401,11 +23501,11 @@ var RETIRED_MANAGED_AGENT_FILES = [
   }
 ];
 async function purgeRetiredManagedAgentFiles(input) {
-  const agentsDir = join24(input.codexHome, "agents");
+  const agentsDir = join26(input.codexHome, "agents");
   if (!await exists3(agentsDir))
     return;
   for (const retiredAgent of RETIRED_MANAGED_AGENT_FILES) {
-    const agentPath = join24(agentsDir, retiredAgent.fileName);
+    const agentPath = join26(agentsDir, retiredAgent.fileName);
     if (!await exists3(agentPath))
       continue;
     const agentStat = await lstat9(agentPath);
@@ -23448,12 +23548,12 @@ function nodeErrorCode2(error) {
 // packages/omo-codex/src/install/default-agent-role.ts
 import { createHash as createHash3 } from "node:crypto";
 import { lstat as lstat10, readFile as readFile16, rm as rm11 } from "node:fs/promises";
-import { join as join25 } from "node:path";
+import { join as join27 } from "node:path";
 var REGISTRATION = { name: "default", configFile: "./agents/default.toml" };
 async function installDefaultAgentRole(input) {
-  const target = join25(input.codexHome, "agents", "default.toml");
-  const receipt = join25(input.codexHome, "agents", ".lazycodex-default.sha256");
-  const configPath = join25(input.codexHome, "config.toml");
+  const target = join27(input.codexHome, "agents", "default.toml");
+  const receipt = join27(input.codexHome, "agents", ".lazycodex-default.sha256");
+  const configPath = join27(input.codexHome, "config.toml");
   const config = await readIfPresent(configPath);
   const entry = await lstat10(target).catch((error) => {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
@@ -23514,7 +23614,7 @@ async function linkCachedPluginAgents(input) {
     await writeManifest(input.pluginRoot, []);
     return [];
   }
-  const agentsDir = join26(input.codexHome, "agents");
+  const agentsDir = join28(input.codexHome, "agents");
   await mkdir7(agentsDir, { recursive: true });
   const previousReceipts = await readAgentModelReceipts(input.codexHome);
   const receipts = new Map;
@@ -23522,7 +23622,7 @@ async function linkCachedPluginAgents(input) {
   for (const agentPath of bundledAgents) {
     const agentFileName = basename4(agentPath);
     const agentName = agentNameFromToml2(agentFileName);
-    const linkPath = join26(agentsDir, agentFileName);
+    const linkPath = join28(agentsDir, agentFileName);
     receipts.set(agentName, await syncAgentFile({
       ...input,
       agentName,
@@ -23575,7 +23675,7 @@ async function syncAgentFile(input) {
   };
 }
 async function discoverBundledAgents(pluginRoot) {
-  const componentsRoot = join26(pluginRoot, "components");
+  const componentsRoot = join28(pluginRoot, "components");
   if (!await exists4(componentsRoot))
     return [];
   const componentEntries = await readdir8(componentsRoot, { withFileTypes: true });
@@ -23583,14 +23683,14 @@ async function discoverBundledAgents(pluginRoot) {
   for (const entry of componentEntries) {
     if (!entry.isDirectory())
       continue;
-    const agentsRoot = join26(componentsRoot, entry.name, "agents");
+    const agentsRoot = join28(componentsRoot, entry.name, "agents");
     if (!await exists4(agentsRoot))
       continue;
     const agentEntries = await readdir8(agentsRoot, { withFileTypes: true });
     for (const file of agentEntries) {
       if (!file.isFile() || !file.name.endsWith(".toml"))
         continue;
-      agents.push(join26(agentsRoot, file.name));
+      agents.push(join28(agentsRoot, file.name));
     }
   }
   agents.sort();
@@ -23610,7 +23710,7 @@ async function prepareReplacement(linkPath) {
   await rm12(linkPath, { force: true });
 }
 async function writeManifest(pluginRoot, agentPaths) {
-  const manifestPath = join26(pluginRoot, MANIFEST_FILE);
+  const manifestPath = join28(pluginRoot, MANIFEST_FILE);
   const payload = { agents: [...agentPaths].sort() };
   await writeFile9(manifestPath, `${JSON.stringify(payload, null, "\t")}
 `);
@@ -23682,10 +23782,10 @@ function agentNameFromToml3(fileName) {
 
 // packages/omo-codex/src/install/codex-marketplace.ts
 import { readFile as readFile18 } from "node:fs/promises";
-import { join as join27 } from "node:path";
+import { join as join29 } from "node:path";
 var DEFAULT_MARKETPLACE_PATH = "packages/omo-codex/marketplace.json";
 async function readMarketplace(repoRoot, options) {
-  const marketplacePath = options?.marketplacePath ?? join27(repoRoot, DEFAULT_MARKETPLACE_PATH);
+  const marketplacePath = options?.marketplacePath ?? join29(repoRoot, DEFAULT_MARKETPLACE_PATH);
   const raw = await readFile18(marketplacePath, "utf8");
   const parsed = JSON.parse(raw);
   if (!isPlainRecord(parsed))
@@ -23704,10 +23804,10 @@ async function readMarketplace(repoRoot, options) {
 function resolvePluginSource(repoRoot, plugin, options) {
   const sourcePath = localSourcePath(options?.pathOverride ?? plugin.source);
   const relativePath = sourcePath.slice(2);
-  return join27(repoRoot, ...relativePath.split(/[\\/]/));
+  return join29(repoRoot, ...relativePath.split(/[\\/]/));
 }
 async function readPluginManifest(pluginRoot) {
-  const raw = await readFile18(join27(pluginRoot, ".codex-plugin", "plugin.json"), "utf8");
+  const raw = await readFile18(join29(pluginRoot, ".codex-plugin", "plugin.json"), "utf8");
   const parsed = JSON.parse(raw);
   if (!isPlainRecord(parsed))
     throw new Error(`${pluginRoot} plugin.json must be an object`);
@@ -23789,10 +23889,10 @@ function validateLocalSourcePath(path) {
 
 // packages/omo-codex/src/install/lazycodex-version-stamp.ts
 import { readdir as readdir9, readFile as readFile19, writeFile as writeFile10 } from "node:fs/promises";
-import { join as join28 } from "node:path";
+import { join as join30 } from "node:path";
 async function readDistributionManifest(repoRoot, env = {}) {
   try {
-    const parsed = JSON.parse(await readFile19(join28(repoRoot, "package.json"), "utf8"));
+    const parsed = JSON.parse(await readFile19(join30(repoRoot, "package.json"), "utf8"));
     if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0)
       return;
     const launcherName = env.OMO_DISTRIBUTION_NAME?.trim();
@@ -23818,19 +23918,19 @@ function resolveLazyCodexPluginVersion(input) {
   return input.manifestVersion ?? "local";
 }
 async function stampLazyCodexPluginVersion(input) {
-  const manifestPath = join28(input.pluginRoot, ".codex-plugin", "plugin.json");
+  const manifestPath = join30(input.pluginRoot, ".codex-plugin", "plugin.json");
   const hookPaths = await readPluginHookPaths(manifestPath);
   await stampJsonVersion(manifestPath, input.version);
-  await stampJsonVersion(join28(input.pluginRoot, "package.json"), input.version);
+  await stampJsonVersion(join30(input.pluginRoot, "package.json"), input.version);
   for (const hookPath of hookPaths) {
-    await stampHookStatusMessages(join28(input.pluginRoot, hookPath), input.version);
+    await stampHookStatusMessages(join30(input.pluginRoot, hookPath), input.version);
   }
   await stampComponentVersions(input);
 }
 async function writeLazyCodexInstallSnapshot(input) {
   if (input.distributionManifest === undefined)
     return;
-  await writeFile10(join28(input.pluginRoot, "lazycodex-install.json"), `${JSON.stringify({
+  await writeFile10(join30(input.pluginRoot, "lazycodex-install.json"), `${JSON.stringify({
     packageName: input.distributionManifest.name,
     version: input.distributionManifest.version
   }, null, "\t")}
@@ -23887,16 +23987,16 @@ async function stampHookStatusMessages(path, version) {
 async function stampComponentVersions(input) {
   let entries;
   try {
-    entries = await readdir9(join28(input.pluginRoot, "components"));
+    entries = await readdir9(join30(input.pluginRoot, "components"));
   } catch (error) {
     if (error instanceof Error)
       return;
     throw error;
   }
   for (const entry of entries) {
-    const componentRoot = join28(input.pluginRoot, "components", entry);
-    await stampJsonVersion(join28(componentRoot, "package.json"), input.version);
-    await stampHookStatusMessages(join28(componentRoot, "hooks", "hooks.json"), input.version);
+    const componentRoot = join30(input.pluginRoot, "components", entry);
+    await stampJsonVersion(join30(componentRoot, "package.json"), input.version);
+    await stampHookStatusMessages(join30(componentRoot, "hooks", "hooks.json"), input.version);
   }
 }
 function stampHookGroups(hooks, version) {
@@ -23926,7 +24026,7 @@ function normalizeHookStatusVersion(version) {
 
 // packages/omo-codex/src/install/codex-project-local-cleanup.ts
 import { copyFile as copyFile2, lstat as lstat12, readFile as readFile20, writeFile as writeFile11 } from "node:fs/promises";
-import { dirname as dirname9, join as join29, resolve as resolve9 } from "node:path";
+import { dirname as dirname9, join as join31, resolve as resolve10 } from "node:path";
 var LEGACY_AGENT_CONFLICT_KEYS = ["max_threads"];
 var PROJECT_LOCAL_ARTIFACT_PATHS = [".codex/hooks.json", ".codex/agents", ".codex/prompts", ".codex/skills"];
 async function repairNearestProjectLocalCodexArtifacts(input) {
@@ -24024,17 +24124,17 @@ async function findProjectLocalCodexConfigs(startDirectory, codexHome) {
   if (startDirectoryStat !== null && !startDirectoryStat.isDirectory()) {
     throw new ProjectLocalCleanupStartDirectoryError(startDirectory);
   }
-  const codexHomeConfigPath = codexHome === undefined ? null : join29(resolve9(codexHome), "config.toml");
-  let current = resolve9(startDirectory);
+  const codexHomeConfigPath = codexHome === undefined ? null : join31(resolve10(codexHome), "config.toml");
+  let current = resolve10(startDirectory);
   const configPathsFromCwd = [];
   while (true) {
-    const configPath = join29(current, ".codex", "config.toml");
+    const configPath = join31(current, ".codex", "config.toml");
     if (await isRegularProjectLocalConfig(current, configPath)) {
-      if (codexHomeConfigPath === null || resolve9(configPath) !== codexHomeConfigPath) {
+      if (codexHomeConfigPath === null || resolve10(configPath) !== codexHomeConfigPath) {
         configPathsFromCwd.push(configPath);
       }
     }
-    if (await exists5(join29(current, ".git"))) {
+    if (await exists5(join31(current, ".git"))) {
       return configPathsFromCwd.length === 0 ? null : {
         projectRoot: current,
         configPaths: [...configPathsFromCwd].reverse(),
@@ -24054,7 +24154,7 @@ async function findProjectLocalCodexConfigs(startDirectory, codexHome) {
   }
 }
 async function isRegularProjectLocalConfig(directory, configPath) {
-  const codexDirStat = await maybeLstat(join29(directory, ".codex"));
+  const codexDirStat = await maybeLstat(join31(directory, ".codex"));
   if (codexDirStat === null || !codexDirStat.isDirectory() || codexDirStat.isSymbolicLink())
     return false;
   const configStat = await maybeLstat(configPath);
@@ -24074,7 +24174,7 @@ async function collectProjectLocalArtifacts(projectRoots) {
   const seenPaths = new Set;
   for (const projectRoot of projectRoots) {
     for (const relativePath of PROJECT_LOCAL_ARTIFACT_PATHS) {
-      const artifactPath = join29(projectRoot, relativePath);
+      const artifactPath = join31(projectRoot, relativePath);
       if (seenPaths.has(artifactPath))
         continue;
       const entryStat = await maybeLstat(artifactPath);
@@ -24152,7 +24252,7 @@ function formatUnknownError(error) {
 import { createHash as createHash4 } from "node:crypto";
 import { lstat as lstat13, readFile as readFile22, readdir as readdir11, rm as rm13 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join as join30, posix as posix2 } from "node:path";
+import { join as join32, posix as posix2 } from "node:path";
 
 // packages/omo-codex/src/install/lsp-daemon-reaper-attestation.ts
 import { execFile } from "node:child_process";
@@ -24325,7 +24425,7 @@ async function readBinary(readFileImpl, path) {
 var LEGACY_EXIT_WAIT_TIMEOUT_MS = 5000;
 var LEGACY_VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 async function reapLspDaemons(codexHome, deps = {}) {
-  const daemonRoot = join30(codexHome, "codex-lsp", "daemon");
+  const daemonRoot = join32(codexHome, "codex-lsp", "daemon");
   const platform = deps.platform ?? process.platform;
   const tmpDir = deps.tmpDir ?? tmpdir();
   const probe = deps.probeLegacyJsonRpc ?? probeLegacyJsonRpcEndpoint;
@@ -24335,7 +24435,7 @@ async function reapLspDaemons(codexHome, deps = {}) {
   const entries = await readdir11(daemonRoot, { withFileTypes: true }).catch(() => []);
   const results = [];
   for (const entry of [...entries].sort((left, right) => left.name.localeCompare(right.name))) {
-    const versionPath = join30(daemonRoot, entry.name);
+    const versionPath = join32(daemonRoot, entry.name);
     const parsedVersion = parseVersionEntry(entry.name);
     if (parsedVersion === null || !entry.isDirectory()) {
       await removeVersionDir(versionPath);
@@ -24383,7 +24483,7 @@ function parseVersionEntry(entryName) {
   return LEGACY_VERSION_PATTERN.test(version) ? version : null;
 }
 async function readLegacyMetadata(input) {
-  const pidText = await readRegularTrimmedFile(join30(input.versionPath, "daemon.pid"));
+  const pidText = await readRegularTrimmedFile(join32(input.versionPath, "daemon.pid"));
   if (pidText === "non_regular")
     return { kind: "remove", reason: "removed non-regular legacy daemon metadata" };
   if (pidText === null)
@@ -24391,7 +24491,7 @@ async function readLegacyMetadata(input) {
   const pid = Number.parseInt(pidText, 10);
   if (!Number.isInteger(pid) || pid <= 0)
     return { kind: "remove", reason: "removed malformed legacy daemon metadata" };
-  const endpointText = await readRegularTrimmedFile(join30(input.versionPath, "daemon.endpoint"));
+  const endpointText = await readRegularTrimmedFile(join32(input.versionPath, "daemon.endpoint"));
   if (endpointText === "non_regular")
     return { kind: "remove", reason: "removed non-regular legacy daemon metadata" };
   if (endpointText === null)
@@ -24470,31 +24570,31 @@ function processIsRunning(pid) {
 
 // packages/omo-codex/src/install/codex-installer-bin-dir.ts
 init_home_directory();
-import { join as join31, resolve as resolve10 } from "node:path";
+import { join as join33, resolve as resolve11 } from "node:path";
 function resolveCodexInstallerBinDir(input) {
   const explicitBinDir = input.binDir ?? input.env?.CODEX_LOCAL_BIN_DIR;
   if (explicitBinDir !== undefined && explicitBinDir.trim().length > 0)
-    return resolve10(explicitBinDir.trim());
+    return resolve11(explicitBinDir.trim());
   const homeDir = input.homeDir ?? userHomeDir();
-  const defaultCodexHome = resolve10(homeDir, ".codex");
-  const resolvedCodexHome = resolve10(input.codexHome);
+  const defaultCodexHome = resolve11(homeDir, ".codex");
+  const resolvedCodexHome = resolve11(input.codexHome);
   if (resolvedCodexHome !== defaultCodexHome)
-    return join31(resolvedCodexHome, "bin");
-  return resolve10(homeDir, ".local", "bin");
+    return join33(resolvedCodexHome, "bin");
+  return resolve11(homeDir, ".local", "bin");
 }
 
 // packages/omo-codex/src/install/codex-installed-bin-dir.ts
 import { readFile as readFile23, readdir as readdir12, writeFile as writeFile12 } from "node:fs/promises";
-import { join as join32 } from "node:path";
+import { join as join34 } from "node:path";
 var INSTALLED_BIN_DIR_MANIFEST = ".installed-bin-dir.json";
 async function writeInstalledCodexBinDir(input) {
-  await writeFile12(join32(input.pluginRoot, INSTALLED_BIN_DIR_MANIFEST), `${JSON.stringify({ binDir: input.binDir }, null, 2)}
+  await writeFile12(join34(input.pluginRoot, INSTALLED_BIN_DIR_MANIFEST), `${JSON.stringify({ binDir: input.binDir }, null, 2)}
 `);
 }
 
 // packages/omo-codex/src/install/codex-git-bash-hooks.ts
 import { readFile as readFile24, writeFile as writeFile13 } from "node:fs/promises";
-import { join as join33 } from "node:path";
+import { join as join35 } from "node:path";
 var WINDOWS_ONLY_GIT_BASH_HOOKS = new Set([
   "./hooks/pre-tool-use-recommending-git-bash-mcp.json",
   "./hooks/post-compact-resetting-git-bash-mcp-reminder.json"
@@ -24502,7 +24602,7 @@ var WINDOWS_ONLY_GIT_BASH_HOOKS = new Set([
 async function removeGitBashHooksOffWindows(input) {
   if (input.platform === "win32")
     return;
-  const manifestPath = join33(input.pluginRoot, ".codex-plugin", "plugin.json");
+  const manifestPath = join35(input.pluginRoot, ".codex-plugin", "plugin.json");
   const parsed = JSON.parse(await readFile24(manifestPath, "utf8"));
   if (!isPlainRecord(parsed) || !Array.isArray(parsed.hooks))
     return;
@@ -24514,12 +24614,12 @@ async function removeGitBashHooksOffWindows(input) {
 }
 
 // packages/omo-codex/src/install/install-ast-grep-sg.ts
-import { join as join35 } from "node:path";
+import { join as join37 } from "node:path";
 
 // packages/utils/src/ast-grep/install-script.ts
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync5 } from "node:fs";
-import { join as join34 } from "node:path";
+import { join as join36 } from "node:path";
 
 // packages/utils/src/ast-grep/sg-manifest.ts
 function normalizeRuntimePlatform(platform = process.platform) {
@@ -24541,7 +24641,7 @@ var AST_GREP_BIN_DIR_ENV_KEY = "OMO_AST_GREP_BIN_DIR";
 var KILL_GRACE_MS = 1000;
 var AST_GREP_INSTALL_TIMEOUT_MS = 30000;
 function astGrepRuntimeDir(baseDir, platform = process.platform, arch = process.arch) {
-  return join34(baseDir, "runtime", "ast-grep", runtimeSlug(platform, arch));
+  return join36(baseDir, "runtime", "ast-grep", runtimeSlug(platform, arch));
 }
 function isMissingExecutable(error) {
   if (!("code" in error))
@@ -24579,7 +24679,7 @@ function defaultSpawnProcess(command, args, options) {
   };
 }
 function scriptPathForPlatform(skillDir, platform) {
-  return join34(skillDir, platform === "win32" ? "install.ps1" : "install.sh");
+  return join36(skillDir, platform === "win32" ? "install.ps1" : "install.sh");
 }
 function invocationsForPlatform(scriptPath, platform) {
   if (platform !== "win32")
@@ -24674,7 +24774,7 @@ async function installAstGrepForCodex(options) {
     return;
   const platform = options.platform ?? process.platform;
   const targetDir = astGrepRuntimeDir(options.codexHome, platform, options.arch ?? process.arch);
-  const skillDir = join35(plugin.path, "skills", "ast-grep");
+  const skillDir = join37(plugin.path, "skills", "ast-grep");
   const installer = options.installer ?? runAstGrepSkillInstall;
   try {
     const result = await installer({ platform, skillDir, targetDir });
@@ -24706,9 +24806,9 @@ var SISYPHUS_LEGACY_CACHE_MARKETPLACES = ["lazycodex", "code-yeongyu-codex-plugi
 async function runCodexInstaller(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  const repoRoot = resolve11(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
-  const codexHome = resolve11(options.codexHome ?? env.CODEX_HOME ?? join40(userHomeDir(), ".codex"));
-  const projectDirectory = resolve11(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
+  const repoRoot = resolve12(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
+  const codexHome = resolve12(options.codexHome ?? env.CODEX_HOME ?? join42(userHomeDir(), ".codex"));
+  const projectDirectory = resolve12(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env });
   const runCommand = options.runCommand ?? defaultRunCommand;
   const log = options.log ?? (() => {
@@ -24724,9 +24824,9 @@ async function runCodexInstaller(options = {}) {
   if (!gitBashResolution.found) {
     throw new Error(gitBashResolution.installHint);
   }
-  const codexPackageRoot = join40(repoRoot, "packages", "omo-codex");
+  const codexPackageRoot = join42(repoRoot, "packages", "omo-codex");
   const marketplace = await readMarketplace(repoRoot, {
-    marketplacePath: join40(codexPackageRoot, "marketplace.json")
+    marketplacePath: join42(codexPackageRoot, "marketplace.json")
   });
   const distributionManifest = await readDistributionManifest(repoRoot, env);
   const installed = [];
@@ -24771,7 +24871,7 @@ async function runCodexInstaller(options = {}) {
       if (runtimeLink !== null)
         log(`Linked ${runtimeLink.name} -> ${runtimeLink.target}`);
       else
-        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join40(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
+        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join42(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
     }
     pluginSources.push({ name: entry.name, sourcePath });
     installed.push(plugin);
@@ -24821,13 +24921,13 @@ async function runCodexInstaller(options = {}) {
       continue;
     log(`Warning: deferred legacy Codex LSP daemon cleanup for v${cleanup.version}: ${cleanup.reason}`);
   }
-  const marketplaceRoot = join40(codexHome, "plugins", "cache", marketplace.name);
+  const marketplaceRoot = join42(codexHome, "plugins", "cache", marketplace.name);
   await writeCachedMarketplaceManifest({
     marketplaceName: marketplace.name,
     marketplaceRoot,
     plugins: installed
   });
-  const configPath = join40(codexHome, "config.toml");
+  const configPath = join42(codexHome, "config.toml");
   await updateCodexConfig({
     configPath,
     repoRoot: codexPackageRoot,
@@ -24874,26 +24974,26 @@ function findRepoRootFromImporter(importerDir) {
     if (isRepoRootWithCodexPlugin(current))
       return current;
     for (const packageName of CODEX_PLUGIN_CARRIER_PACKAGES) {
-      for (const packageRoot of [join40(current, "node_modules", packageName), join40(current, packageName)]) {
+      for (const packageRoot of [join42(current, "node_modules", packageName), join42(current, packageName)]) {
         if (isRepoRootWithCodexPlugin(packageRoot))
           return packageRoot;
       }
     }
-    current = resolve11(current, "..");
+    current = resolve12(current, "..");
   }
   throw new Error("Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or a sibling oh-my-openagent or oh-my-opencode package within 7 parent levels");
 }
 function findRepoRoot(input) {
   const wrapperPackageRoot = input.env?.OMO_WRAPPER_PACKAGE_ROOT;
   if (wrapperPackageRoot !== undefined && wrapperPackageRoot.trim().length > 0) {
-    const resolvedWrapperPackageRoot = resolve11(wrapperPackageRoot);
+    const resolvedWrapperPackageRoot = resolve12(wrapperPackageRoot);
     if (isRepoRootWithCodexPlugin(resolvedWrapperPackageRoot))
       return resolvedWrapperPackageRoot;
   }
   return findRepoRootFromImporter(input.importerDir);
 }
 function isRepoRootWithCodexPlugin(repoRoot) {
-  return existsSync8(join40(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
+  return existsSync8(join42(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
 }
 function codexMarketplaceSource(marketplaceRoot) {
   return { sourceType: "local", source: marketplaceRoot };
@@ -25198,12 +25298,12 @@ function shellQuote(value) {
 // packages/omo-codex/src/install/lazycodex-manual-update.ts
 import { spawn as spawn3, spawnSync as spawnSync2 } from "node:child_process";
 import { readFileSync as readFileSync7 } from "node:fs";
-import { dirname as dirname13, join as join42 } from "node:path";
+import { dirname as dirname13, join as join44 } from "node:path";
 import { createInterface as createInterface2 } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 // packages/omo-codex/src/install/lazycodex-bun-global-paths.ts
-import { join as join41 } from "node:path";
+import { join as join43 } from "node:path";
 function isBunGlobalEntrypointPath(invokedPath, env) {
   if (typeof invokedPath !== "string" || invokedPath.trim().length === 0)
     return false;
@@ -25214,8 +25314,8 @@ function resolveBunGlobalRoots(env) {
   const bunInstallRoot = env.BUN_INSTALL?.trim();
   const homeRoot = env.HOME?.trim();
   return [
-    ...bunInstallRoot ? [join41(bunInstallRoot, "bin"), join41(bunInstallRoot, "install", "global", "node_modules")] : [],
-    ...homeRoot ? [join41(homeRoot, ".bun", "bin"), join41(homeRoot, ".bun", "install", "global", "node_modules")] : []
+    ...bunInstallRoot ? [join43(bunInstallRoot, "bin"), join43(bunInstallRoot, "install", "global", "node_modules")] : [],
+    ...homeRoot ? [join43(homeRoot, ".bun", "bin"), join43(homeRoot, ".bun", "install", "global", "node_modules")] : []
   ].map(normalizePathForPrefix);
 }
 function normalizePathForPrefix(path) {
@@ -25318,7 +25418,7 @@ function resolveCurrentVersion(env) {
   if (env.LAZYCODEX_CURRENT_VERSION?.trim())
     return env.LAZYCODEX_CURRENT_VERSION.trim();
   const pluginRoot = dirname13(dirname13(fileURLToPath(import.meta.url)));
-  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join42(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join42(pluginRoot, ".codex-plugin", "plugin.json"));
+  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join44(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join44(pluginRoot, ".codex-plugin", "plugin.json"));
 }
 function resolveLatestVersion(env) {
   if (env.LAZYCODEX_LATEST_VERSION?.trim())
@@ -25434,7 +25534,7 @@ function compareVersions(left, right) {
 function resolveInstalledVersionPath(env, pluginRoot) {
   if (env.LAZYCODEX_INSTALLED_VERSION_FILE?.trim())
     return env.LAZYCODEX_INSTALLED_VERSION_FILE.trim();
-  return join42(pluginRoot, INSTALLED_VERSION_FILE);
+  return join44(pluginRoot, INSTALLED_VERSION_FILE);
 }
 function readVersionManifest(path) {
   try {
@@ -25451,10 +25551,10 @@ function readVersionManifest(path) {
 }
 // packages/omo-codex/src/install/codex-git-bash-mcp-env.ts
 import { readFile as readFile25, writeFile as writeFile14 } from "node:fs/promises";
-import { join as join43 } from "node:path";
+import { join as join45 } from "node:path";
 var GIT_BASH_ENV_KEY2 = "OMO_CODEX_GIT_BASH_PATH";
 async function stampGitBashMcpEnv(input) {
-  const manifestPath = join43(input.pluginRoot, ".mcp.json");
+  const manifestPath = join45(input.pluginRoot, ".mcp.json");
   if (!await fileExistsStrict(manifestPath))
     return false;
   const parsed = JSON.parse(await readFile25(manifestPath, "utf8"));
@@ -25485,7 +25585,7 @@ async function installMarketplaceLocally(options = {}) {
   return runCodexInstaller(options);
 }
 function resolveDefaultRepoRootForEntrypoint(entrypointPath) {
-  return resolve12(dirname14(entrypointPath), "..", "..", "..");
+  return resolve13(dirname14(entrypointPath), "..", "..", "..");
 }
 function resolveDefaultRepoRoot() {
   return resolveDefaultRepoRootForEntrypoint(fileURLToPath2(import.meta.url));
@@ -25501,7 +25601,7 @@ async function runLazyCodexInstallLocalCli(input) {
     return 0;
   }
   if (parsed.kind === "version") {
-    const packageJson = JSON.parse(await readFile26(join44(input.defaultRepoRoot, "package.json"), "utf8"));
+    const packageJson = JSON.parse(await readFile26(join46(input.defaultRepoRoot, "package.json"), "utf8"));
     const version = typeof packageJson.version === "string" ? packageJson.version : "unknown";
     input.log(`lazycodex-ai ${version}`);
     return 0;
@@ -25517,7 +25617,7 @@ async function runLazyCodexInstallLocalCli(input) {
         return 0;
       }
       const result = await installMarketplaceLocally({
-        repoRoot: resolve12(parsed.repoRoot),
+        repoRoot: resolve13(parsed.repoRoot),
         autonomousPermissions: true,
         env: input.env,
         log: logWarning
@@ -25532,7 +25632,7 @@ async function runLazyCodexInstallLocalCli(input) {
       invokedPath: input.invokedPath
     });
   }
-  const repoRoot = parsed.repoRoot ? resolve12(parsed.repoRoot) : input.defaultRepoRoot;
+  const repoRoot = parsed.repoRoot ? resolve13(parsed.repoRoot) : input.defaultRepoRoot;
   const result = await installMarketplaceLocally({
     repoRoot,
     autonomousPermissions: parsed.autonomousPermissions,

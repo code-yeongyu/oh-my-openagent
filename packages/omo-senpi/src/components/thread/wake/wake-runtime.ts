@@ -1,5 +1,6 @@
 import type { GatewayStore } from "../gateway/store"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
+import type { HostEnsure } from "./host-ensure"
 import {
   processHostEnsure,
   processIntakeAdmission,
@@ -25,7 +26,7 @@ export type WakeAtSessionInput = {
   /** The caller's workspace root: the fallback cwd every non-target read (such as `wake_limit`) uses. */
   readonly cwd: () => string
   readonly engineVersion: string | undefined
-  readonly ensureHost: (() => Promise<void>) | undefined
+  readonly ensureHost: HostEnsure | undefined
   readonly warn: (line: string) => void
   /** The extension's process-level scope, captured at omo.js's module top level (component.ts). */
   readonly scope: ProcessScope
@@ -69,6 +70,6 @@ export function intakeAdmission(
   return processIntakeAdmission(options, agentDir)
 }
 
-export function operatorHostEnsure(options: ThreadWakeOptions, agentDir: () => string): () => Promise<void> {
+export function operatorHostEnsure(options: ThreadWakeOptions, agentDir: () => string): HostEnsure {
   return processHostEnsure(options, agentDir)
 }

@@ -58,6 +58,7 @@ export type GatewayEngine = {
 
 export type GatewayEngineOptions = {
   /** Sender-owned context, kept outside every delivery/tool request. */
+  readonly makeDeliveryId?: () => string
   readonly senderProvenance?: () => Promise<Provenance>
   readonly store: Pick<
     GatewayStore,
@@ -187,7 +188,7 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
       request.sender,
       await (options.senderProvenance?.() ?? resolveProvenance({ cwd: process.cwd() })),
     )
-    const deliveryId = randomUUID()
+    const deliveryId = (options.makeDeliveryId ?? randomUUID)()
     const idempotencyKey = request.idempotency_key ?? `auto:${deliveryId}`
     const outcome = await dispatchCall(() =>
       store.enqueue({

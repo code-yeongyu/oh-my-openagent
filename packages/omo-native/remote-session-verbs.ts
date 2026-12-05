@@ -41,6 +41,15 @@ export async function runSession(
   const typedKey = args.target === row.session_id || args.target.endsWith(`/${row.session_id}`)
   const thread = handleOf(row.device, typedKey ? row.session_id : (row.durable_id ?? row.session_id))
   const label = resolved.address
+  if (row.state === "ended" && args.verb !== "send")
+    return answer.refuse(
+      {
+        code: "not_resumable",
+        message: "The thread has no live owner.",
+        next_action: "Retry when the target is live.",
+      },
+      label,
+    )
   const { sessions } = remote.client
   switch (args.verb) {
     case "send": {
@@ -50,7 +59,7 @@ export async function runSession(
         dependencies.error("omo remote send: stdin was empty; pipe the message text in, or pass it as an argument")
         return REMOTE_EXIT.usage
       }
-      return sendTo(remote.client, thread, label, { ...args, text }, answer)
+      return sendTo(remote, thread, label, { ...args, text }, answer)
     }
     case "model": {
       const set = await sessions.setModel(thread, args.model)

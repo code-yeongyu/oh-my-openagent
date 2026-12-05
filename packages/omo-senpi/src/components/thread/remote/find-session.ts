@@ -14,6 +14,7 @@ import {
   type RemoteThreadSurface,
 } from "./ports"
 import { replyData } from "./remote-ops"
+import { engineRetirementOf, type Retirement } from "../retired-failure"
 
 // What an engine that predates `find_session` (senpi#6429) answers it with; relayd refuses a record type the engine's
 // advertised method table lacks as `method_unclassified`.
@@ -152,34 +153,48 @@ export type HolderView = "running" | "on_disk" | "absent" | "unknown" | "silent"
  * on disk: an ended row is woken when this device can, anything else is `not_resumable`. A holder that does not answer
  * (refused `route_unlisted` or timed out) is `silent`: a busy host, answered `host_unavailable` with a retry (#15004).
  * An authoritative refusal (access ended or refused, or a refusal not known to allow another engine) is that failure.
+ * The same answer carries the retirement the holder's engine records for the session (omo#15268).
  */
-export async function holderView(
+export type HolderLookup = { readonly view: HolderView; readonly retirement?: Retirement }
+
+export async function holderLookup(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
-): Promise<HolderView | ReturnType<typeof endpointOutcomeFailure>> {
-  // find_session looks a session up by its durable id; a row without one cannot be looked up.
-  return await deviceHolderView(remote, row.device, row.durable_id ?? "", rowStatus(row) === "live")
+): Promise<HolderLookup | ReturnType<typeof endpointOutcomeFailure>> {
+  return await deviceLookup(remote, row.device, row.durable_id ?? "", rowStatus(row) === "live")
 }
 
-/** What `device` says of the session it would hold under `thread` (a durable id), by the same lookup as `holderView`. */
+/** What `device` says of the session it would hold under `thread` (a durable id), by the same lookup as `holderLookup`. */
 export async function deviceHolderView(
   remote: RemoteThreadSurface,
   device: string,
   thread: string,
   listedLive = false,
 ): Promise<HolderView | ReturnType<typeof endpointOutcomeFailure>> {
-  if (thread === "") return "unknown"
+  const looked = await deviceLookup(remote, device, thread, listedLive)
+  return "view" in looked ? looked.view : looked
+}
+
+async function deviceLookup(
+  remote: RemoteThreadSurface,
+  device: string,
+  thread: string,
+  listedLive: boolean,
+): Promise<HolderLookup | ReturnType<typeof endpointOutcomeFailure>> {
+  // find_session looks a session up by its durable id; a row without one cannot be looked up.
+  if (thread === "") return { view: "unknown" }
   const { outcome } = await findSession(remote, device, thread, listedLive)
   if (outcome.kind !== "ok") {
     // An authoritative refusal (access ended or refused, or one not known to allow another engine) is the answer; it is
     // checked first because isNonAnswer counts every refusal but an unsupported lookup.
     if (terminalRefusal(outcome)) return endpointOutcomeFailure(outcome, device)
-    return isNonAnswer(outcome) ? "silent" : "unknown"
+    return { view: isNonAnswer(outcome) ? "silent" : "unknown" }
   }
   const data = replyData(outcome.response)
   const found = recordOf(data["found"])
-  if (found !== undefined) return found["open"] === true ? "running" : "on_disk"
-  return data["unknown"] === true ? "absent" : "unknown"
+  if (found === undefined) return { view: data["unknown"] === true ? "absent" : "unknown" }
+  const retirement = engineRetirementOf(found["retirement"])
+  return { view: found["open"] === true ? "running" : "on_disk", ...(retirement === undefined ? {} : { retirement }) }
 }
 
 /**
@@ -191,7 +206,9 @@ export async function deviceHolderView(
 export async function sessionFileOf(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
-): Promise<{ readonly path: string; readonly cwd?: string } | { readonly result: ThreadToolResult }> {
+): Promise<
+  { readonly path: string; readonly cwd?: string; readonly retired?: true } | { readonly result: ThreadToolResult }
+> {
   if (row.session_file !== undefined && row.session_file !== "") return { path: row.session_file }
   const thread = row.durable_id ?? ""
   const details = { device: row.device, thread }
@@ -222,8 +239,10 @@ export async function sessionFileOf(
   const path = found?.["sessionPath"]
   // The folder the file records: a reopen names it, so b's engine opens it without probing the path (#14296).
   const cwd = found?.["cwd"]
+  // A file its engine retired opens only by an explicit reopen (`reopenRetired`, senpi#7581), which a reopen is.
+  const retired = engineRetirementOf(found?.["retirement"]) === undefined ? {} : { retired: true as const }
   if (typeof path === "string" && path !== "")
-    return typeof cwd === "string" && isAbsolute(cwd) ? { path, cwd } : { path }
+    return typeof cwd === "string" && isAbsolute(cwd) ? { path, cwd, ...retired } : { path, ...retired }
   if (data["ambiguous"] === true)
     return refusal(
       "ambiguous_target",

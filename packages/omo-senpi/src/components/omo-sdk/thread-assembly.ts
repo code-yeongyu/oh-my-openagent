@@ -1,3 +1,4 @@
+import { connectorCreateGate } from "./root/agent-gate"
 import { userInfo } from "node:os"
 
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -38,6 +39,8 @@ export function threadsServing(
     ...(options.endpoint === undefined ? {} : { endpoint: options.endpoint }),
     ...(threads === undefined ? {} : { threads }),
     ports: {
+      ...(ports.caller === undefined ? {} : { caller: ports.caller }),
+      ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
       ...(ports.host === undefined ? {} : { host: ports.host }),
       ...(ports.store === undefined ? {} : { store: ports.store }),
       ...(ports.remote === undefined ? {} : { remote: ports.remote }),
@@ -48,8 +51,11 @@ export function threadsServing(
 }
 
 /** What only the compatibility facades reach besides the root: the thread facade's release of a row it located, and its
- * hand-over and metadata controls. */
-export type FacadeInternals = Pick<ReturnType<typeof threadsNamespace>, "releaseLocated" | "handOver" | "setMetadata">
+ * hand-over, metadata and backlog controls. */
+export type FacadeInternals = Pick<
+  ReturnType<typeof threadsNamespace>,
+  "releaseLocated" | "handOver" | "setMetadata" | "backlog"
+>
 
 /**
  * The root the thread facade is a projection of: the threads namespace with every other call answering not_implemented,
@@ -60,11 +66,18 @@ export function assembleThreadFacade(options: OmoSdkOptions): { readonly root: O
   const cwd = options.cwd ?? process.cwd()
   const principal = rootPrincipal(options)
   const threads = threadsServing(options, env, cwd, principal, false)
-  const root = assembleRoot([threads], {}, { env, cwd, principal }, boundaryRefusals(principal, options))
+  const root = assembleRoot(
+    [threads],
+    {},
+    { env, cwd, principal },
+    boundaryRefusals(principal, options),
+    connectorCreateGate(principal, options.ports?.remote?.permissionPreset),
+  )
   return {
     root,
     releaseLocated: threads.releaseLocated,
     handOver: threads.handOver,
     setMetadata: threads.setMetadata,
+    backlog: threads.backlog,
   }
 }

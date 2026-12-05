@@ -1,6 +1,6 @@
 # Telemetry
 
-OmO sends pseudonymous usage data so we can see which features people use and what breaks. It is on by default, you can turn it off at any time, and OmO works the same either way. Who receives the data, how long it is kept, and how to have it deleted are in the [privacy policy](../legal/privacy-policy.md).
+OmO sends pseudonymous usage data so we can see which features people use and what breaks. The command line and OmO Desktop each ask before sending anything, you can turn it off at any time, and OmO works the same either way. Who receives the data, how long it is kept, and how to have it deleted are in the [privacy policy](../legal/privacy-policy.md).
 
 ## What is sent
 
@@ -29,11 +29,19 @@ OmO sends pseudonymous usage data so we can see which features people use and wh
 
 OmO creates random, pseudonymous install ids on your computer and stores them there; only a one-way hash of an id is sent. They are not built from your name, your computer's name, hardware or accounts. Session ids are scrambled on your computer before they are sent, so sessions can't be matched across machines. No personal profile is built. The data goes to PostHog, Inc. in the United States, which works out an approximate country from the connection and then discards the address.
 
+## You are asked first
+
+The first time you start OmO Native in a terminal, it asks whether it may send telemetry, and remembers your answer on your computer. Until you say yes it sends nothing, and runs that cannot ask (scripts, `-p` print runs, programs that drive OmO, CI) send nothing either. OmO Desktop asks in its own notice when it first starts; the two answers are separate. The OpenCode plugin and the Codex adapter do not ask: they send their once-a-day activity event unless you turn it off below.
+
 ## Turn it off
 
-In OmO Desktop, choose **Turn telemetry off** when the telemetry notice first appears.
+One setting turns telemetry off in every OmO product: the command line, OmO Desktop and the engines it runs, the OpenCode plugin and the Codex adapter. Run:
 
-For OmO Native (the CLI and the Desktop runtime), add this to `~/.omo/omo.jsonc`:
+```bash
+omo telemetry off
+```
+
+or add this to `~/.omo/omo.jsonc` yourself:
 
 ```jsonc
 {
@@ -41,9 +49,13 @@ For OmO Native (the CLI and the Desktop runtime), add this to `~/.omo/omo.jsonc`
 }
 ```
 
-For the OpenCode plugin, add `"[opencode]": { "telemetry": false }` to the same file. The Codex adapter is turned off only by the environment variables below.
+While it is `false`, nothing turns telemetry back on: not a project's own `.omo/omo.jsonc`, not a profile, and not a yes to either question. `omo telemetry on` reverses it and `omo telemetry status` shows it.
 
-Setting `DO_NOT_TRACK=1`, `OMO_DISABLE_TELEMETRY=1`, `OMO_DISABLE_POSTHOG=1` or `OMO_SEND_ANONYMOUS_TELEMETRY=0` in your environment turns it off in every product. OmO Native is also off automatically in CI and test runs. Turning telemetry off stops all of it, including crash reports, and changes nothing else about how OmO behaves. To have events that were already sent deleted, see "Your rights" in the [privacy policy](../legal/privacy-policy.md).
+Narrower switches still work: in OmO Desktop, choose **Turn telemetry off** in the telemetry notice or switch it off in General settings; for the OpenCode plugin alone, add `"[opencode]": { "telemetry": false }` to the same file.
+
+To change your answer to the command line's question later, use the setting above, or delete `~/.omo/agent/omo-senpi/omo-native/consent-answer` to be asked again.
+
+Setting `DO_NOT_TRACK=1`, `OMO_DISABLE_TELEMETRY=1`, `OMO_DISABLE_POSTHOG=1` or `OMO_SEND_ANONYMOUS_TELEMETRY=0` in your environment turns it off in every product, for the programs that inherit that environment (an app opened from your desktop may not). OmO Native is also off automatically in CI and test runs. Turning telemetry off stops all of it, including crash reports, and changes nothing else about how OmO behaves. To have events that were already sent deleted, see "Your rights" in the [privacy policy](../legal/privacy-policy.md).
 
 ## The full list
 

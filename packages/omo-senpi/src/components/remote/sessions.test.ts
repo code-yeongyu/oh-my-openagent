@@ -1251,6 +1251,9 @@ describe("an open on this device", () => {
       localSessions: async () =>
         createLocalSessions(async () =>
           createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
             socket,
             env: {},
             statusAll: async () => undefined,
@@ -1290,6 +1293,9 @@ describe("an open on this device", () => {
       localSessions: async () =>
         createLocalSessions(async () =>
           createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
             socket: operator,
             env: {},
             statusAll: async () => undefined,
@@ -1322,6 +1328,9 @@ describe("an open on this device", () => {
       localSessions: async () =>
         createLocalSessions(async () =>
           createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
             socket: operator,
             env: {},
             statusAll: async () => undefined,

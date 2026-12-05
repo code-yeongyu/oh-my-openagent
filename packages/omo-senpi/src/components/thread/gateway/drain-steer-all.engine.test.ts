@@ -88,7 +88,8 @@ async function engineSession(root: string, baseUrl: string): Promise<Session> {
     model: registry.find("steer-all", "steer-all"),
     thinkingLevel: "off",
     resourceLoader: loader,
-    sessionManager: SessionManager.inMemory(root),
+    // senpi 47b48e6c05: the engine persists an external delivery before acknowledging it, so the session needs a file.
+    sessionManager: SessionManager.create(root, join(root, "sessions")),
     autoTitleSessions: false,
     tools: [],
   })

@@ -1,61 +1,32 @@
-import { type Static, Type } from "typebox"
+import { Type } from "typebox"
 
 import {
   AllScope,
   CollapseKey,
+  DeadlineMs,
+  ThreadSetReasoningParams,
   ExpectedTurnId,
   IdempotencyKey,
   Message,
   Summary,
   THREAD_READ_DEFAULT_BYTES,
   THREAD_READ_MAX_BYTES,
+  THREAD_TAIL_DEFAULT_ITEMS,
+  THREAD_TAIL_MAX_ITEMS,
   ThreadAddress,
   ThreadDeliveryMode,
   thinkingLevel,
 } from "./fields"
 import { ThreadCreateParams } from "./create-params"
+import { ThreadListParams } from "./list-params"
 
-export { ThreadCreateParams }
-
-export const ThreadListParams = Type.Object({
-  all_scope: Type.Optional(
-    Type.Boolean({
-      description:
-        "List this machine's threads from every workspace; the default returns only the caller's workspace here. The account's other devices' threads are always listed.",
-    }),
-  ),
-  state: Type.Optional(
-    Type.Array(
-      Type.Union([
-        Type.Literal("opening"),
-        Type.Literal("running"),
-        Type.Literal("idle"),
-        Type.Literal("held"),
-        Type.Literal("unknown"),
-        Type.Literal("inactive"),
-        Type.Literal("archived"),
-      ]),
-      {
-        minItems: 1,
-        description:
-          "Thread states to list: opening (not yet ready for controls), running, idle, inactive (no engine holds it) or archived; the default lists every state but archived.",
-      },
-    ),
-  ),
-  children_of: Type.Optional(
-    Type.String({
-      minLength: 1,
-      description:
-        "List only the threads this thread opened (a row's created_by.thread). Each listed row names its opener as created_by.",
-    }),
-  ),
-  idempotency_key: IdempotencyKey,
-})
+export { ThreadCreateParams, ThreadListParams }
 
 /** The longest a `thread_read` waits for its thread to settle (#13417). */
 const THREAD_READ_WAIT_MAX_MS = 600_000
 
 export const ThreadReadParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: ThreadAddress,
   delivery_id: Type.Optional(
     Type.String({
@@ -68,21 +39,33 @@ export const ThreadReadParams = Type.Object({
   cursor: Type.Optional(
     Type.String({
       description:
-        "Omit for the newest messages; pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
+        "Omit for the newest messages (or the first ones with from_start); pass next_cursor for another page. After message_too_large on a file tail, pass error.details.next_cursor to scan from the beginning, at most 1 MiB per call. Recovery skips records larger than the scan window or max_bytes; follow next_cursor even on empty pages. A changed transcript returns cursor_stale.",
     }),
   ),
   max_bytes: Type.Optional(
     Type.Integer({
       minimum: 1,
       maximum: THREAD_READ_MAX_BYTES,
-      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor.`,
+      description: `Byte budget for the returned transcript slice, default ${THREAD_READ_DEFAULT_BYTES} and capped at ${THREAD_READ_MAX_BYTES}; a longer transcript returns truncated with next_cursor. Also accepted as limit_bytes or bytes.`,
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      description: `How many of the newest messages the read's window holds, default ${THREAD_TAIL_DEFAULT_ITEMS}; more than ${THREAD_TAIL_MAX_ITEMS} reads ${THREAD_TAIL_MAX_ITEMS} and answers reduced.limit. next_cursor pages within the window. Not with cursor, from_start or delivery_id. Also accepted as tail, lines, count or last.`,
+    }),
+  ),
+  from_start: Type.Optional(
+    Type.Boolean({
+      description:
+        "Read from the transcript's first message forward; follow next_cursor to its last. Not with cursor or limit.",
     }),
   ),
   wait_ms: Type.Optional(
     Type.Integer({
-      minimum: 1,
+      minimum: 0,
       maximum: THREAD_READ_WAIT_MAX_MS,
-      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait.",
+      description: "Wait up to this many ms for the thread's turn to end, then read; see result.wait. 0 reads at once.",
     }),
   ),
   all_scope: AllScope,
@@ -90,6 +73,7 @@ export const ThreadReadParams = Type.Object({
 })
 
 export const ThreadSendParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: ThreadAddress,
   message: Message,
   delivery: Type.Optional(ThreadDeliveryMode),
@@ -167,6 +151,7 @@ const ThreadCloseParams = Type.Object({
 })
 
 export const ThreadHandoffParams = Type.Object({
+  deadline_ms: DeadlineMs,
   thread: Type.String({
     description:
       "Thread id or name to reopen after a pause; the fuzzy resolver also accepts partial names and workspace basenames, and a close runner-up returns ambiguous_target with candidates.",
@@ -192,7 +177,7 @@ export const ThreadRenameParams = Type.Object({
       minLength: 1,
       maxLength: 200,
       description:
-        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict.",
+        "New display label for the thread; the thread keeps its id as its address, and a label already used by another visible thread returns name_conflict. Also accepted as title.",
     }),
   ),
   alias: Type.Optional(
@@ -220,24 +205,16 @@ export const ThreadSetModelParams = Type.Object({
         "Restricts resolution to one provider when the fragment alone would match models from several providers.",
     }),
   ),
+  reasoning: Type.Optional(
+    thinkingLevel(
+      "Thinking level to apply after switching, the same as appending :<level> to model; a model that already ends in a different level is refused.",
+    ),
+  ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,
 })
 
-export const ThreadSetReasoningParams = Type.Object({
-  thread: ThreadAddress,
-  level: thinkingLevel(
-    "Thinking level to apply; a level the thread's active model cannot run returns thinking_level_unsupported with the supported list and leaves the thread unchanged.",
-  ),
-  scope: Type.Optional(
-    Type.Union([Type.Literal("session"), Type.Literal("turn")], {
-      description:
-        "session (default) or turn; either changes only this thread's level and never the level the device remembers for the model.",
-    }),
-  ),
-  all_scope: AllScope,
-  idempotency_key: IdempotencyKey,
-})
+export { ThreadSetReasoningParams } from "./fields"
 
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
@@ -251,17 +228,21 @@ const ThreadArchiveParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
-export type ThreadCreateInput = Static<typeof ThreadCreateParams>
-export type ThreadListInput = Static<typeof ThreadListParams>
-export type ThreadReadInput = Static<typeof ThreadReadParams>
-export type ThreadSendInput = Static<typeof ThreadSendParams>
-export type ThreadInterruptInput = Static<typeof ThreadInterruptParams>
-export type ThreadCloseInput = Static<typeof ThreadCloseParams>
-export type ThreadHandoffInput = Static<typeof ThreadHandoffParams>
-export type ThreadRenameInput = Static<typeof ThreadRenameParams>
-export type ThreadSetModelInput = Static<typeof ThreadSetModelParams>
-export type ThreadSetReasoningInput = Static<typeof ThreadSetReasoningParams>
-export type ThreadArchiveInput = Static<typeof ThreadArchiveParams>
+// Each schema's static type, written out in ./param-types (pinned there to these schemas).
+export type {
+  ThreadArchiveInput,
+  ThreadCloseInput,
+  ThreadCreateInput,
+  ThreadHandoffInput,
+  ThreadInterruptInput,
+  ThreadListInput,
+  ThreadReadInput,
+  ThreadRenameInput,
+  ThreadSendInput,
+  ThreadSetModelInput,
+  ThreadSetReasoningInput,
+  ThreadToolName,
+} from "./param-types"
 
 export const threadToolParamSchemas = {
   thread_create: ThreadCreateParams,
@@ -276,5 +257,3 @@ export const threadToolParamSchemas = {
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
 } as const
-
-export type ThreadToolName = keyof typeof threadToolParamSchemas
