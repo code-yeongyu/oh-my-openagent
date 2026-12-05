@@ -54,21 +54,25 @@ export function installMonitorTargetResolution(
   resolve: MonitorTargetResolver,
   callerSessionId: () => string = () => "",
 ): void {
-  pi.on("tool_call", async (payload, ctx) => {
-    const call = monitorRpcOpen(payload)
-    if (call === undefined) return undefined
-    const caller =
-      (ctx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
-      callerSessionId()
-    const resolution = await resolve(call.target, caller)
-    if (resolution.kind === "target") {
-      // The remote-wake refusal ran on the target as given; a rewrite to <device>/<thread> is checked again.
-      const unwakeable = remoteWakeUnavailable(pi, resolution.target)
-      if (unwakeable !== undefined) return { block: true, reason: unwakeable.message }
-      Reflect.set(call.input, "target", resolution.target)
-    }
-    if (resolution.kind !== "refused") return undefined
-    const { code, message, next_action } = resolution.failure
-    return { block: true, reason: `${code}: ${message} ${next_action}` }
-  }, { tools: ["monitor"] })
+  pi.on(
+    "tool_call",
+    async (payload, ctx) => {
+      const call = monitorRpcOpen(payload)
+      if (call === undefined) return undefined
+      const caller =
+        (ctx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
+        callerSessionId()
+      const resolution = await resolve(call.target, caller)
+      if (resolution.kind === "target") {
+        // The remote-wake refusal ran on the target as given; a rewrite to <device>/<thread> is checked again.
+        const unwakeable = remoteWakeUnavailable(pi, resolution.target)
+        if (unwakeable !== undefined) return { block: true, reason: unwakeable.message }
+        Reflect.set(call.input, "target", resolution.target)
+      }
+      if (resolution.kind !== "refused") return undefined
+      const { code, message, next_action } = resolution.failure
+      return { block: true, reason: `${code}: ${message} ${next_action}` }
+    },
+    { tools: ["monitor"] },
+  )
 }

@@ -185,11 +185,15 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         deliverContinuation(pi, ctx)
       })
 
-      pi.on("tool_result", async (payload, eventCtx) => {
-        if (!shouldRefreshFooterAfterToolResult(payload)) return
-        const status = await readSessionStatus(eventCtx)
-        footerStatus.sync(eventCtx, status?.active ?? false)
-      }, { tools: [...FOOTER_RESULT_TOOLS] })
+      pi.on(
+        "tool_result",
+        async (payload, eventCtx) => {
+          if (!shouldRefreshFooterAfterToolResult(payload)) return
+          const status = await readSessionStatus(eventCtx)
+          footerStatus.sync(eventCtx, status?.active ?? false)
+        },
+        { tools: [...FOOTER_RESULT_TOOLS] },
+      )
 
       pi.on("session_before_switch", () => footerStatus.dispose())
       pi.on("session_shutdown", () => footerStatus.dispose())
@@ -329,7 +333,13 @@ function isUserSourcedInput(value: InputEventLike): boolean {
   return value.source !== "extension"
 }
 
-const FOOTER_RESULT_TOOLS: ReadonlySet<string> = new Set(["create_goal", "update_goal", "bash", "interactive_bash", "eval"])
+const FOOTER_RESULT_TOOLS: ReadonlySet<string> = new Set([
+  "create_goal",
+  "update_goal",
+  "bash",
+  "interactive_bash",
+  "eval",
+])
 
 function shouldRefreshFooterAfterToolResult(value: unknown): boolean {
   if (!isRecord(value)) return false

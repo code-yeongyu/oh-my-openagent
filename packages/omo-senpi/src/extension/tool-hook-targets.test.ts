@@ -17,7 +17,13 @@ test("tool-specific registrations expose the same exact targets to the Senpi dis
       .map(({ event, options }) => [event, options?.tools])
   const components: [OmoSenpiComponent, [string, string[]][]][] = [
     [createClaimReceiptComponent(), [["tool_call", ["task"]]]],
-    [createGitMasterAttributionComponent(), [["tool_call", ["read"]], ["tool_result", ["read"]]]],
+    [
+      createGitMasterAttributionComponent(),
+      [
+        ["tool_call", ["read"]],
+        ["tool_result", ["read"]],
+      ],
+    ],
     [createGithubCliReminderComponent(), [["tool_result", ["bash", "powershell", "eval"]]]],
     [createQuestionGatesComponent(), [["tool_call", ["ask_user_question", "request_user_input"]]]],
     [createTodoFanoutReminderComponent(), [["tool_result", ["todo"]]]],
@@ -29,11 +35,17 @@ test("tool-specific registrations expose the same exact targets to the Senpi dis
       config: { getFlag: (name) => pi.getFlag(name) },
       logger: { info() {}, warn() {}, error() {} },
     })
-    expect({ component: component.name, hooks: registrations(pi) }).toEqual({ component: component.name, hooks: expected })
+    expect({ component: component.name, hooks: registrations(pi) }).toEqual({
+      component: component.name,
+      hooks: expected,
+    })
   }
   const pi = new FakeExtensionAPI()
   installMonitorTargetResolution(pi, async (target) => ({ kind: "target", target }))
   // The older host's refusal is a separate registration, but handles the same tool.
   installRemoteWakeRefusal({ on: pi.on.bind(pi) })
-  expect(registrations(pi)).toEqual([["tool_call", ["monitor"]], ["tool_call", ["monitor"]]])
+  expect(registrations(pi)).toEqual([
+    ["tool_call", ["monitor"]],
+    ["tool_call", ["monitor"]],
+  ])
 })
