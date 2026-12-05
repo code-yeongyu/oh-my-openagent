@@ -48,13 +48,13 @@ Without bun, use `npx oh-my-openagent install --platform=native`. It needs oh-my
 What the command does, in order:
 
 1. Looks for a global `omo` owned by oh-my-openagent, oh-my-opencode or lazycodex and removes that one file. The package that owns it and every other command it installs stay in place. An installer doesn't get to uninstall someone's whole global package.
-2. Runs `bun add -g omo-ai` (or `npm i -g omo-ai`).
+2. Runs `bun add -g --trust omo-ai` (or `npm i -g omo-ai`).
 3. Checks that `omo --version` on your PATH now answers as omo-ai. If another `omo` still shadows it, the installer prints the exact `export PATH="...:$PATH"` line that fixes the order.
 4. Offers to run `omo setup` right away. With `--no-tui` it prints the command to run instead.
 
 Why the raw install isn't enough on an older machine: npm refuses to overwrite the existing `omo` (EEXIST), and bun installs beside it, so `omo --version` keeps printing `4.19.4`. The installer removes the stale command first.
 
-If you already ran `bun add -g omo-ai` by hand and the old `omo` still wins, run the installer line anyway. It's idempotent, and it prints the repair it made.
+If you already ran `bun add -g --trust omo-ai` by hand and the old `omo` still wins, run the installer line anyway. It's idempotent, and it prints the repair it made.
 
 ## Setup
 
@@ -173,7 +173,7 @@ Update omo with its own command:
 omo update
 ```
 
-It prints the package-manager line it runs (`bun add -g omo-ai`, or `npm i -g omo-ai` for an npm install) and then the version change. `omo update --print` shows the line without running it. The engine is pinned by the package, so this is the only update path; there's no separate engine update.
+It prints the package-manager line it runs (`bun add -g --trust omo-ai`, or `npm i -g omo-ai` for an npm install) and then the version change. `omo update --print` shows the line without running it. The engine is pinned by the package, so this is the only update path; there's no separate engine update.
 
 Removing the legacy package once you're settled: use the package manager that installed it. The `WARN legacy package` line of `omo doctor` names it and prints the exact command. For an npm install:
 

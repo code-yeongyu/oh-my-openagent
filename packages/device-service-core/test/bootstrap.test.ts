@@ -244,6 +244,33 @@ describe("device service bootstrap", () => {
     },
   )
 
+  // omo#15963: on Windows a handshake timeout is a stopped service only when relayd's own process no longer holds the
+  // state dir (a stale endpoint.json port taken by another program). A running service is never installed over: the
+  // install could not stop it and could not replace its locked program (copy_failed, then upgrade_shutdown_timeout).
+  for (const [ownerRuns, installs] of [
+    [true, 0],
+    [false, 1],
+  ] as const)
+    test(`on Windows, a handshake timeout while relayd ${ownerRuns ? "holds" : "does not hold"} the state dir installs ${installs ? "over the stale endpoint" : "nothing"}`, async () => {
+      const stateDir = home()
+      await ownerAt(stateDir, PIN)
+      let ownerChecks = 0
+      const { deps, calls } = harness(stateDir, {
+        platform: "win32",
+        ownerRuns: () => {
+          ownerChecks += 1
+          return ownerRuns
+        },
+        connect: async () => {
+          calls.connect += 1
+          throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
+        },
+      })
+      expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+      expect(calls.install).toBe(installs)
+      expect(ownerChecks).toBe(ownerRuns ? 2 : 1)
+    })
+
   test("a bad server_proof drops the connection with zero adopts and installs nothing", async () => {
     const stateDir = home()
     const owner = await ownerAt(stateDir, PIN)

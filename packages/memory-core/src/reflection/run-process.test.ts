@@ -41,4 +41,42 @@ describe("recorded process classifiers (DESIGN.r2 4.3, C20-C22 controls)", () =>
     // then
     expect(verdicts).toEqual(["dead", "dead"])
   })
+
+  // #15362: a start an older reader recorded as local wall time (`ps-lstart:`) is judged against today's UTC reading by
+  // the zone bound: only a gap no POSIX offset (up to 24:59:59 either way) covers proves reuse (#15383).
+  test.each([
+    [
+      "no zone offset maps onto",
+      "dead",
+      "ps-lstart:Tue Sep 15 14:59:03 2026",
+      "ps-lstart-utc:Thu Sep 17 14:59:03 2026",
+    ],
+    [
+      "a real zone offset maps onto",
+      "alive",
+      "ps-lstart:Tue Sep 15 23:59:03 2026",
+      "ps-lstart-utc:Tue Sep 15 14:59:03 2026",
+    ],
+    [
+      "names, in another scheme (#8304), the same instant as",
+      "alive",
+      "ps-lstart:Tue Sep 15 15:00:00 2026",
+      "proc-start-epoch:1789452000",
+    ],
+  ] as const)(
+    "#given a legacy ps-lstart start that %s the live start #when classified #then both classifiers read it as %s",
+    async (_name, expected, recorded, actual) => {
+      // given
+      const seams = { getPidLiveness: alive, getProcessStartIdentity: async () => actual }
+
+      // when
+      const verdicts = [
+        await classifyRecordedProcess(7, recorded, seams),
+        await classifyRecordedProcessLenient(7, recorded, seams),
+      ]
+
+      // then
+      expect(verdicts).toEqual([expected, expected])
+    },
+  )
 })

@@ -200,6 +200,11 @@ function eventAttributes(
 } {
   const attributes: [string, ArtifactAttribute][] = [
     ["log.record.uid", { type: "string", pattern: UUID_PATTERN, required: true, posthog_name: "event_id" }],
+    // Wire-only (the dual-send dedupe, #15811): the client sets it on a record whose native PostHog
+    // twin it already delivered, and the collector's relay then skips mirroring that record into
+    // PostHog. Absent means the native sink was not live, and the relayed copy stays that session's
+    // only PostHog row. Never a PostHog property: marked records are not relayed at all.
+    ["omo.native_delivered", { type: "boolean", required: false, posthog_name: "native_delivered" }],
   ]
   const projection: Record<string, string> = {}
   for (const [property, schema] of Object.entries(properties)) {
