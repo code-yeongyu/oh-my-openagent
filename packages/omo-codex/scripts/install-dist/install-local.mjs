@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:4d973c8c42b2c3a4aef661365eb9dcdbed3be8996c844c9148ddd94e6a085c66:1ad7188a2b5274499af00d222b238a36705cc14aa7ba50d709363bc439bff1db
+// omo-codex-install:4b4bc9c3ad16518d937dfe6fe3933f05e7202a1590cff110ac971da4039f742a:3394caf4dd94141173750f2bc626372f353f04a4b9e79f61aa29f9568b6ea231
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6853,9 +6853,33 @@ function resolveOmoTaskSettings(input, resolveParallelism = availableParallelism
     global_concurrency: record2["global_concurrency"] ?? Math.max(8, resolveParallelism() * 2)
   });
 }
-var DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited", ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
+var DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited", NicknameSetId, NicknameSetMap, Nickname, TaskNicknamesLayerSchema, TaskNicknamesSchema, ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
 var init_task = __esm(() => {
   init_zod();
+  NicknameSetId = string2().min(1);
+  NicknameSetMap = record(string2(), NicknameSetId);
+  Nickname = string2().trim().min(1).max(32).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+  TaskNicknamesLayerSchema = object({
+    sets: record(NicknameSetId, array(Nickname).min(1)).optional(),
+    models: NicknameSetMap.optional(),
+    agents: NicknameSetMap.optional(),
+    categories: NicknameSetMap.optional(),
+    default: NicknameSetId.optional(),
+    occurrence_style: _enum(["#", "roman", "full", "arabic"]).optional()
+  }).strict();
+  TaskNicknamesSchema = TaskNicknamesLayerSchema.superRefine((config, ctx) => {
+    const check = (key, path) => {
+      if (config.sets !== undefined && Object.hasOwn(config.sets, key))
+        return;
+      ctx.addIssue({ code: "custom", path, message: `Unknown task nickname set "${key}"` });
+    };
+    for (const group of ["models", "agents", "categories"]) {
+      for (const [key, set] of Object.entries(config[group] ?? {}))
+        check(set, [group, key]);
+    }
+    if (config.default !== undefined)
+      check(config.default, ["default"]);
+  });
   ResidencyMaxChildrenInputSchema = union([number2().int().nonnegative(), literal("unlimited")]);
   OmoTaskWaitSchema = object({
     min_ms: number2().int().positive().default(5000),
@@ -6916,6 +6940,7 @@ var init_task = __esm(() => {
     global_concurrency: number2().int().nonnegative().default(8),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
     model_concurrency: record(string2(), number2().int().nonnegative()).optional(),
+    nicknames: TaskNicknamesSchema.optional(),
     max_depth: number2().int().nonnegative().default(1),
     residency_max_children: ResidencyMaxChildrenInputSchema.default(DEFAULT_RESIDENCY_MAX_CHILDREN),
     resident_idle_timeout_ms: number2().int().positive().max(Number.MAX_SAFE_INTEGER).default(900000),
@@ -6966,6 +6991,7 @@ var init_task = __esm(() => {
     global_concurrency: number2().int().nonnegative().optional(),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
     model_concurrency: record(string2(), number2().int().nonnegative()).optional(),
+    nicknames: TaskNicknamesLayerSchema.optional(),
     max_depth: number2().int().nonnegative().optional(),
     residency_max_children: ResidencyMaxChildrenInputSchema.optional(),
     resident_idle_timeout_ms: number2().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
