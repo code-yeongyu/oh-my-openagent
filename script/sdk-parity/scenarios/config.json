@@ -1,0 +1,1023 @@
+{
+  "domain": "config",
+  "inert": {
+    "config.check.edits": "the edits are applied to an in-memory copy only; the same files are read and nothing is written"
+  },
+  "scenarios": [
+    {
+      "id": "config.status/reads-config-files",
+      "row": "config.status",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.explain/reads-config-files",
+      "row": "config.explain",
+      "kind": "effect",
+      "input": {
+        "path": "categories.quick.model"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.explain/reads-engine-settings",
+      "row": "config.explain",
+      "kind": "effect",
+      "input": {
+        "path": "engine:compaction.enabled"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/settings.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.explain/refuses-unlisted-path",
+      "row": "config.explain",
+      "kind": "refusal",
+      "refusal": "path_not_allowed",
+      "input": {
+        "path": "providers.x.apiKey"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.check/reads-config-files",
+      "row": "config.check",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.check/reads-named-session",
+      "row": "config.check",
+      "kind": "effect",
+      "input": {
+        "session": ".omo/agent/sessions/s-1.jsonl"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/sessions/s-1.jsonl"
+          },
+          "result": "{\"type\":\"model_change\",\"timestamp\":\"2026-11-29T00:00:00.000Z\",\"provider\":\"openai\",\"modelId\":\"gpt-5.5\"}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.check/refuses-unlisted-edit",
+      "row": "config.check",
+      "kind": "refusal",
+      "refusal": "path_not_allowed",
+      "input": {
+        "edits": [
+          {
+            "path": "providers.x.apiKey",
+            "value": "x"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelSwaps/reads-named-session",
+      "row": "config.modelSwaps",
+      "kind": "effect",
+      "input": {
+        "session": ".omo/agent/sessions/s-1.jsonl"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/sessions/s-1.jsonl"
+          },
+          "result": "{\"type\":\"model_change\",\"timestamp\":\"2026-11-29T00:00:00.000Z\",\"provider\":\"openai\",\"modelId\":\"gpt-5.5\"}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelSwaps/no-current-session",
+      "row": "config.modelSwaps",
+      "kind": "refusal",
+      "refusal": "session_not_found",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/writes-target-and-backup",
+      "row": "config.migrate",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.config/opencode/oh-my-opencode.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc.bak"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/dry-run-writes-nothing",
+      "row": "config.migrate",
+      "kind": "effect",
+      "input": {
+        "dry_run": true
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.config/opencode/oh-my-opencode.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/dry-run-not-boolean",
+      "row": "config.migrate",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {
+        "dry_run": "yes"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/configured-source-from-cwd",
+      "row": "config.modelCapabilities.refresh",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<cwd>/.opencode/oh-my-opencode.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<cache>/model-capabilities.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/directory-config",
+      "row": "config.modelCapabilities.refresh",
+      "kind": "effect",
+      "input": {
+        "directory": "/work/project"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/work/project/.opencode/oh-my-opencode.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<cache>/model-capabilities.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/source-url-override",
+      "row": "config.modelCapabilities.refresh",
+      "kind": "effect",
+      "input": {
+        "source_url": "https://models.example.test/api.json"
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "<cwd>/.opencode/oh-my-opencode.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "<cache>/model-capabilities.json",
+            "json": {
+              "sourceUrl": "https://models.example.test/api.json"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/empty-directory",
+      "row": "config.modelCapabilities.refresh",
+      "kind": "refusal",
+      "invalid": true,
+      "refusal": "invalid_arguments",
+      "input": {
+        "directory": ""
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/writes-user-file",
+      "row": "config.edit",
+      "kind": "effect",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/<receipt>.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.edit/writes-project-file",
+      "row": "config.edit",
+      "kind": "effect",
+      "input": {
+        "file": "omo_project",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/<receipt>.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.edit/writes-engine-global",
+      "row": "config.edit",
+      "kind": "effect",
+      "input": {
+        "file": "engine_global",
+        "edits": [
+          {
+            "path": "engine:retry.fallbackRevertPolicy",
+            "value": "never"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/settings.json.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/settings.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/<receipt>.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.edit/writes-engine-project",
+      "row": "config.edit",
+      "kind": "effect",
+      "input": {
+        "file": "engine_project",
+        "edits": [
+          {
+            "path": "engine:retry.fallbackRevertPolicy",
+            "value": "never"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/settings.json.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/settings.json"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/<receipt>.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.edit/acknowledged-block",
+      "row": "config.edit",
+      "kind": "effect",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.deep-low.model",
+            "value": "openai/gpt-5.5"
+          }
+        ],
+        "acknowledge": [
+          "deep_low_changed"
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/<receipt>.json"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.edit/invalid-value",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "invalid_value",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": 5
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/policy-blocked",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "policy_blocked",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.deep-low.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/desktop-store-not-editable",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "not_editable_here",
+      "input": {
+        "file": "engine_global",
+        "edits": [
+          {
+            "path": "engine:retry.fallbackRevertPolicy",
+            "value": "never"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/symlinked-file",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "symlink_refused",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo"
+          },
+          "result": {
+            "directory": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": {
+            "symlink": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/unchanged",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "unchanged",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.5\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/invalid-config",
+      "row": "config.edit",
+      "kind": "refusal",
+      "refusal": "invalid_config",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{ not json"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/restores-from-backup",
+      "row": "config.revert",
+      "kind": "effect",
+      "input": {
+        "receipt": {
+          "id": "abababababababababababababababab",
+          "file": "omo_user",
+          "before_sha256": "2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6",
+          "after_sha256": "dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f",
+          "changed_paths": [
+            "categories.quick.model"
+          ],
+          "findings": [],
+          "created": false
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/abababababababababababababababab.json"
+          },
+          "result": "{\n  \"id\": \"abababababababababababababababab\",\n  \"file\": \"omo_user\",\n  \"target\": \"~/.omo/omo.jsonc\",\n  \"root\": \"~\",\n  \"backup\": \"~/.omo/omo.jsonc.bak.20261129T000000Z\",\n  \"before_sha256\": \"2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6\",\n  \"after_sha256\": \"dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f\",\n  \"existed\": true,\n  \"changed_paths\": [\n    \"categories.quick.model\"\n  ],\n  \"dev\": \"1\",\n  \"ino\": \"1\",\n  \"created_at\": \"2026-11-29T00:00:00.000Z\"\n}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo"
+          },
+          "result": {
+            "directory": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.5\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc.bak.20261129T000000Z"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.4\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc.<tmp>"
+          }
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          }
+        }
+      ]
+    },
+    {
+      "id": "config.revert/receipt-not-found",
+      "row": "config.revert",
+      "kind": "refusal",
+      "refusal": "receipt_not_found",
+      "input": {
+        "receipt": {
+          "id": "00000000000000000000000000000000",
+          "file": "omo_user",
+          "before_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "after_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "changed_paths": [],
+          "findings": [],
+          "created": true
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/receipt-mismatch",
+      "row": "config.revert",
+      "kind": "refusal",
+      "refusal": "receipt_mismatch",
+      "input": {
+        "receipt": {
+          "id": "abababababababababababababababab",
+          "file": "omo_user",
+          "before_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "after_sha256": "dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f",
+          "changed_paths": [
+            "categories.quick.model"
+          ],
+          "findings": [],
+          "created": false
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/abababababababababababababababab.json"
+          },
+          "result": "{\n  \"id\": \"abababababababababababababababab\",\n  \"file\": \"omo_user\",\n  \"target\": \"~/.omo/omo.jsonc\",\n  \"root\": \"~\",\n  \"backup\": \"~/.omo/omo.jsonc.bak.20261129T000000Z\",\n  \"before_sha256\": \"2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6\",\n  \"after_sha256\": \"dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f\",\n  \"existed\": true,\n  \"changed_paths\": [\n    \"categories.quick.model\"\n  ],\n  \"dev\": \"1\",\n  \"ino\": \"1\",\n  \"created_at\": \"2026-11-29T00:00:00.000Z\"\n}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/changed-since-edit",
+      "row": "config.revert",
+      "kind": "refusal",
+      "refusal": "changed_since_edit",
+      "input": {
+        "receipt": {
+          "id": "abababababababababababababababab",
+          "file": "omo_user",
+          "before_sha256": "2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6",
+          "after_sha256": "dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f",
+          "changed_paths": [
+            "categories.quick.model"
+          ],
+          "findings": [],
+          "created": false
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/abababababababababababababababab.json"
+          },
+          "result": "{\n  \"id\": \"abababababababababababababababab\",\n  \"file\": \"omo_user\",\n  \"target\": \"~/.omo/omo.jsonc\",\n  \"root\": \"~\",\n  \"backup\": \"~/.omo/omo.jsonc.bak.20261129T000000Z\",\n  \"before_sha256\": \"2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6\",\n  \"after_sha256\": \"dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f\",\n  \"existed\": true,\n  \"changed_paths\": [\n    \"categories.quick.model\"\n  ],\n  \"dev\": \"1\",\n  \"ino\": \"1\",\n  \"created_at\": \"2026-11-29T00:00:00.000Z\"\n}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo"
+          },
+          "result": {
+            "directory": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.4\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/backup-missing",
+      "row": "config.revert",
+      "kind": "refusal",
+      "refusal": "backup_missing",
+      "input": {
+        "receipt": {
+          "id": "abababababababababababababababab",
+          "file": "omo_user",
+          "before_sha256": "2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6",
+          "after_sha256": "dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f",
+          "changed_paths": [
+            "categories.quick.model"
+          ],
+          "findings": [],
+          "created": false
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/abababababababababababababababab.json"
+          },
+          "result": "{\n  \"id\": \"abababababababababababababababab\",\n  \"file\": \"omo_user\",\n  \"target\": \"~/.omo/omo.jsonc\",\n  \"root\": \"~\",\n  \"backup\": \"~/.omo/omo.jsonc.bak.20261129T000000Z\",\n  \"before_sha256\": \"2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6\",\n  \"after_sha256\": \"dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f\",\n  \"existed\": true,\n  \"changed_paths\": [\n    \"categories.quick.model\"\n  ],\n  \"dev\": \"1\",\n  \"ino\": \"1\",\n  \"created_at\": \"2026-11-29T00:00:00.000Z\"\n}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo"
+          },
+          "result": {
+            "directory": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.5\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/backup-mismatch",
+      "row": "config.revert",
+      "kind": "refusal",
+      "refusal": "backup_mismatch",
+      "input": {
+        "receipt": {
+          "id": "abababababababababababababababab",
+          "file": "omo_user",
+          "before_sha256": "2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6",
+          "after_sha256": "dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f",
+          "changed_paths": [
+            "categories.quick.model"
+          ],
+          "findings": [],
+          "created": false
+        }
+      },
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "/agent/omo-sdk/config-edits/abababababababababababababababab.json"
+          },
+          "result": "{\n  \"id\": \"abababababababababababababababab\",\n  \"file\": \"omo_user\",\n  \"target\": \"~/.omo/omo.jsonc\",\n  \"root\": \"~\",\n  \"backup\": \"~/.omo/omo.jsonc.bak.20261129T000000Z\",\n  \"before_sha256\": \"2e908e77d9fecf40b24a06b650683dadbfc39b8fcc9b085689fb6caa8949e4a6\",\n  \"after_sha256\": \"dbe2b45a7b567d59970dd262a0096741953b222de310deedafb6c0eb69e1a48f\",\n  \"existed\": true,\n  \"changed_paths\": [\n    \"categories.quick.model\"\n  ],\n  \"dev\": \"1\",\n  \"ino\": \"1\",\n  \"created_at\": \"2026-11-29T00:00:00.000Z\"\n}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo"
+          },
+          "result": {
+            "directory": true
+          }
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc"
+          },
+          "result": "{\"categories\":{\"quick\":{\"model\":\"openai/gpt-5.5\"}}}\n"
+        },
+        {
+          "port": "fs",
+          "op": "read",
+          "args": {
+            "path": "~/.omo/omo.jsonc.bak.20261129T000000Z"
+          },
+          "result": "not the backup"
+        },
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    }
+  ]
+}

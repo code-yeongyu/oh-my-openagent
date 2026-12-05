@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process"
 
-// The bootstrap itself runs in its own omo process (`omo remote bootstrap --json`), so its account read, download,
+// The bootstrap itself runs in its own omo process (the internal `omo __device-service-bootstrap --json` entry, never a
+// person's `remote` verb: design v8-core r2 G4), so its account read, download,
 // install and connection never share the engine's event loop. Its last stdout line is the report.
-const BOOTSTRAP_ARGS = ["remote", "bootstrap", "--json"] as const
+const BOOTSTRAP_ARGS = ["__device-service-bootstrap", "--json"] as const
 const REPORT_MAX_BYTES = 64 * 1024
 // The worker's own steps are each bounded: two download rounds of up to 120 s, then up to 120 s of install-service, plus
 // a 5 s account read and the local handshakes. Ten minutes outlasts all of them with room; past it the child is stopped.
@@ -16,7 +17,7 @@ const SIGKILL_GRACE_MS = 5_000
  * the deadline before the child's SIGTERM handler is installed. */
 export type DeadlineScheduler = (expire: () => void, ready?: Promise<void>) => () => void
 
-const atDeadline: DeadlineScheduler = expire => {
+const atDeadline: DeadlineScheduler = (expire) => {
   const timer = setTimeout(expire, BOOTSTRAP_DEADLINE_MS)
   timer.unref()
   return () => clearTimeout(timer)
@@ -25,14 +26,14 @@ const atDeadline: DeadlineScheduler = expire => {
 /** The worker did not finish within its deadline and was stopped. */
 export class BootstrapWorkerTimeout extends Error {
   constructor() {
-    super(`omo remote bootstrap did not finish within ${BOOTSTRAP_DEADLINE_MS / 60_000} minutes and was stopped`)
+    super(
+      `the omo device service bootstrap did not finish within ${BOOTSTRAP_DEADLINE_MS / 60_000} minutes and was stopped`,
+    )
     this.name = "BootstrapWorkerTimeout"
   }
 }
 
-export type BootstrapReport =
-  | { readonly state: "connected" }
-  | { readonly state: string; readonly notice: string }
+export type BootstrapReport = { readonly state: "connected" } | { readonly state: string; readonly notice: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -55,7 +56,7 @@ function parseBootstrapReport(stdout: string): BootstrapReport | undefined {
 }
 
 /**
- * Starts `<omo> remote bootstrap --json` and resolves with its report. An npm launcher (`bin/omo.js`) runs under
+ * Starts `<omo> __device-service-bootstrap --json` and resolves with its report. An npm launcher (`bin/omo.js`) runs under
  * this runtime; a compiled omo runs directly. The child never keeps the engine alive: a session that ends first
  * simply leaves it to finish. Rejects when the binary cannot be started, and with BootstrapWorkerTimeout once the child
  * was stopped at its deadline. `options.sigkillGraceMs` overrides the SIGKILL grace; `options.readySignal` names a
@@ -71,7 +72,9 @@ export function runBootstrapWorker(
   } = {},
 ): Promise<BootstrapReport | undefined> {
   const execPath = options.execPath ?? process.execPath
-  const [command, ...args] = omoBin.endsWith(".js") ? [execPath, omoBin, ...BOOTSTRAP_ARGS] : [omoBin, ...BOOTSTRAP_ARGS]
+  const [command, ...args] = omoBin.endsWith(".js")
+    ? [execPath, omoBin, ...BOOTSTRAP_ARGS]
+    : [omoBin, ...BOOTSTRAP_ARGS]
   return new Promise((resolve, reject) => {
     const child = spawn(command ?? omoBin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
     let timedOut = false
@@ -84,7 +87,7 @@ export function runBootstrapWorker(
     const ready =
       readySignal === undefined
         ? undefined
-        : new Promise<void>(resolve => {
+        : new Promise<void>((resolve) => {
             resolveReady = resolve
           })
     let lineBuffer = ""
@@ -103,17 +106,14 @@ export function runBootstrapWorker(
       }
       if (lineBuffer.length > 4096) lineBuffer = lineBuffer.slice(-1024)
     }
-    const cancel = (options.schedule ?? atDeadline)(
-      () => {
-        timedOut = true
-        child.kill()
-        killTimer = setTimeout(() => {
-          if (!exited) child.kill("SIGKILL")
-        }, options.sigkillGraceMs ?? SIGKILL_GRACE_MS)
-        killTimer.unref()
-      },
-      ready,
-    )
+    const cancel = (options.schedule ?? atDeadline)(() => {
+      timedOut = true
+      child.kill()
+      killTimer = setTimeout(() => {
+        if (!exited) child.kill("SIGKILL")
+      }, options.sigkillGraceMs ?? SIGKILL_GRACE_MS)
+      killTimer.unref()
+    }, ready)
     const chunks: Buffer[] = []
     let bytes = 0
     child.stdout.on("data", (chunk: Buffer) => {
@@ -122,7 +122,7 @@ export function runBootstrapWorker(
       bytes += chunk.length
       chunks.push(chunk)
     })
-    child.once("error", error => {
+    child.once("error", (error) => {
       cancel()
       if (killTimer !== undefined) clearTimeout(killTimer)
       reject(error)

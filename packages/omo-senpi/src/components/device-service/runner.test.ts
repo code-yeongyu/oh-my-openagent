@@ -23,19 +23,25 @@ const launcherScript = (body: string): string => {
   return path
 }
 
-describe("the omo remote bootstrap worker", () => {
-  test("an npm launcher (omo.js) runs under this runtime with `remote bootstrap --json` and its last JSON line is the report", async () => {
+describe("the omo device service bootstrap worker", () => {
+  test("an npm launcher (omo.js) runs under this runtime with `__device-service-bootstrap --json` (never a `remote` verb, G4) and its last JSON line is the report", async () => {
     const omoBin = launcherScript(
       'console.log("noise first")\nconsole.log(JSON.stringify({ state: "update_required", notice: process.argv.slice(2).join(" ") }))\nprocess.exitCode = 3\n',
     )
-    expect(await runBootstrapWorker(omoBin)).toEqual({ state: "update_required", notice: "remote bootstrap --json" })
+    expect(await runBootstrapWorker(omoBin)).toEqual({
+      state: "update_required",
+      notice: "__device-service-bootstrap --json",
+    })
   })
 
   test.skipIf(process.platform === "win32")("a compiled omo binary runs directly", async () => {
     const path = join(scratch(), "omo")
     writeFileSync(path, '#!/bin/sh\nprintf \'{"state":"service_degraded","notice":"%s"}\\n\' "$*"\n')
     chmodSync(path, 0o755)
-    expect(await runBootstrapWorker(path)).toEqual({ state: "service_degraded", notice: "remote bootstrap --json" })
+    expect(await runBootstrapWorker(path)).toEqual({
+      state: "service_degraded",
+      notice: "__device-service-bootstrap --json",
+    })
   })
 
   test.each([
@@ -66,29 +72,25 @@ describe("the omo remote bootstrap worker", () => {
   // would pass without ever proving the SIGKILL step. The grace is injected at 100 ms so the test
   // no longer waits out the production 5 s. The 15 s budget is headroom for a slow start; Bun
   // resets the default timeout to 5 s for later files of a multi-file run.
-  test(
-    "a worker that ignores SIGTERM is killed at its deadline and rejects as timed out",
-    async () => {
-      const omoBin = launcherScript(
-        "process.on('SIGTERM', () => {})\nconsole.log(\"ready\")\nsetInterval(() => {}, 1000)\n",
-      )
-      const afterReady = (expire: () => void, ready?: Promise<void>) => {
-        let timer: ReturnType<typeof setTimeout> | undefined
-        let cancelled = false
-        void ready?.then(() => {
-          if (!cancelled) timer = setTimeout(expire, 0)
-        })
-        return () => {
-          cancelled = true
-          if (timer !== undefined) clearTimeout(timer)
-        }
+  test("a worker that ignores SIGTERM is killed at its deadline and rejects as timed out", async () => {
+    const omoBin = launcherScript(
+      "process.on('SIGTERM', () => {})\nconsole.log(\"ready\")\nsetInterval(() => {}, 1000)\n",
+    )
+    const afterReady = (expire: () => void, ready?: Promise<void>) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let cancelled = false
+      void ready?.then(() => {
+        if (!cancelled) timer = setTimeout(expire, 0)
+      })
+      return () => {
+        cancelled = true
+        if (timer !== undefined) clearTimeout(timer)
       }
-      await expect(
-        runBootstrapWorker(omoBin, { schedule: afterReady, readySignal: "ready", sigkillGraceMs: 100 }),
-      ).rejects.toBeInstanceOf(BootstrapWorkerTimeout)
-    },
-    15_000,
-  )
+    }
+    await expect(
+      runBootstrapWorker(omoBin, { schedule: afterReady, readySignal: "ready", sigkillGraceMs: 100 }),
+    ).rejects.toBeInstanceOf(BootstrapWorkerTimeout)
+  }, 15_000)
 
   // Bun words a missing executable differently per OS (POSIX "ENOENT", Windows "Executable not found in $PATH").
   test("an omo binary that cannot start rejects with the spawn error", async () => {

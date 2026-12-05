@@ -31,7 +31,8 @@ const isCommand = (code: string, at: number): boolean => COMMAND_CONTEXT.test(be
 const isCommandList = (code: string, at: number): boolean => isCommand(code, at) || NESTED_PAIR.test(before(code, at))
 const unquote = (literal: string): string => literal.replace(QUOTES, "").replace(INTERPOLATION, "X")
 const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
-const checkKinds = (line: string): CellCheckKind[] => invokedKinds(line).filter((kind): kind is CellCheckKind => kind !== "lookup")
+const checkKinds = (line: string): CellCheckKind[] =>
+  invokedKinds(line).filter((kind): kind is CellCheckKind => kind !== "lookup")
 
 // A list such as ["gh", "pr", "checks", n] is one argv (subprocess.run, a Bun spawn call): non-literal elements stand in as X.
 function listWords(list: string): string[] {
@@ -40,7 +41,8 @@ function listWords(list: string): string[] {
     const trimmed = element.trim()
     if (trimmed === "") continue
     const literal = trimmed.match(STRING_LITERAL)?.[0]
-    const isLiteral = literal !== undefined && trimmed.endsWith(literal) && LITERAL_PREFIX.test(trimmed.slice(0, -literal.length))
+    const isLiteral =
+      literal !== undefined && trimmed.endsWith(literal) && LITERAL_PREFIX.test(trimmed.slice(0, -literal.length))
     words.push(isLiteral ? unquote(literal) : "X")
   }
   return words
@@ -49,35 +51,51 @@ function listWords(list: string): string[] {
 // A list is read as one argv, since a real argv starts with a bare executable. When its first element is itself a
 // command line (`for c in ["bun test x", "tsgo"]: sh(c)`) every element is a command line, and a [name, command] pair
 // (`["typecheck", "bun run typecheck"]`) contributes its command; a message argument inside an argv is never read.
-function listKinds(list: string, nestedPair: boolean): CellCheckKind[] {
+function listLines(list: string, nestedPair: boolean): string[] {
   const words = listWords(list)
   const [first = "", second = ""] = words
-  if (/\s/.test(first)) return words.flatMap(checkKinds)
-  const argv = checkKinds(words.map(shellQuote).join(" "))
-  return nestedPair && words.length === 2 && /^[\w:.-]+$/.test(first) && /\s/.test(second) ? [...argv, ...checkKinds(second)] : argv
+  if (/\s/.test(first)) return words
+  const argv = words.map(shellQuote).join(" ")
+  return nestedPair && words.length === 2 && /^[\w:.-]+$/.test(first) && /\s/.test(second) ? [argv, second] : [argv]
+}
+
+export interface CellCommandLines {
+  /** Offset in the cell code of the literal (or list) the lines came from. */
+  readonly at: number
+  readonly lines: readonly string[]
 }
 
 /**
- * Check kinds run by shell strings inside eval cell code, with the offset of the first such string. Only string
- * literals in command positions (see COMMAND_CONTEXT) are parsed as command lines, so prints, file contents, asserts,
- * labels and any unknown position never count; lookups are dropped because cells grep and cat for many reasons besides proving existence.
+ * Shell command lines written inside eval cell code. Only string literals in command positions (see COMMAND_CONTEXT)
+ * are read as command lines, so prints, file contents, asserts, labels and any unknown position never count.
+ */
+export function cellCommandLines(code: string): CellCommandLines[] {
+  const found: CellCommandLines[] = []
+  const inLists: Array<readonly [number, number]> = []
+  for (const match of code.matchAll(LIST_OF_STRINGS)) {
+    inLists.push([match.index, match.index + match[0].length])
+    if (isCommandList(code, match.index))
+      found.push({ at: match.index, lines: listLines(match[0], NESTED_PAIR.test(before(code, match.index))) })
+  }
+  for (const match of code.matchAll(STRING_LITERAL)) {
+    if (inLists.some(([start, end]) => match.index >= start && match.index < end)) continue
+    if (isCommand(code, match.index)) found.push({ at: match.index, lines: [unquote(match[0])] })
+  }
+  return found
+}
+
+/**
+ * Check kinds run by shell strings inside eval cell code, with the offset of the first such string. Lookups are
+ * dropped because cells grep and cat for many reasons besides proving existence.
  */
 export function cellInvokedKinds(code: string): { kinds: CellCheckKind[]; offset: number } {
   const kinds: CellCheckKind[] = []
   let offset = -1
-  const found = (at: number, more: readonly CellCheckKind[]) => {
-    if (more.length === 0) return
+  for (const { at, lines } of cellCommandLines(code)) {
+    const more = lines.flatMap(checkKinds)
+    if (more.length === 0) continue
     if (offset === -1 || at < offset) offset = at
     for (const kind of more) if (!kinds.includes(kind)) kinds.push(kind)
-  }
-  const inLists: Array<readonly [number, number]> = []
-  for (const match of code.matchAll(LIST_OF_STRINGS)) {
-    inLists.push([match.index, match.index + match[0].length])
-    if (isCommandList(code, match.index)) found(match.index, listKinds(match[0], NESTED_PAIR.test(before(code, match.index))))
-  }
-  for (const match of code.matchAll(STRING_LITERAL)) {
-    if (inLists.some(([start, end]) => match.index >= start && match.index < end)) continue
-    if (isCommand(code, match.index)) found(match.index, checkKinds(unquote(match[0])))
   }
   return { kinds, offset }
 }

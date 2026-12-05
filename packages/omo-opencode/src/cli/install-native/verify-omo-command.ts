@@ -19,7 +19,7 @@ export type OmoCommandVerification =
     }
   | { readonly ok: false; readonly notes: readonly string[]; readonly warnings: readonly string[] }
 
-export function pathOrderFix(directory: string, isWindows: boolean): string {
+function pathOrderFix(directory: string, isWindows: boolean): string {
   return isWindows ? `set PATH=${directory};%PATH%` : `export PATH="${directory}:$PATH"`
 }
 
@@ -35,7 +35,9 @@ export async function verifyOmoCommand(options: {
     return {
       ok: false,
       notes: [],
-      warnings: ["Could not find an omo command owned by omo-ai after the install. Run omo --version yourself to check."],
+      warnings: [
+        "Could not find an omo command owned by omo-ai after the install. Run omo --version yourself to check.",
+      ],
     }
   }
 

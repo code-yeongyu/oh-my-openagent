@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { keychainProcessState } from "../../omo-opencode/src/cli/service-auth/keychain-helper/process-state"
+import { keychainProcessState } from "../../account-core/src/keychain-helper/process-state"
 import { compiledKeychainHelper, runCompiledLauncher } from "../compile-entry"
 
 const execDir = mkdtempSync(join(tmpdir(), "compiled-exec-"))
@@ -19,6 +19,6 @@ describe("compiled binary: the keychain helper beside it serves every command (#
     }
     expect(keychainProcessState().entryCandidates[0]).toBe(compiledKeychainHelper(execDir))
     // RULING-74, desktop#5057: omo-keychain directly beside the runtime binary.
-    expect(compiledKeychainHelper("/opt/omo")).toBe("/opt/omo/omo-keychain")
+    expect(compiledKeychainHelper(join("/opt", "omo"))).toBe(join("/opt", "omo", "omo-keychain"))
   })
 })

@@ -16,8 +16,11 @@ import {
   spawnInheritingStdio,
   type SpawnGroupOptions,
   testFastGroups,
+  testFastQuarantineGroup,
   type TestFastGroup,
+  workerBudget,
 } from "./test-fast"
+import { POSIX_TEST_TIMEOUT_MS, ROOT_TEST_SERIAL_QUARANTINE_PATHS } from "./root-test-serial-quarantine.ts"
 
 describe("isReentry", () => {
   it("#given an env without the active marker #when the guard is asked #then it reports no re-entry", () => {
@@ -128,6 +131,44 @@ describe("child registry", () => {
     expect(groupKills).toEqual([-101, -202])
   })
 
+  it("#given a shutdown in progress #when the released child exits #then its group is still signalled on escalation", () => {
+    // given — a serial phase interrupted by a signal: the leader exits from that signal, and a
+    // descendant that ignored it must still be reachable by the SIGKILL escalation
+    const registry = createChildRegistry("linux")
+    const groupKills: number[] = []
+    const selfKills: string[] = []
+    const serial = fakeChild(777, selfKills)
+    registry.add(serial)
+
+    // when
+    registry.killAll("SIGINT", (pid) => groupKills.push(pid))
+    registry.release(serial)
+
+    // then
+    expect(registry.hasSignalTargets()).toBe(true)
+    registry.killAll("SIGKILL", (pid) => groupKills.push(pid))
+    expect(groupKills).toEqual([-777, -777])
+  })
+
+  it("#given a released POSIX group #when the registry kills all #then the finished group is not signalled", () => {
+    // given — a serial phase that completed has no descendant left to escalate to, and its
+    // PGID may already belong to an unrelated process by the time a later signal is sent
+    const registry = createChildRegistry("linux")
+    const groupKills: number[] = []
+    const selfKills: string[] = []
+    const serial = fakeChild(101, selfKills)
+    registry.add(serial)
+    registry.add(fakeChild(202, selfKills))
+    registry.release(serial)
+
+    // when
+    registry.killAll("SIGTERM", (pid) => groupKills.push(pid))
+
+    // then
+    expect(groupKills).toEqual([-202])
+    expect(registry.hasSignalTargets()).toBe(true)
+  })
+
   it("#given a win32 child that already exited #when the registry kills all #then the reaped handle is not signalled", () => {
     // given — win32 has no process groups, so a dead handle really is nothing left to kill
     const registry = createChildRegistry("win32")
@@ -193,7 +234,12 @@ describe("shutdownChildren", () => {
     registry.add(child)
 
     // when
-    await shutdownChildren(registry, "SIGTERM", () => {}, async () => registry.remove(child))
+    await shutdownChildren(
+      registry,
+      "SIGTERM",
+      () => {},
+      async () => registry.remove(child),
+    )
 
     // then
     expect(selfKills).toEqual(["101:SIGTERM"])
@@ -230,6 +276,9 @@ describe("partition tiling", () => {
   const quotedPatterns = (config: string): readonly string[] =>
     [...config.matchAll(/"([^"]+\/\*\*)"/g)].map((match) => match[1] ?? "")
 
+  const allQuotedPatterns = (config: string): readonly string[] =>
+    [...config.matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? "")
+
   /**
    * Scopes are compared verbatim, never collapsed to their package dir: a win2
    * ignore of `packages/x/src/**` while a group runs all of `packages/x` is a
@@ -260,11 +309,7 @@ describe("partition tiling", () => {
     const owned = groupScopes(testFastGroups())
 
     // then — the canonical tiling is whole packages on both sides, compared verbatim
-    expect(sorted(owned)).toEqual([
-      "packages/memory-core/**",
-      "packages/omo-opencode/**",
-      "packages/omo-senpi/**",
-    ])
+    expect(sorted(owned)).toEqual(["packages/memory-core/**", "packages/omo-opencode/**", "packages/omo-senpi/**"])
     expect(sorted(ignored)).toEqual(sorted(owned))
   })
 
@@ -289,9 +334,7 @@ describe("partition tiling", () => {
     const base = readFileSync(new URL("../bunfig.toml", import.meta.url), "utf8")
     const win2 = readFileSync(new URL("../bunfig.win2.toml", import.meta.url), "utf8")
     const narrowed = testFastGroups().map((group) =>
-      group.name === "senpi"
-        ? { ...group, args: ["test", "packages/omo-senpi/src"] }
-        : group,
+      group.name === "senpi" ? { ...group, args: ["test", "packages/omo-senpi/src"] } : group,
     )
 
     // when
@@ -312,6 +355,43 @@ describe("partition tiling", () => {
 
     // then
     for (const pattern of quotedPatterns(base)) expect(win2Patterns).toContain(pattern)
+  })
+
+  it("#given the parallel config and the quarantine list #when the two are diffed #then the parallel config adds exactly the quarantine paths and nothing else", () => {
+    // given — win2 already tiles the three group scopes (the test above), so the only
+    // remaining question is whether the parallel config hides exactly the serial phase.
+    const win2 = readFileSync(new URL("../bunfig.win2.toml", import.meta.url), "utf8")
+    const parallel = readFileSync(new URL("../bunfig.win2.parallel.toml", import.meta.url), "utf8")
+    const win2Patterns = new Set(allQuotedPatterns(win2))
+
+    // when
+    const added = allQuotedPatterns(parallel).filter((pattern) => !win2Patterns.has(pattern))
+
+    // then — serial phase + three groups cover the default suite exactly once
+    expect(sorted(added)).toEqual(sorted(ROOT_TEST_SERIAL_QUARANTINE_PATHS))
+  })
+
+  it("#given the serial phase #when its arguments are read #then they carry the quarantine list from its own definition", () => {
+    // given
+    const quarantine = testFastQuarantineGroup()
+
+    // when
+    const paths = quarantine.args.filter((arg) => arg.endsWith(".test.ts"))
+
+    // then
+    expect(quarantine.name).toBe("serial-quarantine")
+    expect(paths).toEqual([...ROOT_TEST_SERIAL_QUARANTINE_PATHS])
+  })
+
+  it("#given the quarantine list and the sibling group scopes #when the two are compared #then no quarantined file falls inside a sibling group", () => {
+    // given — the split is only disjoint if the serial phase owns nothing a group also runs
+    const scopes = groupScopes(testFastGroups()).map((scope) => scope.slice(0, -3) + "/")
+
+    // when
+    const inside = ROOT_TEST_SERIAL_QUARANTINE_PATHS.filter((path) => scopes.some((scope) => path.startsWith(scope)))
+
+    // then
+    expect(inside).toEqual([])
   })
 
   it("#given each scope is owned by one group #when the sibling groups are listed #then no scope repeats", () => {
@@ -354,13 +434,16 @@ describe("spawnInheritingStdio", () => {
   const trackingRegistry = () => {
     const added: ChildHandle[] = []
     const removed: ChildHandle[] = []
+    const released: ChildHandle[] = []
     return {
       added,
       removed,
+      released,
       registry: {
         add: (child: ChildHandle) => void added.push(child),
         remove: (child: ChildHandle) => void removed.push(child),
-        hasSignalTargets: () => added.length > removed.length,
+        release: (child: ChildHandle) => void released.push(child),
+        hasSignalTargets: () => added.length > removed.length + released.length,
         killAll: () => {},
       },
     }
@@ -372,7 +455,11 @@ describe("spawnInheritingStdio", () => {
     const { registry } = trackingRegistry()
 
     // when
-    void spawnInheritingStdio(registry, () => {}, spawner)({
+    void spawnInheritingStdio(
+      registry,
+      () => {},
+      spawner,
+    )({
       name: "senpi",
       args: ["test", "packages/omo-senpi"],
     })
@@ -390,13 +477,62 @@ describe("spawnInheritingStdio", () => {
     expect(call?.options.stdio).toBe("inherit")
   })
 
+  it("#given a releasing spawner #when the child exits #then its group is released rather than retained", async () => {
+    // given — the serial phase is awaited to completion, so nothing is left to escalate to
+    const { listeners, spawner } = recordingSpawner()
+    const { added, removed, released, registry } = trackingRegistry()
+
+    // when
+    const exit = spawnInheritingStdio(
+      registry,
+      () => {},
+      spawner,
+      true,
+    )({
+      name: "serial-quarantine",
+      args: ["test"],
+    })
+    for (const notifyExit of listeners.exit) notifyExit(0)
+
+    // then
+    expect(await exit).toBe(0)
+    expect(added.map((child) => child.pid)).toEqual([4242])
+    expect(released.map((child) => child.pid)).toEqual([4242])
+    expect(removed).toEqual([])
+  })
+
+  it("#given every group #when it is spawned #then its argv carries the canonical timeout from the shared source in Bun's flag order", () => {
+    // given — the budget must come from the same definition the serial phase and the full
+    // command use, and it must sit where Bun accepts it for each invocation shape
+    const expected = ["--timeout", String(POSIX_TEST_TIMEOUT_MS)]
+
+    for (const group of testFastGroups()) {
+      const { calls, spawner } = recordingSpawner()
+      const { registry } = trackingRegistry()
+
+      // when
+      void spawnInheritingStdio(registry, () => {}, spawner)(group)
+
+      // then
+      const argv = calls[0]?.args ?? []
+      const at = argv.findIndex((arg) => arg === "--timeout")
+      expect(`${group.name}: ${argv.slice(at, at + 2).join(" ")}`).toBe(`${group.name}: ${expected.join(" ")}`)
+      expect(argv.indexOf("test")).toBeLessThan(at)
+      if (group.name === "root-rest") expect(argv[0]).toBe("--config=bunfig.win2.parallel.toml")
+    }
+  })
+
   it("#given a spawned group #when the child starts #then it is registered and deregistered on exit", async () => {
     // given
     const { listeners, spawner } = recordingSpawner()
     const { added, removed, registry } = trackingRegistry()
 
     // when
-    const exit = spawnInheritingStdio(registry, () => {}, spawner)({
+    const exit = spawnInheritingStdio(
+      registry,
+      () => {},
+      spawner,
+    )({
       name: "senpi",
       args: ["test"],
     })
@@ -451,16 +587,58 @@ describe("runTestFast", () => {
 
     // then
     expect(testFastGroups().length).toBe(3)
-    expect(order.indexOf("start:senpi")).toBeLessThan(
-      order.indexOf("exit:opencode-memory"),
-    )
+    expect(order.indexOf("start:senpi")).toBeLessThan(order.indexOf("exit:opencode-memory"))
     expect(exit).toBe(0)
+  })
+
+  it("#given a heavy-run worker budget #when the groups run #then no more groups than the budget are in flight at once and every group still runs", async () => {
+    // given: each group stays in flight until it yields once, so an uncapped run overlaps all three
+    const runWithBudget = async (budget: number | undefined) => {
+      let inFlight = 0
+      let peak = 0
+      const ran: string[] = []
+      const spawnGroup = async (group: TestFastGroup) => {
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        await Promise.resolve()
+        inFlight -= 1
+        ran.push(group.name)
+        return 0
+      }
+      const exit = await runTestFast(
+        spawnGroup,
+        capturingLogger([]),
+        () => {},
+        async () => 0,
+        budget,
+      )
+      return { exit, peak, ran: ran.sort() }
+    }
+
+    // when
+    const [one, two, uncapped] = await Promise.all([runWithBudget(1), runWithBudget(2), runWithBudget(undefined)])
+
+    // then
+    const everyGroup = testFastGroups()
+      .map((group) => group.name)
+      .sort()
+    expect(one).toEqual({ exit: 0, peak: 1, ran: everyGroup })
+    expect(two).toEqual({ exit: 0, peak: 2, ran: everyGroup })
+    expect(uncapped).toEqual({ exit: 0, peak: 3, ran: everyGroup })
+  })
+
+  it("#given HEAVY_RUN_WORKERS values #when the budget is read #then only a positive integer caps the run", () => {
+    // given
+    const budgetOf = (value: string | undefined) => workerBudget({ HEAVY_RUN_WORKERS: value })
+
+    // when / then
+    expect([budgetOf("4"), budgetOf(" 2 ")]).toEqual([4, 2])
+    for (const value of [undefined, "", "0", "-1", "1.5", "two"]) expect(budgetOf(value)).toBeUndefined()
   })
 
   it("#given one nonzero group exit #when the runner aggregates #then the combined exit is 1", async () => {
     // given
-    const spawnGroup = async (group: TestFastGroup) =>
-      group.name === "root-rest" ? 3 : 0
+    const spawnGroup = async (group: TestFastGroup) => (group.name === "root-rest" ? 3 : 0)
 
     // when
     const exit = await runTestFast(spawnGroup, capturingLogger([]))
@@ -475,6 +653,7 @@ describe("runTestFast", () => {
     const running = new Set<string>()
     const spawnFailure = new Error("spawn ENOENT")
     const spawnGroup = async (group: TestFastGroup) => {
+      if (group.name === "serial-quarantine") return 0
       if (group.name === "root-rest") throw spawnFailure
       running.add(group.name)
       // Never settles: a detached sibling is still running when the failure lands.
@@ -500,13 +679,50 @@ describe("runTestFast", () => {
     const shutdowns: string[] = []
 
     // when
-    const exit = await runTestFast(async () => 0, capturingLogger([]), () =>
-      void shutdowns.push("shutdown"),
+    const exit = await runTestFast(
+      async () => 0,
+      capturingLogger([]),
+      () => void shutdowns.push("shutdown"),
     )
 
     // then
     expect(exit).toBe(0)
     expect(shutdowns).toEqual([])
+  })
+
+  it("#given the serial quarantine #when the runner starts #then it completes before any parallel group starts", async () => {
+    // given
+    const order: string[] = []
+    const spawnGroup = async (group: TestFastGroup) => {
+      order.push(`start:${group.name}`)
+      await Promise.resolve()
+      order.push(`exit:${group.name}`)
+      return 0
+    }
+
+    // when
+    const exit = await runTestFast(spawnGroup, capturingLogger([]))
+
+    // then
+    expect(order[0]).toBe("start:serial-quarantine")
+    expect(order[1]).toBe("exit:serial-quarantine")
+    expect(exit).toBe(0)
+  })
+
+  it("#given a nonzero serial quarantine exit #when the runner aggregates #then it returns that code and starts no group", async () => {
+    // given
+    const started: string[] = []
+    const spawnGroup = async (group: TestFastGroup) => {
+      started.push(group.name)
+      return group.name === "serial-quarantine" ? 7 : 0
+    }
+
+    // when
+    const exit = await runTestFast(spawnGroup, capturingLogger([]))
+
+    // then
+    expect(exit).toBe(7)
+    expect(started).toEqual(["serial-quarantine"])
   })
 
   it("#given an injected logger #when the runner starts #then the banner goes to the logger and never to stdout", async () => {
@@ -528,6 +744,7 @@ describe("runTestFast", () => {
 
     // then
     expect(lines).toEqual([
+      `[test-fast] serial quarantine first: ${ROOT_TEST_SERIAL_QUARANTINE_PATHS.length} files`,
       "[test-fast] running 3 groups in parallel: opencode-memory, root-rest, senpi",
     ])
     expect(stdoutWrites.join("")).not.toContain("[test-fast]")

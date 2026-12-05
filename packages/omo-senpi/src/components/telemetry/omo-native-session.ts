@@ -15,12 +15,21 @@ import {
   type TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core/injected"
 import { createSenpiTelemetryTransportFactory } from "./otlp"
-import { isOmoTelemetryEnabled, type OmoConfig } from "@oh-my-opencode/omo-config-core"
-import { isDarwinAutomountTriggerPath, isPathInside, type PathContainmentOptions } from "@oh-my-opencode/utils/path-containment"
+import {
+  isOmoTelemetryEnabled,
+  isTelemetrySwitchedOffInUserConfig,
+  type OmoConfig,
+} from "@oh-my-opencode/omo-config-core"
+import {
+  isDarwinAutomountTriggerPath,
+  isPathInside,
+  type PathContainmentOptions,
+} from "@oh-my-opencode/utils/path-containment"
 
 import { deferUntilAfterFirstPaint } from "../../extension/startup-deferral"
 import type { OmoSenpiComponent } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
+import { readOmoNativeConsent } from "./omo-native-consent"
 import { loadSenpiOmoConfig } from "../config-resolution"
 import { userInfo } from "node:os"
 import { CONFIG_SELECTION_ENV_KEYS, withConfigSelection, type ConfigSelection } from "./session-summary-purge"
@@ -88,12 +97,14 @@ export function createOmoNativeSessionComponent(options: OmoNativeSessionOptions
           schemaVersion: OMO_NATIVE_SCHEMA_VERSION,
           setTimeoutFn: options.setTimeoutFn,
           source: SOURCE,
-          transportFactory: options.transportFactory ?? createSenpiTelemetryTransportFactory({
-            env,
-            consent: () => isOmoNativeTelemetryEnabled(options, eventCtx, env),
-            diagnostics: options.diagnostics,
-            source: SOURCE,
-          }),
+          transportFactory:
+            options.transportFactory ??
+            createSenpiTelemetryTransportFactory({
+              env,
+              consent: () => isOmoNativeTelemetryEnabled(options, eventCtx, env),
+              diagnostics: options.diagnostics,
+              source: SOURCE,
+            }),
         })
         if (!client.enabled) return
 
@@ -218,7 +229,7 @@ function readTimeZone(provider: (() => string) | undefined): string | undefined 
   }
 }
 
-/** The one enablement decision: the env opt-out matrix plus the omo config gate for the event's cwd. */
+/** The one enablement decision: the env opt-out matrix, the omo config gate, and the recorded first-run consent answer for the event's state directory. */
 export function isOmoNativeTelemetryEnabled(
   options: Pick<OmoNativeSessionOptions, "diagnostics" | "isConfigEnabled"> & { readonly automationDeps?: TempDirDeps },
   eventCtx: unknown,
@@ -227,7 +238,8 @@ export function isOmoNativeTelemetryEnabled(
   return (
     notAutomated(env, options.automationDeps) &&
     isTelemetryClientEnabled({ env, product: createOmoNativeProductConfig() }) &&
-    configEnabled(options, eventCtx, env)
+    configEnabled(options, eventCtx, env) &&
+    readOmoNativeConsent(getOmoNativeStateDir(env)) === "accepted"
   )
 }
 
@@ -251,7 +263,8 @@ export function automatedRunReason(
   env: TelemetryEnv,
   deps: TempDirDeps = {},
 ): "ci" | "test_runner" | "ephemeral_home" | undefined {
-  if (ALLOW_AUTOMATION_VALUES.includes(env["OMO_TELEMETRY_ALLOW_AUTOMATION"]?.trim().toLowerCase() ?? "")) return undefined
+  if (ALLOW_AUTOMATION_VALUES.includes(env["OMO_TELEMETRY_ALLOW_AUTOMATION"]?.trim().toLowerCase() ?? ""))
+    return undefined
   const ci = env["CI"]?.trim().toLowerCase() ?? ""
   if (ci !== "" && ci !== "0" && ci !== "false") return "ci"
   if (env["NODE_ENV"]?.trim() === "test" || env["VITEST"] || env["JEST_WORKER_ID"]) return "test_runner"
@@ -290,7 +303,10 @@ const POSIX_ROOT_HOMES = ["/root", "/var/root"]
 function isInsideTempDir(path: string, env: TelemetryEnv, deps: TempDirDeps): boolean {
   const windows = (deps.platform ?? process.platform) === "win32"
   const paths = windows ? win32 : posix
-  const options: PathContainmentOptions = { platform: windows ? "win32" : (deps.platform ?? process.platform), ...(deps.realpath === undefined ? {} : { realpath: deps.realpath }) }
+  const options: PathContainmentOptions = {
+    platform: windows ? "win32" : (deps.platform ?? process.platform),
+    ...(deps.realpath === undefined ? {} : { realpath: deps.realpath }),
+  }
   const realpath = deps.realpath ?? realpathSync.native
   const resolve = (candidate: string): string | undefined => {
     try {
@@ -316,7 +332,10 @@ function isInsideTempDir(path: string, env: TelemetryEnv, deps: TempDirDeps): bo
     !windows && isDarwinAutomountTriggerPath(candidate, { platform: deps.platform ?? process.platform, homeDir: path })
   const lexicallyInside = (candidate: string): boolean => {
     const root = paths.resolve(candidate)
-    return paths.dirname(root) !== root && [paths.resolve(path), target].some((home) => home === root || home.startsWith(`${root}${paths.sep}`))
+    return (
+      paths.dirname(root) !== root &&
+      [paths.resolve(path), target].some((home) => home === root || home.startsWith(`${root}${paths.sep}`))
+    )
   }
   const usersDirs = windows ? [win32.join(`${env["SystemDrive"]?.trim() || "C:"}\\`, "Users")] : POSIX_USERS_DIRS
   const rootHomes = windows ? [] : POSIX_ROOT_HOMES
@@ -338,7 +357,6 @@ function isInsideTempDir(path: string, env: TelemetryEnv, deps: TempDirDeps): bo
     }
   })
 }
-
 
 /**
  * The persisted half of consent: the telemetry setting in the config files, for a scope's cwd. Environment
@@ -369,6 +387,8 @@ function configEnabled(
   eventCtx: unknown,
   env: TelemetryEnv,
 ): boolean {
+  // The user's root switch is a hard off that no project file or profile (the Desktop's omo-desktop) re-enables (#15899).
+  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   const cwd = extractString(eventCtx, "cwd")
   if (options.isConfigEnabled !== undefined) return options.isConfigEnabled(cwd, env)
   try {
