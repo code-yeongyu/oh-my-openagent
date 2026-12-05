@@ -17,10 +17,10 @@ import { sha256Of } from "./cli-support.mjs"
 import { extractHtml } from "./html-text-map.mjs"
 import { decodeRaw } from "./raw-decode.mjs"
 
-export const TEXT_SOURCES = Object.freeze(["html", "decoded", "declared", "converted"])
+const TEXT_SOURCES = Object.freeze(["html", "decoded", "declared", "converted"])
 
 /** Read one snapshot file; the error names the file and the cause (missing, EACCES, ...). */
-export function readPart(dir, name, encoding) {
+function readPart(dir, name, encoding) {
   try {
     return readFileSync(join(dir, name), encoding)
   } catch (error) {
@@ -35,7 +35,7 @@ export function readPart(dir, name, encoding) {
 }
 
 /** The text source a meta.json declares, inferring it for snapshots written before the field. */
-export function textSourceOf(meta, hasRaw) {
+function textSourceOf(meta, hasRaw) {
   if (TEXT_SOURCES.includes(meta.text_source)) return meta.text_source
   if (!hasRaw) return meta.kind === "converted-only" ? "converted" : "legacy"
   return meta.kind === "page" ? "html" : "decoded"

@@ -47,6 +47,25 @@ SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY 
 THE SOFTWARE OR ITS USE.
 */
 
+// packages/local-api/src/policy.ts
+var POLICY_STATES = ["off", "pending", "active"];
+var THIS_DEVICE_STATES = [
+  "unclassified",
+  "desktop_unregistered",
+  "indeterminate",
+  "desktop",
+  "cli_only",
+  "acked"
+];
+var POLICY_WAITING_STATES = ["reported", "not_reported"];
+var POLICY_WAIT_REASONS = [
+  "not_acked",
+  "discovery_missing",
+  "discovery_incomplete",
+  "inventory_mismatch",
+  "other"
+];
+
 // packages/local-api/src/vocabulary.ts
 var LOCAL_API_VERSION = 1;
 var STATUS_STATES = [
@@ -66,15 +85,6 @@ var STATUS_STATES = [
   "fail_closed"
 ];
 var STATUS_UPDATE_PHASES = ["trial", "committed"];
-var POLICY_STATES = ["off", "pending", "active"];
-var THIS_DEVICE_STATES = [
-  "unclassified",
-  "desktop_unregistered",
-  "indeterminate",
-  "desktop",
-  "cli_only",
-  "acked"
-];
 var CAPABILITIES = ["sessions", "devices", "enforcement", "upgrade", "control"];
 var OPTIONAL_CAPABILITIES = ["machine"];
 var REFUSED_REASONS = ["version", "data_home_required", "malformed"];
@@ -92,6 +102,7 @@ class LocalApiError extends Error {
   candidates;
   incomplete;
   sign_in_reason;
+  insecure_cause;
   constructor(code, reason, extra = {}) {
     super(`${code}: ${reason}`);
     this.name = "LocalApiError";
@@ -110,6 +121,8 @@ class LocalApiError extends Error {
       this.incomplete = extra.incomplete;
     if (extra.sign_in_reason !== undefined)
       this.sign_in_reason = extra.sign_in_reason;
+    if (extra.insecure_cause !== undefined)
+      this.insecure_cause = extra.insecure_cause;
   }
 }
 // packages/local-api/src/framing.ts
@@ -285,6 +298,7 @@ import { posix, win32 } from "node:path";
 var LOCAL_ID_MAX_CHARS = 64;
 var PATH_MAX_CHARS = 4096;
 var LABEL_MAX_CHARS = 256;
+var REASON_MAX_CHARS = 1024;
 var NONCE_CHARS = 43;
 
 class InvalidMessage extends Error {
@@ -439,11 +453,21 @@ var deviceRef = (v, what = "device", fields = exactly) => {
     name: text(m["name"], LABEL_MAX_CHARS, `${what}.name`)
   };
 };
+var blockerOf = (v) => {
+  const m = known(v, ["device", "label", "reason", "action"], [], "policy.blocker");
+  return {
+    device: deviceId(m["device"]),
+    label: text(m["label"], LABEL_MAX_CHARS, "policy.blocker.label", 0),
+    reason: oneOf(POLICY_WAIT_REASONS, m["reason"], "policy.blocker.reason"),
+    action: nullable(m["action"], (a) => text(a, REASON_MAX_CHARS, "policy.blocker.action"))
+  };
+};
 var policyOf = (v) => {
-  const m = known(v, ["state", "generation", "this_device", "homes_pending", "unacked"], [], "policy");
+  const m = known(v, ["state", "generation", "this_device", "homes_pending", "unacked"], ["waiting", "blocker"], "policy");
   const unacked = m["unacked"];
   if (!Array.isArray(unacked))
     return fail2("policy.unacked");
+  const { waiting, blocker } = m;
   return {
     state: oneOf(POLICY_STATES, m["state"], "policy.state"),
     generation: millis(m["generation"], "policy.generation"),
@@ -455,7 +479,9 @@ var policyOf = (v) => {
         device: deviceId(entry["device"]),
         label: text(entry["label"], LABEL_MAX_CHARS, "label", 0)
       };
-    })
+    }),
+    ...waiting === undefined ? {} : { waiting: oneOf(POLICY_WAITING_STATES, waiting, "policy.waiting") },
+    ...blocker === undefined ? {} : { blocker: blockerOf(blocker) }
   };
 };
 var statusOf = (v) => {
@@ -763,39 +789,42 @@ import {
   chmodSync,
   closeSync,
   lstatSync,
+  mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 var TOKEN_FILE = "token";
 var TOKEN_BYTES = 32;
 var SOCKET_FILE = "service.sock";
-var insecure = (detail) => {
-  throw new LocalApiError("insecure_state_dir", detail);
+var insecure = (detail, cause) => {
+  throw new LocalApiError("insecure_state_dir", detail, {
+    ...cause === undefined ? {} : { insecure_cause: cause }
+  });
 };
 var UNIX_ENDPOINT = "unix";
 var tcpEndpoint = (port) => `tcp:${port}`;
 var isMissing = (error) => typeof error === "object" && error !== null && ("code" in error) && (error.code === "ENOENT" || error.code === "ENOTDIR");
-var currentUid = () => process.getuid?.() ?? insecure("this platform has no uid");
+var currentUid = () => process.getuid?.() ?? insecure("this platform has no uid", "unreadable");
 var privateEntry = (path, kind, uid, checkMode = true) => {
   let stat;
   try {
     stat = lstatSync(path);
   } catch (error) {
     if (isMissing(error))
-      return insecure(`the ${kind} is missing`);
+      return insecure(`the ${kind} is missing`, "unreadable");
     throw error;
   }
   const isKind = kind === "dir" ? stat.isDirectory() : kind === "socket" ? stat.isSocket() : stat.isFile();
   if (!isKind)
-    insecure(`the ${kind} is not a plain ${kind}`);
+    insecure(`the ${kind} is not a plain ${kind}`, "reparse");
   if (stat.uid !== uid)
-    insecure(`the ${kind} belongs to another user`);
+    insecure(`the ${kind} belongs to another user`, "owner_other");
   if (checkMode && (stat.mode & 63) !== 0)
-    insecure(`the ${kind} is open to group or others`);
+    insecure(`the ${kind} is open to group or others`, "dacl_not_exact");
 };
 var checkPosixAccess = (stateDir) => {
   const uid = currentUid();
@@ -1476,507 +1505,9 @@ var readInChunks = async (path, chunkBytes, ops, refusal) => {
   };
 };
 
-// packages/bunshin-ts-relay/src/tree-apply.ts
-import { isAbsolute as isAbsolute2 } from "node:path";
-
-// packages/bunshin-ts-relay/src/tree-archive.ts
-import { createHash as createHash3 } from "node:crypto";
-import { isAbsolute } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
-var BLOCK = 512;
-var TYPE_CODES = { file: "0", dir: "5", symlink: "2" };
-var FIELDS = {
-  name: [0, 100],
-  mode: [100, 8],
-  uid: [108, 8],
-  gid: [116, 8],
-  size: [124, 12],
-  mtime: [136, 12],
-  checksum: [148, 8],
-  typeflag: [156, 1],
-  linkname: [157, 100],
-  magic: [257, 6],
-  version: [263, 2],
-  uname: [265, 32],
-  gname: [297, 32]
-};
-var malformed2 = (detail) => {
-  throw new MachineWireError("malformed_input", `malformed_input: ${detail}`);
-};
-var escape = (detail) => {
-  throw new MachineWireError("path_escape", `path_escape: ${detail}`);
-};
-var linkTargetStaysInside = (entryName, link) => {
-  if (isAbsolute(link) || /^[\\/]/.test(link) || /^[A-Za-z]:[\\/]/.test(link))
-    return false;
-  let depth = entryName.split(/[\\/]/).filter(Boolean).length - 1;
-  for (const part of link.split(/[\\/]/)) {
-    if (part === "" || part === ".")
-      continue;
-    depth += part === ".." ? -1 : 1;
-    if (depth < 0)
-      return false;
-  }
-  return true;
-};
-var octal = (value, length) => `${value.toString(8).padStart(length - 1, "0")}\x00`.slice(-length);
-var put = (block, field, value) => {
-  const [offset, length] = FIELDS[field];
-  block.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
-};
-var bytesOf = (block, field) => {
-  const [offset, length] = FIELDS[field];
-  return block.subarray(offset, offset + length);
-};
-var stringOf = (value) => value.toString("utf8").replace(/\0.*$/s, "");
-var numberOf = (value) => Number.parseInt(stringOf(value).trim() || "0", 8);
-var header = (name, mode, size, type, link = "") => {
-  const h = Buffer.alloc(BLOCK);
-  put(h, "name", name);
-  put(h, "mode", octal(mode & 4095, 8));
-  put(h, "uid", octal(0, 8));
-  put(h, "gid", octal(0, 8));
-  put(h, "size", octal(size, 12));
-  put(h, "mtime", octal(0, 12));
-  h.fill(32, 148, 156);
-  put(h, "typeflag", type);
-  put(h, "linkname", link);
-  put(h, "magic", "ustar\x00");
-  put(h, "version", "00");
-  put(h, "uname", "root");
-  put(h, "gname", "root");
-  let sum = 0;
-  for (const byte of h)
-    sum += byte;
-  put(h, "checksum", octal(sum, 8));
-  return h;
-};
-var padded = (bytes) => Buffer.concat([bytes, Buffer.alloc((BLOCK - bytes.length % BLOCK) % BLOCK)]);
-var paxRecord = (key, value) => {
-  const raw = `${key}=${value}
-`;
-  let length = Buffer.byteLength(raw) + String(Buffer.byteLength(raw)).length + 1;
-  while (length !== Buffer.byteLength(`${length} ${raw}`))
-    length = Buffer.byteLength(`${length} ${raw}`);
-  return Buffer.from(`${length} ${raw}`);
-};
-var archiveName = (entry) => entry.kind === "dir" ? `${entry.path}/` : entry.path;
-var entryBlocks = (entry) => {
-  const name = archiveName(entry);
-  const data = entry.data ?? new Uint8Array(0);
-  const longName = Buffer.byteLength(name) > 100;
-  const longLink = entry.link !== undefined && Buffer.byteLength(entry.link) > 100;
-  const type = TYPE_CODES[entry.kind];
-  const body = [
-    header(longName ? "" : name, entry.mode, data.length, type, longLink ? "" : entry.link),
-    padded(data)
-  ];
-  if (!longName && !longLink)
-    return body;
-  const pax = Buffer.concat([
-    longName ? paxRecord("path", name) : Buffer.alloc(0),
-    longLink ? paxRecord("linkpath", entry.link ?? "") : Buffer.alloc(0)
-  ]);
-  const paxName = `PaxHeaders/${createHash3("sha256").update(name).digest("hex").slice(0, 16)}`;
-  return [header(paxName, 420, pax.length, "x"), padded(pax), ...body];
-};
-var packTreeEntries = (entries) => {
-  const sorted = [...entries].sort((a, b) => archiveName(a).localeCompare(archiveName(b)));
-  return gzipSync(Buffer.concat([...sorted.flatMap(entryBlocks), Buffer.alloc(BLOCK * 2)]), {
-    level: 9
-  });
-};
-var ancestorsOf = (path) => path.split("/").slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join("/"));
-var checkShape = (entries) => {
-  const seen = new Set;
-  const links = new Set(entries.filter((e) => e.kind === "symlink").map((e) => e.path));
-  for (const entry of entries) {
-    if (seen.has(entry.path))
-      malformed2(`${entry.path} is listed twice`);
-    seen.add(entry.path);
-    if (ancestorsOf(entry.path).some((parent) => links.has(parent)))
-      escape(`${entry.path} is under a symlink member`);
-  }
-  return entries;
-};
-var relativeName = (raw) => raw.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
-var readTreeEntries = (archive) => {
-  let bytes;
-  try {
-    bytes = gunzipSync(archive);
-  } catch {
-    return malformed2("invalid gzip");
-  }
-  const entries = [];
-  const long = {};
-  for (let offset = 0;offset + BLOCK <= bytes.length; ) {
-    const h = bytes.subarray(offset, offset + BLOCK);
-    offset += BLOCK;
-    if (h.every((v) => v === 0))
-      break;
-    const size = numberOf(bytesOf(h, "size"));
-    const type = String.fromCharCode(h[156] ?? 0);
-    const body = bytes.subarray(offset, offset + size);
-    if (body.length !== size)
-      return malformed2("a member runs past the archive");
-    offset += Math.ceil(size / BLOCK) * BLOCK;
-    if (type === "x") {
-      const text = body.toString();
-      const path = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(text)?.[1];
-      const link = /(?:^|\n)\d+ linkpath=([^\n]+)\n/.exec(text)?.[1];
-      if (path === undefined && link === undefined)
-        return malformed2("invalid pax header");
-      if (path !== undefined)
-        long.path = path;
-      if (link !== undefined)
-        long.link = link;
-      continue;
-    }
-    if (type === "L" || type === "K") {
-      long[type === "L" ? "path" : "link"] = stringOf(body);
-      continue;
-    }
-    const raw = long.path ?? stringOf(bytesOf(h, "name"));
-    const link = long.link ?? stringOf(bytesOf(h, "linkname"));
-    delete long.path;
-    delete long.link;
-    const path = relativeName(raw);
-    if (path === "" || path === ".")
-      continue;
-    if (isAbsolute(raw) || path.split(/[\\/]/).includes(".."))
-      return escape(raw);
-    const mode = numberOf(bytesOf(h, "mode")) & 4095;
-    if (type === "5")
-      entries.push({ path, kind: "dir", mode });
-    else if (type === "2") {
-      if (!linkTargetStaysInside(path, link))
-        return escape(`${path} -> ${link}`);
-      entries.push({ path, kind: "symlink", mode, link });
-    } else if (type === "0" || type === "\x00")
-      entries.push({ path, kind: "file", mode, data: new Uint8Array(body) });
-    else
-      return malformed2(`unsupported tar type ${type}`);
-  }
-  return checkShape(entries);
-};
-
-// packages/bunshin-ts-relay/src/tree-shell.ts
-import { createHash as createHash4 } from "node:crypto";
-var PATHS_PER_COMMAND = 200;
-var quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
-var joinPath = (root, path) => path === "" ? root : `${root.replace(/\/+$/, "")}/${path}`;
-var runShell = async (send, command, step) => {
-  const reply = await send("shell", { command, cwd: "." });
-  const exitCode = isRecord4(reply) ? reply["exitCode"] : undefined;
-  const stdout = isRecord4(reply) ? reply["stdout"] : undefined;
-  if (exitCode !== 0 || typeof stdout !== "string") {
-    const stderr = isRecord4(reply) && typeof reply["stderr"] === "string" ? reply["stderr"] : "";
-    throw new MachineWireError("tree_step_failed", `${step} failed on the device (exit ${String(exitCode)}): ${stderr.trim().slice(0, 500)}`);
-  }
-  if (isRecord4(reply) && reply["truncated"] === true)
-    throw new MachineWireError("tree_step_failed", `${step}: the device cut the command's output`);
-  return stdout;
-};
-var chunksOf = (items, size = PATHS_PER_COMMAND) => {
-  const chunks = [];
-  for (let at = 0;at < items.length; at += size)
-    chunks.push(items.slice(at, at + size));
-  return chunks;
-};
-var pool = async (items, limit, work) => {
-  let next = 0;
-  let failed = false;
-  const lane = async () => {
-    while (!failed && next < items.length) {
-      const item = items[next];
-      next += 1;
-      if (item !== undefined)
-        await work(item).catch((error) => {
-          failed = true;
-          throw error;
-        });
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
-};
-var sha256Hex2 = (bytes) => createHash4("sha256").update(bytes).digest("hex");
-var HASH_COMMAND = 'if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; $H --';
-var remoteDigests = async (send, root, paths) => {
-  const digests = [];
-  for (const chunk of chunksOf(paths)) {
-    const out = await runShell(send, `cd -- ${quote(root)} && ${HASH_COMMAND} ${chunk.map(quote).join(" ")}`, "hashing the tree's files");
-    for (const line of out.split(`
-`).filter((l) => l !== "")) {
-      const digest = /^\\?([0-9a-f]{64})\s/.exec(line)?.[1];
-      if (digest === undefined)
-        throw new MachineWireError("tree_step_failed", `unreadable hash line: ${line}`);
-      digests.push(digest);
-    }
-  }
-  if (digests.length !== paths.length)
-    throw new MachineWireError("tree_step_failed", `hashed ${digests.length} of ${paths.length} files`);
-  return digests;
-};
-var verifyFiles = async (send, root, files) => {
-  const remote = await remoteDigests(send, root, files.map((file) => file.path));
-  files.forEach((file, at) => {
-    if (remote[at] !== sha256Hex2(file.data))
-      throw new MachineWireError("verify_failed", `${joinPath(root, file.path)}: the device's sha256 differs from the bytes transferred`);
-  });
-  return files.length;
-};
-
-// packages/bunshin-ts-relay/src/tree-destination.ts
-var clearDestinationLinks = async (send, root, entries) => {
-  const dirMembers = new Set(entries.filter((e) => e.kind === "dir").map((e) => e.path));
-  const parents = new Set(entries.flatMap((e) => ancestorsOf(e.path)));
-  const targets = entries.filter((e) => e.kind !== "symlink").map((e) => e.path);
-  const found = [];
-  for (const chunk of chunksOf([...new Set([...parents, ...targets])])) {
-    const out = await runShell(send, `[ -d ${quote(root)} ] || exit 0; cd -- ${quote(root)} && for p in ${chunk.map(quote).join(" ")}; do if [ -L "$p" ]; then printf '%s\\0' "$p"; fi; done`, "checking the destination for symlinks");
-    found.push(...out.split("\x00").filter((path) => path !== ""));
-  }
-  const links = new Set(found);
-  const outermost = found.filter((path) => !ancestorsOf(path).some((parent) => links.has(parent)));
-  const escaping = outermost.find((path) => parents.has(path) && !dirMembers.has(path));
-  if (escaping !== undefined)
-    throw new MachineWireError("path_escape", `path_escape: ${joinPath(root, escaping)} is a symlink in the destination`);
-  for (const chunk of chunksOf(outermost))
-    await runShell(send, `rm -f -- ${chunk.map((path) => quote(joinPath(root, path))).join(" ")}`, "replacing the destination's symlinks");
-};
-
-// packages/bunshin-ts-relay/src/write-pieces.ts
-import { posix as posix3 } from "node:path";
-var WRITE_CHUNK_BYTES = 256 * 1024;
-var SINGLE_WRITE_BASE64_MAX = LOCAL_INLINE_MAX - 32 * 1024;
-var WRITE_KEYS = new Set(["path", "bytes", "create_parent_dirs"]);
-var base64 = (bytes) => Buffer.from(bytes).toString("base64");
-var writeInPieces = async (send, path, data, createParentDirs) => {
-  const first = await send("fs.write", {
-    path,
-    bytes: base64(data.subarray(0, WRITE_CHUNK_BYTES)),
-    create_parent_dirs: createParentDirs
-  });
-  for (let offset = WRITE_CHUNK_BYTES;offset < data.length; offset += WRITE_CHUNK_BYTES)
-    await send("fs.write_range", {
-      path,
-      offset,
-      bytes: base64(data.subarray(offset, offset + WRITE_CHUNK_BYTES)),
-      total: data.length
-    }).catch((error) => {
-      if (!(error instanceof MachineWireError))
-        throw error;
-      throw new MachineWireError(error.code, `${error.message} (the write is incomplete: ${path} holds the new bytes up to ${offset}; the rest is missing or zero-filled)`);
-    });
-  return first;
-};
-var isPieceWrite = (capability, args) => {
-  if (capability !== "fs.write" || !isRecord4(args))
-    return false;
-  const { path, bytes, create_parent_dirs: parents } = args;
-  return Object.keys(args).every((key) => WRITE_KEYS.has(key)) && typeof path === "string" && path !== "" && typeof bytes === "string" && bytes.length > SINGLE_WRITE_BASE64_MAX && (parents === undefined || typeof parents === "boolean") && Buffer.from(bytes, "base64").toString("base64") === bytes;
-};
-var pieceWritePlan = (args, deviceOps, permits) => {
-  const path = String(args["path"]);
-  const range = { path, offset: 0, bytes: "", total: 0 };
-  if (!deviceOps.includes("fs.write_range") || !permits("fs.write", args) || !permits("fs.write_range", range))
-    return;
-  return { verify: deviceOps.includes("shell") && permits("shell", { command: "true", cwd: "." }) };
-};
-var writeLarge = async (send, args, verify) => {
-  const path = String(args["path"]);
-  const data = Buffer.from(String(args["bytes"]), "base64");
-  const first = await writeInPieces(send, path, data, args["create_parent_dirs"] === true);
-  if (verify)
-    await verifyFiles(send, posix3.dirname(path), [{ path: posix3.basename(path), data }]);
-  const resolved = isRecord4(first) && typeof first["path"] === "string" ? first["path"] : path;
-  return { path: resolved, writtenBytes: data.length };
-};
-
-// packages/bunshin-ts-relay/src/tree-apply.ts
-var TREE_CONCURRENCY = 4;
-var cleanDestination = async (send, root) => {
-  if (!isAbsolute2(root) || root.split("/").filter(Boolean).length < 2)
-    throw new MachineWireError("invalid_path", "invalid_path: clean destination is too shallow");
-  await runShell(send, `mkdir -p -- ${quote(root)} && find ${quote(root)} -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +`, "emptying the destination");
-};
-var eachCommand = async (send, parts, separator, step) => {
-  for (const chunk of chunksOf(parts))
-    await runShell(send, chunk.join(separator), step);
-};
-var setModes = async (send, root, entries) => {
-  const byMode = new Map;
-  for (const entry of entries)
-    byMode.set(entry.mode, [...byMode.get(entry.mode) ?? [], joinPath(root, entry.path)]);
-  const commands = [...byMode].flatMap(([mode, paths]) => chunksOf(paths).map((chunk) => `chmod ${mode.toString(8)} -- ${chunk.map(quote).join(" ")}`));
-  await eachCommand(send, commands, " && ", "setting the tree's modes");
-};
-var treePathArg = (args) => {
-  const path = args["path"];
-  if (typeof path !== "string" || path === "")
-    throw new MachineWireError("invalid_argument", "fs.tree.* needs a non-empty path");
-  if (args["format"] !== undefined && args["format"] !== "tar+gzip")
-    throw new MachineWireError("invalid_argument", "fs.tree.* moves only the tar+gzip format");
-  return path;
-};
-var applyTree = async (send, args, archive) => {
-  const root = treePathArg(args);
-  const entries = readTreeEntries(archive);
-  const dirs = entries.filter((entry) => entry.kind === "dir");
-  const links = entries.filter((entry) => entry.kind === "symlink");
-  const files = entries.flatMap((entry) => entry.kind === "file" ? [{ ...entry, data: entry.data ?? new Uint8Array(0) }] : []);
-  if (args["clean"] === true)
-    await cleanDestination(send, root);
-  await clearDestinationLinks(send, root, entries);
-  const dirPaths = [root, ...dirs.map((dir) => joinPath(root, dir.path))];
-  await eachCommand(send, chunksOf(dirPaths).map((chunk) => `mkdir -p -- ${chunk.map(quote).join(" ")}`), " && ", "making the tree's directories");
-  await pool(files, TREE_CONCURRENCY, async (file) => {
-    await writeInPieces(send, joinPath(root, file.path), file.data, true);
-  });
-  const linkCommands = links.map((link) => {
-    const at = quote(joinPath(root, link.path));
-    return `rm -f -- ${at} && ln -s -- ${quote(link.link ?? "")} ${at}`;
-  });
-  await setModes(send, root, [...dirs, ...files]);
-  await eachCommand(send, linkCommands, " && ", "making the tree's symlinks");
-  const verifiedFiles = await verifyFiles(send, root, files);
-  return {
-    fileCount: files.length,
-    dirCount: dirs.length,
-    symlinkCount: links.length,
-    writtenBytes: files.reduce((sum, file) => sum + file.data.length, 0),
-    verifiedFiles
-  };
-};
-
-// packages/bunshin-ts-relay/src/tree-pack.ts
-var DEFAULT_TREE_EXCLUDES = new Set([
-  ".git",
-  "node_modules",
-  "target",
-  ".DS_Store"
-]);
-var globs = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-var listOf = async (send, path) => {
-  const reply = await send("fs.list", { path });
-  const entries = isRecord4(reply) ? reply["entries"] : undefined;
-  if (!Array.isArray(entries))
-    throw new MachineWireError("protocol_violation", `fs.list of ${path} answered no entries`);
-  return entries.flatMap((e) => isRecord4(e) && typeof e["name"] === "string" && typeof e["type"] === "string" ? [{ name: e["name"], type: e["type"] }] : []).sort((a, b) => a.name.localeCompare(b.name));
-};
-var walk = async (send, root, args) => {
-  const ignore = globs(args["ignore"]);
-  const include = globs(args["include"]);
-  const match = (pattern, path) => new Bun.Glob(pattern).match(path);
-  const ignored = (path) => path.split("/").some((part) => DEFAULT_TREE_EXCLUDES.has(part)) || ignore.some((pattern) => match(pattern, path));
-  const included = (path) => include.length === 0 || include.some((pattern) => match(pattern, path) || match(pattern, `${path}/`));
-  const walked = { files: [], dirs: [], links: [] };
-  let level = [
-    { rel: "", conditional: false }
-  ];
-  while (level.length > 0) {
-    const next = [];
-    await pool(level, TREE_CONCURRENCY, async ({ rel, conditional }) => {
-      const listed = await listOf(send, joinPath(root, rel));
-      const name = (entry) => rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (conditional && !listed.some((entry) => included(name(entry))))
-        return;
-      if (rel !== "")
-        walked.dirs.push(rel);
-      for (const entry of listed) {
-        const path = name(entry);
-        if (ignored(path))
-          continue;
-        if (entry.type === "directory")
-          next.push({ rel: path, conditional: !included(path) });
-        else if (!included(path))
-          continue;
-        else if (entry.type === "file")
-          walked.files.push(path);
-        else if (entry.type === "symlink")
-          walked.links.push(path);
-        else
-          throw new MachineWireError("unsupported_path_kind", `unsupported_path_kind: ${joinPath(root, path)}`);
-      }
-    });
-    level = next;
-  }
-  return walked;
-};
-var statOf = async (send, path) => {
-  const reply = await send("fs.stat", { path });
-  const mode = isRecord4(reply) ? reply["mode"] : undefined;
-  const size = isRecord4(reply) ? reply["size"] : undefined;
-  if (typeof mode !== "number" || typeof size !== "number")
-    throw new MachineWireError("protocol_violation", `fs.stat of ${path} answered no numeric mode and size`);
-  return { mode: mode & 4095, size };
-};
-var linkTargets = async (send, root, links) => {
-  const targets = [];
-  for (const chunk of chunksOf(links)) {
-    const out = await runShell(send, `cd -- ${quote(root)} && for p in ${chunk.map(quote).join(" ")}; do t=$(readlink -- "$p" && printf x) || exit 1; t=\${t%x}; printf '%s\\0' "\${t%?}"; done`, "reading the tree's symlinks");
-    const read = out.split("\x00");
-    if (read.length !== chunk.length + 1)
-      throw new MachineWireError("tree_step_failed", `read ${read.length - 1} of ${chunk.length} symlinks`);
-    targets.push(...read.slice(0, chunk.length));
-  }
-  return targets;
-};
-var packRemoteTree = async (deps, args) => {
-  const root = treePathArg(args);
-  const walked = await walk(deps.send, root, args);
-  const entries = [];
-  const files = [];
-  await pool(walked.dirs, TREE_CONCURRENCY, async (path) => {
-    const { mode } = await statOf(deps.send, joinPath(root, path));
-    entries.push({ path, kind: "dir", mode });
-  });
-  await pool(walked.files, TREE_CONCURRENCY, async (path) => {
-    const at = joinPath(root, path);
-    const { mode, size } = await statOf(deps.send, at);
-    const data = await deps.readWhole(at);
-    if (data.length !== size)
-      throw new MachineWireError("file_changed", `${at} changed while it was read: fs.stat said ${size} bytes, the read gave ${data.length}`);
-    entries.push({ path, kind: "file", mode, data });
-    files.push({ path, data });
-  });
-  const targets = await linkTargets(deps.send, root, walked.links);
-  walked.links.forEach((path, at) => {
-    const link = targets[at] ?? "";
-    if (linkTargetStaysInside(path, link))
-      entries.push({ path, kind: "symlink", mode: 511, link });
-  });
-  const verifiedFiles = await verifyFiles(deps.send, root, files);
-  return {
-    bytes: packTreeEntries(entries),
-    fileCount: files.length,
-    dirCount: walked.dirs.length,
-    symlinkCount: entries.filter((entry) => entry.kind === "symlink").length,
-    totalBytes: files.reduce((sum, file) => sum + file.data.length, 0),
-    verifiedFiles
-  };
-};
-
-// packages/bunshin-ts-relay/src/tree-transfer.ts
-var TREE_PACK = "fs.tree.pack";
-var TREE_APPLY = "fs.tree.apply";
-var NEEDS = {
-  [TREE_PACK]: ["fs.list", "fs.stat", "fs.read", "shell"],
-  [TREE_APPLY]: ["fs.write", "fs.write_range", "shell"]
-};
-var composedTreeOps = (ops, os) => os === "win32" || os === "windows" ? [] : Object.entries(NEEDS).filter(([op, needs]) => !ops.includes(op) && needs.every((need) => ops.includes(need))).map(([op]) => op);
-var isTreeOp = (capability) => capability === TREE_PACK || capability === TREE_APPLY;
-var runComposedTreeOp = async (capability, args, deps) => {
-  const record = isRecord4(args) ? args : {};
-  if (capability === TREE_APPLY)
-    return applyTree(deps.send, record, deps.artifacts.take(record["artifact"]));
-  const { bytes, ...summary } = await packRemoteTree(deps, record);
-  return { ...summary, archiveBytes: bytes.length, artifact: deps.artifacts.hold(bytes) };
-};
-
 // packages/bunshin-ts-relay/src/records.ts
 var isRecord5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var malformed3 = (what) => {
+var malformed2 = (what) => {
   throw new LocalApiError("protocol_violation", `${what} is malformed`);
 };
 var strings = (value) => Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
@@ -1985,13 +1516,13 @@ var STATES = new Set(["online", "offline", "unsupported"]);
 var machineRowsOf = (data) => {
   const machines = isRecord5(data) ? data["machines"] : undefined;
   if (!Array.isArray(machines))
-    return malformed3("machine.list");
+    return malformed2("machine.list");
   return machines.map((row) => {
     if (!isRecord5(row))
-      return malformed3("a machine.list row");
+      return malformed2("a machine.list row");
     const { device, label, state } = row;
     if (typeof device !== "string" || typeof label !== "string" || !STATES.has(String(state)))
-      return malformed3("a machine.list row");
+      return malformed2("a machine.list row");
     return {
       device,
       label,
@@ -2030,7 +1561,7 @@ var hostOf = (value) => {
 var descriptionOf = (data) => {
   const description = isRecord5(data) ? data["description"] : undefined;
   if (!isRecord5(description))
-    return malformed3("machine.describe");
+    return malformed2("machine.describe");
   const os = text3(description["os"]);
   const arch = text3(description["arch"]);
   const build = buildOf(description["build"]);
@@ -2092,17 +1623,9 @@ var localRecordOf = (device) => ({
   unsupported: true,
   attention: "this device: the device service runs no machine operations on its own device"
 });
-var composedOf = (description) => composedTreeOps(description.ops.map((op) => op.name), description.os);
-var capabilitiesOf = (description) => [
-  ...description.ops.map((op) => op.name),
-  ...composedOf(description)
-];
+var capabilitiesOf = (description) => description.ops.map((op) => op.name);
 var toolsOf = (description) => {
-  const composed = composedOf(description).map((name) => ({
-    name,
-    description: "composed by the relay transport from the device's file and shell ops"
-  }));
-  return [...description.ops, ...composed].map((op) => ({
+  return description.ops.map((op) => ({
     name: op.name,
     capability: op.name,
     inputSchema: { type: "object", additionalProperties: true },
@@ -2761,20 +2284,20 @@ class OutputStreams {
 
 // packages/bunshin-ts-relay/src/policy.ts
 var isRecord6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var malformed4 = (field) => {
+var malformed3 = (field) => {
   throw new TypeError(`the device answered a policy whose ${field} is malformed`);
 };
-var strings2 = (value, field) => Array.isArray(value) && value.every((v) => typeof v === "string") ? value : malformed4(field);
+var strings2 = (value, field) => Array.isArray(value) && value.every((v) => typeof v === "string") ? value : malformed3(field);
 var SOURCES = ["ssh_config", "tailscale", "manual"];
-var sourceOf = (value) => SOURCES.find((s) => s === value) ?? malformed4("bridge.sources");
+var sourceOf = (value) => SOURCES.find((s) => s === value) ?? malformed3("bridge.sources");
 var targetOf = (value) => {
   if (!isRecord6(value) || typeof value["target"] !== "string")
-    return malformed4("bridge.targets");
+    return malformed3("bridge.targets");
   const { target, enabled, hostKeyFp, home } = value;
   if (enabled !== undefined && typeof enabled !== "boolean")
-    return malformed4("bridge.targets");
+    return malformed3("bridge.targets");
   if (home !== undefined && typeof home !== "string")
-    return malformed4("bridge.targets");
+    return malformed3("bridge.targets");
   return {
     target,
     ...enabled === undefined ? {} : { enabled },
@@ -2784,12 +2307,12 @@ var targetOf = (value) => {
 };
 var bridgeOf = (value) => {
   if (!isRecord6(value))
-    return malformed4("bridge");
+    return malformed3("bridge");
   const { enabled, sources, targets } = value;
   if (enabled !== undefined && typeof enabled !== "boolean")
-    return malformed4("bridge.enabled");
+    return malformed3("bridge.enabled");
   if (targets !== undefined && !Array.isArray(targets))
-    return malformed4("bridge.targets");
+    return malformed3("bridge.targets");
   return {
     ...enabled === undefined ? {} : { enabled },
     ...sources === undefined ? {} : { sources: strings2(sources, "bridge.sources").map(sourceOf) },
@@ -2798,12 +2321,12 @@ var bridgeOf = (value) => {
 };
 var policyOf2 = (value) => {
   if (!isRecord6(value))
-    return malformed4("shape");
+    return malformed3("shape");
   const { tags, alias, pathAppend, longShellBudgetMs, bridge } = value;
   if (alias !== undefined && typeof alias !== "string")
-    return malformed4("alias");
+    return malformed3("alias");
   if (longShellBudgetMs !== undefined && !Number.isInteger(longShellBudgetMs))
-    return malformed4("longShellBudgetMs");
+    return malformed3("longShellBudgetMs");
   return {
     ...tags === undefined ? {} : { tags: strings2(tags, "tags") },
     ...alias === undefined ? {} : { alias },
@@ -2848,47 +2371,105 @@ var sdkReadResult = (result) => {
   };
 };
 
-// packages/bunshin-ts-relay/src/tree-artifacts.ts
-import { randomUUID } from "node:crypto";
-var ORIGIN = "https://relay-artifact.invalid/";
-var urlOf = (input) => typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+// packages/bunshin-ts-relay/src/write-pieces.ts
+import { posix as posix3 } from "node:path";
 
-class TreeArtifacts {
-  #held = new Map;
-  hold(bytes) {
-    const key = randomUUID();
-    this.#held.set(key, new Uint8Array(bytes));
-    return {
-      kind: "artifact",
-      sha256: sha256Hex2(bytes),
-      size: bytes.length,
-      url: `${ORIGIN}${key}`
-    };
+// packages/bunshin-ts-relay/src/device-shell.ts
+import { createHash as createHash3 } from "node:crypto";
+var PATHS_PER_COMMAND = 200;
+var quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
+var joinPath = (root, path) => path === "" ? root : `${root.replace(/\/+$/, "")}/${path}`;
+var runShell = async (send, command, step) => {
+  const reply = await send("shell", { command, cwd: "." });
+  const exitCode = isRecord4(reply) ? reply["exitCode"] : undefined;
+  const stdout = isRecord4(reply) ? reply["stdout"] : undefined;
+  if (exitCode !== 0 || typeof stdout !== "string") {
+    const stderr = isRecord4(reply) && typeof reply["stderr"] === "string" ? reply["stderr"] : "";
+    throw new MachineWireError("shell_step_failed", `${step} failed on the device (exit ${String(exitCode)}): ${stderr.trim().slice(0, 500)}`);
   }
-  take(ref) {
-    const url = isRecord4(ref) ? ref["url"] : undefined;
-    const key = typeof url === "string" && url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : "";
-    const bytes = this.#held.get(key);
-    if (bytes === undefined || !isRecord4(ref) || ref["sha256"] !== sha256Hex2(bytes))
-      throw new MachineWireError("artifact_missing", "fs.tree.apply names no archive this transport holds; upload it with this transport's uploadArtifact first");
-    this.#held.delete(key);
-    return bytes;
+  if (isRecord4(reply) && reply["truncated"] === true)
+    throw new MachineWireError("shell_step_failed", `${step}: the device cut the command's output`);
+  return stdout;
+};
+var chunksOf = (items, size = PATHS_PER_COMMAND) => {
+  const chunks = [];
+  for (let at = 0;at < items.length; at += size)
+    chunks.push(items.slice(at, at + size));
+  return chunks;
+};
+var sha256Hex2 = (bytes) => createHash3("sha256").update(bytes).digest("hex");
+var HASH_COMMAND = 'if command -v sha256sum >/dev/null 2>&1; then H="sha256sum"; else H="shasum -a 256"; fi; $H --';
+var remoteDigests = async (send, root, paths) => {
+  const digests = [];
+  for (const chunk of chunksOf(paths)) {
+    const out = await runShell(send, `cd -- ${quote(root)} && ${HASH_COMMAND} ${chunk.map(quote).join(" ")}`, "hashing the written files");
+    for (const line of out.split(`
+`).filter((l) => l !== "")) {
+      const digest = /^\\?([0-9a-f]{64})\s/.exec(line)?.[1];
+      if (digest === undefined)
+        throw new MachineWireError("shell_step_failed", `unreadable hash line: ${line}`);
+      digests.push(digest);
+    }
   }
-  clear() {
-    this.#held.clear();
-  }
-  fetch = Object.assign(async (input, init) => {
-    const url = urlOf(input);
-    if (!url.startsWith(ORIGIN))
-      return fetch(input, init);
-    const key = url.slice(ORIGIN.length);
-    const bytes = this.#held.get(key);
-    if (bytes === undefined)
-      return new Response(null, { status: 404 });
-    this.#held.delete(key);
-    return new Response(bytes);
-  }, { preconnect: fetch.preconnect });
-}
+  if (digests.length !== paths.length)
+    throw new MachineWireError("shell_step_failed", `hashed ${digests.length} of ${paths.length} files`);
+  return digests;
+};
+var verifyFiles = async (send, root, files) => {
+  const remote = await remoteDigests(send, root, files.map((file) => file.path));
+  files.forEach((file, at) => {
+    if (remote[at] !== sha256Hex2(file.data))
+      throw new MachineWireError("verify_failed", `${joinPath(root, file.path)}: the device's sha256 differs from the bytes transferred`);
+  });
+  return files.length;
+};
+
+// packages/bunshin-ts-relay/src/write-pieces.ts
+var WRITE_CHUNK_BYTES = 256 * 1024;
+var SINGLE_WRITE_BASE64_MAX = LOCAL_INLINE_MAX - 32 * 1024;
+var WRITE_KEYS = new Set(["path", "bytes", "create_parent_dirs"]);
+var base64 = (bytes) => Buffer.from(bytes).toString("base64");
+var writeInPieces = async (send, path, data, createParentDirs) => {
+  const first = await send("fs.write", {
+    path,
+    bytes: base64(data.subarray(0, WRITE_CHUNK_BYTES)),
+    create_parent_dirs: createParentDirs
+  });
+  for (let offset = WRITE_CHUNK_BYTES;offset < data.length; offset += WRITE_CHUNK_BYTES)
+    await send("fs.write_range", {
+      path,
+      offset,
+      bytes: base64(data.subarray(offset, offset + WRITE_CHUNK_BYTES)),
+      total: data.length
+    }).catch((error) => {
+      if (!(error instanceof MachineWireError))
+        throw error;
+      throw new MachineWireError(error.code, `${error.message} (the write is incomplete: ${path} holds the new bytes up to ${offset}; the rest is missing or zero-filled)`, error.requestId, error.disposition, error.detail);
+    });
+  return first;
+};
+var isPieceWrite = (capability, args) => {
+  if (capability !== "fs.write" || !isRecord4(args))
+    return false;
+  const { path, bytes, create_parent_dirs: parents } = args;
+  return Object.keys(args).every((key) => WRITE_KEYS.has(key)) && typeof path === "string" && path !== "" && typeof bytes === "string" && bytes.length > SINGLE_WRITE_BASE64_MAX && (parents === undefined || typeof parents === "boolean") && Buffer.from(bytes, "base64").toString("base64") === bytes;
+};
+var pieceWritePlan = (args, deviceOps, permits) => {
+  const path = String(args["path"]);
+  const range = { path, offset: 0, bytes: "", total: 0 };
+  if (!deviceOps.includes("fs.write_range") || !permits("fs.write", args) || !permits("fs.write_range", range))
+    return;
+  return { verify: deviceOps.includes("shell") && permits("shell", { command: "true", cwd: "." }) };
+};
+var writeLarge = async (send, args, verify) => {
+  const path = String(args["path"]);
+  const data = Buffer.from(String(args["bytes"]), "base64");
+  const first = await writeInPieces(send, path, data, args["create_parent_dirs"] === true);
+  if (verify)
+    await verifyFiles(send, posix3.dirname(path), [{ path: posix3.basename(path), data }]);
+  const resolved = isRecord4(first) && typeof first["path"] === "string" ? first["path"] : path;
+  return { path: resolved, writtenBytes: data.length };
+};
 
 // packages/bunshin-ts-relay/src/transport.ts
 var SDK_TRANSPORT_VERSION = "0.1.0";
@@ -2913,7 +2494,6 @@ var createRelayTransport = (options = {}) => {
   const closeListeners = new Set;
   let session;
   let closed = false;
-  const artifacts = new TreeArtifacts;
   const start = async () => {
     const wire = await open();
     const invoker = new Invoker(wire, sessionRef, options.timer ?? defaultTimer, requestTimeoutMs);
@@ -2976,16 +2556,6 @@ var createRelayTransport = (options = {}) => {
         return readInChunks(whole, limit, chunkOps, error);
       });
     };
-    if (isTreeOp(capability) && !(await directory.deviceOpsOf(machineId)).includes(capability))
-      return runComposedTreeOp(capability, args, {
-        send: (op, opArgs) => send(op, opArgs, undefined),
-        readWhole: async (path) => {
-          const reply = await sendRead("fs.read", { path }, undefined);
-          const bytes = isRecord4(reply) ? reply["bytes"] : undefined;
-          return typeof bytes === "string" ? Buffer.from(bytes, "base64") : violation2(`an fs.read of ${path} answered without base64 bytes`);
-        },
-        artifacts
-      });
     if (isPieceWrite(capability, args)) {
       const permits = (op, opArgs) => token === undefined || tokenAllows(token, machineId, op, opArgs, metadata?.taskId);
       const plan = pieceWritePlan(args, await directory.deviceOpsOf(machineId), permits);
@@ -3011,7 +2581,6 @@ var createRelayTransport = (options = {}) => {
       if (closed)
         return;
       closed = true;
-      artifacts.clear();
       for (const listener of [...closeListeners])
         listener();
       const opened = await session?.catch(() => {
@@ -3019,8 +2588,6 @@ var createRelayTransport = (options = {}) => {
       });
       opened?.wire.close();
     },
-    uploadArtifact: async (bytes) => artifacts.hold(bytes),
-    fetchArtifact: artifacts.fetch,
     listMachines: directory.listMachines,
     listTools: directory.listTools,
     invoke: invokeOp,

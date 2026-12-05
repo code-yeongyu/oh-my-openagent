@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { readFileSync, readdirSync } from "node:fs"
 import { readFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "../home-directory"
 import { basename, join, resolve } from "node:path"
 
 import { defaultIsProcessAlive } from "./exec"
@@ -39,7 +39,7 @@ export function resolveLspDaemonBaseDir(options: LspDaemonBaseDirOptions = {}): 
   const env = options.env ?? process.env
   const override = env[OMO_LSP_DAEMON_DIR_ENV]
   if (override !== undefined && override.trim().length > 0) return resolve(override)
-  const homeDir = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? homedir()
+  const homeDir = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? userHomeDir()
   return join(homeDir, ".omo", "lsp-daemon")
 }
 

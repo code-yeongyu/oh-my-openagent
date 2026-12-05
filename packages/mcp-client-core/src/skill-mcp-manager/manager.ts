@@ -3,7 +3,6 @@ import type { ClaudeCodeMcpServer } from "@oh-my-opencode/claude-code-compat-cor
 import { McpOAuthProvider } from "../mcp-oauth/provider"
 import { disconnectAll, disconnectSession, forceReconnect } from "./cleanup"
 import { getOrCreateClient, getOrCreateClientWithRetryImpl } from "./connection"
-import { handlePostRequestAuthError, handleStepUpIfNeeded } from "./oauth-handler"
 import { EnvironmentGrantPolicy } from "./environment-grant-policy"
 import { createFileGrantStore, type GrantStore } from "./env-grant-store"
 import { policyHash } from "./project-env-policy"
@@ -219,7 +218,6 @@ export class SkillMcpManager {
   ): Promise<T> {
     const maxRetries = 3
     let lastError: Error | null = null
-    const refreshAttempted = new Set<string>()
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
@@ -229,28 +227,6 @@ export class SkillMcpManager {
         if (options?.signal?.aborted) throw options.signal.reason
         lastError = error instanceof Error ? error : new Error(String(error))
         const errorMessage = lastError.message.toLowerCase()
-
-        const stepUpHandled = await handleStepUpIfNeeded({
-          error: lastError,
-          config,
-          authProviders: this.state.authProviders,
-          createOAuthProvider: this.state.createOAuthProvider,
-        })
-        if (stepUpHandled) {
-          await forceReconnect(this.state, this.getClientKey(info, options))
-          continue
-        }
-
-        const postRequestRefreshHandled = await handlePostRequestAuthError({
-          error: lastError,
-          config,
-          authProviders: this.state.authProviders,
-          createOAuthProvider: this.state.createOAuthProvider,
-          refreshAttempted,
-        })
-        if (postRequestRefreshHandled) {
-          continue
-        }
 
         if (!errorMessage.includes("not connected")) {
           throw lastError

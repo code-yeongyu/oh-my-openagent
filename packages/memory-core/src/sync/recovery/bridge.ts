@@ -12,7 +12,10 @@ export type ReferenceBridgeOptions = {
   readonly now?: () => number
   /** The TTL timer; tests pass one they fire by hand. */
   readonly schedule?: Schedule
-  /** Sees each derived key pair when it is held, so tests can prove it is zeroed on every exit. */
+  /**
+   * Sees each derived key pair when it is held, and each phrase-derived pair that matched no hint before it is
+   * overwritten, so tests can prove every derived key is zeroed on every exit and before a phrase is asked again.
+   */
   readonly onKeysDerived?: (keys: RecoveryKeyPairs) => void
   /** Where this bridge shows a new phrase and reads a typed one; without it the bridge has no phrase members. */
   readonly phraseSurface?: PhraseSurface & PhraseEntrySurface
@@ -36,8 +39,9 @@ const phraseMembers = (
   handles: RecoveryHandles,
   random: PhraseBridgeRandom | undefined,
   signal: AbortSignal | undefined,
+  onKeysDerived: ((keys: RecoveryKeyPairs) => void) | undefined,
 ): Pick<RecoveryBridge, "recoverBeginWithPhrase" | "enrollPhrase"> => ({
-  recoverBeginWithPhrase: (request) => recoverBeginWithPhraseInBridge(surface, handles, request),
+  recoverBeginWithPhrase: (request) => recoverBeginWithPhraseInBridge(surface, handles, request, onKeysDerived),
   enrollPhrase: (request) => enrollPhraseInBridge(surface, keyring, request, operationOf(signal), random),
 })
 
@@ -70,6 +74,8 @@ export const createRecoveryBridge = (
       if (held !== null) disposeRecoveryKeys(held.keys)
     },
     signalRemoved: (rpId, credentialId) => authenticator.signalRemoved(rpId, credentialId),
-    ...(surface === undefined ? {} : phraseMembers(surface, keyring, handles, options.phraseRandom, options.signal)),
+    ...(surface === undefined
+      ? {}
+      : phraseMembers(surface, keyring, handles, options.phraseRandom, options.signal, options.onKeysDerived)),
   }
 }
