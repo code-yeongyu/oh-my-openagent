@@ -48,7 +48,24 @@ export async function minifiedText(text, modernSdk, label, { inline = true } = {
 }
 
 async function minifyBundleInProcess(output, destination = output, modernSdk = false) {
-  await writeFile(destination, await minifiedText(await readFile(output, "utf8"), modernSdk, output))
+  const source = modernSdk ? await linkSdkImports(output) : await readFile(output, "utf8")
+  await writeFile(destination, await minifiedText(source, modernSdk, output))
+}
+
+// Bun leaves each source module's imports in the flat SDK. Link those duplicate bindings before Terser mangles them.
+// Every import stays external, including private package aliases and bun:ffi; only the already-built file is an input.
+async function linkSdkImports(input) {
+  const { build } = await import("rolldown")
+  const { output } = await build({
+    input,
+    platform: "neutral",
+    external: (_specifier, importer) => importer !== undefined,
+    treeshake: false,
+    write: false,
+    output: { format: "esm", polyfillRequire: false, comments: { legal: true, annotation: false } },
+  })
+  if (output.length !== 1 || output[0].type !== "chunk") throw new Error(`Expected one SDK module for ${input}`)
+  return output[0].code
 }
 
 function minifyBundleWithNode(output, modernSdk) {
