@@ -4446,7 +4446,7 @@
     "kind": "error",
     "error": {
       "code": "internal_error",
-      "message": "The thread operation failed unexpectedly.",
+      "message": "Thread operation failed: not used by locate",
       "next_action": "Run omo thread list and retry after checking the target."
     }
   },
@@ -4454,7 +4454,7 @@
     "kind": "error",
     "error": {
       "code": "internal_error",
-      "message": "The thread operation failed unexpectedly.",
+      "message": "Thread operation failed: not used by locate",
       "next_action": "Run omo thread list and retry after checking the target."
     }
   },
