@@ -1,5 +1,5 @@
 /** senpi's supervisor refuses a challenge its engine did not answer within the budget with this code (senpi#7055). */
-export const RPC_HOST_OVERLOADED = "host_overloaded"
+const RPC_HOST_OVERLOADED = "host_overloaded"
 
 /**
  * The host refused the handshake's first frame before admission (`host_overloaded`, `host_unavailable`, ...). A refusal
