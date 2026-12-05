@@ -1,4 +1,5 @@
-import { thrown, THREAD_CLIENT_UNAVAILABLE } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { thrown } from "./failures"
 import { MINE_WITHOUT_SESSION } from "./failures"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
