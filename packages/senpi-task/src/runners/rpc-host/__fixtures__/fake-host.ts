@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { SenpiHostProtocolInfo } from "../../../lazy/senpi-barrel"
 import { FakeSessionTable, type FakeDrainedSession, type FakeHostSession } from "./fake-host-sessions"
 import { fakeProtocolInfo, probeFakeHost, type FakeHostIdentityOptions } from "./fake-host-probe"
-import { fakeHostTransport } from "./fake-host-transport"
+import { fakeHostTransport, type FakeHostTransport } from "./fake-host-transport"
 import { FakeInputAdmissions } from "./fake-input-admissions"
 import {
   handleWireLine,
@@ -44,6 +44,8 @@ export interface FakeHostOptions extends FakeHostIdentityOptions {
    * session ends on the host - closed, dropped unretained, or the host itself dying.
    */
   readonly sessionProcesses?: boolean
+  /** How a connection authenticates; the engine's own transport contract by default. */
+  readonly transport?: (socketPath: string) => FakeHostTransport
 }
 
 export interface FakeHost {
@@ -68,6 +70,8 @@ export interface FakeHost {
   failReply(type: string, error: string | undefined): void
   requestUi(routingId: string, request: Readonly<Record<string, unknown>>): void
   emitRecord(routingId: string, record: Readonly<Record<string, unknown>>): void
+  /** What the session's `get_state` reports as the engine's SessionLifecycle; `undefined` reports none. */
+  setLifecycle(routingId: string, lifecycle: unknown): void
   /** The host loop stalled: a connection-level notice every attached client sees. */
   stall(driftMs: number): void
   /** Finish the turn in flight with an assistant answer, exactly as a real session would. */
@@ -159,18 +163,20 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
   }
 
   const listen = async () => {
-    const transport = fakeHostTransport(socketPath, process.platform, true)
-    const acceptedSockets = new Set<Socket>()
+    const transport = (options.transport ?? ((path) => fakeHostTransport(path, process.platform, true)))(socketPath)
+    // Every connection this listener accepted, authenticated or not: on win32 a connection still waiting for its
+    // secret is not in `sockets` yet, and closing must end it too or server.close() waits on whatever its client
+    // does next (#14906). A Windows connection belongs to this listener before its handshake completes (#9955).
+    const accepted = new Set<Socket>()
     const drop = () => {
-      for (const socket of acceptedSockets) socket.destroy()
+      for (const socket of [...accepted]) socket.destroy()
     }
     let closing = false
     const server: Server = createServer((socket) => {
-      // A Windows connection belongs to this listener before its handshake completes (#9955).
-      acceptedSockets.add(socket)
+      accepted.add(socket)
       socket.on("error", () => undefined)
       socket.on("close", () => {
-        acceptedSockets.delete(socket)
+        accepted.delete(socket)
         sockets.delete(socket)
         table.detach(socket)
         settleConnectionWaiters()
@@ -281,6 +287,7 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
         table.setStreaming(routingId, true)
       sendTo(routingId, payload)
     },
+    setLifecycle: (routingId, lifecycle) => table.setLifecycle(routingId, lifecycle),
     stall: (driftMs) => {
       for (const socket of [...sockets]) writeFrame(socket, { type: "host_stalled", driftMs })
     },

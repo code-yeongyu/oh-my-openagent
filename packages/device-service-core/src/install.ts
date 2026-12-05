@@ -14,6 +14,8 @@ export type InstallOutcome =
        * in a container or a test) and changed nothing: `install_failed` with reason `suppress_failed`.
        */
       readonly suppressed?: true
+      /** The installer's reason token (install-service's `reason`, the release refusal): a code, never its output. */
+      readonly reason?: string
     }
 
 const INSTALL_TIMEOUT_MS = 120_000
@@ -37,6 +39,8 @@ const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? ""
 
 // install-service's outcome line when it could not confirm the registration and changed nothing.
 const SUPPRESSED = /"kind"\s*:\s*"install_failed".*"reason"\s*:\s*"suppress_failed"/
+// install-service's reason token on its outcome line, such as register_failed.
+const REASON = /"reason"\s*:\s*"([a-z][a-z0-9_]{0,63})"/
 
 /**
  * Acquires the pinned release, then hands it to the service's own installer: `<binary> install-service --from
@@ -56,12 +60,15 @@ export const installDeviceService = async (
             ? "update_required"
             : "service_degraded",
       action: acquired.action,
+      reason: acquired.refusal,
     }
   const result = await (options.run ?? runCommand)([acquired.binary, "install-service", "--from", acquired.releaseDir])
   if (result.exitCode === 0) return { ok: true }
+  const reason = REASON.exec(firstLine(result.output))?.[1]
   return {
     ok: false,
     ...(SUPPRESSED.test(firstLine(result.output)) ? { suppressed: true as const } : {}),
+    ...(reason === undefined ? {} : { reason }),
     state: "service_degraded",
     action: `The OmO device service could not be installed (${firstLine(result.output) || `exit ${result.exitCode}`}). Try again; if it keeps failing, report it with /bug.`,
   }

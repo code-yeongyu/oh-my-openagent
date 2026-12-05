@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { stat } from "node:fs/promises"
-import os from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { normalize } from "node:path"
 
 import { classifyWorktree, DEFAULT_EXCLUDE_PREFIXES, isExcludedPath, worktreeRef } from "./classify"
@@ -127,7 +127,7 @@ export async function sweepWorktrees(options: WorktreeSweepOptions = {}): Promis
   const apply = options.apply === true
   const olderThanDays = options.olderThanDays ?? 0
   const excludePrefixes = options.excludePrefixes ?? DEFAULT_EXCLUDE_PREFIXES
-  const home = os.homedir()
+  const home = userHomeDir()
   const now = Date.now()
   const repos = options.repos && options.repos.length > 0 ? options.repos : [options.cwd ?? process.cwd()]
 
