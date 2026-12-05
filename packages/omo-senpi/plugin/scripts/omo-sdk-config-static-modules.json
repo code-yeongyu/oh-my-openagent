@@ -61,6 +61,7 @@
     "packages/device-service-core/src/release/windows-dacl.ts",
     "packages/model-core/src/latest-models.ts",
     "packages/model-core/src/model-availability.ts",
+    "packages/model-core/src/model-family-matchers.ts",
     "packages/model-core/src/model-normalization.ts",
     "packages/model-core/src/model-string-parser.ts",
     "packages/model-core/src/provider-model-id-transform.ts",

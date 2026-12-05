@@ -685,6 +685,7 @@
     "packages/model-core/src/model-capability-heuristics.ts",
     "packages/model-core/src/model-error-classifier.ts",
     "packages/model-core/src/model-family-detectors.ts",
+    "packages/model-core/src/model-family-matchers.ts",
     "packages/model-core/src/model-normalization.ts",
     "packages/model-core/src/model-requirements.ts",
     "packages/model-core/src/model-settings-compatibility.ts",
