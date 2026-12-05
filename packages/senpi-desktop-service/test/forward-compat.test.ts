@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it } from "vitest"
 import { isExecResult } from "../src/run/engine-results"
 import { runComputerCode } from "../src/run/runtime"
 import { NotificationHub } from "../src/service/notifications"
-import { isDesktopCapabilities, parseErrorData } from "../src/service/parse"
+import {
+  isDesktopCapabilities,
+  normalizeInterventionWatch,
+  parseErrorData,
+  parseSessionOpened,
+} from "../src/service/parse"
 import { DesktopService } from "../src/service/service"
 import type { DesktopSessionOpenParams } from "../src/service/session-state"
 import { fakeEngineFactory, rejectionOf, type SpawnLog } from "./harness"
@@ -95,6 +100,36 @@ describe("capabilities across releases", () => {
       { ...capabilities, displayAsleep: "no" },
     ]
     expect(wrong.map((value) => isDesktopCapabilities(value))).toEqual([false, false])
+  })
+
+  it("maps every interventionWatch value through the wire union", () => {
+    const cases: [unknown, unknown][] = [
+      ["on", "on"],
+      ["off", "off"],
+      ["not_started", "not_started"],
+      ["paused", "unknown"],
+      ["bogus", "unknown"],
+      [42, "unknown"],
+      [true, "unknown"],
+      [{}, "unknown"],
+    ]
+    for (const [input, expected] of cases) {
+      expect(normalizeInterventionWatch(input)).toBe(expected)
+    }
+    expect(normalizeInterventionWatch(undefined)).toBeUndefined()
+    expect(normalizeInterventionWatch(null)).toBeNull()
+  })
+
+  it("keeps a newer engine's capabilities usable, with the unknown value narrowed at parse", () => {
+    // given: the shape guard tolerates the unknown string, as it does any unknown field
+    expect(isDesktopCapabilities({ ...capabilities, interventionWatch: "paused" })).toBe(true)
+    // when: the session-opened parse hands capabilities out
+    const parsed = parseSessionOpened({
+      capabilities: { ...capabilities, interventionWatch: "paused" },
+      resumeToken: "tok",
+    })
+    // then: the static type never claims a state the engine did not send
+    expect(parsed?.capabilities.interventionWatch).toBe("unknown")
   })
 })
 
