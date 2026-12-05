@@ -22,7 +22,7 @@ The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in 
 | **category: deep-high** | `gpt-6.2-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` |
 | **category: artistry** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: quick** | `gpt-6-luna-fast` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
-| **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
+| **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | **category: unspecified-high** | `claude-opus-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: writing** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
@@ -458,7 +458,7 @@ Skill sets provide specialized workflows with embedded MCP servers and detailed 
 
 ### Built-in Skill Sets
 
-Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-master`, `init-deep`, `playwright`, `playwright-cli`, `remove-ai-slops`, `review-work`, `security-research`, `security-review`, `team-mode`, and `visual-qa`. Browser provider selection activates one browser skill, and `team-mode` is available only when Team Mode is enabled. The table below highlights selected skills.
+Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git`, `init-deep`, `playwright`, `playwright-cli`, `remove-ai-slops`, `review-work`, `security-research`, `security-review`, `team-mode`, and `visual-qa`. Browser provider selection activates one browser skill, and `team-mode` is available only when Team Mode is enabled. The table below highlights selected skills.
 
 #### init-deep
 
@@ -466,7 +466,7 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 
 | Skill set              | Trigger                                                 | Description                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **git-master**         | commit, rebase, squash, "who wrote", "when was X added" | Git expert. Detects commit styles, splits atomic commits, formulates rebase strategies. Three specializations: Commit Architect (atomic commits, dependency ordering), Rebase Surgeon (history rewriting, conflict resolution), and History Archaeologist (finding when/where specific changes were introduced).                              |
+| **git**                | commit, rebase, squash, "who wrote", "when was X added" | Git expert. Detects commit styles, splits atomic commits, formulates rebase strategies. Three specializations: Commit Architect (atomic commits, dependency ordering), Rebase Surgeon (history rewriting, conflict resolution), and History Archaeologist (finding when/where specific changes were introduced). Formerly `git-master`, which still resolves as an alias. |
 | **playwright**         | Browser tasks, testing, screenshots                     | Browser automation via Playwright MCP. MUST USE for browser verification, browsing, web scraping, testing, and screenshots.                                                                                                                                                                                                                   |
 | **visual-qa**          | Browser rendering and screenshot evidence               | omowright from js eval: the owned engine for renders on a task-owned profile, the attached engine for pages that need the user's login. |
 | **dev-browser**        | Stateful browser scripting                              | Browser automation with persistent page state for iterative workflows and authenticated sessions.                                                                                                                                                                                                                                             |
@@ -477,7 +477,7 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 
 `ulw-research` is intentionally explicit. Ordinary questions and normal implementation context-gathering will not trigger a saturation swarm. Use `ulw-research` when the research itself is the deliverable and every claim needs a citation, a proof artifact, or an execution-backed verdict.
 
-#### git-master Core Principles
+#### git Core Principles
 
 **Multiple Commits by Default**:
 
@@ -495,9 +495,9 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 **Usage**:
 
 ```
-/git-master commit these changes
-/git-master rebase onto main
-/git-master who wrote this authentication code?
+/git commit these changes
+/git rebase onto main
+/git who wrote this authentication code?
 ```
 
 #### frontend Design Process
@@ -606,7 +606,7 @@ You can create powerful specialized agents by combining Categories and Skills.
 #### The Maintainer (Quick Fixes)
 
 - **Category**: `quick`
-- **load_skills**: `["git-master"]`
+- **load_skills**: `["git"]`
 - **Effect**: Uses cost-effective models to quickly fix code and generate clean commits.
 
 ### task Prompt Guide
