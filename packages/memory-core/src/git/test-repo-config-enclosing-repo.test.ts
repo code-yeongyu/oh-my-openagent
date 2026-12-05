@@ -40,4 +40,4 @@ test("fixture repositories never write into a git repository that encloses TMPDI
   // Then it passes, and the enclosing repository's config and refs are byte-identical.
   expect(child.code, child.stderr).toBe(0)
   expect(await repoState(enclosing)).toEqual(before)
-}, 120_000)
+})
