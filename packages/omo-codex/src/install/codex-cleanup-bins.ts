@@ -1,10 +1,11 @@
-import { lstat, readFile, readdir, readlink, rm } from "node:fs/promises"
+import { lstat, readdir, readlink, rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { COMMAND_SHIM_MARKER } from "./codex-cache-command-shim"
+import { hasCommandShimHeader } from "./codex-cache-command-shim"
 import { isManagedComponentBinTarget } from "./codex-cache-dangling-bins"
 import { isNodeErrorWithCode } from "./codex-cache-fs"
 import { isLegacyCodexBinTarget, LEGACY_CODEX_COMPONENT_BIN_NAMES } from "./codex-cache-legacy-bins"
-import { RUNTIME_WRAPPER_MARKER } from "./codex-cache-runtime-wrapper"
+import { hasRuntimeWrapperHeader } from "./codex-cache-runtime-wrapper"
+import { readGeneratedFileHead } from "./codex-generated-file"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -17,7 +18,6 @@ const ROOT_RUNTIME_BIN_NAME = "omo"
 // component adds a bin that is missing here, so this list cannot silently drift.
 export const MANAGED_CODEX_BIN_NAMES: ReadonlySet<string> = new Set([
   ROOT_RUNTIME_BIN_NAME,
-  "omo-codegraph",
   "omo-comment-checker",
   "omo-git-bash-hook",
   "omo-lsp",
@@ -90,6 +90,6 @@ async function isManagedCodexBin(linkPath: string, platform: LinkPlatform, binNa
   }
 
   if (!entryStat.isFile()) return false
-  const content = await readFile(linkPath, "utf8")
-  return content.includes(RUNTIME_WRAPPER_MARKER) || content.includes(COMMAND_SHIM_MARKER)
+  const head = await readGeneratedFileHead(linkPath)
+  return head !== undefined && (hasRuntimeWrapperHeader(head) || hasCommandShimHeader(head))
 }

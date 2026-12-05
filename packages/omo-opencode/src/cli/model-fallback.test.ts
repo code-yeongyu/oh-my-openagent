@@ -20,7 +20,7 @@ function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
     hasZaiCodingPlan: false,
     hasKimiForCoding: false,
     hasOpencodeGo: false,
-      hasBailianCodingPlan: false,
+    hasBailianCodingPlan: false,
     hasMinimaxCnCodingPlan: false,
     hasMinimaxCodingPlan: false,
     hasVercelAiGateway: false,
@@ -29,15 +29,38 @@ function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
 }
 
 function flattenConfiguredModels(result: ReturnType<typeof generateModelConfig>) {
-  return [
-    ...Object.values(result.agents ?? {}),
-    ...Object.values(result.categories ?? {}),
-  ].flatMap((entry) => [entry, ...(entry.fallback_models ?? [])])
+  return [...Object.values(result.agents ?? {}), ...Object.values(result.categories ?? {})].flatMap((entry) => [
+    entry,
+    ...(entry.fallback_models ?? []),
+  ])
 }
 describe("generateModelConfig", () => {
+  describe("exact GPT-6.2 lanes (#14155)", () => {
+    const EXACT_LANES = ["ultrabrain", "deep-high", "deep-low"]
+
+    test.each([
+      ["no provider", {}],
+      ["Copilot only", { hasCopilot: true }],
+      ["Claude only", { hasClaude: true }],
+    ] as const)(
+      "writes no entry for the three lanes with %s, so none becomes an explicit override",
+      (_label, overrides) => {
+        const result = generateModelConfig(createConfig(overrides))
+
+        for (const lane of EXACT_LANES) expect(result.categories?.[lane]).toBeUndefined()
+      },
+    )
+
+    test("writes the exact model alone on OpenAI, with no older, Fast or other-family fallback", () => {
+      const result = generateModelConfig(createConfig({ hasOpenAI: true }))
+
+      expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
+      expect(result.categories?.["deep-high"]).toEqual({ model: "openai/gpt-6.2-astra", variant: "high" })
+      expect(result.categories?.["deep-low"]).toEqual({ model: "openai/gpt-6.2-sol", variant: "medium" })
+    })
+  })
 
   describe("fallback providers", () => {
-
     test("downgrades unsupported GitHub Copilot GPT high-tier variants", () => {
       // #given only GitHub Copilot is available
       const config = createConfig({ hasCopilot: true })
@@ -48,20 +71,15 @@ describe("generateModelConfig", () => {
       // #then Copilot GPT routes should not receive variants that hang the provider
       const unsupportedEntries = flattenConfiguredModels(result).filter(
         (entry) =>
-          entry.model.startsWith("github-copilot/gpt-5.") &&
-          (entry.variant === "max" || entry.variant === "xhigh")
+          /^github-copilot\/gpt-[56][.-]/.test(entry.model) && (entry.variant === "max" || entry.variant === "xhigh"),
       )
       expect(unsupportedEntries).toEqual([])
       expect(result.agents?.momus).toEqual({
-        model: "github-copilot/gpt-5.6-terra",
+        model: "github-copilot/gpt-6-astra",
         variant: "high",
         fallback_models: [
           {
-            model: "github-copilot/gpt-5.6-sol",
-            variant: "high",
-          },
-          {
-            model: "github-copilot/claude-opus-5",
+            model: "github-copilot/claude-opus-5.5",
             variant: "max",
           },
           {
@@ -70,12 +88,8 @@ describe("generateModelConfig", () => {
           },
         ],
       })
-      expect(result.categories?.ultrabrain?.model).toBe("github-copilot/gpt-5.6-sol")
-      expect(result.categories?.ultrabrain?.variant).toBe("high")
-      expect(result.categories?.deep?.model).toBe("github-copilot/gpt-5.6-sol")
-      expect(result.categories?.deep?.variant).toBe("medium")
-      expect(result.categories?.["unspecified-low"]?.model).toBe("github-copilot/grok-4.6")
-      expect(result.categories?.["unspecified-low"]?.variant).toBe("high")
+      expect(result.categories?.["unspecified-low"]?.model).toBe("github-copilot/claude-sonnet-5.5")
+      expect(result.categories?.["unspecified-low"]?.variant).toBe("medium")
     })
     test("omits librarian when only ZAI is available", () => {
       // #given only ZAI is available
@@ -116,7 +130,6 @@ describe("generateModelConfig", () => {
   })
 
   describe("mixed provider scenarios", () => {
-
     test("librarian skips deprecated OpenCode Zen models when OpenCode Zen and ZAI are both available", () => {
       // #given the Discord-reported non-TUI provider selection
       const config = createConfig({
@@ -133,7 +146,6 @@ describe("generateModelConfig", () => {
       expect(JSON.stringify(result)).not.toContain("opencode/claude-haiku-4-5")
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
-
   })
 
   describe("explore agent special cases", () => {
@@ -148,26 +160,28 @@ describe("generateModelConfig", () => {
       expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
     })
 
-    test("explore uses Claude haiku when Claude available", () => {
+    test("explore uses Claude Haiku 5.5 medium when Claude available", () => {
       // #given Claude is available
       const config = createConfig({ hasClaude: true, isMax20: true })
 
       // #when generateModelConfig is called
       const result = generateModelConfig(config)
 
-      // #then explore should use claude-haiku-4-5
-      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-4-5")
+      // #then explore should use claude-haiku-5-5 at medium effort
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
     })
 
-    test("explore uses Claude haiku regardless of isMax20 flag", () => {
+    test("explore uses Claude Haiku 5.5 medium regardless of isMax20 flag", () => {
       // #given Claude is available without Max 20 plan
       const config = createConfig({ hasClaude: true, isMax20: false })
 
       // #when generateModelConfig is called
       const result = generateModelConfig(config)
 
-      // #then explore should use claude-haiku-4-5 (isMax20 doesn't affect explore)
-      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-4-5")
+      // #then explore should use claude-haiku-5-5 (isMax20 doesn't affect explore)
+      expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
+      expect(result.agents?.explore?.variant).toBe("medium")
     })
 
     test("explore uses OpenAI model when only OpenAI available", () => {
@@ -178,7 +192,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then explore should use native OpenAI mini-fast (primary model)
-      expect(result.agents?.explore?.model).toBe("openai/gpt-5.6-luna-fast")
+      expect(result.agents?.explore?.model).toBe("openai/gpt-6-luna-fast")
       expect(result.agents?.explore?.variant).toBe("low")
     })
 
@@ -214,7 +228,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5")
+      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-5")
     })
 
     test("Sisyphus is created when multiple fallback providers are available", () => {
@@ -231,7 +245,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5")
+      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-5")
     })
 
     test("Sisyphus resolves to gpt-5.6-sol medium when only OpenAI is available", () => {
@@ -292,7 +306,7 @@ describe("generateModelConfig", () => {
   })
 
   describe("Momus agent model resolution", () => {
-    test("Momus resolves to gpt-5.6-terra high when OpenAI is available", () => {
+    test("Momus resolves to gpt-6.2-astra xhigh when OpenAI is available", () => {
       // #given
       const config = createConfig({ hasOpenAI: true })
 
@@ -300,13 +314,12 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.momus?.model).toBe("openai/gpt-5.6-terra")
-      expect(result.agents?.momus?.variant).toBe("high")
+      expect(result.agents?.momus?.model).toBe("openai/gpt-6.2-astra")
+      expect(result.agents?.momus?.variant).toBe("xhigh")
       expect(result.agents?.momus?.fallback_models?.[0]).toEqual({
-        model: "openai/gpt-5.6-sol",
+        model: "openai/gpt-6-astra",
         variant: "xhigh",
       })
     })
   })
-
 })

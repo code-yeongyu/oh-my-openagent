@@ -1,15 +1,23 @@
 import type {
   MemoryIdentity,
   ReflectionOutcome,
+  ReflectionParkTransition,
+  ReflectionReservationLockOptions,
   ReservedRun,
 } from "@oh-my-opencode/memory-core"
 
+import type { MemoryReceiptsPort, ReceiptWarn } from "../receipts-port"
 import type { ReflectionReservationPort } from "./runner"
 import type { ReflectionCompletionRecord } from "./completion"
 import type { RunLivenessSeams } from "./run-liveness"
 
-export type ReservationStatePort = ReflectionReservationPort & {
-  readState(): Promise<{ readonly active?: ReservedRun }>
+export interface ReservationStatePort extends ReflectionReservationPort {
+  readState(options?: ReflectionReservationLockOptions): Promise<{
+    readonly active?: ReservedRun
+    readonly pending?: ReservedRun
+  }>
+  /** Promotes a lone `pending.json` that a CLI release left behind (DESIGN.r2 4.1b), under this process. */
+  promotePending?(options?: ReflectionReservationLockOptions): Promise<ReservedRun | undefined>
 }
 
 export interface RunFinalizationContext extends RunLivenessSeams {
@@ -18,6 +26,8 @@ export interface RunFinalizationContext extends RunLivenessSeams {
   readonly launch?: (run: ReservedRun) => void
   readonly now: () => number
   readonly withWriterLock?: <T>(operation: () => Promise<T>) => Promise<T>
+  readonly receipts?: MemoryReceiptsPort
+  readonly warn?: ReceiptWarn
 }
 
 export interface ReservationRunResult {
@@ -27,6 +37,9 @@ export interface ReservationRunResult {
   readonly detail?: string
   readonly completion?: ReflectionCompletionRecord
   readonly launch?: ReservedRun
+  readonly park?: ReflectionParkTransition
+  /** Held open by a dirty parent: no completion is recorded yet; `notice` is set on the first deferral only. */
+  readonly integrationPending?: { readonly notice?: ReflectionCompletionRecord }
 }
 
 export interface DurableFinalizationDecision {
@@ -34,4 +47,6 @@ export interface DurableFinalizationDecision {
   readonly reason?: string
   readonly detail?: string
   readonly integrationSha?: string
+  /** The supervisor died before publishing; its child's committed tip was validated and recovered. */
+  readonly recoveredFromWorktree?: true
 }

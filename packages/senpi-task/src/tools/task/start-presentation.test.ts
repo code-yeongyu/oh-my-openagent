@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 
-import { backgroundStartText } from "./start-presentation"
+import type { SkillInvocationState } from "../../agents"
+import type { StartResult } from "../../manager"
+import { CTX, createFakeManager, makeDeps } from "./__fixtures__/task-tool-fakes"
+import { buildTaskExecute } from "./execute"
+import { backgroundConversionText, backgroundStartText } from "./start-presentation"
 
 const STARTED = {
   kind: "started" as const,
@@ -19,12 +23,131 @@ describe("backgroundStartText", () => {
 
   test("#given only a description #when the start text is built #then the description labels the task", () => {
     // given / when / then
-    expect(backgroundStartText(STARTED, { description: "auditing" })).toContain("Started task auditing (st_00000001, running)")
+    expect(backgroundStartText(STARTED, { description: "auditing" })).toContain(
+      "Started task auditing (st_00000001, running)",
+    )
   })
 
   test("#given no labels #when the start text is built #then the name is used and the id form stays stable", () => {
     // given / when / then
     expect(backgroundStartText(STARTED, {})).toContain("Started task auditor (st_00000001, running)")
-    expect(backgroundStartText({ ...STARTED, name: STARTED.task_id }, {})).toContain("Started task st_00000001 (running)")
+    expect(backgroundStartText({ ...STARTED, name: STARTED.task_id }, {})).toContain(
+      "Started task st_00000001 (running)",
+    )
+  })
+})
+
+describe("backgroundConversionText", () => {
+  test("#given a foreground wait converting to background #when the text is built #then it reports the conversion", () => {
+    // given / when
+    const text = backgroundConversionText(STARTED, {}, 120)
+
+    // then
+    expect(text).toContain("continues in background")
+  })
+})
+
+describe("task tool start text for retired curated ids", () => {
+  function openPlanGate(): (sessionId: string) => SkillInvocationState {
+    return () => ({
+      hasInvoked: (skill: string) => skill === "ulw-plan",
+      hasUserRequested: (skill: string) => skill === "ulw-plan",
+      hasPlanArtifact: () => true,
+      planArtifactReferences: () => [{ path: ".omo/plans/gate-plan.md", count: 1, lastTouchedAt: 1 }],
+    })
+  }
+
+  function textOf(result: { content: readonly { type: string; text?: string }[] }): string {
+    const first = result.content[0]
+    return first !== undefined && first.type === "text" ? (first.text ?? "") : ""
+  }
+
+  test("#given a retired subagent_type spawned in background #when the task tool executes #then the id reaches the manager and the details verbatim", async () => {
+    // given
+    const startedSpecs: { subagent_type?: string }[] = []
+    const manager = createFakeManager({
+      start: async (spec): Promise<StartResult> => {
+        startedSpecs.push({ subagent_type: spec.subagent_type })
+        return { kind: "started", task_id: "st_retired_1", status: "running", name: "reviewer" }
+      },
+    })
+    const execute = buildTaskExecute(makeDeps(manager, { resolveSkillInvocations: openPlanGate() }))
+
+    // when
+    const output = await execute(
+      "retired-single",
+      { prompt: "Review the work plan at .omo/plans/gate-plan.md", subagent_type: "momus", run_in_background: true },
+      undefined,
+      undefined,
+      CTX,
+    )
+
+    // then
+    expect(startedSpecs).toEqual([{ subagent_type: "momus" }])
+    expect(textOf(output)).toContain("Started task reviewer (st_retired_1, running)")
+    expect(output.details.subagent_type).toBe("momus")
+    expect(output.details).not.toHaveProperty("legacy_subagent_type")
+  })
+
+  test("#given a background batch mixing retired and canonical ids #when the task tool executes #then every id is passed through", async () => {
+    // given
+    const startedSpecs: { subagent_type?: string }[] = []
+    const ids = ["st_retired_a", "st_retired_b", "st_retired_c"]
+    const manager = createFakeManager({
+      start: async (spec): Promise<StartResult> => {
+        const taskId = ids[startedSpecs.length]
+        startedSpecs.push({ subagent_type: spec.subagent_type })
+        return { kind: "started", task_id: taskId ?? "st_retired_x", status: "running", name: taskId ?? "member" }
+      },
+    })
+    const execute = buildTaskExecute(makeDeps(manager, { resolveSkillInvocations: openPlanGate() }))
+
+    // when
+    const output = await execute(
+      "retired-batch",
+      {
+        run_in_background: true,
+        tasks: [
+          { prompt: "Review the work plan at .omo/plans/gate-plan.md", subagent_type: "momus" },
+          { prompt: "Consult on the work plan at .omo/plans/gate-plan.md", subagent_type: "metis" },
+          { prompt: "Review the work plan at .omo/plans/gate-plan.md", subagent_type: "plan-reviewer" },
+        ],
+      },
+      undefined,
+      undefined,
+      CTX,
+    )
+
+    // then
+    expect(startedSpecs.map((spec) => spec.subagent_type)).toEqual(["momus", "metis", "plan-reviewer"])
+  })
+
+  test("#given a canonical subagent_type spawned in background #when the task tool executes #then the details carry no legacy id", async () => {
+    // given
+    const calls = { count: 0 }
+    const manager = createFakeManager({
+      start: async (): Promise<StartResult> => {
+        calls.count += 1
+        return { kind: "started", task_id: "st_canon_1", status: "running", name: "reviewer" }
+      },
+    })
+    const execute = buildTaskExecute(makeDeps(manager, { resolveSkillInvocations: openPlanGate() }))
+
+    // when
+    const output = await execute(
+      "canonical-single",
+      {
+        prompt: "Review the work plan at .omo/plans/gate-plan.md",
+        subagent_type: "plan-reviewer",
+        run_in_background: true,
+      },
+      undefined,
+      undefined,
+      CTX,
+    )
+
+    // then
+    expect(calls.count).toBe(1)
+    expect(output.details).not.toHaveProperty("legacy_subagent_type")
   })
 })

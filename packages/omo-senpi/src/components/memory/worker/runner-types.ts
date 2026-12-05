@@ -1,6 +1,8 @@
 import type {
   MemoryIdentity,
+  ReflectionFailureSignal,
   ReflectionOutcome,
+  ReflectionParkTransition,
   ReflectionTranscriptState,
   ReservedRun,
 } from "@oh-my-opencode/memory-core"
@@ -17,23 +19,50 @@ export interface ReflectionReservationLockOptions {
   readonly waitTimeoutMs?: number
 }
 
+export interface ReflectionReservationCompleteOptions extends ReflectionReservationLockOptions {
+  readonly failure?: ReflectionFailureSignal
+  readonly deferPending?: true
+}
+
 export interface ReflectionReservationPort {
   readState(options?: ReflectionReservationLockOptions): Promise<{ readonly active?: ReservedRun }>
   complete(
     runId: string,
     outcome: ReflectionOutcome,
-    options?: ReflectionReservationLockOptions,
-  ): Promise<{ readonly outcome: ReflectionOutcome; readonly launch?: ReservedRun }>
+    options?: ReflectionReservationCompleteOptions,
+  ): Promise<{
+    readonly outcome: ReflectionOutcome
+    readonly launch?: ReservedRun
+    readonly park?: ReflectionParkTransition
+  }>
 }
 
-export interface ReflectionRunResult {
+export interface ReflectionRunSettledResult {
   readonly runId: string
   readonly outcome: ReflectionOutcome
   readonly reason?: string
   readonly detail?: string
   readonly completion: ReflectionCompletionRecord
   readonly launch?: ReservedRun
+  readonly park?: ReflectionParkTransition
+  readonly integrationPending?: undefined
 }
+
+/** A dirty parent deferred the integration: the run keeps its reservation and records no completion yet. */
+export interface ReflectionRunIntegrationPendingResult {
+  readonly runId: string
+  readonly outcome: "parent_dirty"
+  readonly integrationPending: true
+  readonly detail?: string
+  /** The one parent_dirty notice, present only on the run's first deferral. */
+  readonly notice?: ReflectionCompletionRecord
+  readonly reason?: undefined
+  readonly completion?: undefined
+  readonly launch?: undefined
+  readonly park?: undefined
+}
+
+export type ReflectionRunResult = ReflectionRunSettledResult | ReflectionRunIntegrationPendingResult
 
 export interface ReflectionRunner {
   launch(request: ReservedRun): Promise<ReflectionRunResult>
@@ -41,6 +70,7 @@ export interface ReflectionRunner {
 
 export interface SenpiSubprocessRunnerOptions {
   readonly identity: MemoryIdentity
+  readonly memoryRoot?: string
   readonly reservation: ReflectionReservationPort
   readonly logger?: ComponentLogger
   readonly resolveModelRegistry: () => SenpiModelRegistryPort<SenpiModelPort> | undefined

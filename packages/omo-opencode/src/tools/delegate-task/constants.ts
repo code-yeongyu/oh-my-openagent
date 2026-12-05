@@ -1,11 +1,9 @@
-import type {
-   AvailableCategory,
-   AvailableSkill,
- } from "../../agents/dynamic-agent-prompt-builder"
+import type { AvailableCategory, AvailableSkill } from "../../agents/dynamic-agent-prompt-builder"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { truncateDescription } from "../../shared/truncate-description"
 export {
-  BUILTIN_CATEGORY_REQUIRES_MODEL,
+  builtinCategoryGateModels,
+  categoryGateServedModels,
   CATEGORY_DESCRIPTIONS,
   CATEGORY_PROMPT_APPENDS,
   CATEGORY_PROMPT_APPEND_RESOLVERS,
@@ -18,7 +16,7 @@ export {
  * then summarize user requirements and clarify uncertainties before proceeding.
  * Also MANDATES dependency graphs, parallel execution analysis, and category+skill recommendations.
  */
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
 BEFORE you begin planning, you MUST first understand the user's request deeply.
 
 MANDATORY CONTEXT GATHERING PROTOCOL:
@@ -126,7 +124,7 @@ FOR EVERY TASK, YOU MUST RECOMMEND:
 2. Which SKILLS to load for the delegated agent
 `
 
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
 
 For EACH task, include a recommendation block:
 
@@ -242,13 +240,13 @@ YOU MUST END YOUR RESPONSE WITH THIS SECTION.
 
 1. **Wave 1**: Fire these tasks IN PARALLEL (no dependencies)
    \`\`\`
-   task(category="...", load_skills=[...], run_in_background=false, prompt="Task 1: ...")
-   task(category="...", load_skills=[...], run_in_background=false, prompt="Task N: ...")
+   task(category="...", load_skills=[...], run_in_background=true, prompt="Task 1: ...")
+   task(category="...", load_skills=[...], run_in_background=true, prompt="Task N: ...")
    \`\`\`
 
 2. **Wave 2**: After Wave 1 completes, fire next wave IN PARALLEL
    \`\`\`
-   task(category="...", load_skills=[...], run_in_background=false, prompt="Task 2: ...")
+   task(category="...", load_skills=[...], run_in_background=true, prompt="Task 2: ...")
    \`\`\`
 
 3. Continue until all waves complete
@@ -268,8 +266,8 @@ WHY THIS FORMAT IS MANDATORY:
 █ MANDATORY: WRAP YOUR ENTIRE PLAN IN A <plan> ENVELOPE           █
 ═══════════════════════════════════════════════════════════════════
 
-Your FINAL message MUST wrap the ENTIRE plan — from the title line
-through the closing TODO list — inside a single pair of tags:
+Your FINAL message MUST wrap the ENTIRE plan (from the title line
+through the closing TODO list) inside a single pair of tags:
 
 <plan>
 # [Plan Title]
@@ -281,7 +279,7 @@ RULES:
 - Open with <plan> on its own line BEFORE the title; close with </plan>
   on its own line AFTER the TODO list. Everything the caller needs goes inside.
 - Do NOT emit <plan> while still gathering context. Progress messages,
-  clarifying questions, and "exploring..." turns MUST NOT contain it — the
+  clarifying questions, and "exploring..." turns MUST NOT contain it: the
   envelope is how the caller tells your real deliverable apart from those turns.
 - The caller extracts the contents of this envelope verbatim. Anything emitted
   outside the envelope may be discarded.
@@ -299,17 +297,14 @@ function renderPlanAgentCategoryRows(categories: AvailableCategory[]): string[] 
 }
 
 function renderPlanAgentSkillRows(skills: AvailableSkill[]): string[] {
-   const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name))
-   return sorted.map((skill) => {
-     const domain = truncateDescription(skill.description).trim() || skill.name
-     return `| \`${skill.name}\` | ${domain} |`
-   })
- }
+  const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name))
+  return sorted.map((skill) => {
+    const domain = truncateDescription(skill.description).trim() || skill.name
+    return `| \`${skill.name}\` | ${domain} |`
+  })
+}
 
-export function buildPlanAgentSkillsSection(
-  categories: AvailableCategory[] = [],
-  skills: AvailableSkill[] = []
-): string {
+function buildPlanAgentSkillsSection(categories: AvailableCategory[] = [], skills: AvailableSkill[] = []): string {
   const categoryRows = renderPlanAgentCategoryRows(categories)
   const skillRows = renderPlanAgentSkillRows(skills)
 
@@ -331,7 +326,7 @@ ${skillRows.join("\n")}`
 
 export function buildPlanAgentSystemPrepend(
   categories: AvailableCategory[] = [],
-  skills: AvailableSkill[] = []
+  skills: AvailableSkill[] = [],
 ): string {
   return [
     PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS,
@@ -352,7 +347,7 @@ export const PLAN_AGENT_NAMES = ["plan"]
 export function isPlanAgent(agentName: string | undefined): boolean {
   if (!agentName) return false
   const lowerName = getAgentConfigKey(agentName).toLowerCase().trim()
-  return PLAN_AGENT_NAMES.some(name => lowerName === name)
+  return PLAN_AGENT_NAMES.some((name) => lowerName === name)
 }
 
 /**
@@ -360,7 +355,7 @@ export function isPlanAgent(agentName: string | undefined): boolean {
  * Injected into the plan system prompt and read back by fetchSyncResult so the
  * deliverable turn is selected explicitly rather than by recency.
  */
-export const PLAN_DELIVERABLE_TAG = "plan"
+const PLAN_DELIVERABLE_TAG = "plan"
 
 /**
  * Resolve the deliverable envelope tag an agent is expected to emit, or undefined

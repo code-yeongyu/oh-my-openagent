@@ -16,7 +16,6 @@ Claude Code ecosystem ships MCPs via `.mcp.json` files with `${VAR}` env var pla
 loadMcpConfigs(ctx)
   → scope-filter.ts: discover .mcp.json at project + user scopes
   → loader.ts: parse JSON
-  → env-expander.ts: replace ${VAR} with process.env[VAR]
   → transformer.ts: map Claude Code format → OpenCode McpLocal / McpRemote shape
   → return LoadedMcpServer[]
 ```
@@ -53,7 +52,6 @@ loadMcpConfigs(ctx)
 | `index.ts` | Barrel: `loadMcpConfigs`, types |
 | `loader.ts` | `loadMcpConfigs()` main entry |
 | `types.ts` | `ClaudeCodeMcpServer`, `LoadedMcpServer`, `McpScope` |
-| `env-expander.ts` | `expandEnvVarsInObject()` — recursive `${VAR}` substitution |
 | `transformer.ts` | Claude Code format → OpenCode `Mcp` shape |
 | `scope-filter.ts` | Project vs user scope precedence |
 
@@ -61,7 +59,7 @@ loadMcpConfigs(ctx)
 
 | Tier | Loader | Scope |
 |------|--------|-------|
-| 1. Built-in | `src/mcp/` `createBuiltinMcps()` | Global, 3 remote HTTP MCPs + 2 local stdio MCPs (`lsp`, `codegraph`) |
+| 1. Built-in | `src/mcp/` `createBuiltinMcps()` | Global, 3 remote HTTP MCPs + 1 local stdio MCP (`lsp`) |
 | 2. **Claude Code** | **This module** | **From `.mcp.json`, project + user** |
 | 3. Skill-embedded | `src/features/skill-mcp-manager/` | Per-session, from SKILL.md YAML |
 
