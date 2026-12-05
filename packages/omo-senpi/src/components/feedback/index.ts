@@ -1,9 +1,11 @@
 import { join } from "node:path"
 import type { CredentialStore } from "@oh-my-opencode/account-core"
 
+import { deferUntilAfterFirstPaint } from "../../extension/startup-deferral"
 import type { OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { createCrashMarker, isProcessAlive, type AbnormalExit, type CrashMarkerIo } from "./crash-marker"
 import type { FeedbackDraft, FeedbackKind, UploadRedactor } from "./draft"
 import {
   feedbackRuntimeLoadFailure,
@@ -28,6 +30,28 @@ export interface FeedbackComponentOptions {
   readonly now?: () => Date
   readonly loadRuntime?: FeedbackRuntimeLoader
   readonly credentialStore?: CredentialStore
+  readonly crashMarker?: Partial<CrashMarkerIo>
+  readonly watchStopSignals?: (stop: () => void) => void
+}
+
+const CRASH_PROMPT =
+  "OmO stopped unexpectedly last time. Send a problem report to the OmO team? You see exactly what is sent before anything goes."
+const SEND_CRASH_REPORT = "Send a report"
+const NOT_NOW = "Not now"
+const DONT_ASK_AGAIN = "Don't ask again"
+
+const crashSectionText = (exits: readonly AbnormalExit[]): string =>
+  exits.map((exit) => `An OmO session started ${exit.startedAt} ended without a clean exit.`).join("\n")
+
+// SIGHUP (terminal closed) and SIGTERM are deliberate stops, not crashes. Once the listener is gone the signal is raised
+// again so the process still ends the way it would have without it.
+const watchProcessStopSignals = (stop: () => void): void => {
+  for (const signal of ["SIGHUP", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      stop()
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+    })
+  }
 }
 
 type SessionLike = FeedbackSessionLike
@@ -55,19 +79,36 @@ export const FEEDBACK_UNAVAILABLE =
 export function createFeedbackComponent(options: FeedbackComponentOptions = {}): OmoSenpiComponent {
   return {
     name: "feedback",
-    register(pi, { logger }) {
+    register(pi, componentCtx) {
+      const { logger } = componentCtx
       const env = options.env ?? process.env
       const omoVersion = options.omoVersion ?? createOmoNativeProductConfig().packageVersion
       const senpiVersion = options.senpiVersion ?? pi.hostVersion ?? "unknown"
+      const stateDir = () => options.stateDir ?? join(resolveAgentHome({ env }), "omo-senpi")
+      const crashMarker = createCrashMarker(stateDir, {
+        pid: options.crashMarker?.pid ?? process.pid,
+        isAlive: options.crashMarker?.isAlive ?? isProcessAlive,
+        now: options.crashMarker?.now ?? options.now ?? (() => new Date()),
+      })
+      let trackingThisProcess = false
       const liveSessions = new Map<string, SessionLike>()
       let latestSessionId: string | undefined
       pi.on("session_start", (_payload, ctx) => {
+        if (
+          !trackingThisProcess &&
+          Reflect.get(Object(ctx), "hasUI") === true &&
+          env.OMO_NATIVE_SURFACE !== "desktop"
+        ) {
+          trackingThisProcess = true
+          trackThisProcess(ctx)
+        }
         const id = sessionIdOf(ctx as SessionLike | undefined)
         if (id === undefined) return
         liveSessions.set(id, ctx as SessionLike)
         latestSessionId = id
       })
-      pi.on("session_shutdown", (_payload, ctx) => {
+      pi.on("session_shutdown", (payload, ctx) => {
+        if (Reflect.get(Object(payload), "reason") === "quit") crashMarker.markStopped()
         const id = sessionIdOf(ctx as SessionLike | undefined)
         if (id === undefined) return
         liveSessions.delete(id)
@@ -102,7 +143,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
           senpiVersion,
           channel: options.channel,
           logger,
-          stateDir: () => options.stateDir ?? join(resolveAgentHome({ env }), "omo-senpi"),
+          stateDir,
           apiOrigin: () => env.OMO_SERVICE_API_URL ?? DEFAULT_API_ORIGIN,
           transport: options.transport ?? ((url, init) => fetch(url, init)),
         })
@@ -127,7 +168,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
       pi.rpc?.handle?.(FEEDBACK_PREPARE_RPC_METHOD, (input) => prepare(sessionForRpc(input), input))
       pi.rpc?.handle?.(FEEDBACK_SUBMIT_RPC_METHOD, submit)
 
-      const runCommand = async (kind: FeedbackKind, args: string, ctx: unknown): Promise<void> => {
+      const runCommand = async (kind: FeedbackKind, args: string, ctx: unknown, input: unknown = {}): Promise<void> => {
         const ui = Reflect.get(Object(ctx), "ui") as FeedbackCommandUi | undefined
         if (ui === undefined) return
         const redact = hostRedactor(pi)
@@ -148,9 +189,36 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
           ui,
           env,
           credentialStore: options.credentialStore,
-          prepare: async () => (await coreOf()).prepare(ctx as SessionLike, {}, redact),
+          prepare: async () => (await coreOf()).prepare(ctx as SessionLike, input, redact),
           submit,
         })
+      }
+
+      const askAboutAbnormalExit = async (exits: readonly AbnormalExit[], ctx: unknown): Promise<void> => {
+        const ui = Reflect.get(Object(ctx), "ui") as FeedbackCommandUi | undefined
+        if (ui === undefined) return
+        const choice = await ui.select(CRASH_PROMPT, [SEND_CRASH_REPORT, NOT_NOW, DONT_ASK_AGAIN])
+        if (choice === DONT_ASK_AGAIN) {
+          crashMarker.disableAsking()
+          ui.notify("OmO won't ask again. You can still report a problem anytime with /bug.", "info")
+          return
+        }
+        if (choice !== SEND_CRASH_REPORT) return
+        await runCommand("bug", "", ctx, { sections: [{ id: "crash", text: crashSectionText(exits) }] })
+      }
+
+      function trackThisProcess(ctx: unknown): void {
+        let exits: AbnormalExit[]
+        try {
+          exits = crashMarker.takeAbnormalExits()
+          crashMarker.markRunning()
+        } catch (error) {
+          componentCtx.logger.warn("omo-senpi feedback could not record this session for crash reports", error)
+          return
+        }
+        ;(options.watchStopSignals ?? watchProcessStopSignals)(() => crashMarker.markStopped())
+        if (exits.length === 0 || crashMarker.askingDisabled()) return
+        deferUntilAfterFirstPaint(componentCtx, "feedback crash report prompt", () => askAboutAbnormalExit(exits, ctx))
       }
 
       pi.registerCommand("feedback", {
