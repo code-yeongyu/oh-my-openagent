@@ -121,17 +121,22 @@ describe("service.topics", () => {
     })
   })
 
-  test("#given a live subscription #when a second subscribes the same topic #then name_conflict; once the first stops the topic subscribes again", async () => {
+  test("each subscription reads independently from its own afterSeq and stopping one leaves the other live", async () => {
     const owner = await startOwner(machineWorld())
     const client = topicsOn(owner.stateDir)
-    const first = valueOf(await client.subscribe({ topic: "chat" }))
-    expect(failureOf(await client.subscribe({ topic: "chat" }))).toMatchObject({
-      code: "name_conflict",
-      details: { topic_code: "already_registered" },
-    })
+    const peer = topicsOn(owner.stateDir)
+    const send = (body: number) => client.send({ device: PEER, topic: "chat", body })
+    valueOf(await send(1))
+    const first = valueOf(await client.subscribe({ topic: "chat", afterSeq: 0 }))
+    const second = valueOf(await peer.subscribe({ topic: "chat", afterSeq: 1 }))
+    expect((await next(first.events, "first subscriber's history")).seq).toBe(1)
+    valueOf(await send(2))
+    const both = await Promise.all([next(first.events, "first live event"), next(second.events, "second live event")])
+    expect(both.map((message) => message.seq)).toEqual([2, 2])
     first.events.stop()
-    const again = valueOf(await client.subscribe({ topic: "chat" }))
-    again.events.stop()
+    valueOf(await send(3))
+    expect((await next(second.events, "after first stopped")).seq).toBe(3)
+    expect([first.lastSeq(), second.lastSeq()]).toEqual([2, 3])
   })
 
   test("#given no device service runs here #when a person subscribes #then host_unavailable and nothing is registered", async () => {
