@@ -348,11 +348,11 @@ The OpenCode edition and Senpi (OmO Native) ship the same categories, and Senpi 
 | `visual-engineering` | `google/gemini-4-argon` (low) | `google/gemini-4-argon` (low) | Visual design, UI/UX, frontend, styling, animation, design systems. Falls back to `claude-fable-5-2` (max) first when Argon is not connected. |
 | `architect` | - | `anthropic/claude-fable-5-2` (xhigh) | Senpi only. Big-picture system design and broad debugging across many sources. Falls back only to `claude-fable-5-1` (xhigh); unavailable without one of the two. |
 | `ultrabrain` | `openai/gpt-6.2-astra` (max) | `chatgpt-subscription/gpt-6.2-astra` (max) | Deep logical reasoning, complex architecture. No fallback model: unavailable without `gpt-6.2-astra`. |
-| `deep-low` | `openai/gpt-6.2-sol` (medium) | `chatgpt-subscription/gpt-6.2-sol` (medium) | Default deep lane: 3D graphics, computer use, browser use, backend, logic, algorithms, CAPTCHA solving, multimodal, and complex research whose decisions the child can settle from evidence. No fallback model, Fast tier included: unavailable without `gpt-6.2-sol`. |
+| `deep-low` | `openai/gpt-6.2-sol` (medium) | `chatgpt-subscription/gpt-6.2-sol` (medium) | Deep lane for one goal whose decisions the child can settle from evidence. No fallback model, Fast tier included: unavailable without `gpt-6.2-sol`. |
 | `deep-high` | `openai/gpt-6.2-astra` (high) | `chatgpt-subscription/gpt-6.2-astra` (high) | Escalation deep lane for a goal whose central decision cannot be settled from evidence. No fallback model: unavailable without `gpt-6.2-astra`. |
 | `artistry` | `anthropic/claude-fable-5-2` (max) | `anthropic/claude-fable-5-2` (max) | Creative/unconventional approaches |
 | `quick` | `openai/gpt-6-luna-fast` (low) | `chatgpt-subscription/gpt-6-luna-fast` (low) | Trivial tasks, typo fixes, single-file changes |
-| `unspecified-low` | `anthropic/claude-sonnet-5-5` (medium) | `anthropic/claude-sonnet-5-5` (medium) | General tasks, low effort |
+| `unspecified-low` | `anthropic/claude-sonnet-5-5` (medium) | `anthropic/claude-sonnet-5-5` (medium) | The default lane: general tasks, low effort; pick it when unsure |
 | `unspecified-high` | `anthropic/claude-opus-5-5` (medium) | `anthropic/claude-opus-5-5` (medium) | General tasks, high effort |
 | `writing` | `google/gemini-4-argon` (low) | `google/gemini-4-argon` (low) | Documentation, prose, technical writing. Runs only on its own rungs (`gemini-4-argon`, `claude-opus-5-5`, `claude-opus-4-6`): it is unavailable when none of them is connected, it never falls back to another model, and the installer leaves it out. |
 

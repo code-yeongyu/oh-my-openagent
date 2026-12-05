@@ -15,9 +15,9 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 // the model would mirror, and explicit delegation and stop points because Astra asks more, delegates
 // less, and over-verifies small changes.
 //
-// deep-low / deep-high (2026-09-20). The former `deep` is split by capability, not domain: the domain
-// list that sends 3D/browser/multimodal/backend work to the GPT lane stays on the caller-facing
-// description only, since a child never chooses its category. The deep-low GPT append follows the
+// deep-low / deep-high (2026-09-20). The former `deep` is split by capability, not domain. deep-low is
+// no longer the default lane (#10114): its caller-facing copy carries no domain list and no "when
+// unsure" nudge, and unspecified-low's selection gate is the one that names the default. The deep-low GPT append follows the
 // GPT-5.6 doctrine (outcome, success criteria, escalation, stop rule) because its default rung is sol.
 export const ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA = `<Category_Context name="ultrabrain">
 The orchestrator routed this task here because it is the one genuinely hard, logic-heavy problem in its plan, and it sent a goal rather than steps: choose the approach yourself, and let correctness outrank speed, brevity, and token cost.
@@ -41,7 +41,7 @@ Fix the cause: trace at least two levels above the symptom before settling, and 
 </Category_Context>`
 
 export const DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT = `<Category_Context name="deep-low">
-The orchestrator routed this task here as the default deep lane: one goal, one deliverable, decisions that the code, tests, and history can settle. Read until you can explain the mechanism you are about to change, including its callers, then act; fan out explore and librarian subagents when one read wave cannot answer a question.
+The orchestrator routed this task here because it is one goal with one deliverable, and its decisions are ones the code, tests, and history can settle. Read until you can explain the mechanism you are about to change, including its callers, then act; fan out explore and librarian subagents when one read wave cannot answer a question.
 
 Success means:
 - every step or phase the goal lists is delivered in this turn as one task; a plan awaiting approval, a simplified version, or a proof of concept is unfinished work;
@@ -173,7 +173,7 @@ const UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND = `<Category_Context>
 You are working on tasks that don't fit specific categories but require moderate effort.
 </Category_Context>`
 
-const UNSPECIFIED_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when no specialist category fits, effort is moderate, and scope stays within a few files/modules. Prefer any matching specialist category.</Selection_Gate>
+const UNSPECIFIED_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>The default lane: when unsure which category fits, choose unspecified-low. Route to a specialist category only when the task clearly matches it, and to unspecified-high when the work spans systems or modules.</Selection_Gate>
 <Caller_Warning>Provide explicit must-do steps, forbidden scope, and concrete success criteria.</Caller_Warning>`
 
 const UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND = `<Category_Context>
@@ -182,9 +182,9 @@ You are working on tasks that don't fit specific categories but require substant
 
 const UNSPECIFIED_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when no specialist category fits and substantial effort spans systems/modules with broad impact. Use unspecified-low for contained moderate work.</Selection_Gate>`
 
-const DEEP_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Of the two deep lanes this is the default: the child settles its decisions from what it reads. When unsure, choose deep-low; a misrouted child returns \`ESCALATE: deep-high\` after one cheap attempt, and you re-spawn the same brief as deep-high with its findings.</Selection_Gate>`
+const DEEP_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here only when the goal is one autonomous change whose every decision the child can settle from what it reads; when unsure, choose unspecified-low instead. A misrouted child returns \`ESCALATE: deep-high\` after one cheap attempt, and you re-spawn the same brief as deep-high with its findings.</Selection_Gate>`
 
-const DEEP_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here only when you can name the decision evidence cannot settle: a trade-off with no single right answer, a contract change crossing a package or process boundary, a mechanism with no in-repo pattern to copy, or correctness argued from invariants rather than observed in a test. Wide scope with easy decisions is deep-low or unspecified-high; reasoning as the deliverable is ultrabrain.</Selection_Gate>`
+const DEEP_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here only when you can name the decision evidence cannot settle: a trade-off with no single right answer, a contract change crossing a package or process boundary, a mechanism with no in-repo pattern to copy, or correctness argued from invariants rather than observed in a test. Wide scope with easy decisions is unspecified-high; reasoning as the deliverable is ultrabrain.</Selection_Gate>`
 
 // ultrabrain and both deep lanes are a single exact-model rung (#14155), so each gates on that one model
 // and disappears without it; the gate also pins resolution to that exact id (see builtins.ts).
@@ -206,7 +206,7 @@ export const OPENAI_CATEGORIES = [
     name: "deep-low",
     config: { model: `chatgpt-subscription/${LATEST_MODEL_BY_FAMILY.gptSol}`, variant: "medium" },
     description:
-      "Default deep lane: one goal, one deliverable, decisions the child can settle from what it reads; preferred over deep-high for 3D graphics, computer/browser use, CAPTCHA, multimodal, backend, logic, and algorithm work. Multiple goals fan out as parallel calls.",
+      "Deep lane for one goal and one deliverable whose decisions the child can settle from what it reads. Multiple goals fan out as parallel calls.",
     callerGuidance: DEEP_LOW_CATEGORY_CALLER_GUIDANCE,
     promptAppend: DEEP_LOW_CATEGORY_PROMPT_APPEND,
     resolvePromptAppend: resolveDeepLowCategoryPromptAppend,

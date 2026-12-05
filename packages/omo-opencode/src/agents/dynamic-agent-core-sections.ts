@@ -175,7 +175,8 @@ Plan Agent returns a structured work breakdown with parallel execution opportuni
 export function buildParallelDelegationSection(model: string, categories: AvailableCategory[]): string {
   const isNonClaude = !model.toLowerCase().includes("claude")
   const hasDelegationCategory = categories.some(
-    (category) => category.name === "deep-low" || category.name === "deep-high" || category.name === "unspecified-high",
+    (category) =>
+      category.name === "unspecified-low" || category.name === "unspecified-high" || category.name === "deep-high",
   )
 
   if (!isNonClaude || !hasDelegationCategory) {
@@ -189,7 +190,7 @@ export function buildParallelDelegationSection(model: string, categories: Availa
 **MANDATORY - for ANY implementation task:**
 
 1. **ALWAYS decompose** the task into independent work units. No exceptions. Even if the task "feels small", decompose it.
-2. **ALWAYS delegate** EACH unit to a \`deep-low\` or \`unspecified-high\` agent in parallel (\`run_in_background=true\`); reserve \`deep-high\` for a unit whose central decision cannot be settled from evidence.
+2. **ALWAYS delegate** EACH unit to an \`unspecified-low\` agent (\`unspecified-high\` when the unit spans systems or modules) in parallel (\`run_in_background=true\`); reserve \`deep-high\` for a unit whose central decision cannot be settled from evidence.
 3. **NEVER work sequentially.** If 4 independent units exist, spawn 4 agents simultaneously. Not 1 at a time. Not 2 then 2.
 4. **NEVER implement directly** when delegation is possible. You write prompts, not code.
 
@@ -203,7 +204,7 @@ export function buildParallelDelegationSection(model: string, categories: Availa
 
 | You Want To Do | You MUST Do Instead |
 |---|---|
-| Write code yourself | Delegate to \`deep\` or \`unspecified-high\` agent |
+| Write code yourself | Delegate to an \`unspecified-low\` or \`unspecified-high\` agent |
 | Handle 3 changes sequentially | Spawn 3 agents in parallel |
 | "Quickly fix this one thing" | Still delegate - your "quick fix" is slower and worse than a subagent's |
 
