@@ -366,6 +366,10 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 - [ ] Updated documentation if needed (README, AGENTS.md)
 - [ ] No version changes in `package.json`
 
+### CI: Linux on pull requests, every OS after merge
+
+Pull request CI runs the light Linux checks: lint ratchet, typecheck, build, the Linux test parts and the Linux Codex/Senpi compatibility suites. A pull request merges once they are green. Every push to `dev` runs the full matrix (Linux, macOS, Windows). If that run goes red, the `Auto-revert` workflow opens a pull request that reverts the merge that turned `dev` red, comments on the original pull request, and merges the revert once its own CI is green. Land the change again in a new pull request that carries the fix.
+
 ## Publishing
 
 **Important**: Publishing is handled exclusively through GitHub Actions.

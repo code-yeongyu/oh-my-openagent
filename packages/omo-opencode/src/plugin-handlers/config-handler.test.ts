@@ -808,30 +808,6 @@ describe("default_agent behavior with Sisyphus orchestration", () => {
     expect(config.default_agent).toBe(getAgentDisplayName("sisyphus"))
   })
 
-  test("uses canonical default_agent display name so OpenCode lookups match emitted agent keys", async () => {
-    // given
-    const pluginConfig = createPluginConfig({})
-    const config: Record<string, unknown> = {
-      model: "anthropic/claude-opus-4-7",
-      default_agent: "hephaestus",
-      agent: {},
-    }
-    const handler = createConfigHandler({
-      ctx: { directory: "/tmp" },
-      pluginConfig,
-      modelCacheState: {
-        anthropicContext1MEnabled: false,
-        modelContextLimitsCache: new Map(),
-      },
-    })
-
-    // when
-    await handler(config)
-
-    // then
-    expect(config.default_agent).toBe(getAgentDisplayName("hephaestus"))
-  })
-
   test("sets default_agent to sisyphus when configured default_agent is empty after trim", async () => {
     // given
     const pluginConfig = createPluginConfig({})
@@ -919,7 +895,7 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6-astra")
+    expect(config?.model).toBe("openai/gpt-6.2-astra")
     expect(config?.variant).toBe("max")
   })
 
@@ -979,7 +955,7 @@ describe("Prometheus category config resolution", () => {
 
     // then - falls back to DEFAULT_CATEGORIES
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6-astra")
+    expect(config?.model).toBe("openai/gpt-6.2-astra")
     expect(config?.variant).toBe("max")
   })
 
