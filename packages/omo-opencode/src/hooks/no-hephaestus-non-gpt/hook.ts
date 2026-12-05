@@ -14,7 +14,7 @@ type NoHephaestusNonGptHookOptions = {
   allowNonGptModel?: boolean
 }
 
-export class HephaestusRequiresGptError extends Error {
+class HephaestusRequiresGptError extends Error {
   override readonly name = "HephaestusRequiresGptError"
 
   constructor(modelID: string) {
