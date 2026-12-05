@@ -8,8 +8,16 @@ export const proofHelperUrl = new URL("../../.github/scripts/release-push-proof.
 export const proofHelper: {
   RELEASE_PROOF_CONTRACT: Readonly<Record<string, readonly string[]>>
   ALLOWED_SKIPS: typeof contract.allowedSkips
+  PLATFORM_ADVISORY: typeof contract.platformAdvisory
   materializeWorkflow(workflow: unknown): Map<string, { readonly steps: readonly string[]; readonly actions: ReadonlySet<string> }>
-  verifyPushValidation(workflow: unknown, pages: unknown): string[]
+  verifyPushValidation(
+    workflow: unknown,
+    pages: unknown,
+    contract?: unknown,
+    allowedSkips?: unknown,
+    table?: unknown,
+    advisory?: string[],
+  ): string[]
 } = await import(proofHelperUrl.href)
 const { materializeWorkflow, RELEASE_PROOF_CONTRACT } = proofHelper
 
@@ -19,6 +27,7 @@ const { materializeWorkflow, RELEASE_PROOF_CONTRACT } = proofHelper
 export const VALIDATIONS = [
   "passed",
   "allowed-skip",
+  "release-ci-dispatch",
   "skipped-job",
   "skipped-step",
   "empty-response",
@@ -42,6 +51,8 @@ export const VALIDATIONS = [
   "duplicate-job",
 ] as const
 export type Validation = (typeof VALIDATIONS)[number]
+/** The fixture runs the release proof accepts; every other validation must be refused. */
+export const ACCEPTED_VALIDATIONS: ReadonlySet<Validation> = new Set(["passed", "allowed-skip", "release-ci-dispatch"])
 
 const CI_YML = new URL("../../.github/workflows/ci.yml", import.meta.url)
 
@@ -111,12 +122,14 @@ const MUTATIONS: Record<Validation, (jobs: Job[]) => void> = {
       for (const step of entry.steps ?? []) setStep(jobs, entry.job, step, "skipped")
     }
   },
+  // The release's own pin-ci run is a workflow_dispatch: ci.yml runs the published-package smoke on dev pushes only.
+  "release-ci-dispatch": (jobs) => skipJob(jobs, "lazycodex-published-smoke"),
   "skipped-job": (jobs) => skipJob(jobs, "test-linux (remainder-2)"),
   "skipped-step": (jobs) => setStep(jobs, "typecheck", "Type check", "skipped"),
   "empty-response": () => {},
   "missing-codex": (jobs) => void jobs.splice(jobs.indexOf(job(jobs, "codex-compatibility (ubuntu-latest, full)")), 1),
-  "skipped-senpi": (jobs) => skipJob(jobs, "senpi-compatibility (windows-latest)"),
-  "skipped-macos-codex": (jobs) => setStep(jobs, "macos-combined", "Run Codex platform smoke", "skipped"),
+  "skipped-senpi": (jobs) => skipJob(jobs, "senpi-tests-windows (one)"),
+  "skipped-macos-codex": (jobs) => setStep(jobs, "macos-combined-1", "Run Codex platform smoke", "skipped"),
   "skipped-macos-parity": (jobs) =>
     setStep(jobs, "native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)", "Compare the binary with the npm launcher", "skipped"),
   "skipped-windows-parity": (jobs) =>

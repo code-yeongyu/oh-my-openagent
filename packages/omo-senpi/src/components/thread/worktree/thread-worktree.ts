@@ -1,3 +1,4 @@
+import { dispatchCall } from "../../call-budget/call-deadline"
 import { execFile } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { mkdir, stat } from "node:fs/promises"
@@ -5,17 +6,9 @@ import { basename, dirname, join } from "node:path"
 import type { ThreadDataError } from "../contracts"
 import { discardWorktree } from "./discard-worktree"
 import { errnoReason, folderFailure, gitFailureReason } from "./failures"
+import type { ThreadWorktree, WorktreeRequest } from "./worktree-types"
 
-export type WorktreeRequest = { readonly branch?: string; readonly base?: string }
-export type ThreadWorktree = {
-  readonly path: string
-  readonly branch: string
-  /** The commit the branch starts at. */
-  readonly base: string
-  readonly repository: string
-  /** Another device's short-lived worktree session that would not close (`remote-worktree.ts`); absent when it closed. */
-  readonly setup_session_left_open?: string
-}
+export type { ThreadWorktree, WorktreeRequest } from "./worktree-types"
 export type WorktreeOutcome = { readonly kind: "ok"; readonly worktree: ThreadWorktree } | ThreadDataError
 
 export type GitResult = {
@@ -98,7 +91,7 @@ export async function createThreadWorktree(options: {
     return folderFailure("worktree_path_exists", `${path} already exists.`, { path, branch })
   let createdFolder: string | undefined
   try {
-    createdFolder = await mkdir(dirname(path), { recursive: true })
+    createdFolder = await dispatchCall(() => mkdir(dirname(path), { recursive: true }))
   } catch (error) {
     const reason = errnoReason(error) ?? "permission_denied"
     return folderFailure(reason, `The worktrees folder ${dirname(path)} cannot be created (${reason}).`, { path })
