@@ -74,7 +74,7 @@ const GREP_HOSTS: Readonly<Record<string, string | null>> = {
   "windows-arm64": "win32-arm64",
 }
 
-function nativeFixture() {
+function nativeFixture(grepPublished = false) {
   return {
     $comment: "Native prebuild test fixture",
     generatedAt: "2026-09-14",
@@ -100,7 +100,7 @@ function nativeFixture() {
           Object.entries(GREP_HOSTS).map(([target, prebuildHost]) => [
             target,
             {
-              available: false,
+              available: grepPublished && prebuildHost !== null,
               prebuildHost,
             },
           ]),
@@ -204,7 +204,7 @@ describe("RELEASE_BINARY_TARGETS", () => {
     const fixture = JSON.parse(
       readFileSync(join(scriptDir, "release-binary-native-fixture.json"), "utf8"),
     ) as ReturnType<typeof nativeFixture>
-    expect(fixture.prebuilds).toEqual(nativeFixture().prebuilds)
+    expect(fixture.prebuilds).toEqual(nativeFixture(true).prebuilds)
     const nativePackage = JSON.parse(readFileSync(join(repoRoot, "packages/omo-native/package.json"), "utf8"))
     expect(binaryBuilder.loadReleaseBinaryTargets(fixture)).toEqual(RELEASE_BINARY_TARGETS)
     expect(
@@ -557,7 +557,7 @@ describe("sidecar parity set", () => {
     expect(target).toBeDefined()
 
     // when
-    const relPaths = resolveExpectedSidecarRelPaths(target!)
+    const relPaths = resolveExpectedSidecarRelPaths({ ...target!, nativePrebuilds: [] })
 
     // then
     expect(relPaths.filter((relPath) => relPath.startsWith("native/prebuilds/"))).toEqual([

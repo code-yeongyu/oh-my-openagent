@@ -128,6 +128,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -189,6 +190,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -250,6 +252,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -311,6 +314,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -372,6 +376,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -433,6 +438,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -494,6 +500,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -555,6 +562,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -616,6 +624,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -677,6 +686,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -1155,6 +1165,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -1531,6 +1542,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -1721,6 +1733,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -2386,6 +2399,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -2665,6 +2679,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -2798,6 +2813,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -2931,6 +2947,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3286,6 +3303,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3347,6 +3365,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3456,6 +3475,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3640,6 +3660,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3700,6 +3721,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -3760,6 +3782,7 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
           "claude-fable-5",
           "claude-fable-5-1",
@@ -4060,5 +4083,5 @@
       }
     }
   },
-  "sha256": "d74728cdef1997320bc7b3fd64aad9802101ebe82e356e228c6c9901fa6c5198"
+  "sha256": "50a2c1c9012a9d6f829d63e7b0f465e0f33e5b4d88a9c3f32832cc33085703cb"
 }

@@ -24,6 +24,8 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   phaseValue: RuntimePhase = "idle"
   epoch = 0
   editorHold: "draft" | undefined = undefined
+  /** Answer every admission `busy` (senpi#7890), as the engine does for a delivery that cannot open its turn now. */
+  answersBusy = false
   /** senpi#7014: an idle session under these holds keeps a delivery as a held notice and answers `held`. */
   sessionHolds: readonly string[] = []
   /** senpi#7138: the engine-turn cap a new turn would meet; an idle session keeps a delivery behind it and answers `held`. */
@@ -65,6 +67,7 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     const id = input.delivery_id
     if (this.pending.has(id) || this.emitted.has(id)) return { kind: "already_admitted", turn_epoch: turnEpoch }
     if (this.editorHold !== undefined) return { kind: "held_draft", turn_epoch: turnEpoch }
+    if (this.answersBusy) return { kind: "busy", turn_epoch: turnEpoch }
     if (input.expected_turn_id !== undefined && input.expected_turn_id !== turnEpoch)
       return { kind: "turn_conflict", turn_epoch: turnEpoch }
     this.texts.set(id, input.text)

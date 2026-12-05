@@ -80,8 +80,8 @@ export async function resolveMonitorTarget(
   return armed === text ? KEEP : { kind: "target", target: armed }
 }
 
-/** The refusals a restore outlives: the device is offline or did not answer now, and the watch's reattach waits for it. */
-const TRANSIENT: ReadonlySet<string> = new Set(["device_offline", "host_unavailable"])
+/** The refusals a restore outlives: the device is offline, busy (#14938) or did not answer now, and the watch's reattach waits for it. */
+const TRANSIENT: ReadonlySet<string> = new Set(["device_offline", "host_unavailable", "overloaded"])
 
 /** The account's devices once per restore; undefined when this device's service cannot list them. */
 const rosterOnce = (remote: RemoteThreadSurface) => accountDevices(remote.client).catch(() => undefined)

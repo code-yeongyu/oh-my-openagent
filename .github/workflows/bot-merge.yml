@@ -1,9 +1,7 @@
 name: Bot Merge
 
 # Deterministic merge-as-bot: merges one PR with the sisyphus-dev-ai PAT so the
-# merge commit is authored by the bot identity. Exists because the full
-# sisyphus-agent pipeline is an LLM agent and cannot be relied on for the
-# mechanical act of merging (see run 33353727892: plugin load failure).
+# merge commit is authored by the bot identity.
 on:
   workflow_dispatch:
     inputs:

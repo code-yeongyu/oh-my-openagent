@@ -1,3 +1,4 @@
+import { type ThreadToolResult } from "../contracts"
 import { TOOL_CALL_BUDGET_MS, withCallDeadline } from "../../call-budget/call-deadline"
 import { controlRefusalOf } from "../control/port"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadToolFailure } from "../errors"
@@ -60,4 +61,14 @@ export async function guarded<T>(body: () => Promise<T>): Promise<T | Failure> {
   } catch (error) {
     return thrown(error)
   }
+}
+
+export const MINE_WITHOUT_SESSION: ThreadToolResult = {
+  kind: "error",
+  error: threadToolFailure(
+    "caller_context_missing",
+    "mine closes only threads the calling session opened, and a script is no session, so it has opened none.",
+    "Close the thread without mine, or close it with mine from the session that opened it (tool.thread_close() in an eval cell).",
+    { field: "mine" },
+  ),
 }

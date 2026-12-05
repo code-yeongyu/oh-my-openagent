@@ -7,6 +7,35 @@ import { expect, test } from "bun:test"
 
 import { artifactsMatch, closeNodeMinifier, minifyBundle, normalizeBuiltinImports } from "./build-artifact.mjs"
 
+test("SDK linking shares live import bindings without resolving runtime files during the build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-sdk-imports-"))
+  const entry = join(root, "sdk.mjs")
+  try {
+    await writeFile(
+      entry,
+      [
+        'import { value as first } from "./port.mjs"',
+        'import { value as second, increment } from "./port.mjs"',
+        "export const read = () => [first, second]",
+        'export const open = () => import("#private-runtime")',
+        "console.log(JSON.stringify([read(), increment(), read()]))",
+      ].join("\n"),
+    )
+    await minifyBundle(entry, true)
+    const { imports } = new Bun.Transpiler().scan(await readFile(entry, "utf8"))
+    expect(imports).toEqual([
+      { path: "./port.mjs", kind: "import-statement" },
+      { path: "#private-runtime", kind: "dynamic-import" },
+    ])
+    await writeFile(join(root, "port.mjs"), "export let value = 0; export const increment = () => ++value")
+    const node = Bun.spawn(["node", entry], { stdout: "pipe", stderr: "inherit" })
+    expect(await new Response(node.stdout).text()).toBe("[[0,0],1,[1,1]]\n")
+    expect(await node.exited).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("#given Node and Bun builtin catalogs #when imports are normalized #then Bun namespaces stay unchanged and both outputs match", async () => {
   const root = await mkdtemp(join(tmpdir(), "omo-builtin-normalize-"))
   const nodeOutput = join(root, "node.js")

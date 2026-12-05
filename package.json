@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.90",
+  "version": "5.1.99",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -209,7 +209,7 @@
   },
   "devDependencies": {
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.11.30-3",
+    "@code-yeongyu/senpi": "2026.12.5",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
@@ -275,7 +275,7 @@
     "knip": "6.43.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "^1.1.0",
-    "omowright": "^0.3.14",
+    "omowright": "^0.3.19",
     "oxc-parser": "0.148.0",
     "oxlint": "1.89.0",
     "picocolors": "^1.1.1",
@@ -285,18 +285,18 @@
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.90",
-    "oh-my-opencode-darwin-x64": "5.1.90",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.90",
-    "oh-my-opencode-linux-arm64": "5.1.90",
-    "oh-my-opencode-linux-arm64-musl": "5.1.90",
-    "oh-my-opencode-linux-x64": "5.1.90",
-    "oh-my-opencode-linux-x64-baseline": "5.1.90",
-    "oh-my-opencode-linux-x64-musl": "5.1.90",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.90",
-    "oh-my-opencode-windows-arm64": "5.1.90",
-    "oh-my-opencode-windows-x64": "5.1.90",
-    "oh-my-opencode-windows-x64-baseline": "5.1.90"
+    "oh-my-opencode-darwin-arm64": "5.1.99",
+    "oh-my-opencode-darwin-x64": "5.1.99",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.99",
+    "oh-my-opencode-linux-arm64": "5.1.99",
+    "oh-my-opencode-linux-arm64-musl": "5.1.99",
+    "oh-my-opencode-linux-x64": "5.1.99",
+    "oh-my-opencode-linux-x64-baseline": "5.1.99",
+    "oh-my-opencode-linux-x64-musl": "5.1.99",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.99",
+    "oh-my-opencode-windows-arm64": "5.1.99",
+    "oh-my-opencode-windows-x64": "5.1.99",
+    "oh-my-opencode-windows-x64-baseline": "5.1.99"
   },
   "overrides": {
     "hono": "^4.13.8",
