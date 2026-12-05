@@ -1,6 +1,7 @@
 import { sortByScopePriority } from "./scope-priority"
 import type { CommandInfoLike } from "../../types"
 import type { LoadedSkill } from "../../features/opencode-skill-loader"
+import { resolveSkillAlias } from "../../features/opencode-skill-loader/skill-name-aliases"
 
 export function matchSkillByName(skills: LoadedSkill[], requestedName: string): LoadedSkill | undefined {
   const normalizedName = requestedName.toLowerCase()
@@ -8,6 +9,13 @@ export function matchSkillByName(skills: LoadedSkill[], requestedName: string): 
   const exactMatch = skills.find((skill) => skill.name.toLowerCase() === normalizedName)
   if (exactMatch) {
     return exactMatch
+  }
+
+  const canonicalName = resolveSkillAlias(normalizedName)
+  const aliasMatch =
+    canonicalName === normalizedName ? undefined : skills.find((skill) => skill.name.toLowerCase() === canonicalName)
+  if (aliasMatch) {
+    return aliasMatch
   }
 
   const shortNameMatches = skills.filter((skill) => {
@@ -23,7 +31,10 @@ export function matchSkillByName(skills: LoadedSkill[], requestedName: string): 
   return undefined
 }
 
-export function matchCommandByName<TCommand extends CommandInfoLike>(commands: TCommand[], requestedName: string): TCommand | undefined {
+export function matchCommandByName<TCommand extends CommandInfoLike>(
+  commands: TCommand[],
+  requestedName: string,
+): TCommand | undefined {
   const normalizedName = requestedName.toLowerCase()
   return sortByScopePriority(commands).find((command) => command.name.toLowerCase() === normalizedName)
 }
@@ -31,11 +42,10 @@ export function matchCommandByName<TCommand extends CommandInfoLike>(commands: T
 export function findPartialMatches(
   skills: LoadedSkill[],
   commands: CommandInfoLike[],
-  requestedName: string
+  requestedName: string,
 ): string[] {
   const normalizedName = requestedName.toLowerCase()
-  return [
-    ...skills.map((skill) => skill.name),
-    ...commands.map((command) => `/${command.name}`),
-  ].filter((name) => name.toLowerCase().includes(normalizedName))
+  return [...skills.map((skill) => skill.name), ...commands.map((command) => `/${command.name}`)].filter((name) =>
+    name.toLowerCase().includes(normalizedName),
+  )
 }

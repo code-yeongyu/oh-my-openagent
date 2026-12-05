@@ -1,13 +1,17 @@
 // allow: SIZE_OK - this restart fixture keeps manager, store and notifier replacement in one shared
 // closure so tests observe the same terminal ledger before and after a simulated process restart.
 import { createCompletionNotifier } from "../../completion/notifier"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { resolveChildSessionDir } from "../../runners/rpc/spawn"
 import type { ParentNotifierMessage, ParentState } from "../../completion/types"
 import { baseSpec, FakeRunner, makeHandle, makeManager } from "../../manager/__fixtures__/manager-fakes"
 import type { TaskRecord } from "../../state"
 import type { TaskRecordStore } from "../../store"
 import { createTaskRecordStore } from "../../store"
 import { createTaskLifecycle } from "../create"
-import type { LifecycleDeps, ResidentHandle } from "../port"
+import type { LifecycleDeps, RespawnFailureCode } from "../port"
+import { managerResidencyRegistry } from "./live-parent-registry"
 import { hostLifecycleDeps, hostSession } from "./host-session-fakes"
 import { settings, tempStore } from "./lifecycle-fakes"
 import { bounded, recoveryClock, signal } from "./live-parent-clock"
@@ -15,14 +19,19 @@ import { observeLifecycleStore } from "./observed-lifecycle-store"
 
 export { bounded, signal } from "./live-parent-clock"
 
-export function liveParentFixture(mode: "in-process" | "child-process" | "host-session" = "in-process") {
+export function liveParentFixture(
+  mode: "in-process" | "child-process" | "host-session" = "in-process",
+  overrides: Record<string, unknown> = {},
+) {
   let backing = tempStore()
   const messages: ParentNotifierMessage[] = []
   const terminals: TaskRecord[] = []
+  const recordedEvents: Array<{ readonly type: string; readonly payload: unknown }> = []
   const parent: { value: ParentState } = { value: { kind: "idle" } }
   const newNotifier = () =>
     createCompletionNotifier({
       store: backing,
+      stateDir: backing.stateDir,
       notifier: { enqueue: (message) => messages.push(message) },
       getCurrentSessionId: () => "parent-1",
     })
@@ -44,7 +53,8 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
           runInBackground: true,
         })
       },
-      event: (type) => {
+      event: (type, payload) => {
+        recordedEvents.push({ type, payload })
         for (const resolve of events.get(type)?.splice(0) ?? []) resolve()
       },
       beforeMutate: () => {
@@ -63,6 +73,7 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
     default_concurrency: 1,
     global_concurrency: 0,
     resident_idle_timeout_ms: 600_000,
+    ...overrides,
   })
   const newManager = () =>
     makeManager({
@@ -85,30 +96,19 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
     closeRefused: true,
     respawns: 0,
     stopConfirmed: true,
+    failureCode: "model_unavailable" as RespawnFailureCode,
+    permanentFailure: false,
   }
+  const resumedHandles = new Map<string, ReturnType<typeof makeHandle>>()
   let respawnGate: ReturnType<typeof signal<void>> | undefined
+  let respawnStarted = signal<void>()
   let closeGate: ReturnType<typeof signal<void>> | undefined
   let closeStarted = signal<void>()
-  const registry = {
-    get: (id: string): ResidentHandle | undefined => {
-      const handle = manager.getResidentHandle(id)
-      return handle === undefined
-        ? undefined
-        : {
-            task_id: id,
-            kind: mode === "child-process" ? "rpc" : mode,
-            pid: handle.pid,
-            abort: handle.abort,
-            dispose: handle.dispose,
-            terminate: handle.terminate ?? (async () => undefined),
-          }
-    },
-    entries: (): readonly ResidentHandle[] => [],
-    forget: (id: string) => manager.forget(id),
-    hasPendingSends: () => false,
-    ownsRecord: (record: { readonly parent_session_id: string }) =>
-      state.live && record.parent_session_id === "parent-1",
-  }
+  const registry = managerResidencyRegistry(
+    () => manager,
+    mode,
+    (record) => state.live && record.parent_session_id === "parent-1",
+  )
   const subscription = {
     onStoreMutation: (listener: () => void) => {
       listeners.add(listener)
@@ -134,13 +134,16 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
     },
     respawn: async (record) => {
       state.respawns += 1
+      respawnStarted.resolve()
       if (respawnGate !== undefined) await respawnGate.promise
+      const resumed = makeHandle(record.task_id)
+      resumedHandles.set(record.task_id, resumed)
       return state.revivable
-        ? { ok: true, handle: makeHandle(record.task_id).handle }
+        ? { ok: true, handle: resumed.handle }
         : {
             ok: false,
-            disposition: "retryable",
-            code: "model_unavailable",
+            disposition: state.permanentFailure ? "unrecoverable" : "retryable",
+            code: state.failureCode,
             reason: "fixture model unavailable",
           }
     },
@@ -176,8 +179,10 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
       return notifier
     },
     runner,
+    resumedHandles,
     state,
     messages,
+    recordedEvents,
     terminals,
     parent,
     host,
@@ -201,7 +206,8 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
     },
     holdRevival: () => {
       respawnGate = signal<void>()
-      return respawnGate
+      respawnStarted = signal<void>()
+      return { ...respawnGate, started: bounded(respawnStarted.promise) }
     },
     holdClose: () => {
       closeGate = signal<void>()
@@ -232,6 +238,11 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
         }),
       )
       if (result.kind !== "started") throw new Error(`fixture start failed: ${result.kind}`)
+      if (result.status === "running" && mode !== "host-session") {
+        const sessions = resolveChildSessionDir(join(backing.stateDir, "children", result.task_id), result.task_id)
+        mkdirSync(sessions, { recursive: true })
+        writeFileSync(join(sessions, "child.jsonl"), '{"type":"session","id":"fixture-session"}\n')
+      }
       if (mode === "child-process") alivePids.add(42424)
       if (mode === "host-session") {
         const identity = hostSession(result.task_id)
@@ -245,7 +256,7 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
       return result.task_id
     },
     park: (id: string) => runner.handles.get(id)?.park("idle_evicted"),
-    restart: () => {
+    restart: (extra: Partial<LifecycleDeps> = {}) => {
       lifecycle.dispose?.()
       backing = createTaskRecordStore({
         project_dir: backing.stateDir,
@@ -254,7 +265,7 @@ export function liveParentFixture(mode: "in-process" | "child-process" | "host-s
       notifier = newNotifier()
       store = observed()
       manager = newManager()
-      lifecycle = createTaskLifecycle({ ...deps, store })
+      lifecycle = createTaskLifecycle({ ...deps, ...extra, store })
       return lifecycle
     },
     dispose: () => lifecycle.dispose?.(),

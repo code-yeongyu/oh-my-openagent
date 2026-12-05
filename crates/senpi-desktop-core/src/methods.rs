@@ -9,16 +9,20 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
+use crate::menus::MenuItem;
 use crate::protocol_params::{
     AdvanceClockParams, AxClickParams, AxElementAtParams, AxPerformParams, AxQueryParams, AxRefParams,
-    AxSetValueParams, AxSnapshotParams, CancelParams, CaptureParams, ClipboardText, DragParams, EmptyParams,
-    KeyChordParams, PointParams, RaiseWindowParams, ScrollParams, StopPathResumeParams, StopPathStartParams,
-    StopPathStopParams, TypeTextParams,
+    AxSetValueParams, AxSnapshotParams, AxTypeTextParams, CancelParams, CaptureParams, CaptureRegionParams, ClipboardText, ControlGrantParams, DragParams,
+    EmptyParams, HoldKeysParams, HoldMouseParams, KeyChordParams, MenuPathParams, MenuSelectParams, ObserveParams, PointParams, RaiseWindowParams, ScrollParams, StopPathResumeParams,
+    StopPathStartParams, StopPathStopParams, TypeTextParams,
 };
-use crate::protocol_results::{AuditEvent, EngineLog, HelloResult, SessionOpenResult, StopPathStatus};
+use crate::protocol_results::{
+    AuditEvent, AxInputResult, ControlStateResult, EngineLog, EpochChanged, HelloResult, SessionOpenResult,
+    SessionStatus, StopPathStatus,
+};
+use crate::report::ActionReport;
 use crate::types::{
-    AxNode, AxSnapshot, CaptureResult, DesktopCapabilities, DesktopDisplay, DesktopSessionOptions,
-    DesktopWindow,
+    AxNode, AxSnapshot, CaptureResult, DesktopCapabilities, DesktopDisplay, DesktopSessionOptions, DesktopWindow, ObserveResult,
 };
 
 /// What a method may do to the desktop or to the engine's input gate.
@@ -86,19 +90,29 @@ method_table! {
     EngineHello = "engine.hello", Read, Public, EmptyParams => HelloResult;
     SessionOpen = "session.open", Exec, HostOnly, DesktopSessionOptions => SessionOpenResult;
     SessionClose = "session.close", Exec, HostOnly, EmptyParams => ();
+    SessionViewerStatus = "session.viewerStatus", Read, HostOnly, EmptyParams => SessionStatus;
+    ControlGrant = "control.grant", Exec, HostOnly, ControlGrantParams => ControlStateResult;
+    ControlRevoke = "control.revoke", Exec, HostOnly, EmptyParams => ();
+    ControlState = "control.state", Read, Public, EmptyParams => ControlStateResult;
     Capabilities = "capabilities", Read, Public, EmptyParams => DesktopCapabilities;
     Displays = "displays", Read, Public, EmptyParams => Vec<DesktopDisplay>;
     Windows = "windows", Read, Public, EmptyParams => Vec<DesktopWindow>;
     Capture = "capture", Read, Public, CaptureParams => CaptureResult;
-    Click = "click", Exec, Public, PointParams => ();
-    MoveMouse = "moveMouse", Exec, Public, PointParams => ();
-    Drag = "drag", Exec, Public, DragParams => ();
-    Scroll = "scroll", Exec, Public, ScrollParams => ();
-    TypeText = "typeText", Exec, Public, TypeTextParams => ();
-    KeyChord = "keyChord", Exec, Public, KeyChordParams => ();
-    RaiseWindow = "raiseWindow", Exec, Public, RaiseWindowParams => ();
+    CaptureRegion = "captureRegion", Read, Public, CaptureRegionParams => CaptureResult;
+    Observe = "observe", Read, Public, ObserveParams => ObserveResult;
+    Click = "click", Exec, Public, PointParams => Option<ActionReport>;
+    MoveMouse = "moveMouse", Exec, Public, PointParams => Option<ActionReport>;
+    Drag = "drag", Exec, Public, DragParams => Option<ActionReport>;
+    Scroll = "scroll", Exec, Public, ScrollParams => Option<ActionReport>;
+    TypeText = "typeText", Exec, Public, TypeTextParams => Option<ActionReport>;
+    KeyChord = "keyChord", Exec, Public, KeyChordParams => Option<ActionReport>;
+    HoldKeys = "holdKeys", Exec, Public, HoldKeysParams => Option<ActionReport>;
+    HoldMouse = "holdMouse", Exec, Public, HoldMouseParams => Option<ActionReport>;
+    RaiseWindow = "raiseWindow", Exec, Public, RaiseWindowParams => Option<ActionReport>;
+    MenusItems = "menus.items", Read, Public, MenuPathParams => Vec<MenuItem>;
+    MenusSelect = "menus.select", Exec, Public, MenuSelectParams => Option<ActionReport>;
     ClipboardRead = "clipboard.read", Read, Public, EmptyParams => ClipboardText;
-    ClipboardWrite = "clipboard.write", Exec, Public, ClipboardText => ();
+    ClipboardWrite = "clipboard.write", Exec, Public, ClipboardText => Option<ActionReport>;
     AxSnapshot = "ax.snapshot", Read, Public, AxSnapshotParams => AxSnapshot;
     AxQuery = "ax.query", Read, Public, AxQueryParams => Vec<AxNode>;
     AxElementAt = "ax.elementAt", Read, Public, AxElementAtParams => Option<AxNode>;
@@ -107,10 +121,11 @@ method_table! {
     AxAttributes = "ax.attributes", Read, Public, AxRefParams => Vec<(String, String)>;
     AxChildren = "ax.children", Read, Public, AxRefParams => Vec<AxNode>;
     AxParent = "ax.parent", Read, Public, AxRefParams => Option<AxNode>;
-    AxPerform = "ax.perform", Exec, Public, AxPerformParams => ();
-    AxSetValue = "ax.setValue", Exec, Public, AxSetValueParams => ();
-    AxFocus = "ax.focus", Exec, Public, AxRefParams => ();
-    AxClick = "ax.click", Exec, Public, AxClickParams => ();
+    AxPerform = "ax.perform", Exec, Public, AxPerformParams => Option<ActionReport>;
+    AxSetValue = "ax.setValue", Exec, Public, AxSetValueParams => Option<ActionReport>;
+    AxFocus = "ax.focus", Exec, Public, AxRefParams => Option<ActionReport>;
+    AxClick = "ax.click", Exec, Public, AxClickParams => Option<ActionReport>;
+    AxTypeText = "ax.typeText", Exec, Public, AxTypeTextParams => AxInputResult;
     StopPathStart = "stopPath.start", Exec, HostOnly, StopPathStartParams => StopPathStatus;
     StopPathStatus = "stopPath.status", Read, Public, EmptyParams => StopPathStatus;
     StopPathHeartbeat = "stopPath.heartbeat", Read, HostOnly, EmptyParams => ();
@@ -131,10 +146,32 @@ impl Method {
     /// reason `unknown`).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        METHODS
-            .iter()
-            .find(|spec| spec.name == name)
-            .map(|spec| spec.method)
+        METHODS.iter().find(|spec| spec.name == name).map(|spec| spec.method)
+    }
+
+    /// Whether the method answers an `ActionReport` (or, for `ax.typeText`,
+    /// carries one) in a session opened with `reportMode: "object"`.
+    #[must_use]
+    pub const fn reports_action(self) -> bool {
+        matches!(
+            self,
+            Self::Click
+                | Self::MoveMouse
+                | Self::Drag
+                | Self::Scroll
+                | Self::TypeText
+                | Self::KeyChord
+                | Self::HoldKeys
+                | Self::HoldMouse
+                | Self::RaiseWindow
+                | Self::MenusSelect
+                | Self::ClipboardWrite
+                | Self::AxPerform
+                | Self::AxSetValue
+                | Self::AxFocus
+                | Self::AxClick
+                | Self::AxTypeText
+        )
     }
 }
 
@@ -147,10 +184,12 @@ pub enum Notification {
     StopPathChanged,
     #[serde(rename = "engine.log")]
     EngineLog,
+    #[serde(rename = "epoch.changed")]
+    EpochChanged,
 }
 
 impl Notification {
-    pub const ALL: [Self; 3] = [Self::Audit, Self::StopPathChanged, Self::EngineLog];
+    pub const ALL: [Self; 4] = [Self::Audit, Self::StopPathChanged, Self::EngineLog, Self::EpochChanged];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -158,6 +197,7 @@ impl Notification {
             Self::Audit => "audit",
             Self::StopPathChanged => "stopPath.changed",
             Self::EngineLog => "engine.log",
+            Self::EpochChanged => "epoch.changed",
         }
     }
 
@@ -168,6 +208,7 @@ impl Notification {
             Self::Audit => "AuditEvent",
             Self::StopPathChanged => "StopPathStatus",
             Self::EngineLog => "EngineLog",
+            Self::EpochChanged => "EpochChanged",
         }
     }
 
@@ -176,6 +217,7 @@ impl Notification {
             Self::Audit => generator.subschema_for::<AuditEvent>(),
             Self::StopPathChanged => generator.subschema_for::<StopPathStatus>(),
             Self::EngineLog => generator.subschema_for::<EngineLog>(),
+            Self::EpochChanged => generator.subschema_for::<EpochChanged>(),
         }
     }
 }

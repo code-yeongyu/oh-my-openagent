@@ -16,6 +16,8 @@ export interface GitMemoryRepoOptions {
   agentId: string
   exec?: GitExec
   installHooks?: (dir: string) => void | Promise<void>
+  /** Budget for one `git commit`, hooks included (default COMMIT_TIMEOUT_MS in repo.ts). */
+  commitTimeoutMs?: number
 }
 
 export interface InitializeGitRepoOptions {
@@ -75,7 +77,12 @@ export interface GitMaintenanceOptions {
 }
 
 export type GitMaintenanceResult =
-  | { readonly status: "skipped"; readonly looseObjects: number }
+  | {
+      readonly status: "skipped"
+      readonly looseObjects: number
+      readonly packsBefore: number
+      readonly packsAfter: number
+    }
   | { readonly status: "packed"; readonly looseObjectsBefore: number; readonly looseObjectsAfter: number }
 
 export interface GitTreeSizedEntry {

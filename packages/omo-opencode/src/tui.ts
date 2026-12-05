@@ -1,4 +1,5 @@
 import type { TuiPluginModule } from "@opencode-ai/plugin/tui"
+import { createSignal } from "solid-js"
 
 import { registerBtwSideTui } from "./features/btw-side"
 import { registerNativeEditionNudgeTui } from "./features/native-edition-nudge"
@@ -10,12 +11,16 @@ import { readMirror } from "./features/tui-sidebar/mirror-io"
 import { buildViewNodes } from "./features/tui-sidebar/render-view"
 import type { RosterRow } from "./features/tui-sidebar/state-types"
 import type { SidebarView } from "./features/tui-sidebar/state-types"
+import { opencodeV2Tui } from "./opencode-v2/tui-entry"
 import { log } from "./shared/logger"
 import { trackLoadedPluginSandbox } from "./hooks/auto-update-checker/checker/sandbox-refresh"
 
 type SolidRuntime<Node> = {
   readonly createElement: (tag: string) => Node
-  readonly insert: (parent: Node, child: Node | string) => unknown
+  readonly insert: (
+    parent: Node,
+    child: Node | string | readonly Node[] | (() => Node | string | readonly Node[]),
+  ) => unknown
   readonly setProp: (node: Node, name: string, value: unknown) => unknown
 }
 
@@ -46,12 +51,10 @@ export function registerSidebarContentSlot<Node>({
   requestRender()
 }
 
-function materialize<Node>(nodes: readonly ViewNode[], solid: SolidRuntime<Node>): Node {
+function materialize<Node>(nodes: () => readonly ViewNode[], solid: SolidRuntime<Node>): Node {
   const root = solid.createElement("box")
   solid.setProp(root, "flexDirection", "column")
-  for (const node of nodes) {
-    solid.insert(root, materializeNode(node, solid))
-  }
+  solid.insert(root, () => nodes().map((node) => materializeNode(node, solid)))
   return root
 }
 
@@ -146,8 +149,8 @@ const module: TuiPluginModule = {
       return
     }
 
-    let currentView = await readView(directory)
-    let currentKey = viewKey(currentView)
+    const [currentView, setCurrentView] = createSignal(await readView(directory))
+    let currentKey = viewKey(currentView())
     let disposed = false
     let inFlight = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -159,7 +162,7 @@ const module: TuiPluginModule = {
       requestRender: () => {
         api.renderer.requestRender()
       },
-      renderSidebar: () => materialize(buildViewNodes(currentView, api.theme.current), solid),
+      renderSidebar: () => materialize(() => buildViewNodes(currentView(), api.theme.current), solid),
     })
 
     const schedule = (): void => {
@@ -176,7 +179,7 @@ const module: TuiPluginModule = {
         const nextView = await readView(directory)
         const nextKey = viewKey(nextView)
         if (nextKey !== currentKey) {
-          currentView = nextView
+          setCurrentView(nextView)
           currentKey = nextKey
           api.renderer.requestRender()
         }
@@ -196,4 +199,4 @@ const module: TuiPluginModule = {
   },
 }
 
-export default module
+export default { ...module, setup: opencodeV2Tui.setup }

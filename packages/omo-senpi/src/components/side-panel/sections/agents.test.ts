@@ -83,7 +83,7 @@ describe("buildAgentRows", () => {
     const rows = buildAgentRows(children, 1_000, 40).slice(1)
 
     // then
-    expect(rows.map((row) => row.text[0])).toEqual(["◦", "●", "✓", "✗", "—"])
+    expect(rows.map((row) => row.text[0])).toEqual(["◦", "●", "✓", "✗", "-"])
     expect(rows[3]?.color).toBe("error")
   })
 
@@ -145,7 +145,9 @@ describe("agent clicks and card", () => {
 
   test("#given a child that knows little #when the card is built #then absent fields are omitted", () => {
     // when
-    const texts = buildAgentCardRows({ id: "st_2", name: "x", status: "queued", startedAt: 0 }, 1_000).map((r) => r.text)
+    const texts = buildAgentCardRows({ id: "st_2", name: "x", status: "queued", startedAt: 0 }, 1_000).map(
+      (r) => r.text,
+    )
 
     // then
     expect(texts.some((text) => text.startsWith("cost"))).toBe(false)
@@ -158,7 +160,7 @@ describe("suspended children in the heading", () => {
     // given a parked child is neither working nor over, and counting it as either is a lie
     const children = [
       child({ id: "a" }),
-      child({ id: "b", status: "suspended" }),
+      child({ id: "b", status: "resuming" }),
       child({ id: "c", status: "finished", finishedAt: 500 }),
     ]
 
@@ -173,15 +175,15 @@ describe("suspended children in the heading", () => {
 
   test("#given a parked child #when its row is drawn #then it reads as something to notice", () => {
     // given
-    const rows = buildAgentRows([child({ id: "b", status: "suspended" })], 1_000, 60)
+    const rows = buildAgentRows([child({ id: "b", status: "resuming" })], 1_000, 60)
 
     // then
-    expect(rows[1]?.color).toBe("warning")
+    expect(rows[1]?.color).toBe("muted")
   })
 
   test("#given a parked child without a suspension timestamp #when redrawn #then elapsed time does not keep ticking", () => {
     // given the task record has no timestamp for when suspension began
-    const parked = child({ id: "b", status: "suspended", startedAt: 0 })
+    const parked = child({ id: "b", status: "resuming", startedAt: 0 })
 
     // when
     const first = texts(buildAgentRows([parked], 60_000, 60))
@@ -196,9 +198,9 @@ describe("suspended children in the heading", () => {
 
 describe("why a child is parked", () => {
   test("#given a parked child #when its card is opened #then the card says what is holding it", () => {
-    // given "suspended" on its own leaves the obvious question unanswered, and the engine already
+    // given "resuming" on its own leaves the obvious question unanswered, and the engine already
     // knows the answer: a dead daemon and a draining host need different things from the user
-    const parked = child({ status: "suspended", parkedReason: "daemon_unavailable" })
+    const parked = child({ status: "resuming", parkedReason: "daemon_unavailable" })
 
     // when
     const rows = buildAgentCardRows(parked, 1_000)
@@ -223,7 +225,9 @@ describe("where a child runs", () => {
 
   test("#given a child whose lane was never recorded #when the card is built #then no lane row appears", () => {
     // given records written before runner_kind shipped carry none
-    const texts = buildAgentCardRows({ id: "st_10", name: "x", status: "running", startedAt: 0 }, 60_000).map((r) => r.text)
+    const texts = buildAgentCardRows({ id: "st_10", name: "x", status: "running", startedAt: 0 }, 60_000).map(
+      (r) => r.text,
+    )
 
     // then
     expect(texts.some((text) => text.startsWith("runs"))).toBe(false)

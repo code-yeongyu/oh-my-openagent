@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto"
 import type { TaskRecord } from "../state"
+import { salvageCrashedIsolation } from "../isolation"
 import { type LifecycleContext, nowIso } from "./context"
 import { destroyResidentTask } from "./destroy"
 import { endClosingFallbackChild } from "./fallback-closing-child"
 import { DEFAULT_HOST_SESSION_RETRY_POLICY, isHostSessionRecord } from "./host-session"
-import { isSuspendedResidency } from "./revival-selection"
 import { terminateOldRpc } from "./revive-rollback"
+import { recoveryFailureNotice } from "../completion/recovery-failure-notice"
+import { withDroppedSteeringNotice } from "../state/queued-steering"
 
 type StopRetry = { token: string; attempt: number; retryAt: number }
 const stopRetries = new WeakMap<LifecycleContext, Map<string, StopRetry>>()
@@ -19,6 +21,13 @@ export function isSuspensionExpiry(record: TaskRecord): boolean {
   )
 }
 
+const expiriesInFlight = new WeakMap<LifecycleContext, Map<string, number>>()
+
+/** An expiry of this child is running: from before its claim until its terminal write or its return. */
+export function expiryInFlight(context: LifecycleContext, taskId: string): boolean {
+  return (expiriesInFlight.get(context)?.get(taskId) ?? 0) > 0
+}
+
 /**
  * Claim the stopped run BEFORE any close I/O. Keep suspended residency, with killed as the existing
  * no-revival fence; neither cold revival nor session_start may take a new residency claim. The
@@ -29,6 +38,19 @@ export async function expireSuspendedChild(
   observed: TaskRecord,
   parentLive: () => boolean,
 ): Promise<void> {
+  const running = expiriesInFlight.get(context) ?? new Map<string, number>()
+  expiriesInFlight.set(context, running)
+  running.set(observed.task_id, (running.get(observed.task_id) ?? 0) + 1)
+  try {
+    await expireOnce(context, observed, parentLive)
+  } finally {
+    const left = (running.get(observed.task_id) ?? 1) - 1
+    if (left > 0) running.set(observed.task_id, left)
+    else running.delete(observed.task_id)
+  }
+}
+
+async function expireOnce(context: LifecycleContext, observed: TaskRecord, parentLive: () => boolean): Promise<void> {
   let retries = stopRetries.get(context)
   if (retries === undefined) {
     retries = new Map()
@@ -38,7 +60,7 @@ export async function expireSuspendedChild(
   const retry = previous?.token === observed.residency_claim ? previous : undefined
   if (retry !== undefined && context.now() < retry.retryAt) return
   const token = retry?.token ?? randomUUID()
-  const cause = observed.revival_deferred_reason ?? observed.suspension_reason ?? "suspended"
+  const cause = observed.revival_deferred_reason ?? observed.suspension_reason ?? "parent session restarted"
   const reason = observed.error_message?.startsWith("suspended_unresumable:")
     ? observed.error_message
     : `suspended_unresumable:${cause}`
@@ -48,7 +70,10 @@ export async function expireSuspendedChild(
       ? context.store.mutate(observed.task_id, (fresh) => {
           if (
             !parentLive() ||
-            (!isSuspendedResidency(fresh.residency_state) && !isSuspensionExpiry(fresh)) ||
+            (fresh.residency_state === "resident" &&
+              fresh.suspension_reason === undefined &&
+              fresh.recovery_deadline_at === undefined &&
+              !isSuspensionExpiry(fresh)) ||
             (fresh.status !== "pending" && fresh.status !== "running") ||
             fresh.notification.run_epoch !== observed.notification.run_epoch ||
             fresh.residency_claim !== observed.residency_claim ||
@@ -106,6 +131,21 @@ export async function expireSuspendedChild(
     pending.attempt += 1
   }
   if (!isHostSessionRecord(record) && !closed) return
+  if (
+    closed &&
+    record.isolation !== undefined &&
+    record.isolation.merge_result === undefined &&
+    context.isolation !== undefined
+  ) {
+    await salvageCrashedIsolation(
+      {
+        runtime: context.isolation,
+        stateDir: context.store.stateDir,
+        mutate: (taskId, mutation) => context.store.mutate(taskId, mutation),
+      },
+      record,
+    )
+  }
   const fresh = context.store.load(record.task_id)
   if (
     fresh === null ||
@@ -114,9 +154,20 @@ export async function expireSuspendedChild(
     (fresh.status !== "pending" && fresh.status !== "running")
   )
     return
-  const message = closed
-    ? `${reason}\nThe child could not be resumed (${cause}); its stop is confirmed.`
-    : `${reason}\nThe child could not be resumed (${cause}). Its old session may still be running on an unreachable host; closing it is being retried. There is no at-most-once guarantee if you re-dispatch: the work may run twice while the old run is still live. Check side-effecting work before re-running.`
+  const closureMessage = recoveryFailureNotice(fresh, closed)
+  // The failure message and the steer_dropped event count the same queue: the one this mutate clears (#10866).
+  let undelivered = 0
+  context.store.mutate(record.task_id, (current) => {
+    undelivered = current.pending_steering?.length ?? 0
+    const { pending_steering: _undelivered, ...rest } = current
+    return rest
+  })
+  const message = withDroppedSteeringNotice(closureMessage, undelivered)
+  if (undelivered > 0)
+    context.store.appendEvent(record.task_id, {
+      type: "steer_dropped",
+      payload: { count: undelivered, reason: "target_gone" },
+    })
   // Dispose/release before notification. This is NOT a cancellation: externally caused failure
   // must take the normal fail transition so the waiting parent receives one result.
   context.dequeuePending(record.task_id)
@@ -132,18 +183,20 @@ export async function expireSuspendedChild(
     failure_kind: "suspended_unresumable",
     killed: true,
   })
-  context.registry.forget(record.task_id)
+  context.registry.forget(record.task_id, { path: "end" })
   retries.delete(record.task_id)
   if (result.applied)
     context.store.appendEvent(record.task_id, {
       type: "suspended_unresumable",
-      payload: { cause, confirmed_stop: closed },
+      payload: { cause, confirmed_stop: closed, undelivered_messages: undelivered },
     })
 }
 
 async function stopLocalChild(context: LifecycleContext, record: TaskRecord): Promise<boolean> {
   if (context.failedTeardowns.has(record.task_id)) return false
   if (record.execution_mode === "process" && !(await terminateOldRpc(context, record))) return false
-  await destroyResidentTask(context, record.task_id, "cancel")
+  // Expiry owns the queue and the terminal result after the stop. Teardown must not publish a
+  // separate lost result through forget(end) before that result includes the undelivered count.
+  await destroyResidentTask(context, record.task_id, "revive_failure")
   return true
 }

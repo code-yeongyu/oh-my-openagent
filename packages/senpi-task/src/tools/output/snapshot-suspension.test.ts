@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { TaskRecord } from "../../state"
+import { recoveryPresentation } from "../../state/recovery-presentation"
 import { buildTaskSnapshot } from "./snapshot"
 
 const NOW = Date.parse("2026-09-17T12:00:00.000Z")
@@ -36,7 +37,12 @@ describe("task_output effective model (#9722)", () => {
     const record: TaskRecord = {
       ...parked(),
       resolved_model: { provider: "anthropic", model_id: "claude", display: "anthropic/claude", source: "explicit" },
-      effective_model: { provider: "anthropic", model_id: "claude-other", display: "anthropic/claude-other", source: "explicit" },
+      effective_model: {
+        provider: "anthropic",
+        model_id: "claude-other",
+        display: "anthropic/claude-other",
+        source: "explicit",
+      },
     }
 
     // when
@@ -54,7 +60,7 @@ describe("task_output suspension explanation", () => {
     const snapshot = buildTaskSnapshot(parked("daemon_unavailable"), "/tmp/state", NOW)
 
     // then
-    expect(snapshot.suspended?.explanation).toBe("suspended (daemon unavailable)")
+    expect(snapshot.suspended?.explanation).toBe(recoveryPresentation(parked("daemon_unavailable"))?.text)
   })
 
   test("#given a host-session child suspended while a generation drains #when the snapshot is built #then it names the draining host", () => {
@@ -62,7 +68,15 @@ describe("task_output suspension explanation", () => {
     const snapshot = buildTaskSnapshot(parked("host_draining"), "/tmp/state", NOW)
 
     // then
-    expect(snapshot.suspended?.explanation).toBe("suspended (host draining)")
+    expect(snapshot.suspended?.explanation).toBe(recoveryPresentation(parked("host_draining"))?.text)
+  })
+
+  test("#given a child parked by its session quitting #when the snapshot is built #then it names the quit, not a generic restart (senpi#3493)", () => {
+    // given / when
+    const snapshot = buildTaskSnapshot(parked("session_quit"), "/tmp/state", NOW)
+
+    // then
+    expect(snapshot.suspended?.explanation).toBe("resuming (session quit)")
   })
 
   test("#given a parked child with no recorded suspension reason #when the snapshot is built #then the session-resume wording is unchanged", () => {
@@ -70,6 +84,6 @@ describe("task_output suspension explanation", () => {
     const snapshot = buildTaskSnapshot(parked(), "/tmp/state", NOW)
 
     // then
-    expect(snapshot.suspended?.explanation).toBe("suspended (resumes with session)")
+    expect(snapshot.suspended?.explanation).toBe(recoveryPresentation(parked())?.text)
   })
 })

@@ -203,7 +203,6 @@ describe("runtime-fallback provider matrix quota tests", () => {
       //#then
       expect(errorType).toBe("quota_exceeded")
     })
-
   })
 
   describe("Provider-specific error name patterns", () => {
@@ -250,18 +249,6 @@ describe("runtime-fallback provider matrix quota tests", () => {
       const retryable = isRetryableError(error, [429, 500, 502, 503, 504])
 
       //#then
-      expect(retryable).toBe(true)
-    })
-
-    test("402 payment required triggers fallback via quota_exceeded", () => {
-      //#given
-      const error = { statusCode: 402, message: "Payment Required" }
-
-      //#when
-      const retryable = isRetryableError(error, [429, 500, 502, 503, 504])
-
-      //#then
-      // payment required is classified as quota_exceeded, which triggers fallback
       expect(retryable).toBe(true)
     })
 

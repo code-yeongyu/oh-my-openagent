@@ -1,10 +1,26 @@
 import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { readRecords } from "./task-rpc-e2e-helpers.mjs"
-import { killSenpiHost, waitForProcessCompletion, waitForRunningRpcChild } from "./task-rpc-e2e-scenarios.mjs"
+import {
+  killSenpiHost,
+  prepareScenarioSandbox,
+  waitForProcessCompletion,
+  waitForRunningRpcChild,
+} from "./task-rpc-e2e-scenarios.mjs"
+import { remainingTestTime } from "../../../../test-support/test-deadline"
+
+test("the PID-based RPC scenario selects the child-process runner on every platform", () => {
+  const { sandbox } = prepareScenarioSandbox()
+  try {
+    const config = JSON.parse(readFileSync(join(sandbox.cwd, ".omo", "omo.json"), "utf8"))
+    expect(config.task.process_runner).toBe("child-process")
+  } finally {
+    rmSync(sandbox.root, { recursive: true, force: true })
+  }
+})
 
 function makeStateDir() {
   const stateDir = mkdtempSync(join(tmpdir(), "omo-rpc-wait-"))
@@ -113,7 +129,7 @@ test("#given the parent session returned before its child's completion write #wh
     const singleRead = readRecords(stateDir).some((r) => r.status === "completed" && r.execution_mode === "process")
 
     // when: the check starts waiting, and only then does the child's completion land
-    const waiting = waitForProcessCompletion(stateDir, 10_000)
+    const waiting = waitForProcessCompletion(stateDir, remainingTestTime())
     writeRecord(stateDir, { ...runningProcessTask, status: "completed" })
 
     // then: the old single read reported no completion; the wait reports it

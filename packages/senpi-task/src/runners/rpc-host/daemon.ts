@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -28,6 +28,7 @@ import { daemonLaunchOptions, daemonLaunchProfileId } from "./launch-options"
 import { DAEMON_LAUNCH_SPEC_FILENAME, DaemonLaunchSpecError, readDaemonLaunchSpec } from "./launch-spec"
 import { shareDaemonEnsure } from "./daemon-single-flight"
 import { classifyEnsureFailure } from "./ensure-failure"
+import { ensureHostClaimingOwner } from "./owner-claim"
 import { writeStartedShardSidecar } from "./shard-sidecar"
 import { log } from "@oh-my-opencode/utils"
 
@@ -118,7 +119,10 @@ async function ensureTaskDaemonOnce(
     policy: input.policy,
   })
 
-  const running = await host.probeHost({ socket })
+  // The host is launched in input.agentDir and writes its launch key record there (senpi#7568): every probe of it, and
+  // the engine's own ensure, prove it under that dir and no other.
+  const keyRoot = input.agentDir
+  const running = await host.probeHost({ socket, keyRoot })
   const decision = host.decideHostAction(
     {
       protocolVersion: TASK_DAEMON_PROTOCOL_VERSION,
@@ -148,12 +152,14 @@ async function ensureTaskDaemonOnce(
   const request: EnsureHostInput = {
     socket,
     agentDir: input.agentDir,
+    keyRoot,
+    ...(input.owner === undefined ? {} : { owner: "caller" }),
     hostArgs: launch.hostArgs,
     env: launch.env,
     upgrade: launch.upgrade,
     policy: launch.policy,
   }
-  const ensured = await host.ensureHost(request).catch((error: unknown) => {
+  const ensured = await ensureHostClaimingOwner(host, request).catch((error: unknown) => {
     throw new HostUnavailableError(classifyEnsureFailure(error), {
       fallbackAllowed: false,
       detail: sanitize(error),
@@ -163,10 +169,12 @@ async function ensureTaskDaemonOnce(
   // the caller learns what it can do without opening a second connection of its own. That probe is
   // this ensure's last use of the host, so the engine's attach hold (senpi #2242) ends with it: the
   // daemon is transient, and a hold kept for the life of this omo process would stop its idle exit.
-  // Children attach on their own connections; the idle window (minutes) covers the gap.
+  // Children attach on their own connections. For an unowned host the idle window (minutes) covers
+  // the gap; a caller-owned p-shard whose owner has already exited only gets the engine's short
+  // quiescence grace (seconds), so a non-owner ensuring after that exit may find the host gone.
   let answered: SenpiHostProtocolInfo | undefined = running
   try {
-    answered ??= await host.probeHost({ socket: ensured.socket })
+    answered ??= await host.probeHost({ socket: ensured.socket, keyRoot })
   } finally {
     ensured.release?.()
   }
@@ -243,22 +251,26 @@ function loadDaemonLaunchSpec(
 /** omo-native `bun-runtime.js` semantics, POSIX half: this process is bun, or a bun is installed. */
 function bunRuntimeAvailable(env: Readonly<Record<string, string | undefined>>): boolean {
   if (process.versions.bun !== undefined) return true
-  const roots = [env["BUN_INSTALL"] ?? join(homedir(), ".bun"), join(homedir(), ".bun")]
+  const roots = [env["BUN_INSTALL"] ?? join(userHomeDir(), ".bun"), join(userHomeDir(), ".bun")]
   if (roots.some((root) => existsSync(join(root, "bin", "bun")))) return true
   return (env["PATH"] ?? "").split(":").some((entry) => entry !== "" && existsSync(join(entry, "bun")))
 }
 
 function hostUnavailableReason(reason: string): HostUnavailableReason {
-  if (reason === "protocol" || reason === "capability" || reason === "legacy_host" || reason === "engine_mismatch") return reason
+  if (reason === "protocol" || reason === "capability" || reason === "legacy_host" || reason === "engine_mismatch")
+    return reason
   return "engine_refused"
 }
 
 function sanitize(error: unknown): string {
-  const home = homedir()
+  const home = userHomeDir()
   const raw = error instanceof Error ? error.message : String(error)
   const masked = home === "" ? raw : raw.replaceAll(home, "~")
   // Control bytes and stack newlines never reach the operator line the fallback warning carries.
-  const flat = masked.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/ {2,}/g, " ").trim()
+  const flat = masked
+    .replace(/[\u0000-\u001F\u007F]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim()
   return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat
 }
 
