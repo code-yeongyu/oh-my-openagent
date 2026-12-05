@@ -3,6 +3,7 @@ import { detectHeuristicModelFamily } from "../model-capability-heuristics"
 import { parseVariantFromModelID } from "../model-string-parser"
 import type { ModelMetadata, ProviderCache } from "../provider-cache"
 
+import { applyRegistryModelFacts } from "./registry-model-source"
 import {
   readRuntimeModel,
   readRuntimeModelLimitOutput,
@@ -204,6 +205,8 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           : "none"
   const supportsTopPSource: ModelCapabilitiesDiagnostics["supportsTopP"]["source"] =
     runtimeTopP !== undefined ? "runtime" : override?.supportsTopP !== undefined ? "override" : "none"
+  const contextWindowSource: ModelCapabilitiesDiagnostics["contextWindow"]["source"] =
+    snapshotEntry?.limit?.context !== undefined ? snapshotSource : "none"
   const maxOutputTokensSource: ModelCapabilitiesDiagnostics["maxOutputTokens"]["source"] =
     runtimeMaxOutputTokens !== undefined
       ? "runtime"
@@ -223,7 +226,7 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
           : "unknown"
       : "alias-backed"
 
-  return {
+  return applyRegistryModelFacts({
     requestedModelID: canonicalization.requestedModelID,
     canonicalModelID: canonicalization.canonicalModelID,
     family: snapshotEntry?.family ?? heuristicFamily?.family,
@@ -235,6 +238,7 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
       override?.supportsThinking ?? runtimeThinking ?? snapshotEntry?.reasoning ?? heuristicFamily?.supportsThinking,
     supportsTemperature: runtimeTemperature ?? override?.supportsTemperature ?? snapshotEntry?.temperature,
     supportsTopP: runtimeTopP ?? override?.supportsTopP,
+    contextWindow: snapshotEntry?.limit?.context,
     maxOutputTokens: runtimeMaxOutputTokens ?? snapshotEntry?.limit?.output,
     toolCall: runtimeToolCall ?? snapshotEntry?.toolCall,
     modalities: runtimeModalities ?? snapshotEntry?.modalities,
@@ -252,9 +256,10 @@ export function getModelCapabilities(input: GetModelCapabilitiesInput): ModelCap
       supportsThinking: { source: supportsThinkingSource },
       supportsTemperature: { source: supportsTemperatureSource },
       supportsTopP: { source: supportsTopPSource },
+      contextWindow: { source: contextWindowSource },
       maxOutputTokens: { source: maxOutputTokensSource },
       toolCall: { source: toolCallSource },
       modalities: { source: modalitiesSource },
     },
-  }
+  }, input.registryModel)
 }
