@@ -1,4 +1,6 @@
 import { expect } from "bun:test"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 
 import { prepareProcessStartTime, readProcessStartTime } from "./session-summary-process-start"
 
@@ -20,32 +22,34 @@ export async function withLivePid(
   } else {
     expect(writerStartTime).toBeNull()
   }
-  const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(60_000)"], {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], {
     env: process.env,
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "inherit",
+    stdio: ["ignore", "ignore", "inherit"],
   })
+  await once(child, "spawn")
+  const pid = child.pid
+  if (pid === undefined) throw new Error("spawned PID fixture has no process id")
+  const exited = once(child, "exit")
   let stopped = false
   const stop = async () => {
     if (stopped) return
     stopped = true
     child.kill()
-    await child.exited
+    await exited
   }
   try {
-    process.kill(child.pid, 0)
-    const otherStartTime = readProcessStartTime(child.pid)
+    process.kill(pid, 0)
+    const otherStartTime = readProcessStartTime(pid)
     if (hasProcessStartTime) {
       expect(otherStartTime).toBeString()
       expect(otherStartTime).not.toBe(writerStartTime)
     } else {
       expect(otherStartTime).toBeNull()
     }
-    await run(child.pid, writerStartTime, stop)
+    await run(pid, writerStartTime, stop)
     if (!stopped) {
-      process.kill(child.pid, 0)
-      expect(readProcessStartTime(child.pid)).toBe(otherStartTime)
+      process.kill(pid, 0)
+      expect(readProcessStartTime(pid)).toBe(otherStartTime)
     }
   } finally {
     await stop()
