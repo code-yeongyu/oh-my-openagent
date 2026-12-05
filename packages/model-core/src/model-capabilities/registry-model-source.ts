@@ -30,8 +30,9 @@ export function applyRegistryModelFacts(
     next.diagnostics.supportsThinking = { source: "registry" }
     applied = true
   }
-  if (facts.thinkingLevels !== undefined && facts.thinkingLevels.length > 0) {
-    next.variants = [...facts.thinkingLevels]
+  if (facts.thinkingLevels !== undefined) {
+    // An empty list is the registry saying the model has no thinking levels; a fallback must not add some.
+    next.variants = facts.thinkingLevels.length > 0 ? [...facts.thinkingLevels] : undefined
     next.diagnostics.variants = { source: "registry" }
     applied = true
   }
