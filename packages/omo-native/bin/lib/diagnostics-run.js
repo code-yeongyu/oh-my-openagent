@@ -5,6 +5,7 @@
 import { statSync } from "node:fs"
 import { join } from "node:path"
 import { canonicalAgentDir } from "./agent-dir.js"
+import { anthropicSubscriptionFindings } from "./anthropic-subscription-doctor.js"
 import { doctorCoverageFindings } from "./category-coverage.js"
 import { doctorComputerUseFindings } from "./computer-use-doctor.js"
 import { doctorConfigFindings } from "./config-doctor.js"
@@ -121,6 +122,15 @@ async function daemonSection(ports, pluginRoot) {
 /** The npm install reaches its engine's host CLI by default; the compiled entry passes itself as the engine. */
 const NPM_DAEMON_ENGINE = { run: engineHostCall }
 
+/** @param {RunPorts} ports */
+function lane(ports) {
+  return {
+    ...(ports.env === undefined ? {} : { env: ports.env }),
+    ...(ports.homeDir === undefined ? {} : { home: ports.homeDir }),
+    ...(ports.now === undefined ? {} : { now: ports.now }),
+  }
+}
+
 /** @param {Inventory} inventory */
 function setupFindings(inventory) {
   return needsSetupSuggestion(inventory)
@@ -163,6 +173,7 @@ async function npmFindings(ports) {
     ...npmVersionFindings(engine.engine, ports),
     ...migrationReport(ports, updateTarget().command),
     ...settingsFindings(ports.env, ports.homeDir),
+    ...anthropicSubscriptionFindings(lane(ports)),
     ...config,
     ...piConfigReport({ env: ports.env, homeDir: ports.homeDir }),
     ...processes.stale,
@@ -203,6 +214,7 @@ async function compiledFindings(install, ports) {
     ...(await daemonSection(ports, pluginRoot)),
     ...migrationReport({ ...ports, standalone: true }, null),
     ...settingsFindings(),
+    ...anthropicSubscriptionFindings(lane(ports)),
     ...sources.config(),
     ...piConfigReport({ env: ports.env, homeDir: ports.homeDir }),
     ...(await processFindings(ports)).stale,
