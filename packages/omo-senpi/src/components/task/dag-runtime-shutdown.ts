@@ -56,6 +56,6 @@ export function createShutdownPause(ports: {
     for (const [runId, owned] of retiring) {
       if (schedulers.get(runId) === owned) schedulers.delete(runId)
     }
-    if (sessionId !== undefined) ports.recovery.pauseRunsForShutdown(sessionId, held)
+    if (sessionId !== undefined) await ports.recovery.pauseRunsForShutdown(sessionId, held)
   }
 }

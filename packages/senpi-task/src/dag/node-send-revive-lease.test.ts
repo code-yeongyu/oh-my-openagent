@@ -20,13 +20,13 @@ describe("DAG send that revives a child of a run this host does not hold", () =>
     const run = sendRun(cleanupRoots, ["a", "b"], {
       wrap: (base) => ({
         ...base,
-        withRunLock: (lockedRunId, operation) => {
+        withAsyncJournalLock: (lockedRunId, operation) => {
           if (!raced && lockedRunId === runId) {
             raced = true
             const record = base.readCheckpoint<Leased>(runId)
             if (record !== null) base.writeCheckpoint(runId, { ...record, leaseHolderPid: LIVE_THIRD_HOST })
           }
-          return base.withRunLock(lockedRunId, operation)
+          return base.withAsyncJournalLock(lockedRunId, operation)
         },
       }),
     })

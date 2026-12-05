@@ -75,14 +75,14 @@ describe("DAG recovery lease across a shutdown retirement", () => {
     ])
 
     // and then - the shutdown pause moves the lease to the previous holder in the same write
-    thisHost.pauseRunsForShutdown(parentSessionId)
+    await thisHost.pauseRunsForShutdown(parentSessionId)
     const handedOver = store.readCheckpoint<Leased>(runId)
     expect(handedOver?.status).toBe("paused")
     expect(handedOver?.leaseHolderPid).toBeUndefined()
     expect(handedOver?.previousLeaseHolderPid).toBe(THIS_HOST_PID)
   })
 
-  test("#given a run this host would pause for shutdown #when another host claims it the moment before the pause #then this host's shutdown leaves it to that host", () => {
+  test("#given a run this host would pause for shutdown #when another host claims it the moment before the pause #then this host's shutdown leaves it to that host", async () => {
     // given - another live host's claim lands when this host next takes the run lock
     const directory = fs.mkdtempSync(join(tmpdir(), "senpi-dag-shutdown-race-"))
     cleanupRoots.push(directory)
@@ -93,19 +93,19 @@ describe("DAG recovery lease across a shutdown retirement", () => {
     let raced = false
     const store = {
       ...base,
-      withRunLock: <T>(lockedRunId: typeof runId, operation: () => T): T => {
+      withAsyncJournalLock: <T>(lockedRunId: typeof runId, operation: () => T): T | Promise<T> => {
         if (!raced && lockedRunId === runId) {
           raced = true
           const record = base.readCheckpoint<Leased>(runId)
           if (record !== null) base.writeCheckpoint(runId, { ...record, leaseHolderPid: OTHER_HOST_PID })
         }
-        return base.withRunLock(lockedRunId, operation)
+        return base.withAsyncJournalLock(lockedRunId, operation)
       },
     }
     const eventsBefore = base.readEvents(runId, 0, { limit: 500 }).events.length
 
     // when
-    createDagRecovery({
+    await createDagRecovery({
       store,
       taskManager: new LongRunningTaskManager(),
       hostPid: THIS_HOST_PID,

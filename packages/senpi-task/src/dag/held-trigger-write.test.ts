@@ -31,9 +31,9 @@ async function stoppedRunWithChangeAtTheWrite(change: (current: Leased) => Lease
   const store = new Proxy(run.fixture.store, {
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target)
-      if (property !== "withRunLock" || typeof value !== "function")
+      if (property !== "withJournalLock" || typeof value !== "function")
         return typeof value === "function" ? value.bind(target) : value
-      return (...args: Parameters<DagFileStore["withRunLock"]>) => {
+      return (...args: Parameters<DagFileStore["withJournalLock"]>) => {
         if (armed) {
           armed = false
           const current = run.read()
