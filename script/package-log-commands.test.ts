@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { markerLine, splitFragment } from "./package-log-blocks.ts"
 import { removeTempRoot } from "./remove-temp-root.ts"
+import { cliClosureCopier } from "./scratch-cli-closure.ts"
 
 // Each case spawns git and bun several times (about 4 s alone), so it gets a budget above bun's 5 s default.
 const SPAWN_TIMEOUT_MS = 30_000
@@ -12,7 +13,7 @@ const SPAWN_TIMEOUT_MS = 30_000
 // fails naming that step and its time (never passes on a killed child's null status), and afterEach can still remove its
 // directory (#13366).
 const STEP_TIMEOUT_MS = 20_000
-const SCRIPT_DIR = import.meta.dir
+const copyClis = cliClosureCopier(["stamp-release-changelog.ts", "changelog-fragments-cli.ts", "check-pr-changelog.ts"])
 const LOG = "packages/omo-senpi/changes.md"
 const ENV = {
   ...process.env,
@@ -65,10 +66,7 @@ const scratch = () => {
   git(dir, "init", "-q", "-b", "dev")
   // A runner's global core.autocrlf=true (windows-latest) would check files out with CRLF; the expectations are bytes.
   git(dir, "config", "core.autocrlf", "false")
-  // The commands run from this copy of script/ (500+ files); none of them reads it through git, and staging it made the
-  // base commit take most of the case's budget on windows-latest (#13366), so the copy stays out of the index.
-  writeFileSync(join(dir, ".git", "info", "exclude"), "/script/\n")
-  cpSync(SCRIPT_DIR, join(dir, "script"), { recursive: true, filter: (p) => !p.includes("node_modules") })
+  copyClis(dir)
   mkdirSync(join(dir, "packages/omo-senpi"), { recursive: true })
   mkdirSync(join(dir, "changes/unreleased"), { recursive: true })
   writeFileSync(join(dir, LOG), "# omo-senpi changes\n\n## 2026-10-01 - old\n")

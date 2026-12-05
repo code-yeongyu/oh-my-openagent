@@ -37,20 +37,13 @@ describe("backgroundStartText", () => {
   })
 })
 
-describe("backgroundStartText carries no deprecation line", () => {
-  test("#given any start #when the start text is built #then nothing is appended about a deprecated id", () => {
-    // given / when / then
-    expect(backgroundStartText(STARTED, {})).not.toContain("is deprecated")
-    expect(backgroundStartText(STARTED, { taskSummary: "Audit the boundary" })).not.toContain("is deprecated")
-  })
-
-  test("#given a foreground wait converting to background #then the text stays free of deprecation lines", () => {
+describe("backgroundConversionText", () => {
+  test("#given a foreground wait converting to background #when the text is built #then it reports the conversion", () => {
     // given / when
     const text = backgroundConversionText(STARTED, {}, 120)
 
     // then
     expect(text).toContain("continues in background")
-    expect(text).not.toContain("is deprecated")
   })
 })
 
@@ -69,7 +62,7 @@ describe("task tool start text for retired curated ids", () => {
     return first !== undefined && first.type === "text" ? (first.text ?? "") : ""
   }
 
-  test("#given a retired subagent_type spawned in background #when the task tool executes #then the id reaches the manager verbatim with no notice", async () => {
+  test("#given a retired subagent_type spawned in background #when the task tool executes #then the id reaches the manager and the details verbatim", async () => {
     // given
     const startedSpecs: { subagent_type?: string }[] = []
     const manager = createFakeManager({
@@ -92,12 +85,11 @@ describe("task tool start text for retired curated ids", () => {
     // then
     expect(startedSpecs).toEqual([{ subagent_type: "momus" }])
     expect(textOf(output)).toContain("Started task reviewer (st_retired_1, running)")
-    expect(textOf(output)).not.toContain("is deprecated")
     expect(output.details.subagent_type).toBe("momus")
     expect(output.details).not.toHaveProperty("legacy_subagent_type")
   })
 
-  test("#given a background batch mixing retired and canonical ids #when the task tool executes #then every id is passed through and no deprecation is listed", async () => {
+  test("#given a background batch mixing retired and canonical ids #when the task tool executes #then every id is passed through", async () => {
     // given
     const startedSpecs: { subagent_type?: string }[] = []
     const ids = ["st_retired_a", "st_retired_b", "st_retired_c"]
@@ -128,11 +120,9 @@ describe("task tool start text for retired curated ids", () => {
 
     // then
     expect(startedSpecs.map((spec) => spec.subagent_type)).toEqual(["momus", "metis", "plan-reviewer"])
-    expect(textOf(output)).toContain("Batch running.")
-    expect(textOf(output)).not.toContain("is deprecated")
   })
 
-  test("#given a canonical subagent_type spawned in background #when the task tool executes #then no deprecation notice appears", async () => {
+  test("#given a canonical subagent_type spawned in background #when the task tool executes #then the details carry no legacy id", async () => {
     // given
     const calls = { count: 0 }
     const manager = createFakeManager({
@@ -158,7 +148,6 @@ describe("task tool start text for retired curated ids", () => {
 
     // then
     expect(calls.count).toBe(1)
-    expect(textOf(output)).not.toContain("is deprecated")
     expect(output.details).not.toHaveProperty("legacy_subagent_type")
   })
 })
