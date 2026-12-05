@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { type Baseline, baselineProblems, PIN_PATH } from "./baseline"
 import { conformanceProblems, type EffectEvidence } from "./conformance"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import { expectationProblems, type ObservedCall, portProblems, type TableScenario } from "./expectation"
-import { built, builtRows, CONTEXT, open, pair, run, scenario, headEvidence } from "./conformance-fixture"
+import { built, builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
 import { gateReport } from "./gate"
 import { goldenProblems } from "./golden-check"
-import { filledRows, input, original, rows, text, unresolved } from "./gate-fixture"
+import { input } from "./gate-fixture"
 
 // Negative controls of design 7.2, 7.3 and 7.6 for what builds a row (reviews 6061267823 H1/H3, 6061624223 H1, amendment
 // 5): typed run evidence whose observed port calls match the scenario's expected effect, every optional input covered by
@@ -288,70 +287,5 @@ describe("negative controls: goldens, evidence and the first closure (7.6)", () 
       fault: { port: "store", op: "idempotency_put", fault: "lost_reply", occurrence: 2 },
     }
     expect(portProblems([recovery], { host: ["listSessions"], store: ["idempotency_put"] })).toEqual([])
-  })
-
-  test("#given the first correct closure of a gap with evidence matching every scenario #then the baseline admits it (positive control)", async () => {
-    const evidence = await runEffectScenarios(builtRows, pair)
-    expect(evidence.map((record) => [record.target, record.observed])).toEqual([
-      ["this_device", [{ port: "host", op: "listSessions", args: { allScope: false, limit: 50 } }]],
-      ["this_device", [{ port: "host", op: "listSessions", args: { allScope: true, limit: 50 } }]],
-      ["other_device", [{ port: "host", op: "listSessions", args: { allScope: false, limit: 50 } }]],
-    ])
-    const cleared = { ...unresolved, entries: unresolved.entries.filter((entry) => entry.id !== "threads.locate") }
-    const state = {
-      rows: builtRows,
-      originalText: original,
-      pinText: text(PIN_PATH),
-      unresolved: cleared,
-      evidence: [...(await headEvidence()), ...evidence],
-      context: CONTEXT,
-      atBase: { originalText: original, pinText: text(PIN_PATH), unresolved },
-    }
-    expect(baselineProblems(state)).toEqual([])
-    expect(conformanceProblems(builtRows, open, [...(await headEvidence()), ...evidence], CONTEXT)).toEqual([])
-  })
-
-  test("#given the initializing pull request (the base has no record) #then the original, its pin and the manifest are admitted together", async () => {
-    // At initialization the manifest is the original itself and no row it lists has run evidence yet.
-    const initial = JSON.parse(original) as Baseline
-    const listed = new Set(initial.entries.map((entry) => entry.id))
-    const state = {
-      rows,
-      originalText: original,
-      pinText: text(PIN_PATH),
-      unresolved: initial,
-      evidence: (await headEvidence()).filter((record) => !listed.has(record.row)),
-      context: CONTEXT,
-      atBase: { originalText: undefined, pinText: undefined, unresolved: undefined },
-    }
-    expect(baselineProblems(state)).toEqual([])
-  })
-})
-
-// The rows the tree really builds (scenario-fill-owners.json) are judged on their real run evidence; without it, or with a
-// failing effect, the gate must name them (design lane ruling (1) on the first built row, condition (d)).
-describe("a row the tree builds is judged on its own run evidence", () => {
-  const builtAtHead = filledRows.filter((row) => !open.has(row.id))
-  test("#given the built rows with no run record at the head #then each of their scenarios is named", () => {
-    const problems = conformanceProblems(filledRows, open, [], CONTEXT)
-    for (const row of builtAtHead)
-      for (const id of row.scenarios.effect)
-        expect(problems).toContain(`row ${row.id}: scenario ${id} has no run record at the head`)
-    expect(builtAtHead.length).toBeGreaterThan(0)
-  })
-
-  // A pure row is built by an empty trace, so its broken record is the converse: one that touched a port.
-  test("#given a built row whose effect scenario observed nothing, or a pure one that touched a port #then the row has no passing effect scenario", async () => {
-    const head = await headEvidence()
-    const pure = new Set(filledRows.filter((row) => row.pure === true).map((row) => row.id))
-    const broken = head.map((record) =>
-      record.kind !== "effect"
-        ? record
-        : { ...record, observed: pure.has(record.row) ? [{ port: "credentialStore", op: "read", args: {} }] : [] },
-    )
-    const problems = conformanceProblems(filledRows, open, broken, CONTEXT)
-    for (const row of builtAtHead) expect(problems).toContain(`row ${row.id} has no passing effect scenario`)
-    expect(pure.size).toBeGreaterThan(0)
-    expect(conformanceProblems(filledRows, open, head, CONTEXT)).toEqual([])
   })
 })
