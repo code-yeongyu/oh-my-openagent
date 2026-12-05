@@ -10,6 +10,7 @@ import type * as ReopenParked from "./reopen-parked"
 import type * as HolderRetire from "./holder-retire"
 import type * as CloseLocated from "../control/close-located"
 import type * as ListCandidates from "../tools/list-candidates"
+import type * as Harnesses from "../tools/harnesses"
 import type { SessionControl } from "../control/port"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
@@ -26,6 +27,7 @@ type Runtime = Pick<
   Pick<typeof HolderRetire, "holderPort"> &
   Pick<typeof CloseLocated, "closeLocated"> &
   Pick<typeof ListCandidates, "listCandidates"> &
+  Pick<typeof Harnesses, "omoHarnesses"> &
   Pick<typeof MonitorSource, "createRemoteMonitorSource" | "resolveMonitorTarget">
 
 // The cross-device half ships in the thread client sidecar (`#omo-thread-client-runtime`), which every thread
@@ -38,6 +40,9 @@ export const readReceipt = async (...args: Parameters<Runtime["readReceipt"]>) =
   await (await runtime()).readReceipt(...args)
 export const listCandidates = async (...args: Parameters<Runtime["listCandidates"]>) =>
   await (await runtime()).listCandidates(...args)
+/** FAP `harnesses` (#15871) loads with the sidecar: its engine read and capability table stay out of `omo.js`. */
+export const omoHarnesses = async (...args: Parameters<Runtime["omoHarnesses"]>) =>
+  await (await runtime()).omoHarnesses(...args)
 export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
   await (await runtime()).planCreate(...args)
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>

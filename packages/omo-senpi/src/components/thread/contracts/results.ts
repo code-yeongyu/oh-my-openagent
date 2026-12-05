@@ -529,3 +529,4 @@ export type ThreadToolResult =
   | ThreadSetModelResult
   | ThreadSetReasoningResult
   | ThreadArchiveResult
+  | import("./harnesses").HarnessesResult
