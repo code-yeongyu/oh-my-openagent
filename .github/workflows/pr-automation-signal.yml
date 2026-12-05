@@ -5,8 +5,6 @@ name: PR Automation Signal
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
-  pull_request_review:
-    types: [submitted]
 
 permissions:
   contents: read

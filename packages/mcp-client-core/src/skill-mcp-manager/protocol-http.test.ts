@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
 import { SkillMcpManager } from "./manager"
+import { ModernParameterHeaders, ParameterHeaderValidationError } from "./parameter-headers"
+import { createProtocolHttpFetch } from "./protocol-http-fetch"
 
 test("default skill HTTP client sends modern routing headers and terminates input-required operations", async () => {
   const requests: { method: string; headers: Headers; params?: Record<string, unknown> }[] = []
@@ -103,6 +105,122 @@ test("HTTP 400 UnsupportedProtocolVersion falls back to legacy initialization", 
       ),
     ).toEqual([])
     expect(methods).toEqual(["server/discover", "tools/list", "initialize", "notifications/initialized", "tools/list"])
+  } finally {
+    await manager.disconnectAll()
+    await server.stop(true)
+  }
+})
+
+// omo#11406: a body this layer cannot parse stays the server's HTTP answer instead of a thrown parse error.
+test("unparseable request and error bodies pass through as the server's answer", async () => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => new Response("{not json", { status: 400, headers: { "Content-Type": "application/json" } }),
+  })
+  const modern = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/list",
+    params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+  })
+  try {
+    for (const body of ["not json", "null", modern]) {
+      const response = await createProtocolHttpFetch(new ModernParameterHeaders())(server.url, { method: "POST", body })
+      expect(response.status).toBe(400)
+      expect(await response.text()).toBe("{not json")
+    }
+  } finally {
+    await server.stop(true)
+  }
+})
+
+function modernToolServer(
+  listTools: () => unknown[],
+  answerCall: (headers: Headers, id: number | string) => Response | undefined,
+) {
+  const log: { method: string; headers: Headers }[] = []
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "POST") return new Response(null, { status: 405 })
+      const message = (await request.json()) as { id: number | string; method: string }
+      log.push({ method: message.method, headers: request.headers })
+      if (message.method === "tools/call") {
+        const rejection = answerCall(request.headers, message.id)
+        if (rejection) return rejection
+      }
+      const result =
+        message.method === "server/discover"
+          ? { resultType: "complete", supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+          : message.method === "tools/list"
+            ? { resultType: "complete", tools: listTools() }
+            : { resultType: "complete", content: [] }
+      return Response.json({ jsonrpc: "2.0", id: message.id, result })
+    },
+  })
+  return { server, log }
+}
+
+const regionTool = {
+  name: "regional",
+  inputSchema: { type: "object", properties: { region: { type: "string", "x-mcp-header": "Region" } } },
+}
+
+test("modern tools/call mirrors x-mcp-header arguments and drops tools with invalid annotations", async () => {
+  const duplicate = {
+    name: "duplicate",
+    inputSchema: {
+      type: "object",
+      properties: { a: { type: "string", "x-mcp-header": "A" }, b: { type: "string", "x-mcp-header": "a" } },
+    },
+  }
+  const { server, log } = modernToolServer(
+    () => [regionTool, duplicate],
+    () => undefined,
+  )
+  const manager = new SkillMcpManager()
+  const info = { serverName: "headers", skillName: "test", sessionID: "http" }
+  const context = { skillName: "test", config: { url: server.url.href } }
+  try {
+    expect((await manager.listTools(info, context)).map((tool) => tool.name)).toEqual(["regional"])
+    for (const region of ["eu", null, "z\u00fcrich"]) await manager.callTool(info, context, "regional", { region })
+    const calls = log.filter((entry) => entry.method === "tools/call").map((entry) => entry.headers)
+    expect(calls[0]?.get("Mcp-Param-Region")).toBe("eu")
+    expect(calls[1]?.has("Mcp-Param-Region")).toBe(false)
+    expect(calls[2]?.get("Mcp-Param-Region")).toBe(`=?base64?${Buffer.from("z\u00fcrich").toString("base64")}?=`)
+    await expect(manager.callTool(info, context, "regional", { region: 5 })).rejects.toBeInstanceOf(
+      ParameterHeaderValidationError,
+    )
+    expect(log.filter((entry) => entry.method === "tools/call")).toHaveLength(3)
+  } finally {
+    await manager.disconnectAll()
+    await server.stop(true)
+  }
+})
+
+test("a HeaderMismatch answer re-lists the tools once and resends the call with the new header", async () => {
+  let lists = 0
+  const { server, log } = modernToolServer(
+    () => (lists++ === 0 ? [{ name: "regional", inputSchema: { type: "object" } }] : [regionTool]),
+    (headers, id) =>
+      headers.get("Mcp-Param-Region") === "eu"
+        ? undefined
+        : Response.json({ jsonrpc: "2.0", id, error: { code: -32020, message: "Header mismatch" } }, { status: 400 }),
+  )
+  const manager = new SkillMcpManager()
+  const info = { serverName: "mismatch", skillName: "test", sessionID: "http" }
+  const context = { skillName: "test", config: { url: server.url.href } }
+  try {
+    await manager.listTools(info, context)
+    const result = await manager.callTool(info, context, "regional", { region: "eu" })
+    expect(result.content).toEqual([])
+    expect(log.map((entry) => entry.method)).toEqual([
+      "server/discover",
+      "tools/list",
+      "tools/call",
+      "tools/list",
+      "tools/call",
+    ])
   } finally {
     await manager.disconnectAll()
     await server.stop(true)

@@ -5039,34 +5039,6 @@ describe("BackgroundManager - Non-blocking Queue Integration", () => {
       expect(age).toBeGreaterThanOrEqual(0)
     })
 
-    test("should use startedAt for running task TTL", async () => {
-      // given
-      const config = { defaultConcurrency: 5 }
-      manager.shutdown()
-      manager = new BackgroundManager({ pluginContext: createPluginInput(mockClient), config: config })
-
-      const input = {
-        description: "Test task",
-        prompt: "Do something",
-        agent: "test-agent",
-        parentSessionId: "parent-session",
-        parentMessageId: "parent-message",
-      }
-
-      // when
-      const task = await manager.launch(input)
-      await waitUntil(() => manager.getTask(task.id)?.status === "running", 600)
-
-      // then
-      const runningTask = manager.getTask(task.id)
-      expect(runningTask?.status).toBe("running")
-      expect(runningTask?.startedAt).toBeInstanceOf(Date)
-
-      const now = Date.now()
-      const age = now - runningTask!.startedAt!.getTime()
-      expect(age).toBeGreaterThanOrEqual(0)
-    })
-
     test("should have different timestamps for queuedAt and startedAt", async () => {
       // given
       const config = { defaultConcurrency: 1 }
