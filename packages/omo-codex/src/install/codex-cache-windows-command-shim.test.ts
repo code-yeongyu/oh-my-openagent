@@ -57,7 +57,7 @@ for (const config of ["quoted-node-path", "without-node-path", "missing-config",
       if (runtime === null) throw new Error("expected generated runtime wrapper")
       const commands = await linkCachedPluginBins({ pluginRoot, binDir, platform: "win32" })
       expect(commands).toHaveLength(3)
-      const env = { ...process.env, CODEX_HOME: codexHome, OMO_RUNTIME: "node" }
+      const env: Record<string, string | undefined> = { ...process.env, CODEX_HOME: codexHome, OMO_RUNTIME: "node" }
       for (const key of Object.keys(env)) {
         const upper = key.toUpperCase()
         if (upper === "NODE_REPL_NODE_PATH" || (config === "bang-node-path" && upper === "PATH"))

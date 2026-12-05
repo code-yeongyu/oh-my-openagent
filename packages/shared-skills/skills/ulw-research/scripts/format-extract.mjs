@@ -14,7 +14,7 @@ import { extname } from "node:path"
 import { cssFacts } from "./format-extract-css.mjs"
 import { parseHtml, proseText } from "./html-lite.mjs"
 
-export const UNSUPPORTED_MESSAGE = "unsupported: point at the HTML or Markdown source"
+const UNSUPPORTED_MESSAGE = "unsupported: point at the HTML or Markdown source"
 export const FETCH_TIMEOUT_MS = 15_000
 
 const S_MARKER = /\[S\d+\]/
