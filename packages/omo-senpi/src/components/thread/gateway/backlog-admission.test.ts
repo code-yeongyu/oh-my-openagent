@@ -186,10 +186,13 @@ describe("omo#14428 target backlog admission", () => {
     })
   })
 
-  test("#given one sender repeats an alert under one collapse key 100 times while the session is busy #then at most one of them is undelivered", async () => {
+  test("#given one sender repeats an alert under one collapse key while the session is busy #then at most one of them is undelivered", async () => {
     const { h, lead, sender } = seat()
     const results: GatewayDeliveryResult[] = []
-    for (let index = 0; index < 100; index++) {
+    // The busy runtime takes the first send; from the second on every repeat is absorbed by it (store-ops
+    // collapseEarlier), and no window the 3-minute spacing crosses (pair bucket, queued TTL) depends on the count.
+    // Each send is two fsynced store commits, so a longer run costs only real I/O and timed out under load (#15037).
+    for (let index = 0; index < 12; index++) {
       results.push(
         await send(sender, `Q unanswered for ${index * 3} min`, {
           collapse_key: "slack:C1:1700000000.1",

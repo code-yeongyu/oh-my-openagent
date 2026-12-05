@@ -36,8 +36,10 @@ export function isInfrastructureFailure(task: TaskRecord): boolean {
     case "session-teardown-failed":
     case "depth-exceeded":
     case "model_unavailable":
+    case "usage_limit":
     case "tools_unavailable":
     case "model_chain_exhausted":
+    case "async_work_pending":
     case undefined:
       return false
     default:

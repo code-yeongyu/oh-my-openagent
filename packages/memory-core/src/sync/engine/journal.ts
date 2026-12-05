@@ -69,6 +69,9 @@ export interface HeldItems {
  * whether it landed is decidable on any resume: a write landed iff its staged file is gone; a
  * delete landed iff its staged file exists (the working file was moved there, or a marker was
  * written when there was no file). `frontier` is the item doc's version the text was rendered at.
+ * `path` is the on-disk spelling the render landed at: after a delete landed, the file is gone,
+ * so a resume can no longer resolve that spelling from the tree, and staging must use the
+ * recorded one instead (#12158 item 2). Records an older build wrote carry no `path`.
  */
 export interface RenderRecord {
   readonly seq: number
@@ -76,6 +79,7 @@ export interface RenderRecord {
   readonly frontier: string
   readonly hash: string
   readonly text: string | null
+  readonly path?: string
 }
 
 export interface EngineState {
@@ -109,6 +113,8 @@ export interface EngineState {
    * an older build wrote. The account feed carries every space, so a cursor is only valid in its own.
    */
   readonly space: string | null
+  /** The account whose chain this journal synced (#14481); null in a journal an older build wrote. */
+  readonly account: string | null
 }
 
 const EMPTY_STATE: EngineState = {
@@ -124,7 +130,17 @@ const EMPTY_STATE: EngineState = {
   updatedWhileOffline: null,
   peer: null,
   space: null,
+  account: null,
 }
+
+/**
+ * Written beside the state since the offline count means what engine.ts says (#14121): an older build wrote
+ * `updatedWhileOffline` after every catch-up, so a state without this version holds a count that is not an offline
+ * count, and it is dropped the first time an upgraded engine reads it (#14150).
+ */
+const OFFLINE_COUNT_VERSION = 2
+
+type StoredState = Partial<EngineState> & { readonly offlineCountVersion?: number }
 
 export class SyncJournal {
   readonly dir: string
@@ -140,12 +156,17 @@ export class SyncJournal {
 
   async state(): Promise<EngineState> {
     // A state written by an older build lacks newer fields; they read as their empty value.
-    return { ...EMPTY_STATE, ...(await readJson(join(this.dir, "state.json"), EMPTY_STATE)) }
+    const { offlineCountVersion, ...stored } = await readJson<StoredState>(join(this.dir, "state.json"), EMPTY_STATE)
+    return {
+      ...EMPTY_STATE,
+      ...stored,
+      ...(offlineCountVersion === OFFLINE_COUNT_VERSION ? {} : { updatedWhileOffline: null }),
+    }
   }
 
   async updateState(patch: Partial<EngineState>): Promise<EngineState> {
     const next = { ...(await this.state()), ...patch }
-    await writeJson(join(this.dir, "state.json"), next)
+    await writeJson(join(this.dir, "state.json"), { ...next, offlineCountVersion: OFFLINE_COUNT_VERSION })
     return next
   }
 
@@ -169,7 +190,10 @@ export class SyncJournal {
       log?.("sync: journal belongs to another memory space; retiring it and adopting the working tree")
       await this.retire()
     }
-    if (owner !== peer || state.space !== space || otherSpace) await this.updateState({ peer, space })
+    // The account stamp is the device's sign-in, not the retired journal's content: a fresh journal keeps it, or an
+    // offline restart would ask whose memory this is (#14491 review r9 Opus L1).
+    if (owner !== peer || state.space !== space || otherSpace)
+      await this.updateState({ peer, space, account: state.account })
     return otherSpace && !otherPeer
   }
 
