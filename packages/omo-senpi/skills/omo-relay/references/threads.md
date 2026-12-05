@@ -24,12 +24,11 @@ Use the `thread` value of a list row. Each of these forms also found the thread:
 |---|---|---|
 | The `thread` value | found | found |
 | The thread's name | found | found |
-| The first 8 hex characters of the id | found | found |
 | `here/<thread name>` | found | |
 | `<device name>/<thread name>` or `<device name>/<thread value>` | | found |
 | `<first 6 of the device id>/<thread name>` or `/<thread value>` | | found |
 
-A name or a prefix has to be unique among the threads it is matched against. Put a device in front when you know where the thread lives: the lookup then asks that device only, and a miss names it. A thread outside this session's workspace also needs `all_scope: true` on every call; without it the call answers `scope_denied`.
+A name has to be unique among the threads it is matched against. Pass the full `thread` value: threads opened within about a minute of each other share their first characters. Put a device in front when you know where the thread lives: the lookup then asks that device only, and a miss names it. A thread outside this session's workspace also needs `all_scope: true` on every call; without it the call answers `scope_denied`.
 
 ## Create, read, send
 
