@@ -41,7 +41,8 @@ function bundle(path: string): string {
 describe("the refusal and guidance texts ship only in the thread client sidecar", () => {
   it("#given the built sidecar #when each template's probe is looked up #then every probe is there", () => {
     const sidecar = bundle(SIDECAR)
-    expect(probes.length).toBeGreaterThan(50)
+    // dev's tables give 47 probes; #14951's control templates (B1a) add more.
+    expect(probes.length).toBeGreaterThan(40)
     expect(probes.filter(({ probe }) => !sidecar.includes(probe)).map(({ id }) => id)).toEqual([])
   })
 
