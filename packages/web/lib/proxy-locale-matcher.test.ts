@@ -98,7 +98,9 @@ describe("installer script paths on omo.dev", () => {
   // Next.js runs the proxy only for paths the exported matcher accepts: a literal entry, or the generic
   // pattern, which excludes every path with a dot. Checked on the exported value, not the source text.
   const matcherAccepts = (path: string) =>
-    config.matcher.some((entry) => entry === path || (entry.startsWith("/(") && new RegExp(`^${entry}$`).test(path)))
+    config.matcher.some(
+      (entry) => entry === path || (entry.startsWith("/(") && new RegExp(`^${entry}$`).test(path)),
+    )
 
   test.each(["/install", "/install.sh", "/install.ps1"])(
     "#given the active matcher #when %s is requested #then the proxy runs for it",
