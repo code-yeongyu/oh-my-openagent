@@ -16,7 +16,10 @@ async function repoState(repo: string): Promise<{ config: string; refs: string }
 test("fixture repositories never write into a git repository that encloses TMPDIR", async () => {
   // Given a scratch repository with one commit, and TMPDIR pointing at a directory inside its worktree.
   const enclosing = await tempDir("memory-enclosing-repo-")
-  for (const argv of [["git", "init", "-q", "-b", "main"], ["git", "config", "commit.gpgsign", "false"]]) {
+  for (const argv of [
+    ["git", "init", "-q", "-b", "main"],
+    ["git", "config", "commit.gpgsign", "false"],
+  ]) {
     expect((await run(argv, enclosing)).code).toBe(0)
   }
   await writeFile(join(enclosing, "README.md"), "enclosing\n")

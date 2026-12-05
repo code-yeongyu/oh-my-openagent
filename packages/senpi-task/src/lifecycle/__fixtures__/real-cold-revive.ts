@@ -67,6 +67,8 @@ export async function realColdRevive(
   trace?.mark("senpi_loaded")
   const root = mkdtempSync(join(tmpdir(), "omp-item9-real-"))
   const agentDir = join(root, "agent")
+  const childTmp = join(root, "child-tmp")
+  mkdirSync(childTmp, { recursive: true })
   mkdirSync(agentDir)
   const requestStarted = Promise.withResolvers<string>()
   const releaseResponse = Promise.withResolvers<void>()
@@ -240,6 +242,8 @@ export async function realColdRevive(
       env: {
         PATH: process.env.PATH,
         HOME: root,
+        // The child's temp files stay in this test's root, never the machine's shared temp dir.
+        TMPDIR: childTmp,
         ...NO_TRANSPILER_CACHE,
         ...(trace === undefined ? {} : SENPI_PHASE_TIMINGS),
         SENPI_CODING_AGENT_DIR: agentDir,

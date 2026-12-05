@@ -9,5 +9,6 @@ export function installGitDiscoveryCeiling(): void {
   const root = tmpdir()
   const ceilings = [...new Set([root, realpathSync.native(root)])].join(delimiter)
   const existing = process.env.GIT_CEILING_DIRECTORIES
-  process.env.GIT_CEILING_DIRECTORIES = existing === undefined || existing === "" ? ceilings : `${ceilings}${delimiter}${existing}`
+  process.env.GIT_CEILING_DIRECTORIES =
+    existing === undefined || existing === "" ? ceilings : `${ceilings}${delimiter}${existing}`
 }
