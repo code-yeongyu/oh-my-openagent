@@ -48,3 +48,9 @@ export type {
 } from "@oh-my-opencode/device-service-core"
 // The thread client sidecar's port and client (#omo-thread-client-runtime, live-surface.ts).
 export { remoteClient, remoteSessionsPort } from "./port/thread-runtime"
+export {
+  type PendingDeviceServiceUpdate,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_DISABLED_NOTICE,
+  type WindowsTaskState,
+} from "../../../../device-service-core/src/service-diagnostics"

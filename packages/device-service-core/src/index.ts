@@ -35,3 +35,11 @@ export { DEVICE_SERVICE_VERSION } from "./pin.ts"
 export { type AgentDirRegistrant, type RegistrantEvent, startAgentDirRegistrant } from "./registrant.ts"
 export { realTimers, type Timers } from "./timers.ts"
 export { deviceServiceHost } from "./release/acquire.ts"
+export {
+  type PendingDeviceServiceUpdate,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_DISABLED_NOTICE,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  type WindowsTaskState,
+} from "./service-diagnostics.ts"
+export { queryWindowsRelayTask } from "./windows-task-query.ts"

@@ -1,3 +1,4 @@
+import { queryWindowsRelayTask } from "../device-service-core/src/windows-task-query"
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
@@ -97,11 +98,14 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
     }
   }
   const localUnits = parsed.command === "status" ? await dependencies.coldWake.status() : undefined
+  const windowsTaskState =
+    dependencies.windowsTaskState ?? (parsed.command === "status" ? queryWindowsRelayTask() : undefined)
   const code = await runLocalRemoteVerb(
     {
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
+      ...(windowsTaskState === undefined ? {} : { windowsTaskState }),
     },
     parsed,
   )
