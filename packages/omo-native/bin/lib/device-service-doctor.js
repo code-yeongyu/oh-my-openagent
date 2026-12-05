@@ -35,8 +35,13 @@ export async function deviceServiceDoctorFindings(options = {}) {
       finding(
         "daemon",
         "warn",
-        `Device service: downloaded version ${pending.downloadedVersion} is newer than running version ${pending.runningVersion} (run omo remote bootstrap to apply)`,
-        { running_version: pending.runningVersion, downloaded_version: pending.downloadedVersion },
+        `Device service: downloaded version ${pending.downloadedVersion} is newer than running version ${pending.runningVersion}${pending.status === undefined ? "" : ` (update ${pending.status}${pending.reason === undefined ? "" : `: ${pending.reason}`})`} (run omo remote bootstrap to apply)`,
+        {
+          running_version: pending.runningVersion,
+          downloaded_version: pending.downloadedVersion,
+          ...(pending.status === undefined ? {} : { update_status: pending.status }),
+          ...(pending.reason === undefined ? {} : { update_reason: pending.reason }),
+        },
       ),
     )
   }

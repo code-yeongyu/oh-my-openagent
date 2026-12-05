@@ -54,13 +54,19 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
         stateDir: "/state",
         taskState: "disabled",
         enableCommand: 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE',
-        pendingUpdate: { downloadedVersion: "0.1.54", runningVersion: "0.1.40" },
+        pendingUpdate: {
+          downloadedVersion: "0.1.54",
+          runningVersion: "0.1.40",
+          status: "failed",
+          reason: "candidate-exited:1",
+        },
       }),
     })
     expect(findings.map((entry) => entry.level)).toEqual(["warn", "warn"])
     expect(findings[0]?.message).toContain("scheduled task (\\OmO\\RelayDaemon) is disabled")
     expect(findings[0]?.message).toContain('schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE')
     expect(findings[1]?.message).toContain("downloaded version 0.1.54 is newer than running version 0.1.40")
+    expect(findings[1]?.message).toContain("update failed: candidate-exited:1")
   })
 
   test("emits no findings when the task is enabled and nothing newer is staged", async () => {

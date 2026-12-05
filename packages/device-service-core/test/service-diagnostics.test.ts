@@ -75,6 +75,22 @@ describe("device-service diagnostics (omo#16122, omo#16139)", () => {
     })
   })
 
+  test("readPendingDeviceServiceUpdate finds a release the service's own updater staged under update/release", () => {
+    const stateDir = tempState()
+    mkdirSync(join(stateDir, "update", "release", "0.1.57"), { recursive: true })
+    writeFileSync(join(stateDir, "update", "release", "0.1.57", "omo-device-service-windows-x64.exe"), "new")
+    writeFileSync(
+      join(stateDir, "update", "update.json"),
+      JSON.stringify({ v: 2, target_version: "0.1.57", status: "failed", reason: "candidate-exited:1" }),
+    )
+    expect(readPendingDeviceServiceUpdate(stateDir, "0.1.51", "windows-x64")).toEqual({
+      downloadedVersion: "0.1.57",
+      runningVersion: "0.1.51",
+      status: "failed",
+      reason: "candidate-exited:1",
+    })
+  })
+
   test("readPendingDeviceServiceUpdate ignores an update record whose release was never staged", () => {
     const stateDir = tempState()
     mkdirSync(join(stateDir, "update"), { recursive: true })

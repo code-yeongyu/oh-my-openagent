@@ -51,7 +51,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
       output: (line) => out.push(line),
       write: () => undefined,
       error: (line) => err.push(line),
-      windowsTaskState: "disabled",
+      windowsTaskState: () => "disabled",
       windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
     }
     const code = await runLocalRemoteVerb(deps, parse(["status"]))
@@ -86,6 +86,10 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
       accountShow: signedIn,
       stateDir,
       readPendingUpdate: (dir, running) => readPendingDeviceServiceUpdate(dir, running, "windows-x64"),
+      windowsTaskState: () => {
+        throw new Error("the task query ran although the service answered")
+      },
+      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
       connect: async () => {
         throw new Error("unused")
       },

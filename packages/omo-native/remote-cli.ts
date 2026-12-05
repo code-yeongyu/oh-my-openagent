@@ -103,16 +103,14 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
     }
   }
   const localUnits = parsed.command === "status" ? await dependencies.coldWake.status() : undefined
-  const windowsTaskState =
-    dependencies.windowsTaskState ?? (parsed.command === "status" ? queryWindowsRelayTask() : undefined)
   const code = await runLocalRemoteVerb(
     {
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
-      ...(windowsTaskState === undefined
-        ? {}
-        : { windowsTaskState, windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND }),
+      // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
+      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask()),
+      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
       readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,

@@ -31,8 +31,20 @@ const isRegularFile = (path: string): boolean => {
   }
 }
 
+// Where a complete release of this host's asset sits: `bin/<version>` (acquire.ts, the installer's pinned acquire) and
+// `update/release/<version>` (the running service's own updater, relayd update-fetch.ts, before install-service swaps it in).
+const STAGED_RELEASE_ROOTS: readonly (readonly string[])[] = [["bin"], ["update", "release"]]
+
+const versionDirs = (dir: string): readonly string[] => {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
 /**
- * The newest device-service release staged in `<stateDir>/bin/<version>` that is newer than the running version, read
+ * The newest device-service release staged in `<stateDir>/bin/<version>` or `<stateDir>/update/release/<version>` that is newer than the running version, read
  * from the layout acquire.ts writes (a complete release dir renamed into place, holding this host's exact asset), and the
  * `update/update.json` record when it names that same release (omo#16139). Pure filesystem read.
  */
@@ -48,16 +60,12 @@ export function readPendingDeviceServiceUpdate(
 
   const asset = deviceServiceAssetName(host)
   let staged: string | undefined
-  let entries: string[] = []
-  try {
-    entries = readdirSync(join(stateDir, "bin"))
-  } catch {
-    return undefined
-  }
-  for (const version of entries) {
-    if (!isSemver(version) || compareVersions(version, running) <= 0) continue
-    if (!isRegularFile(join(stateDir, "bin", version, asset))) continue
-    if (staged === undefined || compareVersions(version, staged) > 0) staged = version
+  for (const root of STAGED_RELEASE_ROOTS) {
+    for (const version of versionDirs(join(stateDir, ...root))) {
+      if (!isSemver(version) || compareVersions(version, running) <= 0) continue
+      if (!isRegularFile(join(stateDir, ...root, version, asset))) continue
+      if (staged === undefined || compareVersions(version, staged) > 0) staged = version
+    }
   }
   if (staged === undefined) return undefined
 

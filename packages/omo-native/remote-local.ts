@@ -76,7 +76,7 @@ export interface RemoteCommandDependencies {
   /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
   readonly localUnits?: LocalStatus
   /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
-  readonly windowsTaskState?: WindowsTaskState
+  readonly windowsTaskState?: () => WindowsTaskState
   /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
   readonly windowsTaskEnableCommand?: string
   /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
@@ -366,7 +366,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   if (json) dependencies.output(JSON.stringify(failure))
   const details = failure.details ?? {}
   const notRunningNotice = () =>
-    dependencies.windowsTaskState === "disabled" && dependencies.windowsTaskEnableCommand !== undefined
+    dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
       ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
       : NOT_RUNNING
   if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
