@@ -2,7 +2,7 @@
 // Layout decision (plan todo 3): <memory-root>/agents/<safe-id>/{repo,runtime/...}
 // where memory-root = OMO_MEMORY_HOME override else ~/.omo/memory.
 
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 export const MEMORY_ROOT_ENV_VAR = "OMO_MEMORY_HOME"
@@ -20,7 +20,6 @@ export const RUNTIME_SUBDIRNAMES = [
   "facts-queue",
   "facts",
   "notices",
-  "tool-receipts",
   "recall",
 ] as const
 export type RuntimeSubdirname = (typeof RUNTIME_SUBDIRNAMES)[number]
@@ -39,7 +38,6 @@ export interface MemoryIdentityPaths {
   factsQueue: string
   facts: string
   notices: string
-  toolReceipts: string
   /** Recall runtime tree: per-session surfaced-path ledgers and pending gate nudges. */
   recall: string
   recallLedger: string
@@ -47,7 +45,7 @@ export interface MemoryIdentityPaths {
 }
 
 export function defaultMemoryRoot(): string {
-  return join(homedir(), ".omo", "memory")
+  return join(userHomeDir(), ".omo", "memory")
 }
 
 export function resolveMemoryRoot(env: Record<string, string | undefined>, cwd: string): string {
@@ -75,7 +73,6 @@ export function buildIdentityPaths(memoryRoot: string, id: string): MemoryIdenti
     factsQueue: join(runtime, "facts-queue"),
     facts: join(runtime, "facts"),
     notices: join(runtime, "notices"),
-    toolReceipts: join(runtime, "tool-receipts"),
     recall: join(runtime, "recall"),
     recallLedger: join(runtime, "recall", "ledger"),
     recallPending: join(runtime, "recall", "pending"),

@@ -2,7 +2,13 @@ import { join } from "node:path"
 import { isPlainObject } from "../internal/plain-object"
 import { toPosixPath } from "../internal/posix-path"
 import { resolveHomeDir } from "../loader"
-import type { MigrationClock, MigrationEnvironment, MigrationFileSystem, MigrationProcess } from "./types"
+import {
+  MigrationTransactionError,
+  type MigrationClock,
+  type MigrationEnvironment,
+  type MigrationFileSystem,
+  type MigrationProcess,
+} from "./types"
 
 export type MigrationBackupMove = {
   readonly from: string
@@ -14,6 +20,8 @@ export type MigrationJournal = {
   readonly diagnostics: readonly string[]
   readonly completedMoves: readonly string[]
   readonly migrationId: string
+  /** Chosen before the target write, so recovery can name the copy even after a crash mid-write. */
+  readonly targetBackupPath?: string
   readonly targetPath: string
   readonly targetWrite: {
     readonly additions: Record<string, unknown>
@@ -53,12 +61,18 @@ function parseJournal(value: unknown): MigrationJournal {
     throw new Error("Migration journal completion state is invalid")
   }
   const diagnostics = value["diagnostics"]
-  if (diagnostics !== undefined && (!Array.isArray(diagnostics) || !diagnostics.every((entry) => typeof entry === "string"))) {
+  if (
+    diagnostics !== undefined &&
+    (!Array.isArray(diagnostics) || !diagnostics.every((entry) => typeof entry === "string"))
+  ) {
     throw new Error("Migration journal diagnostics are invalid")
   }
   if (!value["completedMoves"].every((path) => typeof path === "string")) {
     throw new Error("Migration journal completed moves are invalid")
   }
+  const targetBackupPath = value["targetBackupPath"]
+  if (targetBackupPath !== undefined && typeof targetBackupPath !== "string")
+    throw new Error("Migration journal target backup is invalid")
   if (!Array.isArray(value["backupMoves"])) throw new Error("Migration journal backup plan is invalid")
 
   const backupMoves: MigrationBackupMove[] = []
@@ -74,6 +88,7 @@ function parseJournal(value: unknown): MigrationJournal {
     completedMoves: [...value["completedMoves"]],
     diagnostics: diagnostics === undefined ? [] : [...diagnostics],
     migrationId: value["migrationId"],
+    ...(targetBackupPath === undefined ? {} : { targetBackupPath }),
     targetPath: value["targetPath"],
     targetWrite: {
       additions: { ...value["targetWrite"]["additions"] },
@@ -90,7 +105,15 @@ export function readMigrationJournal(
 ): MigrationJournal | null {
   const path = migrationJournalPath(env)
   if (!fileSystem.existsSync(path)) return null
-  return parseJournal(JSON.parse(fileSystem.readFileSync(path, "utf-8")))
+  let value: unknown
+  try {
+    value = JSON.parse(fileSystem.readFileSync(path, "utf-8"))
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    // The parser quotes the offending token, and the journal holds full config values (#10975).
+    throw new MigrationTransactionError(`Migration journal at ${path} is not valid JSON`)
+  }
+  return parseJournal(value)
 }
 
 export function writeMigrationJournal(

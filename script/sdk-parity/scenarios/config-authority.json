@@ -1,0 +1,346 @@
+{
+  "domain": "config",
+  "inert": {},
+  "scenarios": [
+    {
+      "id": "config.status/host-read-refuses-connector",
+      "row": "config.status",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.explain/host-read-refuses-connector",
+      "row": "config.explain",
+      "input": {
+        "path": "categories.quick.model"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.check/host-read-refuses-connector",
+      "row": "config.check",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelSwaps/host-read-refuses-connector",
+      "row": "config.modelSwaps",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "read",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/opencode-change-refuses-connector",
+      "row": "config.migrate",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/opencode-change-refuses-session",
+      "row": "config.migrate",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.migrate/opencode-change-refuses-service",
+      "row": "config.migrate",
+      "input": {},
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/opencode-change-refuses-connector",
+      "row": "config.modelCapabilities.refresh",
+      "input": {},
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/opencode-change-refuses-session",
+      "row": "config.modelCapabilities.refresh",
+      "input": {},
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.modelCapabilities.refresh/opencode-change-refuses-service",
+      "row": "config.modelCapabilities.refresh",
+      "input": {},
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/config-write-refuses-connector",
+      "row": "config.edit",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/config-write-refuses-session",
+      "row": "config.edit",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.edit/config-write-refuses-service",
+      "row": "config.edit",
+      "input": {
+        "file": "omo_user",
+        "edits": [
+          {
+            "path": "categories.quick.model",
+            "value": "openai/gpt-5.5"
+          }
+        ]
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/config-write-refuses-connector",
+      "row": "config.revert",
+      "input": {
+        "receipt": {
+          "id": "00000000000000000000000000000000",
+          "file": "omo_user",
+          "before_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "after_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "changed_paths": [],
+          "findings": [],
+          "created": true
+        }
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/config-write-refuses-session",
+      "row": "config.revert",
+      "input": {
+        "receipt": {
+          "id": "00000000000000000000000000000000",
+          "file": "omo_user",
+          "before_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "after_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "changed_paths": [],
+          "findings": [],
+          "created": true
+        }
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "session-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "config.revert/config-write-refuses-service",
+      "row": "config.revert",
+      "input": {
+        "receipt": {
+          "id": "00000000000000000000000000000000",
+          "file": "omo_user",
+          "before_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "after_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+          "changed_paths": [],
+          "findings": [],
+          "created": true
+        }
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "fs",
+          "op": "write",
+          "count": 0
+        }
+      ]
+    }
+  ]
+}

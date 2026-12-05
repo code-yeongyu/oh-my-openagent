@@ -24,7 +24,7 @@ type CapturedNotify = {
 
 const QUICK_CHAIN: readonly DelegateFallbackEntry[] = [
   { providers: ["kimi-coding", "kimi-for-coding"], model: "kimi-for-coding-highspeed" },
-  { providers: ["openai"], model: "gpt-5.6-luna-fast", variant: "minimal" },
+  { providers: ["openai"], model: "gpt-6-luna-fast", variant: "minimal" },
 ]
 
 function deadChainError(category: string): PlanResolutionError {
@@ -49,6 +49,7 @@ function plainUnavailableError(category: string): PlanResolutionError {
 function setup(options: {
   readonly error: PlanResolutionError
   readonly omoConfig?: OmoConfig
+  readonly getOmoConfig?: () => OmoConfig
   readonly settings?: ReturnType<typeof OmoTaskSettingsSchema.parse>
   readonly sessionId?: string
   readonly withUi?: boolean
@@ -62,7 +63,9 @@ function setup(options: {
   } as unknown as SenpiExtensionAPI
   const runtime = new TaskRuntimeContext("/tmp/category-unavailable-warning-test")
   const ui = {
-    notify: (message: string, type?: string) => { notifies.push({ message, type }) },
+    notify: (message: string, type?: string) => {
+      notifies.push({ message, type })
+    },
   }
   runtime.captureFrom({
     sessionManager: { getSessionId: () => options.sessionId ?? "session-1" },
@@ -76,6 +79,7 @@ function setup(options: {
     pi,
     runtime,
     omoConfig: options.omoConfig ?? {},
+    ...(options.getOmoConfig === undefined ? {} : { getOmoConfig: options.getOmoConfig }),
     settings: options.settings ?? OmoTaskSettingsSchema.parse({}),
   })
   return { planner, messages, notifies, runtime }
@@ -86,7 +90,7 @@ function plan(planner: ChildPlanner, category: string): PlanResolution {
 }
 
 const EXPECTED_TEXT =
-  'Category "quick" has no usable model: none of its fallback-chain providers are connected (kimi-coding, kimi-for-coding).'
+  'Category "quick" has no usable model: none of its fallback-chain providers are connected (kimi-coding, kimi-for-coding). Connect one with /login, or pin categories.quick.model in omo.json.'
 
 describe("createCategoryUnavailableWarningPlanner", () => {
   test("#given a dead-chain model_unavailable #when planned #then it notifies and sends the custom message", () => {
@@ -112,6 +116,24 @@ describe("createCategoryUnavailableWarningPlanner", () => {
       },
     })
     expect(messages[0]?.options).toEqual({})
+  })
+
+  test("#given only an unlisted gateway serves the chain #when planned #then the one notice carries the opt-in pin", () => {
+    // given
+    const gatewayModel = "openrouter/moonshotai/kimi-k3"
+    const { planner, messages, notifies } = setup({
+      error: { ...deadChainError("quick"), unlisted_provider_model: gatewayModel },
+    })
+
+    // when
+    plan(planner, "quick")
+    plan(planner, "quick")
+
+    // then
+    expect(notifies).toHaveLength(1)
+    expect(notifies[0]?.message).toContain(`categories.quick.model = "${gatewayModel}"`)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]?.message).toMatchObject({ details: { unlisted_provider_model: gatewayModel } })
   })
 
   test("#given repeated dead-chain failures #when planned #then it warns exactly once per session per category", () => {
@@ -214,6 +236,24 @@ describe("createCategoryUnavailableWarningPlanner", () => {
     expect(messages).toHaveLength(1)
   })
 
+  test("#given a category model pinned after composition #when planned #then the live config suppresses the warning", () => {
+    // given a planner composed before the user pins a model for the category
+    let liveConfig: OmoConfig = {}
+    const { planner, messages, notifies } = setup({
+      error: deadChainError("quick"),
+      omoConfig: {},
+      getOmoConfig: () => liveConfig,
+    })
+
+    // when the category gains a user model mid-session and a dead chain is planned
+    liveConfig = { categories: { quick: { model: "user-provider/model-x" } } }
+    plan(planner, "quick")
+
+    // then no warning fires, because the plan-time read sees the pin
+    expect(notifies).toHaveLength(0)
+    expect(messages).toHaveLength(0)
+  })
+
   test("#given the real child planner and a stripped registry #when a dead-chain category is planned #then the error carries chain details", () => {
     // given
     const stripped = {
@@ -231,6 +271,6 @@ describe("createCategoryUnavailableWarningPlanner", () => {
     expect(result.error.code).toBe("model_unavailable")
     expect(result.error.category).toBe("quick")
     expect(result.error.attempted_chain).toBeDefined()
-    expect(result.error.missing_providers).toContain("openai-codex")
+    expect(result.error.missing_providers).toContain("chatgpt-subscription")
   })
 })

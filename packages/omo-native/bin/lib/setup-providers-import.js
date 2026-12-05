@@ -1,0 +1,141 @@
+/**
+ * The custom-provider stage of `omo setup`: classifies what `setup-opencode-providers.js` planned
+ * against the engine's `<agentDir>/models.json` and `auth.json`. A provider id models.json already
+ * has, and a key auth.json already has, are never overwritten. `planProviders` only reads;
+ * `applyProviders` is the one writer.
+ */
+
+import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { readAuthStore, timestamp, writeAuthStore } from "./auth-store.js"
+import { REAL_SETUP_FS } from "./setup-fs.js"
+import { parseJsonc } from "./jsonc.js"
+
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+// The engine strips comments before parsing models.json (model-config.js `ModelConfig.parse`), so a
+// commented file is read the same way here. `providers` must be an object (model-config-schema.js
+// `ModelsConfigSchema`); a file where it is not is one the engine already rejects, and is left alone.
+function readModelsTarget(path) {
+  if (!existsSync(path)) return { document: { providers: {} }, bytes: undefined }
+  const bytes = readFileSync(path, "utf8")
+  try {
+    const document = parseJsonc(bytes)
+    if (!isPlainObject(document)) throw new Error("expected object")
+    const providers = document.providers ?? {}
+    if (!isPlainObject(providers)) throw new Error("expected providers object")
+    return { document: { ...document, providers }, bytes }
+  } catch {
+    return { malformed: true, bytes }
+  }
+}
+
+function classify(plan, models, auth) {
+  const result = { added: [], skippedExisting: [], blocked: [], keys: [], keysExisting: [], keysBlocked: [] }
+  for (const provider of plan.providers) {
+    if (models.malformed) {
+      result.blocked.push(provider.id)
+      continue
+    }
+    if (Object.hasOwn(models.document.providers, provider.id)) {
+      result.skippedExisting.push(provider.id)
+      continue
+    }
+    result.added.push(provider)
+    // A key only ever rides with the provider it belongs to: never onto a models.json entry the user wrote.
+    if (provider.key === undefined) continue
+    if (auth.malformed) result.keysBlocked.push(provider.id)
+    else if (Object.hasOwn(auth.entries, provider.id)) result.keysExisting.push(provider.id)
+    else result.keys.push({ provider: provider.id, key: provider.key.key })
+  }
+  return result
+}
+
+/** Where the key of an added provider comes from, in the words the setup summary prints. */
+/** Where a carried provider's key comes from, typed; the setup summary phrases it. Never the key itself. */
+export function providerKeySource(provider, result) {
+  if (result.keysExisting.includes(provider.id)) return { key_source: "kept_existing" }
+  if (result.keysBlocked.includes(provider.id)) return { key_source: "store_malformed" }
+  if (provider.key !== undefined) return { key_source: "found", key_from: provider.key.source }
+  return { key_source: "none" }
+}
+
+export function providerPlanEntries({ result }) {
+  return [
+    { key: "planned-providers", value: result.added.map((provider) => provider.id) },
+    { key: "providers-skipped-existing", value: result.skippedExisting },
+  ]
+}
+
+export function providerCountEntries({ result }) {
+  return [
+    { key: "providers-imported", value: result.added.map((provider) => provider.id) },
+    { key: "provider-keys-imported", value: result.keys.length },
+    { key: "providers-skipped-existing", value: result.skippedExisting.length },
+  ]
+}
+
+export function providerQuestion({ result, paths }) {
+  return `Import ${result.added.length} custom provider(s) into ${paths.models} and ${result.keys.length} API key(s) into ${paths.auth}? [y/N] `
+}
+
+function writeModels(path, target, added, fs) {
+  fs.mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  if (target.bytes !== undefined) fs.copyFile(path, `${path}.bak-${timestamp()}`)
+  const next = { ...target.document, providers: { ...target.document.providers } }
+  for (const provider of added) next.providers[provider.id] = provider.config
+  // A models.json symlinked from a dotfiles checkout is written through the link, not replaced by a copy.
+  const destination = target.bytes !== undefined ? realpathSync(path) : path
+  const temporary = `${destination}.tmp-${process.pid}`
+  try {
+    // Provider headers can carry tokens, so this file gets the same 0600 the auth store does.
+    fs.writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 })
+    fs.rename(temporary, destination)
+  } finally {
+    fs.remove(temporary)
+  }
+}
+
+/** `source` is `planOpencodeProviders`' result, classified against the engine's files. Read-only. */
+export function planProviders(source, agentDir) {
+  const paths = { models: join(agentDir, "models.json"), auth: join(agentDir, "auth.json") }
+  const models = readModelsTarget(paths.models)
+  const auth = readAuthStore(paths.auth)
+  const result = classify(source, models, auth)
+  const notices = [...source.notices]
+  if (result.blocked.length > 0)
+    notices.push(
+      `WARN senpi: malformed models.json; these custom providers were not imported: ${result.blocked.join(", ")}`,
+    )
+  return {
+    paths,
+    models,
+    authBytes: auth.bytes,
+    notices,
+    result,
+    skipped: source.skipped,
+    present: source.providers.some((provider) => provider.origin !== "commandcode"),
+    pending: result.added.length,
+  }
+}
+
+/**
+ * The stage's one writer. With `options.writeAuth` the provider keys merge into whatever the
+ * store holds under its lock; the CLI path keeps its direct backup-and-write.
+ */
+export function applyProviders(plan, options = {}) {
+  const fs = options.fs ?? REAL_SETUP_FS
+  writeModels(plan.paths.models, plan.models, plan.result.added, fs)
+  // Re-read: the credential stage of the same run may have just written auth.json, after this plan
+  // was classified. A mapped credential target can also be a custom provider id (claude-sdk-oauth ->
+  // anthropic-subscription), so a key written since the plan is kept, never overwritten.
+  const auth = readAuthStore(plan.paths.auth)
+  plan.result.keys = auth.malformed
+    ? []
+    : plan.result.keys.filter((item) => !Object.hasOwn(auth.entries, item.provider))
+  if (plan.result.keys.length === 0) return
+  if (options.writeAuth !== undefined) return options.writeAuth(plan.paths.auth, plan.result.keys)
+  writeAuthStore(plan.paths.auth, auth, plan.result.keys, fs)
+}

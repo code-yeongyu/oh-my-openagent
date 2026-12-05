@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
-import type { StateDirConfig } from "../store"
+import { resolveStateDir, type StateDirConfig } from "../store"
 import {
   ensureTeamRuntimeDirs,
   resolveProjectTeamSpecPath,
@@ -12,6 +12,7 @@ import {
   resolveTeamRuntimeDirs,
   teamStorageBaseDir,
 } from "./storage"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 const created: string[] = []
 
@@ -32,26 +33,26 @@ describe("team storage layout", () => {
   test("#given a project state dir config #when the base dir is resolved #then it lands under the senpi-task state dir", () => {
     // given
     const projectDir = makeProjectDir()
-    const config: StateDirConfig = { project_dir: projectDir }
+    const config: StateDirConfig = ownedTaskState(projectDir)
 
     // when
     const baseDir = teamStorageBaseDir(config)
 
     // then
-    expect(baseDir).toBe(join(projectDir, ".omo", "senpi-task", "teams"))
+    expect(baseDir).toBe(join(resolveStateDir(config), "teams"))
   })
 
   test("#given a team run id #when runtime dirs are resolved #then runtime and tasks dirs live under the base dir", () => {
     // given
     const projectDir = makeProjectDir()
-    const config: StateDirConfig = { project_dir: projectDir }
+    const config: StateDirConfig = ownedTaskState(projectDir)
     const teamRunId = "11111111-1111-1111-1111-111111111111"
 
     // when
     const dirs = resolveTeamRuntimeDirs(config, teamRunId)
 
     // then
-    expect(dirs.baseDir).toBe(join(projectDir, ".omo", "senpi-task", "teams"))
+    expect(dirs.baseDir).toBe(join(resolveStateDir(config), "teams"))
     expect(dirs.runtimeDir).toBe(join(dirs.baseDir, "runtime", teamRunId))
     expect(dirs.tasksDir).toBe(join(dirs.baseDir, "runtime", teamRunId, "tasks"))
     expect(resolveTeamMemberInboxDir(config, teamRunId, "finder")).toBe(
@@ -74,7 +75,7 @@ describe("team storage layout", () => {
   test("#given a team run #when runtime dirs are ensured #then the directories are created at the right paths", async () => {
     // given
     const projectDir = makeProjectDir()
-    const config: StateDirConfig = { project_dir: projectDir }
+    const config: StateDirConfig = ownedTaskState(projectDir)
     const teamRunId = "22222222-2222-2222-2222-222222222222"
 
     // when

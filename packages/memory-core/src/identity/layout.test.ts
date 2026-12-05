@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 import {
   AGENTS_DIRNAME,
@@ -30,7 +31,6 @@ describe("memory identity layout constants", () => {
       "facts-queue",
       "facts",
       "notices",
-      "tool-receipts",
       "recall",
     ])
   })
@@ -41,7 +41,7 @@ describe("defaultMemoryRoot", () => {
     // given / when
     const root = defaultMemoryRoot()
     // then
-    expect(root).toBe(join(homedir(), ".omo", "memory"))
+    expect(root).toBe(join(userHomeDir(), ".omo", "memory"))
   })
 })
 
@@ -67,7 +67,7 @@ describe("resolveMemoryRoot", () => {
 
   it("#given an empty or whitespace OMO_MEMORY_HOME #when the root is resolved #then the default root is used", () => {
     // given
-    const expected = join(homedir(), ".omo", "memory")
+    const expected = join(userHomeDir(), ".omo", "memory")
     // when / then
     expect(resolveMemoryRoot({ [MEMORY_ROOT_ENV_VAR]: "" }, "/work/proj")).toBe(expected)
     expect(resolveMemoryRoot({ [MEMORY_ROOT_ENV_VAR]: "   " }, "/work/proj")).toBe(expected)
@@ -98,7 +98,6 @@ describe("buildIdentityPaths", () => {
     expect(paths.factsQueue).toBe(join(runtime, "facts-queue"))
     expect(paths.facts).toBe(join(runtime, "facts"))
     expect(paths.notices).toBe(join(runtime, "notices"))
-    expect(paths.toolReceipts).toBe(join(runtime, "tool-receipts"))
     expect(paths.recall).toBe(join(runtime, "recall"))
     expect(paths.recallLedger).toBe(join(runtime, "recall", "ledger"))
     expect(paths.recallPending).toBe(join(runtime, "recall", "pending"))

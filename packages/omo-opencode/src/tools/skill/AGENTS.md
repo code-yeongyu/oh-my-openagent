@@ -25,7 +25,7 @@ The `skill` tool. Dual purpose: (1) load a skill by name to inject its SKILL.md 
 ## EXECUTION FLOW
 
 ```
-skill(name="git-master")
+skill(name="git")
   -> matchSkillByName()    # exact, then short-name
   -> ask(permission)       # host skill permission gate
   -> extractSkillBody()    # load SKILL.md content
@@ -35,7 +35,7 @@ skill(name="git-master")
 
 ## SCOPE PRIORITY
 
-Project configs override user configs, which override opencode builtins. `sortByScopePriority` applies to both skills and slash commands in the `<available_items>` listing.
+Project configs override user configs, which override opencode builtins. `sortByScopePriority` applies to both skills and slash commands in the `<available_items>` listing; ties within a scope break by name in code-unit order, so the listing (and the cached tool prefix) does not depend on discovery order (#9432).
 
 ## TEST MOCKS
 

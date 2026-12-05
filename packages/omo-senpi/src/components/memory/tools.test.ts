@@ -2,12 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { MemoryIdentityContext } from "./context"
-import {
-  MEMORY_APPLY_PATCH_TOOL_NAME,
-  MEMORY_TOOL_NAME,
-  createMemoryTools,
-  registerMemoryTools,
-} from "./tools"
+import { MEMORY_TOOL_NAME, createMemoryTools, registerMemoryTools } from "./tools"
 import { boundFixture, textOf } from "./tools.test-support"
 
 describe("memory tool registration", () => {
@@ -20,7 +15,7 @@ describe("memory tool registration", () => {
 
     // then
     const names = pi.tools.map((tool) => tool["name"])
-    expect(names).toEqual([MEMORY_TOOL_NAME, MEMORY_APPLY_PATCH_TOOL_NAME])
+    expect(names).toEqual([MEMORY_TOOL_NAME])
     for (const tool of pi.tools) {
       expect(tool["executionMode"]).toBe("sequential")
       expect(typeof tool["label"]).toBe("string")
@@ -34,7 +29,19 @@ describe("memory tool registration", () => {
     }
   })
 
-  test("#given the memory tool description #when inspected #then it documents omo identity, frontmatter rules, and result strings", () => {
+  test("#given memory tools that carry renderResult #when created #then each definition has renderShell self", () => {
+    // given / when
+    const tools = createMemoryTools(() => undefined)
+
+    // then
+    expect(tools.length).toBeGreaterThan(0)
+    for (const tool of tools) {
+      expect(typeof tool.renderResult).toBe("function")
+      expect(tool.renderShell).toBe("self")
+    }
+  })
+
+  test("#given the memory tool description #when inspected #then it names the read_only frontmatter key", () => {
     // given
     const pi = new FakeExtensionAPI()
     registerMemoryTools(pi, () => undefined)
@@ -43,28 +50,28 @@ describe("memory tool registration", () => {
     const description = String(pi.tools[0]?.["description"] ?? "")
 
     // then
-    expect(description).toContain("memory repo")
-    expect(description).toContain("frontmatter")
     expect(description).toContain("read_only")
-    expect(description).toContain("harness will sync after the turn")
   })
 })
 
 describe("memory tool activation", () => {
-  test("#given no bound identity #when either tool executes #then an actionable initialization error is returned", async () => {
+  test("#given no bound identity #when the memory tool executes #then an actionable initialization error is returned", async () => {
     // given
-    const [memoryTool, applyPatchTool] = createMemoryTools(() => undefined)
+    const [memoryTool] = createMemoryTools(() => undefined)
 
     // when
-    const memoryResult = await memoryTool.execute("call-1", { command: "create", reason: "x", file_path: "a.md", description: "d" })
-    const patchResult = await applyPatchTool.execute("call-2", { reason: "x", input: "*** Begin Patch\n*** End Patch" })
+    const memoryResult = await memoryTool.execute("call-1", {
+      command: "create",
+      reason: "x",
+      file_path: "a.md",
+      description: "d",
+    })
 
     // then
     expect(memoryResult.isError).toBe(true)
     expect(textOf(memoryResult)).toContain("no memory identity bound")
-    expect(textOf(memoryResult)).toContain("restart")
-    expect(patchResult.isError).toBe(true)
-    expect(textOf(patchResult)).toContain("no memory identity bound")
+    expect(textOf(memoryResult)).toContain("next user turn")
+    expect(textOf(memoryResult)).not.toContain("enable omo memory")
   })
 
   test("#given a resolver that binds after registration #when the tool executes #then activation follows binding", async () => {
@@ -74,9 +81,19 @@ describe("memory tool activation", () => {
     const [memoryTool] = createMemoryTools(() => holder.current)
 
     // when
-    const stale = await memoryTool.execute("call-1", { command: "create", reason: "early", file_path: "a.md", description: "d" })
+    const stale = await memoryTool.execute("call-1", {
+      command: "create",
+      reason: "early",
+      file_path: "a.md",
+      description: "d",
+    })
     holder.current = fixture.context
-    const bound = await memoryTool.execute("call-2", { command: "create", reason: "Track a", file_path: "a.md", description: "d" })
+    const bound = await memoryTool.execute("call-2", {
+      command: "create",
+      reason: "Track a",
+      file_path: "a.md",
+      description: "d",
+    })
 
     // then
     expect(stale.isError).toBe(true)

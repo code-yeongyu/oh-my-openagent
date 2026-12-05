@@ -13,14 +13,17 @@ import { createGoalTools } from "../hooks/goal/tools"
 import * as openclawRuntimeDispatch from "../openclaw/runtime-dispatch"
 import { log } from "../shared"
 import { getSisyphusJuniorModelOverride } from "./tool-registry-team-tools"
-import { createNativeSkills, getPluginInputNativeSkills } from "./native-skills"
+import { applySkillsEnableToNativeSkills, createNativeSkills, getPluginInputNativeSkills } from "./native-skills"
 import { createSkillContext } from "./skill-context"
 import { createRuntimeSkillsResolver, readRuntimeHostSkills } from "./runtime-skill-resolver"
 
 export function createCoreTools(args: {
   readonly ctx: PluginContext
   readonly pluginConfig: OhMyOpenCodeConfig
-  readonly managers: Pick<Managers, "backgroundManager" | "tmuxSessionManager" | "skillMcpManager" | "modelFallbackControllerAccessor">
+  readonly managers: Pick<
+    Managers,
+    "backgroundManager" | "tmuxSessionManager" | "skillMcpManager" | "modelFallbackControllerAccessor"
+  >
   readonly skillContext: SkillContext
   readonly availableCategories: AvailableCategory[]
   readonly factories: ToolRegistryFactories
@@ -38,10 +41,14 @@ export function createCoreTools(args: {
   const isMultimodalLookerEnabled = !(pluginConfig.disabled_agents ?? []).some(
     (agent) => agent.toLowerCase() === "multimodal-looker",
   )
-  const nativeSkills = getPluginInputNativeSkills(ctx) ?? createNativeSkills({
-    client: ctx.client,
-    directory: ctx.directory,
-  })
+  const nativeSkills = applySkillsEnableToNativeSkills(
+    getPluginInputNativeSkills(ctx) ??
+      createNativeSkills({
+        client: ctx.client,
+        directory: ctx.directory,
+      }),
+    pluginConfig.skills,
+  )
   const getSessionIDForMcp = (): string | undefined => getMainSessionID()
   const getLoadedSkills = createRuntimeSkillsResolver({
     baseSkills: skillContext.mergedSkills,
@@ -69,7 +76,9 @@ export function createCoreTools(args: {
     nativeSkills,
     getLoadedSkills,
     sisyphusAgentConfig: pluginConfig.sisyphus_agent,
+    claudeCodeAgentsEnabled: pluginConfig.claude_code?.agents ?? true,
     syncPollTimeoutMs: pluginConfig.background_task?.syncPollTimeoutMs,
+    taskCleanupDelayMs: pluginConfig.background_task?.taskCleanupDelayMs,
     modelFallbackControllerAccessor: managers.modelFallbackControllerAccessor,
     onSyncSessionCreated: async (event) => {
       log("[index] onSyncSessionCreated callback", {
@@ -144,10 +153,13 @@ export function createCoreTools(args: {
 
   if (pluginConfig.goal?.enabled) {
     const goalController: GoalController = createGoalController({ projectDir: ctx.directory })
-    Object.assign(tools, createGoalTools({
-      controller: goalController,
-      getSessionID: getMainSessionID,
-    }))
+    Object.assign(
+      tools,
+      createGoalTools({
+        controller: goalController,
+        getSessionID: getMainSessionID,
+      }),
+    )
   }
 
   return tools
