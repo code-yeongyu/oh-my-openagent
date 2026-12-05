@@ -4,6 +4,7 @@ import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
+  "threads.retract",
   "threads.close",
   "threads.setModel",
   "threads.setReasoning",

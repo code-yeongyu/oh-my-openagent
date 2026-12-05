@@ -412,6 +412,17 @@ export type ThreadInterruptBackground =
     }
   | { readonly status: "not_supported" }
 
+export type ThreadRetractResult =
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly turn_id: string
+      readonly retracted: boolean
+      readonly reason: "retracted" | "too_late"
+      readonly status: "queued" | "running" | "completed" | "canceled"
+    }
+  | ThreadDataError
+
 export type ThreadInterruptResult =
   | {
       readonly kind: "ok"
@@ -531,6 +542,7 @@ export type ThreadToolResult =
   | ThreadReceiptResult
   | ThreadSendResult
   | ThreadInterruptResult
+  | ThreadRetractResult
   | ThreadCloseResult
   | ThreadHandoffResult
   | ThreadRenameResult

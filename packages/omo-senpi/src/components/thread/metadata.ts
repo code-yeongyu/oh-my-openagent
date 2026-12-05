@@ -73,6 +73,14 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     exposure: THREAD_TOOL_EXPOSURE,
   },
   {
+    name: "thread_retract",
+    label: "Withdraw queued follow-up",
+    description:
+      "Withdraws a follow-up sent to another session before its turn starts, by the turn_id its send answered; a turn that already started answers too_late with its status" +
+      ROUTE_TO_TASK,
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
     name: "thread_close",
     label: "Close session",
     description:
