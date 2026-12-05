@@ -61,7 +61,7 @@ describe("shared skills package manifest", () => {
     expect((await stat("packages/shared-skills/skills/programming/scripts")).isDirectory()).toBe(true)
   })
 
-  test("#given coding-agent-sessions skill #when package exclusions are read #then dev fixtures and caches are excluded", async () => {
+  test("#given coding-agent-sessions skill #when package exclusions are read #then its tests are excluded and the SDK entries ship", async () => {
     // when
     const ignoreRules = new Set(
       (await Bun.file("packages/shared-skills/skills/coding-agent-sessions/.npmignore").text())
@@ -71,26 +71,9 @@ describe("shared skills package manifest", () => {
     )
 
     // then
-    expect(ignoreRules).toEqual(
-      new Set([
-        ".omo/",
-        ".gitignore",
-        ".mypy_cache/",
-        ".pytest_cache/",
-        ".ruff_cache/",
-        "__pycache__/",
-        "**/__pycache__/",
-        "*.py[cod]",
-        "pyrightconfig.json",
-        "scripts/tests/",
-      ]),
-    )
-    expect(
-      (await stat("packages/shared-skills/skills/coding-agent-sessions/scripts/find-agent-sessions.py")).isFile(),
-    ).toBe(true)
-    expect(
-      (await stat("packages/shared-skills/skills/coding-agent-sessions/scripts/agent_sessions/cli.py")).isFile(),
-    ).toBe(true)
+    expect(ignoreRules).toEqual(new Set([".omo/", "scripts/tests/"]))
+    expect((await stat("packages/shared-skills/skills/coding-agent-sessions/scripts/sdk.ts")).isFile()).toBe(true)
+    expect((await stat("packages/shared-skills/skills/coding-agent-sessions/scripts/cli.ts")).isFile()).toBe(true)
     expect(
       (await stat("packages/shared-skills/skills/coding-agent-sessions/references/all-platforms.md")).isFile(),
     ).toBe(true)

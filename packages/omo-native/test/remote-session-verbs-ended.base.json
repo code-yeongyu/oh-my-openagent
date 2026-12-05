@@ -1,0 +1,131 @@
+{
+  "captured_from": "df42905470c3fdd094f5afbf57525d5ea5a84df0",
+  "by": "the base tree's omo remote CLI over the conformance owner, the peer's session listed as ended (a random delivery_id reads <random>)",
+  "answers": [
+    {
+      "args": [
+        "model",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "anthropic/claude"
+      ],
+      "code": 0,
+      "out": [
+        "dev-peer-1/0bb00001-0000-7000-8000-000000000001 now uses anthropic/claude."
+      ],
+      "err": [],
+      "sent": [
+        "get_available_models",
+        "set_model"
+      ]
+    },
+    {
+      "args": [
+        "model",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "anthropic/claude",
+        "--json"
+      ],
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"model\":\"anthropic/claude\"}"
+      ],
+      "err": [],
+      "sent": [
+        "get_available_models",
+        "set_model"
+      ]
+    },
+    {
+      "args": [
+        "interrupt",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ"
+      ],
+      "code": 0,
+      "out": [
+        "Interrupted dev-peer-1/0bb00001-0000-7000-8000-000000000001.",
+        "Background jobs that turn started were left running: the engine on dev-peer-1/0bb00001-0000-7000-8000-000000000001 cannot stop them."
+      ],
+      "err": [],
+      "sent": [
+        "interrupt"
+      ]
+    },
+    {
+      "args": [
+        "interrupt",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "--json"
+      ],
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"turn_id\":\"7\",\"interrupted\":true,\"background\":{\"status\":\"not_supported\"},\"device\":\"dev-peer-1\"}"
+      ],
+      "err": [],
+      "sent": [
+        "interrupt"
+      ]
+    },
+    {
+      "args": [
+        "close",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ"
+      ],
+      "code": 0,
+      "out": [
+        "Closed dev-peer-1/0bb00001-0000-7000-8000-000000000001."
+      ],
+      "err": [],
+      "sent": [
+        "unload_session"
+      ]
+    },
+    {
+      "args": [
+        "close",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "--json"
+      ],
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"closed\":true,\"dropped_deliveries\":[]}"
+      ],
+      "err": [],
+      "sent": [
+        "unload_session"
+      ]
+    },
+    {
+      "args": [
+        "send",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "hi",
+        "--no-wait"
+      ],
+      "code": 0,
+      "out": [
+        "Sent to dev-peer-1/0bb00001-0000-7000-8000-000000000001: turn 7 started."
+      ],
+      "err": [],
+      "sent": [
+        "prompt"
+      ]
+    },
+    {
+      "args": [
+        "send",
+        "dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ",
+        "hi",
+        "--no-wait",
+        "--json"
+      ],
+      "code": 0,
+      "out": [
+        "{\"thread\":\"dev-peer-1/c2Vzc2lvbi1rZXktMDAwMQ\",\"device\":{\"id\":\"dev-peer-1\",\"name\":\"Studio\",\"kind\":\"desktop\",\"platform\":\"darwin\",\"online\":true,\"last_seen_ms\":1790000000000,\"caps\":{\"attach\":true,\"machine\":false,\"control\":false}},\"delivery_id\":\"<random>\",\"lane\":\"started\",\"turn_id\":\"7\"}"
+      ],
+      "err": [],
+      "sent": [
+        "prompt"
+      ]
+    }
+  ]
+}
