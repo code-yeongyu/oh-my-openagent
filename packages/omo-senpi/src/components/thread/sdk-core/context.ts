@@ -116,6 +116,8 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     now,
     ...(options.remoteTimers === undefined ? {} : { waitTimers: options.remoteTimers }),
     ...(options.firstPromptWaitMs === undefined ? {} : { firstPromptWaitMs: options.firstPromptWaitMs }),
+    // B8: the session execution the SDK runs on reports an unexpected exception to this core's port alone.
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
     sameDeviceWake: lazySameDeviceWake({
       options: {},
       store,
