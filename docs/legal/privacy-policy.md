@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: October 28, 2026
+Last updated: November 30, 2026
 
 This notice explains what the oh-my-openagent project ("OmO") collects from your computer through telemetry and through feedback reports you choose to send, why, who receives it, and what you can do about it. It covers the OmO Native CLI (`omo-senpi`), OmO Desktop, the OpenCode plugin (`oh-my-opencode`), and the Codex adapter (`omo-codex`, published as `lazycodex-ai`). It does not cover GitHub or npm, which host the repository and packages under their own privacy policies, or the model providers you configure yourself, which receive your prompts directly from your computer under their own terms.
 
@@ -17,7 +17,7 @@ Use the private form or email, never a public issue, for anything that contains 
 
 ## 2. What telemetry sends
 
-While OmO runs, it sends product telemetry to PostHog (section 5). OmO Native events (the CLI and Desktop) are a fixed set of fields, and each field is a boolean, a number, a size bucket, or a value from a published list. The once-a-day activity events described under "About your computer" also carry a few strings as your system reports them (CPU model, terminal application, locale) and the name of your login shell program, cut from its path. The complete, machine-checked list of events and fields is in the [telemetry reference](../reference/senpi-telemetry.md); the Codex adapter's single event is in the [Codex telemetry reference](../reference/codex-telemetry.md). If this notice and those lists ever differ, the lists are authoritative and this notice is wrong.
+While OmO runs, it sends product telemetry to PostHog (`https://us.i.posthog.com`), and OmO Native's events additionally to OmO's own collector at `https://t.omo.dev` (section 5). OmO Native events (the CLI and Desktop) are a fixed set of fields, and each field is a boolean, a number, a size bucket, or a value from a published list. The once-a-day activity events described under "About your computer" also carry a few strings as your system reports them (CPU model, terminal application, locale) and the name of your login shell program, cut from its path. The complete, machine-checked list of events and fields is in the [telemetry reference](../reference/senpi-telemetry.md); the Codex adapter's single event is in the [Codex telemetry reference](../reference/codex-telemetry.md). If this notice and those lists ever differ, the lists are authoritative and this notice is wrong.
 
 ### Identifiers
 
@@ -94,17 +94,24 @@ We do not sell the data, use it for advertising, build person profiles, or make 
 
 You are not required to provide any of this data, by law or by contract. Turning telemetry off changes nothing about how OmO works. Turning it off is how you object to this processing (GDPR Article 21) and refuse the overseas transfer in section 5 (PIPA Article 28-8); you do not need to give a reason.
 
-Any one of the environment variables below turns everything off in every product, including crash reports. The other switches apply to the product named:
+**One switch turns telemetry off in every product.** Run `omo telemetry off`, or put this in `~/.omo/omo.jsonc` yourself:
 
-- **OmO Desktop:** choose **Turn telemetry off** when the telemetry notice first appears. Desktop sends nothing before you have answered that notice.
-- **OmO Native (CLI and Desktop runtime), configuration file** `~/.omo/omo.jsonc`:
+```jsonc
+{
+  "telemetry": { "enabled": false }
+}
+```
 
-  ```jsonc
-  {
-    "telemetry": { "enabled": false }
-  }
-  ```
+Every OmO product reads this file, including an app opened from the operating system's launcher: OmO Native (the CLI, and the engines OmO Desktop runs), OmO Desktop itself, the OpenCode plugin and the Codex adapter. Only this key at the top level of that file counts, and nothing else turns telemetry back on while it is `false`: not a project's `.omo/omo.jsonc`, not a profile, and not a yes given to the CLI question or the Desktop notice. `omo telemetry on` sets it back to `true`, and `omo telemetry status` shows it.
 
+**OmO Native and OmO Desktop ask first.**
+
+- **OmO Native (the CLI)** asks once, the first time you start it in an interactive terminal session: the question names both destinations in section 5 and the switches below, and links this policy. Your answer is recorded on your computer in `~/.omo/agent/omo-senpi/omo-native/consent-answer`, applies to every OmO Native run on that computer, and the question is not asked again. Until **yes** is recorded, OmO Native sends nothing. Runs that cannot show the question never ask it and never record an answer, so before you have answered in a terminal they send nothing either: headless and print runs (`-p`, `--mode json`), RPC sessions (`--mode rpc`, which is how other programs and task children run OmO) and hosted engines. CI and test runs send nothing whatever the answer. To change your answer, use a switch below, or delete the `consent-answer` file to be asked again at the next interactive start.
+- **OmO Desktop** asks in its own telemetry notice when it first starts, and sends nothing before you have answered it. The Desktop notice and the CLI question are separate decisions: answering one does not answer the other. To change the Desktop answer later, use the telemetry setting in Desktop's General settings or a switch below.
+
+The switches below are narrower. Any one of the environment variables turns everything off in every product, including crash reports, but only for the OmO processes that inherit it (an app started from the operating system's launcher may not inherit your shell profile). The others apply to the product named:
+
+- **OmO Desktop:** choose **Turn telemetry off** in the telemetry notice.
 - **OpenCode plugin, configuration file** `~/.omo/omo.jsonc`:
 
   ```jsonc
@@ -120,15 +127,16 @@ Any one of the environment variables below turns everything off in every product
   export OMO_DISABLE_TELEMETRY=1
   export OMO_DISABLE_POSTHOG=1
   export OMO_SEND_ANONYMOUS_TELEMETRY=0
+  export OTEL_SDK_DISABLED=true
   ```
 
-- **Codex adapter only:** `OMO_CODEX_DISABLE_POSTHOG=1` or `OMO_CODEX_SEND_ANONYMOUS_TELEMETRY=0`.
+- **Codex adapter only, environment variable:** `OMO_CODEX_DISABLE_POSTHOG=1` or `OMO_CODEX_SEND_ANONYMOUS_TELEMETRY=0`.
 
-OmO Native turns telemetry off automatically in CI and test runs; the OpenCode plugin and the Codex adapter do not, and mark such events with `ci: true`. When telemetry is off, no telemetry request is made and events already queued are dropped. Opting out applies from that moment; to delete what was sent earlier, see section 8.
+OmO Native sends nothing in CI and test runs; the OpenCode plugin and the Codex adapter do not ask a question, send their once-a-day activity event unless a switch above is set, and mark events from CI with `ci: true`. When telemetry is off, no telemetry request is made and events already queued are dropped. Opting out applies from that moment; to delete what was sent earlier, see section 8.
 
 ## 5. Who receives the data: our processor, and the transfer abroad
 
-We use one processor, and telemetry has no other destination.
+We use one processor, and one first-party destination of our own.
 
 | | |
 |---|---|
@@ -140,6 +148,8 @@ We use one processor, and telemetry has no other destination.
 | Purpose at the recipient | Storing the events and serving our analytics queries. |
 | Retention at the recipient | See section 6. |
 | How to refuse | Turn telemetry off (section 4). This stops the transfer completely and has no effect on OmO. |
+
+OmO Native's events (the CLI and Desktop) are also sent, with the same fields over the same HTTPS transport, to OmO's own telemetry collector at `https://t.omo.dev` — an OTLP endpoint operated by the OmO project, not a third party. Before the first send it records the install hash once at `/v1/register`; events then go to `/v1/logs`. Turning telemetry off (section 4) stops both destinations together.
 
 **EU/EEA, UK, and Swiss users:** PostHog, Inc. is certified under the EU-U.S. Data Privacy Framework, its UK Extension, and the Swiss-U.S. DPF, so the transfer is covered by the European Commission's adequacy decision for DPF participants. PostHog's Data Processing Agreement also contains the EU Standard Contractual Clauses as a fallback. The DPA text is at https://posthog.com/dpa.
 

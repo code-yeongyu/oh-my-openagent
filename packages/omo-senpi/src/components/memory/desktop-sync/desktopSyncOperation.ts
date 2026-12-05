@@ -1,12 +1,16 @@
 import {
   decodeSyncHandle,
+  type RecoverOp,
   DesktopSyncRefused,
   type DesktopSyncAuthority,
   type DesktopSyncRequest,
   type DesktopSyncWire,
 } from "./desktopSyncProtocol"
 
-type OperationRequest = { readonly op: "service" | "keyring" | "genesisRun"; readonly data: unknown }
+type OperationRequest = {
+  readonly op: "service" | "keyring" | "genesisRun" | "phraseGenesisRun" | RecoverOp
+  readonly data: unknown
+}
 
 export interface DesktopSyncOperationHandle {
   readonly handle: string

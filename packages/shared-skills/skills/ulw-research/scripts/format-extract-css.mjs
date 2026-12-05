@@ -27,7 +27,7 @@ function formatStack(families) {
 }
 
 /** { body?, heading?, mono? } from font-family / font declarations, var() resolved. */
-export function fontStacks(css) {
+function fontStacks(css) {
   const fonts = {}
   const entries = fontFamilies(css)
   const pick = (test) => entries.find((entry) => subjects(entry.selector).some(test))
@@ -66,7 +66,7 @@ function declarationRoles(selector, prop) {
  * and each other declaration counts once per hex it resolves to (var() against light tokens).
  * Roles are guessed from the selector and property where the color is used.
  */
-export function rankColors(css, lightTokens) {
+function rankColors(css, lightTokens) {
   const table = new Map()
   for (const rule of scanRules(css)) {
     for (const { prop, value } of rule.declarations) {
@@ -86,7 +86,7 @@ export function rankColors(css, lightTokens) {
 }
 
 /** { fontSize?, lineHeight?, maxWidth? }: body size and leading, plus the most used absolute max width. */
-export function readingMeasure(css, lightTokens) {
+function readingMeasure(css, lightTokens) {
   const measure = {}
   const rules = scanRules(css).filter((rule) => !rule.atRule)
   for (const rule of rules) {

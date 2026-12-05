@@ -2,11 +2,16 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { type LspRequestContext, parseLspRequestContext } from "@oh-my-opencode/lsp-core/request-context";
-import type { ToolExecutionResult } from "@oh-my-opencode/lsp-core/tools";
+import {
+	type LspRequestContext,
+	parseLspRequestContext,
+	runWithRequestContext,
+} from "@oh-my-opencode/lsp-core/request-context";
+import { type ToolExecutionResult, unclaimedFileDiagnostics } from "@oh-my-opencode/lsp-core/tools";
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record";
 
 import { daemonFailureResult } from "./daemon-failure-result.js";
+import { holdDaemonLease } from "./daemon-lease.js";
 import {
 	DaemonAuthenticationRejectedError,
 	DaemonRequestCancelledError,
@@ -43,11 +48,14 @@ export async function callToolViaDaemon(
 	options: CallToolOptions,
 ): Promise<ToolExecutionResult> {
 	const context = requireContext(options.context);
+	// The shared daemon outlives its caller. Starting it only to hear that no server claims the file would leave
+	// a process behind for every session that writes such a file, so that answer is given here.
+	if (name === "diagnostics") {
+		const unclaimed = runWithRequestContext(context, () => unclaimedFileDiagnostics(args));
+		if (unclaimed !== undefined) return unclaimed;
+	}
 	const paths = options.paths ?? daemonPaths();
-	const ensure =
-		options.ensure ??
-		((ensurePaths: DaemonPaths, signal?: AbortSignal) =>
-			ensureDaemonRunning(ensurePaths, undefined, signal === undefined ? {} : { signal }));
+	const ensure = options.ensure ?? ensureLeasedDaemon;
 	const timeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 	const requestArgs = withContext(args, context);
 	const probe =
@@ -114,6 +122,22 @@ function requireContext(context: unknown): DaemonToolContext {
 
 function withContext(args: Record<string, unknown>, context: DaemonToolContext): Record<string, unknown> {
 	return { ...args, [CONTEXT_KEY]: context };
+}
+
+// The daemon this process uses, with this process's lease on it (daemon-lease.ts), so the daemon ends with its last
+// user. A lease refused because the daemon was ending with its previous last user starts a fresh daemon once.
+async function ensureLeasedDaemon(paths: DaemonPaths, signal?: AbortSignal): Promise<void> {
+	for (let attempt = 0; ; attempt += 1) {
+		await ensureDaemonRunning(paths, undefined, signal === undefined ? {} : { signal });
+		const token = readAuthToken(paths);
+		if (!token) throw new DaemonRequestError("daemon auth token missing", false);
+		try {
+			await holdDaemonLease(paths, token);
+			return;
+		} catch (error) {
+			if (attempt > 0 || signal?.aborted || error instanceof DaemonAuthenticationRejectedError) throw error;
+		}
+	}
 }
 
 function ensureDaemonAvailable(

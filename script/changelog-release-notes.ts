@@ -10,6 +10,8 @@
  * publishing a release with silently empty notes.
  */
 
+import { RELEASE_BODY_LIMIT } from "./release-notes-budget"
+
 const UNRELEASED_HEADING = "## [Unreleased]"
 
 /** `## [1.2.3] - 2026-09-11`, capturing the version token. */
@@ -68,10 +70,36 @@ export function extractReleaseNotes(changelog: string, version: string): string 
   return body
 }
 
-/** Release body = authored notes, then the contributor block, then the install footer. */
-export function composeReleaseBody(notes: string, contributors: string, installFooter: string): string {
-  const parts = [notes.trim()]
-  if (contributors.trim()) parts.push(contributors.trim())
-  if (installFooter.trim()) parts.push(installFooter.trim())
-  return `${parts.join("\n\n")}\n`
+const join = (parts: readonly string[]): string =>
+  `${parts
+    .filter((part) => part.trim())
+    .map((part) => part.trim())
+    .join("\n\n")}\n`
+
+/**
+ * Release body = authored notes, then the contributor block, then the install footer. A body over GitHub's limit drops
+ * the contributor block for a link to the full notes (5.1.91's 418,417-character body was refused); notes that are still
+ * too long keep their leading whole lines and end on that link.
+ */
+export function composeReleaseBody(
+  notes: string,
+  contributors: string,
+  installFooter: string,
+  fullNotesUrl: string,
+  limit = RELEASE_BODY_LIMIT,
+): string {
+  const full = join([notes, contributors, installFooter])
+  if (full.length <= limit) return full
+  const link = `These notes are cut to fit GitHub's release limit. The full notes: ${fullNotesUrl}`
+  const withoutContributors = join([notes, link, installFooter])
+  if (withoutContributors.length <= limit) return withoutContributors
+  const budget = limit - join(["", link, installFooter]).length - 2
+  const kept: string[] = []
+  let length = 0
+  for (const line of notes.trim().split("\n")) {
+    if (length + line.length + 1 > budget) break
+    kept.push(line)
+    length += line.length + 1
+  }
+  return join([kept.join("\n"), link, installFooter])
 }
