@@ -30169,6 +30169,11 @@
           "properties": {
             "force_enable": {
               "type": "boolean"
+            },
+            "max_tracked_sessions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
