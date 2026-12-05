@@ -82,8 +82,12 @@ describe("B8: an unexpected exception on every thread surface", () => {
         await sdk.create(create),
       ]
       expect(leaks(s.agentDir, answers)).toEqual([])
-      for (const answer of answers.filter((each) => (each as { kind: string }).kind === "error"))
-        expect((answer as { error: { code: string } }).error.code).toMatch(/^(internal_error|idempotency_uncertain)$/)
+      // The SDK's keyless close takes dev's offline view (no receipt, so no live read): the throwing host is never asked
+      // and the address answers not_found. Every other answer reached the host and maps to the fixed failure.
+      const codes = answers.map((each) => (each as { error?: { code: string } }).error?.code)
+      expect(codes[5]).toMatch(/^(internal_error|not_found)$/)
+      for (const code of codes.filter((_, index) => index !== 5))
+        if (code !== undefined) expect(code).toMatch(/^(internal_error|idempotency_uncertain)$/)
       expect(seen.length).toBeGreaterThan(0)
     })
 
