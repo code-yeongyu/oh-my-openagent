@@ -13,6 +13,7 @@ import type * as ListCandidates from "../tools/list-candidates"
 import type * as Harnesses from "../tools/harnesses"
 import type * as Devices from "../tools/devices"
 import type { SessionControl } from "../control/port"
+import { THREAD_CLIENT_UNAVAILABLE_TEXT, threadToolFailure, type ThreadToolFailure } from "../errors"
 import type { DeliveryTransport } from "../gateway/transport"
 import type { HolderPort } from "../control/close-located"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
@@ -42,9 +43,25 @@ export const readReceipt = async (...args: Parameters<Runtime["readReceipt"]>) =
   await (await runtime()).readReceipt(...args)
 export const listCandidates = async (...args: Parameters<Runtime["listCandidates"]>) =>
   await (await runtime()).listCandidates(...args)
+/**
+ * A FAP read (#15871) whose body loads with the sidecar: a sidecar that cannot load answers the thread core's fixed
+ * thread-client failure, never the import error, as every other thread call does.
+ */
+async function fromSidecar<T>(
+  run: (loaded: Runtime) => Promise<T>,
+): Promise<T | { readonly kind: "error"; readonly error: ThreadToolFailure }> {
+  let loaded: Runtime
+  try {
+    loaded = await runtime()
+  } catch {
+    const { message, next_action } = THREAD_CLIENT_UNAVAILABLE_TEXT
+    return { kind: "error", error: threadToolFailure("internal_error", message, next_action) }
+  }
+  return await run(loaded)
+}
 /** FAP `harnesses` (#15871) loads with the sidecar: its engine read and capability table stay out of `omo.js`. */
 export const omoHarnesses = async (...args: Parameters<Runtime["omoHarnesses"]>) =>
-  await (await runtime()).omoHarnesses(...args)
+  await fromSidecar((loaded) => loaded.omoHarnesses(...args))
 export const planCreate = async (...args: Parameters<Runtime["planCreate"]>) =>
   await (await runtime()).planCreate(...args)
 export const renameAlias = async (...args: Parameters<Runtime["renameAlias"]>) =>
