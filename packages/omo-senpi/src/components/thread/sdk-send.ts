@@ -173,9 +173,12 @@ export async function sendToTarget(
         }
       : {}),
   }
+  // A summary is not carried to the target; every answer says so, a send-book replay included.
+  const noted = <A extends { readonly kind: string }>(answer: A): A =>
+    answer.kind === "ok" && value.summary !== undefined ? { ...answer, not_carried: ["summary"] } : answer
   // A key the caller named admits through the one send book before any transport (#15021).
   const named = value.idempotency_key?.trim()
-  if (named === undefined || named === "") return pipeline.deliver(delivery)
+  if (named === undefined || named === "") return noted(await pipeline.deliver(delivery))
   const hashed = {
     message: value.message,
     delivery: delivery.mode,
@@ -191,7 +194,9 @@ export async function sendToTarget(
       delivery_id: sent.delivery_id,
       target_durable_id: sent.thread_id,
     })
-  return throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery), outcomeOf)
+  return noted(
+    await throughSendBook(options.store, target, named, "local", hashed, () => pipeline.deliver(delivery), outcomeOf),
+  )
 }
 
 function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySender {
@@ -260,6 +265,7 @@ export async function locate(
       here,
       probe: true,
       id_prefix: { exclude: callerId },
+      ...(options.sessionFileApprovesHere === true && match === "exact" ? { file_here: "local" as const } : {}),
     },
   )
   if (resolved.kind === "error") return refuse(resolved)

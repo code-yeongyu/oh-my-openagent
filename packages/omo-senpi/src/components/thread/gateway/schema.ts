@@ -1,3 +1,4 @@
+import { RECEIPT_DDL, RECEIPT_KEY_FORMAT } from "./receipt-schema"
 import { PROVENANCE_MIGRATION } from "./provenance-record"
 
 export class GatewaySchemaVersionError extends Error {
@@ -86,22 +87,7 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE INDEX deliveries_target_state_seq ON deliveries (target_durable_id, state, seq)",
     "CREATE INDEX deliveries_root ON deliveries (root_id)",
     "CREATE INDEX deliveries_sender_turn ON deliveries (sender, sender_turn)",
-    `CREATE TABLE receipts (
-      principal TEXT NOT NULL,
-      operation TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL,
-      args_hash TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('prepared', 'completed', 'uncertain')),
-      delivery_id TEXT,
-      owner_instance TEXT NOT NULL,
-      result TEXT,
-      error_note TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL,
-      PRIMARY KEY (principal, operation, idempotency_key)
-    )`,
-    "CREATE INDEX receipts_expiry ON receipts (expires_at)",
+    ...RECEIPT_DDL,
     `CREATE TABLE causal_roots (
       root_id TEXT PRIMARY KEY,
       origin_principal TEXT NOT NULL,
@@ -476,6 +462,7 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       PRIMARY KEY (durable_id, notice_id)
     )`,
   ],
+  RECEIPT_KEY_FORMAT,
 ]
 
 /**
@@ -498,7 +485,7 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 

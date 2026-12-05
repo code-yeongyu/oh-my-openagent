@@ -32,10 +32,17 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
     `OMO_SIGNAL_GRACE_MS` (default 10s), then re-raises an ignored signal. It waits for `SIGINT`
     without forwarding it twice. Never use `spawnSync` for these long-lived handoffs.
   - `bun-bin-shim.js` — `ensureBunBinShim`: prepares a shell/JS prelude in the package-owned
-    entrypoint for direct Bun startup (POSIX Bun-global installs only, fail-open). Launch and
-    trusted postinstall prepare it, preserving Bun-only startup (#9293). Both global bin paths
+    entrypoint so `omo` starts without node on PATH (every installed POSIX copy): `bin/omo.js` ships
+    `#!/usr/bin/env node` plus a sh launcher line 2 (bun, then node, else one line and exit 127), and
+    preparation swaps ONLY line 1 for `#!/bin/sh`: idempotent, same-directory temp + rename keeping the
+    mode, only this user's regular file at `<pkg>/bin/omo.js` (realpath, no symlink out), one stderr
+    line on failure, never blocking (`bun-bin-shim-entry-rewrite.test.ts`). Keep line 2 unformatted
+    (`.prettierignore`). Launch
+    and trusted postinstall prepare it (#9293, #15865); bun and npm block that postinstall by
+    default, so `omo update` runs `bun add -g --trust`. Both global bin paths
     remain Bun-owned symlinks; only marked legacy wrappers for this install are restored to links
-    (#11019). Windows/npm keep the shipped Node shebang. A first manual upgrade from an older
+    (#11019). Windows keeps the shipped Node shebang: its npm and bun shims are generated from it,
+    so the shipped file and the package.json bin stay `#!/usr/bin/env node`. A first manual upgrade from an older
     shim can fail before the new code runs; one new-version launch migrates it for the next update.
   - `diagnostics.js` — the SDK `diagnostics` namespace's one body (`run`, `models`,
     `fixReflectionLock`, `reapStaleEngines`), `// @ts-check` against `diagnostics-contract.d.ts`;
@@ -56,6 +63,7 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
   - `self-update.js` / `update-lock.js` - `omo update` for npm/bun installs. On Windows a manager failure that reports a held file (EPERM/EBUSY, `NtSetInformationFile`) is retried with backoff; if it stays held, the report names the file, the processes holding it (CIM list filtered to `omo-ai`, `@code-yeongyu/*` and the held package in the global `node_modules`; EACCES is a permission failure, never retried) and one action, a bare EPERM counts only for a rename/unlink/rmdir, and only a failed run whose install can no longer be read reinstalls the previous version once; any readable version is kept (#10090).
   - `package-paths.js`, `provider-map.json`, `legacy-bun-global-migration.js`
 - **agent state lives in ONE canonical directory: `~/.omo/agent`.** `bin/lib/agent-dir.js` owns that answer (`canonicalAgentDir`), and the launcher, `omo doctor`, `omo setup` and the locally installed launcher (`packages/omo-senpi/src/install/local-launcher.ts`) all resolve it from there - never by composing their own default. An explicit `OMO_CODING_AGENT_DIR` (or legacy `SENPI_CODING_AGENT_DIR` / `PI_CODING_AGENT_DIR`) still wins, and `adoptLegacyFlatState` carries state left in the pre-unification flat `~/.omo` layout forward once, so unifying the location never reads as another reset.
+- `install-receipt.ts` / `launcher-provision.ts` - the standalone install receipt (`docs/reference/omo-install-contract.md`). The installer scripts in `packages/get-worker/scripts/` write `.omo-install.json` beside the launcher and `~/.omo/install.json`; `provisionLauncher` runs on every compiled launcher start, before the `--version` fast path, and `reconcileInstallReceipts` rewrites a receipt that names this launcher and no longer states its version. That one start is how the installers' and `omo update`'s closing `<launcher> --version` leave the receipt true, an update run by an older release included. It never creates a receipt, never touches one that names another launcher, and never throws into the start.
 - `bin/omo-agent-toolkit.js` - internal delegate to the staged toolkit runtime, NOT an npm bin
 - `test/` - package-contract and launcher tests; `pty-signal-qa.py` is the real-surface QA harness
   (boots the real chain on a pty whose session leader outlives the launcher, SIGTERMs the launcher,

@@ -107,8 +107,8 @@ describe("nested input at the root's boundary", async () => {
     expect(await admitted("account.adopt", { credential: '{"accessToken":"secret"}' })).toBeUndefined()
   })
 
-  test("#given the call table #then 69 input fields are objects or arrays the boundary copies", () => {
-    expect(fields.length).toBe(69)
+  test("#given the call table #then every reviewed copied field retains its path and container kind", async () => {
+    expect(new Set((await import("./nested-input-fields.fixture.json")).default)).toEqual(new Set(fields))
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -346,6 +346,13 @@ describe("nested input at the root's boundary", async () => {
       at: (own) => (own["context"] as Record<string, unknown>)["field"],
     },
     {
+      key: "deviceService.topics.send",
+      path: "body",
+      mode: "copy",
+      input: (value) => ({ device: "dev-1", topic: "chat", body: value }),
+      at: (own) => own["body"],
+    },
+    {
       key: "toolkit.steer",
       path: "proposals",
       mode: "copy",
@@ -355,7 +362,7 @@ describe("nested input at the root's boundary", async () => {
   ]
 
   test("#given the call table #then every any-value field holding free data has a case", async () => {
-    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|on[A-Z]\w*|bytes)$/
+    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|decide|on[A-Z]\w*|bytes)$/
     const found: string[] = []
     for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[])
       for (const path of (await inputShape(key)).anyValue)
@@ -477,9 +484,11 @@ describe("nested input at the root's boundary", async () => {
         "config.edit:edits[].value",
         "config.revert:receipt.findings[].details.*",
         "daemon.warm:context.*",
+        "deviceService.topics.send:body",
         "devices.enroll:onUserCode",
         "devices.enroll:target",
         "engine.schedule.run:signal",
+        "install.setup.apply:decide",
         "sync.enable:confirm",
         "sync.enable:onCode",
         "sync.enable:signal",
@@ -492,7 +501,6 @@ describe("nested input at the root's boundary", async () => {
         "threads.extensions.sessionCall:args",
         "threads.runToCompletion:signal",
         "threads.send:attachments[].bytes",
-        "threads.sendAndFollow:attachments[].bytes",
         "toolkit.steer:proposals",
       ].toSorted(),
     )
