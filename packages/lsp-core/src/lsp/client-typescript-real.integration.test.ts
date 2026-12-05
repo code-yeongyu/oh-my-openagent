@@ -49,10 +49,14 @@ test("real TypeScript diagnostics stay fresh across warm clean edits and new err
 
     // Start with a real error, then wait for the clean publish before exercising publish suppression.
     const cleanExpression = (value: number): string => `const a = 1\nexport const b = a + ${value}\n`
-    expect((await diagnostics("warm", 'const a: number = "wrong"\n')).items.map((item) => item.code)).toContain(2322)
+    const warmSource = 'const a: number = "wrong"\n'
+    let warm = await diagnostics("warm", warmSource)
+    if (warm.transientError?.kind === "freshness_timeout") warm = await diagnostics("warm-retry", warmSource)
+    expect(warm.items.map((item) => item.code)).toContain(2322)
     expect(await diagnostics("clear-warmup", cleanExpression(1))).toEqual({ items: [] })
     for (const value of [2, 3]) {
       expect(await diagnostics(`unchanged-clean-${value - 1}`, cleanExpression(value))).toEqual({ items: [] })
+      expect(observations.at(-1)?.ms).toBeLessThan(3_000)
     }
     expect(
       (await diagnostics("new-expression-error", "const a: number = ;\n")).items.map((item) => item.code),
