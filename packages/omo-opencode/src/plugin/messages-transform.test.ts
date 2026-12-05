@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect } from "bun:test"
 
 import { createMessagesTransformHandler } from "./messages-transform"
+import { createAnsiStripperHook } from "../hooks/ansi-stripper"
 import { createCategorySkillReminderHook } from "../hooks/category-skill-reminder"
 import { createToolPairValidatorHook } from "../hooks/tool-pair-validator/hook"
 import { _resetForTesting, updateSessionAgent } from "../features/claude-code-session-state"
@@ -14,7 +15,13 @@ type TestPart = {
   messageID?: string
   callID?: string
   tool?: string
-  state?: { status?: string; input?: Record<string, unknown>; time?: { start: number; end?: number } }
+  state?: {
+    status?: string
+    input?: Record<string, unknown>
+    output?: string
+    error?: string
+    time?: { start: number; end?: number }
+  }
   tool_use_id?: string
   content?: string
   text?: string
@@ -39,10 +46,10 @@ type TestMessage = {
 
 type TransformHook = (input: Record<string, never>, output: { messages: TestMessage[] }) => Promise<void>
 
-function makeHook(handler: TransformHook): NonNullable<CreatedHooks["toolPairValidator"]> {
+function makeHook<K extends keyof CreatedHooks>(handler: TransformHook): NonNullable<CreatedHooks[K]> {
   return {
     "experimental.chat.messages.transform": handler as never,
-  } as never
+  } as NonNullable<CreatedHooks[K]>
 }
 
 function makeHooks(overrides: {
@@ -53,15 +60,25 @@ function makeHooks(overrides: {
   thinkingBlock?: TransformHook
   toolPair?: TransformHook
   categorySkill?: TransformHook
+  ansiStripper?: TransformHook
 }): CreatedHooks {
   return {
-    btwSideContextInjector: overrides.btw ? makeHook(overrides.btw) : undefined,
-    contextInjectorMessagesTransform: overrides.contextInjector ? makeHook(overrides.contextInjector) : undefined,
-    teamModeStatusInjector: overrides.teamModeStatus ? makeHook(overrides.teamModeStatus) : undefined,
-    teamMailboxInjector: overrides.teamMailbox ? makeHook(overrides.teamMailbox) : undefined,
-    thinkingBlockValidator: overrides.thinkingBlock ? makeHook(overrides.thinkingBlock) : undefined,
-    toolPairValidator: overrides.toolPair ? makeHook(overrides.toolPair) : undefined,
-    categorySkillReminder: overrides.categorySkill ? makeHook(overrides.categorySkill) : undefined,
+    btwSideContextInjector: overrides.btw ? makeHook<"btwSideContextInjector">(overrides.btw) : undefined,
+    contextInjectorMessagesTransform: overrides.contextInjector
+      ? makeHook<"contextInjectorMessagesTransform">(overrides.contextInjector)
+      : undefined,
+    teamModeStatusInjector: overrides.teamModeStatus
+      ? makeHook<"teamModeStatusInjector">(overrides.teamModeStatus)
+      : undefined,
+    teamMailboxInjector: overrides.teamMailbox ? makeHook<"teamMailboxInjector">(overrides.teamMailbox) : undefined,
+    thinkingBlockValidator: overrides.thinkingBlock
+      ? makeHook<"thinkingBlockValidator">(overrides.thinkingBlock)
+      : undefined,
+    toolPairValidator: overrides.toolPair ? makeHook<"toolPairValidator">(overrides.toolPair) : undefined,
+    categorySkillReminder: overrides.categorySkill
+      ? makeHook<"categorySkillReminder">(overrides.categorySkill)
+      : undefined,
+    ansiStripper: overrides.ansiStripper ? makeHook<"ansiStripper">(overrides.ansiStripper) : undefined,
   } as CreatedHooks
 }
 
@@ -97,6 +114,9 @@ describe("createMessagesTransformHandler", () => {
       categorySkill: async () => {
         callOrder.push("category-skill-reminder")
       },
+      ansiStripper: async () => {
+        callOrder.push("ansi-stripper")
+      },
     })
 
     //#when
@@ -109,7 +129,40 @@ describe("createMessagesTransformHandler", () => {
       "team-mailbox-injector",
       "tool-pair-validator",
       "category-skill-reminder",
+      "ansi-stripper",
     ])
+  })
+
+  it("#given ansi-stripper is registered #when messages transform runs #then escape sequences are removed from tool output", async () => {
+    //#given
+    const hooks = {
+      ...makeHooks({}),
+      ansiStripper: createAnsiStripperHook(),
+    } as CreatedHooks
+    const messages: TestMessage[] = [
+      {
+        info: { role: "assistant" },
+        parts: [
+          {
+            type: "tool",
+            callID: "call_ansi",
+            tool: "bash",
+            state: {
+              status: "completed",
+              input: {},
+              output: "\x1b[31mred\x1b[0m",
+              time: { start: 1, end: 2 },
+            },
+          },
+        ],
+      },
+    ]
+
+    //#when
+    await runHandler(hooks, messages)
+
+    //#then
+    expect(messages[0]?.parts[0]?.state?.output).toBe("red")
   })
 
   it("#given category-skill-reminder is disabled #when messages transform runs #then the user message is unchanged", async () => {

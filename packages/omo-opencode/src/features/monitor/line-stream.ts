@@ -1,3 +1,5 @@
+import { stripAnsi } from "../../shared/strip-ansi"
+
 export interface DecodedLine {
   text: string
   rawText: string
@@ -11,15 +13,6 @@ export type LineStreamResult = {
 }
 
 const DEFAULT_BINARY_THRESHOLD = 0.3
-
-const ANSI_PATTERN = new RegExp(
-  ["\\x1b\\[[0-?]*[ -/]*[@-~]", "\\x1b\\][^\\x07]*(?:\\x07|\\x1b\\\\)", "\\x1b[@-_]"].join("|"),
-  "g",
-)
-
-export function stripAnsi(text: string): string {
-  return text.replace(ANSI_PATTERN, "")
-}
 
 function hasNulByte(chunk: Uint8Array): boolean {
   return chunk.includes(0)
