@@ -35,6 +35,8 @@
 !/plugin/extensions/omo-claim-receipt.js
 !/plugin/extensions/omo.js
 !/plugin/extensions/reflection-persona.md
+# The commit an in-tree plugin build was made from (#13232); plugin/scripts/build-stamp.mjs writes and reads it.
+/plugin/.build-stamp
 /plugin/skills/
 /plugin/skills-conditional/
 /plugin/runtime/ast-grep-mcp/
