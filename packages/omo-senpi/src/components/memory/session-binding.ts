@@ -3,15 +3,28 @@
 // memory module supervisor and the end-to-end encrypted sync runner for durable sessions.
 
 import type { OmoMemorySettings } from "@oh-my-opencode/omo-config-core"
-import { resolveMemoryIdentity, resolveMemoryRoot } from "@oh-my-opencode/memory-core"
+import {
+  isAutoAgentValue,
+  resolveAutoIdentity,
+  resolveMemoryIdentity,
+  resolveMemoryRoot,
+  type InFlightReads,
+} from "@oh-my-opencode/memory-core"
 
 import type { ComponentContext } from "../../extension/types"
 import type { SenpiOmoConfigResult } from "../config-resolution"
-import { MEMORY_BINDING_CUSTOM_TYPE, createMemoryBinding, findLatestMemoryBinding, type SessionEntryLike } from "./binding"
+import {
+  MEMORY_BINDING_CUSTOM_TYPE,
+  createMemoryBinding,
+  isMemorySessionBinding,
+  latestMemoryBinding,
+  type MemorySessionBinding,
+} from "./binding"
 import { logBindReconcileFailure } from "./bind-reconcile-log"
 import type { MemoryExtensionAPI } from "./capabilities"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { adoptSessionIdentity } from "./identity-adoption"
+import { revokeProjectMemoryReads } from "./project-memory-grants"
 import { memoryModuleSupervisor } from "./supervisor"
 import type { SyncRunner } from "./sync-runner"
 import { isOneShotSurface, resolveIdentityRunPaths, type IdentityRunPaths } from "./transient-identity"
@@ -20,12 +33,11 @@ import type { createMemoryWiring } from "./wiring"
 export type SessionUi = { notify(message: string, level: "error" | "warning"): void }
 export type SessionSurface = {
   /**
-   * The session's full history, read only when a bind needs its recorded binding. On a reopened
-   * compacted session `getEntries()` re-parses the whole transcript file and keeps it until the session
-   * settles idle, so reading it eagerly on every `before_agent_start` pinned about four times the
-   * transcript for each run (senpi#3110).
+   * The session's recorded binding. Read through the engine's memoized history fold: a bind that fails
+   * closed retries on every `before_agent_start`, and a full-history read there re-parsed the whole
+   * transcript each turn (senpi#3110, #15434).
    */
-  readonly readEntries: () => readonly SessionEntryLike[]
+  readonly readLatestBinding: () => Promise<MemorySessionBinding | undefined>
   readonly id: string
   readonly ui?: SessionUi
   readonly hasUI?: boolean
@@ -54,6 +66,8 @@ export interface SessionBinderDeps {
   readonly loadConfig: (options?: { readonly cwd?: string }) => SenpiOmoConfigResult
   readonly sessions: Map<string, SessionState>
   readonly wiring: Pick<ReturnType<typeof createMemoryWiring>, "afterBind">
+  /** The memory work the session_shutdown drain awaits; the bind-time reconcile floats past the bind, so it is tracked here. */
+  readonly work: InFlightReads
   readonly syncRunner: SyncRunner
   readonly isEnabled: (config: OmoMemorySettings) => boolean
   readonly resolveConfig: (loaded: SenpiOmoConfigResult) => OmoMemorySettings
@@ -63,15 +77,15 @@ export type SessionBinder = (
   surface: SessionSurface,
   eventCtx: unknown,
   options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
-) => void
+) => Promise<void>
 
 export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
   const { pi, ctx, env, now, cwd, loadConfig, sessions, wiring, syncRunner } = deps
-  return (
+  return async (
     surface: SessionSurface,
     eventCtx: unknown,
     options: { readonly existing: SessionState | undefined; readonly verifyRepository: boolean },
-  ): void => {
+  ): Promise<void> => {
     const sessionConfig = deps.resolveConfig(loadConfig({ cwd }))
     const state: SessionState = options.existing ?? {
       enabled: deps.isEnabled(sessionConfig),
@@ -87,8 +101,10 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     // process happens to sit in: one shared host serves sessions from many workspaces (#8556).
     const sessionCwd = surface.cwd ?? cwd
     const memoryRoot = resolveMemoryRoot(env, sessionCwd)
-    const resolved = resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
-    const previous = findLatestMemoryBinding(surface.readEntries())
+    const resolved = isAutoAgentValue(sessionConfig.agent)
+      ? resolveAutoIdentity(sessionCwd, env, sessionConfig.auto_identity)
+      : resolveMemoryIdentity(sessionConfig.agent, sessionCwd, env)
+    const previous = await surface.readLatestBinding()
     const adoption = adoptSessionIdentity({
       recorded: previous,
       resolved,
@@ -131,27 +147,36 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
     state.run = run
     state.context = createMemoryIdentityContext({
       identity: identity.id,
+      oneShot,
       identityPaths: run.paths,
       durableRoot: run.durableRoot,
       binding,
+      projectScope: { memoryRoot, autoIdentity: sessionConfig.auto_identity },
     })
     memoryModuleSupervisor.acquire()
     if (!oneShot) {
       state.syncRepo = identity.paths.repo
-      void syncRunner.acquire(identity.id, identity.paths, sessionConfig.sync)
+      void syncRunner.acquire(identity.id, identity.paths, sessionConfig.sync, {
+        profile: sessionConfig.agent,
+        projectDir: sessionCwd,
+      })
     }
     // Disposable bookkeeping: a session closed without a conversation leaves no file (senpi#3263).
     pi.appendEntry(MEMORY_BINDING_CUSTOM_TYPE, binding, { startupBookkeeping: true })
     // Bind-time reconcile floats past the bind by design, but its rejection must not
     // float: an unhandled rejection is attributed to whatever code is running when it lands.
-    void wiring.afterBind(pi, surface.id, state.context, eventCtx).catch((error: unknown) => {
-      logBindReconcileFailure(ctx.logger, error)
-    })
+    const context = state.context
+    void deps.work
+      .track(() => wiring.afterBind(pi, surface.id, context, eventCtx))
+      .catch((error: unknown) => {
+        logBindReconcileFailure(ctx.logger, error)
+      })
   }
 }
 
 export function releaseSession(state: SessionState | undefined, syncRunner?: SyncRunner): void {
   if (state?.context === undefined) return
+  revokeProjectMemoryReads(state.context)
   memoryModuleSupervisor.release()
   state.context = undefined
   if (state.syncRepo !== undefined && syncRunner !== undefined) void syncRunner.release(state.syncRepo)
@@ -159,18 +184,19 @@ export function releaseSession(state: SessionState | undefined, syncRunner?: Syn
 }
 
 export function readSessionSurface(value: unknown): SessionSurface {
-  if (!isRecord(value)) return { readEntries: () => [], id: "unknown-session" }
+  if (!isRecord(value)) return { readLatestBinding: async () => undefined, id: "unknown-session" }
   const manager = isRecord(value.sessionManager) ? value.sessionManager : undefined
   const getSessionId = manager?.getSessionId
-  const getEntries = manager?.getEntries
+  const reduceHistory = manager?.reduceHistory
   const id = typeof getSessionId === "function" ? Reflect.apply(getSessionId, manager, []) : "unknown-session"
-  const readEntries = (): readonly SessionEntryLike[] => {
-    const entries: unknown = typeof getEntries === "function" ? Reflect.apply(getEntries, manager, []) : []
-    return Array.isArray(entries) ? entries : []
+  const readLatestBinding = async (): Promise<MemorySessionBinding | undefined> => {
+    if (typeof reduceHistory !== "function") return undefined
+    const latest: unknown = await Reflect.apply(reduceHistory, manager, [latestMemoryBinding])
+    return isMemorySessionBinding(latest) ? latest : undefined
   }
   const ui = isSessionUi(value.ui) ? value.ui : undefined
   return {
-    readEntries,
+    readLatestBinding,
     id: typeof id === "string" && id.length > 0 ? id : "unknown-session",
     ...(ui === undefined ? {} : { ui }),
     ...(typeof value.hasUI === "boolean" ? { hasUI: value.hasUI } : {}),

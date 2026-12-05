@@ -1,11 +1,12 @@
 import { log } from "@oh-my-opencode/utils"
 
 import type { RunnerOutcome } from "../in-process/child-handle"
+import { finishedTurnOutcome, pendingWorkOf } from "../pending-async-work"
 import { exitTurnOutcome, promptFailureOutcome } from "../rpc/turn-outcome"
-import { createTurnSettlement, sessionIsIdle } from "../rpc/turn-settlement"
-import { createTurnWakeSources } from "../rpc/turn-wake-sources"
+import { sessionIsIdle } from "../rpc/turn-settlement"
+import { createTurnTracking } from "../rpc/turn-tracking"
 import type { ChildEventListener, ChildExitOutcome, RpcTerminalAssistantMessage } from "../types"
-import { classifySessionExit, type SessionCloseIntent, type SessionExitCause } from "./exit-mapping"
+import { classifySessionExit, isParkingReason, type SessionCloseIntent, type SessionExitCause } from "./exit-mapping"
 import { bindHostSessionPort } from "./handle-client-binding"
 import { settleClassifiedSessionExit } from "./handle-exit"
 import type {
@@ -15,7 +16,6 @@ import type {
   HostSessionPort,
 } from "./handle-port"
 import { startHostHeartbeat } from "./handle-heartbeat"
-import { unresponsiveMessage } from "../rpc/heartbeat"
 import { createHandleListeners } from "./handle-listeners"
 import { createHandleRecovery } from "./handle-recovery"
 import { createHandleSessionIdentity } from "./handle-session-identity"
@@ -26,8 +26,14 @@ import { createHandleWaiters } from "./handle-waiters"
 import type { HostSessionParked, HostSessionReplaced } from "./session-client"
 import { extractTerminalAssistantMessage } from "./terminal-message"
 import { createInputEffects } from "../input-effects"
+import { readHostAdmissions } from "../input-admission-read"
 import { toHostInput } from "./input-command"
 import { createInputDelivery } from "../input-delivery"
+import { createRpcRunPause } from "../rpc/native-run-pause"
+import { createTurnClaim } from "../rpc/turn-claim"
+import { createTaskParentControl, TaskParentControlError } from "../task-parent-control"
+import { HostSessionUnresponsiveError } from "./session-wire"
+import { createUnresponsiveClose } from "./unresponsive-close"
 
 /**
  * The steerable child handle over ONE daemon session: identical turn semantics to
@@ -41,11 +47,15 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   // Both move on a reattach: a recovered transport is a new port, and a reopened session a new
   // routing handle on a possibly new host generation. The session PATH is the child's identity.
   let client: HostSessionPort = options.client
-  const identity = createHandleSessionIdentity(options.session)
   let openDisposition: HostSessionOpenDisposition = options.openDisposition
   const listeners = createHandleListeners({
     onListenerError: (error) => log("senpi-task early event replay listener failed", { taskId, error: String(error) }),
   })
+  const identity = createHandleSessionIdentity(
+    options.session,
+    options.durableSessionId,
+    listeners.emitDurableSessionId,
+  )
   const waiters = createHandleWaiters()
   let reachedIdle = false
   let finalText: string | undefined
@@ -53,48 +63,67 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   let turnOutcome: RunnerOutcome | undefined
   let terminalAssistantMessage: RpcTerminalAssistantMessage | undefined
   let abortedByUser = false
+  // The host answered this child's end of its session; a released port never sets it (omo#11765).
+  let hostEndAnswered = false
+  const markHostEndAnswered = (): void => {
+    hostEndAnswered = true
+  }
   let lastSeenAt: number | undefined
   let outcome: ChildExitOutcome | undefined
   let intent: SessionCloseIntent = "running"
   let parked = false
   let detached = false
   let tornDown = false
+  let closingUnresponsive = false
+  let confirmedUnresponsiveClose = false
+  const claims = createTurnClaim()
 
   const settleTurn = (settled: RunnerOutcome): void => {
+    if (closingUnresponsive && !confirmedUnresponsiveClose && outcome === undefined) return
     if (turnOutcome !== undefined) return
     turnOutcome = settled
     reachedIdle = true
     waiters.settleTurn(settled)
   }
 
-  const wakeSources = createTurnWakeSources()
-  const settlement = createTurnSettlement({
+  const tracking = createTurnTracking({
     settle: settleTurn,
     abortedByUser: () => abortedByUser,
     baseline: () => turnBaseline,
     finalText: () => finalText,
     probe: () => client.getState(),
     settleConfirmMs: heartbeatIntervalMs,
-    wakeSourcesLive: () => wakeSources.hasLiveWakeSources(),
     disposed: () => tornDown,
+    scheduleConfirmation: options.settlementScheduler,
   })
+  const settlement = tracking.settlement
   let continuationState: "none" | "pending_delivery" | "awaiting_start" = "none"
+  let continuationDelivered = false
   const reconciliation = createHandleReconciliation({
     lastInputId: () => options.inputStore?.load(taskId)?.last_effect_id,
     port: () => client,
-    settle: (settled) => {
-      if (settled.status === "completed") finalText = settled.finalResponse
-      settleTurn(settled)
+    observeState: tracking.observeState,
+    settle: (outcome) => settlement.finish(outcome),
+    adopt: (finalResponse, evidence) => {
+      finalText = finalResponse
+      settlement.adopt(finalResponse, evidence)
     },
-    continuing: () => { continuationState = "pending_delivery" },
+    continuing: () => {
+      continuationState = "pending_delivery"
+    },
   })
 
   const onSessionEvent = (event: Parameters<ChildEventListener>[0]): void => {
+    heartbeat.activity()
     // A run the child starts on its own after its turn settled (a monitor or background job woke it)
     // is a new turn: the next outcome is that run's, never the settled one again (omo#9069).
-    if (event.type === "agent_start" && (continuationState === "awaiting_start" || turnOutcome !== undefined) && outcome === undefined) {
+    if (
+      event.type === "agent_start" &&
+      (continuationState === "awaiting_start" || turnOutcome !== undefined) &&
+      outcome === undefined
+    ) {
       beginTurn()
-      listeners.emitSelfResumed()
+      if (!claims.consume()) listeners.emitSelfResumed()
     }
     if (event.type === "message_end") {
       const terminal = extractTerminalAssistantMessage(event.message)
@@ -103,32 +132,65 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
         finalText = terminal.text ?? finalText
       }
     }
-    settlement.observe(event)
-    // The host's loose boundary parse fans every tagged record - raw `extension_event` records
-    // included - into this same funnel (see `session-wire.ts` isAgentSessionEvent).
-    if ((event as { readonly type?: string }).type === "extension_event") {
-      wakeSources.observe(event)
-      settlement.reconfirmHeld()
-    }
+    // The host's loose boundary parse fans every tagged record - raw `extension_event` and
+    // `session_lifecycle` records included - into this same funnel (session-wire.ts isAgentSessionEvent).
+    tracking.observe(event)
   }
 
-  const stopHeartbeat = startHostHeartbeat({
+  const unresponsiveClose = createUnresponsiveClose({
+    taskId,
+    closeGraceMs,
+    reattach,
+    port: () => client,
+    session: () => ({ socket: client.socketPath, ...identity.current() }),
+    stopped: () => detached || outcome !== undefined,
+    adopt: (next) => {
+      client = next.client
+      identity.adopt(next.session)
+      bindHostSessionPort(client, clientBinding)
+    },
+  })
+  const heartbeat = startHostHeartbeat({
     taskId,
     intervalMs: heartbeatIntervalMs,
     paused: () => outcome !== undefined || parked || detached,
-    port: () => client,
+    probe: unresponsiveClose.probe,
     onState: (state) => {
       lastSeenAt = now()
       identity.observeDurableId(state.sessionId)
+      tracking.observeState(state)
     },
-    onUnresponsive: () => {
-      settleTurn({ status: "error", failure: { kind: "child-unresponsive", message: unresponsiveMessage(taskId) } })
-      settleExit({ kind: "crashed", facts: { pid: undefined, code: null, signal: null, stderrTail: "child-unresponsive" } })
-      void teardown.detach().catch((error: unknown) => {
-        log("senpi-task unresponsive host child detach failed", { taskId, error: String(error) })
+    onStatus: (status) => {
+      closingUnresponsive = status.state === "terminal-pending"
+    },
+    close: unresponsiveClose.close,
+    onGone: (closed) => {
+      if (!closed) {
+        endSession({ kind: "session_closed", reason: "unknown_session" })
+        void client
+          .detach()
+          .catch((error) => log("senpi-task absent session detach failed", { taskId, error: String(error) }))
+        return
+      }
+      confirmedUnresponsiveClose = true
+      markHostEndAnswered()
+      settleTurn({
+        status: "error",
+        failure: {
+          kind: "child-unresponsive",
+          message: "unresponsive, closed: the host confirmed this session is absent",
+        },
+      })
+      settleExit({
+        kind: "killed",
+        facts: { pid: undefined, code: null, signal: null, stderrTail: "unresponsive, closed" },
       })
     },
   })
+  const stopHeartbeat = (): void => {
+    heartbeat.stop()
+    unresponsiveClose.stop()
+  }
 
   const settleExit = (built: ChildExitOutcome): void => {
     if (outcome) return
@@ -136,7 +198,12 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     listeners.clearActive()
     stopHeartbeat()
     waiters.flushIdle()
-    if (turnOutcome === undefined) settleTurn(settlement.pending() ?? exitTurnOutcome(built, finalText))
+    if (turnOutcome === undefined)
+      settleTurn(
+        settlement.pending(intent === "terminated" ? "terminated" : undefined) ??
+          exitTurnOutcome(built, finalText, tracking.evidence()),
+      )
+    settlement.cancelConfirmation()
     waiters.settleExit(built)
   }
 
@@ -145,13 +212,16 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   const park = (event: HostSessionParked): void => {
     // A parked session is idle on the host: an outcome held for `agent_idle` is final (omo#9069).
     const held = settlement.pending()
-    if (turnOutcome === undefined && held !== undefined) settleTurn(held)
+    const settledTurn = turnOutcome === undefined && held !== undefined
+    if (settledTurn) settleTurn(held)
+    settlement.cancelConfirmation()
     parked = true
     stopHeartbeat()
-    listeners.emitParked(event)
+    listeners.emitParked(settledTurn ? { ...event, settledTurn: true } : event)
   }
 
-  const settleClassified = (classified: ReturnType<typeof classifySessionExit>): void => settleClassifiedSessionExit(classified, { session: identity.current(), exit: settleExit, park })
+  const settleClassified = (classified: ReturnType<typeof classifySessionExit>): void =>
+    settleClassifiedSessionExit(classified, { session: identity.current(), exit: settleExit, park })
 
   /**
    * A session that ends while this child still holds it is the child's exit. Once the session was
@@ -163,14 +233,20 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
   }
 
   const stop = createHandleStop({
-    taskId, closeGraceMs, settleExit,
+    taskId,
+    closeGraceMs,
+    settleExit,
     port: () => client,
     exited: () => outcome !== undefined,
     detached: () => detached,
     recovering: () => recovery.recovering(),
-    markAborted: () => { abortedByUser = true },
+    markAborted: () => {
+      abortedByUser = true
+    },
     intent: () => intent,
-    settleClosed: () => settleClassified(classifySessionExit({ cause: { kind: "session_closed", reason: "client_close" }, intent })),
+    settleClosed: () =>
+      settleClassified(classifySessionExit({ cause: { kind: "session_closed", reason: "client_close" }, intent })),
+    markHostEndAnswered,
     waitForExit: () => waiters.waitForExit(outcome),
   })
 
@@ -186,9 +262,13 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     stopUnreached: stop.stopUnreached,
     recoveryEnded: (adopted) => {
       stop.recoveryEnded(adopted)
-      if (adopted) void inputEffects.reconcile().catch(error => log("senpi-task input reconciliation failed", { taskId, error: String(error) }))
+      if (adopted) teardown.republishStatus()
+      if (adopted)
+        void inputEffects
+          .reconcile()
+          .catch((error) => log("senpi-task input reconciliation failed", { taskId, error: String(error) }))
     },
-    continueInput: (command) => inputEffects.send(command, identified => client.send(toHostInput(identified))),
+    continueInput: (command) => inputEffects.send(command, (identified) => client.send(toHostInput(identified))),
     port: () => client,
     identity: identity.current,
     alive: () => intent === "running" && !parked && !detached && outcome === undefined,
@@ -200,7 +280,12 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
       bindHostSessionPort(client, clientBinding)
     },
     turnResumed: () => listeners.emitTurnResumed(),
-    reconcile: (reopened: boolean) => reconciliation.reconcile(identity.current().sessionPath, undefined, true, reopened),
+    // A session reopened from its file runs nothing the old one started: a turn held on its own async
+    // work lost that work (omo#10487).
+    reconcile: async (reopened: boolean) =>
+      reopened && settlement.abandon()
+        ? "failed"
+        : reconciliation.reconcile(identity.current().sessionPath, undefined, true, reopened),
     beginContinuation: () => beginTurn(),
     endLost: () => endSession({ kind: "transport_gone" }),
     // Transport failures park in recovery; a prompt rejection keeps its own actionable cause.
@@ -208,30 +293,47 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
       if (intent === "running" && !stop.requested() && !detached && outcome === undefined)
         settleTurn(promptFailureOutcome(error))
     },
-    park: (reason) => park({ sessionId: identity.current().routingId, sessionPath: identity.current().sessionPath, reason }),
+    park: (reason) =>
+      park({ sessionId: identity.current().routingId, sessionPath: identity.current().sessionPath, reason }),
   })
 
   const clientBinding = {
     currentPort: () => client,
     acceptsLifecycleEvent: () => !parked && !detached && outcome === undefined,
-    onEvent: (event: Parameters<ChildEventListener>[0]) => { onSessionEvent(event); listeners.emitEvent(event) },
+    onEvent: (event: Parameters<ChildEventListener>[0]) => {
+      onSessionEvent(event)
+      listeners.emitEvent(event)
+    },
     onExtensionEvent: listeners.extensionEvents.publish,
-    onParked: park,
-    onClosed: (event: { readonly reason: string | undefined }) => endSession({ kind: "session_closed", reason: event.reason }),
+    onParked: (event: HostSessionParked) => {
+      if (!closingUnresponsive) park(event)
+    },
+    onClosed: (event: { readonly reason: string | undefined }) => {
+      if (closingUnresponsive) return
+      if (!isParkingReason(event.reason)) markHostEndAnswered()
+      endSession({ kind: "session_closed", reason: event.reason })
+    },
     onReplaced: (event: HostSessionReplaced) => listeners.emitReplaced(identity.followReplace(event)),
-    onTransportGone: recovery.onTransportGone,
+    onTransportGone: (lost: HostSessionPort) => {
+      if (heartbeat.status().state === "running") recovery.onTransportGone(lost)
+      else if (client === lost) unresponsiveClose.transportLost()
+    },
   }
 
   bindHostSessionPort(client, clientBinding)
 
   const inputEffects = createInputEffects({
-    taskId, store: options.inputStore,
-    send: command => recovery.issue(toHostInput(command)),
+    taskId,
+    store: options.inputStore,
+    send: (command) => recovery.issue(toHostInput(command)),
+    read: (ids) => readHostAdmissions(client, ids),
   })
 
   const beginTurn = (): void => {
+    if (continuationState === "pending_delivery") continuationDelivered = true
     continuationState = continuationState === "pending_delivery" ? "awaiting_start" : "none"
     if (outcome !== undefined) return
+    teardown.publishRunning()
     if (reachedIdle || turnOutcome !== undefined) {
       reachedIdle = false
       turnOutcome = undefined
@@ -239,24 +341,35 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     terminalAssistantMessage = undefined
     abortedByUser = false
     turnBaseline = finalText
-    wakeSources.resetTurn()
+    tracking.resetTurn()
   }
 
   const delivery = createInputDelivery({
-    effects: inputEffects, beginTurn, promptFailed: error => settleTurn(promptFailureOutcome(error)),
+    effects: inputEffects,
+    beginTurn,
+    promptFailed: (error) => settleTurn(promptFailureOutcome(error)),
   })
 
   const teardown = createHandleTeardown({
     taskId,
+    openedAttached: openDisposition === "attached",
     closeGraceMs,
     port: () => client,
     exited: () => outcome !== undefined,
     intent: () => intent,
-    markIntent: (next) => { intent = next },
-    markDetached: () => { detached = true },
+    markIntent: (next) => {
+      intent = next
+    },
+    markDetached: () => {
+      detached = true
+    },
     clearActive: listeners.clearActive,
-    stopHeartbeat: () => { inputEffects.stopRetrying(); stopHeartbeat() },
+    stopHeartbeat: () => {
+      inputEffects.stopRetrying()
+      stopHeartbeat()
+    },
     settle: settleClassified,
+    markHostEndAnswered,
     onTornDown: () => {
       tornDown = true
       settlement.cancelConfirmation()
@@ -282,8 +395,16 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     },
     getEntries: async (since) => (await recovery.currentPort()).getEntries(since),
     switchSession: async (sessionPath) => (await recovery.currentPort()).switchSession(sessionPath),
-    steer: delivery.steer,
-    followUp: (text) => delivery.runPrompt(text, "followUp"),
+    steer: (text, identity) => {
+      if (heartbeat.status().state !== "running") return Promise.reject(new HostSessionUnresponsiveError())
+      return delivery.steer(text, identity?.clientMessageId)
+    },
+    followUp: (text, identity) => {
+      if (heartbeat.status().state !== "running") return Promise.reject(new HostSessionUnresponsiveError())
+      return delivery.runPrompt(text, "followUp", identity?.clientMessageId)
+    },
+    liveness: heartbeat.status,
+    onLiveness: heartbeat.subscribe,
     // A child whose cancel is waiting on its lost connection is stopped by that cancel: an abort (a
     // parent shutting down suspends it) must not wait out the whole recovery for nothing.
     abort: () => {
@@ -293,16 +414,23 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     },
     transportRecovering: () => recovery.recovering() && outcome === undefined,
     markStopping: stop.markStopping,
+    hostEndAnswered: () => hostEndAnswered,
     stopWhenReachable: stop.stopWhenReachable,
     ...listeners.registrations,
-    reconcileTurn: (record) => reconciliation.reconcile(identity.current().sessionPath, record, false, openDisposition === "reopened"),
+    reconcileTurn: (record) =>
+      reconciliation.reconcile(identity.current().sessionPath, record, false, openDisposition === "reopened"),
     onReconciled: reconciliation.subscribe,
-    adoptFinishedTurn: async (finalResponse) => {
+    continuationDelivered: () => continuationDelivered,
+    adoptFinishedTurn: async (finalResponse, evidence) => {
       if (turnOutcome !== undefined || settlement.pending() !== undefined) return
+      // A session reopened from its file runs nothing the old one started (omo#10487).
+      if (openDisposition === "reopened" && pendingWorkOf(evidence) !== undefined)
+        return settleTurn(finishedTurnOutcome(finalResponse, evidence))
       // A state read that fails is not proof of idleness, and must never cost the reattach: stay busy.
       const state = await client.getState().catch(() => undefined)
       if (state === undefined || !sessionIsIdle(state)) return
-      if (turnOutcome === undefined && settlement.pending() === undefined) settleTurn({ status: "completed", finalResponse })
+      tracking.observeState(state)
+      if (turnOutcome === undefined && settlement.pending() === undefined) settlement.adopt(finalResponse, evidence)
     },
     waitForIdle: () => waiters.waitForIdle(reachedIdle || outcome !== undefined),
     hasExited: () => outcome !== undefined,
@@ -312,7 +440,17 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
       if (state === undefined) return undefined
       return sessionIsIdle(state)
     },
-    waitForOutcome: () => waiters.waitForOutcome(turnOutcome, outcome, finalText),
+    waitForOutcome: () => waiters.waitForOutcome(turnOutcome, outcome, finalText, tracking.evidence()),
+    runPause: createRpcRunPause({
+      taskId,
+      claimNextTurn: claims.claim,
+      currentOutcome: () => waiters.waitForOutcome(turnOutcome, outcome, finalText, tracking.evidence()),
+      control: () => {
+        const wire = client.taskParentWire?.()
+        if (wire === undefined) throw new TaskParentControlError("unsupported")
+        return createTaskParentControl(wire)
+      },
+    }),
     lastAssistantText: () => finalText,
     terminalAssistantMessage: () => terminalAssistantMessage,
     wasAbortedByUser: () => abortedByUser,
@@ -323,6 +461,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     detach: teardown.detach,
     close: teardown.close,
     terminate: teardown.terminate,
+    publishTaskStatus: teardown.publishTaskStatus,
     startInitialPrompt: (text) => delivery.runPrompt(text),
   }
 }

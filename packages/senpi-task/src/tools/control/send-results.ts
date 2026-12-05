@@ -2,70 +2,66 @@ import type { SendManager, SendToolResult } from "./types"
 import { toolErrorResult, toolResult } from "./tool-result"
 import type { RedispatchOutcome } from "../../steering"
 
-export function mapRedispatchOutcome(manager: SendManager, outcome: RedispatchOutcome, callerSessionId: string | undefined): SendToolResult {
+export type SendToolScope = { readonly callerSessionId: string | undefined; readonly allScope: boolean }
+
+// The same sentence on every not-found answer of a call without all_scope, whatever exists.
+const OTHER_SESSION_HINT = "A task of another session is reached only with all_scope: true."
+
+export function mapRedispatchOutcome(
+  manager: SendManager,
+  outcome: RedispatchOutcome,
+  scope: SendToolScope,
+): SendToolResult {
   switch (outcome.kind) {
     case "redispatched":
-      return toolResult(`Re-dispatched ${outcome.task_id} onto a fresh live session (run epoch ${outcome.run_epoch}); its persisted prompt is replaying.`, {
-        kind: "redispatched",
-        task_id: outcome.task_id,
-        run_epoch: outcome.run_epoch,
-      })
+      return toolResult(
+        `Re-dispatched ${outcome.task_id} onto a fresh live session (run epoch ${outcome.run_epoch}); its persisted prompt is replaying.`,
+        {
+          kind: "redispatched",
+          task_id: outcome.task_id,
+          run_epoch: outcome.run_epoch,
+        },
+      )
     case "invalid_state":
-      return toolErrorResult(outcome.reason, { kind: "invalid_state", task_id: outcome.task_id, reason: outcome.reason })
-    case "respawn_failed":
-      return toolErrorResult(outcome.reason, { kind: "respawn_failed", task_id: outcome.task_id, reason: outcome.reason })
-    case "capacity_deferred":
-      return toolResult(outcome.reason, { kind: "capacity_deferred", task_id: outcome.task_id, reason: outcome.reason })
-    case "scope_denied":
       return toolErrorResult(outcome.reason, {
-        kind: "scope_denied",
+        kind: "invalid_state",
         task_id: outcome.task_id,
-        owning_session_id: outcome.owning_session_id,
         reason: outcome.reason,
       })
+    case "respawn_failed":
+      return toolErrorResult(outcome.reason, {
+        kind: "respawn_failed",
+        task_id: outcome.task_id,
+        reason: outcome.reason,
+      })
+    case "capacity_deferred":
+      return toolResult(outcome.reason, { kind: "capacity_deferred", task_id: outcome.task_id, reason: outcome.reason })
     case "not_found":
-      return notFound(manager, outcome.reason, callerSessionId)
+      return notFound(manager, outcome.reason, scope)
   }
 }
 
 export function invalidArguments(reason: string): SendToolResult {
   return toolResult(reason, { kind: "invalid_arguments", reason })
 }
-export function notFound(manager: SendManager, reason: string, callerSessionId: string | undefined): SendToolResult {
-  const known = knownTaskNames(manager, callerSessionId)
+export function notFound(manager: SendManager, reason: string, scope: SendToolScope): SendToolResult {
+  const known = knownTaskNames(manager, scope.callerSessionId)
   const listText = known.length > 0 ? ` Known tasks in this session: ${known.join(", ")}.` : ""
-  return toolResult(`${reason}${listText}`, { kind: "not_found", reason, known_tasks: known })
+  const hint = scope.allScope ? "" : ` ${OTHER_SESSION_HINT}`
+  return toolResult(`${reason}${listText}${hint}`, { kind: "not_found", reason, known_tasks: known })
 }
 
 function knownTaskNames(manager: SendManager, callerSessionId: string | undefined): readonly string[] {
-  const scope = callerSessionId === undefined ? ({ scope: "all" } as const) : ({ scope: "parent-session", session_id: callerSessionId } as const)
-  const names: string[] = []
-  for (const listed of manager.list(scope)) {
-    names.push(listed.record.name ?? listed.record.task_id)
-  }
-  return names
-}
-
-export function scopeDenied(manager: SendManager, to: string, callerSessionId: string | undefined, allScope: boolean | undefined): SendToolResult | undefined {
-  if (callerSessionId === undefined || allScope === true) return undefined
-  const record = resolveListedTask(manager, to)
-  if (record === undefined) return undefined
-  if (callerSessionId === record.parent_session_id || callerSessionId === record.root_session_id) return undefined
-  return toolResult(`Task ${record.task_id} belongs to session ${record.parent_session_id}; pass all_scope to send across sessions.`, {
-    kind: "scope_denied",
-    task_id: record.task_id,
-    owning_session_id: record.parent_session_id,
-    reason: `Task ${record.task_id} belongs to session ${record.parent_session_id}; pass all_scope to send across sessions.`,
-  })
-}
-
-function resolveListedTask(manager: SendManager, to: string): ReturnType<SendManager["list"]>[number]["record"] | undefined {
-  const listed = manager.list({ scope: "all" })
-  return listed.find((entry) => entry.record.task_id === to)?.record ?? listed.find((entry) => entry.record.name === to)?.record
+  if (callerSessionId === undefined) return []
+  return manager
+    .list({ scope: "parent-session", session_id: callerSessionId })
+    .map((listed) => listed.record.name ?? listed.record.task_id)
 }
 
 export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTask"]>>): SendToolResult {
   switch (outcome.kind) {
+    case "unresponsive":
+      return toolResult(outcome.reason, outcome)
     case "uncertain":
       return toolResult(`${outcome.reason} Effect id: ${outcome.effect_id}`, outcome)
     case "failed":
@@ -101,6 +97,16 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
       })
     case "capacity_deferred":
       return toolResult(outcome.reason, { kind: "capacity_deferred", task_id: outcome.task_id, reason: outcome.reason })
+    case "held":
+      return toolResult(
+        `Held for ${outcome.task_id}: its run is stopped, and the message is delivered when the run resumes.`,
+        {
+          kind: "held",
+          task_id: outcome.task_id,
+          pause_seq: outcome.pause_seq,
+          entry_id: outcome.entry_id,
+        },
+      )
     case "queued":
       return toolResult(`Queued for ${outcome.task_id} at position ${outcome.queue_position}.`, {
         kind: "queued",
@@ -117,7 +123,12 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
     case "stale": {
       // task_send never names a run, so only a handle-fenced caller reaches this; keep the tool's result shapes.
       const suggestion = "Fetch the task's current run before sending."
-      return toolResult(`${outcome.reason} ${suggestion}`, { kind: "not_continuable", task_id: outcome.task_id, reason: outcome.reason, suggestion })
+      return toolResult(`${outcome.reason} ${suggestion}`, {
+        kind: "not_continuable",
+        task_id: outcome.task_id,
+        reason: outcome.reason,
+        suggestion,
+      })
     }
     case "one_shot_agent":
       return toolResult(outcome.message, {
@@ -125,13 +136,6 @@ export function mapSendOutcome(outcome: Awaited<ReturnType<SendManager["sendToTa
         task_id: outcome.task_id,
         agent: outcome.agent,
         message: outcome.message,
-      })
-    case "scope_denied":
-      return toolResult(outcome.reason, {
-        kind: "scope_denied",
-        task_id: outcome.task_id,
-        owning_session_id: outcome.owning_session_id,
-        reason: outcome.reason,
       })
     case "not_found":
       return toolResult(outcome.reason, { kind: "not_found", reason: outcome.reason, known_tasks: [] })

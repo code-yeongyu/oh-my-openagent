@@ -10,9 +10,9 @@ sqlite3 "$(opencode db path)" 'select id, title, directory, time_updated from se
 opencode session list --format json --max-count 100
 ```
 
-Use direct SQLite via `opencode db path` for ordinary `list` and title/session-ID/cwd searches. It queries OpenCode's own indexed session database and avoids expensive scans across `messages/` and `parts/`. Use `opencode session list --format json` as the next fallback when direct DB access is unavailable.
+`sessions.list` and `sessions.search` with `source: ["opencode"]` read that database directly (read-only), which avoids scans across `messages/` and `parts/`; `opencode session list --format json` is the next fallback.
 
-Only fall back to file joins when `opencode` is not installed, the command fails, or the user passes an explicit `--root` for a nonstandard store.
+File joins run only when `opencode` is not installed, the command fails, or `root` names a nonstandard store.
 
 ## Subagent (child) sessions
 
@@ -26,7 +26,7 @@ Child sessions spawned by the task tool / subagents are ordinary rows in the `se
 sqlite3 "$(opencode db path)" "select id, agent, title from session where parent_id='<parent-id>' order by time_created"
 ```
 
-In the file store, the same linkage is the `parentID` field of `storage/session/<project-hash>/ses_*.json` info files. The finder surfaces children with `parent_id` + `agent` set; `get <parent-id>` lists them under `subagents`.
+In the file store, the same linkage is the `parentID` field of `storage/session/<project-hash>/ses_*.json` info files. Children come back with `parent_id` + `agent` set; `sessions.get` on the parent lists them under `subagents`.
 
 ## File fallback
 

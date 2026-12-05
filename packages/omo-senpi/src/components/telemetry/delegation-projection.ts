@@ -62,7 +62,7 @@ export function projectDelegationCompleted(input: DelegationProjectionInput): De
     tool_calls: finiteCount(stats?.tool_calls),
     ...tokenTotals(stats),
     token_status: stats?.token_status ?? "unavailable",
-    ...(costOf(stats)),
+    ...costOf(stats),
     stats_status: statsStatusOf(record),
     task_send_running_count: finiteCount(input.steerCounts.running),
     task_send_queued_count: finiteCount(input.steerCounts.queued),
@@ -87,7 +87,7 @@ function optionalTotal(key: string, value: number | undefined): DelegationProper
 }
 
 // A reported zero cost is a fact; an absent cost is not a zero. `cost_usd` therefore ships only
-// alongside `cost_status: "reported"` or `"partial"` (a lower bound: some turns reported no usage),
+// alongside `cost_status: "reported"` or `"partial"` (a lower bound: some turns reported no cost),
 // and a non-finite figure degrades to `invalid`.
 function costOf(stats: TaskRunStats | undefined): DelegationProperties {
   const status = stats?.cost_status ?? "unavailable"

@@ -1,17 +1,25 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
-import { consumeSoulNoticeDelta, type MemoryBlockCache, type ReservedRun } from "@oh-my-opencode/memory-core"
+import {
+  resolveMemoryRoot,
+  type MemoryBlockCache,
+  type ReservedRun,
+  type TranscriptProjection,
+} from "@oh-my-opencode/memory-core"
 
-import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
+import type { ComponentContext, SenpiExtensionAPI, SettleObserver } from "../../extension/types"
 import { hasMemoryCapabilities } from "./capabilities"
 import { registerMemoryCommands } from "./commands/register"
+import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
 import type { MemoryCommandIdentity, MemoryCommandSettings } from "./commands/types"
 import type { DreamTriggerWiring } from "./dream-trigger"
 import type { MemoryFactsWiring } from "./facts-wiring"
 import { registerMemoryGuard } from "./guard"
+import { registerMemoryFilesystemPolicy } from "./policy-guard"
 import type { MemoryIdentityRuntime } from "./identity-runtime"
 import type { MemoryJournalWiring } from "./journal-wiring"
+import { registerJournalSettleDelivery } from "./journal-settle-delivery"
 import type { createMemoryNudgeWiring } from "./nudge-wiring"
 import { registerPalaceCommand } from "./palace/command"
 import { registerMemorySkillsScope } from "./skills-scope"
@@ -20,6 +28,7 @@ import { registerMemoryUsage, type MemoryUsageTracker } from "./memory-usage"
 import type { createMemoryNoticeWiring } from "./memory-notice-wiring"
 import type { KibitzerComposition } from "./kibitzer"
 import type { createMemoryRecallWiring } from "./recall-wiring"
+import { recoverStaleReflectionHolder } from "./reflection-stale-active"
 import { createReflectionTriggerWiring } from "./trigger-wiring"
 import { registerMemoryToolSurface } from "./tools"
 import {
@@ -33,6 +42,7 @@ import { registerMemoryWriteListener } from "./wiring-memory-write"
 import type { MemoryWiringOptions } from "./wiring-types"
 import type { MemoryIdentityContext } from "./context"
 import { createMemoryPromptHandler as createPromptHandler } from "./prompt"
+import { createMemoryNoticeInputs } from "./wiring-notice-inputs"
 import { createProjectionPins, PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
 import { projectionLimits } from "./projection-limits"
 import { resolveMemoryModelRegistry } from "./model-registry-resolver"
@@ -43,6 +53,8 @@ export function registerMemoryStatic(input: {
   readonly ctx: ComponentContext
   readonly options: MemoryWiringOptions
   readonly promptCache: MemoryBlockCache
+  /** Set to the prompt handler's prebuild once registered; session bind calls it. */
+  readonly promptPrebuild: { current?: (context: MemoryIdentityContext) => Promise<void> }
   readonly nudgeWiring: ReturnType<typeof createMemoryNudgeWiring>
   readonly noticeWiring: ReturnType<typeof createMemoryNoticeWiring>
   readonly recallWiring: ReturnType<typeof createMemoryRecallWiring>
@@ -64,15 +76,38 @@ export function registerMemoryStatic(input: {
   /** Fires at the manual reflection launch site so the footer animates while the run is in flight. */
   readonly onReflectionLaunch?: (identity: string, run: ReservedRun) => void | Promise<void>
   /** Fires after each settle so the footer can refresh its segments behind the fingerprint gate. */
-  readonly onSettled?: (sessionId: string, eventCtx: unknown) => void | Promise<void>
+  readonly onSettled?: (sessionId: string, eventCtx: unknown, observer?: SettleObserver) => void | Promise<void>
+  /** Required journal snapshot delivery, before optional facts/reflection observation. */
+  readonly onJournalSettled?: (sessionId: string, entries: readonly TranscriptProjection[]) => void | Promise<void>
   /** Fires after every successful memory write, independent of the once-only footer latch. */
   readonly onMemoryWrite?: (sessionId: string) => void | Promise<void>
 }): void {
   const {
-    pi, ctx, options, promptCache, nudgeWiring, noticeWiring, recallWiring, dreamTriggerWiring,
-    completionApi, resolveContext, journalWiringFor, factsWiringFor, runtimeFor,
-    triggerSessionFor, resolvePalacePeople, loadCommandSettings, lastEventCtx,
-    activeSession, skillsUsageTrackersRef, memoryUsageTrackersRef, onReflectionLaunch, onSettled, onMemoryWrite,
+    pi,
+    ctx,
+    options,
+    promptCache,
+    promptPrebuild,
+    nudgeWiring,
+    noticeWiring,
+    recallWiring,
+    dreamTriggerWiring,
+    completionApi,
+    resolveContext,
+    journalWiringFor,
+    factsWiringFor,
+    runtimeFor,
+    triggerSessionFor,
+    resolvePalacePeople,
+    loadCommandSettings,
+    lastEventCtx,
+    activeSession,
+    skillsUsageTrackersRef,
+    memoryUsageTrackersRef,
+    onReflectionLaunch,
+    onSettled,
+    onJournalSettled,
+    onMemoryWrite,
   } = input
   const api = completionApi(pi)
   if (api !== undefined) {
@@ -84,13 +119,23 @@ export function registerMemoryStatic(input: {
     nudgeWiring.register(pi)
     noticeWiring.register(pi)
   }
-  const projectionPins = createProjectionPins(options.deviceName === undefined ? {} : { deviceName: options.deviceName })
+  const projectionPins = createProjectionPins(
+    options.deviceName === undefined ? {} : { deviceName: options.deviceName },
+  )
   const entryApi = hasMemoryCapabilities(pi) ? pi : undefined
+  const noticeInputs = createMemoryNoticeInputs({
+    resolveContext,
+    loadSettings: () => loadCommandSettings().settings,
+    ...(entryApi === undefined ? {} : { appendEntry: (customType, data) => entryApi.appendEntry(customType, data) }),
+    onWarn: (message, detail) => options.logger?.warn(message, detail),
+  })
   const promptHandler = createPromptHandler({
     resolveContext,
     cache: promptCache,
     pins: projectionPins,
-    ...(entryApi === undefined ? {} : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
+    ...(entryApi === undefined
+      ? {}
+      : { recordPin: (record) => entryApi.appendEntry(PROJECTION_PIN_ENTRY_TYPE, record) }),
     onRepin: (sessionId, reason) => options.logger?.info("omo-senpi memory projection repinned", { sessionId, reason }),
     resolveCompileWarnTokens: () => loadCommandSettings().settings.compile_warn_tokens,
     resolveProjectionLimits: (identity) => projectionLimits(loadCommandSettings().settings, identity),
@@ -102,19 +147,17 @@ export function registerMemoryStatic(input: {
         error: error instanceof Error ? error.message : String(error),
       })
     },
-    resolveSoulNotice: async (repo, sessionId, identity) => {
-      const context = resolveContext(sessionId)
-      if (context === undefined || context.identity !== identity) return undefined
-      return consumeSoulNoticeDelta(repo, {
-        noticesDir: context.identityPaths.notices,
-        locksDir: context.identityPaths.locks,
-      })
-    },
+    ...noticeInputs,
   })
-  pi.on("before_agent_start", (payload, eventCtx) => {
-    if (!isPreview(payload)) lastEventCtx.current = eventCtx
-    return promptHandler(payload, eventCtx)
-  }, { previewSafe: true })
+  promptPrebuild.current = (context) => promptHandler.prebuild(context)
+  pi.on(
+    "before_agent_start",
+    (payload, eventCtx) => {
+      if (!isPreview(payload)) lastEventCtx.current = eventCtx
+      return promptHandler(payload, eventCtx)
+    },
+    { previewSafe: true },
+  )
   // Recall owns a SEPARATE before_agent_start handler registered AFTER the projection handler:
   // senpi merges one message per handler in registration order, so the hint lands last and the
   // prompt handler stays the only writer of systemPrompt.
@@ -127,28 +170,53 @@ export function registerMemoryStatic(input: {
   pi.on("session_start", (_payload, eventCtx) => {
     if (eventCtx !== undefined) lastEventCtx.current = eventCtx
   })
-  pi.on("agent_settled", async (_payload, eventCtx) => {
-    lastEventCtx.current = eventCtx
-    const sessionId = sessionIdFrom(eventCtx)
-    if (sessionId === undefined) return undefined
-    const identity = resolveContext(sessionId)
-    if (identity === undefined) return undefined
-    activeSession.current = sessionId
-    if (branchEntryCount(eventCtx) === 0) {
-      await onSettled?.(sessionId, eventCtx)
-      return undefined
-    }
-    // Read host getters while this event context is live, before journal or queue I/O.
-    const selection = input.hasUserActivity(sessionId) ? {
-      registry: resolveMemoryModelRegistry(eventCtx), sessionModel: resolveMemorySessionModel(eventCtx),
-    } : undefined
-    const result = await journalWiringFor(identity).reconcileSession(eventCtx)
-    if (input.hasUserActivity(sessionId)) await factsWiringFor(identity).onSettled(sessionId, selection)
-    await onSettled?.(sessionId, eventCtx)
-    return result
+  registerJournalSettleDelivery(pi, {
+    resolveContext,
+    lastEventCtx,
+    activeSession,
+    ...(onJournalSettled === undefined ? {} : { deliver: onJournalSettled }),
   })
+  pi.on(
+    "agent_settled",
+    async (_payload, eventCtx, observer) => {
+      lastEventCtx.current = eventCtx
+      const sessionId = sessionIdFrom(eventCtx)
+      if (sessionId === undefined) return undefined
+      const identity = resolveContext(sessionId)
+      if (identity === undefined) return undefined
+      activeSession.current = sessionId
+      if (branchEntryCount(eventCtx) === 0) {
+        await onSettled?.(sessionId, eventCtx, observer)
+        return undefined
+      }
+      // Read host getters while this event context is live, before journal or queue I/O.
+      const selection =
+        !identity.oneShot && input.hasUserActivity(sessionId)
+          ? {
+              registry: resolveMemoryModelRegistry(eventCtx),
+              sessionModel: resolveMemorySessionModel(eventCtx),
+            }
+          : undefined
+      observer?.phase("onSettled.journal.reconcileSession")
+      const result = await journalWiringFor(identity).reconcileSession(eventCtx, observer?.signal)
+      observer?.signal.throwIfAborted()
+      if (resolveContext(sessionId) !== identity) return result
+      if (input.hasUserActivity(sessionId)) {
+        observer?.phase("onSettled.facts.enqueue")
+        const facts = factsWiringFor(identity)
+        // A one-shot shutdown would cancel the extractor. Keep its journal delta for a later run.
+        if (identity.oneShot) await facts.enqueueSettled(sessionId, observer?.signal)
+        else await facts.onSettled(sessionId, selection, observer?.signal)
+      }
+      observer?.signal.throwIfAborted()
+      if (resolveContext(sessionId) !== identity) return result
+      await onSettled?.(sessionId, eventCtx, observer)
+      return result
+    },
+    { hookLabel: "onSettled" },
+  )
   registerMemoryWriteListener(pi, options, onMemoryWrite)
-  registerMemoryToolSurface(pi, () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)), {
+  registerMemoryToolSurface(pi, (id = activeSession.current) => (id === undefined ? undefined : resolveContext(id)), {
     onCommit: (commit) => {
       const context = activeSession.current === undefined ? undefined : resolveContext(activeSession.current)
       if (context !== undefined) noticeWiring.onCommit(context, commit)
@@ -162,7 +230,13 @@ export function registerMemoryStatic(input: {
       resolveSessionId: () => activeSession.current,
     },
   })
+  const policy = registerMemoryFilesystemPolicy(
+    pi,
+    () => (activeSession.current === undefined ? undefined : resolveContext(activeSession.current)),
+    resolveMemoryRoot(options.env, options.cwd()),
+  )
   registerMemoryGuard(pi, ctx, {
+    hostPrunesWalks: policy.status === "registered" && policy.entryPruning,
     getContext: (eventContext) => {
       const sessionId = sessionIdFrom(eventContext)
       return sessionId === undefined ? undefined : resolveContext(sessionId)
@@ -195,11 +269,27 @@ export function registerMemoryStatic(input: {
   )
   registerMemoryCommands(pi, {
     contextForSession: (sessionId) => asCommandIdentity(resolveContext(sessionId)),
-    resolveIdentity: () => (activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current))),
+    resolveIdentity: () =>
+      activeSession.current === undefined ? undefined : asCommandIdentity(resolveContext(activeSession.current)),
     loadSettings: loadCommandSettings,
     bustPromptCache: () => {
       promptCache.clear()
       projectionPins.requestRefresh()
+    },
+    reflectionLockFix: async (sessionId, { dryRun }) => {
+      const identity = resolveContext(sessionId)
+      if (identity === undefined) return []
+      const runtime = runtimeFor(identity)
+      const { formatStaleLockFixLines, reclaimDeadOwnerLocks, runStaleLockReaper } = await loadMemoryCommandsRuntime()
+      const report = await runStaleLockReaper({
+        runtimeDir: identity.identityPaths.runtime,
+        // Interactive: like the per-turn pass, never wait on another run's deadline here.
+        settle: () => runtime.reconcile(undefined, { waitPolicy: "none" }),
+        dryRun,
+        ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
+      })
+      const locks = dryRun ? undefined : await reclaimDeadOwnerLocks(identity.identityPaths.locks)
+      return formatStaleLockFixLines(identity.identity, report, locks)
     },
     reflectionSink: {
       request: async (request) => {
@@ -218,8 +308,20 @@ export function registerMemoryStatic(input: {
         if (result.status === "active") {
           void runtime.launch(result.run)
           await onReflectionLaunch?.(identity.identity, result.run)
+          return { disposition: "reserved", runId: result.run.runId }
         }
-        return { disposition: result.status === "active" ? "reserved" : "pending", runId: result.run.runId }
+        // The lock may be held by a run whose host died after this session reconciled (#10377).
+        const recovery = await recoverStaleReflectionHolder({
+          reflectionDir: identity.identityPaths.reflection,
+          reconcile: () => runtime.reconcile(),
+          ...(options.reflectionHolderSeams === undefined ? {} : { seams: options.reflectionHolderSeams }),
+        })
+        return {
+          disposition: "pending",
+          runId: result.run.runId,
+          ...(recovery.recoveredRunId === undefined ? {} : { recoveredRunId: recovery.recoveredRunId }),
+          ...(recovery.notice === undefined ? {} : { stuck: recovery.notice }),
+        }
       },
     },
     dreamSink: { request: (request) => dreamTriggerWiring.requestManualDream(request) },
@@ -230,13 +332,14 @@ export function registerMemoryStatic(input: {
         if (identity !== undefined) factsWiringFor(identity).launchExtractor()
       },
     },
-    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(homedir(), ".senpi", "agent"), "sessions"),
+    sessionsDir: () => join(options.env.SENPI_CODING_AGENT_DIR ?? join(userHomeDir(), ".senpi", "agent"), "sessions"),
   })
   const triggerWiring = createReflectionTriggerWiring({
     resolveSession: triggerSessionFor,
     onLaunch: () => {},
     // A compaction rewrites the transcript the pending nudges were judged against, so they die with it.
-    onCompactionAccepted: (conversationId) => input.kibitzer.onCompactionAccepted(conversationId, resolveContext(conversationId)),
+    onCompactionAccepted: (conversationId) =>
+      input.kibitzer.onCompactionAccepted(conversationId, resolveContext(conversationId)),
     ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
   triggerWiring.register(pi)

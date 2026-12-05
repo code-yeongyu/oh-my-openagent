@@ -2,13 +2,26 @@
 import { randomUUID } from "node:crypto"
 import * as fs from "node:fs"
 import { join } from "node:path"
+import type { Guidance } from "../pause/guidance"
+import { applyDagRunMutation } from "./run-mutation"
+import { pausedAmendmentUnsafe, transitiveDependents } from "./amend-safety"
+export { applyDagRunMutation } from "./run-mutation"
+import { countDagNodes as countNodes } from "./counts"
 
-import { defaultSignaller } from "../lifecycle/context"
 import { dagDefinitionAmendedEvent, dagRunCreatedEvent, type DagRunEventType } from "./events"
 import { dagDefinitionFingerprint, diffNodeFingerprints, type DagNodeFingerprintInputV1 } from "./fingerprint"
 import { compileDag, type DagCompileError, type DagDefinition, type DagNodeInput } from "./graph"
 import { createDagJournal, type DagJournalCheckpoint } from "./journal"
-import { readDagNodeActivityAt } from "./node-activity"
+import { projectSnapshot } from "./run-snapshot"
+import {
+  batchedOwnedTaskReader,
+  drainOutstandingStop,
+  outstandingStopRefusal,
+  summaryOutstandingStop,
+  withOutstandingStop,
+  type DagOwnedTaskReader,
+  type DagRunStopper,
+} from "./outstanding-stop"
 import { readDagDirectory, type DagEventPage, type DagFileStore } from "./store"
 import { DAG_SETTINGS_DEFAULTS } from "./types"
 import type {
@@ -34,7 +47,12 @@ import type {
 // noise (dag_923ad20e seq38 journaled completed->completed). Every DagRunRecordV1 journal passes
 // this to createDagJournal so the locked recover inside append drops the duplicate instead of
 // journaling it.
-const DUPLICATE_TERMINAL_NODE_STATES: ReadonlySet<DagNodeState> = new Set(["completed", "failed", "cancelled", "skipped"])
+const DUPLICATE_TERMINAL_NODE_STATES: ReadonlySet<DagNodeState> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "skipped",
+])
 export function skipDuplicateTerminalTransition(record: DagRunRecordV1, payload: DagRunEventPayload): boolean {
   if (payload.type !== "dag.node.transitioned" || !DUPLICATE_TERMINAL_NODE_STATES.has(payload.to)) return false
   return record.nodes.some((node) => node.id === payload.nodeId && node.state === payload.to)
@@ -109,6 +127,11 @@ export type DagPersistedDefinition = {
 export type { AmendRecord } from "./types"
 
 export type DagRunRecordV1 = DagJournalCheckpoint & {
+  readonly guidance?: readonly Guidance[]
+  readonly retryOnResume?: readonly DagNodeId[]
+  readonly cancelRequestedNodes?: readonly DagNodeId[]
+  readonly pausedChildAcks?: Readonly<Record<string, number>>
+  readonly pause?: { readonly reason: "user_stop"; readonly pauseSeq: number }
   readonly runId: DagRunId
   readonly runKey: string
   readonly name: string
@@ -151,6 +174,8 @@ export type DagRunSummary = {
   readonly createdAt: string
   readonly updatedAt: string
   readonly counts: DagNodeCounts
+  /** A settled run that still owns a live child owes a stop (#11381); the same derivation as the snapshot. */
+  readonly outstandingStop?: DagRunSnapshot["outstandingStop"]
 }
 
 export type DagStartResult = {
@@ -183,6 +208,8 @@ export type DagManagerOptions = {
   readonly now?: () => number
   readonly materializeSkills?: DagMaterializeSkills
   readonly settings?: Partial<DagSettings>
+  /** Task records of the run's children: snapshot and amend read a settled run's outstanding stop from them. */
+  readonly ownedTasks?: DagRunStopper
 }
 
 export type DagHistoryParams = {
@@ -206,6 +233,8 @@ export type DagAmendParams = {
   readonly key?: string
   readonly definition: DagDefinition
   readonly parentSessionId: string
+  // The live process other than this one holding the run, by the caller's one holder rule (#15125).
+  readonly holder: (fresh: DagRunRecordV1) => number | undefined
 }
 
 export type DagManager = {
@@ -223,6 +252,16 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   const now = options.now ?? Date.now
   const newRunId = options.newRunId ?? (() => `dag_${randomUUID()}` as DagRunId)
   const settings: DagSettings = { ...DAG_SETTINGS_DEFAULTS, ...options.settings }
+  const owedStopTarget = (error: unknown, params: DagAmendParams): DagRunRecordV1 | undefined => {
+    if (!(error instanceof DagManagerError) || error.code !== "run_still_active" || error.runId === undefined)
+      return undefined
+    const target = store.readCheckpoint<DagRunRecordV1>(error.runId)
+    if (target?.parentSessionId !== params.parentSessionId) return undefined
+    return outstandingStopRefusal(options.ownedTasks, target) === undefined ? undefined : target
+  }
+  const ownedReader = options.ownedTasks === undefined ? undefined : batchedOwnedTaskReader(options.ownedTasks)
+  const snapshotOf = (record: DagRunRecordV1): DagRunSnapshot =>
+    withOutstandingStop(projectSnapshot(record, store.stateDir), ownedReader, record)
   // list() sits on the DAG widget's 1Hz repaint path AND on the runtime mutation listener that
   // fires for every checkpoint write, so parsing each checkpoint in the runs directory made one
   // frame re-read the whole of DAG history: 710 checkpoints / 68MB / 473ms per call on a real
@@ -236,7 +275,13 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   function runSummary(runId: DagRunId): DagRunSummary | undefined {
     const stats = fs.statSync(store.paths.run(runId), { throwIfNoEntry: false })
     const cached = summaryCache.get(runId)
-    if (stats !== undefined && cached !== undefined && cached.ino === stats.ino && cached.size === stats.size && cached.mtimeMs === stats.mtimeMs) {
+    if (
+      stats !== undefined &&
+      cached !== undefined &&
+      cached.ino === stats.ino &&
+      cached.size === stats.size &&
+      cached.mtimeMs === stats.mtimeMs
+    ) {
       return cached.summary
     }
     const record = store.readCheckpoint<DagRunRecordV1>(runId)
@@ -254,7 +299,8 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       updatedAt: record.updatedAt,
       counts: countNodes(record.nodes),
     }
-    if (stats !== undefined) summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary })
+    if (stats !== undefined)
+      summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary })
     return summary
   }
 
@@ -265,7 +311,11 @@ export function createDagManager(options: DagManagerOptions): DagManager {
     }
     // Session ownership is absolute: a foreign caller that already knows the runId still gets no data.
     if (record.parentSessionId !== parentSessionId) {
-      throw new DagManagerError({ code: "run_not_owned", message: `dag run "${runId}" belongs to another session`, runId })
+      throw new DagManagerError({
+        code: "run_not_owned",
+        message: `dag run "${runId}" belongs to another session`,
+        runId,
+      })
     }
     return record
   }
@@ -273,27 +323,43 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   return {
     // start is async so every rejection path (invalid_definition, definition_conflict) reaches the
     // caller as a promise rejection rather than a synchronous throw.
-    start: async (params) => startRun(params, {
-      store,
-      now,
-      newRunId,
-      settings,
-      ...(options.materializeSkills === undefined ? {} : { materializeSkills: options.materializeSkills }),
-    }),
-    amend: async (params) => amendRun(params, {
-      store,
-      now,
-      settings,
-      ...(options.materializeSkills === undefined ? {} : { materializeSkills: options.materializeSkills }),
-    }),
+    start: async (params) =>
+      startRun(params, {
+        store,
+        now,
+        newRunId,
+        settings,
+        ...(options.materializeSkills === undefined ? {} : { materializeSkills: options.materializeSkills }),
+      }),
+    amend: async (params) => {
+      const context = {
+        store,
+        now,
+        settings,
+        ...(options.ownedTasks === undefined ? {} : { ownedTasks: options.ownedTasks }),
+        ...(options.materializeSkills === undefined ? {} : { materializeSkills: options.materializeSkills }),
+      }
+      // Validation first and synchronous: an amendment that is malformed or invalid is rejected before
+      // anything is drained. Only an owed-stop refusal of a run that really owes one drains, and the
+      // amendment then runs again, re-validating the durable run after the await (#11381).
+      try {
+        return amendRun(params, context)
+      } catch (error) {
+        const target = owedStopTarget(error, params)
+        if (target === undefined) throw error
+        await drainOutstandingStop(options.ownedTasks, target)
+      }
+      return amendRun(params, context)
+    },
+
     attach(runId, parentSessionId) {
       ownedRecord(runId, parentSessionId)
       return {
         runId,
-        snapshot: () => projectSnapshot(ownedRecord(runId, parentSessionId), store.stateDir),
+        snapshot: () => snapshotOf(ownedRecord(runId, parentSessionId)),
       }
     },
-    snapshot: (runId, parentSessionId) => projectSnapshot(ownedRecord(runId, parentSessionId), store.stateDir),
+    snapshot: (runId, parentSessionId) => snapshotOf(ownedRecord(runId, parentSessionId)),
     record: ownedRecord,
     list(parentSessionId, listOptions) {
       const limit = resolveLimit(listOptions?.limit, LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT)
@@ -313,13 +379,20 @@ export function createDagManager(options: DagManagerOptions): DagManager {
         if (byUpdated !== 0) return byUpdated
         return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0
       })
-      return summaries.slice(0, limit)
+      return summaries.slice(0, limit).map((summary) => {
+        const outstandingStop = summaryOutstandingStop(ownedReader, store, summary)
+        return outstandingStop === undefined ? summary : { ...summary, outstandingStop }
+      })
     },
     history(params) {
       ownedRecord(params.runId, params.parentSessionId)
       const sinceSeq = params.sinceSeq ?? 0
       if (!Number.isInteger(sinceSeq) || sinceSeq < 0) {
-        throw new DagManagerError({ code: "invalid_arguments", message: "sinceSeq must be a non-negative integer", runId: params.runId })
+        throw new DagManagerError({
+          code: "invalid_arguments",
+          message: "sinceSeq must be a non-negative integer",
+          runId: params.runId,
+        })
       }
       return store.readEvents(params.runId, sinceSeq, {
         limit: resolveLimit(params.limit, settings.history_default_limit, settings.history_max_limit),
@@ -339,17 +412,7 @@ type StartContext = {
   readonly materializeSkills?: DagMaterializeSkills
 }
 
-type AmendContext = Omit<StartContext, "newRunId">
-
-type DagDefinitionAmendedMutationEvent = Extract<DagRunEvent, { readonly type: "dag.definition.amended" }> & {
-  readonly definition: DagPersistedDefinition
-  readonly nodes: readonly DagNode[]
-  readonly edges: readonly DagEdge[]
-  readonly waves: readonly DagWave[]
-  readonly criticalPath: readonly DagNodeId[]
-  readonly bottlenecks: readonly DagBottleneck[]
-  readonly diagnostics: readonly DagDiagnostic[]
-}
+type AmendContext = Omit<StartContext, "newRunId"> & { readonly ownedTasks?: DagOwnedTaskReader }
 
 function startRun(params: DagStartParams, context: StartContext): DagStartResult {
   const at = new Date(context.now()).toISOString()
@@ -439,13 +502,15 @@ function startRun(params: DagStartParams, context: StartContext): DagStartResult
       now: context.now,
       skipDuplicate: skipDuplicateTerminalTransition,
     })
-    journal.append(dagRunCreatedEvent({
-      runKey: definition.key,
-      name: definition.name,
-      definitionFingerprint,
-      nodeCount: compiled.nodes.length,
-      edgeCount: compiled.edges.length,
-    }))
+    journal.append(
+      dagRunCreatedEvent({
+        runKey: definition.key,
+        name: definition.name,
+        definitionFingerprint,
+        nodeCount: compiled.nodes.length,
+        edgeCount: compiled.edges.length,
+      }),
+    )
     return { reused: false, snapshot: projectSnapshot(journal.snapshot(), context.store.stateDir) }
   })
 }
@@ -460,13 +525,25 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
   }
   const oldRecord = context.store.readCheckpoint<DagRunRecordV1>(selectedRunId)
   if (oldRecord === null) {
-    throw new DagManagerError({ code: "run_not_found", message: `unknown dag run "${selectedRunId}"`, runId: selectedRunId })
+    throw new DagManagerError({
+      code: "run_not_found",
+      message: `unknown dag run "${selectedRunId}"`,
+      runId: selectedRunId,
+    })
   }
   if (oldRecord.parentSessionId !== params.parentSessionId) {
-    throw new DagManagerError({ code: "run_not_owned", message: `dag run "${selectedRunId}" belongs to another session`, runId: selectedRunId })
+    throw new DagManagerError({
+      code: "run_not_owned",
+      message: `dag run "${selectedRunId}" belongs to another session`,
+      runId: selectedRunId,
+    })
   }
-  if (oldRecord.status === "paused" && liveLeaseHolder(oldRecord)) {
-    throw new DagManagerError({ code: "invalid_amendment", message: `dag run "${selectedRunId}" is paused by another live lease`, runId: selectedRunId })
+  if (oldRecord.status === "paused" && params.holder(oldRecord) !== undefined) {
+    throw new DagManagerError({
+      code: oldRecord.pause?.reason === "user_stop" ? "run_not_owned" : "invalid_amendment",
+      message: `dag run "${selectedRunId}" is paused by another live lease`,
+      runId: selectedRunId,
+    })
   }
 
   const at = new Date(context.now()).toISOString()
@@ -481,7 +558,11 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
     })
   }
   if (params.definition.key !== oldRecord.runKey) {
-    throw new DagManagerError({ code: "invalid_amendment", message: "an amendment cannot change the run key", runId: selectedRunId })
+    throw new DagManagerError({
+      code: "invalid_amendment",
+      message: "an amendment cannot change the run key",
+      runId: selectedRunId,
+    })
   }
 
   const diff = diffNodeFingerprints(
@@ -489,8 +570,7 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
     params.definition.nodes.map(nodeFingerprintFromInput),
   )
   const unsafeIds = [...diff.changedIds, ...diff.removedIds].filter((id) => {
-    const state = oldRecord.nodes.find((node) => node.id === id)?.state
-    return state === "scheduled" || state === "running"
+    return pausedAmendmentUnsafe(oldRecord, id)
   })
   if (unsafeIds.length > 0) {
     throw new DagManagerError({
@@ -500,12 +580,19 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
       nodeIds: unsafeIds,
     })
   }
+  const owed = outstandingStopRefusal(context.ownedTasks, oldRecord)
+  if (owed !== undefined) throw new DagManagerError({ code: "run_still_active", message: owed, runId: selectedRunId })
   if (oldRecord.status === "running") {
-    throw new DagManagerError({ code: "run_still_active", message: `dag run "${selectedRunId}" is still active`, runId: selectedRunId })
+    throw new DagManagerError({
+      code: "run_still_active",
+      message: `dag run "${selectedRunId}" is still active`,
+      runId: selectedRunId,
+    })
   }
 
-  const invalidatedIds = transitiveDependents(compiled.edges, [...diff.changedIds, ...diff.addedIds])
-    .filter((id) => !diff.addedIds.includes(id))
+  const invalidatedIds = transitiveDependents(compiled.edges, [...diff.changedIds, ...diff.addedIds]).filter(
+    (id) => !diff.addedIds.includes(id),
+  )
   const materializedDefinition = materializeAmendedDefinition(
     context,
     oldRecord,
@@ -520,7 +607,16 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
     const oldNode = oldNodes.get(compiledNode.id)
     if (oldNode === undefined) return compiledNode
     if (!invalidated.has(compiledNode.id)) return oldNode
-    const { error: _error, resultArtifact: _resultArtifact, runStats: _runStats, completedAt: _completedAt, startedAt: _startedAt, output: _output, outputBytes: _outputBytes, ...kept } = oldNode as DagNode & {
+    const {
+      error: _error,
+      resultArtifact: _resultArtifact,
+      runStats: _runStats,
+      completedAt: _completedAt,
+      startedAt: _startedAt,
+      output: _output,
+      outputBytes: _outputBytes,
+      ...kept
+    } = oldNode as DagNode & {
       readonly resultArtifact?: unknown
     }
     return {
@@ -548,13 +644,17 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
     bottlenecks: compiled.bottlenecks,
     diagnostics: materializedDefinition.diagnostics,
   }
+  let heldAtWrite = false
   const journal = createDagJournal<DagRunRecordV1>({
     store: context.store,
     runId: selectedRunId,
     initialCheckpoint: oldRecord,
     applyEvent: applyDagRunMutation,
     now: context.now,
-    skipDuplicate: skipDuplicateTerminalTransition,
+    // Decided again on the fresh record under the run lock: a held paused run is never amended.
+    skipDuplicate: (recovered, payload) =>
+      skipDuplicateTerminalTransition(recovered, payload) ||
+      (heldAtWrite = recovered.status === "paused" && params.holder(recovered) !== undefined),
   })
   journal.append(mutation)
   context.store.writeKey({
@@ -565,73 +665,21 @@ function amendRun(params: DagAmendParams, context: AmendContext): DagRunRecordV1
     definitionFingerprint,
   })
   const amended = context.store.readCheckpoint<DagRunRecordV1>(selectedRunId)
-  if (amended === null) throw new DagManagerError({ code: "run_not_found", message: `unknown dag run "${selectedRunId}"`, runId: selectedRunId })
-  // The reducer no-ops instead of throwing (see applyDagRunMutation), so an unadvanced fingerprint is
-  // how a lost race surfaces. Report it here, where the WAL is already durable and consistent.
+  if (amended === null)
+    throw new DagManagerError({
+      code: "run_not_found",
+      message: `unknown dag run "${selectedRunId}"`,
+      runId: selectedRunId,
+    })
+  // The reducer no-ops on a lost race (see applyDagRunMutation): the unadvanced fingerprint reports it here.
   if (amended.definitionFingerprint !== definitionFingerprint) {
     throw new DagManagerError({
-      code: "run_still_active",
-      message: `dag run "${selectedRunId}" changed before the amendment could be applied`,
+      code: heldAtWrite ? "run_not_owned" : "run_still_active",
+      message: `dag run "${selectedRunId}" ${heldAtWrite ? "is held by another live process" : "changed before the amendment could be applied"}`,
       runId: selectedRunId,
     })
   }
   return amended
-}
-
-export function applyDagRunMutation(record: DagRunRecordV1, event: DagRunEvent): DagRunRecordV1 {
-  if (event.type === "dag.run.created") return { ...record, updatedAt: event.at }
-  if (event.type === "dag.node.retried") {
-    return {
-      ...record,
-      nodes: record.nodes.map((node) => {
-        if (node.id !== event.nodeId) return node
-        const { error: _error, resultArtifact: _resultArtifact, runStats: _runStats, completedAt: _completedAt, startedAt: _startedAt, output: _output, outputBytes: _outputBytes, ...kept } = node as DagNode & {
-          readonly resultArtifact?: unknown
-        }
-        return { ...kept, state: "pending", execAttempt: event.execAttempt }
-      }),
-      updatedAt: event.at,
-    }
-  }
-  if (event.type !== "dag.definition.amended") return record
-  const mutation = event as DagDefinitionAmendedMutationEvent
-  // This reducer runs as the journal's applyEvent, and the journal writes the WAL BEFORE applying it
-  // (journal.ts appendPayload). Throwing from here would leave a durable event whose every replay
-  // throws again, wedging the run permanently. So a precondition that no longer holds returns the
-  // record UNCHANGED: replay stays idempotent, and amendRun below turns the unadvanced fingerprint
-  // into the caller's typed refusal. amendRun re-checks all of these before appending, so reaching
-  // one here means the run changed underneath a live amendment.
-  if (record.definitionFingerprint !== event.previousFingerprint) return record
-  const mutationNodeIds = new Set(mutation.nodes.map((node) => node.id))
-  const removedNodeIds = record.nodes.filter((node) => !mutationNodeIds.has(node.id)).map((node) => node.id)
-  const unsafeIds = [...event.changedNodeIds, ...removedNodeIds].filter((id) => {
-    const state = record.nodes.find((node) => node.id === id)?.state
-    return state === "scheduled" || state === "running"
-  })
-  if (unsafeIds.length > 0) return record
-  if (record.status === "running") return record
-  if (record.status === "paused" && liveLeaseHolder(record)) return record
-  return {
-    ...record,
-    name: mutation.definition.name,
-    definition: mutation.definition,
-    definitionFingerprint: event.fingerprint,
-    nodes: mutation.nodes,
-    edges: mutation.edges,
-    waves: mutation.waves,
-    criticalPath: mutation.criticalPath,
-    bottlenecks: mutation.bottlenecks,
-    diagnostics: mutation.diagnostics,
-    amendHistory: [...(record.amendHistory ?? []), {
-      at: event.at,
-      previousFingerprint: event.previousFingerprint,
-      fingerprint: event.fingerprint,
-      changedNodeIds: event.changedNodeIds,
-      addedNodeIds: event.addedNodeIds,
-      invalidatedNodeIds: event.invalidatedNodeIds,
-    }],
-    updatedAt: event.at,
-  }
 }
 
 function applyRunEvent(record: DagRunRecordV1, event: DagRunEvent): DagRunRecordV1 {
@@ -644,9 +692,10 @@ function nodeFingerprintFromInput(node: DagNodeInput): DagNodeFingerprintInputV1
     label: node.label ?? node.id,
     dependsOn: (node.dependsOn ?? []) as readonly DagNodeId[],
     prompt: node.prompt,
-    route: node.category !== undefined
-      ? { kind: "category", category: node.category }
-      : { kind: "agent", agent: node.subagent_type, ...(node.model === undefined ? {} : { model: node.model }) },
+    route:
+      node.category !== undefined
+        ? { kind: "category", category: node.category }
+        : { kind: "agent", agent: node.subagent_type, ...(node.model === undefined ? {} : { model: node.model }) },
     ...(node.task_summary === undefined ? {} : { taskSummary: node.task_summary }),
     ...(node.description === undefined ? {} : { description: node.description }),
     childName: node.id,
@@ -656,26 +705,6 @@ function nodeFingerprintFromInput(node: DagNodeInput): DagNodeFingerprintInputV1
 function fingerprintDefinition(definition: DagDefinition): string {
   const nodes = definition.nodes.map(nodeFingerprintFromInput)
   return dagDefinitionFingerprint({ name: definition.name, scheduler: SCHEDULER_FINGERPRINT_INPUT, nodes })
-}
-
-function transitiveDependents(edges: readonly DagEdge[], seeds: readonly DagNodeId[]): DagNodeId[] {
-  const dependents = new Map<DagNodeId, DagNodeId[]>()
-  for (const edge of edges) dependents.set(edge.from, [...(dependents.get(edge.from) ?? []), edge.to])
-  const visited = new Set<DagNodeId>()
-  const queue = [...seeds]
-  while (queue.length > 0) {
-    const id = queue.shift() as DagNodeId
-    if (visited.has(id)) continue
-    visited.add(id)
-    queue.push(...(dependents.get(id) ?? []))
-  }
-  return [...visited]
-}
-
-function liveLeaseHolder(record: DagRunRecordV1): boolean {
-  const pid = record.leaseHolderPid ?? record.previousLeaseHolderPid
-  if (pid === undefined) return false
-  return defaultSignaller.isAlive(pid)
 }
 
 function materializeAmendedDefinition(
@@ -691,24 +720,40 @@ function materializeAmendedDefinition(
       definition: {
         key: definition.key,
         name: definition.name,
-        nodes: definition.nodes.map((node) => ({ ...node, effectivePrompt: oldDefinition.get(node.id)?.effectivePrompt ?? node.prompt })),
+        nodes: definition.nodes.map((node) => ({
+          ...node,
+          effectivePrompt: oldDefinition.get(node.id)?.effectivePrompt ?? node.prompt,
+        })),
       },
       diagnostics: oldRecord.diagnostics,
     }
   }
   const manifestPath = join(context.store.paths.root, "skills", `${oldRecord.runId}.json`)
-  const oldManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { cwd?: string; nodes?: readonly { nodeId: string }[] } : undefined
+  const oldManifest = fs.existsSync(manifestPath)
+    ? (JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { cwd?: string; nodes?: readonly { nodeId: string }[] })
+    : undefined
   const selected = definition.nodes.filter((node) => rematerializedIds.includes(node.id as DagNodeId))
-  const materialized = context.materializeSkills({ runId: oldRecord.runId, definition: { ...definition, nodes: selected }, at })
+  const materialized = context.materializeSkills({
+    runId: oldRecord.runId,
+    definition: { ...definition, nodes: selected },
+    at,
+  })
   const effective = new Map(materialized.nodes.map((node) => [node.nodeId, node.effectivePrompt] as const))
   if (oldManifest !== undefined && fs.existsSync(manifestPath)) {
     const freshManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { nodes?: readonly { nodeId: string }[] }
     const replaced = new Set(selected.map((node) => node.id))
-    fs.writeFileSync(manifestPath, JSON.stringify({
-      ...freshManifest,
-      cwd: oldManifest.cwd,
-      nodes: [...(oldManifest.nodes ?? []).filter((node) => !replaced.has(node.nodeId)), ...(freshManifest.nodes ?? [])],
-    }), "utf8")
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...freshManifest,
+        cwd: oldManifest.cwd,
+        nodes: [
+          ...(oldManifest.nodes ?? []).filter((node) => !replaced.has(node.nodeId)),
+          ...(freshManifest.nodes ?? []),
+        ],
+      }),
+      "utf8",
+    )
   }
   return {
     definition: {
@@ -723,65 +768,13 @@ function materializeAmendedDefinition(
   }
 }
 
-// States whose node still owns a child that could be doing work right now. The activity clock is
-// projected for exactly these, so a settled node never reports a stale "last seen" time.
-const LIVE_CHILD_NODE_STATES: ReadonlySet<DagNodeState> = new Set(["scheduled", "running"])
-
-function withNodeActivity(nodes: readonly DagNode[], stateDir: string): readonly DagNode[] {
-  return nodes.map((node) => {
-    if (node.taskId === undefined || !LIVE_CHILD_NODE_STATES.has(node.state)) return node
-    const lastActivityAt = readDagNodeActivityAt(stateDir, node.taskId)
-    return lastActivityAt === undefined ? node : { ...node, lastActivityAt }
-  })
-}
-
-function projectSnapshot(record: DagRunRecordV1, stateDir: string): DagRunSnapshot {
-  return {
-    schemaVersion: 1,
-    runId: record.runId,
-    runKey: record.runKey,
-    name: record.name,
-    parentSessionId: record.parentSessionId,
-    rootSessionId: record.rootSessionId,
-    status: record.status,
-    generation: record.generation,
-    createdAt: record.createdAt,
-    ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
-    ...(record.completedAt === undefined ? {} : { completedAt: record.completedAt }),
-    definitionFingerprint: record.definitionFingerprint,
-    lastSeq: record.checkpointSeq,
-    nodes: withNodeActivity(record.nodes, stateDir),
-    edges: record.edges,
-    waves: record.waves,
-    criticalPath: record.criticalPath,
-    bottlenecks: record.bottlenecks,
-    diagnostics: record.diagnostics,
-    counts: countNodes(record.nodes),
-    ...(record.amendHistory === undefined ? {} : { amendHistory: record.amendHistory }),
-    ...(record.leaseHolderPid === undefined ? {} : { leaseHolderPid: record.leaseHolderPid }),
-  }
-}
-
-function countNodes(nodes: readonly DagNode[]): DagNodeCounts {
-  const counts = {
-    total: nodes.length,
-    pending: 0,
-    blocked: 0,
-    scheduled: 0,
-    running: 0,
-    completed: 0,
-    failed: 0,
-    cancelled: 0,
-    skipped: 0,
-  }
-  for (const node of nodes) counts[node.state] += 1
-  return counts
-}
-
 function resolveLimit(requested: number | undefined, fallback: number, max: number): number {
   if (requested === undefined) return fallback
   if (!Number.isInteger(requested) || requested <= 0) {
-    throw new DagManagerError({ code: "invalid_arguments", message: `limit must be a positive integer, received ${requested}` })
+    throw new DagManagerError({
+      code: "invalid_arguments",
+      message: `limit must be a positive integer, received ${requested}`,
+    })
   }
   return Math.min(requested, max)
 }

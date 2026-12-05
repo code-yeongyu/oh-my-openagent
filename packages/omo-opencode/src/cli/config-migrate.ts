@@ -19,13 +19,31 @@ type MigrationReport = {
   readonly transform?: Readonly<Record<string, unknown>>
 }
 
+/**
+ * The preview shows which keys a migration writes, never their values: a legacy
+ * config can hold provider keys and tokens, and this output lands in terminals,
+ * CI logs and pasted bug reports (#10975). The values are in the target file.
+ */
+function redactLeaves(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((entry) => redactLeaves(entry))
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactLeaves(entry)]))
+  }
+  return "[redacted]"
+}
+
 function reports(result: ReturnType<typeof runOpenCodeStartupMigration>): readonly MigrationReport[] {
   return result.results.map((entry) => ({
     diagnostics: entry.diagnostics,
     movePlan: entry.preview?.backupMoves ?? [],
     status: entry.status,
     ...(entry.targetBackupPath === undefined ? {} : { targetBackupPath: entry.targetBackupPath }),
-    ...(entry.preview === undefined ? {} : { targetPath: entry.preview.targetPath, transform: entry.preview.transform }),
+    ...(entry.preview === undefined
+      ? {}
+      : {
+          targetPath: entry.preview.targetPath,
+          transform: redactLeaves(entry.preview.transform) as Readonly<Record<string, unknown>>,
+        }),
   }))
 }
 
