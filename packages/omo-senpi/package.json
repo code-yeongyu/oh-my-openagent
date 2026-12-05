@@ -77,6 +77,7 @@
     "@oh-my-opencode/thread-address-core": "workspace:*",
     "@oh-my-opencode/device-service-core": "workspace:*",
     "@oh-my-opencode/lsp-core": "workspace:*",
+    "@oh-my-opencode/memory-core": "workspace:*",
     "@oh-my-opencode/model-core": "workspace:*",
     "@oh-my-opencode/omo-config-core": "workspace:*",
     "@oh-my-opencode/omo-opencode": "workspace:*",

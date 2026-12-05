@@ -29,6 +29,9 @@
     "./sync-trust-pin-read": {
       "import": "./src/sync/crypto/trust-pin-read.ts"
     },
+    "./strict-ed25519": {
+      "import": "./src/sync/crypto/strict-ed25519/strict-ed25519.ts"
+    },
     "./personas": {
       "import": "./src/personas/manifest.ts"
     },

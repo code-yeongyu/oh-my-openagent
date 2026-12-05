@@ -2,10 +2,7 @@ import { createHash } from "node:crypto"
 import { constants, type BigIntStats } from "node:fs"
 import { lstat, open, type FileHandle } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
-import {
-  strictEd25519Key,
-  strictEd25519Verify,
-} from "../../../../../device-service-core/src/strict-ed25519/strict-ed25519"
+import { strictEd25519Key, strictEd25519Verify } from "@oh-my-opencode/memory-core/strict-ed25519"
 import { gatewayRootDirectory } from "../gateway/paths"
 import {
   base64url,
