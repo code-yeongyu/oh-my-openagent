@@ -1,12 +1,14 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
+import { type ParseError, parse } from "jsonc-parser"
+import { z } from "zod"
 import { OmoConfigSchema } from "../packages/omo-config-core/src/schema"
 import { createOmoJsonSchema } from "../script/build-omo-schema-document"
 
 const REPO_ROOT = join(import.meta.dir, "..")
-const SCHEMA_PATH = join(REPO_ROOT, "assets", "omo.schema.json")
 const DOC_PATH = join(REPO_ROOT, "docs", "reference", "omo-json.md")
+const EXAMPLES_DIR = join(REPO_ROOT, "docs", "examples")
 
 function extractSchemaExample(markdown: string): unknown {
   const fences = markdown.match(/```json\n([\s\S]*?)```/g) ?? []
@@ -17,16 +19,30 @@ function extractSchemaExample(markdown: string): unknown {
   throw new Error("no $schema-bearing json example found in omo-json.md")
 }
 
+// The committed assets/omo.schema.json describes the last release and only the release writes it (#13256), so a pull
+// request checks the generator instead: its output loads as a JSON Schema and the shipped example configs validate.
+// The release-state PR alone compares the committed bytes with a fresh run (ci.yml "Verify release-written schema
+// artifacts").
 describe("omo schema freshness", () => {
-  test("#given the current Zod schema #when regenerated #then it matches the committed artifact", () => {
+  test("#given every example config under docs/examples #when validated by the generated schema #then each one passes", () => {
     // given
-    const committed = readFileSync(SCHEMA_PATH, "utf-8")
+    const validator = z.fromJSONSchema(createOmoJsonSchema() as Parameters<typeof z.fromJSONSchema>[0])
+    const examples = readdirSync(EXAMPLES_DIR).filter((name) => name.endsWith(".jsonc"))
 
     // when
-    const regenerated = JSON.stringify(createOmoJsonSchema(), null, 2)
+    const failures = examples.flatMap((name) => {
+      const errors: ParseError[] = []
+      const config: unknown = parse(readFileSync(join(EXAMPLES_DIR, name), "utf-8"), errors, {
+        allowTrailingComma: true,
+      })
+      if (errors.length > 0) return [`${name}: not JSONC`]
+      const result = validator.safeParse(config)
+      return result.success ? [] : [`${name}: ${result.error.message}`]
+    })
 
     // then
-    expect(regenerated).toBe(committed)
+    expect(examples.length).toBeGreaterThan(0)
+    expect(failures).toEqual([])
   })
 
   test("#given the docs example omo.json #when parsed by OmoConfigSchema #then it validates", () => {

@@ -29,7 +29,8 @@ Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` fr
 | `agent-command-string-scan.ts` | Scan tracked sources for unsafe agent command strings; allowlisted exceptions live in `agent-command-string-audit.allowlist.json` |
 | `verify-npm-payload.mjs` | npm payload verification |
 | `build-help-schemas.ts` | Generate CLI help schemas |
-| `build-schema.ts` + `build-schema-document.ts` | Zod schema to JSON Schema for `assets/oh-my-opencode.schema.json` |
+| `build-schema.ts` + `build-schema-document.ts` | Zod schemas to both config JSON Schemas under `dist/`; `bun script/build-schema.ts assets` (the release stamp only, #13256) writes the committed `assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` |
+| `release-written-schemas.ts` | The changelog gate's rule that only the release-state PR (or a judged landing) may change those two files |
 | `json-schema-defaulted-optional.ts` | Drops Zod-defaulted fields from generated `required` so both config schemas accept configs that omit them (#6445) |
 | `build-model-capabilities.ts` | Refresh the generated model-capabilities artifact consumed by `packages/model-core/` |
 | `patch-node-require-shim.ts` | Patches `dist/index.js` for Node/Electron require compatibility |

@@ -92,7 +92,7 @@ Don't confuse these with `profiles.<name>` above: that key swaps configuration l
 
 JSONC supports `// line comments`, `/* block comments */`, and trailing commas.
 
-Enable schema autocomplete:
+Enable schema autocomplete. The file at this URL describes the last release, not the tip of `dev`:
 
 ```json
 {
@@ -118,7 +118,7 @@ The first time a current harness starts (and again on install or via the CLI), a
 
 ### Quick Start Example
 
-Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live inside the `[opencode]` block:
+Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live inside the `[opencode]` block, and the `$schema` URL describes the last release, not the tip of `dev`:
 
 ```jsonc
 {
