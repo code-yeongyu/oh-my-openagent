@@ -24,6 +24,34 @@ export const caseDigest = (value: unknown) =>
     )
     .digest("hex")
 
+/** A schema with each doc reduced to whether it says anything, so rewording passes and deleting or emptying fails. */
+const docsPresent = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(docsPresent)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value).map(([key, entry]) => [
+            key,
+            key === "description" && typeof entry === "string" ? entry.trim() !== "" : docsPresent(entry),
+          ]),
+        )
+      : value
+
+/**
+ * Whether a registered tool schema is the expected fold of its base: names, types, bounds, aliases, required groups and
+ * which fields carry a doc exactly; a doc's wording is prose the fold does not own (#15221 U7), except `deadline_ms`,
+ * whose doc states its unit and is compared whole.
+ */
+export function sameSchema(
+  actual: { readonly properties?: Record<string, unknown> },
+  expected: { readonly properties?: Record<string, unknown> },
+) {
+  return (
+    same(docsPresent(actual), docsPresent(expected)) &&
+    same(actual.properties?.["deadline_ms"], expected.properties?.["deadline_ms"])
+  )
+}
+
 /** Only the already-served current-turn waiting read is a built-row fold. Plain reads stay as the base target served them. */
 export function foldProof(base: readonly Captured[], head: readonly Captured[], expectedSource: readonly string[]) {
   const failures: string[] = []

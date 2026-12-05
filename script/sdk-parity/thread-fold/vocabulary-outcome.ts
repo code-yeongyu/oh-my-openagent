@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as same } from "node:util"
 import type { GateInput } from "../gate"
 import type { Outcome } from "../scenario-run"
-import { caseDigest } from "./proof"
+import { caseDigest, sameSchema } from "./proof"
 import rules from "./projections.json"
 
 const baseSchemaHashes: Readonly<Record<string, string>> = {
@@ -83,7 +83,7 @@ export function guidanceProof(
         anyOf: [f, ...Object.keys(aliases).filter((a) => aliases[a] === f)].map((k) => ({ required: [k] })),
       }))
     if (
-      !same(h.parameters, {
+      !sameSchema(h.parameters, {
         ...b.parameters,
         properties: props,
         required: kept,
