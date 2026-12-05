@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "type-check": "tsgo --noEmit",
+    "type-check": "bun check --no-script --all",
     "test": "bun test",
     "lint:scripts": "shellcheck scripts/install.sh",
     "cf-typegen": "wrangler types --include-runtime false"

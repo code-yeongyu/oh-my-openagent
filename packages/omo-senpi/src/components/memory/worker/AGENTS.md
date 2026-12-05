@@ -44,5 +44,5 @@ Detached `senpi -p` reflection/dream/facts child execution and the durable run l
 
 ```bash
 bun test packages/omo-senpi/src/components/memory/worker
-tsgo --noEmit -p packages/omo-senpi/tsconfig.json
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json
 ```

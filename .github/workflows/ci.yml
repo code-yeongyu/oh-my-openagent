@@ -1090,7 +1090,7 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # A Bun 1.4.3 frozen install once left @types/node out of the tree; tsgo then fell back to
+      # A Bun 1.4.3 frozen install once left @types/node out of the tree; the type checker then fell back to
       # bun-types' ForkOptions and reported a false 'windowsHide' error in omo-senpi. Fail here,
       # with the cause, if the declared @types/node does not resolve from omo-senpi.
       - name: Verify @types/node resolves from omo-senpi
