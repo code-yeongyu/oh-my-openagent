@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { isTelemetryClientEnabled } from "../../../telemetry-core/src/injected-client.ts"
-import { createOmoNativeProductConfig } from "../../src/components/telemetry/product-identity.ts"
+import { createOmoNativeProductConfig } from "../../src/components/telemetry/omo-native-posthog-config.ts"
 import { prepareCaseSandbox } from "./fused-equivalence-sandbox.mjs"
 
 const roots = []

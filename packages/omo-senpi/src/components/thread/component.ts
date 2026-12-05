@@ -29,7 +29,7 @@ import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
 import { registerRemoteMonitorTargets } from "./remote/lazy-ops"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_NATIVE_PACKAGE_VERSION } from "../telemetry/omo-native-version"
 import { defaultThreadStateDirectory, isThreadSocket } from "./live-surface-paths"
 import { thisDeviceId } from "./remote/this-device"
 import type { AgentEndFacts } from "./run-alerts/error-streak"
@@ -317,7 +317,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       const remote =
         options.remote ??
         createDefaultRemoteSurface({
-          version: createOmoNativeProductConfig().packageVersion,
+          version: OMO_NATIVE_PACKAGE_VERSION,
           // One surface serves every session of this engine, so its client acts as the engine's host instance: engine-wide,
           // never per session. The thread surface calls only service.status and devices.list, which never read it.
           sender: { kind: "session", id: runtimeInstance ?? UNKNOWN_CALLER },
