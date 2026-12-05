@@ -13,6 +13,7 @@
         "**/*.test-d.ts",
         "src/index.ts",
         "test/fakes.ts",
+        "test/install-fixture-server.ts",
       ],
       "ignoreDependencies": [
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
@@ -20,12 +21,12 @@
       ],
       // pre-existing at origin dev 4686e425b5: executables this package runs that it does not declare
       "ignoreBinaries": ["shellcheck", "wrangler"],
-    }
+    },
   },
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/get-worker/src/index.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FakeBucket, FakeCache
-    "packages/get-worker/test/fakes.ts": ["FakeBucket", "FakeCache"]
-  }
+    "packages/get-worker/test/fakes.ts": ["FakeBucket", "FakeCache"],
+  },
 }

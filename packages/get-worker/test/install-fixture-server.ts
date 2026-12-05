@@ -1,7 +1,7 @@
-import type { Server, Socket } from "node:net"
-import { createServer } from "node:http"
+import type { Socket } from "node:net"
+import { createServer, type Server } from "node:http"
 
-export type FixtureOptions = {
+type FixtureOptions = {
   /** Bytes the /slow endpoint serves in total. */
   slowBytes: number
   /** Bytes per drip interval on /slow; with `slowIntervalMs` this sets the fixture's speed. */

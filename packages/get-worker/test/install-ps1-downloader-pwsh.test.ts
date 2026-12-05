@@ -33,9 +33,7 @@ function downloaderFunctions(): string {
   const start = script.indexOf("function Invoke-OmoFetch")
   const end = script.indexOf("function Resolve-OmoVersion", start)
   if (start < 0 || end < 0) throw new Error("install.ps1 has no Invoke-OmoFetch / Resolve-OmoVersion boundary")
-  return script
-    .slice(start, end)
-    .replace(/60000/g, TEST_IDLE_MS)
+  return script.slice(start, end).replace(/60000/g, TEST_IDLE_MS)
 }
 
 function writeHarness(root: string): { harness: string; isolatedPathDir: string } {
@@ -56,7 +54,7 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
     "  if ($Mode -eq 'size') { Write-Output (\"SIZE \" + (Get-OmoFileSize '1.0.0' 'asset' $Url)) }",
     "  else { Invoke-OmoFetch $Url $OutFile; Write-Output 'FETCH-OK' }",
     "} catch {",
-    "  Write-Output (\"FETCH-FAIL \" + $_.Exception.Message)",
+    '  Write-Output ("FETCH-FAIL " + $_.Exception.Message)',
     "  exit 1",
     "}",
   ].join("\n")
@@ -106,37 +104,53 @@ afterEach(() => {
 })
 
 describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
-  test.skipIf(!hasPwsh)("the streaming fallback aborts a stalled transfer on inactivity with the stall message", async () => {
-    fixture = await startFixtureServer(SLOW_FIXTURE)
-    const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
-    roots.push(root)
-    const { harness, isolatedPathDir } = writeHarness(root)
-    const outFile = join(root, "stalled.out")
-    const result = await runHarness(harness, ["-Mode", "fetch", "-Url", `${fixture.origin}/stall`, "-OutFile", outFile], isolatedPathDir)
-    expect(
-      result.breakerFired,
-      `the fallback downloader outlived ${PWSH_CIRCUIT_BREAKER_MS} ms against a stalled transfer:\n${result.output}`,
-    ).toBe(false)
-    expect(result.code).toBe(1)
-    expect(result.output).toMatch(/FETCH-FAIL .*stalled/)
-    expect(result.elapsedMs, "the idle window must actually elapse before the abort").toBeGreaterThan(
-      Number(TEST_IDLE_MS) - 500,
-    )
-    expect(result.elapsedMs).toBeLessThan(15_000)
-  })
+  test.skipIf(!hasPwsh)(
+    "the streaming fallback aborts a stalled transfer on inactivity with the stall message",
+    async () => {
+      fixture = await startFixtureServer(SLOW_FIXTURE)
+      const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
+      roots.push(root)
+      const { harness, isolatedPathDir } = writeHarness(root)
+      const outFile = join(root, "stalled.out")
+      const result = await runHarness(
+        harness,
+        ["-Mode", "fetch", "-Url", `${fixture.origin}/stall`, "-OutFile", outFile],
+        isolatedPathDir,
+      )
+      expect(
+        result.breakerFired,
+        `the fallback downloader outlived ${PWSH_CIRCUIT_BREAKER_MS} ms against a stalled transfer:\n${result.output}`,
+      ).toBe(false)
+      expect(result.code).toBe(1)
+      expect(result.output).toMatch(/FETCH-FAIL .*stalled/)
+      expect(result.elapsedMs, "the idle window must actually elapse before the abort").toBeGreaterThan(
+        Number(TEST_IDLE_MS) - 500,
+      )
+      expect(result.elapsedMs).toBeLessThan(15_000)
+    },
+  )
 
-  test.skipIf(!hasPwsh)("the streaming fallback completes a progressing transfer and emits byte-progress notes", async () => {
-    fixture = await startFixtureServer(SLOW_FIXTURE)
-    const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
-    roots.push(root)
-    const { harness, isolatedPathDir } = writeHarness(root)
-    const outFile = join(root, "slow.out")
-    const result = await runHarness(harness, ["-Mode", "fetch", "-Url", `${fixture.origin}/slow`, "-OutFile", outFile], isolatedPathDir)
-    expect(result.breakerFired).toBe(false)
-    expect(result.output).toContain("FETCH-OK")
-    expect(result.output, "progress must be visible during the body transfer").toMatch(/SAY\s+\d+(\.\d+)? of \d+(\.\d+)? MB received/)
-    expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
-  })
+  test.skipIf(!hasPwsh)(
+    "the streaming fallback completes a progressing transfer and emits byte-progress notes",
+    async () => {
+      fixture = await startFixtureServer(SLOW_FIXTURE)
+      const root = mkdtempSync(join(tmpdir(), "omo-ps1-pwsh-"))
+      roots.push(root)
+      const { harness, isolatedPathDir } = writeHarness(root)
+      const outFile = join(root, "slow.out")
+      const result = await runHarness(
+        harness,
+        ["-Mode", "fetch", "-Url", `${fixture.origin}/slow`, "-OutFile", outFile],
+        isolatedPathDir,
+      )
+      expect(result.breakerFired).toBe(false)
+      expect(result.output).toContain("FETCH-OK")
+      expect(result.output, "progress must be visible during the body transfer").toMatch(
+        /SAY\s+\d+(\.\d+)? of \d+(\.\d+)? MB received/,
+      )
+      expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
+    },
+  )
 
   test.skipIf(!hasPwsh)("the size lookup follows the redirect to the final asset's length", async () => {
     fixture = await startFixtureServer(SLOW_FIXTURE)
