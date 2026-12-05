@@ -1524,6 +1524,7 @@
     "packages/omo-senpi/src/components/model-profile/index.ts",
     "packages/omo-senpi/src/components/model-profile/models-json.ts",
     "packages/omo-senpi/src/components/model-profile/notice.ts",
+    "packages/omo-senpi/src/components/model-profile/project-model-profile-rpc.ts",
     "packages/omo-senpi/src/components/model-profile/request-auth.ts",
     "packages/omo-senpi/src/components/model-profile/resolve.ts",
     "packages/omo-senpi/src/components/native-badge/footer-badge.ts",
