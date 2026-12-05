@@ -21,6 +21,8 @@ const RUN_ROOT_PREFIX = "omo-test-run-"
 const OWNER_PID_FILE = ".owner-pid"
 // A run root renamed aside for a detached remover; it keeps the prefix, so the abandoned-root sweep still finds it.
 const ASIDE_SUFFIX = ".removing"
+// Declared before the module-level sweep below: an abandoned root found at load already spawns a detached remover.
+const DETACHED_STDIO = { detached: true, stdio: "ignore" } as const
 
 function ownerIsAlive(pid: number): boolean {
   try {
@@ -152,8 +154,9 @@ function reportKnownLeaks(entries: readonly string[]): void {
  * so a remover that dies is swept by the next run like any abandoned root. Only this run's own root is
  * touched; nothing else in the OS temp dir is read or removed.
  *
- * A root that cannot be renamed (a held handle) goes to the remover where it stands, so the run never waits
- * for the handle to close: the remover retries transient failures for a bounded interval.
+ * A root that cannot be renamed (a held handle) keeps the synchronous best-effort removal on POSIX. On win32 it
+ * goes to the remover where it stands, so the run never waits for the handle to close: the remover retries
+ * transient failures for a bounded interval.
  */
 export function removeRunRootAside(
   root: string,
@@ -174,8 +177,6 @@ export function removeRunRootAside(
   }
   return spawnRemover(aside)
 }
-
-const DETACHED_STDIO = { detached: true, stdio: "ignore" } as const
 
 function spawnDetachedRemover(path: string): ChildProcess {
   // Use the existing removal policy for sharing failures and partial deletes. The helper's cwd must not
