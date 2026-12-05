@@ -197,39 +197,66 @@ async function runSession(sandbox) {
       const { buildChildSessionOptions } = await import("../../../senpi-task/src/runners/in-process/child-options.ts")
       const { loadSenpiBarrel } = await import("../../../senpi-task/src/lazy/senpi-barrel.ts")
       await loadSenpiBarrel()
-      ok(await envelope('print(JSON.stringify(await agentToolkit.completeGoals()))'))
-      const parentStatus = ok(await envelope('print(JSON.stringify(await agentToolkit.status()))'))
+      ok(await envelope("print(JSON.stringify(await agentToolkit.completeGoals()))"))
+      const parentStatus = ok(await envelope("print(JSON.stringify(await agentToolkit.status()))"))
       for (const definition of ULW_REVIEWER_AGENT_DEFAULTS) {
         const options = buildChildSessionOptions({
-          spec: { taskId: `qa-${definition.name}`, cwd, agentDir, sessionDir: cwd,
-            depth: 1, parentSessionId: session.sessionManager.getSessionId(),
-            rootSessionId: session.sessionManager.getSessionId(), prompt: "Verify report artifact access",
-            agentType: definition.name, systemPrompt: definition.prompt, ...agentToolPolicy(definition) },
+          spec: {
+            taskId: `qa-${definition.name}`,
+            cwd,
+            agentDir,
+            sessionDir: cwd,
+            depth: 1,
+            parentSessionId: session.sessionManager.getSessionId(),
+            rootSessionId: session.sessionManager.getSessionId(),
+            prompt: "Verify report artifact access",
+            agentType: definition.name,
+            systemPrompt: definition.prompt,
+            ...agentToolPolicy(definition),
+          },
           sessionManager: SessionManager.inMemory(cwd),
-          sharedParentTools: session.extensionRunner.getAllRegisteredTools().map(tool => tool.definition),
+          sharedParentTools: session.extensionRunner.getAllRegisteredTools().map((tool) => tool.definition),
         })
         const { session: child } = await createAgentSession(options)
         try {
           await child.bindExtensions({})
-          const tools = child.getAllTools().map(tool => tool.name)
-          console.log(`REVIEWER_CHILD ${JSON.stringify({ name: definition.name, sessionId: child.sessionManager.getSessionId(), tools })}`)
-          const lookup = definition.prompt.match(/``(const \{ agentToolkit \}[^]*?print\(s.result\?\.currentAttemptDir\))``/)?.[1]
+          const tools = child.getAllTools().map((tool) => tool.name)
+          console.log(
+            `REVIEWER_CHILD ${JSON.stringify({ name: definition.name, sessionId: child.sessionManager.getSessionId(), tools })}`,
+          )
+          const lookup = definition.prompt.match(
+            /``(const \{ agentToolkit \}[^]*?print\(s.result\?\.currentAttemptDir\))``/,
+          )?.[1]
           assert.ok(lookup, "prompt must provide the actual directory lookup")
           assert.ok(tools.includes("eval"), `${definition.name}: prompt requires unavailable eval`)
-          const result = await child.executeTool("eval", { language: "js", code: lookup, summary: "Locate reviewer attempt directory" })
+          const result = await child.executeTool("eval", {
+            language: "js",
+            code: lookup,
+            summary: "Locate reviewer attempt directory",
+          })
           assert.notEqual(result.isError, true, JSON.stringify(result))
-          const text = result.content.filter(part => part.type === "text").map(part => part.text).join("\n")
+          const text = result.content
+            .filter((part) => part.type === "text")
+            .map((part) => part.text)
+            .join("\n")
           assert.ok(typeof parentStatus.currentAttemptDir === "string")
           assert.ok(text.includes(parentStatus.currentAttemptDir), text)
           const reportPath = join(parentStatus.currentAttemptDir, `${definition.name}-qa.md`)
-          const report = await child.executeTool("eval", { language: "js",
+          const report = await child.executeTool("eval", {
+            language: "js",
             code: `const command = await tool.bash({command:"printf reviewer-command-ok"}); print(command); print(await tool.write({path:${JSON.stringify(reportPath)},content:"Reviewer QA report artifact\\n"}))`,
-            summary: "Execute reviewer command and write report through eval" })
+            summary: "Execute reviewer command and write report through eval",
+          })
           assert.notEqual(report.isError, true, JSON.stringify(report))
           assert.notEqual(report.details?.isError, true, JSON.stringify(report))
-          assert.ok(report.content.some(part => part.type === "text" && part.text.includes("reviewer-command-ok")), JSON.stringify(report))
+          assert.ok(
+            report.content.some((part) => part.type === "text" && part.text.includes("reviewer-command-ok")),
+            JSON.stringify(report),
+          )
           assert.ok(readFileSync(join(cwd, reportPath), "utf8").includes("Reviewer QA report artifact"))
-          console.log(`REVIEWER_ARTIFACT ${JSON.stringify({ name: definition.name, reportPath, lookupExecutable: true })}`)
+          console.log(
+            `REVIEWER_ARTIFACT ${JSON.stringify({ name: definition.name, reportPath, lookupExecutable: true })}`,
+          )
         } finally {
           await child.extensionRunner.emit({ type: "session_shutdown", reason: "quit" })
           child.dispose()
