@@ -334,6 +334,8 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
             .map(([device]) => device),
         ]),
       ],
+      // Kept as named, so a device's row can say why its listing did not finish (#15258).
+      ...(listed.devices === undefined ? {} : { states: listed.devices }),
     }
   }
   // Only the unfiltered account listing waits on every device, so only it is shared; a one-device listing goes out as asked.
@@ -388,6 +390,9 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       } catch {
         return { kind: "refused", reason: "invalid_record" }
       }
+      // #15393: the relay derives the engine-facing sessionId from the route only (decision H1) and refuses an endpoint
+      // record that names one, so such a record is never sent: a session is addressed on its own route (sessionCommand).
+      if ("sessionId" in record) return { kind: "refused", reason: "invalid_record" }
       if (commandWaitMs(SEND_WAIT_MS) <= 0) return { kind: "refused", reason: "request_timeout" }
       let dialed: { readonly conn: DeviceService; readonly owned: boolean }
       try {

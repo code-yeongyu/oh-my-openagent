@@ -16,6 +16,7 @@ export interface MemoryRepoAccess {
 
 export interface MemoryIdentityContext {
   readonly identity: string
+  readonly oneShot?: boolean
   readonly identityPaths: MemoryIdentityPaths
   /**
    * `<memory>/agents/<id>`: where this identity's memory lives once it owns a `repo/`. Equal to
@@ -26,11 +27,15 @@ export interface MemoryIdentityContext {
   readonly repoAccess: MemoryRepoAccess
   readonly binding: MemorySessionBinding
   readonly ledger: MemoryPendingLedger
+  /** This binding belongs to one session, even when multiple bindings share its repository. */
+  readonly observedVersions?: Map<string, string>
+  readonly observedAliases?: Map<string, string>
   readonly projectScope?: { readonly memoryRoot: string; readonly autoIdentity: AutoIdentityMode }
 }
 
 export function createMemoryIdentityContext(input: {
   readonly identity: string
+  readonly oneShot?: boolean
   readonly identityPaths: MemoryIdentityPaths
   readonly binding: MemorySessionBinding
   readonly durableRoot?: string
@@ -39,10 +44,13 @@ export function createMemoryIdentityContext(input: {
   let repoAccess: MemoryRepoAccess | undefined
   return {
     identity: input.identity,
+    oneShot: input.oneShot ?? false,
     identityPaths: input.identityPaths,
     durableRoot: input.durableRoot ?? input.identityPaths.root,
     binding: input.binding,
     ledger: { pendingCompaction: false, configRestartNotified: false },
+    observedVersions: new Map(),
+    observedAliases: new Map(),
     ...(input.projectScope === undefined ? {} : { projectScope: input.projectScope }),
     get repoAccess(): MemoryRepoAccess {
       repoAccess ??= {

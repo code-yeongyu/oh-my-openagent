@@ -25,33 +25,56 @@ export async function normalizeBuiltinImports(output, builtinModuleNames) {
   if (normalized !== bundled) await writeFile(output, normalized)
 }
 
-export async function minifyBundle(output) {
+export async function minifyBundle(output, modernSdk = false) {
   if (process.versions.bun !== undefined) {
-    await minifyBundleWithNode(output)
+    await minifyBundleWithNode(output, modernSdk)
     return
   }
-  await minifyBundleInProcess(output)
+  await minifyBundleInProcess(output, output, modernSdk)
 }
 
-async function minifyBundleInProcess(output, destination = output) {
-  const result = await minify(await readFile(output, "utf8"), {
-    compress: true,
+export async function minifiedText(text, modernSdk, label, { inline = true } = {}) {
+  const result = await minify(text, {
+    // Published SDK consumers already require Node 24. Keep modern syntax rather than expanding it to ES5 forms.
+    ...(modernSdk ? { ecma: 2022 } : {}),
+    compress: modernSdk ? { ecma: 2022, passes: 2, inline } : true,
     mangle: true,
     module: true,
   })
   if (typeof result.code !== "string") {
-    throw new Error(`Terser did not produce code for ${output}`)
+    throw new Error(`Terser did not produce code for ${label}`)
   }
-  await writeFile(destination, result.code)
+  return result.code
 }
 
-function minifyBundleWithNode(output) {
+async function minifyBundleInProcess(output, destination = output, modernSdk = false) {
+  const source = modernSdk ? await linkSdkImports(output) : await readFile(output, "utf8")
+  await writeFile(destination, await minifiedText(source, modernSdk, output))
+}
+
+// Bun leaves each source module's imports in the flat SDK. Link those duplicate bindings before Terser mangles them.
+// Every import stays external, including private package aliases and bun:ffi; only the already-built file is an input.
+async function linkSdkImports(input) {
+  const { build } = await import("rolldown")
+  const { output } = await build({
+    input,
+    platform: "neutral",
+    external: (_specifier, importer) => importer !== undefined,
+    treeshake: false,
+    write: false,
+    output: { format: "esm", polyfillRequire: false, comments: { legal: true, annotation: false } },
+  })
+  if (output.length !== 1 || output[0].type !== "chunk") throw new Error(`Expected one SDK module for ${input}`)
+  return output[0].code
+}
+
+function minifyBundleWithNode(output, modernSdk) {
   const id = ++minifierRequestId
   return new Promise((resolvePromise, reject) => {
     // The child writes beside the bundle and this process renames on its answer, so a child killed mid-write never
     // leaves a truncated bundle for the resend to minify.
     const minified = `${output}.minify-${id}.tmp`
-    sendMinifyRequest({ id, output, minified, resolve: resolvePromise, reject, resent: false })
+    sendMinifyRequest({ id, output, minified, modernSdk, resolve: resolvePromise, reject, resent: false })
   })
 }
 
@@ -73,7 +96,7 @@ function sendMinifyRequest(request) {
   clearTimeout(minifier.idleTimer)
   minifier.pending.set(request.id, request)
   minifier.child.stdin.write(
-    `${JSON.stringify({ id: request.id, output: request.output, minified: request.minified })}\n`,
+    `${JSON.stringify({ id: request.id, output: request.output, minified: request.minified, modernSdk: request.modernSdk })}\n`,
     (error) => {
       if (error === null || error === undefined) return
       if (minifier.pending.delete(request.id)) recoverUnanswered(request, error)
@@ -220,7 +243,7 @@ if (resolve(process.argv[1] ?? "") === resolve(BUILD_ARTIFACT_PATH)) {
     for await (const line of lines) {
       const request = JSON.parse(line)
       try {
-        await minifyBundleInProcess(request.output, request.minified)
+        await minifyBundleInProcess(request.output, request.minified, request.modernSdk)
         await holdReplyForTest()
         process.stdout.write(`${JSON.stringify({ id: request.id })}\n`)
       } catch (error) {

@@ -102,7 +102,7 @@ async function daemonSection(ports, pluginRoot) {
     pluginRoot,
     agentDir,
     env,
-    platform: process.platform,
+    platform: ports.platform ?? process.platform,
     ...(ports.cwd === undefined ? {} : { cwd: ports.cwd }),
     ...(ports.loadTaskConfig === undefined ? {} : { loadTaskConfig: ports.loadTaskConfig }),
   }

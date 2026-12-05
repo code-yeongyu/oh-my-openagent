@@ -311,8 +311,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/release-version.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/review-claim-gate.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/update-frontend-upstreams.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/wait-registry-versions.d.mts",

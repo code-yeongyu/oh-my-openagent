@@ -1,3 +1,6 @@
+import { threadToolFailureOf } from "./thread-failures"
+import type { FacadeControls } from "./thread-namespace-types"
+import type { Members } from "./members"
 import type { ThreadCore } from "../../thread/sdk-core"
 import type { OmoFailure } from "../contract"
 import type { UnexpectedPort } from "../unexpected-port"
@@ -56,6 +59,8 @@ export const CORE_CALLS = [
   "read",
   "send",
   "locate",
+  "sessionMembers",
+  "operatorMembers",
   "resolveForSession",
   "locateForSession",
   "resolveDeviceForSession",
@@ -71,6 +76,7 @@ export const CORE_CALLS = [
   "releaseRow",
   "handOver",
   "setMetadata",
+  "backlog",
   "warm",
   "dispose",
 ] as const satisfies readonly (keyof ThreadCore)[]
@@ -88,7 +94,8 @@ export const isFailure = (value: object): value is OmoFailure => (value as { rea
  * What `use` answers: the root refused and the core never ran, or the core ran and answered (whatever kind its answer
  * is). Only `use` builds one, so no answer of the core can pass for the root's refusal or the other way round.
  */
-type CoreOutcome<R> = { readonly ran: false; readonly refusal: OmoFailure } | { readonly ran: true; readonly value: R }
+export type CoreOutcome<R> =
+  { readonly ran: false; readonly refusal: OmoFailure } | { readonly ran: true; readonly value: R }
 
 /** For a member that hands the core's answer on unchanged: its return expression, never a value it inspects. */
 export const answered = <R>(outcome: CoreOutcome<R>): R | OmoFailure => (outcome.ran ? outcome.value : outcome.refusal)
@@ -168,5 +175,95 @@ export function threadCoreAccess(
     const ready = await acquire()
     return isFailure(ready) ? ready : ready.runtime
   }
-  return { use, runtimeOf, disposing, dispose }
+  return {
+    use,
+    runtimeOf,
+    disposing,
+    dispose,
+    sessionMembers: () => sessionMembersFor(use),
+    withOperator: <R>(run: (m: OperatorMembers) => Promise<R>) => withOperatorCall(use, run),
+  }
 }
+
+type Use = <T>(run: (core: ThreadCore) => Promise<T>) => Promise<CoreOutcome<T>>
+type OperatorMembers = ReturnType<ThreadCore["operatorMembers"]>
+/** Load code, not a core method, before admission. use checks dispose and invokes both the provider and the actual operation in that same tick. */
+async function withOperatorCall<R>(use: Use, run: (m: OperatorMembers) => Promise<R>) {
+  return loadedThreadCall((ops) => use((core) => run(core.operatorMembers(ops))).then(answered))
+}
+const SESSION_KEYS = [
+  "threads.list",
+  "threads.read",
+  "threads.send",
+  "threads.create",
+  "threads.resume",
+  "threads.interrupt",
+  "threads.close",
+  "threads.rename",
+  "threads.handoff",
+  "threads.archive",
+  "threads.setModel",
+  "threads.setReasoning",
+  "threads.extensions.sessionCall",
+  "threads.extensions.sessionOps",
+] as const
+function sessionMembersFor(use: Use): Members {
+  return Object.fromEntries(
+    SESSION_KEYS.map((key) => [
+      key,
+      async (input: never, opts: never) => {
+        return loadedThreadCall((ops) =>
+          use(async (core) => await core.sessionMembers(ops)[key](input, opts)).then(answered),
+        )
+      },
+    ]),
+  )
+}
+
+/** Only failure to import the private sidecar is translated; a thrown operation is still its own failure. */
+export async function loadedThreadCall<T>(
+  run: (ops: typeof import("../../thread/sdk-core/client-operations").threadOperations) => T | Promise<T>,
+): Promise<T | OmoFailure> {
+  const file = await import("#omo-thread-session-runtime").then(
+    ({ threadOperations }) => threadOperations,
+    () => undefined,
+  )
+  return file === undefined
+    ? {
+        kind: "error",
+        error: {
+          code: "internal_error",
+          message: "The thread client of this omo installation could not be loaded.",
+          next_action: "Reinstall omo, then call it again.",
+        },
+      }
+    : await run(file)
+}
+
+/** The standalone facade uses already-located rows and ledger controls without exposing them as root calls. */
+export const facadeControls = ({ use }: { use: Use }): FacadeControls => ({
+  // The thread facade's release (design lane ruling on threads.release): the row its caller located, released where
+  // that row is served, with no second lookup. Reachable only through the internal assembly, never the public root.
+  releaseLocated: async (located, request) => {
+    const outcome = await use(async (core) => core.releaseRow(located, request))
+    return outcome.ran
+      ? outcome.value
+      : ({ success: false, error: "internal_error" } as Awaited<ReturnType<ThreadCore["releaseRow"]>>)
+  },
+  // The thread facade's ledger controls (#15221 row 25): a hand-over and a metadata write the script SDK keeps, reached
+  // through the internal assembly like the release above and not a public root call. A root refusal (the runtime file,
+  // a disposed root) reaches the facade as the thread failure it was made from.
+  handOver: async (request) => {
+    const outcome = await use(async (core) => core.handOver(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+  setMetadata: async (request) => {
+    const outcome = await use(async (core) => core.setMetadata(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+  // omo#15187: the backlog cancel/move, a script's or a person's only, reached like the ledger controls above.
+  backlog: async (request) => {
+    const outcome = await use(async (core) => core.backlog(request))
+    return outcome.ran ? outcome.value : { kind: "error", error: threadToolFailureOf(outcome.refusal) }
+  },
+})
