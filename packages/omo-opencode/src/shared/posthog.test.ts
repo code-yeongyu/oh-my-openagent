@@ -3,7 +3,11 @@
 // allow: SIZE_OK - PostHog telemetry tests share one client/env fixture; this release adds telemetry config regressions and future additions should split by capture path.
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { isolateTelemetryEnv } from "../../../../test-support/telemetry-env.test-helpers"
+import { TELEMETRY_INSTALL_ID_FILE_NAME } from "@oh-my-opencode/telemetry-core"
 import type {
   TelemetryCaptureMessage,
   TelemetryTransportFactory,
@@ -15,6 +19,26 @@ type PostHogModule = Awaited<ReturnType<typeof importPostHogModule>>
 
 let activePostHogModule: PostHogModule | null = null
 let restoreTelemetryEnv: () => void
+let dataHome: string | undefined
+
+// The state dir (and the install id file) lives under XDG_DATA_HOME; point it at a temp dir so no test writes the real one.
+function isolateDataHome(): void {
+  dataHome = mkdtempSync(join(tmpdir(), "omo-opencode-posthog-"))
+  process.env.XDG_DATA_HOME = dataHome
+}
+
+function removeDataHome(): void {
+  if (dataHome !== undefined) rmSync(dataHome, { recursive: true, force: true })
+  dataHome = undefined
+}
+
+// Privacy-notice contract (#11583): the install id file exists only once telemetry is on.
+function installIdFileCount(): number {
+  if (dataHome === undefined) throw new Error("XDG_DATA_HOME is not isolated")
+  return readdirSync(dataHome, { recursive: true }).filter(
+    (entry) => String(entry).split(/[\\/]/).at(-1) === TELEMETRY_INSTALL_ID_FILE_NAME,
+  ).length
+}
 
 async function importPostHogModule(): Promise<typeof import("./posthog")> {
   return import(`./posthog?test=${Date.now()}-${Math.random()}`)
@@ -127,9 +151,7 @@ describe("posthog client creation", () => {
     const capturedOptions: TelemetryTransportOptions[] = []
 
     const posthogModule = usePostHogModule(await importPostHogModule())
-    posthogModule.__setTransportFactoryForTesting(
-      createCapturingTransportFactory([], capturedOptions),
-    )
+    posthogModule.__setTransportFactoryForTesting(createCapturingTransportFactory([], capturedOptions))
 
     // when
     posthogModule.createCliPostHog()
@@ -156,9 +178,7 @@ describe("posthog client creation", () => {
     enableTelemetryEnv()
     const capturedOptions: TelemetryTransportOptions[] = []
     const posthogModule = usePostHogModule(await importPostHogModule())
-    posthogModule.__setTransportFactoryForTesting(
-      createCapturingTransportFactory([], capturedOptions),
-    )
+    posthogModule.__setTransportFactoryForTesting(createCapturingTransportFactory([], capturedOptions))
 
     // when
     posthogModule.createCliPostHog()
@@ -173,12 +193,14 @@ describe("posthog disable env var parsing", () => {
   beforeEach(() => {
     restoreTelemetryEnv = isolateTelemetryEnv()
     clearTelemetryEnv()
+    isolateDataHome()
   })
 
   afterEach(() => {
     resetPostHogModuleTestSeams()
     clearTelemetryEnv()
     restoreTelemetryEnv()
+    removeDataHome()
   })
 
   const disableValues = ["TRUE", "True", "Yes", "YES", " 1 ", " true "]
@@ -202,6 +224,7 @@ describe("posthog disable env var parsing", () => {
 
       // then
       expect(captured).toHaveLength(0)
+      expect(installIdFileCount()).toBe(0)
     })
   }
 
@@ -226,6 +249,7 @@ describe("posthog disable env var parsing", () => {
 
       // then
       expect(captured).toHaveLength(0)
+      expect(installIdFileCount()).toBe(0)
     })
   }
 
@@ -266,6 +290,7 @@ describe("posthog disable env var parsing", () => {
 
     // then
     expect(captured).toHaveLength(0)
+    expect(installIdFileCount()).toBe(0)
   })
 })
 
@@ -273,12 +298,14 @@ describe("posthog trackActive emission contract", () => {
   beforeEach(() => {
     restoreTelemetryEnv = isolateTelemetryEnv()
     clearTelemetryEnv()
+    isolateDataHome()
   })
 
   afterEach(() => {
     resetPostHogModuleTestSeams()
     clearTelemetryEnv()
     restoreTelemetryEnv()
+    removeDataHome()
   })
 
   it("emits exactly one omo_daily_active and never omo_hourly_active when captureDaily is true", async () => {
@@ -307,6 +334,7 @@ describe("posthog trackActive emission contract", () => {
 
     // then
     expect(captured).toHaveLength(1)
+    expect(installIdFileCount()).toBe(1)
     const emittedEvents = captured.map((message) => message.event)
     expect(emittedEvents).not.toContain("omo_hourly_active")
     const [dailyEvent] = captured
@@ -316,7 +344,31 @@ describe("posthog trackActive emission contract", () => {
     expect(dailyEvent?.event).toBe("omo_daily_active")
     expect(dailyEvent?.distinctId).toMatch(/^[0-9a-f]{64}$/)
     const properties = dailyEvent.properties ?? {}
-    const expectedPropertyKeys = ["$os", "$os_version", "$process_person_profile", "ci", "cpu_count", "cpu_model", "day_utc", "locale", "os_arch", "os_type", "package_name", "package_version", "platform", "plugin_name", "product_name", "reason", "runtime", "runtime_version", "shell", "source", "terminal", "timezone", "total_memory_gb"]
+    const expectedPropertyKeys = [
+      "$os",
+      "$os_version",
+      "$process_person_profile",
+      "ci",
+      "cpu_count",
+      "cpu_model",
+      "day_utc",
+      "locale",
+      "os_arch",
+      "os_type",
+      "package_name",
+      "package_version",
+      "platform",
+      "plugin_name",
+      "product_name",
+      "reason",
+      "runtime",
+      "runtime_version",
+      "shell",
+      "source",
+      "terminal",
+      "timezone",
+      "total_memory_gb",
+    ]
     expect(Object.keys(properties).sort()).toEqual(expectedPropertyKeys.sort())
     expect(properties).toMatchObject({
       platform: "oh-my-opencode",

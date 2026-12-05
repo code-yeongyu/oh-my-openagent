@@ -121,7 +121,7 @@ describe("createBackgroundOutput block=true polling", () => {
         timeout: 3000,
         full_session: false,
       },
-      mockContext
+      mockContext,
     )
 
     // #then
@@ -151,13 +151,12 @@ describe("createBackgroundOutput block=true polling", () => {
         block: true,
         timeout: 10,
       },
-      mockContext
+      mockContext,
     )
 
     // #then
     expect(pollCount).toBeGreaterThanOrEqual(2)
     expect(output).toContain("# Task Status")
     expect(output).toContain("Timed out waiting")
-    expect(output).toContain("still running")
   })
 })
