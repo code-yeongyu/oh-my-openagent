@@ -68,6 +68,16 @@ describe("installing the device service", () => {
     expect(outcome.ok ? undefined : outcome.suppressed).toBeUndefined()
   })
 
+  // omo#15672: the background setup records this token as the failure's reason, never the output around it.
+  test("a failing install-service's reason token is carried apart from its output", async () => {
+    const { options } = setup(
+      undefined,
+      1,
+      '{"kind":"install_failed","reason":"register_failed","detail":"PolicyKit1 not provided"}',
+    )
+    expect(await installDeviceService(options)).toMatchObject({ ok: false, reason: "register_failed" })
+  })
+
   test("install-service's suppress_failed outcome (no reachable service manager, nothing changed) is marked suppressed", async () => {
     const { options } = setup(undefined, 1, '{"kind":"install_failed","reason":"suppress_failed"}')
     expect(await installDeviceService(options)).toMatchObject({

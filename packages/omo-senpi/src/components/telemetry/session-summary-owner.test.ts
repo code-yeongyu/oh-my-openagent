@@ -5,7 +5,8 @@ import { join } from "node:path"
 import { CHECKPOINT_MAX_WINDOW_MS, HEARTBEAT_INTERVAL_MS } from "./omo-native-session-summary"
 import { createOwnerLiveness, processIsAlive } from "./session-summary-liveness"
 import { createOwnerRegistry, currentProcessOwner } from "./session-summary-owner"
-import { readProcessStartTime } from "./session-summary-process-start"
+import { hasProcessStartTime, withLivePid } from "./session-summary-pid-reuse.test-support"
+import { prepareProcessStartTime, readProcessStartTime } from "./session-summary-process-start"
 import { withRecoveryOps } from "./session-summary-recovery-storage"
 import { OWNER_STALE_MS, createSummaryStorage, summaryDir } from "./session-summary-storage"
 import { createTempStateDirs, createTestRecorder, summaryTurn } from "./session-summary.test-support"
@@ -61,36 +62,40 @@ describe("owner registry pid reuse", () => {
     expect(existsSync(ownerEntry(dir, 515_151))).toBe(false)
   })
 
-  test("#given an entry written by this test process for owner pid 1 #when the real probes read it #then pid 1 is another process, so the owner is dead and its entry is removed", () => {
+  test("#given an entry written by this process under another live pid #when the real probes read it #then the entry is removed once the old owner is known dead", async () => {
     const dir = stateDirs.make()
-    const killed = { pid: 1, bootId: "killed" }
-    createSummaryStorage({ stateDir: dir, owner: killed, isPidAlive: () => false }).writeWindow("k", {
-      consent: "enabled",
-      scope: { cwd: "/p" },
-      sessionHash: "k",
-      sessionRole: "root",
-      owner: killed,
-      heartbeatAt: Date.now(),
-      epoch: "0123456789abcdef",
-      seq: 0,
-      sampleRate: 0,
-      windowId: null,
-      window: null,
+    await withLivePid(async (pid, writerStartTime, stop) => {
+      const killed = { pid, bootId: "killed" }
+      createOwnerRegistry({ dir: summaryDir(dir), owner: killed }).register()
+      expect(JSON.parse(readFileSync(ownerEntry(dir, pid), "utf8"))).toMatchObject({
+        ...killed,
+        startTime: writerStartTime,
+      })
+
+      // when
+      const reader = withRecoveryOps(createSummaryStorage({ stateDir: dir, owner: currentProcessOwner() }))
+
+      // Without a start token, a live pid with a matching registry entry is ambiguous until it exits.
+      if (!hasProcessStartTime) {
+        expect(reader.isOwnerAlive(killed)).toBe(true)
+        expect(existsSync(ownerEntry(dir, pid))).toBe(true)
+        await stop()
+      }
+      // then
+      expect(reader.isOwnerAlive(killed)).toBe(false)
+      expect(existsSync(ownerEntry(dir, pid))).toBe(false)
     })
-    expect(existsSync(ownerEntry(dir, 1))).toBe(true)
-
-    // when
-    const reader = withRecoveryOps(createSummaryStorage({ stateDir: dir, owner: currentProcessOwner() }))
-
-    // then
-    expect(reader.isOwnerAlive(killed)).toBe(false)
-    expect(existsSync(ownerEntry(dir, 1))).toBe(false)
   })
 
-  test("#given an entry this process wrote under another boot id slot #when the real probes read it #then the same process is still alive", () => {
+  test("#given an entry this process wrote under another boot id slot #when the real probes read it #then the same process is still alive", async () => {
     const dir = stateDirs.make()
+    await prepareProcessStartTime()
+    const startTime = readProcessStartTime(process.pid)
+    if (hasProcessStartTime) expect(startTime).toBeString()
+    else expect(startTime).toBeNull()
     const owner = { pid: process.pid, bootId: "same-process-other-module" }
     createOwnerRegistry({ dir: summaryDir(dir), owner }).register()
+    expect(JSON.parse(readFileSync(ownerEntry(dir, owner.pid), "utf8"))).toMatchObject({ ...owner, startTime })
 
     // when
     const reader = withRecoveryOps(
