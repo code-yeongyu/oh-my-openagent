@@ -306,7 +306,8 @@
       "planned": {},
       "omitted": {},
       "projection": {
-        "thread_id": "thread"
+        "thread_id": "thread",
+        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
         "effect": [
@@ -700,7 +701,8 @@
         "thinking_level": "reasoning",
         "message": "prompt",
         "title": "name",
-        "mode": "delivery"
+        "mode": "delivery",
+        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
         "effect": [],
@@ -1415,7 +1417,8 @@
       "planned": {},
       "omitted": {},
       "projection": {
-        "thread_id": "thread"
+        "thread_id": "thread",
+        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
         "effect": [
@@ -2075,7 +2078,8 @@
       "omitted": {},
       "projection": {
         "thread_id": "thread",
-        "title": "name"
+        "title": "name",
+        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
         "effect": [
@@ -2638,7 +2642,8 @@
         "thread_id": "thread",
         "level": "reasoning",
         "thinking": "reasoning",
-        "thinking_level": "reasoning"
+        "thinking_level": "reasoning",
+        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       },
       "scenarios": {
         "effect": [

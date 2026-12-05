@@ -13,8 +13,15 @@ export type RefusalText = {
   readonly next_action: string
 }
 
-export type RefusalId = Extract<keyof RefusalTexts, string>
+/** A guidance sentence an ok answer carries (a field such as a prompt's `next_action`), rendered like a refusal's. */
+export type GuidanceText = {
+  /** `{slot}` fills a value; `{{` and `}}` are literal braces. */
+  readonly guidance: string
+}
 
+type TextKey = Extract<keyof RefusalTexts, string>
+export type RefusalId = { [K in TextKey]: RefusalTexts[K] extends RefusalText ? K : never }[TextKey]
+export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText ? K : never }[TextKey]
 // The tables are not bundled here (#15812): the thread client sidecar (`live-surface.ts`) holds them and installs its own
 // copy when it is evaluated; every other bundle awaits loadRefusalTexts() before a call that may render, so refusal() can
 // stay synchronous (a call site composes one rendered sentence into another). Each bundle's copy of this module keeps
@@ -75,6 +82,33 @@ function fill(template: string, slots: Readonly<Record<string, string>>): string
   })
 }
 
+/** A guidance sentence, rendered from its template: the one producer of that sentence. */
+export function guidance(id: GuidanceId, slots: Readonly<Record<string, string>>): string {
+  const text: GuidanceText = texts()[id]
+  return fill(text.guidance, slots)
+}
+
+type Guided = { readonly field: string; readonly id: GuidanceId; readonly slots: Readonly<Record<string, string>> }
+// Each object whose `field` guidance() rendered, with the template and slots, out of band like a refusal's provenance.
+const GUIDED = new WeakMap<object, Guided>()
+
+/** `object` with `field` set to the guidance `id` renders, the template and slots kept for a receipt to record. */
+export function withGuidance<T extends object>(
+  object: T,
+  field: string,
+  id: GuidanceId,
+  slots: Readonly<Record<string, string>>,
+): T {
+  const guided = { ...object, [field]: guidance(id, slots) }
+  GUIDED.set(guided, { field, id, slots: { ...slots } })
+  return guided
+}
+
+/** Which field of `object` guidance() rendered, with its template and slots; none for any other object. */
+export function guidanceOf(object: object): Guided | undefined {
+  return GUIDED.get(object)
+}
+
 /** A refusal's first answer: the one producer of its sentence. */
 export function refusal(
   id: RefusalId,
@@ -111,7 +145,7 @@ function withDetails(failure: ThreadToolFailure, details: Readonly<Record<string
 }
 
 /** A repeat of a refusal: its template filled again; a code with no template answers its fixed text. */
-function replayRefusal(
+export function replayRefusal(
   code: ThreadErrorCode,
   id: RefusalId | undefined,
   slots: Readonly<Record<string, string>>,

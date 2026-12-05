@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute } from "node:path"
+import { queuedPromptGuidance } from "./prompt-guidance"
 
 import { THREAD_METADATA_MAX_BYTES } from "../gateway/constants"
 import { findDiskSessions, toThreadAddressEntries } from "../address-book"
@@ -14,7 +15,7 @@ import type {
   ThreadToolResult,
 } from "../contracts"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
-import { refusal as refusalText } from "../refusal-texts"
+import { refusal as refusalText, type RefusalId, withGuidance } from "../refusal-texts"
 import type { DeliveryTarget } from "../gateway/transport"
 import { checkInitialSkills } from "../initial-skills"
 import { createdDeviceRow } from "../remote/address-book"
@@ -394,6 +395,13 @@ export async function createThread(
     : aliased
 }
 
+const ALIAS_FAILED_AFTER_PROMPT: Readonly<Partial<Record<string, RefusalId>>> = {
+  alias_taken: "control.create_alias_failed_after_prompt_taken",
+  invalid_arguments: "control.create_alias_failed_after_prompt_invalid",
+  not_found: "control.create_alias_failed_after_prompt_not_found",
+  host_unavailable: "control.create_alias_failed_after_prompt_unavailable",
+}
+
 /**
  * #14648 review M1: the alias of a local create is claimed after its first prompt was delivered, so an alias failure
  * there (a registry outage, a lost race) must not hide that delivery: the failure carries the prompt's delivery and its
@@ -405,13 +413,18 @@ function aliasFailedAfterPrompt(
   prompt: Exclude<ThreadCreatePrompt, { readonly error: ThreadToolFailure }>,
 ): ThreadToolResult {
   const receipt = prompt.delivery_id === undefined ? "" : ` (delivery ${prompt.delivery_id})`
+  // One template per alias failure code (remote-ops.ts aliasFailure), so a receipt replays this answer byte-equal.
+  const id = ALIAS_FAILED_AFTER_PROMPT[failure.code]
+  const slots = { cause: failure.message, thread: thread.thread_id, receipt, delivery: prompt.delivery.kind }
+  const details = { ...failure.details, thread: thread.thread_id, prompt }
+  if (id !== undefined) return { kind: "error", error: refusalText(id, slots, details) }
   return {
     kind: "error",
     error: {
       ...failure,
       message: `${failure.message} Thread ${thread.thread_id} exists and its first prompt was already delivered${receipt}: ${prompt.delivery.kind}.`,
       next_action: `Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({ thread: "${thread.thread_id}", alias, all_scope: true }). ${failure.next_action}`,
-      details: { ...failure.details, thread: thread.thread_id, prompt },
+      details,
     },
   }
 }
@@ -440,15 +453,10 @@ async function promptThatRan(
   const local = thread.device === undefined
   // #14648: a session this create opened here is live in the host that opened it, so a wake adds nothing while that host
   // has not registered it with the gateway: the prompt is waited for as any other not yet admitted, never stored as runnable.
-  if (
-    delivery.kind === "queued" &&
-    delivery.waiting_on?.kind === "wake" &&
-    !(local && unregistered !== undefined && (await unregistered.check()))
-  )
-    return {
-      ...prompt,
-      next_action: `The prompt is stored${local ? "" : ` on device ${thread.device}`} and runs when ${thread.thread_id} wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
-    }
+  // The guidance is a template (control/refusal-texts.ts), so a receipt records its id and slots, never the sentence.
+  const queued = queuedPromptGuidance(delivery, thread.thread_id, thread.device)
+  if (queued !== undefined && !(local && unregistered !== undefined && (await unregistered.check())))
+    return withGuidance(prompt, "next_action", queued.id, queued.slots)
   if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
   const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
     if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
@@ -632,10 +640,11 @@ function behindCap(prompt: ThreadCreatePrompt, thread: HostedThread): ThreadCrea
   if ("error" in prompt || prompt.delivery.kind !== "queued") return prompt
   const wait = prompt.delivery.waiting_on
   if (wait?.kind !== "engine_turn_cap") return prompt
-  return {
-    ...prompt,
-    next_action: `The prompt is recorded but ${thread.thread_id} paused its automatic turns (${wait.reason} at ${wait.count}): it runs when a person sends it a message or resumes it. Do not send it again; check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
-  }
+  return withGuidance(prompt, "next_action", "control.create_prompt_behind_cap", {
+    thread: thread.thread_id,
+    reason: String(wait.reason),
+    count: String(wait.count),
+  })
 }
 
 /**
