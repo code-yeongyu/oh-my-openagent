@@ -13,17 +13,19 @@ import type {
   resolveSpace,
 } from "@oh-my-opencode/memory-core/sync-engine"
 import type { DeviceKeyMaterial, DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
+import { join } from "node:path"
 
 import type { SyncSessionRequest, SyncSessionResolution } from "../sync-runner"
 import { SyncSessionDeferredError } from "../sync-session-deferred"
 import type { DeviceAccountSource } from "./account-source"
+import { watchPathCreated } from "./path-created-watch"
 
 const REPO_NOT_CREATED = "the memory repository is not created yet; sync starts after the first memory write."
 
 export interface DeviceSessionRuntime {
   readonly openAccountSession: (options: AccountSessionOptions) => Promise<AccountSessionOutcome>
   readonly deviceKeyringFromMaterial: (material: DeviceKeyMaterial) => Promise<DeviceKeyring>
-  readonly isDeviceSyncOff: (pinDir: string, account: string) => Promise<boolean>
+  readonly isDeviceSyncOff: (pinDir: string, account: string, serviceDeviceId: string) => Promise<boolean>
   readonly GitSpaceConfig: typeof GitSpaceConfig
   readonly listRemotes: typeof listRemotes
   readonly repoHasCommit: typeof repoHasCommit
@@ -48,10 +50,23 @@ export function createDeviceSessionResolver(options: {
   readonly loadRuntime: () => Promise<DeviceSessionRuntime>
   readonly fetch?: typeof fetch
   readonly joinedRepo?: JoinedRepoCreation
+  /** Watches for the repository's first commit; the default watches the filesystem (#13702). */
+  readonly watchFirstCommit?: (repo: string, onCommitted: () => void) => () => void
 }): (request: SyncSessionRequest) => Promise<SyncSessionResolution> {
-  // Repos whose last pass deferred because the memory repository had no first commit yet, with the lifetime signal and
-  // id of the account that pass resolved.
-  const awaitingRepo = new Map<string, { readonly signal: AbortSignal; readonly account: string }>()
+  const watchFirstCommit =
+    options.watchFirstCommit ??
+    ((repo: string, onCommitted: () => void) => watchPathCreated(join(repo, ".git", "logs", "HEAD"), onCommitted))
+  // Repos whose last pass deferred because the memory repository had no first commit yet: the wake signal (the lifetime
+  // of the account that pass resolved, or the repository's first commit, #13702), that account's id, and the stop of
+  // the commit watch.
+  const awaitingRepo = new Map<
+    string,
+    { readonly signal: AbortSignal; readonly account: string; readonly stopWatch: () => void }
+  >()
+  const endWait = (repo: string): void => {
+    awaitingRepo.get(repo)?.stopWatch()
+    awaitingRepo.delete(repo)
+  }
   // A joined device creates its repository; a failed creation (another writer holds the lock) is left to the retry.
   const createIfJoined = async (request: SyncSessionRequest, account: string): Promise<void> => {
     const joinedRepo = options.joinedRepo
@@ -72,7 +87,7 @@ export function createDeviceSessionResolver(options: {
       if (!runtime.repoHasCommit(paths.repo))
         throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, waiting.signal)
     }
-    awaitingRepo.delete(paths.repo)
+    endWait(paths.repo)
     const account = await options.source()
     if (account === null) return null
     if (account.kind === "unavailable") return { idle: account.reason }
@@ -84,8 +99,14 @@ export function createDeviceSessionResolver(options: {
     const accountId = account.kind === "desktop" ? account.descriptor.accountId : account.accountId
     if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, accountId)
     if (!runtime.repoHasCommit(paths.repo)) {
-      awaitingRepo.set(paths.repo, { signal: account.signal, account: accountId })
-      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, account.signal)
+      // The first memory write creates the repository: wake the deferred start at once instead of at the next backoff
+      // step, which can be minutes away (#13702). The backoff timer stays the fallback.
+      const committed = new AbortController()
+      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort())
+      const signal = AbortSignal.any([account.signal, committed.signal])
+      signal.addEventListener("abort", stopWatch, { once: true })
+      awaitingRepo.set(paths.repo, { signal, account: accountId, stopWatch })
+      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
     }
     const resolved = runtime.resolveSpace(new runtime.GitSpaceConfig(paths.repo), {
       profile: space.profile,
@@ -97,6 +118,7 @@ export function createDeviceSessionResolver(options: {
     if (account.kind === "desktop") {
       const opened = await runtime.openAccountSession({
         account: account.descriptor.accountId,
+        serviceDeviceId: account.descriptor.serviceDeviceId,
         keyring: account.keyring,
         chain: account.chain,
         transport: account.transport,
@@ -109,7 +131,8 @@ export function createDeviceSessionResolver(options: {
       return {
         ...opened.session,
         ...legacy,
-        turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId),
+        turnedOff: () =>
+          runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId, account.descriptor.serviceDeviceId),
         onEnded: (notify) => {
           if (account.signal.aborted) notify()
           else account.signal.addEventListener("abort", notify, { once: true })
@@ -133,6 +156,7 @@ export function createDeviceSessionResolver(options: {
       baseUrl: account.api,
       token,
       account: account.accountId,
+      serviceDeviceId: account.serviceDeviceId,
       keyring: await account.keyring(runtime.deviceKeyringFromMaterial),
       pinDir: options.pinDir,
       spaceId: Uint8Array.from(Buffer.from(resolved.spaceId, "hex")),
@@ -142,7 +166,7 @@ export function createDeviceSessionResolver(options: {
     return {
       ...opened.session,
       ...legacy,
-      turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId),
+      turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId, account.serviceDeviceId),
       onEnded: (notify) => {
         ended.add(notify)
       },
