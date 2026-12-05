@@ -7,6 +7,7 @@ import type { ToolCallEventResult, ToolResultEventResult } from "@code-yeongyu/s
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
 import { unverifiedReceiptNotice } from "./receipt-read-guard"
+import { createMemoryReadVersionCapture } from "./read-versions"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
@@ -23,6 +24,11 @@ const BASH_ADVISORY =
 export interface MemoryGuardOptions {
   readonly getContext: (eventContext: unknown) => MemoryIdentityContext | undefined
   readonly resolveCwd?: () => string
+  /**
+   * The host prunes other identities out of its own find, ls, grep and glob walks through the memory filesystem
+   * policy (senpi#7576), so an ancestor walk by one of those tools needs neither the scan nor the result re-check.
+   */
+  readonly hostPrunesWalks?: boolean
 }
 
 type ToolCall = {
@@ -42,6 +48,8 @@ type AncestorCheck = {
 type PendingAncestorCheck = AncestorCheck & {
   readonly toolName: string
   readonly rawPath: string
+  /** Set when the end of the execution was reported first and found something: the deny awaiting the result. */
+  readonly endVerdict?: Exclude<ForeignRootScan, { readonly kind: "clear" }>
 }
 
 type TargetVerdict = { readonly kind: "inside" } | ({ readonly kind: "ancestor" } & AncestorCheck)
@@ -68,8 +76,9 @@ export function registerMemoryGuard(
   const warnedBashSessions = new Set<string>()
   // Per session, the ancestor enumerations allowed at tool_call whose results are still outstanding.
   const pendingAncestorChecks = new Map<string, Map<string, PendingAncestorCheck>>()
+  const readVersions = createMemoryReadVersionCapture()
 
-  pi.on("tool_call", (payload, eventContext): ToolCallEventResult | undefined => {
+  pi.on("tool_call", (payload, eventContext): ToolCallEventResult | Promise<void> | undefined => {
     const context = options.getContext(eventContext)
     if (context === undefined) return undefined
 
@@ -110,15 +119,22 @@ export function registerMemoryGuard(
           reason: `cross-identity memory access denied: ${event.toolName} to ${rawPath} belongs to another memory identity`,
         }
       }
+      // Pruned at the source, whenever a foreign identity appears (#12466): the user can still search ~ or ~/.omo.
+      if (options.hostPrunesWalks === true && name === operation) continue
       const scan = listForeignRoots(verdict)
       if (scan.kind !== "clear") return { block: true, reason: ancestorDenyReason(event.toolName, rawPath, scan) }
       ancestor = { areas: verdict.areas, ownRoots: verdict.ownRoots, toolName: event.toolName, rawPath }
     }
-    if (ancestor === undefined) return undefined
+    if (ancestor === undefined) {
+      if (event.toolName !== "read" || event.toolCallId === undefined) return undefined
+      const cwd = isRecord(eventContext) && typeof eventContext.cwd === "string" ? eventContext.cwd : pi.cwd
+      return readVersions.start(context, event.toolCallId, event.input, cwd)
+    }
     // The result is re-checked on tool_result; a call that cannot be matched to its result is not allowed.
     const sessionId = readSessionId(eventContext)
     const pending = pendingAncestorChecks.get(sessionId) ?? new Map<string, PendingAncestorCheck>()
-    if (event.toolCallId === undefined || pending.size >= MAX_PENDING_ANCESTOR_CHECKS) {
+    const atCap = pending.size >= MAX_PENDING_ANCESTOR_CHECKS && !pending.has(event.toolCallId ?? "")
+    if (event.toolCallId === undefined || atCap) {
       return {
         block: true,
         reason: ancestorDenyReason(ancestor.toolName, ancestor.rawPath, {
@@ -135,10 +151,13 @@ export function registerMemoryGuard(
   // ONE tool_result registration for the whole guard: senpi runs a PostToolUse hook (one hookRunId index) per
   // handler on every tool call, and the EQ goldens pin that count. The ancestor re-check (enumeration tools) and
   // the receipt notice (read tools) never apply to the same call; a replaced result is final.
-  pi.on(
-    "tool_result",
-    (payload, eventContext) => recheckAncestorResult(payload, eventContext) ?? unverifiedReceiptNotice(payload),
-  )
+  pi.on("tool_result", (payload, eventContext) => {
+    const result = recheckAncestorResult(payload, eventContext) ?? unverifiedReceiptNotice(payload)
+    if (!isRecord(payload) || payload.toolName !== "read" || typeof payload.toolCallId !== "string") return result
+    const context = options.getContext(eventContext)
+    const recorded = context === undefined ? undefined : readVersions.finish(context, payload.toolCallId, payload)
+    return recorded === undefined ? result : recorded.then(() => result)
+  })
 
   // The host checks only the enumeration root, so an identity created while the walk ran would be read.
   // Re-list the areas once the result exists and, if anything foreign appeared, replace the whole result.
@@ -151,7 +170,7 @@ export function registerMemoryGuard(
     pending.delete(payload.toolCallId)
     if (pending.size === 0) pendingAncestorChecks.delete(sessionId)
 
-    const scan = listForeignRoots(check)
+    const scan = check.endVerdict ?? listForeignRoots(check)
     if (scan.kind === "clear") return undefined
     // An empty object, not null or undefined: every host merge takes `override.details ?? result.details`,
     // so only a non-nullish value drops the tool's own details (grep's matches and file paths). `{}` is what
@@ -163,16 +182,32 @@ export function registerMemoryGuard(
     }
   }
 
-  // A call blocked by a later handler, or aborted before it ran, ends without a tool_result. On the agent loop
-  // an executed call reaches tool_result before tool_execution_end; the Cursor exec bridge emits
-  // tool_execution_end first, so its result skips the re-check, but that path discards a tool_result override
-  // anyway. Pending checks are never released on agent_end: a nested walk from a background cell can outlive a run.
+  // The re-check must not depend on which of tool_result and tool_execution_end the host reports first (#12466).
+  // Senpi's agent loop and Cursor exec bridge both run tool_result first; then this finds nothing pending. If the
+  // end comes first, the walk is over and its output fixed, so the check runs here: clear releases the slot (this is
+  // also how a call blocked by a later handler, or aborted, which never gets a tool_result, frees it), anything else
+  // is kept as the verdict for the result that follows. Such a kept verdict outlives a result that never comes (the
+  // call was blocked by a later handler, or aborted) only for a call in flight when a foreign identity appeared; it
+  // then stays until session_shutdown, counts toward the 256-per-session cap (a retry of a pending id only overwrites
+  // its own entry, so it is never refused by the cap), and errs toward withholding output.
+  // Pending checks are never released on agent_end: a nested walk from a background cell can outlive a run.
   pi.on("tool_execution_end", (payload, eventContext) => {
     if (!isRecord(payload) || typeof payload.toolCallId !== "string") return
+    if (payload.toolName === "read") {
+      const context = options.getContext(eventContext)
+      if (context !== undefined) readVersions.forget(context, payload.toolCallId)
+    }
     const sessionId = readSessionId(eventContext)
     const pending = pendingAncestorChecks.get(sessionId)
-    pending?.delete(payload.toolCallId)
-    if (pending?.size === 0) pendingAncestorChecks.delete(sessionId)
+    const check = pending?.get(payload.toolCallId)
+    if (pending === undefined || check === undefined || check.endVerdict !== undefined) return
+    const scan = listForeignRoots(check)
+    if (scan.kind !== "clear") {
+      pending.set(payload.toolCallId, { ...check, endVerdict: scan })
+      return
+    }
+    pending.delete(payload.toolCallId)
+    if (pending.size === 0) pendingAncestorChecks.delete(sessionId)
   })
   pi.on("session_shutdown", (_payload, eventContext) => {
     pendingAncestorChecks.delete(readSessionId(eventContext))

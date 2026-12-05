@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
+import { readRuntimeBuildId } from "./fused-equivalence-support.mjs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -46,5 +47,19 @@ describe("EQ.omo goldens", () => {
     // then
     expect(platforms.length).toBeGreaterThan(0)
     expect(stale).toEqual([])
+  })
+
+  test("#given the goldens mask the senpi runtime build id #when runtime-build.json is read #then it names the pinned senpi and the installed package's build id", () => {
+    // given: the build id is recorded once here instead of in every case golden, so a pin bump changes this file only
+    const recordPath = join(goldenRoot, "runtime-build.json")
+    const pinned = readJson(join(repoRoot, "package.json")).devDependencies[SENPI]
+
+    // when
+    const installed = readRuntimeBuildId(join(repoRoot, "node_modules", ...SENPI.split("/")))
+    const expected = `${JSON.stringify({ senpi: pinned, buildId: installed }, null, 1)}\n`
+
+    // then: on a mismatch, write exactly `expected` to recordPath; the case goldens stay as they are
+    expect(installed).toBeDefined()
+    expect(readFileSync(recordPath, "utf8")).toBe(expected)
   })
 })

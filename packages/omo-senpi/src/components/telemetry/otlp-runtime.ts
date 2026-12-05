@@ -1,12 +1,33 @@
 import { randomBytes } from "node:crypto"
 import { arch, platform, release } from "node:os"
 import { join } from "node:path"
-import { createOtlpTelemetryTransport, isOtlpTelemetryEnabled } from "@oh-my-opencode/telemetry-core/otlp"
+import {
+  createOtlpTelemetryTransport,
+  isOtlpTelemetryEnabled,
+  type OtlpTelemetryTransport,
+  type OtlpWireProjection,
+} from "@oh-my-opencode/telemetry-core/otlp"
 import type { TelemetryCaptureMessage, TelemetryTransport } from "@oh-my-opencode/telemetry-core"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { isOtlpEvent, OTLP_SPANS, projectOtlpEvent } from "./otlp-projection"
 import type { TransportInput } from "./otlp"
 import { invalidateInstallIngestKey, resolveInstallIngestKey } from "./ingest-key"
+
+/**
+ * The dual-send dedupe (#15811): while the native PostHog transport is live, every record carries
+ * omo.native_delivered, so the collector's PostHog relay does not mirror the record the native sink
+ * already delivered. Unmarked records (the native sidecar never loaded) keep the mirrored copy,
+ * which stays that session's only PostHog row.
+ */
+function withNativeDeliveryMark(input: TransportInput): OtlpWireProjection {
+  return (event, properties) => {
+    const attributes = projectOtlpEvent(event, properties)
+    if (input.isNativeDelivered?.() === true && isOtlpEvent(event)) attributes["omo.native_delivered"] = true
+    return attributes
+  }
+}
+
+const INSTALL_HASH = /^[a-f0-9]{64}$/u
 
 /** Registration and the sender are both behind the same consent gate; PostHog is independent. */
 export async function createSenpiOtlpTransport(
@@ -25,24 +46,35 @@ export async function createSenpiOtlpTransport(
   const explicitKey = input.env["OMO_TELEMETRY_INGEST_KEY"]?.trim()
   // An explicitly empty key is an off switch, as in the desktop sender.
   if (explicitKey === "") return null
-  const ingestKey =
-    explicitKey ||
-    (await resolveInstallIngestKey({
-      root: spoolRoot,
-      env: input.env,
-      hash: message.distinctId,
-      consent: allowed,
-    }))
-  if (!ingestKey || !allowed()) return null
+  if (!explicitKey && !INSTALL_HASH.test(message.distinctId)) return null
   const properties = message.properties ?? {}
   const version = typeof properties["package_version"] === "string" ? properties["package_version"] : "0.0.0"
   const os = platform()
   const machineArch = arch()
   let rejected = false
   let stopping: Promise<void> | undefined
-  const transport = await createOtlpTelemetryTransport({
+  let transport: OtlpTelemetryTransport | null = null
+  // Do not await: shutdown's final flush may be waiting on the very send that found the key refused.
+  const stop = (): void => {
+    rejected = true
+    stopping ??= transport?.shutdown()
+  }
+  // Asked by the sender before every send: registration never blocks startup, and while the collector cannot
+  // register this install the records wait in the spool (bounded, oldest evicted first) instead of being lost.
+  const installKey = async (): Promise<string | null> => {
+    if (rejected || !allowed()) return null
+    const result = await resolveInstallIngestKey({
+      root: spoolRoot,
+      env: input.env,
+      hash: message.distinctId,
+      consent: allowed,
+    })
+    if (result.kind === "refused") stop()
+    return result.kind === "key" ? result.key : null
+  }
+  transport = await createOtlpTelemetryTransport({
     productEnvPrefix: "OMO_SENPI",
-    ingestKey,
+    ingestKey: explicitKey || installKey,
     spoolRoot,
     spoolDir: join(spoolRoot, "omo-senpi", "otlp"),
     env: input.env,
@@ -57,17 +89,16 @@ export async function createSenpiOtlpTransport(
             fetch: async (url: string, init: RequestInit) => {
               if (rejected) return new Response(null, { status: 401 })
               const response = await fetch(url, init)
-              if (response.status === 401) {
-                rejected = true
-                invalidateInstallIngestKey(spoolRoot, ingestKey)
-                // Do not await: shutdown's final flush is waiting for this response.
-                stopping = transport?.shutdown()
+              const sentKey = new Headers(init.headers).get("x-omo-ingest-key")
+              if (response.status === 401 && sentKey !== null) {
+                invalidateInstallIngestKey(spoolRoot, sentKey)
+                stop()
               }
               return response
             },
           }
         })()),
-    project: projectOtlpEvent,
+    project: withNativeDeliveryMark(input),
     spans: OTLP_SPANS,
     resource: {
       "service.name": "omo-senpi",
@@ -91,15 +122,21 @@ export async function createSenpiOtlpTransport(
     shutdownTimeoutMs: 500,
   })
   if (transport === null) return null
+  const started = transport
+  if (!explicitKey) void installKey()
   return {
-    ...transport,
+    ...started,
     async flush() {
-      await (stopping ?? transport.flush())
+      await (stopping ?? started.flush())
       await stopping
     },
-    shutdown: () => stopping ?? transport.shutdown(),
+    shutdown: () => stopping ?? started.shutdown(),
     capture(value) {
-      if (!rejected && isOtlpEvent(value.event)) transport.capture(value)
+      if (!rejected && isOtlpEvent(value.event)) started.capture(value)
+    },
+    async captureImmediate(value) {
+      if (rejected) throw new Error("OTLP install key was refused; the pending event stays for a later run")
+      await started.captureImmediate(value)
     },
   }
 }

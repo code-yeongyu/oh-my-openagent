@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { validateMemberEligibility } from "./team-registry/validator"
 import { AGENT_ELIGIBILITY_REGISTRY, CategoryMemberSchema, MemberSchema, parseMember, TeamSpecSchema } from "./types"
 
 describe("team-mode types", () => {
@@ -85,19 +86,19 @@ describe("team-mode types", () => {
     )
   })
 
-  test("parseMember emits exact unknown subagent error", () => {
+  test("member eligibility emits exact unknown subagent error", () => {
     // given
-    const member = { name: "m1", kind: "subagent_type", subagent_type: "foobar" }
+    const member = parseMember({ name: "m1", kind: "subagent_type", subagent_type: "foobar" })
 
     // when
-    try {
-      parseMember(member)
-    } catch (error) {
-      // then
-      expect(error instanceof Error ? error.message : String(error)).toBe(
+    const validate = () => validateMemberEligibility(member)
+
+    // then
+    expect(validate).toThrow(
+      new Error(
         "Unknown subagent_type 'foobar'. Available ELIGIBLE agents: sisyphus, atlas, sisyphus-junior, hephaestus (if D-36 applied). Use delegate-task for read-only agents like oracle, librarian, explore, metis, momus, multimodal-looker.",
-      )
-    }
+      ),
+    )
   })
 
   test("parseMember rejects hard-reject subagent types with exact messages", () => {
