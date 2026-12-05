@@ -1799,6 +1799,199 @@
       "target": "this_device"
     },
     {
+      "id": "threads.create/foreign-harness",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "harness": "fixture-alt",
+        "permission_preset": "accept-edits"
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 1000
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "harnesses": [
+              "fixture",
+              "fixture-alt"
+            ],
+            "default_harness": "fixture",
+            "preset_ceiling": "accept-edits"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "process",
+          "op": "spawn",
+          "args": {
+            "stdin": {
+              "harness": "fixture-alt",
+              "permission_preset": "accept-edits"
+            }
+          }
+        },
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/foreign-writes",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "harness": "fixture-alt",
+        "permission_preset": "accept-edits",
+        "writes": [
+          "ref:fixture/resource"
+        ]
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 1000
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "harnesses": [
+              "fixture",
+              "fixture-alt"
+            ],
+            "default_harness": "fixture",
+            "preset_ceiling": "accept-edits"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "process",
+          "op": "spawn",
+          "args": {
+            "stdin": {
+              "harness": "fixture-alt",
+              "permission_preset": "accept-edits",
+              "writes": [
+                "ref:fixture/resource"
+              ]
+            }
+          }
+        },
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/foreign-default-harness",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "permission_preset": "accept-edits",
+        "writes": [
+          "ref:fixture/resource"
+        ]
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 1000
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "harnesses": [
+              "fixture",
+              "fixture-alt"
+            ],
+            "default_harness": "fixture",
+            "preset_ceiling": "accept-edits"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "process",
+          "op": "spawn",
+          "args": {
+            "stdin": {
+              "harness": "fixture",
+              "permission_preset": "accept-edits",
+              "writes": [
+                "ref:fixture/resource"
+              ]
+            }
+          }
+        },
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.create/foreign-json-schema",
+      "row": "threads.create",
+      "kind": "effect",
+      "input": {
+        "harness": "fixture-alt",
+        "permission_preset": "accept-edits",
+        "json_schema": {
+          "type": "object"
+        }
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 1000
+      },
+      "given": [
+        {
+          "port": "process",
+          "state": {
+            "harnesses": [
+              "fixture",
+              "fixture-alt"
+            ],
+            "default_harness": "fixture",
+            "preset_ceiling": "accept-edits"
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "process",
+          "op": "spawn",
+          "args": {
+            "stdin": {
+              "harness": "fixture-alt",
+              "permission_preset": "accept-edits",
+              "json_schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "port": "host",
+          "op": "open_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.create/worktree",
       "row": "threads.create",
       "kind": "effect",

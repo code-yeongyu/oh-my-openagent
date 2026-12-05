@@ -595,6 +595,23 @@
             "type": "string",
             "minLength": 1
           },
+          "harness": {
+            "type": "string",
+            "minLength": 1
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "json_schema": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {}
+            }
+          },
           "metadata": {},
           "all_scope": {
             "type": "boolean"
@@ -706,7 +723,8 @@
         "effect": [],
         "refusal": []
       },
-      "modules": []
+      "modules": [],
+      "note": "Only the configured first-party script root can create foreign threads. The foreign table scenarios describe the JSON stdin of the installed host's call thread_create subprocess. That boundary is exercised by omo-sdk/root/fap.test.ts, not by the native thread port recorder."
     },
     {
       "id": "threads.resume",
