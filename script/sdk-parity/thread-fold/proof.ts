@@ -24,6 +24,32 @@ export const caseDigest = (value: unknown) =>
     )
     .digest("hex")
 
+const withoutDocs = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(withoutDocs)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([key, entry]) => !(key === "description" && typeof entry === "string"))
+            .map(([key, entry]) => [key, withoutDocs(entry)]),
+        )
+      : value
+
+/**
+ * Whether a registered tool schema is the expected fold of its base: names, types, bounds, aliases and required groups
+ * exactly, field docs aside (they are prose the fold does not own, #15221 U7), except `deadline_ms`, whose doc states
+ * its unit.
+ */
+export function sameSchema(
+  actual: { readonly properties?: Record<string, unknown> },
+  expected: { readonly properties?: Record<string, unknown> },
+) {
+  return (
+    same(withoutDocs(actual), withoutDocs(expected)) &&
+    same(actual.properties?.["deadline_ms"], expected.properties?.["deadline_ms"])
+  )
+}
+
 /** Only the already-served current-turn waiting read is a built-row fold. Plain reads stay as the base target served them. */
 export function foldProof(base: readonly Captured[], head: readonly Captured[], expectedSource: readonly string[]) {
   const failures: string[] = []
