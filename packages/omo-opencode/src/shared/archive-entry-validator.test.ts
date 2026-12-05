@@ -297,7 +297,7 @@ describe.skipIf(process.platform === "win32")("tar listing layouts", () => {
         `line=$(cat '${listingPath}')`,
         'case " $* " in *" --numeric-owner "*) gnu="1000/1001"; bsd="1000   1001" ;; *) gnu="John Doe/Domain Users"; bsd="John Doe Domain Users" ;; esac',
         'line=$(printf "%s\\n" "$line" | sed -e "s#{gnu-owner}#$gnu#" -e "s#{bsd-owner}#$bsd#")',
-        'loc=C',
+        "loc=C",
         'if [ -n "$LC_ALL" ]; then loc="$LC_ALL"; elif [ -n "$LC_MESSAGES" ]; then loc="$LC_MESSAGES"; elif [ -n "$LANG" ]; then loc="$LANG"; fi',
         'if [ "$loc" = "POSIX" ]; then loc=C; fi',
         'if [ "$loc" != "C" ] && [ -n "$LANGUAGE" ]; then line=$(printf "%s\\n" "$line" | sed "s/ link to / Verknüpfung zu /"); fi',
