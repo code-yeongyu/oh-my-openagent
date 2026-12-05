@@ -42,10 +42,9 @@ const docsPresent = (value: unknown): unknown =>
  * which fields carry a doc exactly; a doc's wording is prose the fold does not own (#15221 U7), except `deadline_ms`,
  * whose doc states its unit and is compared whole.
  */
-export function sameSchema(
-  actual: { readonly properties?: Record<string, unknown> },
-  expected: { readonly properties?: Record<string, unknown> },
-) {
+type Schema = { readonly properties?: Record<string, unknown>; readonly [key: string]: unknown }
+
+export function sameSchema(actual: Schema, expected: Schema) {
   return (
     same(docsPresent(actual), docsPresent(expected)) &&
     same(actual.properties?.["deadline_ms"], expected.properties?.["deadline_ms"])
