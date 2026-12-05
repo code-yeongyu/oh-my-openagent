@@ -23,22 +23,22 @@ interface EntryRow {
 }
 
 describe("createSessionBranchSnapshot", () => {
-  test("#given a hook ctx #when refreshed #then the snapshot is a plain copy of getBranch() read synchronously", () => {
+  test("#given a hook ctx #when refreshed #then the snapshot is a plain copy of the branch at that refresh", async () => {
     const snapshot = createSessionBranchSnapshot()
     const live: unknown[] = [message("user", "first", "e1")]
-    snapshot.refresh(sessionContext(live))
+    await snapshot.refresh(sessionContext(live))
     live.push(message("assistant", "second", "e2"))
 
     expect(snapshot.entries()).toHaveLength(1)
-    snapshot.refresh(sessionContext(live))
+    await snapshot.refresh(sessionContext(live))
     expect(snapshot.entries()).toHaveLength(2)
   })
 
-  test("#given a ctx without a session manager #when refreshed #then the previous snapshot is kept", () => {
+  test("#given a ctx without a session manager #when refreshed #then the previous snapshot is kept", async () => {
     const snapshot = createSessionBranchSnapshot()
-    snapshot.refresh(sessionContext([message("user", "first", "e1")]))
-    snapshot.refresh({})
-    snapshot.refresh(undefined)
+    await snapshot.refresh(sessionContext([message("user", "first", "e1")]))
+    await snapshot.refresh({})
+    await snapshot.refresh(undefined)
     expect(snapshot.entries()).toHaveLength(1)
   })
 })
@@ -131,7 +131,7 @@ describe("session_entries tool", () => {
     const root = await tempRoot()
     const repo = await memoryRepo()
     const h = harness({ workspaceRoot: root, repo })
-    h.snapshot.refresh(
+    await h.snapshot.refresh(
       sessionContext([
         message("user", "one", "e0"),
         customEntry(NUDGED_ENTRY_TYPE, "e1"),

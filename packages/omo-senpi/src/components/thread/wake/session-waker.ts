@@ -2,6 +2,7 @@ import type { GatewayStore } from "../gateway/store"
 import type { WokenSessionFence } from "../gateway/woken-types"
 import type { WakeOpen, WakeOpenReply } from "./legacy-open"
 import { resolveWakeTarget, type WakeSessionKind } from "./session-target"
+import type { HostEnsure } from "./host-ensure"
 
 export type WakeOutcome =
   /** The session is open (or the open attached to it); the row stays `opening` for the carrier's next step. */
@@ -9,6 +10,8 @@ export type WakeOutcome =
   | { readonly kind: "gone" }
   | { readonly kind: "ambiguous"; readonly session_paths: readonly string[] }
   | { readonly kind: "not_wakeable"; readonly session_kind: Exclude<WakeSessionKind, "interactive"> }
+  /** The thread is retired (`retired.ts`); nothing is opened. */
+  | { readonly kind: "retired" }
   | { readonly kind: "not_yet"; readonly next_attempt_at: number }
   | { readonly kind: "busy"; readonly code: string; readonly retry_after_ms?: number }
   | { readonly kind: "deferred"; readonly attempts: number; readonly next_attempt_at: number }
@@ -18,7 +21,7 @@ export type SessionWakerOptions = {
   readonly store: GatewayStore
   /** `<agentDir>/sessions`: the only place a durable id is resolved; a caller never names a path. */
   readonly sessionsDirectory: string
-  readonly ensureHost: () => Promise<void>
+  readonly ensureHost: HostEnsure
   readonly open: WakeOpen
 }
 
@@ -61,6 +64,7 @@ async function wake(options: SessionWakerOptions, durableId: string): Promise<Wa
   if (target.kind === "gone") return target
   if (target.kind === "ambiguous") return target
   if (target.session_kind !== "interactive") return { kind: "not_wakeable", session_kind: target.session_kind }
+  if (target.retired !== undefined) return { kind: "retired" }
 
   await options.store.woken.request({ durable_id: durableId, session_file: target.session_path })
   const started = await options.store.woken.start({ durable_id: durableId })

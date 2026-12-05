@@ -19,6 +19,8 @@
         "scripts/build-install.mjs",
         "scripts/bundle-inputs.mjs",
         "scripts/sync-version.mjs",
+        // spawned by path as a child process from omo-sdk-built-boundary.test.mjs; it loads the built SDK root
+        "scripts/omo-sdk-built-boundary.child.mjs",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "extensions/omo-claim-receipt.js",
@@ -31,6 +33,7 @@
         "extensions/omo-memory-memfs.js",
         "extensions/omo-memory-palace.js",
         "extensions/omo-memory-sync.js",
+        "extensions/omo-memory-sync-rpc.js",
         "extensions/omo-recall-store.js",
         "extensions/omo-device-service.js",
         "extensions/omo-session-history.js",
@@ -66,6 +69,8 @@
         "scripts/install.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/native-skill-sources.d.mts",
+        // the declarations TypeScript reads for runtime-files.mjs; nothing imports a .d.mts by name (#15031)
+        "scripts/runtime-files.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/stage-lsp-daemon-runtime.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -76,12 +81,15 @@
     }
   },
   "preExistingExports": {
+    // the sign-in runtime file ((C) #15803): omo-ai's import map reaches it, so its stamp and entry read as unused here
+    "packages/omo-senpi/plugin/runtime/omo-sdk/sign-in.js": ["RUNTIME_STAMP", "signInInLauncher"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DAEMON_LAUNCH_SPEC_FILENAME, daemonLaunchSpecDocument, renderDaemonLaunchSpec, resolveDaemonLaunchSpecOutput, buildDaemonLaunchSpec, checkDaemonLaunchSpecCurrent
     "packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs": ["DAEMON_LAUNCH_SPEC_FILENAME", "daemonLaunchSpecDocument", "renderDaemonLaunchSpec", "resolveDaemonLaunchSpecOutput", "buildDaemonLaunchSpec", "checkDaemonLaunchSpecCurrent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) GATEWAY_STORE_WORKER_NAME, THREAD_SDK_RELATIVE_PATH
     "packages/omo-senpi/plugin/scripts/build-extension.mjs": ["GATEWAY_STORE_WORKER_NAME", "THREAD_SDK_RELATIVE_PATH"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) buildInstallCli, checkInstallCliCurrent
-    "packages/omo-senpi/plugin/scripts/build-install.mjs": ["buildInstallCli", "checkInstallCliCurrent"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) buildInstallCli (checkInstallCliCurrent is read by
+    // runtime-files.test.mjs since #15031)
+    "packages/omo-senpi/plugin/scripts/build-install.mjs": ["buildInstallCli"],
     // pre-existing at origin dev 4686e425b5: unused export(s) traceBundleInputs, INSTALL_LIFECYCLES
     "packages/omo-senpi/plugin/scripts/bundle-inputs.mjs": ["traceBundleInputs", "INSTALL_LIFECYCLES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) stageAstGrepMcpRuntime

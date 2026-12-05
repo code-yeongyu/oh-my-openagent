@@ -10,6 +10,7 @@ export const VERBS = [
   "control",
   "wake",
   "bootstrap",
+  "topic",
   ...SESSION_VERBS,
 ] as const
 
@@ -36,6 +37,7 @@ export const LOCAL_ONLY_REMOTE_VERBS = [
   "model",
   "interrupt",
   "close",
+  "topic",
 ] as const satisfies readonly (typeof VERBS)[number][]
 
 /**

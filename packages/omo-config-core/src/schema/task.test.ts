@@ -151,8 +151,8 @@ describe("OmoTaskSettingsSchema resident idle timeout", () => {
 })
 
 describe("OmoTaskSettingsSchema host shard prewarm", () => {
-  test("#given no prewarm override #when task settings parse #then the session's host warms on its first turn", () => {
-    expect(OmoTaskSettingsSchema.parse({}).host_shard_prewarm).toBe("first-turn")
+  test("#given no prewarm override #when task settings parse #then the session's host warms on its first delegation intent", () => {
+    expect(OmoTaskSettingsSchema.parse({}).host_shard_prewarm).toBe("intent")
     expect(OmoTaskSettingsSchema.parse({ host_shard_prewarm: "off" }).host_shard_prewarm).toBe("off")
     expect(OmoTaskSettingsLayerSchema.parse({})).not.toHaveProperty("host_shard_prewarm")
   })
@@ -161,6 +161,9 @@ describe("OmoTaskSettingsSchema host shard prewarm", () => {
     expect(OmoTaskSettingsSchema.parse({ host_shard_prewarm: "first-turn" }).host_shard_prewarm).toBe("first-turn")
     expect(OmoTaskSettingsLayerSchema.parse({ host_shard_prewarm: "session-start" })).toEqual({
       host_shard_prewarm: "session-start",
+    })
+    expect(OmoTaskSettingsLayerSchema.parse({ host_shard_prewarm: "intent" })).toEqual({
+      host_shard_prewarm: "intent",
     })
   })
 

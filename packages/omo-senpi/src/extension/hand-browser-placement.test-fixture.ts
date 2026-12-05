@@ -3,18 +3,11 @@
 // extensions), and prints the tool results as JSON. It runs in its own process so the engine's process-wide state
 // never reaches other tests. argv: <hand root> <agent dir>.
 
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+export {}
 
 const [handRoot, agentDir] = process.argv.slice(2)
 if (handRoot === undefined || agentDir === undefined)
   throw new Error("usage: hand-browser-placement.test-fixture.ts <hand root> <agent dir>")
-
-const senpiDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const storeModules = join(senpiDist, "..", "..", "..")
-async function load<T>(path: string): Promise<T> {
-  return (await import(pathToFileURL(path).href)) as T
-}
 
 interface AgentLike {
   prompt(text: string): Promise<void>
@@ -37,14 +30,15 @@ interface Core {
   localEndpoint(platform: string, id: string, root: string): unknown
 }
 
-const core = await load<Core>(join(storeModules, "@earendil-works", "pi-agent-core", "dist", "index.js"))
-const ai = await load<{ createAssistantMessageEventStream(): { push(event: unknown): void } }>(
-  join(storeModules, "@earendil-works", "pi-ai", "dist", "index.js"),
-)
-const { parseArgs } = await load<{ parseArgs(argv: string[]): unknown }>(join(senpiDist, "cli", "args.js"))
-const { createLooplessHandScopes } = await load<{
+// The fixture drives engine-internal shapes loosely, so each module is read through the shape it uses.
+const core = (await import("@code-yeongyu/senpi-agent-core")) as unknown as Core
+const ai = (await import("@earendil-works/pi-ai/utils/event-stream")) as unknown as {
+  createAssistantMessageEventStream(): { push(event: unknown): void }
+}
+const { parseArgs } = (await import("@code-yeongyu/senpi")) as unknown as { parseArgs(argv: string[]): unknown }
+const { createLooplessHandScopes } = (await import("@code-yeongyu/senpi/extension-host")) as unknown as {
   createLooplessHandScopes(configuration: unknown, local: { extensionFactories: unknown[] }): unknown
-}>(join(senpiDist, "modes", "rpc", "remote-executor-scope.js"))
+}
 
 const transportSide = (): unknown =>
   core.createReliableTransport({
