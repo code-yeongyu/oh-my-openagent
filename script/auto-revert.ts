@@ -1,0 +1,258 @@
+#!/usr/bin/env bun
+// auto-revert.yml's driver (#16077): a red push run of ci.yml on dev opens a revert PR for the merge that turned dev
+// red, comments on that merge's PR and enables auto-merge, so the revert lands once its own PR CI is green.
+// Idempotent (one revert branch per culprit; an existing branch, PR or revert commit stops it) and never reverts a
+// revert. Git and GitHub sit behind ports so the decisions are tested with fakes (script/auto-revert.test.ts).
+import { execFileSync } from "node:child_process"
+import { appendFileSync } from "node:fs"
+import {
+  type CiRun,
+  type Commit,
+  isRevert,
+  mergedPullRequest,
+  revertBranch,
+  selectCulprit,
+} from "./auto-revert-culprit.ts"
+
+export type RedRun = { readonly id: number; readonly headSha: string; readonly url: string }
+
+export type GitPort = {
+  /** First-parent commits from `head` backwards, newest first, at most `limit`. */
+  readonly firstParentHistory: (head: string, limit: number) => readonly Commit[]
+  /** True when the base branch already carries a commit that says it reverts `sha`. */
+  readonly alreadyReverted: (sha: string) => boolean
+  /** Creates `branch` at the base tip with `git revert -m 1 <sha>`; false when the revert does not apply cleanly. */
+  readonly createRevert: (sha: string, branch: string) => boolean
+  readonly push: (branch: string) => void
+}
+
+export type GitHubPort = {
+  readonly completedPushRuns: () => readonly CiRun[]
+  /** True when a successful job of the run ran on macOS and one on Windows. */
+  readonly matrixRan: (run: CiRun) => boolean
+  readonly branchExists: (branch: string) => boolean
+  /** PRs of any state whose head is `branch`. */
+  readonly pullRequestsFrom: (branch: string) => readonly { readonly number: number; readonly url: string }[]
+  readonly openPullRequest: (input: { readonly head: string; readonly title: string; readonly body: string }) => {
+    readonly number: number
+    readonly url: string
+  }
+  readonly enableAutoMerge: (pr: number) => void
+  readonly comment: (pr: number, body: string) => void
+}
+
+export type Outcome =
+  | { readonly action: "skipped"; readonly reason: string }
+  | { readonly action: "conflict"; readonly culprit: string; readonly reason: string }
+  | {
+      readonly action: "opened"
+      readonly culprit: string
+      readonly pr: number
+      readonly url: string
+      readonly reason: string
+    }
+
+const HISTORY_LIMIT = 200
+
+function title(commit: Commit): string {
+  const lines = commit.message.split("\n").map((line) => line.trim())
+  const pr = mergedPullRequest(commit)
+  const prTitle = pr === undefined ? undefined : lines.slice(1).find((line) => line.length > 0)
+  return prTitle ?? lines[0] ?? commit.sha
+}
+
+export function runAutoRevert(input: {
+  readonly redRun: RedRun
+  readonly git: GitPort
+  readonly github: GitHubPort
+}): Outcome {
+  const { redRun, git, github } = input
+  const verdict = selectCulprit({
+    redHead: redRun.headSha,
+    runs: github.completedPushRuns(),
+    history: git.firstParentHistory(redRun.headSha, HISTORY_LIMIT),
+    matrixRan: github.matrixRan,
+  })
+  if (verdict.kind === "none") return { action: "skipped", reason: verdict.reason }
+  const culprit = verdict.commit
+  const pr = mergedPullRequest(culprit)
+  const label = pr === undefined ? culprit.sha.slice(0, 10) : `#${pr}`
+  if (isRevert(culprit)) {
+    return { action: "skipped", reason: `the culprit ${label} is itself a revert; a revert is never reverted` }
+  }
+  const branch = revertBranch(culprit.sha)
+  const existing = github.pullRequestsFrom(branch)[0]
+  if (existing !== undefined) {
+    return { action: "skipped", reason: `${label} already has the revert PR ${existing.url}` }
+  }
+  if (github.branchExists(branch)) return { action: "skipped", reason: `the branch ${branch} already exists` }
+  if (git.alreadyReverted(culprit.sha)) return { action: "skipped", reason: `${label} is already reverted on dev` }
+
+  const context = [
+    `CI on \`dev\` went red in [run ${redRun.id}](${redRun.url}) at \`${redRun.headSha.slice(0, 10)}\`.`,
+    `Culprit: ${label} (\`${culprit.sha.slice(0, 10)}\`), ${verdict.reason}.`,
+  ].join("\n")
+  if (!git.createRevert(culprit.sha, branch)) {
+    const reason = `git revert -m 1 ${culprit.sha.slice(0, 10)} does not apply cleanly on dev`
+    if (pr !== undefined) {
+      github.comment(
+        pr,
+        `${context}\n\nAuto-revert could not open a revert PR: ${reason}. Please fix forward or revert by hand.`,
+      )
+    }
+    return { action: "conflict", culprit: culprit.sha, reason }
+  }
+  git.push(branch)
+  const opened = github.openPullRequest({
+    head: branch,
+    title: `Revert "${title(culprit)}"`,
+    body: [
+      context,
+      "",
+      `This reverts merge commit ${culprit.sha} (\`git revert -m 1\`). It merges by itself once its own PR CI is green.`,
+      "To land the change again, open a new PR that carries the fix.",
+      "",
+      "Opened by auto-revert.yml (#16077).",
+    ].join("\n"),
+  })
+  github.enableAutoMerge(opened.number)
+  if (pr !== undefined) {
+    github.comment(
+      pr,
+      `${context}\n\nThe revert PR ${opened.url} merges once its PR CI is green. Please reopen this change with a fix in a new PR.`,
+    )
+  }
+  return { action: "opened", culprit: culprit.sha, pr: opened.number, url: opened.url, reason: verdict.reason }
+}
+
+// The real ports: git in the checked-out repository, GitHub through the gh CLI with the bot token in GH_TOKEN.
+function sh(command: string, args: readonly string[], options: { readonly input?: string } = {}): string {
+  return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input: options.input })
+}
+
+function succeeds(command: string, args: readonly string[]): boolean {
+  try {
+    execFileSync(command, args, { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+function realGit(base: string): GitPort {
+  return {
+    firstParentHistory: (head, limit) =>
+      sh("git", ["log", "--first-parent", `-n${limit}`, "--format=%H %P%x1f%B%x1e", head])
+        .split("\x1e")
+        .map((record) => record.replace(/^\n/, ""))
+        .filter((record) => record.length > 0)
+        .map((record) => {
+          const [ids = "", message = ""] = record.split("\x1f")
+          const [sha = "", ...parents] = ids.trim().split(" ")
+          return { sha, parents, message: message.trim() }
+        }),
+    alreadyReverted: (sha) =>
+      sh("git", [
+        "log",
+        "--format=%H",
+        "-n1",
+        "--fixed-strings",
+        `--grep=This reverts commit ${sha}`,
+        `origin/${base}`,
+      ]).trim().length > 0,
+    createRevert: (sha, branch) => {
+      sh("git", ["switch", "--create", branch, `origin/${base}`])
+      if (succeeds("git", ["revert", "-m", "1", "--no-edit", sha])) return true
+      succeeds("git", ["revert", "--abort"])
+      return false
+    },
+    push: (branch) => {
+      sh("git", ["push", "origin", `HEAD:refs/heads/${branch}`])
+    },
+  }
+}
+
+function realGitHub(repo: string, base: string): GitHubPort {
+  return {
+    completedPushRuns: () =>
+      JSON.parse(
+        sh("gh", [
+          "api",
+          "--method",
+          "GET",
+          `repos/${repo}/actions/workflows/ci.yml/runs`,
+          "-f",
+          `branch=${base}`,
+          "-f",
+          "event=push",
+          "-f",
+          "status=completed",
+          "-f",
+          "per_page=100",
+          "--jq",
+          "[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: .conclusion}]",
+        ]),
+      ),
+    matrixRan: (run) => {
+      const labels = sh("gh", [
+        "api",
+        "--paginate",
+        `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+        "--jq",
+        '.jobs[] | select(.conclusion == "success") | .labels[]',
+      ]).split("\n")
+      return labels.some((label) => label.startsWith("macos")) && labels.some((label) => label.startsWith("windows"))
+    },
+    branchExists: (branch) => succeeds("gh", ["api", `repos/${repo}/git/ref/heads/${branch}`]),
+    pullRequestsFrom: (branch) =>
+      JSON.parse(sh("gh", ["pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--json", "number,url"])),
+    openPullRequest: ({ head, title, body }) => {
+      const url = sh(
+        "gh",
+        ["pr", "create", "--repo", repo, "--base", base, "--head", head, "--title", title, "--body-file", "-"],
+        {
+          input: body,
+        },
+      ).trim()
+      const number = Number(url.slice(url.lastIndexOf("/") + 1))
+      return { number, url }
+    },
+    enableAutoMerge: (pr) => {
+      sh("gh", ["pr", "merge", String(pr), "--repo", repo, "--auto", "--merge"])
+    },
+    comment: (pr, body) => {
+      sh("gh", ["pr", "comment", String(pr), "--repo", repo, "--body-file", "-"], { input: body })
+    },
+  }
+}
+
+function required(name: string): string {
+  const value = process.env[name]
+  if (value === undefined || value.length === 0) throw new Error(`${name} is required`)
+  return value
+}
+
+if (import.meta.main) {
+  const repo = required("GITHUB_REPOSITORY")
+  const base = process.env["AUTO_REVERT_BASE"] ?? "dev"
+  const redRun = {
+    id: Number(required("RED_RUN_ID")),
+    headSha: required("RED_HEAD_SHA"),
+    url: required("RED_RUN_URL"),
+  }
+  const outcome = runAutoRevert({ redRun, git: realGit(base), github: realGitHub(repo, base) })
+  const line =
+    outcome.action === "opened"
+      ? `Opened ${outcome.url} reverting ${outcome.culprit}: ${outcome.reason}.`
+      : outcome.action === "conflict"
+        ? `::error title=auto-revert conflict::${outcome.reason}.`
+        : `::notice title=auto-revert skipped::${outcome.reason}.`
+  console.log(line)
+  const summary = process.env["GITHUB_STEP_SUMMARY"]
+  if (summary)
+    appendFileSync(
+      summary,
+      `## Auto-revert\n\n- Red run: ${redRun.url}\n- Result: ${outcome.action}\n- ${outcome.reason}\n`,
+    )
+  if (outcome.action === "conflict") process.exitCode = 1
+}

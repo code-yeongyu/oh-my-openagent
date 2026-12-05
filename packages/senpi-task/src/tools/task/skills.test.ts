@@ -147,11 +147,7 @@ describe("createFsSkillLoader", () => {
     const skillsDir = join(cwd, ".senpi", "skills")
     mkdirSync(skillsDir, { recursive: true })
     const skillPath = join(skillsDir, "direct.md")
-    writeFileSync(
-      skillPath,
-      "---\nname: direct\ndescription: Direct root skill\n---\nDIRECT BODY\n",
-      "utf8",
-    )
+    writeFileSync(skillPath, "---\nname: direct\ndescription: Direct root skill\n---\nDIRECT BODY\n", "utf8")
     const loader = createFsSkillLoader({ homeDir: scratch() })
 
     // when
@@ -204,5 +200,45 @@ describe("createFsSkillLoader", () => {
     expect(resolution.resolved).toEqual(["aliased"])
     expect(resolution.missing).toEqual(["missing-one", "missing-two"])
     expect(scans).toEqual([agentSkills, globalSkills, packageSkills])
+  })
+})
+
+// omo#15455: under the engine's `contextFiles.agentDirOnly` a task child gets no skill from the owner's home: not
+// `~/.agents/skills` and not an ancestor `.agents/skills` at or above the home directory. The agent dir's skills stay.
+describe("createFsSkillLoader without home skills", () => {
+  const roots: string[] = []
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  })
+
+  function skill(root: string, name: string): void {
+    mkdirSync(join(root, name), { recursive: true })
+    writeFileSync(join(root, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}\n---\nbody of ${name}\n`)
+  }
+
+  test("#given home, agent-dir and workspace skills #when home skills are off #then only the home ones are missing", () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "senpi-task-15455-"))
+    roots.push(root)
+    const home = join(root, "home")
+    const agentDir = join(root, "dori", "agent")
+    const cwd = join(home, "apps", "workspace")
+    mkdirSync(cwd, { recursive: true })
+    skill(join(home, ".agents", "skills"), "home-skill")
+    skill(join(agentDir, "skills"), "agent-skill")
+    skill(join(cwd, ".agents", "skills"), "workspace-skill")
+    const names = ["home-skill", "agent-skill", "workspace-skill"]
+
+    // when
+    const withHome = createFsSkillLoader({ homeDir: home, agentDir, loadSkillsFromDir })(names, cwd)
+    const withoutHome = createFsSkillLoader({ homeDir: home, agentDir, loadSkillsFromDir, includeHomeSkills: false })(
+      names,
+      cwd,
+    )
+
+    // then
+    expect([...withHome.resolved].sort()).toEqual(["agent-skill", "home-skill", "workspace-skill"])
+    expect([...withoutHome.resolved].sort()).toEqual(["agent-skill", "workspace-skill"])
+    expect(withoutHome.missing).toEqual(["home-skill"])
   })
 })
