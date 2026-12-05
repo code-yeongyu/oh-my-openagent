@@ -81,7 +81,7 @@ export const closeLocated = async (...args: Parameters<Runtime["closeLocated"]>)
   await (await runtime()).closeLocated(...args)
 /** FAP `devices` (`tools/devices.ts`) loads with the sidecar too: it reads the relay, which the sidecar holds. */
 export const omoDevices = async (...args: Parameters<Runtime["omoDevices"]>) =>
-  await (await runtime()).omoDevices(...args)
+  await fromSidecar((loaded) => loaded.omoDevices(...args))
 export const resolveMonitorTarget = async (...args: Parameters<Runtime["resolveMonitorTarget"]>) =>
   await (await runtime()).resolveMonitorTarget(...args)
 
