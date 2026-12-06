@@ -6,7 +6,7 @@ import { defaultCommentCheckerCacheDir } from "../components/comment-checker/res
 /** A bytecode file nobody read or rewrote for this long belongs to a checkout or interpreter that is gone. */
 export const PYTHON_BYTECODE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000
 /** One prune visits at most this many entries, so a huge cache costs a bounded slice of one startup. */
-export const PYTHON_BYTECODE_PRUNE_MAX_ENTRIES = 20_000
+const PYTHON_BYTECODE_PRUNE_MAX_ENTRIES = 20_000
 
 /**
  * Shell children inherit process.env: a bundled skill's Python must not write __pycache__ into a signed app (#11373),
