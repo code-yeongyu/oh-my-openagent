@@ -2,11 +2,13 @@
 
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
+import { removeTreeSync } from "../test-support/remove-tree"
 import { createMergedSelectionFixture } from "./fixtures/publish-merged-selection"
+import { hermeticGitEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash, writeHermeticGitConfig } from "./fixtures/workflow-shell"
 
 /**
  * Executes the release-state reuse decision of publish.yml's "prepare" step against a real git
@@ -43,18 +45,27 @@ function prepareRunBlock(): string {
   return step.run.slice(0, cut)
 }
 
-function git(cwd: string, args: string[], input?: string): string {
-  const result = spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    input,
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
-  })
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`)
-  return result.stdout.trim()
+function fixtureEnv(root: string, cwd: string, extra: Record<string, string> = {}): Record<string, string> {
+  const gitConfig = join(root, "gitconfig")
+  writeHermeticGitConfig(gitConfig)
+  return hermeticGitEnv({ home: cwd, gitConfig, tempDir: join(root, "tmp"), extra })
 }
 
-function commit(cwd: string, message: string): string {
+function gitFor(root: string) {
+  return (cwd: string, args: string[], input?: string): string => {
+    const result = spawnSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      input,
+      env: fixtureEnv(root, cwd),
+    })
+    if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`)
+    return result.stdout.trim()
+  }
+}
+
+function commit(root: string, cwd: string, message: string): string {
+  const git = gitFor(root)
   writeFileSync(join(cwd, "file.txt"), message + "\n")
   git(cwd, ["add", "file.txt"])
   git(cwd, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", message])
@@ -70,11 +81,12 @@ interface Fixture {
 /** A bare origin with a `dev` branch and a clone that tracks it, mirroring the runner checkout. */
 function createFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), "publish-stale-stamp-"))
+  const git = gitFor(root)
   const origin = join(root, "origin.git")
   const seed = join(root, "seed")
   git(root, ["init", "-q", "--bare", origin])
   git(root, ["init", "-q", "-b", "dev", seed])
-  commit(seed, "initial")
+  commit(root, seed, "initial")
   git(seed, ["remote", "add", "origin", origin])
   git(seed, ["push", "-q", "origin", "dev"])
   const work = join(root, "work")
@@ -82,14 +94,15 @@ function createFixture(): Fixture {
   return { work, origin, root }
 }
 
-function pushDev(seed: string): void {
-  git(seed, ["push", "-q", "origin", "dev"])
+function pushDev(root: string, seed: string): void {
+  gitFor(root)(seed, ["push", "-q", "origin", "dev"])
 }
 
 function mergedRelease(fixture: Fixture, version: string): { readonly stamp: string; readonly merge: string } {
+  const git = gitFor(fixture.root)
   const seed = join(fixture.root, "seed")
   git(seed, ["checkout", "-q", "-b", "release"])
-  const stamp = commit(seed, `release: v${version}`)
+  const stamp = commit(fixture.root, seed, `release: v${version}`)
   git(seed, ["checkout", "-q", "dev"])
   git(seed, [
     "-c",
@@ -103,7 +116,7 @@ function mergedRelease(fixture: Fixture, version: string): { readonly stamp: str
     "-m",
     `Merge release\n\nrelease: v${version}`,
   ])
-  pushDev(seed)
+  pushDev(fixture.root, seed)
   return { stamp, merge: git(seed, ["rev-parse", "HEAD"]) }
 }
 
@@ -137,20 +150,17 @@ PR_STATE=MERGED
 PR_NUMBER=1
 ${step.run.slice(start, end)}`,
   )
-  const result = spawnSync("bash", [script], {
+  const result = runWorkflowBash(fixture.root, script, {
     cwd: fixture.work,
     encoding: "utf8",
     timeout: 20_000,
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_SYSTEM: "/dev/null",
+    env: fixtureEnv(fixture.root, fixture.work, {
       FIXTURE_STAMP: stamp,
       FIXTURE_MERGE: merge,
       SOURCE_SHA: sourceSha,
       STAMP_SHA: stampSha,
       GITHUB_OUTPUT: outputFile,
-    },
+    }),
   })
   return { status: result.status ?? -1, output: readFileSync(outputFile, "utf8") }
 }
@@ -164,13 +174,10 @@ function runPrepare(
   writeFileSync(outputFile, "")
   const script = join(fixture.root, "prepare.sh")
   writeFileSync(script, prepareRunBlock())
-  const result = spawnSync("bash", [script], {
+  const result = runWorkflowBash(fixture.root, script, {
     cwd: fixture.work,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_SYSTEM: "/dev/null",
+    env: fixtureEnv(fixture.root, fixture.work, {
       VERSION: version,
       OMO_AI_VERSION: version,
       RELEASE_REF: "dev",
@@ -178,7 +185,7 @@ function runPrepare(
       PREPARED_RELEASE_SHA: "",
       GITHUB_SHA: "",
       GITHUB_OUTPUT: outputFile,
-    },
+    }),
   })
   const outputs: Record<string, string> = {}
   for (const line of readFileSync(outputFile, "utf8").split("\n")) {
@@ -188,35 +195,37 @@ function runPrepare(
   return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr, outputs }
 }
 
-describe("publish.yml prepare-release-state reuse decision", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml prepare-release-state reuse decision", () => {
   test("#given a pin behind dev #when preparing #then the release branch starts at the pin", () => {
     expect(workflow.on.workflow_dispatch.inputs.source_sha).toMatchObject({ required: false, type: "string" })
     expect(workflow.jobs["prepare-release-state"].env.RELEASE_REF).toBe(
       "${{ inputs.source_sha && 'dev' || github.ref_name }}",
     )
     const fixture = createFixture()
+    const git = gitFor(fixture.root)
     try {
       const seed = join(fixture.root, "seed")
       const pin = git(seed, ["rev-parse", "HEAD"])
-      commit(seed, "later dev change")
-      pushDev(seed)
+      commit(fixture.root, seed, "later dev change")
+      pushDev(fixture.root, seed)
       const result = runPrepare(fixture, "9.9.9", pin)
       expect(result.status, result.stderr).toBe(0)
       expect(git(fixture.work, ["branch", "--show-current"])).toBe("release/v9.9.9-source-state")
       expect(git(fixture.work, ["rev-parse", "HEAD"])).toBe(pin)
     } finally {
-      rmSync(fixture.root, { recursive: true, force: true })
+      removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
     }
   })
 
   test("#given dev gained content #when the pinned PR merges its landing or resumes #then publication takes the stamp", () => {
     const fixture = createFixture()
+    const git = gitFor(fixture.root)
     try {
       const version = "9.9.9"
       const seed = join(fixture.root, "seed")
       const pin = git(seed, ["rev-parse", "HEAD"])
       git(seed, ["checkout", "-q", "-b", "release"])
-      const stamp = commit(seed, `release: v${version}`)
+      const stamp = commit(fixture.root, seed, `release: v${version}`)
       git(seed, ["checkout", "-q", "dev"])
       writeFileSync(join(seed, "later.txt"), "merged after preparation\n")
       git(seed, ["add", "later.txt"])
@@ -227,7 +236,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
       const landing = git(seed, ["rev-parse", "HEAD"])
       git(seed, ["checkout", "-q", "dev"])
       git(seed, ["-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "Merge release", landing])
-      pushDev(seed)
+      pushDev(fixture.root, seed)
       const merge = git(seed, ["rev-parse", "HEAD"])
       git(fixture.work, ["fetch", "origin"])
       git(fixture.work, ["checkout", "--detach", landing])
@@ -237,7 +246,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
       expect(runMergedSelection(fixture, landing, merge, pin, pin).status).not.toBe(0)
       expect(runPrepare(fixture, version, pin).outputs.release_sha).toBe(stamp)
     } finally {
-      rmSync(fixture.root, { recursive: true, force: true })
+      removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
     }
   })
 
@@ -245,9 +254,9 @@ describe("publish.yml prepare-release-state reuse decision", () => {
     const fixture = createFixture()
     try {
       const seed = join(fixture.root, "seed")
-      const stale = commit(seed, "release: v9.9.9-beta.1")
-      commit(seed, "fix: something merged after the failed first attempt")
-      pushDev(seed)
+      const stale = commit(fixture.root, seed, "release: v9.9.9-beta.1")
+      commit(fixture.root, seed, "fix: something merged after the failed first attempt")
+      pushDev(fixture.root, seed)
 
       const result = runPrepare(fixture, "9.9.9-beta.1")
 
@@ -255,7 +264,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
       expect(result.status).not.toBe(0)
       expect(result.stdout + result.stderr).toContain("stale")
     } finally {
-      rmSync(fixture.root, { recursive: true, force: true })
+      removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
     }
   })
 
@@ -263,8 +272,8 @@ describe("publish.yml prepare-release-state reuse decision", () => {
     const fixture = createFixture()
     try {
       const seed = join(fixture.root, "seed")
-      const head = commit(seed, "release: v9.9.9-beta.2")
-      pushDev(seed)
+      const head = commit(fixture.root, seed, "release: v9.9.9-beta.2")
+      pushDev(fixture.root, seed)
 
       const result = runPrepare(fixture, "9.9.9-beta.2")
 
@@ -272,13 +281,14 @@ describe("publish.yml prepare-release-state reuse decision", () => {
       expect(result.outputs.release_sha).toBe(head)
       expect(result.outputs.needs_push).toBe("false")
     } finally {
-      rmSync(fixture.root, { recursive: true, force: true })
+      removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
     }
   })
 
   for (const tagged of [false, true]) {
     test(`#given a merged stamping commit${tagged ? " with a tag" : ""} #when preparation resumes #then the original source is reused`, () => {
       const fixture = createFixture()
+      const git = gitFor(fixture.root)
       try {
         const version = "9.9.9-beta.3"
         const { stamp, merge } = mergedRelease(fixture, version)
@@ -295,20 +305,21 @@ describe("publish.yml prepare-release-state reuse decision", () => {
         expect(result.outputs.release_sha).not.toBe(merge)
         expect(result.outputs.needs_push).toBe("false")
       } finally {
-        rmSync(fixture.root, { recursive: true, force: true })
+        removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
       }
     })
   }
 
   test("#given an unrelated tagged commit with an identical tree #when preparation resumes #then it refuses that source", () => {
     const fixture = createFixture()
+    const git = gitFor(fixture.root)
     try {
       const version = "9.9.9-beta.4"
       const { stamp, merge } = mergedRelease(fixture, version)
       const seed = join(fixture.root, "seed")
       git(seed, ["checkout", "-q", "-b", "unrelated", `${merge}^1`])
-      commit(seed, "different lineage")
-      const unrelated = commit(seed, `release: v${version}`)
+      commit(fixture.root, seed, "different lineage")
+      const unrelated = commit(fixture.root, seed, `release: v${version}`)
       expect(git(seed, ["rev-parse", `${unrelated}^{tree}`])).toBe(git(seed, ["rev-parse", `${stamp}^{tree}`]))
       git(seed, ["tag", `v${version}`, unrelated])
       git(seed, ["push", "-q", "origin", `v${version}`])
@@ -318,7 +329,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
       expect(result.status).not.toBe(0)
       expect(result.outputs.release_sha).toBeUndefined()
     } finally {
-      rmSync(fixture.root, { recursive: true, force: true })
+      removeTreeSync(fixture.root, { maxRetries: 10, retryDelay: 200 })
     }
   })
 
@@ -326,7 +337,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
     test(`#given a merged release with ${extraContent ? "additional" : "identical"} content #when selecting publication source #then ${extraContent ? "publication is refused" : "the stamping commit is selected"}`, () => {
       const root = mkdtempSync(join(tmpdir(), "publish-stale-stamp-"))
       try {
-        const fixture = createMergedSelectionFixture(root, "9.9.9-beta.5", extraContent, git)
+        const fixture = createMergedSelectionFixture(root, "9.9.9-beta.5", extraContent, gitFor(root))
         const { stamp, merge } = fixture
 
         const result = runMergedSelection(fixture, stamp, merge)
@@ -340,7 +351,7 @@ describe("publish.yml prepare-release-state reuse decision", () => {
           expect(result.output).not.toContain(`release_sha=${merge}\n`)
         }
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }
     })
   }
