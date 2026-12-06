@@ -38,6 +38,7 @@ import {
   type CategoryConfigGenerations,
 } from "./category-config-generation"
 import { createCategoryUnavailableWarningPlanner } from "./category-unavailable-warning"
+import { createCmuxCompletionNotice } from "./cmux-notify"
 import { configuredNicknameModelIds } from "./nickname-model-ids"
 import { createTaskStoreChain } from "./engine-store-chain"
 import type { StoreMutation } from "./store-mutation-observer"
@@ -175,6 +176,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     () => runtime.parentState().kind === "streaming",
     (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
     () => runtime.parentModel(),
+    createCmuxCompletionNotice(),
   )
   const notifier = createCompletionNotifier({
     notifier: parentNotifier,
