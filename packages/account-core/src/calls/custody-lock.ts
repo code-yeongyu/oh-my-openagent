@@ -110,13 +110,20 @@ export async function withCustodyLock<T>(
   let changed = started
   for (;;) {
     let seen = await readHolder(lockPath)
+    // Another waiter won the free lock and, when its hold is short, released it before this read: the lock is absent
+    // again, so the holder text alone never changes while the queue keeps moving and the waiter would give up after one
+    // patience (#16323). A lock gone again after a lost take is that move. A lock that exists but cannot be read is not.
+    let moved = false
     if (seen === undefined) {
       if (await take(lockPath)) break
-      seen = await readHolder(lockPath)
+      seen = await readFile(lockPath, "utf8").catch((error: unknown) => {
+        moved = (error as NodeJS.ErrnoException).code === "ENOENT"
+        return undefined
+      })
     }
     if (await breakIfBreakable(lockPath, seen)) continue
     const now = Date.now()
-    if (seen !== holder) {
+    if (moved || seen !== holder) {
       holder = seen
       changed = now
     }
