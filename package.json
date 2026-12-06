@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.99",
+  "version": "5.1.100",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -275,7 +275,7 @@
     "knip": "6.43.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "^1.1.0",
-    "omowright": "^0.3.19",
+    "omowright": "^0.3.20",
     "oxc-parser": "0.148.0",
     "oxlint": "1.89.0",
     "picocolors": "^1.1.1",
@@ -285,18 +285,18 @@
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.99",
-    "oh-my-opencode-darwin-x64": "5.1.99",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.99",
-    "oh-my-opencode-linux-arm64": "5.1.99",
-    "oh-my-opencode-linux-arm64-musl": "5.1.99",
-    "oh-my-opencode-linux-x64": "5.1.99",
-    "oh-my-opencode-linux-x64-baseline": "5.1.99",
-    "oh-my-opencode-linux-x64-musl": "5.1.99",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.99",
-    "oh-my-opencode-windows-arm64": "5.1.99",
-    "oh-my-opencode-windows-x64": "5.1.99",
-    "oh-my-opencode-windows-x64-baseline": "5.1.99"
+    "oh-my-opencode-darwin-arm64": "5.1.100",
+    "oh-my-opencode-darwin-x64": "5.1.100",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.100",
+    "oh-my-opencode-linux-arm64": "5.1.100",
+    "oh-my-opencode-linux-arm64-musl": "5.1.100",
+    "oh-my-opencode-linux-x64": "5.1.100",
+    "oh-my-opencode-linux-x64-baseline": "5.1.100",
+    "oh-my-opencode-linux-x64-musl": "5.1.100",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.100",
+    "oh-my-opencode-windows-arm64": "5.1.100",
+    "oh-my-opencode-windows-x64": "5.1.100",
+    "oh-my-opencode-windows-x64-baseline": "5.1.100"
   },
   "overrides": {
     "hono": "^4.13.8",
