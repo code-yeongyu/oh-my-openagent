@@ -1,4 +1,7 @@
-import { readPendingDeviceServiceUpdate, WINDOWS_RELAY_TASK_ENABLE_COMMAND } from "../../device-service-core/src/index"
+import {
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+} from "../../device-service-core/src/service-diagnostics.ts"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"

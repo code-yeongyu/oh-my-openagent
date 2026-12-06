@@ -9,11 +9,6 @@ import {
   refreshColdWake,
   runCommand,
   SessionHostLaunch,
-  queryWindowsRelayTask,
-  type PendingDeviceServiceUpdate,
-  readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
-  type WindowsTaskState,
   uninstallColdWake,
   type UnitState,
 } from "../device-service-core/src/index.ts"
@@ -175,12 +170,4 @@ export async function applyColdWake(
   const notice = !enabled && outcome.kind === "service_not_installed" ? undefined : coldWakeNotice(outcome)
   if (notice !== undefined) error(notice)
   return outcome
-}
-
-export {
-  type PendingDeviceServiceUpdate,
-  queryWindowsRelayTask,
-  readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
-  type WindowsTaskState,
 }

@@ -1,13 +1,12 @@
-import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
-import { serveRemoteAttach } from "./remote-attach"
-import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
 import {
-  applyColdWake,
-  type ColdWake,
   queryWindowsRelayTask,
   readPendingDeviceServiceUpdate,
   WINDOWS_RELAY_TASK_ENABLE_COMMAND,
-} from "./remote-cold-wake"
+} from "../omo-senpi/src/components/remote/admin"
+import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
+import { serveRemoteAttach } from "./remote-attach"
+import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
+import { applyColdWake, type ColdWake } from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
 import { refusalLines } from "./remote-render"

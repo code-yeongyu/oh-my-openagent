@@ -42,9 +42,10 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
   test("follows device-service.location.json beside the default state dir", () => {
     const home = tempDir()
     const moved = tempDir()
-    mkdirSync(join(home, ".omo"), { recursive: true })
-    writeFileSync(join(home, ".omo", "device-service.location.json"), JSON.stringify({ v: 1, state_dir: moved }))
-    const diagnostics = readDeviceServiceDiagnostics({ platform: "linux", arch: "x64", home, env: {} })
+    const locationParent = process.platform === "win32" ? join(home, "AppData", "Local", "OmO") : join(home, ".omo")
+    mkdirSync(locationParent, { recursive: true })
+    writeFileSync(join(locationParent, "device-service.location.json"), JSON.stringify({ v: 1, state_dir: moved }))
+    const diagnostics = readDeviceServiceDiagnostics({ platform: process.platform, arch: "x64", home, env: {} })
     expect(diagnostics.stateDir).toBe(moved)
   })
 

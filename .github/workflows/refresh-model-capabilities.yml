@@ -40,6 +40,9 @@ jobs:
           title: "chore: refresh model capabilities snapshot"
           body-path: ${{ runner.temp }}/model-capabilities-summary.md
           branch: automation/refresh-model-capabilities
+          # Only the snapshot: `bun install` rebuilds generated bundles (service-auth.generated.js) with
+          # different minified names, and those must never ride an auto-merging refresh PR.
+          add-paths: packages/omo-opencode/src/generated/model-capabilities.generated.json
           delete-branch: true
           labels: |
             maintenance

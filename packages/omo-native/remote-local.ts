@@ -20,7 +20,7 @@ import {
   remoteClientForPerson,
 } from "../omo-senpi/src/components/remote/index"
 import { readAccountInProcess } from "./account-show"
-import type { LocalStatus, PendingDeviceServiceUpdate, WindowsTaskState } from "./remote-cold-wake"
+import type { LocalStatus } from "./remote-cold-wake"
 import packageJson from "./package.json" with { type: "json" }
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { REMOTE_EXIT, UsageError } from "./remote-exit"
@@ -43,6 +43,15 @@ import { AFTER_LOGIN_FLAG } from "./remote-verbs"
 
 /** What the person client is built from (its factory's deps: the device service SDK's connection and attach). */
 type PersonDeps = Parameters<typeof remoteClientForPerson>[0]
+
+type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
+
+type PendingDeviceServiceUpdate = {
+  readonly downloadedVersion: string
+  readonly runningVersion: string
+  readonly status?: string
+  readonly reason?: string
+}
 
 export interface RemoteCommandDependencies {
   /** `omo account show`: the first bootstrap step; nothing else runs unless it reports signed in. */
