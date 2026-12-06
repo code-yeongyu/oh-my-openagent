@@ -163,7 +163,7 @@ export function renderBundleInputs(map) {
 
 // A backstop, not a budget: one step of the recipe takes seconds to a few minutes. A step past this fails the trace
 // naming itself instead of holding the caller for a CI job's whole timeout (#11100).
-export const RECIPE_STEP_TIMEOUT_MS = 15 * 60_000
+const RECIPE_STEP_TIMEOUT_MS = 15 * 60_000
 
 export function traceBundleInputs({ recipe = RECIPE, stepTimeoutMs = RECIPE_STEP_TIMEOUT_MS } = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "omo-bundle-inputs-"))
