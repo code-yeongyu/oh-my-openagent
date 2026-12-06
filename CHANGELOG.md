@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.101] - 2026-12-06
+
+### Changed
+
+- omo now runs on senpi 2026.12.6. Claude sign-in reads a copy-code URL printed on the
+  line after its label, and the claude CLI renews a linked account's expired owner login
+  instead of failing on the stale one. ([#16329](https://github.com/code-yeongyu/oh-my-openagent/pull/16329))
+
+### Fixed
+
+- A sign-in, sign-out or recovery waiting for the custody log's lock no longer gives up while the queue ahead of it keeps moving: losing the lock to a holder that already released it now counts as progress. ([#16326](https://github.com/code-yeongyu/oh-my-openagent/pull/16326))
+
 ## [5.1.100] - 2026-12-06
 
 **OpenCode goal continuation no longer fires after you abort a turn.** Pressing Esc while a goal is active used to queue a `goal:idle-continuation` prompt about a second later, which could fail with `FOREIGN KEY constraint failed`. The goal hook now skips on the same signals the todo continuation already respected: an abort, an aborted last reply, an unanswered question, or a turn that is still open. It logs the reason and keeps the goal active, so your next message resumes it. `get_goal` and `update_goal` also work in a session resumed with `-s` without passing `session_id`. ([#12977](https://github.com/code-yeongyu/oh-my-openagent/pull/12977))
