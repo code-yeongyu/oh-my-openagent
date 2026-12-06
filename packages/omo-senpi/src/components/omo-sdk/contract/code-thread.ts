@@ -65,7 +65,7 @@ export const THREAD_CODES = {
   },
   // #14939: the holder acknowledged a control and its state, read after it, shows the request not in effect; definite.
   not_applied: {
-    next_action: "The request is not in effect; it is safe to repeat the call, or pick another model.",
+    next_action: "Not in effect; safe to repeat.",
   },
   not_resumable: {
     next_action: "Call threads.get for the thread's state; open it again with threads.create before controlling it.",

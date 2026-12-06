@@ -321,7 +321,7 @@ function switchNotApplied(
   return failure(
     "not_applied",
     `The switch to ${selected.provider}/${selected.id} is not in effect: ${NOT_APPLIED_MESSAGES[reason]}.`,
-    "The request is not in effect; it is safe to repeat the call, or pick another model.",
+    "Not in effect; safe to repeat.",
     {
       ...controlIdentity(control),
       reason,
