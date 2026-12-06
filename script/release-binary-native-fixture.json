@@ -1,5 +1,5 @@
 {
-  "$comment": "Native addon availability for compiled release payloads. An available entry MUST ship native/prebuilds/<prebuildHost>/<fileStem>.<prebuildHost>.node; staging fails if missing. The senpi-pty 2026.8.24 npm tarball ships only darwin-arm64. senpi 2026.12.6 ships senpi_grep for six hosts. Baseline CPU variants share their base OS/arch host; musl targets never use glibc prebuilds.",
+  "$comment": "Native addon availability for compiled release payloads. An available entry MUST ship native/prebuilds/<prebuildHost>/<fileStem>.<prebuildHost>.node; staging fails if missing. The senpi-pty 2026.8.24 npm tarball ships only darwin-arm64. senpi 2026.12.5 ships senpi_grep for six hosts. Baseline CPU variants share their base OS/arch host; musl targets never use glibc prebuilds.",
   "generatedAt": "2026-12-03",
   "prebuilds": {
     "senpi_pty": {
