@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { removeTreeSync } from "../../test-support/remove-tree"
 
@@ -84,7 +84,35 @@ export function runWorkflowBash(root: string, script: string, options: SpawnSync
   }
 }
 
-async function killProcessTree(child: ChildProcess): Promise<void> {
+// Cygwin/MSYS2 runs an exec'd MSYS program (`sleep`, `cat`, ...) in a new Windows process whose
+// spawning stub exits, so the Windows parent chain breaks and `taskkill /T` never reaches it (#16320).
+// The MSYS parent links survive in /proc/<pid>/ppid: collect the whole tree under the step shell
+// first (killing the shell would reparent its children to pid 1), then kill it in one shot.
+const MSYS_TREE_KILL = `tree=" $1 "; grew=1
+while [ "$grew" = 1 ]; do
+  grew=0
+  for entry in /proc/[0-9]*; do
+    pid=\${entry#/proc/}
+    case "$tree" in *" $pid "*) continue ;; esac
+    read -r parent < "$entry/ppid" 2>/dev/null || continue
+    case "$tree" in *" $parent "*) tree="$tree$pid "; grew=1 ;; esac
+  done
+done
+kill -9 $tree 2>/dev/null || true`
+
+function runToCompletion(command: string, args: readonly string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const proc = spawn(command, args, { stdio: "ignore", windowsHide: true })
+      proc.once("error", () => resolve(false))
+      proc.once("close", (code) => resolve(code === 0))
+    } catch {
+      resolve(false)
+    }
+  })
+}
+
+async function killProcessTree(child: ChildProcess, msysShellPidFile: string): Promise<void> {
   if (child.pid === undefined) return
   const killDirect = () => {
     try {
@@ -102,25 +130,12 @@ async function killProcessTree(child: ChildProcess): Promise<void> {
       return
     }
   }
-  await new Promise<void>((resolve) => {
-    let settled = false
-    const finish = (needsFallback: boolean) => {
-      if (settled) return
-      settled = true
-      if (needsFallback) killDirect()
-      resolve()
-    }
-    try {
-      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        stdio: "ignore",
-        windowsHide: true,
-      })
-      killer.once("error", () => finish(true))
-      killer.once("close", (code) => finish(code !== 0))
-    } catch {
-      finish(true)
-    }
-  })
+  if (existsSync(msysShellPidFile)) {
+    const msysPid = readFileSync(msysShellPidFile, "utf8").trim()
+    if (/^\d+$/.test(msysPid)) await runToCompletion("bash", ["-c", MSYS_TREE_KILL, "bash", msysPid])
+  }
+  // Native Windows children keep their spawning stub alive, so taskkill still walks to them.
+  if (!(await runToCompletion("taskkill", ["/pid", String(child.pid), "/T", "/F"]))) killDirect()
 }
 
 export async function runWorkflowBashAsync(
@@ -133,9 +148,10 @@ export async function runWorkflowBashAsync(
   const runnerTemp = mkdtempSync(join(root, "runner-temp-"))
   const scriptFile = join(runnerTemp, "step.sh")
   writeFileSync(scriptFile, script)
+  const msysShellPidFile = join(runnerTemp, "msys-shell.pid")
   const command =
     process.platform === "win32"
-      ? 'RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; source "$(cygpath -u "$1")"'
+      ? 'RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; printf "%s\\n" "$$" > "$RUNNER_TEMP/msys-shell.pid"; source "$(cygpath -u "$1")"'
       : 'source "$1"'
   try {
     return await new Promise<{ status: number; output: string }>((resolve, reject) => {
@@ -155,7 +171,6 @@ export async function runWorkflowBashAsync(
       })
       const chunks: string[] = []
       let timedOut = false
-      let killPromise: Promise<void> | undefined
       let settled = false
       const finish = (result: { status: number; output: string }) => {
         if (settled) return
@@ -167,9 +182,20 @@ export async function runWorkflowBashAsync(
       child.stderr?.setEncoding("utf8")
       child.stdout?.on("data", (chunk: string) => chunks.push(chunk))
       child.stderr?.on("data", (chunk: string) => chunks.push(chunk))
+      // Settle at the deadline once the tree kill is done, never at "close": a descendant the kill
+      // could not reach still holds the inherited stdout/stderr, and "close" waits for their EOF
+      // for as long as it lives (the win32 hang that outran the 30s test budget, #16320).
       const timer = setTimeout(() => {
         timedOut = true
-        killPromise = killProcessTree(child)
+        void killProcessTree(child, msysShellPidFile).then(() => {
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+          const signal = child.signalCode ?? "none"
+          finish({
+            status: -1,
+            output: `${chunks.join("")}\n[runWorkflowBashAsync timed out after ${timeoutMs}ms; signal=${signal}]`,
+          })
+        })
       }, timeoutMs)
       child.once("error", (error) => {
         if (settled) return
@@ -178,13 +204,10 @@ export async function runWorkflowBashAsync(
         reject(error)
       })
       child.once("close", (code, signal) => {
-        void (killPromise ?? Promise.resolve()).finally(() => {
-          let output = chunks.join("")
-          if (timedOut) output += `\n[runWorkflowBashAsync timed out after ${timeoutMs}ms; signal=${signal ?? "none"}]`
-          else if (code === null && signal !== null)
-            output += `\n[runWorkflowBashAsync terminated by signal=${signal}]`
-          finish({ status: timedOut ? -1 : (code ?? -1), output })
-        })
+        if (timedOut) return
+        let output = chunks.join("")
+        if (code === null && signal !== null) output += `\n[runWorkflowBashAsync terminated by signal=${signal}]`
+        finish({ status: code ?? -1, output })
       })
     })
   } finally {
