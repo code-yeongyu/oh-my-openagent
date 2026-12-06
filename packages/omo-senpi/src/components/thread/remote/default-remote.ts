@@ -1,6 +1,13 @@
-import { createLazyRemoteSurface } from "../../remote/port/lazy-remote"
-import type { RemoteSender } from "../../remote/types"
-import type { AliasRegistry, RemoteThreadSurface, SessionProjector } from "./ports"
+import { createLazyRemoteSurface, type RemoteSender } from "../../remote/lazy"
+import type { AliasRegistry, HolderMemory, RemoteThreadSurface, SessionProjector } from "./ports"
+
+/** The agent dir's holder memory (#15277), from the thread client sidecar on first use, so `omo.js` carries none of it. */
+function agentHolderMemory(env: SignIn["env"], log?: (line: string) => void): HolderMemory {
+  let memory: Promise<HolderMemory> | undefined
+  const open = () =>
+    (memory ??= import("#omo-thread-client-runtime").then((runtime) => runtime.agentHolderMemory(env, log)))
+  return { load: async () => (await open()).load(), save: (rows) => void open().then((opened) => opened.save(rows)) }
+}
 
 type SignIn = {
   readonly env: Readonly<Record<string, string | undefined>>
@@ -30,7 +37,7 @@ export function createDefaultRemoteSurface(options: {
   /** The engine's own projector (`senpi-projector.ts`), passed in so this module, which the thread SDK also imports, loads no senpi. */
   readonly loadProjector?: () => Promise<SessionProjector>
 }): RemoteThreadSurface {
-  return createLazyRemoteSurface({
+  const surface = createLazyRemoteSurface({
     version: options.version,
     sender: options.sender,
     loadRuntime: () => import("#omo-thread-client-runtime"),
@@ -43,6 +50,7 @@ export function createDefaultRemoteSurface(options: {
     ...(options.permissionPreset === undefined ? {} : { permissionPreset: options.permissionPreset }),
     ...(options.loadProjector === undefined ? {} : { loadProjector: options.loadProjector }),
   })
+  return { ...surface, lastHolders: agentHolderMemory(process.env, options.log) }
 }
 
 /**
@@ -54,10 +62,11 @@ export function createAccountRemoteSurface(
   options: SignIn & { readonly version: string; readonly sender: RemoteSender },
 ): RemoteThreadSurface {
   const { version, sender, ...signIn } = options
-  return createLazyRemoteSurface({
+  const surface = createLazyRemoteSurface({
     version,
     sender,
     loadRuntime: () => import("#omo-thread-client-runtime"),
     loadAliasRegistry: () => loadServiceAliasRegistry(signIn),
   })
+  return { ...surface, lastHolders: agentHolderMemory(signIn.env, signIn.log) }
 }

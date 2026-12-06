@@ -3,9 +3,9 @@ import { describe, expect, test } from "bun:test"
 // The public @code-yeongyu/senpi export map exposes neither ToolSearchService nor the search
 // engine, so this test drives the installed package's compiled dist file directly: the
 // catalog eligibility under test is shipped code.
-import { ToolSearchService } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/builtin/tool-search/service.js"
-import type { ToolInfo } from "../../../node_modules/@code-yeongyu/senpi/dist/core/extensions/types.js"
+import { type ToolInfo, ToolSearchService } from "@code-yeongyu/senpi/extension-host"
 
+import { threadToolParamSchemas } from "./contracts"
 import { THREAD_FAMILY_PROMPT_GUIDELINES, THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "./metadata"
 
 const THREAD_TOOL_NAMES = [
@@ -97,6 +97,22 @@ describe("thread family metadata shape", () => {
       expect(THREAD_TOOL_EXPOSURE).toBe("eval")
       expect("searchKeywords" in entry, entry.name).toBe(false)
     }
+  })
+
+  test("#given every thread tool's description, field docs and the family guidelines #when scanned #then none offers a thread id prefix as an address", () => {
+    // #15221 decision 6 / acceptance 9: ids created within ~65 s share their first 8 hex characters, so the resolver
+    // keeps prefixes for people at the CLI while model-facing text names only the thread value, an alias or a name.
+    const texts: string[] = [THREAD_FAMILY_PROMPT_GUIDELINES, ...THREAD_TOOL_METADATA.map((entry) => entry.description)]
+    const collect = (node: unknown): void => {
+      if (typeof node !== "object" || node === null) return
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "description" && typeof value === "string") texts.push(value)
+        else collect(value)
+      }
+    }
+    collect(threadToolParamSchemas)
+
+    expect(texts.filter((text) => /first 8|\bprefix\b/i.test(text))).toEqual([])
   })
 
   test("the family policy lives in exactly one guidelines entry", () => {

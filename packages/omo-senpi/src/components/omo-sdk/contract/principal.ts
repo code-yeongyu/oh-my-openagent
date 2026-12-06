@@ -9,8 +9,17 @@ export type PrincipalKind = (typeof PRINCIPAL_KINDS)[number]
 
 const closed = { additionalProperties: false } as const
 
-const PersonPrincipal = Type.Object({ kind: Type.Literal("person"), uid: Type.Integer({ minimum: 0 }) }, closed)
-const ScriptPrincipal = Type.Object({ kind: Type.Literal("script"), uid: Type.Integer({ minimum: 0 }) }, closed)
+// An OS account is a POSIX uid, or on Windows (no uids) the account SID: a string, so it never equals any uid.
+const Uid = Type.Integer({ minimum: 0 })
+const Sid = Type.String({ pattern: "^S-1-5-\\d+(?:-\\d+)*$" })
+const PersonPrincipal = Type.Union([
+  Type.Object({ kind: Type.Literal("person"), uid: Uid }, closed),
+  Type.Object({ kind: Type.Literal("person"), sid: Sid }, closed),
+])
+const ScriptPrincipal = Type.Union([
+  Type.Object({ kind: Type.Literal("script"), uid: Uid }, closed),
+  Type.Object({ kind: Type.Literal("script"), sid: Sid }, closed),
+])
 const ConnectorPrincipal = Type.Object(
   { kind: Type.Literal("connector"), binding: Type.String({ minLength: 1 }) },
   closed,
@@ -32,9 +41,9 @@ export const Principal = Type.Union([
 export type OmoPrincipal = Readonly<Static<typeof Principal>>
 
 export const PRINCIPAL_ID = {
-  person: "uid",
-  script: "uid",
-  connector: "binding",
-  session: "session_id",
-  service: undefined,
-} as const satisfies Readonly<Record<PrincipalKind, string | undefined>>
+  person: ["uid", "sid"],
+  script: ["uid", "sid"],
+  connector: ["binding"],
+  session: ["session_id"],
+  service: [],
+} as const satisfies Readonly<Record<PrincipalKind, readonly string[]>>

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { conformanceProblems } from "./conformance"
-import { built, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
+import { built, builtRows, CONTEXT, headScenarios, open, pair, run, scenario } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { rows } from "./gate-fixture"
@@ -13,8 +13,8 @@ import { rowProblems, type Row } from "./schema"
 // well-formed terminal event, last; coverage compares effects with the matcher's semantics; a pure row touches nothing.
 
 const host = (op: string, args: Record<string, unknown> = {}): ObservedCall => ({ port: "host", op, args })
-const withLocate = (change: Partial<Row>): Row[] =>
-  rows.map((row) => (row.id === "threads.locate" ? { ...built, ...change } : row))
+// Sequence/stream controls exercise this single fake member. registry.test.ts and the parity gate run the real tree.
+const withLocate = (change: Partial<Row>): Row[] => [{ ...built, ...change }]
 const problems = async (runs: readonly ScenarioRun[], target: readonly Row[]) =>
   conformanceProblems(target, open, await runEffectScenarios(target, runs), CONTEXT)
 
@@ -97,10 +97,9 @@ describe("the success discriminator and step shapes (review 6062344773)", () => 
       ],
     }
     expect(
-      tableProblems(withLocate({}), [
-        stepped,
-        scenario("all-scope", true),
-        scenario("other-device", undefined, "other_device"),
+      tableProblems(builtRows, [
+        ...[stepped, scenario("all-scope", true), scenario("other-device", undefined, "other_device")],
+        ...headScenarios,
       ]),
     ).toEqual([
       "scenario threads.locate/by-id step 2: a refusal scenario names its code",

@@ -64,6 +64,8 @@ export type SessionControl = {
   readonly readEntryPage?: (read: {
     readonly max_bytes?: number
     readonly cursor?: string
+    /** The newest messages a first read's window holds (`limit`), default 60. */
+    readonly window?: number
   }) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
   /**
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):
@@ -107,6 +109,11 @@ export function refuse(
   details?: Readonly<Record<string, unknown>>,
 ): ControlRefusal {
   return new ControlRefusal(threadToolFailure(code, message, next, details))
+}
+
+/** A control's typed refusal carrying a failure refusal() made, as it is, so its template provenance reaches the receipt. */
+export function refuseWith(failure: ThreadToolFailure): ControlRefusal {
+  return new ControlRefusal(failure)
 }
 
 export function controlRefusalOf(error: unknown): ThreadToolFailure | undefined {

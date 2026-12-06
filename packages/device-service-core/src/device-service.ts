@@ -4,6 +4,7 @@ import { SOCKET_FILE } from "./local-api/access.ts"
 import { connectLocalApi, type ConnectOptions, type LocalApiClient } from "./local-api/client.ts"
 import { ENDPOINT_FILE } from "./local-api/transport.ts"
 import { connectLocalBackground } from "./background-transport.ts"
+import { DEVICE_IDENTITY_FILE, processAlive } from "./background-setup.ts"
 import { markNotSent, NotSentError, olderThanWakeMinimum } from "./not-sent-error.ts"
 import type { ListingResult, ListingRevision } from "./local-api/client-assembly.ts"
 import type {
@@ -27,11 +28,13 @@ import { minimumInEffect, type MinimumsOption } from "./minimum-in-effect.ts"
 import { compareVersions } from "./release/version.ts"
 import { deviceServiceStateDir } from "./state-dir.ts"
 import { engineEndpointOf, engineEndpointsOf, type EngineEndpoints } from "./engine-endpoint.ts"
-import { deadlineTimerOf, realTimers, type Timers } from "./timers.ts"
+import { deadlineTimerOf, realTimers, withDeadline, type Timers } from "./timers.ts"
 
 // A host sends no command state at all for a route it does not list toward a sender it does not grant (docs/local-api.md
 // "Delegated commands"), so the client bounds its own wait.
 const ENDPOINT_COMMAND_WAIT_MS = 120_000
+// omo#13427: sessions.list only bounds the initial query_id ACK; bound the round itself so a stalled round never hangs.
+const LISTING_ROUND_WAIT_MS = 35_000
 
 function sendToEndpoint(
   client: LocalApiClient,
@@ -138,6 +141,13 @@ export type { AttachEnd, CommandResult, RemoteAttach, RemoteAttachEvent } from "
 export { UnsettledCommandError } from "./unsettled-command.ts"
 
 export { DEVICE_SERVICE_STATE_DIR_ENV, deviceServiceStateDir } from "./state-dir.ts"
+export {
+  type BackgroundSetup,
+  clearBackgroundSetup,
+  readBackgroundSetup,
+  recordBackgroundSetup,
+  type SetupFailureCode,
+} from "./background-setup.ts"
 // The clock seam, here too so a local-only caller takes it without the package barrel (which reaches the release fetch).
 export { realTimers, type Timers } from "./timers.ts"
 
@@ -161,15 +171,6 @@ const readRecord = (path: string): Record<string, unknown> | undefined => {
   }
 }
 
-const processAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
-
 /**
  * Why a state dir has no service endpoint (#14172), read from the files the service keeps there (relayd docs
  * device-service.md, "State directory"):
@@ -180,7 +181,7 @@ const processAlive = (pid: number): boolean => {
  *   does not bring it back.
  */
 export function deviceServiceAbsence(stateDir: string, nowMs: number): "not_installed" | "restarting" | "not_running" {
-  if (!existsSync(join(stateDir, "device-identity.json"))) return "not_installed"
+  if (!existsSync(join(stateDir, DEVICE_IDENTITY_FILE))) return "not_installed"
   const update = readRecord(join(stateDir, "update", "update.json"))
   if (
     update !== undefined &&
@@ -221,6 +222,10 @@ export type DeviceService = {
   /** Hands the signed-in device and its keys (base64 PKCS#8 DER) to the service; never logged or echoed. */
   readonly adopt: (credential: DeviceCredential) => Promise<DeviceRef>
   readonly registerEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: withdraws one registered agent dir; the directory itself is never touched. */
+  readonly unregisterEndpoints: (agentDir: string) => Promise<void>
+  /** omo#15665: the registered agent dirs (`endpoints.list`, 0.1.35+); an older service answers `unknown_type`. */
+  readonly endpoints: () => Promise<readonly string[]>
   /** The service forgets the device and reports signed_out; it keeps running. */
   readonly forget: () => Promise<void>
   readonly thisDevice: () => Promise<DeviceRef | null>
@@ -294,6 +299,8 @@ export type DeviceService = {
  * session.locate round trip toward a host that names it (decision 0018 amendment 2026-11-06, relay daemon #698).
  */
 export type EndpointCommandOptions = {
+  /** Starts the write after endpoint discovery. A caller can admit or cancel it without a lookup-to-send race. */
+  readonly dispatch?: <T>(write: () => Promise<T>) => Promise<T>
   readonly locate?: boolean
   /** The endpoint key an earlier command's result named: sent to as is, so no `session.endpoints` lookup runs. */
   readonly endpoint?: string
@@ -334,6 +341,12 @@ export const WAKE_MARK_MIN_SERVICE_VERSION: string | null = "0.1.31"
  * (omo-relay-daemon #393 part B and #692).
  */
 export const LOCATE_SINGLE_MIN_SERVICE_VERSION: string | null = "0.1.13"
+
+/**
+ * omo#15863: the first device service that names why it asks for sign-in (`detail.sign_in_reason`, omo-relay-daemon #1031)
+ * when a status.get asks for it. Older services refuse the unknown field, so below it status.get keeps today's bytes.
+ */
+export const SIGN_IN_REASON_MIN_SERVICE_VERSION = "0.1.31"
 
 const serviceAtLeast = (serviceVersion: string, minimum: string | null): boolean =>
   minimum !== null && compareVersions(serviceVersion, minimum) >= 0
@@ -382,6 +395,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     client.welcome.service_version,
     minimumInEffect(options.minimums, "singleLocate", LOCATE_SINGLE_MIN_SERVICE_VERSION),
   )
+  const listRows = newestRowsListing(client)
   return {
     serviceVersion: client.welcome.service_version,
     carriesWakeMark,
@@ -389,7 +403,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     takesSingleLocate,
     capabilities: client.welcome.capabilities,
     initialStatus: client.welcome.state,
-    status: () => client.request("status.get", {}),
+    status: () =>
+      client.request(
+        "status.get",
+        serviceAtLeast(client.welcome.service_version, SIGN_IN_REASON_MIN_SERVICE_VERSION)
+          ? { sign_in_reason: true }
+          : {},
+      ),
     watchStatus: async (listener) => {
       const stop = client.onEvent((event) => {
         if (event.kind === "status.changed") listener(event.status)
@@ -422,12 +442,22 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     registerEndpoints: async (agentDir) => {
       await client.request("endpoints.register", { agent_dir: agentDir })
     },
+    unregisterEndpoints: async (agentDir) => {
+      await client.request("endpoints.unregister", { agent_dir: agentDir })
+    },
+    endpoints: async () => (await client.request("endpoints.list", {})).agent_dirs,
     forget: async () => {
       await client.request("device.forget", {})
     },
     thisDevice: async () => (await client.request("device.info", {})).device,
     devices: async () => (await client.request("devices.list", {})).devices,
-    sessions: newestRowsListing(client),
+    sessions: (filter, onRevision) =>
+      withDeadline(
+        listRows(filter, onRevision),
+        timers,
+        LISTING_ROUND_WAIT_MS,
+        () => new LocalApiError("request_timeout", "listing round timed out"),
+      ),
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
       const attached = await openAttach(client, device, sessionId, timers)
@@ -446,33 +476,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       // connection, a refusal) dispatched nothing: it is marked not_sent, unlike a timeout after sending.
       const started = timers.now()
       let endpoint = options?.endpoint
+      const lookupTimeout = () =>
+        new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
       if (endpoint === undefined) {
         const lookup = engineEndpointOf(client, device)
         // omo#14130 review round 5 (L1): a caller's waitMs bounds the lookup itself, not only what follows it.
         const waitMs = options?.waitMs
-        const bounded =
-          waitMs === undefined
-            ? lookup
-            : new Promise<Awaited<typeof lookup>>((resolve, reject) => {
-                const cancel = timers.after(waitMs, () =>
-                  reject(
-                    new NotSentError(
-                      "request_timeout",
-                      "the wait ran out during the endpoint lookup; nothing was sent",
-                    ),
-                  ),
-                )
-                lookup.then(
-                  (answer) => {
-                    cancel()
-                    resolve(answer)
-                  },
-                  (error: unknown) => {
-                    cancel()
-                    reject(error)
-                  },
-                )
-              })
+        const bounded = waitMs === undefined ? lookup : withDeadline(lookup, timers, waitMs, lookupTimeout)
         try {
           endpoint = await bounded
         } catch (error) {
@@ -481,10 +491,11 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       }
       // omo#14130 review round 3 (M1): a caller's waitMs covers the lookup too; spent by it, nothing is sent.
       const waitMs = options?.waitMs === undefined ? undefined : options.waitMs - (timers.now() - started)
-      if (waitMs !== undefined && waitMs <= 0)
-        throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
+      if (waitMs !== undefined && waitMs <= 0) throw lookupTimeout()
+      const target = endpoint
+      const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
       return {
-        ...(await sendToEndpoint(client, device, endpoint, rpc, options?.locate === true, timers, waitMs)),
+        ...(await (options?.dispatch === undefined ? write() : options.dispatch(write))),
         endpoint,
       }
     },
