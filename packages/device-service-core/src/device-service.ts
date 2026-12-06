@@ -33,6 +33,28 @@ import { deadlineTimerOf, realTimers, type Timers } from "./timers.ts"
 // A host sends no command state at all for a route it does not list toward a sender it does not grant (docs/local-api.md
 // "Delegated commands"), so the client bounds its own wait.
 const ENDPOINT_COMMAND_WAIT_MS = 120_000
+// omo#13427: sessions.list only bounds the initial query_id ACK in the local API client; bound the round itself so one
+// stalled device or wedged round can never hang thread_send / thread_read indefinitely.
+const LISTING_ROUND_WAIT_MS = 35_000
+
+function withDeadline<T>(work: Promise<T>, timers: Timers, waitMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cancel = timers.after(waitMs, () => {
+      work.catch(() => undefined)
+      reject(new LocalApiError("request_timeout", message))
+    })
+    work.then(
+      (value) => {
+        cancel()
+        resolve(value)
+      },
+      (error: unknown) => {
+        cancel()
+        reject(error)
+      },
+    )
+  })
+}
 
 function sendToEndpoint(
   client: LocalApiClient,
@@ -393,6 +415,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     client.welcome.service_version,
     minimumInEffect(options.minimums, "singleLocate", LOCATE_SINGLE_MIN_SERVICE_VERSION),
   )
+  const listRows = newestRowsListing(client)
   return {
     serviceVersion: client.welcome.service_version,
     carriesWakeMark,
@@ -448,7 +471,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     },
     thisDevice: async () => (await client.request("device.info", {})).device,
     devices: async () => (await client.request("devices.list", {})).devices,
-    sessions: newestRowsListing(client),
+    sessions: (filter, onRevision) =>
+      withDeadline(
+        listRows(filter, onRevision),
+        timers,
+        LISTING_ROUND_WAIT_MS,
+        "the session listing round did not finish in time",
+      ),
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
       const attached = await openAttach(client, device, sessionId, timers)

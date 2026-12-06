@@ -102,6 +102,8 @@ const ENDED_COMMAND_WAIT_MS = 30_000
 // How long a command on a live attach waits for its final state: the same bound an endpoint command has, since a host
 // sends no state at all for a command it lost. A caller with a shorter budget (a read) passes its own `waitMs`.
 const ATTACH_COMMAND_WAIT_MS = 120_000
+// omo#13427: session.read only bounds the initial query_id ACK; bound the page wait too so a stalled read never hangs.
+const ATTACH_READ_WAIT_MS = 30_000
 
 // The sender ledger's progress states (local API command_state): every other state ends the command.
 export const PROGRESS_STATES: ReadonlySet<CommandStateEvent["state"]> = new Set([
@@ -284,9 +286,25 @@ export function openAttach(
               })
           }),
         read: (options = {}) =>
-          client.read(attach, {
-            ...(options.before === undefined ? {} : { before_entry_id: options.before }),
-            ...(options.tail === undefined ? {} : { tail: options.tail }),
+          new Promise<ReadPage>((resolve, reject) => {
+            const work = client.read(attach, {
+              ...(options.before === undefined ? {} : { before_entry_id: options.before }),
+              ...(options.tail === undefined ? {} : { tail: options.tail }),
+            })
+            const cancel = timers.after(ATTACH_READ_WAIT_MS, () => {
+              work.catch(() => undefined)
+              reject(new LocalApiError("request_timeout", "the session read did not finish in time"))
+            })
+            work.then(
+              (page) => {
+                cancel()
+                resolve(page)
+              },
+              (error: unknown) => {
+                cancel()
+                reject(error)
+              },
+            )
           }),
         detach: async () => {
           try {

@@ -32,9 +32,20 @@ export function releasedOnAbort(remote: RemoteThreadSurface): RemoteThreadSurfac
       const settled = await unlessAborted(sent, signal)
       return settled === undefined ? { kind: "uncertain", reason: "cancelled" } : settled.value
     }
+    const wake: RemoteThreadSurface["sessions"]["wake"] =
+      port.wake === undefined
+        ? undefined
+        : async (device, durableId, rpc) => {
+            const sent = callMutation(port.wake!, device, durableId, rpc)
+            const signal = callSignal()
+            if (signal === undefined) return await sent
+            const settled = await unlessAborted(sent, signal)
+            return settled === undefined ? { kind: "uncertain", reason: "cancelled" } : settled.value
+          }
     sessions = {
       ...port,
       sessionCommand: preparesMutation(sessionCommand),
+      ...(wake === undefined ? {} : { wake: preparesMutation(wake) }),
       endpointCommand: async (device, rpc, options) => {
         if (rpc.type !== "open_session") return await port.endpointCommand(device, rpc, options)
         // execute races the caller, not the owned connection. Its finally closes only on the actual reply.
