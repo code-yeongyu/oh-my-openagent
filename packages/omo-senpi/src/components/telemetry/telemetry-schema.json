@@ -1,7 +1,7 @@
 {
   "artifact_format": 1,
   "product": "omo-senpi",
-  "schema_version": 4,
+  "schema_version": 5,
   "proto_tag": "v1.7.0",
   "identity": "install",
   "relay": true,
@@ -762,7 +762,7 @@
         "min": 0,
         "max": 1000000000,
         "required": false,
-        "posthog_name": "custom_category_count"
+        "posthog_name": "user_category_count"
       },
       "omo.native_delivered": {
         "type": "boolean",
@@ -1023,7 +1023,7 @@
           "session_start"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "reason"
       },
       "session.id": {
         "type": "string",
@@ -1330,7 +1330,7 @@
           "unknown"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "start_reason"
       },
       "omo.stats_status": {
         "type": "string",
@@ -2079,6 +2079,70 @@
         "required": false,
         "posthog_name": "non_eval_saved_round_trips"
       },
+      "omo.non_eval_wave_size_b1": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b1"
+      },
+      "omo.non_eval_wave_size_b2": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b2"
+      },
+      "omo.non_eval_wave_size_b3": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b3"
+      },
+      "omo.non_eval_wave_size_b4": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b4"
+      },
+      "omo.non_eval_wave_size_b5": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b5"
+      },
+      "omo.non_eval_wave_size_b6": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b6"
+      },
+      "omo.non_eval_wave_size_b7": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b7"
+      },
+      "omo.non_eval_wave_size_b8": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b8"
+      },
       "omo.non_eval_waves_multi": {
         "type": "number",
         "min": 0,
@@ -2315,7 +2379,7 @@
       "omo.prompt.is_real_user": {
         "type": "boolean",
         "required": false,
-        "posthog_name": "is_real_user"
+        "posthog_name": "is_real_user_prompt"
       },
       "omo.prompt_length_bucket": {
         "type": "string",
@@ -2365,7 +2429,7 @@
           "skill_name_only"
         ],
         "required": false,
-        "posthog_name": "suppression_cause"
+        "posthog_name": "suppression_reason"
       },
       "session.id": {
         "type": "string",
@@ -2387,6 +2451,45 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "configured_provider_count"
+      },
+      "omo.connected_account_count": {
+        "type": "string",
+        "values": [
+          "alibaba-token-plan",
+          "alibaba-token-plan-cn",
+          "anthropic",
+          "anthropic-api",
+          "anthropic-subscription",
+          "bailian-coding-plan",
+          "chatgpt-subscription",
+          "claude-sdk-oauth",
+          "deepseek",
+          "google",
+          "google-vertex",
+          "github-copilot",
+          "kimi-coding",
+          "kimi-for-coding",
+          "moonshotai",
+          "openai",
+          "openai-codex",
+          "opencode",
+          "opencode-go",
+          "qwen-token-plan",
+          "qwen-token-plan-cn",
+          "vercel",
+          "xai",
+          "xiaomi",
+          "zai",
+          "zai-coding-cn",
+          "zai-coding-plan",
+          "custom"
+        ],
+        "list": {
+          "counted": true,
+          "max_items": 64
+        },
+        "required": false,
+        "posthog_name": "connected_account_count"
       },
       "omo.cpu_count": {
         "type": "number",
@@ -2523,6 +2626,45 @@
         "required": false,
         "posthog_name": "provider_count"
       },
+      "omo.providers": {
+        "type": "string",
+        "values": [
+          "alibaba-token-plan",
+          "alibaba-token-plan-cn",
+          "anthropic",
+          "anthropic-api",
+          "anthropic-subscription",
+          "bailian-coding-plan",
+          "chatgpt-subscription",
+          "claude-sdk-oauth",
+          "deepseek",
+          "google",
+          "google-vertex",
+          "github-copilot",
+          "kimi-coding",
+          "kimi-for-coding",
+          "moonshotai",
+          "openai",
+          "openai-codex",
+          "opencode",
+          "opencode-go",
+          "qwen-token-plan",
+          "qwen-token-plan-cn",
+          "vercel",
+          "xai",
+          "xiaomi",
+          "zai",
+          "zai-coding-cn",
+          "zai-coding-plan",
+          "custom"
+        ],
+        "list": {
+          "counted": false,
+          "max_items": 64
+        },
+        "required": false,
+        "posthog_name": "providers"
+      },
       "omo.session.role": {
         "type": "string",
         "values": [
@@ -2550,7 +2692,15 @@
           "fork"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "reason"
+      },
+      "omo.utc_offset_minutes": {
+        "type": "number",
+        "integer": true,
+        "min": -720,
+        "max": 840,
+        "required": false,
+        "posthog_name": "utc_offset_minutes"
       },
       "session.id": {
         "type": "string",
@@ -2592,7 +2742,8 @@
         "integer": true,
         "min": 0,
         "max": 10000000000,
-        "required": false
+        "required": false,
+        "posthog_name": "cost_1e4"
       },
       "omo.custom_model_turns": {
         "type": "number",
@@ -3469,7 +3620,8 @@
         "integer": true,
         "min": 0,
         "max": 10000000000,
-        "required": true
+        "required": true,
+        "posthog_name": "cost_1e4"
       },
       "omo.model_id": {
         "type": "string",
@@ -4083,5 +4235,22 @@
       }
     }
   },
-  "sha256": "50a2c1c9012a9d6f829d63e7b0f465e0f33e5b4d88a9c3f32832cc33085703cb"
+  "joined_properties": {
+    "omo.parallelism_summary": {
+      "non_eval_wave_size_histogram": {
+        "from": [
+          "omo.non_eval_wave_size_b1",
+          "omo.non_eval_wave_size_b2",
+          "omo.non_eval_wave_size_b3",
+          "omo.non_eval_wave_size_b4",
+          "omo.non_eval_wave_size_b5",
+          "omo.non_eval_wave_size_b6",
+          "omo.non_eval_wave_size_b7",
+          "omo.non_eval_wave_size_b8"
+        ],
+        "separator": ":"
+      }
+    }
+  },
+  "sha256": "ee3e4734db1c55dad5c12258fb5c4f1b37afb6a294e7f3f184f832844dbabc9d"
 }
