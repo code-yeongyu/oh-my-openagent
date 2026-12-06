@@ -1797,6 +1797,7 @@
     "packages/omo-senpi/src/components/task/category-config-generation.ts",
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts",
     "packages/omo-senpi/src/components/task/child-parent-wiring.ts",
+    "packages/omo-senpi/src/components/task/cmux-notify.ts",
     "packages/omo-senpi/src/components/task/commands.ts",
     "packages/omo-senpi/src/components/task/completion-bridge.ts",
     "packages/omo-senpi/src/components/task/config-generation-store.ts",

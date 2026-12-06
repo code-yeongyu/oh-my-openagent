@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join, relative, sep } from "node:path"
 import { pathToFileURL } from "node:url"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const repoRoot = join(import.meta.dir, "..")
 const buildCore: unknown = await import(
@@ -41,7 +42,7 @@ const git = (cwd: string, ...args: string[]) => {
   return result.stdout
 }
 
-describe("release-state staging of the committed Senpi bundles", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state staging of the committed Senpi bundles", () => {
   test("stages every bundle build-extension.mjs rewrites, and no gitignored staged runtime", () => {
     const outputs = bundleOutputs()
     const root = mkdtempSync(join(tmpdir(), "omo-release-state-"))
