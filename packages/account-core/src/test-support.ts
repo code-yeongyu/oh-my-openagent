@@ -45,6 +45,18 @@ export async function temporaryHome() {
   return home
 }
 
+// A refresh child gets no secret and no inherited environment, only the variables an OS-started process always has. On
+// Windows that includes SystemRoot and WINDIR, which the system's own libraries (Winsock, the crypto providers) read. On a
+// CI runner the two tests whose children lacked them took 8.2 s and over 10 s, the one whose child inherited the full
+// environment 0.2 s, and the 10 s one was killed at its deadline (#16323).
+const WINDOWS_SYSTEM_KEYS = ["SystemRoot", "SystemDrive", "WINDIR", "PATHEXT", "ComSpec"] as const
+
+export function childEnv(home: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: home, USERPROFILE: home }
+  if (process.platform === "win32") for (const key of WINDOWS_SYSTEM_KEYS) env[key] = process.env[key]
+  return env
+}
+
 let noProxyHolders = 0
 let noProxyBefore: string | undefined
 
