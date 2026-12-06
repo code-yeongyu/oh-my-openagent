@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Release contract (#15513): while a pinned release waits for its release-state PR, `dev` keeps moving. A PR that turns
@@ -81,8 +82,7 @@ function run(input: Case) {
     cwd: root,
     encoding: "utf8",
     timeout: 30_000,
-    env: {
-      PATH: process.env.PATH ?? "",
+    env: hermeticBashEnv(join(root, "tmp"), {
       GH_CALLS: ghCalls,
       STATE: root,
       CHECK: input.check ?? "FAILURE",
@@ -97,7 +97,7 @@ function run(input: Case) {
       VERSION: "9.9.9",
       GITHUB_OUTPUT: output,
       GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
-    },
+    }),
   })
   if (result.error) throw result.error
   return {
@@ -109,36 +109,48 @@ function run(input: Case) {
 }
 
 describe("publish.yml release-state refresh while waiting (#15513)", () => {
-  test("#when a check fails after dev moved past the landing's base #then the PR is disarmed and regenerated, not refused", () => {
-    const result = run({ check: "FAILURE" })
-    expect(result.status, result.output).toBe(0)
-    expect(result.outputs).toContain("refresh=true\n")
-    expect(result.outputs).not.toContain("release_sha=")
-    expect(result.armed).toBe(false)
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#when a check fails after dev moved past the landing's base #then the PR is disarmed and regenerated, not refused",
+    () => {
+      const result = run({ check: "FAILURE" })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs).toContain("refresh=true\n")
+      expect(result.outputs).not.toContain("release_sha=")
+      expect(result.armed).toBe(false)
+    },
+  )
 
-  test("#when the PR turns conflicting after dev moved #then it is regenerated, not refused", () => {
-    const result = run({ check: "SUCCESS", conflicting: true })
-    expect(result.status, result.output).toBe(0)
-    expect(result.outputs).toContain("refresh=true\n")
-    expect(result.armed).toBe(false)
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#when the PR turns conflicting after dev moved #then it is regenerated, not refused",
+    () => {
+      const result = run({ check: "SUCCESS", conflicting: true })
+      expect(result.status, result.output).toBe(0)
+      expect(result.outputs).toContain("refresh=true\n")
+      expect(result.armed).toBe(false)
+    },
+  )
 
-  test("#when a check fails on the base the landing was built on #then it is the PR's own failure and refuses", () => {
-    const result = run({ check: "FAILURE", devHead: BUILT_ON })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain("Release-state PR #77 has failing checks; refusing to publish npm packages.")
-    expect(result.outputs).not.toContain("refresh=true")
-    expect(result.armed).toBe(false)
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#when a check fails on the base the landing was built on #then it is the PR's own failure and refuses",
+    () => {
+      const result = run({ check: "FAILURE", devHead: BUILT_ON })
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("Release-state PR #77 has failing checks; refusing to publish npm packages.")
+      expect(result.outputs).not.toContain("refresh=true")
+      expect(result.armed).toBe(false)
+    },
+  )
 
-  test("#when the last round goes stale again #then it refuses and names the moving base", () => {
-    const result = run({ check: "FAILURE", refreshAllowed: false })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain("went stale again")
-    expect(result.outputs).not.toContain("refresh=true")
-    expect(result.armed).toBe(false)
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#when the last round goes stale again #then it refuses and names the moving base",
+    () => {
+      const result = run({ check: "FAILURE", refreshAllowed: false })
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("went stale again")
+      expect(result.outputs).not.toContain("refresh=true")
+      expect(result.armed).toBe(false)
+    },
+  )
 
   test("#then the job declares a bounded chain of refresh rounds that ends in a refusing round", () => {
     expect(publishSteps.length).toBeGreaterThanOrEqual(2)
