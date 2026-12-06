@@ -476,20 +476,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       // connection, a refusal) dispatched nothing: it is marked not_sent, unlike a timeout after sending.
       const started = timers.now()
       let endpoint = options?.endpoint
+      const lookupTimeout = () =>
+        new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
       if (endpoint === undefined) {
         const lookup = engineEndpointOf(client, device)
         // omo#14130 review round 5 (L1): a caller's waitMs bounds the lookup itself, not only what follows it.
         const waitMs = options?.waitMs
-        const bounded =
-          waitMs === undefined
-            ? lookup
-            : withDeadline(
-                lookup,
-                timers,
-                waitMs,
-                () =>
-                  new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent"),
-              )
+        const bounded = waitMs === undefined ? lookup : withDeadline(lookup, timers, waitMs, lookupTimeout)
         try {
           endpoint = await bounded
         } catch (error) {
@@ -498,8 +491,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       }
       // omo#14130 review round 3 (M1): a caller's waitMs covers the lookup too; spent by it, nothing is sent.
       const waitMs = options?.waitMs === undefined ? undefined : options.waitMs - (timers.now() - started)
-      if (waitMs !== undefined && waitMs <= 0)
-        throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
+      if (waitMs !== undefined && waitMs <= 0) throw lookupTimeout()
       const target = endpoint
       const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
       return {
