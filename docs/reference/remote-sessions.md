@@ -34,6 +34,10 @@ omo remote interrupt <session> [--json]   # stop the session's running turn
 omo remote close <session> [--force] [--json]  # end the session on its device; --force also drops messages it has not read
 ```
 
+With `remote topic watch`, each subscriber reads independently from its own `--after` sequence
+(`afterSeq` in the SDK). omo keeps no subscriber state and neither counts nor limits subscribers.
+Save the last sequence yourself to resume; stopping one watch does not stop another.
+
 `open` requires `--project` to name the working folder on the target device. Without it the command reports
 `invalid_arguments` and does not create a session in the service's working directory.
 

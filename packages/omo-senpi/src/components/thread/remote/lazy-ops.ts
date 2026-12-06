@@ -82,8 +82,12 @@ export const createRelayTransport = (
 }
 
 /** The control of a thread on another device, from the sidecar; its identity is the listing row's key (as the sidecar's), read with no load. */
-export const createRelayControl = (remote: RemoteThreadSurface, row: RemoteSessionRow): SessionControl => {
-  const built = runtime().then((loaded) => loaded.createRelayControl(remote, row))
+export const createRelayControl = (
+  remote: RemoteThreadSurface,
+  row: RemoteSessionRow,
+  waitTimers?: Parameters<Runtime["createRelayControl"]>[2],
+): SessionControl => {
+  const built = runtime().then((loaded) => loaded.createRelayControl(remote, row, waitTimers))
   return {
     thread_id: rowKey(row),
     device: row.device,

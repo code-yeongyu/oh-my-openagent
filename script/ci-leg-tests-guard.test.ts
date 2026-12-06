@@ -158,7 +158,7 @@ describe("a leg that skipped tests on purpose", () => {
     expect(result.summary).toContain("web or docs only")
   })
 
-  test("#given a generated release merge whose version bumps touch runtime paths #then the skipped legs pass instead of reddening the release", () => {
+  test("#given a generated release merge that skipped heavy work despite requiring a full matrix #then the skipped leg fails", () => {
     const result = runLeg({
       outcomes: ["skipped", "skipped"],
       os: "windows-latest",
@@ -166,9 +166,8 @@ describe("a leg that skipped tests on purpose", () => {
       fullMatrix: "true",
     })
 
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("::notice title=tests intentionally not run::")
-    expect(result.stdout).not.toContain("ci:full-matrix")
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain("::error title=tests not run::")
   })
 })
 
@@ -181,7 +180,8 @@ describe("macOS status jobs forwarding combined-job outcomes", () => {
     ["install failed", "failure", "skipped skipped", "true", "true", "true", 1],
     ["only LSP ran", "failure", "success skipped", "true", "true", "true", 1],
     ["full matrix disabled", "skipped", "", "true", "false", "false", 0],
-    ["heavy work disabled", "skipped", "", "false", "true", "true", 0],
+    ["heavy work disabled despite required matrix", "skipped", "", "false", "true", "true", 1],
+    ["a skipped required job cannot report passing steps", "skipped", "success", "false", "true", "true", 1],
     ["unexpected skip", "skipped", "", "true", "true", "true", 1],
     ["classification missing", "skipped", "", "", "", "", 1],
     ["both source jobs passed", "success success", "success success success", "true", "true", "true", 0],

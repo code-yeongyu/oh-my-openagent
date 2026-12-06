@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.99] - 2026-12-05
+
+### Changed
+
+- omo now runs on senpi 2026.12.5. A ChatGPT account you signed out of no longer
+  counts as a connected provider, and on macOS process checks no longer spawn `ps`. ([#16208](https://github.com/code-yeongyu/oh-my-openagent/pull/16208))
+
+### Added
+
+- The one-line installer writes a receipt beside the binary (`.omo-install.json`, with a `schema` field) as well as `~/.omo/install.json`, so each install has its own. A program that installs OmO into its own directory reads that one file to find the binary and its version; `docs/reference/omo-install-contract.md` says what it may rely on. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
+### Fixed
+
+- The install receipt states the running version after `omo update`: the standalone binary corrects a receipt that names it each time it starts. Before, the receipt kept the version from the day of the install. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+- `install.sh` writes a receipt that is valid JSON when the install path holds a quote, a backslash or a control character. ([#16196](https://github.com/code-yeongyu/oh-my-openagent/pull/16196))
+
 ## [5.1.96] - 2026-12-04
 
 ### Changed
