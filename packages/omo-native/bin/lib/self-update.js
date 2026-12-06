@@ -15,8 +15,8 @@ export function formatVersionChange(before, after) {
 /**
  * Resolves the version the running build's channel dist-tag names (the lookup `omo doctor` uses for
  * "Latest"), then prints and optionally runs the package-manager command that installs exactly that
- * version. `--help`/`-h` print the usage and an unknown flag exits 2, both before the registry lookup,
- * so neither can install anything (#9207). `--dry-run` and `--print` print the resolved command only.
+ * version. `--help`/`-h` print the usage and an unknown flag exits 2, both before the registry lookup
+ * and before any package manager is asked anything, so neither can install anything (#9207). `--dry-run` and `--print` print the resolved command only.
  * Already on the target, it says so and installs nothing. After a manager exit 0 it re-reads the installed version: one that did not
  * reach the target exits non-zero with the retry command, because the manager's own success does not
  * prove the install moved (#9198). An unreachable registry falls back to the unpinned channel spec.
@@ -37,6 +37,7 @@ export function formatVersionChange(before, after) {
  * @typedef {{ manager: string, command: string, argv: string[], env?: Record<string, string> }} UpdateTarget
  * @typedef {{
  *   resolveUpdate?: (targetVersion?: string) => UpdateTarget,
+ *   npmMajor?: () => number,
  *   fetchDistTags?: () => Record<string, unknown> | null,
  *   log?: (line: string) => void,
  *   error?: (line: string) => void,

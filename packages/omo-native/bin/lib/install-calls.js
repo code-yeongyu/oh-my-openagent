@@ -5,6 +5,7 @@
 // launcher loads it without a build step.
 
 import { runChild } from "./child-process.js"
+import { createUpdateResolver } from "./npm-allow-scripts.js"
 import { fetchNpmDistTagsSync } from "./npm-dist-tags.js"
 import {
   channelDistTagVersion,
@@ -14,7 +15,6 @@ import {
   readJson,
   releaseChannel,
   resolveSenpi,
-  updateTarget,
 } from "./package-paths.js"
 import { heldTarget, isLockFailure, LOCK_RETRY_DELAYS_MS } from "./update-lock.js"
 import { heldInstall } from "./update-held.js"
@@ -72,6 +72,7 @@ export function version(_input = {}, ports = {}) {
  * @typedef {import("./install-contract").InstallUpdate} InstallUpdate
  * @typedef {{
  *   resolveUpdate?: (targetVersion?: string) => UpdateTarget,
+ *   npmMajor?: () => number,
  *   fetchDistTags?: () => Record<string, unknown> | null,
  *   run?: (command: string, args: string[], options?: Record<string, unknown>) => Promise<ChildResult>,
  *   readInstalled?: () => Installed,
@@ -172,16 +173,15 @@ async function updateUntil(input, ports, signal) {
       },
     )
   }
+  const platform = ports.platform ?? process.platform
   const resolveUpdate =
-    ports.resolveUpdate ??
-    ((targetVersion) => updateTarget(undefined, undefined, undefined, undefined, undefined, targetVersion))
+    ports.resolveUpdate ?? createUpdateResolver({ root: ports.root, platform, npmMajor: ports.npmMajor })
   const fetchDistTags = ports.fetchDistTags ?? fetchNpmDistTagsSync
   const spawnChild = ports.run ?? runChild
   /** @type {NonNullable<UpdatePorts["run"]>} A child the call started is sent SIGTERM when the call stops. */
   const run = (command, args, spawnOptions) => spawnChild(command, args, { ...spawnOptions, signal })
   const readInstalled = ports.readInstalled ?? readInstalledVersion
   const env = ports.env ?? process.env
-  const platform = ports.platform ?? process.platform
   const sleep = ports.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   const progress = ports.onProgress ?? (() => {})
 
