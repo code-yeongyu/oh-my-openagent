@@ -83,6 +83,25 @@ export function createInMemoryTaskRecordStore(stateDir: string): InMemoryTaskRec
       if (next !== current) records.set(String(parseTaskId(taskId)), serialize(next))
       return next
     },
+    // Same fences as the file store; with no held target to work around, the terminal record replaces it.
+    markSpawnFailed(record, errorMessage = "spawn bookkeeping failed") {
+      const fresh = read(record.task_id)
+      if (fresh === null) return null
+      if (fresh.host_pid !== record.host_pid || fresh.notification.run_epoch !== record.notification.run_epoch) return fresh
+      if (fresh.status !== "pending" && fresh.status !== "running") return fresh
+      if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined) return fresh
+      const timestamp = new Date().toISOString()
+      const failed: TaskRecord = {
+        ...fresh,
+        status: "error",
+        residency_state: "disposed",
+        error_message: errorMessage,
+        terminal_at: timestamp,
+        updated_at: timestamp,
+      }
+      records.set(String(parseTaskId(record.task_id)), serialize(failed))
+      return failed
+    },
     load: read,
     list() {
       const ids = [...records.keys()].toSorted()
