@@ -183,7 +183,7 @@ export async function runWorkflowBashAsync(
           if (timedOut) output += `\n[runWorkflowBashAsync timed out after ${timeoutMs}ms; signal=${signal ?? "none"}]`
           else if (code === null && signal !== null)
             output += `\n[runWorkflowBashAsync terminated by signal=${signal}]`
-          finish({ status: code ?? -1, output })
+          finish({ status: timedOut ? -1 : (code ?? -1), output })
         })
       })
     })

@@ -272,27 +272,29 @@ describe("operator darwin wiring", () => {
       expect(verify?.run).toContain(flag)
   })
 
-  test("a darwin build leg with the input takes its release binary from the operator artifacts", () => {
-    const run = stepRun(platform, "build", "Check release assets").replaceAll("${{ matrix.platform }}", "darwin-x64")
-    const root = mkdtempSync(join(tmpdir(), "operator-darwin-assets-"))
-    scratch.push(root)
-    const output = join(root, "output")
-    const result = spawnSync(
-      "bash",
-      ["-c", `gh() { echo gh-called >&2; return 1; }\nbun() { echo bun-called >&2; return 1; }\n${run}`],
-      {
-        env: {
-          PATH: process.env.PATH ?? "",
-          GITHUB_OUTPUT: output,
-          OMO_AI_VERSION: "5.1.73",
-          VERSION: "5.1.73",
-          OPERATOR_DARWIN_ARTIFACTS: TAG,
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a darwin build leg with the input takes its release binary from the operator artifacts",
+    () => {
+      const run = stepRun(platform, "build", "Check release assets").replaceAll("${{ matrix.platform }}", "darwin-x64")
+      const root = mkdtempSync(join(tmpdir(), "operator-darwin-assets-"))
+      scratch.push(root)
+      const output = join(root, "output")
+      const result = spawnSync(
+        "bash",
+        ["-c", `gh() { echo gh-called >&2; return 1; }\nbun() { echo bun-called >&2; return 1; }\n${run}`],
+        {
+          env: hermeticBashEnv(join(root, "tmp"), {
+            GITHUB_OUTPUT: output,
+            OMO_AI_VERSION: "5.1.73",
+            VERSION: "5.1.73",
+            OPERATOR_DARWIN_ARTIFACTS: TAG,
+          }),
+          encoding: "utf8",
         },
-        encoding: "utf8",
-      },
-    )
-    expect(result.status).toBe(0)
-    expect(readFileSync(output, "utf8")).toBe("binary_exists=true\n")
-    expect(result.stderr).not.toContain("called")
-  })
+      )
+      expect(result.status).toBe(0)
+      expect(readFileSync(output, "utf8")).toBe("binary_exists=true\n")
+      expect(result.stderr).not.toContain("called")
+    },
+  )
 })

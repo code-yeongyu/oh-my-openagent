@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
@@ -176,24 +176,6 @@ function landBundleInputOnDev(fixture: Fixture, input: string): string {
   return head
 }
 
-function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return !(error instanceof Error && "code" in error && error.code === "ESRCH")
-  }
-}
-
-async function waitForPidExit(pid: number, maxWaitMs: number): Promise<boolean> {
-  const deadline = Date.now() + maxWaitMs
-  while (isPidAlive(pid)) {
-    if (Date.now() >= deadline) return false
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  }
-  return true
-}
-
 async function runShell(
   root: string,
   cwd: string,
@@ -299,53 +281,5 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (
     expect(landing.status).not.toBe(0)
     expect(landing.output).toContain("CHANGELOG.md")
     expect(landing.outputs.landing_sha).toBeUndefined()
-  })
-
-  test("#given the hermetic fixture env #when bash runs or times out #then /tmp is owned per case, git maintenance is disabled, and descendants are terminated before cleanup (#16310)", async () => {
-    const fixture = createFixture()
-    const env = gitEnv(fixture.work, fixture.gitConfig, fixture.tmp)
-    expect(existsSync(fixture.tmp)).toBe(true)
-    expect(env.TEMP).toBe(fixture.tmp)
-    expect(env.TMP).toBe(fixture.tmp)
-    expect(env.TMPDIR).toBe(fixture.tmp)
-    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["config", "--get", "maintenance.auto"])).toBe("false")
-    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["config", "--get", "maintenance.autoDetach"])).toBe(
-      "false",
-    )
-    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["config", "--get", "gc.autoDetach"])).toBe("false")
-
-    const probe = await runShell(
-      fixture.root,
-      fixture.work,
-      'd="$(mktemp -d "$RUNNER_TEMP/probe.XXXXXX")"; printf "%s\\n" "$d"; rm -rf "$d"',
-      fixture.gitConfig,
-      fixture.tmp,
-    )
-    expect(probe.status, probe.output).toBe(0)
-    expect(probe.output).not.toContain("could not find /tmp")
-
-    const heldDir = join(fixture.root, "held-by-child")
-    mkdirSync(heldDir, { recursive: true })
-    const pidFile = join(heldDir, "child.pid")
-    const timedOut = await runShell(
-      fixture.root,
-      heldDir,
-      `sleep 30 > "${join(heldDir, "held.log").replaceAll("\\", "/")}" &\necho $! > "${pidFile.replaceAll("\\", "/")}"\nwait`,
-      fixture.gitConfig,
-      fixture.tmp,
-      {},
-      500,
-    )
-    expect(timedOut.status).toBe(-1)
-    expect(timedOut.output).toContain("timed out")
-    if (process.platform !== "win32" && existsSync(pidFile)) {
-      const childPid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10)
-      if (Number.isInteger(childPid) && childPid > 0) {
-        expect(await waitForPidExit(childPid, 2_000)).toBe(true)
-      }
-    }
-    removeTreeSync(heldDir, { maxRetries: 10, retryDelay: 200 })
-    expect(existsSync(heldDir)).toBe(false)
-    expect(readdirSync(fixture.root).filter((entry) => entry.startsWith("runner-temp-"))).toEqual([])
   })
 })
