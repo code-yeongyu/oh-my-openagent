@@ -75,7 +75,7 @@
         "kind": "error",
         "code": "ambiguous_target",
         "message": "2 threads have an id starting with \"0bb00001\".",
-        "next_action": "Pass a longer prefix or the exact thread value from the candidates.",
+        "next_action": "Pass the exact thread value from the candidates.",
         "details": {
           "kind": "thread",
           "candidates": [
