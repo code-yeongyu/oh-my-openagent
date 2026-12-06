@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hermeticBashEnv } from "./fixtures/workflow-shell"
 
 const posixBashTest = test.skipIf(process.platform === "win32" || spawnSync("bash", ["-c", "exit 0"]).status !== 0)
 
@@ -78,7 +79,7 @@ function run(env: Record<string, string>, registry: { published: string[]; tags:
   writeFileSync(join(dir, "calls"), "")
   const result = spawnSync("bash", [SCRIPT], {
     encoding: "utf8",
-    env: {
+    env: hermeticBashEnv(join(dir, "tmp"), {
       PATH: `${bin}:${process.env.PATH}`,
       FAKE: dir,
       GITHUB_STEP_SUMMARY: join(dir, "summary"),
@@ -90,7 +91,7 @@ function run(env: Record<string, string>, registry: { published: string[]; tags:
       REF: "refs/heads/dev",
       NODE_AUTH_TOKEN: "fake-token",
       ...env,
-    },
+    }),
   })
   const text = (name: string) => {
     try {

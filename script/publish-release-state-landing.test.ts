@@ -1,11 +1,17 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
-import { type ChildProcess, spawn, spawnSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
+import {
+  hermeticGitEnv,
+  POSIX_WORKFLOW_ONLY,
+  runWorkflowBashAsync,
+  writeHermeticGitConfig,
+} from "./fixtures/workflow-shell"
 
 /**
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
@@ -58,15 +64,7 @@ afterEach(() => {
 })
 
 function gitEnv(cwd: string, gitConfig: string, caseTmp: string): Record<string, string> {
-  return {
-    PATH: process.env.PATH ?? "",
-    HOME: cwd,
-    GIT_CONFIG_GLOBAL: gitConfig,
-    GIT_CONFIG_NOSYSTEM: "1",
-    TMPDIR: caseTmp,
-    TEMP: caseTmp,
-    TMP: caseTmp,
-  }
+  return hermeticGitEnv({ home: cwd, gitConfig, tempDir: caseTmp })
 }
 
 function git(cwd: string, gitConfig: string, caseTmp: string, args: readonly string[], input?: string): string {
@@ -123,13 +121,7 @@ function createFixture(): Fixture {
   const caseTmp = join(root, "tmp")
   mkdirSync(caseTmp, { recursive: true })
   const gitConfig = join(root, "gitconfig")
-  // This global config replaces the test preload's, so it repeats what that one sets for every git child (#11742):
-  // git >= 2.47 follows a commit, fetch or push with a detached `git maintenance run --auto`, which outlives the test
-  // and locks or writes into the scratch repository during teardown (#15495, #16310).
-  writeFileSync(
-    gitConfig,
-    "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n[maintenance]\n\tauto = false\n\tautoDetach = false\n[gc]\n\tautoDetach = false\n",
-  )
+  writeHermeticGitConfig(gitConfig, "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n")
   const origin = join(root, "origin.git")
   git(root, gitConfig, caseTmp, ["init", "-q", "--bare", origin])
 
@@ -202,45 +194,6 @@ async function waitForPidExit(pid: number, maxWaitMs: number): Promise<boolean> 
   return true
 }
 
-async function killProcessTree(child: ChildProcess): Promise<void> {
-  if (child.pid === undefined) return
-  const killDirect = () => {
-    try {
-      child.kill("SIGKILL")
-    } catch {
-      // Already exited.
-    }
-  }
-  if (process.platform !== "win32") {
-    try {
-      process.kill(-child.pid, "SIGKILL")
-      return
-    } catch {
-      killDirect()
-      return
-    }
-  }
-  await new Promise<void>((resolve) => {
-    let settled = false
-    const finish = (needsFallback: boolean) => {
-      if (settled) return
-      settled = true
-      if (needsFallback) killDirect()
-      resolve()
-    }
-    try {
-      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-        stdio: "ignore",
-        windowsHide: true,
-      })
-      killer.once("error", () => finish(true))
-      killer.once("close", (code) => finish(code !== 0))
-    } catch {
-      finish(true)
-    }
-  })
-}
-
 async function runShell(
   root: string,
   cwd: string,
@@ -250,68 +203,7 @@ async function runShell(
   env: Record<string, string> = {},
   timeoutMs: number = SHELL_TIMEOUT_MS,
 ): Promise<{ status: number; output: string }> {
-  // Match #14805 (publish-gate-reuse-origin.ts runReleaseBash): give Git Bash and native children an existing,
-  // per-invocation temp directory inside the case root, and translate RUNNER_TEMP + script path with cygpath -u
-  // on Windows so bash never warns about missing /tmp and mktemp stays inside the case root (#16310).
-  const runnerTemp = mkdtempSync(join(root, "runner-temp-"))
-  const scriptFile = join(runnerTemp, "step.sh")
-  writeFileSync(scriptFile, script)
-  const command =
-    process.platform === "win32"
-      ? 'RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; source "$(cygpath -u "$1")"'
-      : 'source "$1"'
-  try {
-    return await new Promise<{ status: number; output: string }>((resolve, reject) => {
-      const child = spawn("bash", ["-eo", "pipefail", "-c", command, "bash", scriptFile], {
-        cwd,
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: process.platform !== "win32",
-        windowsHide: true,
-        env: {
-          ...gitEnv(cwd, gitConfig, caseTmp),
-          ...env,
-          RUNNER_TEMP: runnerTemp,
-          TMPDIR: runnerTemp,
-          TEMP: runnerTemp,
-          TMP: runnerTemp,
-        },
-      })
-      const chunks: string[] = []
-      let timedOut = false
-      let killPromise: Promise<void> | undefined
-      let settled = false
-      const finish = (result: { status: number; output: string }) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolve(result)
-      }
-      child.stdout?.setEncoding("utf8")
-      child.stderr?.setEncoding("utf8")
-      child.stdout?.on("data", (chunk: string) => chunks.push(chunk))
-      child.stderr?.on("data", (chunk: string) => chunks.push(chunk))
-      const timer = setTimeout(() => {
-        timedOut = true
-        killPromise = killProcessTree(child)
-      }, timeoutMs)
-      child.once("error", (error) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        reject(error)
-      })
-      child.once("close", (code, signal) => {
-        void (killPromise ?? Promise.resolve()).finally(() => {
-          let output = chunks.join("")
-          if (timedOut) output += `\n[runShell timed out after ${timeoutMs}ms; signal=${signal ?? "none"}]`
-          else if (code === null && signal !== null) output += `\n[runShell terminated by signal=${signal}]`
-          finish({ status: code ?? -1, output })
-        })
-      })
-    })
-  } finally {
-    removeTreeSync(runnerTemp, { maxRetries: 10, retryDelay: 200 })
-  }
+  return await runWorkflowBashAsync(root, cwd, script, { ...gitEnv(cwd, gitConfig, caseTmp), ...env }, timeoutMs)
 }
 
 async function runLanding(
@@ -360,7 +252,7 @@ function mergeReleasePr(fixture: Fixture): { conflicted: boolean; bundle: string
   }
 }
 
-describe("publish.yml pinned release-state landing (#15513)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (#15513)", () => {
   test("#given a bundle input landed on dev after the pin #when the release-state PR merges #then dev gets fresh bundles and the stamp stays the published source", async () => {
     const fixture = createFixture()
     const devHead = landBundleInputOnDev(fixture, "input-b")

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 
 import { bashPath, forBash, windowsProcessEnv } from "./publish-operator-darwin-windows-env"
+import { hermeticGitEnv, POSIX_WORKFLOW_ONLY, writeHermeticGitConfig } from "./fixtures/workflow-shell"
 
 /**
  * Release security contract (#13943): two operator-darwin workflow steps, executed from the parsed
@@ -59,7 +60,7 @@ afterAll(() => {
 })
 const stepPath = (): string => (shasumShimDir === "" ? bashPath() : `${shasumShimDir}${delimiter}${bashPath()}`)
 
-describe("Verify operator darwin artifacts step", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("Verify operator darwin artifacts step", () => {
   const run = (pin: string) => {
     const root = tempDir("operator-darwin-pin-")
     const calls = join(root, "calls")
@@ -115,7 +116,7 @@ describe("Verify operator darwin artifacts step", () => {
   })
 })
 
-describe("Verify operator darwin artifacts step with the real bun", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("Verify operator darwin artifacts step with the real bun", () => {
   // The checkout is the dispatched ref: everything in it is attacker-controlled. The step must run only the pinned
   // verifier copy (OPERATOR_DARWIN_VERIFIER), from outside the checkout, with no Bun config, .env or proxy/TLS env.
   const run = (checkout: (root: string) => void) => {
@@ -212,100 +213,107 @@ describe("Verify operator darwin artifacts step with the real bun", () => {
   })
 })
 
-describe("Refuse operator darwin verifier code that differs from the default branch", () => {
-  const git = (cwd: string, ...args: string[]) => {
-    const result = spawnSync("git", args, {
-      cwd,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_AUTHOR_NAME: "t",
-        GIT_AUTHOR_EMAIL: "t@e",
-        GIT_COMMITTER_NAME: "t",
-        GIT_COMMITTER_EMAIL: "t@e",
-      },
-    })
-    if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
-    return result.stdout.trim()
-  }
-
-  const dispatch = (change: (checkout: string) => void) => {
-    const root = tempDir("operator-darwin-pins-")
-    const origin = join(root, "origin.git")
-    const checkout = join(root, "checkout")
-    git(root, "init", "-q", "--bare", "-b", "dev", origin)
-    git(root, "init", "-q", "-b", "dev", checkout)
-    mkdirSync(join(checkout, ".github/workflows"), { recursive: true })
-    writeFileSync(
-      join(checkout, ".github/workflows/operator-darwin-verify.ts"),
-      'export const TEAM_ID = "523JNR86LZ"\n',
-    )
-    writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n")
-    writeFileSync(join(checkout, "bunfig.toml"), "[test]\n")
-    git(checkout, "add", "-A")
-    git(checkout, "commit", "-q", "-m", "dev")
-    git(checkout, "remote", "add", "origin", origin)
-    git(checkout, "push", "-q", "origin", "dev")
-    change(checkout)
-    git(checkout, "add", "-A")
-    git(checkout, "commit", "-q", "--allow-empty", "-m", "release")
-    const result = spawnSync(
-      "bash",
-      ["-c", stepRun("Refuse operator darwin verifier code that differs from the default branch")],
-      {
-        cwd: checkout,
-        env: {
-          PATH: process.env.PATH ?? "",
-          HOME: root,
-          DEFAULT_BRANCH: "dev",
-          GIT_CONFIG_NOSYSTEM: "1",
-          RUNNER_TEMP: root,
-          GITHUB_ENV: join(root, "github-env"),
-        },
+describe.skipIf(POSIX_WORKFLOW_ONLY)(
+  "Refuse operator darwin verifier code that differs from the default branch",
+  () => {
+    const git = (cwd: string, ...args: string[]) => {
+      const result = spawnSync("git", args, {
+        cwd,
         encoding: "utf8",
-      },
-    )
-    const env = existsSync(join(root, "github-env")) ? readFileSync(join(root, "github-env"), "utf8") : ""
-    const pinned = env.match(/^OPERATOR_DARWIN_VERIFIER=(.+)$/m)?.[1] ?? ""
-    return { status: result.status, stdout: result.stdout, pinned }
-  }
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@e",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@e",
+        },
+      })
+      if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
+      return result.stdout.trim()
+    }
 
-  test("#13964 M1: the guard exports a pinned copy of the default branch's verifier outside the checkout", () => {
-    const outcome = dispatch((checkout) =>
-      writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n# release\n"),
-    )
-    expect(outcome.status).toBe(0)
-    expect(outcome.pinned).not.toBe("")
-    expect(readFileSync(join(outcome.pinned, "operator-darwin-verify.ts"), "utf8")).toBe(
-      'export const TEAM_ID = "523JNR86LZ"\n',
-    )
-  })
-
-  test("LOW-5: a release ref that changes the verifier's pins is refused", () => {
-    const outcome = dispatch((checkout) =>
+    const dispatch = (change: (checkout: string) => void) => {
+      const root = tempDir("operator-darwin-pins-")
+      const origin = join(root, "origin.git")
+      const checkout = join(root, "checkout")
+      git(root, "init", "-q", "--bare", "-b", "dev", origin)
+      git(root, "init", "-q", "-b", "dev", checkout)
+      mkdirSync(join(checkout, ".github/workflows"), { recursive: true })
       writeFileSync(
         join(checkout, ".github/workflows/operator-darwin-verify.ts"),
-        'export const TEAM_ID = "ATTACKER99"\n',
-      ),
-    )
-    expect(outcome.status).toBe(1)
-    expect(outcome.stdout).toContain(
-      "::error::operator_darwin_artifacts refused: .github/workflows/operator-darwin-*.ts or bunfig.toml differ from dev",
-    )
-  })
+        'export const TEAM_ID = "523JNR86LZ"\n',
+      )
+      writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n")
+      writeFileSync(join(checkout, "bunfig.toml"), "[test]\n")
+      git(checkout, "add", "-A")
+      git(checkout, "commit", "-q", "-m", "dev")
+      git(checkout, "remote", "add", "origin", origin)
+      git(checkout, "push", "-q", "origin", "dev")
+      change(checkout)
+      git(checkout, "add", "-A")
+      git(checkout, "commit", "-q", "--allow-empty", "-m", "release")
+      const gitConfig = join(root, "gitconfig")
+      writeHermeticGitConfig(gitConfig)
+      const result = spawnSync(
+        "bash",
+        ["-c", stepRun("Refuse operator darwin verifier code that differs from the default branch")],
+        {
+          cwd: checkout,
+          env: hermeticGitEnv({
+            home: root,
+            gitConfig,
+            tempDir: join(root, "tmp"),
+            extra: {
+              DEFAULT_BRANCH: "dev",
+              RUNNER_TEMP: root,
+              GITHUB_ENV: join(root, "github-env"),
+            },
+          }),
+          encoding: "utf8",
+        },
+      )
+      const env = existsSync(join(root, "github-env")) ? readFileSync(join(root, "github-env"), "utf8") : ""
+      const pinned = env.match(/^OPERATOR_DARWIN_VERIFIER=(.+)$/m)?.[1] ?? ""
+      return { status: result.status, stdout: result.stdout, pinned }
+    }
 
-  test("#13964 L1: a release ref that changes bunfig.toml is refused", () => {
-    const outcome = dispatch((checkout) => writeFileSync(join(checkout, "bunfig.toml"), 'preload = ["./probe.ts"]\n'))
-    expect(outcome.status).toBe(1)
-    expect(outcome.stdout).toContain("operator-darwin-*.ts or bunfig.toml differ from dev")
-  })
+    test("#13964 M1: the guard exports a pinned copy of the default branch's verifier outside the checkout", () => {
+      const outcome = dispatch((checkout) =>
+        writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n# release\n"),
+      )
+      expect(outcome.status).toBe(0)
+      expect(outcome.pinned).not.toBe("")
+      expect(readFileSync(join(outcome.pinned, "operator-darwin-verify.ts"), "utf8")).toBe(
+        'export const TEAM_ID = "523JNR86LZ"\n',
+      )
+    })
 
-  test("a release ref carrying the merged verifier (other workflow files may differ) is admitted", () => {
-    const outcome = dispatch((checkout) =>
-      writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n# release-branch only\n"),
-    )
-    expect(outcome.status).toBe(0)
-    expect(outcome.stdout).toContain("The operator darwin verifier equals dev; pinned copy at ")
-  })
-})
+    test("LOW-5: a release ref that changes the verifier's pins is refused", () => {
+      const outcome = dispatch((checkout) =>
+        writeFileSync(
+          join(checkout, ".github/workflows/operator-darwin-verify.ts"),
+          'export const TEAM_ID = "ATTACKER99"\n',
+        ),
+      )
+      expect(outcome.status).toBe(1)
+      expect(outcome.stdout).toContain(
+        "::error::operator_darwin_artifacts refused: .github/workflows/operator-darwin-*.ts or bunfig.toml differ from dev",
+      )
+    })
+
+    test("#13964 L1: a release ref that changes bunfig.toml is refused", () => {
+      const outcome = dispatch((checkout) => writeFileSync(join(checkout, "bunfig.toml"), 'preload = ["./probe.ts"]\n'))
+      expect(outcome.status).toBe(1)
+      expect(outcome.stdout).toContain("operator-darwin-*.ts or bunfig.toml differ from dev")
+    })
+
+    test("a release ref carrying the merged verifier (other workflow files may differ) is admitted", () => {
+      const outcome = dispatch((checkout) =>
+        writeFileSync(join(checkout, ".github/workflows/publish.yml"), "name: publish\n# release-branch only\n"),
+      )
+      expect(outcome.status).toBe(0)
+      expect(outcome.stdout).toContain("The operator darwin verifier equals dev; pinned copy at ")
+    })
+  },
+)

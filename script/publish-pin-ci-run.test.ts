@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { CI_YML_PATH, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
 import { createGitOrigin, type GitOrigin } from "./fixtures/publish-gate-reuse-origin"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Release contract (#15094): a pinned release owns the CI run its gate waits on. ci.yml keeps only the newest pending
@@ -211,7 +212,7 @@ function unpinCi(after: Outcome, input: Cleanup) {
   }
 }
 
-describe("publish.yml pin-ci (#15094)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
   test("#given ci.yml #then its concurrency group is keyed by the ref and it accepts a dispatch", () => {
     expect(ci.concurrency?.group).toContain("github.ref")
     expect(Object.keys(ci.on)).toContain("workflow_dispatch")

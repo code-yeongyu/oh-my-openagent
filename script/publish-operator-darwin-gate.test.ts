@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { desktopEngineLegs } from "./release-workflow-test-steps"
 
 /**
@@ -91,8 +92,7 @@ function gate(dispatch: Gate) {
         "o/r",
       ),
   )
-  const env = {
-    PATH: process.env.PATH ?? "",
+  const env = hermeticBashEnv(join(root, "tmp"), {
     GH_CALLS: join(root, "gh-calls"),
     GITHUB_STEP_SUMMARY: join(root, "summary.md"),
     OPERATOR_DARWIN_ARTIFACTS: dispatch.input ?? TAG,
@@ -103,7 +103,7 @@ function gate(dispatch: Gate) {
     REPOSITORY: "o/r",
     ROLES: dispatch.roles ?? "maintainer=maintain owner=admin writer=write",
     PERMISSION_API_DOWN: dispatch.apiDown ? "1" : "",
-  }
+  })
   const result = spawnSync("bash", [script], { env, encoding: "utf8" })
   const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "")
   return {
@@ -114,7 +114,7 @@ function gate(dispatch: Gate) {
   }
 }
 
-describe("operator darwin gate (publish.yml gate-reuse)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("operator darwin gate (publish.yml gate-reuse)", () => {
   test("an empty input is admitted without any permission lookup or summary", () => {
     const outcome = gate({ input: "", prepared: "" })
     expect(outcome).toMatchObject({ status: 0, ghCalls: "", summary: "" })
