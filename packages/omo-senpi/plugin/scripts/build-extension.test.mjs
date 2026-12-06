@@ -75,6 +75,25 @@ describe("checkExtensionCurrent", () => {
     })
   })
 
+  test("#given the build writes a file no check row names #when freshness is checked #then that file is reported missing", async () => {
+    // given: a reproduction that gained an output (as a new sidecar would) the current tree does not carry (#9568)
+    const outputs = await sharedOutputs()
+    const reproduction = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-grown-"))
+    fixture.perTestRoots.push(reproduction)
+    await cp(await reproductionRoot(), reproduction, { recursive: true })
+    await writeFile(join(reproduction, "omo-new-sidecar.js"), "export {}\n")
+
+    // when
+    const check = await checkExtensionCurrent({ ...outputs, expectedRoot: reproduction })
+
+    // then
+    expect(check).toMatchObject({
+      ok: false,
+      reason: "missing-output",
+      output: join(outputs.root, "omo-new-sidecar.js"),
+    })
+  })
+
   test("#given a missing OTLP sidecar #when freshness is checked #then it reports that output", async () => {
     const outputs = await mutableOutputs()
     await rm(outputs.telemetryOtlpOutputPath)

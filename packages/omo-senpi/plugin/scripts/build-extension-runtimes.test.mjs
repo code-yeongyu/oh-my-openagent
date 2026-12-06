@@ -17,7 +17,7 @@ import {
   resolveOutputs,
 } from "./build-extension-core.mjs"
 import { checkExtensionCurrent } from "./build-extension.mjs"
-import { sdkRuntimeFilesCurrent } from "./check-extension-current.mjs"
+import { outputsCurrent } from "./check-extension-current.mjs"
 import { runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 import {
   difference,
@@ -465,15 +465,16 @@ describe("a row added to the SDK runtime file table", () => {
     // checked for freshness: current against an independent reproduction, then missing, then stale
     await buildSdkRuntimeFiles(sdkRuntimeOutputPaths(reproduction, built), defines, built)
     const expected = sdkRuntimeOutputPaths(reproduction, built)
-    expect(await sdkRuntimeFilesCurrent(paths, expected)).toEqual({ ok: true })
+    const pairs = Object.keys(expected).map((name) => [paths[name], expected[name]])
+    expect(await outputsCurrent(pairs)).toEqual({ ok: true })
     await writeFile(paths.probe, `${readFileSync(paths.probe, "utf8")}\n`)
-    expect(await sdkRuntimeFilesCurrent(paths, expected)).toEqual({
+    expect(await outputsCurrent(pairs)).toEqual({
       ok: false,
       reason: "stale-output",
       output: paths.probe,
     })
     await rm(paths.probe)
-    expect(await sdkRuntimeFilesCurrent(paths, expected)).toEqual({
+    expect(await outputsCurrent(pairs)).toEqual({
       ok: false,
       reason: "missing-output",
       output: paths.probe,
