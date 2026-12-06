@@ -175,7 +175,7 @@ export const PRIVACY_DOCUMENT: LegalDocument = {
       id: "security",
       heading: "7. Security",
       paragraphs: [
-        "We use industry-standard technical and organizational measures—including TLS encryption in transit, least-privilege access controls, and strict telemetry field filtering—to protect information. No method of transmission or storage is completely secure.",
+        "We use industry-standard technical and organizational measures, including TLS encryption in transit, least-privilege access controls, and strict telemetry field filtering, to protect information. No method of transmission or storage is completely secure.",
       ],
     },
     {
