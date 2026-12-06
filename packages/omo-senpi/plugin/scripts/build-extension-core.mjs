@@ -56,12 +56,9 @@ import { stageRuntimePersonas } from "./persona-artifacts.mjs"
 const { packageRoot, repoRoot } = extensionBuildPaths
 
 export {
-  COMPUTER_RUN_WORKER_NAME,
   COMPUTER_RUN_WASM_NAME,
-  computerRunWasmSourcePath,
   MEMORY_SYNC_WASM_NAME,
   MEMORY_SYNC_ASSET_NAMES,
-  memorySyncAssetSources,
   loroWasmSourcePath,
   COMPUTER_PRELUDE_ASSET_NAME,
 } from "./build-extension-asset-sources.mjs"
