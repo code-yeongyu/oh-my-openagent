@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { systemPlatformFacts, userRecordHome } from "./account-home"
 import { credentialId } from "./keystore"
 import { credentialSchema, type Credentials } from "./protocol"
-import { fakeApi, grant, noOwnDevice, privateKeys, temporaryHome } from "./test-support"
+import { childEnv, fakeApi, grant, noOwnDevice, privateKeys, temporaryHome } from "./test-support"
 
 test("two processes share the refresh lock and never persist credentials in HOME or child arguments", async () => {
   const home = await temporaryHome()
@@ -26,7 +26,7 @@ test("two processes share the refresh lock and never persist credentials in HOME
   await mkdir(directory, { recursive: true })
   const path = join(directory, `${credentialId(api)}.lock`)
   const args = [process.execPath, join(import.meta.dir, "refresh-child.fixture.ts"), api, home]
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home }
+  const env = childEnv(home)
   expect(JSON.stringify({ args, env })).not.toContain(grant.refreshToken)
   const children: ReturnType<typeof Bun.spawn>[] = []
   onTestFinished(async () => {
@@ -102,7 +102,7 @@ test("two refreshers with different HOME values present one refresh token once (
   const homes = [await temporaryHome(), await temporaryHome()]
   const children = homes.map((home) =>
     Bun.spawn([process.execPath, join(import.meta.dir, "refresh-child.fixture.ts"), api, "", account], {
-      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home },
+      env: childEnv(home),
       stdout: "pipe",
       stderr: "pipe",
     }),
