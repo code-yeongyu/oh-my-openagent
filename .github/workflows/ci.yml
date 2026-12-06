@@ -1067,27 +1067,25 @@ jobs:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 3
+    # Lint (copy, format, oxlint) and knip cover packages/web, so they run on every event, web-only pull requests
+    # included; only the full type check follows run_heavy (#16318).
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
       # A Bun 1.4.3 frozen install once left @types/node out of the tree; tsgo then fell back to
@@ -1114,12 +1112,10 @@ jobs:
       # oxlint for the packages that linted with Biome (root .oxlintrc.json, packages/web's own
       # .oxlintrc.json); Biome stays their formatter.
       - name: Lint
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run lint
 
       # Unused files, exports and dependencies; pre-existing findings are scoped ignores in each directory's knip.workspace.jsonc.
       - name: Dead-code check (knip)
-        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run knip:check
 
       - name: Write job summary
@@ -1131,7 +1127,8 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds vendored LSP packages required by the workspace.
             - Checks that `@types/node` resolves from `packages/omo-senpi` after the frozen install.
-            - Runs root `bun run typecheck`, including script and package checks.
+            - Runs root `bun run typecheck`, including script and package checks, when heavy validation is on.
+            - Runs root `bun run lint` (copy, format, oxlint) and `bun run knip:check` on every event, web-only pull requests included.
           JOB_SUMMARY_NEXT: Start with the first TypeScript diagnostic; shared package failures can cascade into adapters.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
