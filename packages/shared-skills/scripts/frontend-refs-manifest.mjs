@@ -96,7 +96,7 @@ export const brandStems = [
   "zapier",
 ]
 
-export const tasteSkillFiles = {
+const tasteSkillFiles = {
   "taste-skill.md": "skills/taste-skill/SKILL.md",
   "gpt-tasteskill.md": "skills/gpt-tasteskill/SKILL.md",
   "minimalist-skill.md": "skills/minimalist-skill/SKILL.md",
@@ -117,7 +117,7 @@ export const tasteSkillArtifactFiles = {
   "stitch-design-example.md": "skills/stitch-skill/DESIGN.md",
 }
 
-export const uiUxDbFileRenames = {
+const uiUxDbFileRenames = {
   "data/web-interface.csv": "data/app-interface.csv",
 }
 
@@ -157,11 +157,7 @@ function upstreamBrandDir(brand) {
   return brand.replace(/\./g, "-")
 }
 
-export function brandDesignFiles() {
-  return brandStems.map((brand) => `${brand}.md`).sort()
-}
-
-export function designMaterializeMap() {
+function designMaterializeMap() {
   const map = {}
   for (const brand of brandStems) {
     map[`references/design/${brand}.md`] = {
@@ -178,7 +174,7 @@ export function designMaterializeMap() {
   return map
 }
 
-export function uiUxDbMaterializeMap() {
+function uiUxDbMaterializeMap() {
   const map = {}
   map["references/ui-ux-db/README.md"] = { upstream: "ui-ux-pro-max", source: ".claude/skills/ui-ux-pro-max/SKILL.md" }
   for (const name of uiUxDbScripts) {

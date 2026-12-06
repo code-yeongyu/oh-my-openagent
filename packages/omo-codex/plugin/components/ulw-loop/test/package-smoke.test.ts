@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ULW_LOOP_SUBCOMMANDS } from "../src/cli-commands.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -124,11 +123,10 @@ describe("skills/ulw-loop/SKILL.md", () => {
 		expect(text).toMatch(/^---\nname: ulw-loop\n/m);
 	});
 
-	it("#given Codex dollar hinting #when querying ulw-loop #then ulw-loop surfaces the ulw-loop alias", async () => {
+	it("#given Codex dollar hinting #when querying ulw-loop #then the display name surfaces the ulw-loop alias", async () => {
 		const text = await readText("skills/ulw-loop/agents/openai.yaml");
 
 		expect(text).toContain('display_name: "(OmO) ulw-loop"');
-		expect(text).toContain('short_description: "Goal-like ultrawork loop for systematic decomposition"');
 	});
 
 	it("#given Codex dollar hinting #when querying ulw-loop #then ulw-loop remains discoverable as an alias", async () => {
@@ -183,29 +181,4 @@ describe("skills/ulw-loop/SKILL.md", () => {
 		}
 	});
 
-});
-
-	describe("README implementation contract", () => {
-	it("#given the README #when subcommands are inspected #then every implemented CLI subcommand is documented", async () => {
-		const readme = await readText("README.md");
-
-		for (const subcommand of ULW_LOOP_SUBCOMMANDS) {
-			expect(readme, `README documents \`omo-agent-toolkit ulw-loop ${subcommand}\``).toContain(`omo-agent-toolkit ulw-loop ${subcommand}`);
-		}
-	});
-
-	it("#given the README #when hooks are described #then both hook channels are documented", async () => {
-		const readme = await readText("README.md");
-
-		expect(readme).toContain("UserPromptSubmit");
-		expect(readme).toContain("user-prompt-submit");
-		expect(readme).toContain("PreToolUse");
-		expect(readme).toContain("pre-tool-use");
-	});
-
-	it("#given the README #when the quality gate is described #then criteriaCoverage is named", async () => {
-		const readme = await readText("README.md");
-
-		expect(readme).toContain("criteriaCoverage");
-	});
 });

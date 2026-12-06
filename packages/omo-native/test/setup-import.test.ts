@@ -14,7 +14,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import { teardownRoots, withDatabase } from "./teardown.test-support"
 
 function sqlLiteral(value: string | null): string {
@@ -57,10 +57,7 @@ const secrets = [
 ]
 
 // The engine's own config-value resolver: every api_key the engine reads from auth.json goes through it.
-const senpiPackageRoot = dirname(dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))))
-const { resolveConfigValue } = (await import(
-  pathToFileURL(join(senpiPackageRoot, "dist", "core", "resolve-config-value.js")).href
-)) as { resolveConfigValue(config: string, env?: Record<string, string>): Promise<string | undefined> }
+const { resolveConfigValue } = await import("@code-yeongyu/senpi")
 
 type Fixture = { root: string; home: string; agentDir: string; xdg: string; launcher: string }
 type DatabaseHandle = { readonly isOpen: boolean }

@@ -88,7 +88,8 @@ async function engineSession(root: string, baseUrl: string): Promise<Session> {
     model: registry.find("steer-all", "steer-all"),
     thinkingLevel: "off",
     resourceLoader: loader,
-    sessionManager: SessionManager.inMemory(root),
+    // senpi 47b48e6c05: the engine persists an external delivery before acknowledging it, so the session needs a file.
+    sessionManager: SessionManager.create(root, join(root, "sessions")),
     autoTitleSessions: false,
     tools: [],
   })
@@ -104,7 +105,13 @@ function runtimeOf(session: Session): SessionRuntimePort {
   return {
     phase: (): RuntimePhase => (session.isIdle ? "idle" : "mid_turn"),
     admissionGate: () => session.externalAdmission.gate(),
-    admitExternalMessage: (input) => session.externalAdmission.admit(input),
+    // The extension surface (session-control-actions.ts) throws the engine's held_deliveries_full refusal instead of
+    // answering it, so the drain sees a full hold the way it does in production: as "not admitted here" (senpi#7628).
+    admitExternalMessage: (input) => {
+      const answer = session.externalAdmission.admit(input)
+      if (answer.kind === "held_deliveries_full") throw new Error("held_deliveries_full")
+      return answer
+    },
     listAdmittedDeliveries: () => session.externalAdmission.list(),
   }
 }

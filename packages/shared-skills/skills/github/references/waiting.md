@@ -31,6 +31,7 @@ await tool.monitor({
 - Keep working on whatever does not depend on the result. When `CI_SETTLED <verdict>` arrives, read the file for `failing` (name, state, `runId`, url), `pending` and `headSha`.
 - For a run id, use `cli.ts run wait --repo o/n --run-id <id>` with the same sentinel. It returns `verdict`, `run` and `failedJobs` with their failed steps.
 - A wait that must survive a session restart takes `persistent: true`.
+- **THE CLI EXIT STATUS FOLLOWS THE VERDICT**, as gh's does: `pr wait` and `run wait` exit 0 for `pass`, 8 for `timeout` and 1 for any other verdict; `pr checks` exits 1 when a returned check failed or was cancelled, 8 when one is pending, else 0. So `cli.ts pr wait ... && <next step>` stops on red. The monitor above prints the verdict either way.
 
 **From an MCP client:** `pr_wait` and `run_wait` block for the whole wait, so give the call a timeout above `timeoutMinutes`.
 
@@ -39,7 +40,8 @@ await tool.monitor({
 - **PASS `headSha` WHENEVER THE WAIT GUARDS A MERGE.** Take it from the `pr.view` you verified, or from `git rev-parse HEAD` right after your own push. A fresh push takes a few seconds to show on the PR, so a mismatch counts as still starting for `graceSeconds` (default 120). A head that still differs after that returns `head_moved`, instead of green checks for a commit you never looked at.
 - **RUN ONE WAIT PER PR AT A TIME.** Each `pr.wait` poll is one GraphQL call against a shared budget.
 - Defaults: poll every 30 s (minimum 10), `timeoutMinutes` 60, and `failFast` true because one red check already decides a merge. Zero checks count as still starting for `graceSeconds`, then return `no_checks`.
-- `run.wait` needs a run id. Get it from `pr.checks[].runId`, or from `run.list` after a `run.dispatch`.
+- Inside `graceSeconds`, `pass` needs the same set of checks on two polls in a row, and the base branch's required checks that have not reported count as `pending`; so a wait armed right after a push does not pass on one early status. A check re-run on the same head counts once, by its newest run.
+- `run.wait` needs a run id. Get it from a `pr.checks` check's `runId` or from a `run.list` item's `id` after `run.dispatch`. After `run.rerun`, pass `attempt` (the previous attempt + 1) so the old attempt's result is not read.
 
 ## After the verdict
 

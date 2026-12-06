@@ -6,7 +6,7 @@ import {
   SESSION_ID,
   type World,
 } from "../../../../device-service-core/test/local-api/conformance/world.ts"
-import { resolveTypedAddress } from "./device-address"
+import { resolveTypedAddress } from "../thread/address/typed-address"
 import { personSurface } from "./person-surface"
 import { clientOn, closeClients, fakeClock, startOwner } from "./testing/fake-service"
 

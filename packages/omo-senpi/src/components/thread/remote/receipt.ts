@@ -13,6 +13,7 @@ export async function readReceipt(
   thread: string,
   id: string,
   now: number,
+  localPrincipal = `session:${caller}`,
 ): Promise<ThreadReceiptResult | ThreadDataError> {
   // Only the authenticated caller's existing send may authorize a remote lookup.
   const request = { now, principal: `session:${caller}`, delivery_id: id }
@@ -28,7 +29,7 @@ export async function readReceipt(
     kind: "ok",
     thread,
     delivery_id: id,
-    outcome: await store.receiptOutcome({ ...request, target_durable_id: thread }),
+    outcome: await store.receiptOutcome({ ...request, principal: localPrincipal, target_durable_id: thread }),
   }
 }
 
@@ -48,6 +49,7 @@ export function receiptOutcomeOf(value: unknown): ReceiptOutcome {
         case "not_steerable":
         case "turn_conflict":
         case "target_closed":
+        case "target_retired":
           return { kind, reason }
       }
     }

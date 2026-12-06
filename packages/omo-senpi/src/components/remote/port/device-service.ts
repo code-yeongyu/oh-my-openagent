@@ -12,16 +12,17 @@ import {
   type RemoteAttach,
 } from "@oh-my-opencode/device-service-core/device-service"
 import { createAttachPool, HELD_RECORDS, type HeldAttach } from "../../thread/remote/attach-pool"
-import type {
-  DeviceServiceDial,
-  JsonObject,
-  RemoteCommandOutcome,
-  RemoteListing,
-  RemoteLookupOutcome,
-  RemoteSessionsPort,
+import {
+  LookupFenceRefused,
+  type DeviceServiceDial,
+  type JsonObject,
+  type RemoteCommandOutcome,
+  type RemoteListing,
+  type RemoteLookupOutcome,
+  type RemoteSessionsPort,
 } from "../../thread/remote/ports"
 import { openSessionWatch } from "../../thread/remote/remote-watch"
-import { commandWaitMs, withinCallBudget } from "../../call-budget/call-deadline"
+import { dispatchCall, preparesMutation, commandWaitMs, withinCallBudget } from "../../call-budget/call-deadline"
 import { createListingRound } from "./listing-round"
 import { createLookupGate, type LookupStart } from "./lookup-gate"
 
@@ -67,7 +68,29 @@ function wireRecord(record: Readonly<Record<string, unknown>>): WireRpc {
   )
 }
 
-const notSentReason = (error: unknown): string => (error instanceof LocalApiError ? error.code : "attach_failed")
+const notSentReason = (error: unknown): string =>
+  error instanceof LookupFenceRefused
+    ? "lookup_fence_timeout"
+    : error instanceof LocalApiError
+      ? error.code
+      : "attach_failed"
+
+const locateErrorReason = (error: unknown): string =>
+  error instanceof LookupFenceRefused
+    ? "lookup_fence_timeout"
+    : error instanceof LocalApiError
+      ? error.code
+      : "locate_failed"
+
+/** Bounds a device-service call to the enclosing tool call's remaining budget (#13427). */
+async function budgeted<T>(work: Promise<T>, label: string): Promise<T> {
+  const settled = await withinCallBudget(work)
+  if (settled === undefined) {
+    work.catch(() => undefined)
+    throw new LocalApiError("request_timeout", `${label} exceeded the call budget`)
+  }
+  return settled
+}
 
 // The device service refuses a session the other device does not hold with session_not_found; an engine answers a
 // command for such a session unknown_session, on that device and on this one. A refusal of a session-scoped command or
@@ -219,11 +242,13 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     // No connection means nothing was sent, as when the attach path cannot attach. A refusal before sending (the core
     // marks it NotSentError; a service older than #393 part B answers the `{session}` target `unsupported`) ran nothing,
     // so the record goes the attach way instead. Anything else may have run on the other device and is never resent.
+    const send = <T>(write: () => Promise<T>) =>
+      String(rpc["type"]).startsWith("get_") ? write() : dispatchCall(write)
     // #14358 review M2: the retry goes the attach way only; a direct probe is never sent twice.
     if (!reattached && commandOptions?.direct === true) {
       let connected: DeviceService
       try {
-        connected = await svc()
+        connected = await budgeted(svc(), "device service connect")
       } catch (error) {
         return { kind: "refused", reason: sessionReason(notSentReason(error)) }
       }
@@ -231,7 +256,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       const waitMs = commandWaitMs(SEND_WAIT_MS)
       if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
       try {
-        const direct = outcomeOf(await connected.sessionCommand(device, sessionId, record, { waitMs }))
+        const direct = outcomeOf(await send(() => connected.sessionCommand(device, sessionId, record, { waitMs })))
         if (!attachRequired(direct)) return direct
       } catch (error) {
         if (!(error instanceof NotSentError)) return { kind: "uncertain", reason: "reply_lost" }
@@ -274,7 +299,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       const waitMs = commandWaitMs(readOnly ? READ_WAIT_MS : SEND_WAIT_MS)
       if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
       try {
-        const outcome = outcomeOf(await attached.command(record, { ...marked, waitMs }))
+        const outcome = outcomeOf(await send(() => attached.command(record, { ...marked, waitMs })))
         if (!reattached && attachRequired(outcome)) {
           pool.evict(device, sessionId)
           held.release()
@@ -301,7 +326,11 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
   }
   const sessionCommand: RemoteSessionsPort["sessionCommand"] = (...args) => sendOnce(false, ...args)
   const listing = async (filter?: { readonly device?: string }): Promise<RemoteListing> => {
-    const listed = await (await svc()).sessions(filter?.device === undefined ? undefined : { device: filter.device })
+    const connected = await budgeted(svc(), "device service connect")
+    const listed = await budgeted(
+      connected.sessions(filter?.device === undefined ? undefined : { device: filter.device }),
+      "session listing",
+    )
     return {
       rows: listed.rows.map((row) => ({
         device: row.device,
@@ -332,19 +361,81 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
             .map(([device]) => device),
         ]),
       ],
+      // Kept as named, so a device's row can say why its listing did not finish (#15258).
+      ...(listed.devices === undefined ? {} : { states: listed.devices }),
     }
   }
   // Only the unfiltered account listing waits on every device, so only it is shared; a one-device listing goes out as asked.
   const round = createListingRound(() => listing(), options.now ?? Date.now)
-  // omo#14748 review M1/M3: one single-probe locate, sent at once; its answer is capped, the locate itself is not.
+  const configuredLookupCapMs = options.lookupCapMs ?? LOOKUP_CAP_MS
+  // #16299: remember each single-probe lookup's uncapped outcome briefly so a round-1 locate that settles just past
+  // LOOKUP_CAP_MS can answer askSilentAlone without waiting behind an unrelated hung device on the lookup gate.
+  const pendingLookups = new Map<string, Promise<RemoteLookupOutcome>>()
+  const lookupKeyOf = (device: string, durableId: string) => `${device}\u0000${durableId}`
+  // omo#14748 review M1/M3: one single-probe locate, sent at once; its answer is capped by the lesser of lookupCapMs and
+  // the enclosing call budget (#16299). A truly wedged single-probe locate releases the gate after 4x lookupCapMs rather
+  // than holding the port-wide fence closed for the full 30 s local-API request timeout.
   const startLookup = (device: string, durableId: string): LookupStart => {
+    const capMs = Math.max(0, commandWaitMs(configuredLookupCapMs))
+    if (capMs <= 0)
+      return { answer: Promise.resolve({ kind: "silent", reason: "lookup_timeout" }), settled: Promise.resolve() }
     const connected = svc()
     const sent = connected.then((service) =>
       service.takesSingleLocate ? service.locate(device, durableId, { single: true }) : undefined,
     )
-    return { answer: cappedLookup(connected, sent, options.lookupCapMs ?? LOOKUP_CAP_MS), settled: sent }
+    const rawOutcome = resolveLookupOutcome(connected, sent)
+    const key = lookupKeyOf(device, durableId)
+    pendingLookups.set(key, rawOutcome)
+    void rawOutcome.finally(() => {
+      const expire = setTimeout(
+        () => {
+          if (pendingLookups.get(key) === rawOutcome) pendingLookups.delete(key)
+        },
+        Math.max(configuredLookupCapMs * 4, 50),
+      )
+      expire.unref?.()
+    })
+    const settleBound = Math.max(configuredLookupCapMs * 4, 1)
+    const settled = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, settleBound)
+      timer.unref?.()
+      sent.then(
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+      )
+    })
+    return { answer: raceLookupOutcome(rawOutcome, capMs), settled }
   }
-  const lookups = createLookupGate(startLookup, options.lookupCapMs ?? LOOKUP_CAP_MS)
+  const lookups = createLookupGate(startLookup, configuredLookupCapMs)
+  const lookupAloneWithReuse = async (
+    device: string,
+    durableId: string,
+    waitMs: number,
+  ): Promise<RemoteLookupOutcome | undefined> => {
+    const key = lookupKeyOf(device, durableId)
+    const existing = pendingLookups.get(key)
+    if (existing !== undefined) {
+      const started = performance.now()
+      const bounded = Math.max(0, commandWaitMs(Math.min(waitMs, configuredLookupCapMs)))
+      const raced = await raceLookupOutcome(existing, bounded)
+      if (raced.kind === "found" || raced.kind === "none") {
+        if (pendingLookups.get(key) === existing) pendingLookups.delete(key)
+        return raced
+      }
+      // If the round-1 locate is still pending past our wait, do not close the port-wide fence behind it.
+      if (raced.kind === "silent" && raced.reason === "lookup_timeout") return raced
+      if (pendingLookups.get(key) === existing) pendingLookups.delete(key)
+      const left = Math.max(0, waitMs - (performance.now() - started))
+      return await lookups.lookupAlone(device, durableId, Math.max(0, commandWaitMs(left)))
+    }
+    return await lookups.lookupAlone(device, durableId, Math.max(0, commandWaitMs(waitMs)))
+  }
   // thread_list asks for this device's id and name in parallel: overlapping asks share one device.info read.
   let info: ReturnType<DeviceService["thisDevice"]> | undefined
   const deviceInfo = (): ReturnType<DeviceService["thisDevice"]> => {
@@ -358,11 +449,13 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     return asked
   }
   const port = {
-    status: async () => ({ state: (await (await svc()).status()).state }),
-    thisDevice: async () => (await deviceInfo())?.id ?? null,
-    thisDeviceName: async () => (await deviceInfo())?.name ?? null,
+    status: async () => ({
+      state: (await budgeted((await budgeted(svc(), "device service connect")).status(), "device status")).state,
+    }),
+    thisDevice: async () => (await budgeted(deviceInfo(), "device info"))?.id ?? null,
+    thisDeviceName: async () => (await budgeted(deviceInfo(), "device info"))?.name ?? null,
     devices: async () =>
-      (await (await svc()).devices()).map((row) => ({
+      (await budgeted((await budgeted(svc(), "device service connect")).devices(), "device list")).map((row) => ({
         device: row.device,
         label: row.label,
         online: row.online,
@@ -370,8 +463,10 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         kind: row.kind,
         last_seen_ms: row.last_seen_ms,
       })),
-    sessions: async (filter) => (filter?.device === undefined ? await round.listing() : await listing(filter)).rows,
-    listing: async (filter) => (filter?.device === undefined ? await round.listing() : await listing(filter)),
+    sessions: async (filter) =>
+      (filter?.device === undefined ? await budgeted(round.listing(), "session listing") : await listing(filter)).rows,
+    listing: async (filter) =>
+      filter?.device === undefined ? await budgeted(round.listing(), "session listing") : await listing(filter),
     // create / open / fork on another device: relay daemon #393's attach-less `session.command {device, endpoint, rpc}`.
     // The endpoint lookup and every refusal answered before sending ran nothing; anything after sending may have.
     // An open_session goes on the endpoint dialer (a fresh owned connection per call by default), closed once it
@@ -386,14 +481,30 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       } catch {
         return { kind: "refused", reason: "invalid_record" }
       }
+      // #15393: the relay derives the engine-facing sessionId from the route only (decision H1) and refuses an endpoint
+      // record that names one, so such a record is never sent: a session is addressed on its own route (sessionCommand).
+      if ("sessionId" in record) return { kind: "refused", reason: "invalid_record" }
       if (commandWaitMs(SEND_WAIT_MS) <= 0) return { kind: "refused", reason: "request_timeout" }
       let dialed: { readonly conn: DeviceService; readonly owned: boolean }
       try {
-        dialed = record["type"] === "open_session" ? await dialEndpoint() : { conn: await svc(), owned: false }
+        const dialing =
+          record["type"] === "open_session" ? dialEndpoint() : svc().then((conn) => ({ conn, owned: false }))
+        const settled = await withinCallBudget(dialing)
+        if (settled === undefined) {
+          void dialing.then(
+            (late) => {
+              if (late.owned) late.conn.close()
+            },
+            () => undefined,
+          )
+          return { kind: "refused", reason: "request_timeout" }
+        }
+        dialed = settled
       } catch (error) {
         return { kind: "refused", reason: notSentReason(error) }
       }
       const connected = dialed.conn
+      const boundary = record["type"] === "open_session" ? { dispatch: dispatchCall } : {}
       // The device's engine endpoint key, kept from the last command toward it, spares each later one its session.endpoints
       // round trip. A key the device no longer lists (its host restarted) is refused before anything runs, as an
       // `unsupported` error response from this device's service or a `route_unlisted` refusal from the device's; only
@@ -406,7 +517,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
         let sent: EndpointCommandResult
         try {
-          sent = await connected.endpointCommand(device, record, { ...endpointOptions, endpoint, waitMs })
+          sent = await connected.endpointCommand(device, record, { ...endpointOptions, ...boundary, endpoint, waitMs })
         } catch (error) {
           if (endpoint !== undefined && unlistedEndpointError(error)) return UNLISTED_ENDPOINT
           throw error
@@ -426,6 +537,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
           return outcomeOf(
             await connected.endpointCommand(device, record, {
               ...endpointOptions,
+              ...boundary,
               endpoint: named,
               waitMs: endpointOptions?.waitMs ?? commandWaitMs(SEND_WAIT_MS),
             }),
@@ -447,15 +559,31 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         if (dialed.owned) connected.close()
       }
     },
-    endpointKeys: async (device) => await (await svc()).engineEndpoints(device),
+    endpointKeys: async (device) =>
+      await budgeted((await budgeted(svc(), "device service connect")).engineEndpoints(device), "engine endpoints"),
     sessionCommand,
     read: async (device, sessionId, tail) => {
       // A read changes nothing on the other device, so every failure is a typed refusal, never uncertain.
       let page: Awaited<ReturnType<RemoteAttach["read"]>>
       let held: HeldAttach | undefined
       try {
-        held = await pool.hold(device, sessionId)
-        page = await held.session.attached.read({ tail })
+        const holding = pool.hold(device, sessionId)
+        const reached = await withinCallBudget(holding)
+        if (reached === undefined) {
+          void holding.then(
+            (late) => late.release(),
+            () => undefined,
+          )
+          return { kind: "refused", reason: "request_timeout" }
+        }
+        held = reached
+        const reading = held.session.attached.read({ tail })
+        const settled = await withinCallBudget(reading)
+        if (settled === undefined) {
+          reading.catch(() => undefined)
+          return { kind: "refused", reason: "request_timeout" }
+        }
+        page = settled
       } catch (error) {
         return { kind: "refused", reason: sessionReason(notSentReason(error)) }
       } finally {
@@ -486,7 +614,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         watchOptions,
       ),
     lookup: lookups.lookup,
-    lookupAlone: lookups.lookupAlone,
+    lookupAlone: lookupAloneWithReuse,
     canWake: async () => (await svc().catch(() => undefined))?.carriesWakeMark === true,
     // wakeCommand names a durable routing key. The new record is negotiated as delivery-outcome:v1
     // by the sender service and intercepted before any engine/cold-wake path at its receiver.
@@ -506,7 +634,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       }
       let connected: DeviceService
       try {
-        connected = await svc()
+        connected = await budgeted(svc(), "device service connect")
       } catch (error) {
         return { kind: "refused", reason: notSentReason(error) }
       }
@@ -515,7 +643,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       const waitMs = commandWaitMs(SEND_WAIT_MS)
       if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
       try {
-        return outcomeOf(await connected.wakeCommand(device, durableId, record, { waitMs }))
+        return outcomeOf(await dispatchCall(() => connected.wakeCommand(device, durableId, record, { waitMs })))
       } catch (error) {
         if (error instanceof NotSentError) return { kind: "refused", reason: error.code }
         if (error instanceof LocalApiError && error.command_id === undefined && REFUSED_BEFORE_SENDING.has(error.code))
@@ -527,6 +655,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       // Closing the connection ends every listing it answered: no read after this joins a round still running on it or
       // reuses what it kept (the caller may close to force a fresh listing).
       round.invalidate()
+      pendingLookups.clear()
       const open = service
       service = undefined
       pool.clear()
@@ -539,7 +668,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     locate: async (device, engineId, knownKey) => {
       let connected: DeviceService
       try {
-        connected = await svc()
+        connected = await budgeted(svc(), "device service connect")
       } catch (error) {
         return { kind: "refused", reason: notSentReason(error) }
       }
@@ -554,7 +683,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         if (located === undefined) return { kind: "refused", reason: "request_timeout" }
         key = located.key
       } catch (error) {
-        return { kind: "refused", reason: error instanceof LocalApiError ? error.code : "locate_failed" }
+        return { kind: "refused", reason: locateErrorReason(error) }
       }
       // The session exists under `key` from here on; wait (bounded) until the listing names it so the next command's
       // attach finds it, and keep that attach for it.
@@ -585,21 +714,21 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
   // A create, open, fork, wake, locate or session command that is not a read changes what devices list.
   return {
     ...port,
-    endpointCommand: round.fenced(port.endpointCommand),
+    endpointCommand: preparesMutation(round.fenced(port.endpointCommand)),
     locate: round.fenced(port.locate),
-    wake: round.fenced(port.wake),
-    sessionCommand: (device, sessionId, rpc, commandOptions) =>
+    wake: preparesMutation(round.fenced(port.wake)),
+    sessionCommand: preparesMutation((device, sessionId, rpc, commandOptions) =>
       READ_ONLY_RECORDS.has(String(rpc["type"]))
         ? sessionCommand(device, sessionId, rpc, commandOptions)
         : round.fenced(sessionCommand)(device, sessionId, rpc, commandOptions),
+    ),
   }
 }
 
-/** A single-probe locate's answer within `capMs`: a device past the cap counts as silent (its locate runs on). */
-async function cappedLookup(
+/** Resolves one single-probe locate's uncapped outcome. */
+async function resolveLookupOutcome(
   connected: Promise<DeviceService>,
   sent: Promise<{ readonly key: string } | undefined>,
-  capMs: number,
 ): Promise<RemoteLookupOutcome> {
   let service: DeviceService
   try {
@@ -608,18 +737,25 @@ async function cappedLookup(
     return { kind: "silent", reason: notSentReason(error) }
   }
   if (!service.takesSingleLocate) return { kind: "unavailable" }
+  try {
+    const answer = await sent
+    return answer === undefined ? { kind: "unavailable" } : { kind: "found", key: answer.key }
+  } catch (error) {
+    const code = locateErrorReason(error)
+    return LOOKUP_NONE.has(code) ? { kind: "none" } : { kind: "silent", reason: code }
+  }
+}
+
+/** A single-probe locate's answer within `capMs`: a device past the cap counts as silent (its locate runs on). */
+async function raceLookupOutcome(outcome: Promise<RemoteLookupOutcome>, capMs: number): Promise<RemoteLookupOutcome> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const capped = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), capMs)
+    timer = setTimeout(() => resolve("timeout"), Math.max(0, capMs))
     timer.unref?.()
   })
   try {
-    const answer = await Promise.race([sent, capped])
-    if (answer === "timeout") return { kind: "silent", reason: "lookup_timeout" }
-    return answer === undefined ? { kind: "unavailable" } : { kind: "found", key: answer.key }
-  } catch (error) {
-    const code = error instanceof LocalApiError ? error.code : "locate_failed"
-    return LOOKUP_NONE.has(code) ? { kind: "none" } : { kind: "silent", reason: code }
+    const answer = await Promise.race([outcome, capped])
+    return answer === "timeout" ? { kind: "silent", reason: "lookup_timeout" } : answer
   } finally {
     clearTimeout(timer)
   }

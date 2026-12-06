@@ -9,7 +9,7 @@ import {
   type DiskSession,
   type ThreadSurface,
 } from "../address-book"
-import { resolveTarget, workspaceDirectories, type ThreadAddressEntry } from "../addressing"
+import { namesAnEntry, workspaceDirectories, type ThreadAddressEntry } from "../addressing"
 import type {
   ThreadActivity,
   ThreadModel,
@@ -20,7 +20,7 @@ import type {
   ThreadTranscriptItem,
 } from "../contracts"
 import { inSendResultOrder } from "../contracts/send-result-order"
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
 import { THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "../metadata"
 import { readSessionFacts, threadTitle } from "../session-facts"
 import { threadLink } from "../thread-link"
@@ -32,6 +32,7 @@ import {
   type ThreadToolSurfaceOptions,
 } from "./ports"
 import { activityDetail, retryWait, threadModel, threadState } from "./thread-state"
+import { claimedRowProof, engineRowProof } from "./row-liveness"
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool definitions are heterogeneous by design.
 export type AnyTool = ToolDefinition<any, any>
@@ -44,6 +45,11 @@ export function failure(
   details?: Readonly<Record<string, unknown>>,
 ): ThreadToolResult {
   return { kind: "error", error: threadToolFailure(code, message, next, details) }
+}
+
+/** The error result of a failure refusal() made, the same object, so its template provenance reaches the receipt. */
+export function failureResult(error: ThreadToolFailure): ThreadToolResult {
+  return { kind: "error", error }
 }
 
 /**
@@ -120,6 +126,8 @@ export type ThreadToolSummary = Omit<
   /** Deprecated beside `state`: `resumable` when no engine holds the thread, else `live`. */
   readonly status: "live" | "resumable"
   readonly state: ThreadState
+  readonly liveness?: import("./row-liveness").RowLiveness
+  readonly verification?: "unverified"
   /** The engine's finer activity of a held thread (senpi#6688); `state` folds it. */
   readonly activity?: ThreadActivity
   /** With `errored`: the failed turn's category. */
@@ -179,7 +187,7 @@ export function summary(session: ThreadHostSession, entry?: AddressEntry): Threa
     thread_id: id,
     name: entry?.title ?? threadTitle(session.name, null) ?? "",
     status: held ? "live" : "resumable",
-    state: threadState({ archived, held, activity, opening }),
+    ...engineRowProof(threadState({ archived, held, activity, opening }), session),
     ...(opening ? { controls: [] } : {}),
     ...threadModel(model),
     ...activityDetail(held && !opening && archived !== true, activity, error_code, turn_id),
@@ -259,11 +267,7 @@ export function sendAddressBook(
   const known = new Set(book.map((entry) => entry.durable_id))
   if (known.has(address)) return book
   const root = options.callerWorkspaceRoot()
-  const resolved = resolveTarget(toThreadAddressEntries(book), address, {
-    all_scope: allScope,
-    callerWorkspaceRoot: root,
-  })
-  const idOnly = resolved.kind !== "error" || resolved.code !== "not_found"
+  const idOnly = namesAnEntry(toThreadAddressEntries(book), address, { all_scope: allScope, callerWorkspaceRoot: root })
   const found = findDiskSessions(sessionsDirectory, address, {
     all_scope: allScope,
     workspaceRoots: workspaceDirectories(root),
@@ -289,7 +293,7 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
     thread_id: entry.thread_id,
     name: entry.title ?? "",
     status: "resumable",
-    state: threadState({ archived: entry.archived, held: false }),
+    ...claimedRowProof(threadState({ archived: entry.archived, held: false }), entry),
     created_at: entry.created_at,
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,
