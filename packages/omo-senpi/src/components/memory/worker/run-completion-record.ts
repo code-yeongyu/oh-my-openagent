@@ -52,6 +52,7 @@ export function ledgerCompletionRecord(input: {
     outcome: decision.outcome,
     ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     ...(decision.detail === undefined ? {} : { detail: decision.detail }),
+    ...(decision.conflictPaths === undefined ? {} : { conflictPaths: decision.conflictPaths }),
     startedAt: current.startedAt,
     finishedAt,
     durationMs: Math.max(0, Date.parse(finishedAt) - Date.parse(current.startedAt)),
