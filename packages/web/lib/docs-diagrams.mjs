@@ -67,7 +67,7 @@ export function diagramKey(source) {
 }
 
 /** The Mermaid sources of one markdown file, read the way the docs build reads its code blocks. */
-export function mermaidSources(markdown) {
+function mermaidSources(markdown) {
   const sources = []
   const marked = new Marked({ gfm: true })
   marked.walkTokens(marked.lexer(markdown), (token) => {
