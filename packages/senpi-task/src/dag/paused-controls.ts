@@ -137,7 +137,10 @@ export async function cancelPausedDagNode(
       nodeIds: [nodeId],
     })
   if (node.state === "completed" || node.state === "cancelled") return
-  appendWhileStopped(options, record, { type: "dag.node.cancel_requested", nodeId })
+  const requested = options.store.withAsyncJournalLock(runId, () =>
+    appendWhileStopped(options, record, { type: "dag.node.cancel_requested", nodeId }),
+  )
+  if (requested instanceof Promise) await requested
   if (node.taskId !== undefined) {
     const task = options.taskManager.get(node.taskId)
     const result = await options.taskManager.cancelTask(
@@ -170,11 +173,14 @@ export async function cancelPausedDagNode(
       runId,
     })
   }
-  appendWhileStopped(options, fresh, {
-    type: "dag.node.transitioned",
-    nodeId,
-    from: current.state,
-    to: "cancelled",
-    reason: { kind: "cancelled" },
-  })
+  const cancelled = options.store.withAsyncJournalLock(runId, () =>
+    appendWhileStopped(options, fresh, {
+      type: "dag.node.transitioned",
+      nodeId,
+      from: current.state,
+      to: "cancelled",
+      reason: { kind: "cancelled" },
+    }),
+  )
+  if (cancelled instanceof Promise) await cancelled
 }
