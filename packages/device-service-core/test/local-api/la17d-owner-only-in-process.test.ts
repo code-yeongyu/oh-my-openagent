@@ -131,11 +131,17 @@ console.log(JSON.stringify({ ...verified, sddl: api === undefined ? "" : ffiRead
       const ran = await runPowerShell(
         String.raw`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $secure = ConvertTo-SecureString $env:LA_PASSWORD -AsPlainText -Force
 $credential = New-Object System.Management.Automation.PSCredential(".\$env:LA_USER", $secure)
 $out = Join-Path $env:LA_WORK 'out.txt'
-$process = Start-Process -FilePath $env:LA_BINARY -ArgumentList ('"' + $env:LA_TARGET + '"') -Credential $credential -WorkingDirectory $env:LA_WORK -RedirectStandardOutput $out -Wait -PassThru -NoNewWindow
-Write-Output ("exit=" + $process.ExitCode)
+$process = Start-Process -FilePath $env:LA_BINARY -ArgumentList ('"' + $env:LA_TARGET + '"') -Credential $credential -WorkingDirectory $env:LA_WORK -RedirectStandardOutput $out -PassThru -NoNewWindow
+# Windows PowerShell 5.1 can return a null ExitCode for Start-Process -Wait -PassThru unless Handle is cached before WaitForExit() (#16296).
+$null = $process.Handle
+$process.WaitForExit()
+$exitCode = $process.ExitCode
+$process.Dispose()
+Write-Output ("exit=" + $exitCode)
 Get-Content -LiteralPath $out
 `,
         { LA_USER: SECOND_USER, LA_PASSWORD: password, LA_WORK: work, LA_BINARY: binary, LA_TARGET: target },

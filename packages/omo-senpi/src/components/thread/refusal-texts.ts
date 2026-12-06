@@ -22,7 +22,7 @@ export type RefusalId = Extract<keyof RefusalTexts, string>
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module.
 const SIDECAR = "#omo-thread-client-runtime"
-const importSidecar: (specifier: string) => Promise<{ readonly REFUSAL_TEXTS: RefusalTexts }> = (specifier) =>
+const importSidecar: (specifier: string) => Promise<{ readonly REFUSAL_TEXTS?: RefusalTexts }> = (specifier) =>
   import(specifier)
 let installed: RefusalTexts | undefined
 let loading: Promise<void> | undefined
@@ -44,16 +44,26 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  */
 export function loadRefusalTexts(): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= importSidecar(SIDECAR).then(
-    (runtime) => {
-      installRefusalTexts(runtime.REFUSAL_TEXTS)
-    },
-    () => {
+  loading ??= importSidecar(SIDECAR)
+    .then((runtime) => {
+      installRefusalTexts(sidecarTable(runtime))
+    })
+    .catch(() => {
+      // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
       loading = undefined
       throw new Error(THREAD_CLIENT_UNAVAILABLE)
-    },
-  )
+    })
   return loading
+}
+
+/**
+ * The table a loaded sidecar exports. A sidecar without one (an older omo-thread-client.js beside a newer bundle) is a load
+ * that failed: the caller answers the fixed THREAD_CLIENT_UNAVAILABLE text, and the next call loads again.
+ */
+export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
+  const table = runtime?.REFUSAL_TEXTS
+  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  return table
 }
 
 function texts(): RefusalTexts {
