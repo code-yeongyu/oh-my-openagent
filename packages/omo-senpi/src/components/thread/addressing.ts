@@ -27,10 +27,7 @@
  *      send never targets its own caller, whose UUIDv7 id shares the first 8 hex
  *      characters with every thread created within about a minute of it).
  *
- * Workspace scope: two paths share one workspace when they sit inside the
- * same git work tree (canonical `git rev-parse --show-toplevel` equality;
- * linked work trees of one repository count as separate workspaces), and
- * when neither side is in git, when their realpath'd directories are equal.
+ * Workspace scope: workspace-root.ts (same git work tree, else the same realpath'd directory).
  * `all_scope: true` widens visibility to every entry the daemon knows.
  */
 
@@ -41,13 +38,12 @@ import {
   SESSION_ID_SHAPE,
   THREAD_ID_SHAPE as DURABLE_ID_SHAPE,
 } from "@oh-my-opencode/thread-address-core"
-import { execFileSync } from "node:child_process"
 import type { RemoteSessionRow } from "./remote/ports"
-import { realpathSync } from "node:fs"
 import { basename } from "node:path"
 
 import type { ThreadStatus, ThreadSummary } from "./contracts"
 import { threadToolFailure, type ThreadErrorCode } from "./errors"
+import { canonicalPath, gitWorktreeRoot } from "./workspace-root"
 
 // A thread as the addressing layer sees it: the shared summary plus the
 // optional last-message preview the discovery layer may already have loaded.
@@ -244,41 +240,9 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
-function gitWorktreeRoot(dir: string): string | null {
-  try {
-    const output = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
-      // git.exe is console-subsystem: without this each root lookup flashes a console window that
-      // Windows foregrounds, stealing the user's focus (#8501).
-      windowsHide: true,
-    })
-    const trimmed = output.trim()
-    return trimmed.length === 0 ? null : trimmed
-  } catch {
-    return null
-  }
-}
-
-// One memoized root lookup per resolution call: a 500-entry scope check
-// triggers at most one git invocation per distinct cwd.
+// One root resolver per call: the git root of each directory comes from workspace-root.ts's process-wide cache (#16107).
 function makeRootResolver(): (dir: string) => string | null {
-  const cache = new Map<string, string | null>()
-  return (dir: string) => {
-    if (cache.has(dir)) return cache.get(dir) ?? null
-    const root = gitWorktreeRoot(dir)
-    cache.set(dir, root)
-    return root
-  }
+  return (dir: string) => gitWorktreeRoot(dir)
 }
 
 function sameWorkspace(entryCwd: string, callerRoot: string, rootOf: (dir: string) => string | null): boolean {
@@ -395,8 +359,9 @@ export function resolveTarget(
     (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot, rootResolver))
   const hit = matchThread(entries, target, { view: ladderView, named: inScope, idPrefix: opts.id_prefix ?? true })
 
-  // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so its
-  // copy of an id another device also lists is the one answered.
+  // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so the ladder
+  // answers its copy of an id another device also lists. address/bare.ts then lets the account decide when that copy is
+  // only a session file (#15246).
   if (hit.kind !== "none" && hit.step === "id") {
     const first = hit.kind === "one" ? hit.entry : hit.entries[0]
     if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot, rootResolver)
@@ -457,7 +422,7 @@ export function resolveTarget(
     return addressError(
       "ambiguous_target",
       `${hit.entries.length} threads have an id starting with "${target}".`,
-      "Pass a longer prefix or the exact thread value from the candidates.",
+      "Pass the exact thread value from the candidates.",
       toCandidates(hit.entries),
     )
   }
@@ -624,4 +589,21 @@ export function checkNameConflict(entries: readonly ThreadSummary[], name: strin
     "Call thread_list (tool.thread_list() in an eval cell) to reuse that thread by id, or pass a different name for the new thread.",
     [toCandidate(conflict)],
   )
+}
+
+/**
+ * Whether `address` names one of `entries` by more than its exact durable id (a name, an alias or a prefix match, or an
+ * ambiguity among them): the send book asks this before it reads session files from disk, so a name nothing lists is
+ * looked up by name there and anything else by id only. The ladder answers it here; the send book does not run it.
+ */
+export function namesAnEntry(
+  entries: readonly ThreadAddressEntry[],
+  address: string,
+  opts: { readonly all_scope?: boolean; readonly callerWorkspaceRoot: string | null | undefined },
+): boolean {
+  const resolved = resolveTarget([...entries], address, {
+    all_scope: opts.all_scope,
+    callerWorkspaceRoot: opts.callerWorkspaceRoot ?? undefined,
+  })
+  return resolved.kind !== "error" || resolved.code !== "not_found"
 }

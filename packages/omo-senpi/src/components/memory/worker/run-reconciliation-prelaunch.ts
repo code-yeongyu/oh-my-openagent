@@ -22,6 +22,7 @@ import {
 import { emitMemoryReceipt, runReceipt, type RunReceiptLedger } from "../receipts-port"
 import { parseRunPrelaunchArtifact, readRunJson } from "./run-artifacts"
 import { classifyGhostActive } from "./run-ghost-active"
+import { isReflectionHostStopping } from "./launcher-identity"
 import { isLauncherDead } from "./run-liveness"
 import type { ReconcileContext, ReflectionRunReconcileResult } from "./run-reconciliation"
 import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
@@ -53,6 +54,7 @@ export async function reconcilePrelaunch(context: ReconcileContext): Promise<Pre
   ).active
   context.signal?.throwIfAborted()
   if (active === undefined) {
+    if (isReflectionHostStopping(process.env)) return {}
     const promoted = await context.reservation.promotePending?.(
       context.deferOnSchedulerContention ? { waitTimeoutMs: 0 } : undefined,
     )

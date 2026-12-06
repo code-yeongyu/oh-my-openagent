@@ -15,7 +15,7 @@ import {
   execFileText,
   getPidLiveness,
   getProcessStartIdentity,
-  startIdentitiesComparable,
+  startIdentitiesProveReuse,
   type ProcessLiveness,
 } from "../locks/process-identity"
 
@@ -112,7 +112,7 @@ export function createMachineIdResolver(read: () => Promise<string | null>): () 
 export const getStableLocalHostId = createMachineIdResolver(async () => {
   if (process.platform !== "darwin") return null
   // An absolute path keeps this probe working when the host has no PATH.
-  const uuid = parsePlatformUuid(await execFileText("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], 1_000))
+  const uuid = parsePlatformUuid(await execFileText("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"]))
   return uuid
 })
 
@@ -146,8 +146,7 @@ export async function reflectionLauncherLiveness(
   const liveness = (probe.getPidLiveness ?? getPidLiveness)(pid)
   if (liveness !== "alive" || typeof recordedStart !== "string") return liveness
   const actualStart = await (probe.getProcessStartIdentity ?? getProcessStartIdentity)(pid).catch(() => null)
-  if (actualStart !== null && startIdentitiesComparable(recordedStart, actualStart) && recordedStart !== actualStart)
-    return "dead" // rule:pid-reused
+  if (actualStart !== null && startIdentitiesProveReuse(recordedStart, actualStart)) return "dead" // rule:pid-reused
   return "alive"
 }
 

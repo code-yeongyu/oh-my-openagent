@@ -1,4 +1,4 @@
-import type { GatewayAdmissionKind, SessionRuntimePort } from "./adapter"
+import { engineTurnCapOf, type GatewayAdmissionKind, type SessionRuntimePort } from "./adapter"
 import { decideDelivery, effectiveLaneOf } from "./decision"
 import { deliverySender, renderDeliveryDisplayText, renderDeliveryText } from "./provenance"
 import type { GatewayStore } from "./store"
@@ -85,6 +85,11 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
       deps.admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
       return "stop"
     }
+    // senpi#7890: `busy` enqueued nothing; the delivery stays with its sender, so it waits for the next drain.
+    if (result.kind === "busy") {
+      await record(row, { kind: "requeue" })
+      return "stop"
+    }
     if (result.kind === "turn_conflict") {
       await record(
         row,
@@ -97,11 +102,15 @@ export function createClaimedAdmitter(deps: AdmitterDeps): ClaimedAdmitter {
     const kind = joins && result.kind === "queued" ? "steered" : result.kind
     if (kind === "queued") deps.noticeQueued(claimedRow)
     const written = result.kind === "already_admitted" && runtime.listAdmittedDeliveries().emitted.includes(engineId)
+    // senpi#7138: a `held` answer that names the engine-turn cap waits behind that cap, not behind a hold.
+    const cap = kind === "held" ? engineTurnCapOf(result.engine_turn_cap) : undefined
     await record(row, {
       kind: written ? "applied" : "admitted",
       admission_kind: kind,
       turn_epoch: result.turn_epoch,
-      mode_effective: lane,
+      // A held delivery started no turn: it runs in the turn a person's release starts, a follow-up (as the relay leg says).
+      mode_effective: kind === "held" && lane === "start" ? "follow_up" : lane,
+      ...(cap === undefined ? {} : { engine_turn_cap: cap }),
       // A delivery queued while the session waits on a question waits on that approval (#13014), as the relay leg reports it.
       ...(kind === "queued" && runtime.phase() === "waiting_question" ? { wait_kind: "approval" as const } : {}),
     })
