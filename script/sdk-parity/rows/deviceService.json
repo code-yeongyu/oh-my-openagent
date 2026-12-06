@@ -502,6 +502,7 @@
     },
     {
       "id": "deviceService.topics.subscribe",
+      "note": "Each subscriber reads independently from its own afterSeq; omo keeps no subscriber state and neither counts nor limits subscribers.",
       "sdk": "deviceService.topics.subscribe",
       "kind": "capability",
       "today": "yes",

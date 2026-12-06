@@ -11,7 +11,7 @@ import type { Opts, R, RemoteFailure, RemoteStream } from "../../remote/types"
 
 // Application topics (#16192) over the device service's own inbox, the core of the SDK's deviceService.topics rows (which
 // `omo remote topic` calls): send is the service's mesh.message op toward a device resolved on this account's roster; subscribe proves the
-// device service on this device, then is its one consumer of a topic's inbox. It runs on a device connection alone,
+// device service on this device, then follows its inbox independently from the caller's afterSeq. It runs on a device connection alone,
 // never on the remote client, so it carries none of the session send path, and takes no other value from the remote
 // module: its failures are built here in the remote module's failure shape. Its callers are a person's only (security
 // design 4.2: an agent session has thread_send and no raw application-topic path).
@@ -29,7 +29,7 @@ export type TopicMessage = {
 export type TopicSent = { readonly device: string; readonly topic: string; readonly seq: number }
 export type TopicSendRequest = { readonly device: string; readonly topic: string; readonly body: JsonValue }
 export type TopicSubscribeRequest = { readonly topic: string; readonly afterSeq?: number }
-/** This device's one consumer of a topic: messages after `afterSeq`, in seq order, until `events.stop()`. */
+/** Messages after this subscriber's `afterSeq`, in seq order, until `events.stop()`. */
 export type TopicSubscription = {
   readonly topic: string
   readonly events: RemoteStream<TopicMessage>
@@ -170,16 +170,7 @@ export function createTopics(
       })
       if (registered.kind === "refused") {
         stream.events.stop()
-        return registered.code === "invalid_topic"
-          ? refusedFailure("invalid_topic", registered.reason, request.topic)
-          : failure(
-              "name_conflict",
-              registered.reason,
-              "Stop the other consumer of this topic on this device, then subscribe again.",
-              {
-                details: { topic: request.topic, topic_code: registered.code },
-              },
-            )
+        return refusedFailure(registered.code, registered.reason, request.topic)
       }
       const { registration } = registered
       streams.add(stream.events)

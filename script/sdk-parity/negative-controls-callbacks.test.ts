@@ -13,7 +13,7 @@ import {
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import { callInputOf } from "./call-input"
 import { conformanceProblems } from "./conformance"
-import { builtRows, CONTEXT, headEvidence, open, pair, run, scenario } from "./conformance-fixture"
+import { built, builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { Contract } from "./contract-check"
 import type { ObservedCall, TableScenario } from "./expectation"
@@ -45,24 +45,17 @@ const rowOf = (id: string): Row => {
 const shape = (table: TableScenario): string =>
   scenarioShapeProblems(table, rowOf(table.row), table.row.split(".")[0] ?? "", contract).join("\n")
 
-const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = builtRows): Promise<string> =>
-  conformanceProblems(
-    target,
-    open,
-    [...(await headEvidence()), ...(await runEffectScenarios(target, runs))],
-    CONTEXT,
-  ).join("\n")
-const byIdRefused: readonly Row[] = builtRows.map((row) =>
-  row.id === "threads.locate"
-    ? {
-        ...row,
-        scenarios: {
-          effect: row.scenarios.effect.filter((id) => id !== "threads.locate/by-id"),
-          refusal: [...row.scenarios.refusal, "threads.locate/by-id"],
-        },
-      }
-    : row,
-)
+const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = [built]): Promise<string> =>
+  conformanceProblems(target, open, await runEffectScenarios(target, runs), CONTEXT).join("\n")
+const byIdRefused: readonly Row[] = [
+  {
+    ...built,
+    scenarios: {
+      effect: built.scenarios.effect.filter((id) => id !== "threads.locate/by-id"),
+      refusal: [...built.scenarios.refusal, "threads.locate/by-id"],
+    },
+  },
+]
 const host = (op: string): ObservedCall => ({ port: "host", op, args: {} })
 
 // threads.locate's by-id scenario, given a "$callback" input the member below calls.

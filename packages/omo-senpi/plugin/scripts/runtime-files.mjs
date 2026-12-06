@@ -156,7 +156,9 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 319,823 at #15919 standalone (measured; +42)
-    ceiling: 319_823,
+    // 321,460 at #16242 (measured with bun 1.4.5; +1,637): senpi-task's category gate and model chain follow model
+    // families, which keeps model-core's model-family-matchers.ts in the row (#16240)
+    ceiling: 321_460,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },

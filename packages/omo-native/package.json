@@ -1,6 +1,6 @@
 {
   "name": "omo-ai",
-  "version": "5.1.96",
+  "version": "5.1.99",
   "type": "module",
   "description": "OmO Native - the standalone omo command with the OMO extension built in: bun add -g omo-ai",
   "bin": {
@@ -11,7 +11,8 @@
     "#omo-sdk-account-runtime": "./plugin/runtime/omo-sdk/account.js",
     "#omo-sdk-config-runtime": "./plugin/runtime/omo-sdk/config.js",
     "#omo-sdk-custody-runtime": "./plugin/runtime/omo-sdk/custody.js",
-    "#omo-sdk-sign-in-runtime": "./plugin/runtime/omo-sdk/sign-in.js"
+    "#omo-sdk-sign-in-runtime": "./plugin/runtime/omo-sdk/sign-in.js",
+    "#omo-thread-client-runtime": "./plugin/extensions/omo-thread-client.js"
   },
   "exports": {
     "./remote": {
@@ -35,7 +36,7 @@
     "postinstall": "node bin/senpi-patch.mjs"
   },
   "dependencies": {
-    "@code-yeongyu/senpi": "2026.12.3"
+    "@code-yeongyu/senpi": "2026.12.5"
   },
   "repository": {
     "type": "git",

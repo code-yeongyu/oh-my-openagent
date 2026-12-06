@@ -92,7 +92,7 @@ export function classifyCiMode({ eventName, headCommitMessage, changedPaths, dif
   return {
     generatedReleasePush,
     webOnly,
-    runHeavy: !(generatedReleasePush || webOnly),
+    runHeavy: classificationEvent === "push" || !webOnly,
     fullMatrix: classificationEvent === "push",
     runtimeTouching,
   }

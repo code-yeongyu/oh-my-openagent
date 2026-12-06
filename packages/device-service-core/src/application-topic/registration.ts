@@ -1,7 +1,5 @@
-import { randomBytes } from "node:crypto"
-import { type FSWatcher, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs"
+import { type FSWatcher, mkdirSync, watch } from "node:fs"
 import { join } from "node:path"
-import { processAlive } from "../background-setup.ts"
 import {
   type ApplicationTopicMessage,
   applicationTopicInboxPath,
@@ -10,16 +8,13 @@ import {
   readApplicationTopicInbox,
 } from "./inbox.ts"
 
-// #16192: one consumer per (state dir, topic). The registration is an exclusive file beside the service's state, naming
-// a minted id and the holder's pid; a file whose pid is gone is taken over, and stop removes the file only while it still
-// names this registration's id. Delivery reads the service-owned inbox on every directory change, plus a slow re-read
-// for file systems whose change events are unreliable, so macOS, Linux and Windows behave the same.
+// Each reader follows the service-owned inbox from its own afterSeq. The periodic re-read covers
+// file systems whose directory change notifications are unreliable.
 
 const REREAD_MS = 1_000
 
 export type ApplicationTopicRegistration = {
   readonly topic: string
-  readonly registrationPath: string
   /** Adds a listener for messages delivered from now on; returns its removal. */
   readonly onMessage: (listener: (message: ApplicationTopicMessage) => void) => () => void
   /** The seq of the last message delivered (the caller's resume point), or the afterSeq it registered with. */
@@ -29,7 +24,7 @@ export type ApplicationTopicRegistration = {
 
 export type RegisterApplicationTopicResult =
   | { readonly kind: "registered"; readonly registration: ApplicationTopicRegistration }
-  | { readonly kind: "refused"; readonly code: "invalid_topic" | "already_registered"; readonly reason: string }
+  | { readonly kind: "refused"; readonly code: "invalid_topic"; readonly reason: string }
 
 export type RegisterApplicationTopicOptions = {
   readonly stateDir: string
@@ -41,41 +36,6 @@ export type RegisterApplicationTopicOptions = {
   readonly onMalformed?: (line: string, reason: string) => void
 }
 
-const applicationTopicRegistrationPath = (stateDir: string, topic: string): string =>
-  join(stateDir, "machine", "topic-registrations", `${topic}.json`)
-
-function holderOf(path: string): { readonly id: string; readonly pid: number } | undefined {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
-    if (typeof parsed !== "object" || parsed === null) return undefined
-    const id = Reflect.get(parsed, "id")
-    const pid = Reflect.get(parsed, "pid")
-    return typeof id === "string" && typeof pid === "number" ? { id, pid } : undefined
-  } catch {
-    return undefined
-  }
-}
-
-function claim(path: string, id: string): boolean {
-  const record = JSON.stringify({ id, pid: process.pid })
-  try {
-    writeFileSync(path, record, { flag: "wx", mode: 0o600 })
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-  }
-  const holder = holderOf(path)
-  if (holder !== undefined && processAlive(holder.pid)) return false
-  rmSync(path, { force: true })
-  try {
-    writeFileSync(path, record, { flag: "wx", mode: 0o600 })
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false
-    throw error
-  }
-}
-
 export function registerApplicationTopic(options: RegisterApplicationTopicOptions): RegisterApplicationTopicResult {
   const { stateDir, topic } = options
   if (!isApplicationTopic(topic))
@@ -84,12 +44,6 @@ export function registerApplicationTopic(options: RegisterApplicationTopicOption
       code: "invalid_topic",
       reason: `the device service refuses the topic name ${JSON.stringify(topic)}`,
     }
-  const registrationPath = applicationTopicRegistrationPath(stateDir, topic)
-  mkdirSync(join(stateDir, "machine", "topic-registrations"), { recursive: true, mode: 0o700 })
-  const id = randomBytes(16).toString("base64url")
-  if (!claim(registrationPath, id))
-    return { kind: "refused", code: "already_registered", reason: `another live consumer holds the topic ${topic}` }
-
   const inboxPath = applicationTopicInboxPath(stateDir, topic)
   const inboxDir = join(stateDir, "machine", "inbox")
   mkdirSync(inboxDir, { recursive: true, mode: 0o700 })
@@ -120,7 +74,6 @@ export function registerApplicationTopic(options: RegisterApplicationTopicOption
     kind: "registered",
     registration: {
       topic,
-      registrationPath,
       onMessage: (listener) => {
         listeners.add(listener)
         return () => listeners.delete(listener)
@@ -132,7 +85,6 @@ export function registerApplicationTopic(options: RegisterApplicationTopicOption
         watcher.close()
         clearInterval(reread)
         listeners.clear()
-        if (holderOf(registrationPath)?.id === id) rmSync(registrationPath, { force: true })
       },
     },
   }

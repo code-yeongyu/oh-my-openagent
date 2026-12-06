@@ -270,8 +270,8 @@ jobs:
           node "$work/release-emergency.mjs" admit || exit 1
           if [ -n "$PREPARED_RELEASE_SHA" ]; then
             [ "$PREPARED_RELEASE_SHA" = "$GITHUB_SHA" ] || { echo "::error::prepared_release_sha ${PREPARED_RELEASE_SHA} is not this run's tag commit ${GITHUB_SHA}"; exit 1; }
-            BASE_SHA="$(grep '^base_sha=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" \
-              PICKS="$(grep '^picks=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)" \
+            BASE_SHA="$(grep '^base_sha=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" \
+              PICKS="$(grep '^picks=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" \
               HEAD_SHA="$PREPARED_RELEASE_SHA" node "$work/release-emergency.mjs" check-delta || exit 1
           fi
           {

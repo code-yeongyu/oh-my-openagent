@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { dirname, join, normalize } from "node:path"
+import { join, posix } from "node:path"
 import ts from "@typescript/typescript6"
 import { checkAdapterImports } from "./remote-import-guard-adapter"
 import { checkImports } from "./remote-import-guard-check"
@@ -50,7 +50,7 @@ test("only the reviewed private build and session-SDK re-exports are privileged"
   ])
     expect(exportsOnly(source + "\n" + extra)).not.toEqual(expected)
 })
-const resolve = (from: string, spec: string) => normalize(join(dirname(from), spec)) + ".ts"
+const resolve = (from: string, spec: string) => posix.join(posix.dirname(from), spec) + ".ts"
 test("the registered adapters cannot bypass the internal SDK entry to reach the transport", () => {
   const adapter = thread + "tools.ts",
     helper = thread + "sdk-core/session/lazy.ts"

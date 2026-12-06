@@ -4,6 +4,7 @@ import { type DeviceService, deviceServiceEndpointPath, LocalApiError, type Stat
 import { connectOrNotRunning } from "./hand-device-keys.ts"
 import type { InstallOutcome } from "./install.ts"
 import { compareVersions } from "./release/version.ts"
+import { deviceServiceOwnerRuns } from "./state-dir-owner.ts"
 
 const BOOTSTRAP_STOPPED_EXIT = 3
 
@@ -40,6 +41,10 @@ export type BootstrapDependencies = {
   readonly connect: () => Promise<DeviceService>
   readonly refresher: { readonly binaryPath: string; readonly version: string }
   readonly agentDir: string
+  /** This host's platform; a test passes another. */
+  readonly platform?: NodeJS.Platform
+  /** Whether relayd's own process holds the state dir (state-dir-owner.ts); a test passes its own. */
+  readonly ownerRuns?: () => boolean
 }
 
 const ACCOUNT_STOP: Readonly<Record<Exclude<AccountState["kind"], "signed_in">, BootstrapStopState>> = {
@@ -62,14 +67,18 @@ const isHandshakeTimeout = (error: unknown): boolean =>
 
 /**
  * A service that is not running: its socket is gone (POSIX) or its loopback port refuses or never answers (Windows).
- * On POSIX a handshake timeout is NOT a stopped service: the socket accepted the connection, so the owner is alive but
- * slow (for example busy right after a restart), and reinstalling it would restart a working service.
+ * A handshake timeout means the endpoint accepted the connection. On POSIX that is the owner, alive but slow (for
+ * example busy right after a restart), and reinstalling it would restart a working service. On Windows a stale
+ * endpoint.json port may have been taken by another program, so a timeout there is a stopped service only when relayd's
+ * own process no longer holds the state dir (omo#15963): installing over a running service fails on its locked program.
  */
-const isServiceStopped = (error: unknown, platform: NodeJS.Platform = process.platform): boolean =>
+const isServiceStopped = (error: unknown, deps: BootstrapDependencies): boolean =>
   (error instanceof Error &&
     "code" in error &&
     ["ENOENT", "ECONNREFUSED", "ECONNRESET"].includes(String(error.code))) ||
-  (platform === "win32" && isHandshakeTimeout(error))
+  ((deps.platform ?? process.platform) === "win32" &&
+    isHandshakeTimeout(error) &&
+    !(deps.ownerRuns ?? (() => deviceServiceOwnerRuns(deps.stateDir, "win32")))())
 
 const failureNotice = (error: unknown): string =>
   error instanceof LocalApiError
@@ -85,14 +94,13 @@ const connectCurrent = async (deps: BootstrapDependencies): Promise<DeviceServic
   try {
     service = await deps.connect()
   } catch (first) {
-    // A slow owner (POSIX handshake timeout) gets one more try before the bootstrap stops as degraded.
-    if (!isHandshakeTimeout(first) || isServiceStopped(first)) {
-      return isServiceStopped(first) ? "absent" : stopped("service_degraded", failureNotice(first))
-    }
+    if (isServiceStopped(first, deps)) return "absent"
+    // A slow owner gets one more try before the bootstrap stops as degraded.
+    if (!isHandshakeTimeout(first)) return stopped("service_degraded", failureNotice(first))
     try {
       service = await deps.connect()
     } catch (error) {
-      return isServiceStopped(error) ? "absent" : stopped("service_degraded", failureNotice(error))
+      return isServiceStopped(error, deps) ? "absent" : stopped("service_degraded", failureNotice(error))
     }
   }
   if (compareVersions(service.serviceVersion, deps.pinVersion) >= 0) return service
