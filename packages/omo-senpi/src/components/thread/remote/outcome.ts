@@ -93,7 +93,6 @@ const UNANSWERED: ReadonlySet<string> = new Set([
   "attach_failed",
   "peer_not_found",
   "engine_stale",
-  "lookup_fence_timeout",
 ])
 
 /**

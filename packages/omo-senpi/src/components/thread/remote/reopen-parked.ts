@@ -5,7 +5,6 @@ import type { ThreadToolResult } from "../contracts"
 import { createRelaySessionHost } from "../control/relay-session-host"
 import { threadToolFailure } from "../errors"
 import { holderLookup, sessionFileOf, type HolderView } from "./find-session"
-import { BUSY_DEVICE, notSignedInFailure, outcomeFailure } from "./outcome"
 import { retiredFailure } from "../retired-failure"
 import type { RemoteSessionRow, RemoteThreadSurface } from "./ports"
 
@@ -54,7 +53,6 @@ export async function reopenParkedRow(
       "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell).",
       details,
     )
-  let knownKey: string | undefined
   if (view !== "running") {
     const online = await resolveTypedDevice(remote.client, listed.device, { exactId: true })
     if (online.kind === "error") return { result: online }
@@ -65,35 +63,15 @@ export async function reopenParkedRow(
       ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
     })
     if (opened.kind === "error") return { result: opened }
-    if (typeof opened.thread.sessionId === "string" && opened.thread.sessionId !== "")
-      knownKey = opened.thread.sessionId
   }
-  const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "", knownKey)
-  if (located.kind !== "ok") {
-    const notSignedIn = notSignedInFailure(located.reason, listed.device)
-    if (notSignedIn !== undefined) return { result: notSignedIn }
-    if (located.reason === "route_unlisted" || located.reason === "host_not_answering")
-      return failure(
-        "overloaded",
-        `Device ${listed.device} is busy and did not route ${thread} in time (${escapeForDisplay(located.reason)}).`,
-        "Retry after details.retry_after_ms, or call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell).",
-        { ...details, reason: located.reason, ...BUSY_DEVICE },
-      )
-    if (
-      located.reason === "lookup_fence_timeout" ||
-      located.reason === "request_timeout" ||
-      located.reason === "closed" ||
-      located.reason === "handshake_timeout" ||
-      located.reason === "attach_failed"
-    )
-      return { result: outcomeFailure({ kind: "refused", reason: located.reason }, listed.device) }
+  const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "")
+  if (located.kind !== "ok")
     return failure(
       "not_resumable",
       `Device ${listed.device} runs ${thread}, but the key it runs under cannot be found there (${escapeForDisplay(located.reason)}).`,
       "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell), then retry.",
       { ...details, reason: escapeForDisplay(located.reason) },
     )
-  }
   remote.sessions.reopened?.(listed, located.sessionId)
   return { row: { ...listed, session_id: located.sessionId } }
 }

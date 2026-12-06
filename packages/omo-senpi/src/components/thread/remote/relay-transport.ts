@@ -488,19 +488,9 @@ export function createRelayTransport(
       return fail("relay.reopen_no_row", { device: listed.device, thread }, details)
     }
     const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "")
-    // #15004 / #16298: b says an engine runs it, yet its host routes no key to it now (or a locate timed out / hit the
-    // lookup fence): retryable busy/unavailable, never "not running".
-    if (located.kind !== "ok" && (located.reason === ROUTE_UNLISTED || located.reason === "host_not_answering"))
-      return busyHost(listed.device, thread)
-    if (
-      located.kind !== "ok" &&
-      (located.reason === "lookup_fence_timeout" ||
-        located.reason === "request_timeout" ||
-        located.reason === "closed" ||
-        located.reason === "handshake_timeout" ||
-        located.reason === "attach_failed")
-    )
-      return outcomeFailure({ kind: "refused", reason: located.reason }, listed.device)
+    // #15004: b says an engine runs it, yet its host routes no key to it now (an engine that missed its routing deadline
+    // on a starved host): a busy host to retry, never "not running".
+    if (located.kind !== "ok" && located.reason === ROUTE_UNLISTED) return busyHost(listed.device, thread)
     if (located.kind !== "ok")
       return fail(
         "relay.running_key_unlocated",

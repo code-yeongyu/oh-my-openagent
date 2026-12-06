@@ -131,13 +131,11 @@ export function createSessionExecution(
     let admitted = false
     let dispatched = false
     let pending: Promise<ThreadToolResult | undefined> | undefined
-    const budget = new AbortController()
-    const effectiveSignal = signal === undefined ? budget.signal : AbortSignal.any([signal, budget.signal])
     // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
     const begin = async (inspect: boolean): Promise<ThreadToolResult | undefined> => {
       const admission = await receipts.admit(scope, receiptInput ?? value, {
         inspect,
-        cancelled: () => isCancelled(effectiveSignal),
+        cancelled: () => isCancelled(signal),
       })
       if (admission.kind === "answer") return admission.result
       if (admission.retrying !== undefined) retrying = admission.retrying
@@ -147,9 +145,8 @@ export function createSessionExecution(
     const admit = () => (pending ??= begin(false))
     const ready = async () => {
       if (dispatched) return
-      if (isCancelled(effectiveSignal)) throw NOT_STARTED
+      if (isCancelled(signal)) throw NOT_STARTED
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
-      if (isCancelled(effectiveSignal)) throw NOT_STARTED
     }
     // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
     let ensureFailure: HostEnsureFailure | undefined
@@ -164,17 +161,6 @@ export function createSessionExecution(
       if (pending !== undefined) await pending
       if (admitted) await receipts.abandon(scope, retrying)
       return CANCELLED_BEFORE_START
-    }
-    const timedOutBeforeDispatch = (): ThreadToolResult =>
-      failure(
-        "host_unavailable",
-        "The thread operation timed out before dispatch.",
-        "Retry the call; check thread_list (tool.thread_list() in an eval cell) or address <device>/<thread> directly.",
-        { reason: "call_budget_exceeded", effect: "none" },
-      )
-    const notStartedResult = async (): Promise<ThreadToolResult> => {
-      const abandoned = await notStarted()
-      return budget.signal.aborted && !isCancelled(signal) ? timedOutBeforeDispatch() : abandoned
     }
     // #13426: the caller may cancel while the receipt is admitted (an await after the first check); nothing has run yet.
     if (isCancelled(signal)) return await notStarted()
@@ -197,74 +183,50 @@ export function createSessionExecution(
       // A send takes nothing live as the offline case: its view never raises host_unavailable.
       // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
       const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
-      // #13427: enforce TOOL_CALL_BUDGET_MS as a hard safety-net timer (slightly past the inner deadline so budget-aware
-      // operations still report their specific refusal first, while any unbounded listing/lookup/RPC leg settles typed
-      // instead of hanging forever). Account for explicit wait_ms on thread_read / graceful thread_close.
-      const requestedWaitMs =
-        "wait_ms" in value && typeof value.wait_ms === "number" && Number.isFinite(value.wait_ms) && value.wait_ms > 0
-          ? value.wait_ms
-          : 0
-      const budgetTimer = setTimeout(
-        () => {
-          budget.abort(new DOMException("The thread operation exceeded the call budget.", "TimeoutError"))
-        },
-        TOOL_CALL_BUDGET_MS + requestedWaitMs + 500,
-      )
-      ;(budgetTimer as { unref?: () => void }).unref?.()
       // omo#14130: the call's one budget (call-deadline.ts) starts before its view, so the view's reads count against it.
-      try {
-        const work = withCallDeadline(
-          Date.now() + TOOL_CALL_BUDGET_MS,
-          async () => {
-            const current =
-              sendTo !== ""
-                ? await viewForSend(options, sendTo, () => view({ offline: true }))
-                : await view(receipted ? undefined : { offline: true }, (failure) => {
-                    ensureFailure = failure
-                  })
-            // Reads own their result once started; mutators claim dispatch at the first write instead.
-            if (isCancelled(effectiveSignal)) throw NOT_STARTED
-            if (name === "thread_read" || name === "thread_list") dispatched = true
-            return await sideEffect(current, value, scope.idempotency_key, callerId, retrying)
-          },
-          signal,
-          () => {
-            if (!dispatched && isCancelled(effectiveSignal)) throw NOT_STARTED
-            dispatched = true
-          },
-          ready,
-        )
-        const settled = await unlessAborted(work, effectiveSignal)
+      const work = withCallDeadline(
+        Date.now() + TOOL_CALL_BUDGET_MS,
+        async () => {
+          const current =
+            sendTo !== ""
+              ? await viewForSend(options, sendTo, () => view({ offline: true }))
+              : await view(receipted ? undefined : { offline: true }, (failure) => {
+                  ensureFailure = failure
+                })
+          // Reads own their result once started; mutators claim dispatch at the first write instead.
+          if (signal?.aborted === true) throw NOT_STARTED
+          if (name === "thread_read" || name === "thread_list") dispatched = true
+          return await sideEffect(current, value, scope.idempotency_key, callerId, retrying)
+        },
+        signal,
+        () => {
+          if (!dispatched && isCancelled(signal)) throw NOT_STARTED
+          dispatched = true
+        },
+        ready,
+      )
+      if (signal === undefined) result = await work
+      else {
+        const settled = await unlessAborted(work, signal)
         if (settled === undefined) {
-          const timedOutByBudget = budget.signal.aborted && !isCancelled(signal)
-          if (!dispatched) return await notStartedResult()
+          if (!dispatched) return await notStarted()
           if (receipted) receipts.settleLate(scope, work, retrying)
-          if (effectiveSignal.reason?.name === "TimeoutError" && name !== "thread_read" && name !== "thread_list")
+          if (signal.reason?.name === "TimeoutError" && name !== "thread_read" && name !== "thread_list")
             return failure(
               "idempotency_uncertain",
               "The call passed its deadline after dispatch; its effect may have landed.",
               "Check the original receipt before retrying.",
-              ...(timedOutByBudget ? [{ reason: "call_budget_exceeded" }] : []),
-            )
-          if (timedOutByBudget)
-            return failure(
-              "host_unavailable",
-              "The thread operation timed out.",
-              "Retry the call; if it repeats, call thread_list (tool.thread_list() in an eval cell) or address <device>/<thread>.",
-              { reason: "call_budget_exceeded" },
             )
           return CANCELLED_WHILE_RUNNING
         }
         result = settled.value
-      } finally {
-        clearTimeout(budgetTimer)
       }
     } catch (error) {
-      if (!dispatched && isCancelled(effectiveSignal)) return await notStartedResult()
+      if (!dispatched && isCancelled(signal)) return await notStarted()
       // A transport may translate an admission refusal into its own failure. The receipt wins.
       const prior = pending === undefined ? undefined : await pending
       if (prior !== undefined) return prior
-      if (error === NOT_STARTED) return await notStartedResult()
+      if (error === NOT_STARTED) return await notStarted()
       // A control's typed refusal is the call's answer, recorded like one: a retry under the same key replays it.
       const refusal = controlRefusalOf(error)
       if (refusal === undefined) return await failed(error)
