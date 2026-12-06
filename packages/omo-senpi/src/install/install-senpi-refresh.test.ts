@@ -50,6 +50,7 @@ describe("runSenpiInstaller source refresh", () => {
     // then
     expect(calls.map(({ command, args }) => [command, ...args])).toEqual([
       ["node", join(pluginPath, "scripts", "build-extension.mjs")],
+      ["node", join(pluginPath, "scripts", "build-stamp.mjs")],
       ["node", join("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")],
       ["node", join(pluginPath, "scripts", "sync-skills.mjs")],
       ["node", join(pluginPath, "scripts", "build-install.mjs")],

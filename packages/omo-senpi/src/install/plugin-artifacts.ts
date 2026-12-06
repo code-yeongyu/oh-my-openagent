@@ -100,6 +100,10 @@ export async function ensurePluginArtifacts(context: {
     await context.runCommand("node", [join(context.pluginPath, "scripts", "build-extension.mjs")], {
       cwd: context.repoRoot,
     })
+    // #13232: record the commit this in-tree build was made from, for the local launcher's stale-build warning.
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-stamp.mjs")], {
+      cwd: context.repoRoot,
+    })
     await context.runCommand(
       "node",
       [join("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")],

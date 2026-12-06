@@ -63,6 +63,8 @@ const FORBIDDEN_RULES = [
   { name: "source directory", matches: (path) => path.startsWith("src/") },
   { name: "test directory", matches: (path) => path.startsWith("test/") },
   { name: "test file", matches: (path) => path.includes(".test.") },
+  // The commit a checkout build was made from (#13232): a published package has no checkout to compare it with.
+  { name: "checkout build stamp", matches: (path) => path === "plugin/.build-stamp" },
 ]
 
 // 31 MiB since 5.1.91: 5.1.90 shipped 29,303,131 B; dev added +2.48 MB of shipped SDK surface (omo-ai/sdk #15641 with

@@ -138,12 +138,25 @@ function renderLocalLauncher(options) {
     }
   };
   return `${LAUNCHER_HEADER}import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 const brand = ${JSON.stringify(brand)}
 const cli = process.env.OMO_SENPI_CLI_PATH ?? ${JSON.stringify(options.senpiCliPath)}
 const plugin = process.env.OMO_PLUGIN_ROOT ?? ${JSON.stringify(options.pluginPath)}
+// A build older than the checkout's plugin sources still starts, with one line naming the rebuild (#13232). The check
+// lives in the checkout, which this launcher outlives: a checkout without it, or a check that throws, starts as before.
+try {
+  const stampModule = join(plugin, "scripts", "build-stamp.mjs")
+  if (existsSync(stampModule)) {
+    const warning = (await import(pathToFileURL(stampModule).href)).staleBuildWarning(plugin)
+    if (warning) console.error(warning)
+  }
+} catch {
+  // The warning is advice only; the engine starts whatever the check did.
+}
 // The same directory the published launcher pins, so a local install shares one state location
 // with the published one and with anything either of them spawns.
 const agentDir = process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR
@@ -501,6 +514,9 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
 async function ensurePluginArtifacts(context) {
   if (context.allowBuild) {
     await context.runCommand("node", [join5(context.pluginPath, "scripts", "build-extension.mjs")], {
+      cwd: context.repoRoot
+    });
+    await context.runCommand("node", [join5(context.pluginPath, "scripts", "build-stamp.mjs")], {
       cwd: context.repoRoot
     });
     await context.runCommand("node", [join5("packages", "omo-codex", "plugin", "scripts", "materialize-shared-upstreams.mjs")], { cwd: context.repoRoot });
