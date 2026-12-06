@@ -31,6 +31,8 @@ export type OwnerState = {
   readonly conns: Set<Conn>
   readonly log: RequestType[]
   adoptions: number
+  /** The device service's attach-on-adopt rule: an adopt naming another device id while a live device is held attaches to it (opt-in per test). */
+  attachHeldOnAdopt?: boolean
   /** Every device.adopt exactly as it arrived, before validation (the account field included when sent). */
   readonly adoptRequests: Record<string, unknown>[]
   /** Every raw status.get as sent, so a test sees which optional fields went over the wire (omo#15863). */
