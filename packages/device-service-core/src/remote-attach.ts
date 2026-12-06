@@ -14,7 +14,7 @@ import type {
   LocalEvent,
   SnapshotBody,
 } from "./local-api/protocol.ts"
-import { realTimers, type Timers } from "./timers.ts"
+import { realTimers, withDeadline, type Timers } from "./timers.ts"
 import { UnsettledCommandError } from "./unsettled-command.ts"
 
 /** How an attach ended: a service-reported reason, the connection closing, or this client's own detach. */
@@ -286,26 +286,15 @@ export function openAttach(
               })
           }),
         read: (options = {}) =>
-          new Promise<ReadPage>((resolve, reject) => {
-            const work = client.read(attach, {
+          withDeadline(
+            client.read(attach, {
               ...(options.before === undefined ? {} : { before_entry_id: options.before }),
               ...(options.tail === undefined ? {} : { tail: options.tail }),
-            })
-            const cancel = timers.after(ATTACH_READ_WAIT_MS, () => {
-              work.catch(() => undefined)
-              reject(new LocalApiError("request_timeout", "the session read did not finish in time"))
-            })
-            work.then(
-              (page) => {
-                cancel()
-                resolve(page)
-              },
-              (error: unknown) => {
-                cancel()
-                reject(error)
-              },
-            )
-          }),
+            }),
+            timers,
+            ATTACH_READ_WAIT_MS,
+            () => new LocalApiError("request_timeout", "session read timed out"),
+          ),
         detach: async () => {
           try {
             await client.request("session.detach", { attach })

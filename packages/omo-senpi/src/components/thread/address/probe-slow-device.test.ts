@@ -92,8 +92,10 @@ describe("#16299 lookup_timeout fan-out starvation", () => {
       lookupCapMs: 5_000,
     })
 
+    const lookup = port.lookup
+    if (lookup === undefined) throw new Error("expected port.lookup to be defined")
     const started = performance.now()
-    const answer = await withCallDeadline(Date.now() + 40, () => port.lookup!("dev-slow", THREAD_ID))
+    const answer = await withCallDeadline(Date.now() + 40, () => lookup("dev-slow", THREAD_ID))
     expect(answer).toEqual({ kind: "silent", reason: "lookup_timeout" })
     expect(performance.now() - started).toBeLessThan(1_000)
   })

@@ -28,33 +28,13 @@ import { minimumInEffect, type MinimumsOption } from "./minimum-in-effect.ts"
 import { compareVersions } from "./release/version.ts"
 import { deviceServiceStateDir } from "./state-dir.ts"
 import { engineEndpointOf, engineEndpointsOf, type EngineEndpoints } from "./engine-endpoint.ts"
-import { deadlineTimerOf, realTimers, type Timers } from "./timers.ts"
+import { deadlineTimerOf, realTimers, withDeadline, type Timers } from "./timers.ts"
 
 // A host sends no command state at all for a route it does not list toward a sender it does not grant (docs/local-api.md
 // "Delegated commands"), so the client bounds its own wait.
 const ENDPOINT_COMMAND_WAIT_MS = 120_000
-// omo#13427: sessions.list only bounds the initial query_id ACK in the local API client; bound the round itself so one
-// stalled device or wedged round can never hang thread_send / thread_read indefinitely.
+// omo#13427: sessions.list only bounds the initial query_id ACK; bound the round itself so a stalled round never hangs.
 const LISTING_ROUND_WAIT_MS = 35_000
-
-function withDeadline<T>(work: Promise<T>, timers: Timers, waitMs: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const cancel = timers.after(waitMs, () => {
-      work.catch(() => undefined)
-      reject(new LocalApiError("request_timeout", message))
-    })
-    work.then(
-      (value) => {
-        cancel()
-        resolve(value)
-      },
-      (error: unknown) => {
-        cancel()
-        reject(error)
-      },
-    )
-  })
-}
 
 function sendToEndpoint(
   client: LocalApiClient,
@@ -476,7 +456,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
         listRows(filter, onRevision),
         timers,
         LISTING_ROUND_WAIT_MS,
-        "the session listing round did not finish in time",
+        () => new LocalApiError("request_timeout", "listing round timed out"),
       ),
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
@@ -503,26 +483,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
         const bounded =
           waitMs === undefined
             ? lookup
-            : new Promise<Awaited<typeof lookup>>((resolve, reject) => {
-                const cancel = timers.after(waitMs, () =>
-                  reject(
-                    new NotSentError(
-                      "request_timeout",
-                      "the wait ran out during the endpoint lookup; nothing was sent",
-                    ),
-                  ),
-                )
-                lookup.then(
-                  (answer) => {
-                    cancel()
-                    resolve(answer)
-                  },
-                  (error: unknown) => {
-                    cancel()
-                    reject(error)
-                  },
-                )
-              })
+            : withDeadline(
+                lookup,
+                timers,
+                waitMs,
+                () =>
+                  new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent"),
+              )
         try {
           endpoint = await bounded
         } catch (error) {

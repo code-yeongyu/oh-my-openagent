@@ -32,11 +32,12 @@ export function releasedOnAbort(remote: RemoteThreadSurface): RemoteThreadSurfac
       const settled = await unlessAborted(sent, signal)
       return settled === undefined ? { kind: "uncertain", reason: "cancelled" } : settled.value
     }
+    const portWake = port.wake
     const wake: RemoteThreadSurface["sessions"]["wake"] =
-      port.wake === undefined
+      portWake === undefined
         ? undefined
         : async (device, durableId, rpc) => {
-            const sent = callMutation(port.wake!, device, durableId, rpc)
+            const sent = callMutation(portWake, device, durableId, rpc)
             const signal = callSignal()
             if (signal === undefined) return await sent
             const settled = await unlessAborted(sent, signal)

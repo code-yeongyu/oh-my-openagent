@@ -27,10 +27,12 @@ describe("#13427 bounded deadlines for remote listing and thread_send execution"
       connect: async () => ({ conn: service, owned: true }),
     })
 
+    const listing = port.listing
+    if (listing === undefined) throw new Error("expected port.listing to be defined")
     const started = performance.now()
     let caught: unknown
     try {
-      await withCallDeadline(Date.now() + 40, () => port.listing!())
+      await withCallDeadline(Date.now() + 40, () => listing())
     } catch (error) {
       caught = error
     }
