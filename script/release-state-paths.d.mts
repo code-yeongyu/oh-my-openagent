@@ -1,3 +1,5 @@
+export declare const RELEASE_SCHEMA_FILES: readonly ["assets/omo.schema.json", "assets/oh-my-opencode.schema.json"]
+export declare function isReleaseSchemaPath(path: string): boolean
 export declare function isReleaseStatePath(path: string): boolean
 export declare function isGeneratedReleasePath(path: string): boolean
 export declare function isVersionStampedPath(path: string): boolean

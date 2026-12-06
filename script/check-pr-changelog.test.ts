@@ -246,6 +246,61 @@ describe("changelog gate CLI", () => {
   })
 })
 
+// #13256: only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json, so a PR that changes
+// either one fails unless it is the marked release-state PR, whose stamp regenerates them.
+describe("changelog gate on the release-written config schemas", () => {
+  test.each([
+    {
+      name: "a feature PR that commits a regenerated schema fails and names it",
+      release: false,
+      status: 1,
+      verdict: /release-written schemas FAIL - .*assets\/omo\.schema\.json/,
+    },
+    {
+      name: "the marked release-state PR carrying both regenerated schemas passes",
+      release: true,
+      status: 0,
+      verdict: /release-written schemas PASS/,
+    },
+  ])("$name", ({ release, status, verdict }) => {
+    // given: a base with both committed schemas, then a head that regenerates them (with a release stamp when marked)
+    const { root, git, write } = fixture()
+    write("assets/omo.schema.json", '{"properties":{}}\n')
+    write("assets/oh-my-opencode.schema.json", '{"properties":{}}\n')
+    write("changes/unreleased/1.md", "Fragment. (#1)\n")
+    git("add", ".")
+    git("commit", "-qm", "cut")
+    const base = git("rev-parse", "HEAD")
+    write("assets/omo.schema.json", '{"properties":{"added":{}}}\n')
+    write("assets/oh-my-opencode.schema.json", '{"properties":{"added":{}}}\n')
+    if (release) {
+      git("rm", "-q", "changes/unreleased/1.md")
+      write(
+        "CHANGELOG.md",
+        changelog.replace("## [Unreleased]\n", "## [Unreleased]\n\n## [5.1.60] - 2026-12-05\n\nFragment. (#1)\n"),
+      )
+    }
+    git("add", "-A")
+    git("commit", "-qm", release ? "release: v5.1.60" : "regenerate schemas")
+
+    // when: the gate judges the PR with the facts the workflow passes
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_PR: release ? "13300" : "13301",
+      CHANGELOG_GATE_BRANCH: release ? "release/v5.1.60-source-state" : "feature/schema",
+      CHANGELOG_GATE_ACTOR: "contributor",
+      CHANGELOG_GATE_LABELS: JSON.stringify(release ? [] : ["no-changelog"]),
+      CHANGELOG_GATE_RELEASE: release ? "1" : "0",
+      CHANGELOG_GATE_TITLE: release ? "release: v5.1.60" : "chore: regenerate schemas",
+      CHANGELOG_GATE_BODY: release ? "Automated release-state PR for v5.1.60." : "",
+    })
+
+    // then: the exit code and the rule's own verdict line agree
+    expect(result.status, result.stdout + result.stderr).toBe(status)
+    expect(result.stdout).toMatch(verdict)
+  })
+})
+
 // auto-revert.yml (#16077) reverts a merged PR exactly, fragment included: the gate passes that and nothing more.
 describe("changelog gate on an auto-revert branch", () => {
   function landedFeature() {
