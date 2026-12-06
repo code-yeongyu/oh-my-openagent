@@ -106,11 +106,16 @@ describe("session-notification", () => {
     )
   }
 
+  async function flushTimers(ms: number): Promise<void> {
+    jest.advanceTimersByTime(ms)
+    for (let i = 0; i < 8; i++) {
+      await Promise.resolve()
+    }
+  }
+
   beforeEach(() => {
-    jest.useRealTimers()
-    globalThis.setTimeout = originalSetTimeout
-    globalThis.clearTimeout = originalClearTimeout
-    Date.now = originalDateNow
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
     _resetForTesting()
     notificationCalls = []
 
@@ -137,6 +142,7 @@ describe("session-notification", () => {
 
   afterEach(() => {
     // given - cleanup after each test
+    jest.clearAllTimers()
     jest.useRealTimers()
     globalThis.setTimeout = originalSetTimeout
     globalThis.clearTimeout = originalClearTimeout
@@ -169,7 +175,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - notification should NOT be sent
     expect(notificationCalls).toHaveLength(0)
@@ -194,7 +200,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - notification should NOT be sent
     expect(notificationCalls).toHaveLength(0)
@@ -220,7 +226,7 @@ describe("session-notification", () => {
     })
 
     // Wait for idle confirmation delay + buffer
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - notification should be sent
     expect(notificationCalls.length).toBeGreaterThanOrEqual(1)
@@ -246,7 +252,7 @@ describe("session-notification", () => {
       },
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - ready notification should not be sent
     expect(notificationCalls).toHaveLength(0)
@@ -272,7 +278,7 @@ describe("session-notification", () => {
       },
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - ready notification should be sent
     expect(notificationCalls.length).toBeGreaterThanOrEqual(1)
@@ -298,7 +304,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - notification should NOT be sent (subagent check takes priority)
     expect(notificationCalls).toHaveLength(0)
@@ -333,7 +339,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - no notifications (subagent blocked by subagentSessions, unknown blocked by mainSessionID check)
     expect(notificationCalls).toHaveLength(0)
@@ -367,7 +373,7 @@ describe("session-notification", () => {
     })
 
     // Wait for original delay to pass
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    await flushTimers(150)
 
     // then - notification should NOT be sent (cancelled by activity)
     expect(notificationCalls).toHaveLength(0)
@@ -388,7 +394,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - no notification should be triggered
     expect(notificationCalls).toHaveLength(0)
@@ -409,7 +415,7 @@ describe("session-notification", () => {
     })
 
     // Wait for any pending timers
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - no notification should be triggered
     expect(notificationCalls).toHaveLength(0)
@@ -444,7 +450,7 @@ describe("session-notification", () => {
     })
 
     // Wait for idle delay to pass
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - notification should NOT be sent (activity cancelled it)
     expect(notificationCalls).toHaveLength(0)
@@ -485,7 +491,7 @@ describe("session-notification", () => {
     })
 
     // Wait for idle delay to pass
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - notification should NOT be sent (streaming activity cancelled it)
     expect(notificationCalls).toHaveLength(0)
@@ -518,7 +524,7 @@ describe("session-notification", () => {
     })
 
     // Wait for idle delay to pass
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await flushTimers(100)
 
     // then - notification should NOT be sent (activity cancelled it)
     expect(notificationCalls).toHaveLength(0)
@@ -544,7 +550,7 @@ describe("session-notification", () => {
     })
 
     // Wait for first notification
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     await hook({
       event: {
@@ -554,7 +560,7 @@ describe("session-notification", () => {
     })
 
     // Wait for second potential notification
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await flushTimers(50)
 
     // then - only one notification should be sent
     expect(notificationCalls).toHaveLength(1)
@@ -748,7 +754,7 @@ describe("session-notification", () => {
     })
 
     // when - wait for grace period to pass
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    await flushTimers(60)
 
     // when - activity happens after grace period
     await hook({
@@ -759,7 +765,7 @@ describe("session-notification", () => {
     })
 
     // Wait for original delay to pass
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await flushTimers(200)
 
     // then - notification should NOT be sent (activity cancelled it after grace period)
     expect(notificationCalls).toHaveLength(0)

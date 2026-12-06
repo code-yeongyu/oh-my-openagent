@@ -1,4 +1,4 @@
-import { describe, it, expect, mock } from "bun:test"
+import { describe, it, expect, jest, mock } from "bun:test"
 
 import { handleSessionIdleBackgroundEvent } from "./session-idle-event-handler"
 import type { BackgroundTask } from "./types"
@@ -16,6 +16,12 @@ function createRunningTask(overrides: Partial<BackgroundTask> = {}): BackgroundT
     status: "running",
     startedAt: new Date(Date.now() - (MIN_IDLE_TIME_MS + 100)),
     ...overrides,
+  }
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    await Promise.resolve()
   }
 }
 
@@ -199,6 +205,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       const emitIdleEvent = mock(() => {})
       const remainingMs = 50
 
+      jest.useFakeTimers()
       try {
         Date.now = () => baseNow + (MIN_IDLE_TIME_MS - remainingMs)
 
@@ -214,10 +221,13 @@ describe("handleSessionIdleBackgroundEvent", () => {
         })
 
         //#then - wait for deferred timer
-        await new Promise((resolve) => setTimeout(resolve, remainingMs + 50))
+        jest.advanceTimersByTime(remainingMs + 50)
+        await flushMicrotasks()
         expect(emitIdleEvent).toHaveBeenCalledWith(task.sessionId)
         expect(idleDeferralTimers.has(task.id)).toBe(false)
       } finally {
+        jest.clearAllTimers()
+        jest.useRealTimers()
         Date.now = realDateNow
       }
     })
@@ -241,7 +251,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).toHaveBeenCalledWith(task, "session.idle event")
     })
 
@@ -262,7 +272,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).not.toHaveBeenCalled()
     })
 
@@ -283,7 +293,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).not.toHaveBeenCalled()
     })
 
@@ -304,7 +314,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).not.toHaveBeenCalled()
     })
 
@@ -328,7 +338,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).not.toHaveBeenCalled()
     })
 
@@ -352,7 +362,7 @@ describe("handleSessionIdleBackgroundEvent", () => {
       })
 
       //#then
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await flushMicrotasks()
       expect(tryCompleteTask).not.toHaveBeenCalled()
     })
   })
