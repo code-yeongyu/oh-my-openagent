@@ -1,4 +1,6 @@
 /** The per-repo changelog-gate config: the only file that differs between repos. */
+import { REGENERABLE_DEV_ARTIFACTS } from "./regenerable-dev-artifacts.mjs"
+
 export const GATE_CONFIG = {
   releaseBranchPattern: /^release\//,
   // No releaseActors list: check-pr-changelog.ts identifies the release-state PR by publish.yml's marker on a
@@ -12,13 +14,17 @@ export const GATE_CONFIG = {
     /^bun\.lock$/,
     /^packages\/[^/]+\/package\.json$/,
     /^packages\/omo-senpi\/plugin\/package\.json$/,
-    // publish.yml force-adds the whole directory (git add -f packages/omo-senpi/plugin/extensions).
-    /^packages\/omo-senpi\/plugin\/extensions\//,
-    /^packages\/omo-senpi\/plugin\/runtime\//,
+    // Legacy pinned stamps may refresh these already tracked paths. The release-state path gate rejects them for
+    // post-cutover sources, and the shared inventory keeps this changelog exemption bounded to known outputs.
+    ...REGENERABLE_DEV_ARTIFACTS.map(
+      (path) =>
+        new RegExp(
+          `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${path.endsWith("/") ? "" : "$"}`,
+        ),
+    ),
     /^packages\/omo-codex\/plugin\/(?:package\.json|package-lock\.json|\.codex-plugin\/plugin\.json)$/,
     /^packages\/omo-codex\/plugin\/components\/[^/]+\/(?:package\.json|hooks\/hooks\.json)$/,
     /^packages\/omo-codex\/plugin\/hooks\/[^/]+\.json$/,
-    /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
     // stamp-release-changelog.ts writes the fragments' log blocks into their logs in the release commit.
     /^packages\/[^/]+\/changes\.md$/,
   ],

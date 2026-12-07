@@ -39,6 +39,22 @@ describe("agent command string scan", () => {
         "packages/new/thing.ts: omo ulw-loop",
       ])
     })
+
+    test("#given an untracked generated runtime #when scanning the shipped artifact #then its legacy command is seen", () => {
+      const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
+      try {
+        const directory = "packages/omo-senpi/plugin/extensions"
+        const bundle = `${directory}/omo.js`
+        mkdirSync(join(root, directory), { recursive: true })
+        writeFileSync(join(root, bundle), 'export const command = "omo doctor"\n')
+        writeFileSync(join(root, directory, "..", "ignored.js"), 'export const command = "omo run"\n')
+        expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0)
+
+        expect(collectHits(root)).toEqual([`${bundle}: omo doctor`])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
   })
 
   describe("#given a release tree where the stamp folds changes/unreleased fragments into CHANGELOG.md", () => {

@@ -10,23 +10,28 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { load } from "js-yaml"
 import { SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
+import { isRegenerableDevArtifact } from "./regenerable-dev-artifacts.mjs"
 import { wrapperPinRefusals } from "./release-state-paths.mjs"
 
 const checker = fileURLToPath(new URL("./release-state-paths.mjs", import.meta.url))
 const root = mkdtempSync(join(tmpdir(), "release-state-paths-"))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-function check(paths: readonly string[]) {
-  return spawnSync("node", [checker, "--check"], { encoding: "utf8", input: `${paths.join("\0")}\0` })
+function check(paths: readonly string[], legacyBase?: string, cwd?: string) {
+  return spawnSync("node", [checker, "--check", ...(legacyBase ? [legacyBase] : [])], {
+    cwd,
+    encoding: "utf8",
+    input: `${paths.join("\0")}\0`,
+  })
 }
 
 describe("#given the release stamp's path check", () => {
-  test("#then a stamp of manifests, changelog and regenerated bundles passes", () => {
+  test("#then a stamp of manifests, changelog and Native generated bundles passes", () => {
     const run = check([
       "CHANGELOG.md",
       "packages/oh-my-opencode-linux-x64/package.json",
       "packages/oh-my-openagent-wrapper/package.json",
-      "packages/omo-senpi/plugin/extensions/a.mjs",
+      "packages/omo-native/bin/lib/service-auth.generated.js",
     ])
     expect(run.status).toBe(0)
   })
@@ -38,6 +43,19 @@ describe("#given the release stamp's path check", () => {
   })
 
   test.each([
+    "packages/omo-senpi/bundle-inputs.json",
+    "packages/omo-senpi/plugin/daemon-launch-spec.json",
+    "packages/omo-senpi/plugin/extensions/omo.js",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/account.js",
+    "packages/omo-senpi/plugin/runtime/rollback-migrate.js",
+    "packages/omo-senpi/plugin/scripts/install.mjs",
+    "packages/omo-codex/scripts/install-dist/install-local.mjs",
+  ])("#then regenerable artifact %s is outside the stamp", (path) => {
+    expect(isRegenerableDevArtifact(path)).toBe(true)
+    expect(check(["package.json", path]).status).toBe(1)
+  })
+
+  test.each([
     ["hand-written launcher code beside the generated auth bundle", "packages/omo-native/bin/lib/launcher.js"],
     ["a plugin file the bundle check does not rebuild", "packages/omo-senpi/plugin/extensions/dream-persona.md"],
     ["a runtime bundle the bundle check does not compare", "packages/omo-senpi/plugin/runtime/dag/sdk.js"],
@@ -45,12 +63,12 @@ describe("#given the release stamp's path check", () => {
     expect(check(["package.json", path]).status).toBe(1)
   })
 
-  // Every SDK runtime file is a row of the runtime-files table (slice P1c, #15031) and the bundle check rebuilds and
-  // compares each one, so a stamp that regenerates any of them must pass; the checker is self-contained, so this test is
-  // what ties a new row to the list.
-  test("#then every SDK runtime file of the runtime-files table is inside the stamp", () => {
+  // The runtime-file inventory is still built for packages, but those paths are no longer release-state Git changes.
+  test("#then every SDK runtime file is excluded from release-state changes", () => {
     const outputs = SDK_RUNTIME_FILES.map((row) => `packages/omo-senpi/plugin/${row.output}`)
-    expect(outputs.filter((path) => check(["package.json", path]).status !== 0)).toEqual([])
+    expect(outputs.length).toBeGreaterThan(0)
+    expect(outputs.filter((path) => !isRegenerableDevArtifact(path))).toEqual([])
+    expect(outputs.filter((path) => check(["package.json", path]).status !== 1)).toEqual([])
   })
 
   test("#then a file beside the SDK runtime files that is no row of the table is outside the stamp", () => {
@@ -65,9 +83,10 @@ describe("#given the release stamp's path check", () => {
     }
     const run = workflow.jobs["prepare-release-state"].steps.find((step) => step.id === "prepare")?.run ?? ""
     const checkAt = run.indexOf(
-      "git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check",
+      'node "$path_tools/release-state-paths.mjs" --check "$RELEASE_STATE_BASE_SHA"',
     )
     expect(checkAt).toBeGreaterThan(-1)
+    expect(run).toContain('git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs"')
     expect(checkAt).toBeLessThan(run.indexOf('git commit -m "release: v${VERSION}"'))
   })
 })
@@ -108,6 +127,7 @@ describe("#given the release stamp's content check", () => {
   write("package.json", '{ "version": "1.0.0" }\n')
   write("packages/omo-native/package.json", '{ "version": "1.0.0-0" }\n')
   write("packages/omo-codex/plugin/hooks/hooks.json", hooks("1.0.0", "cmd /c omo"))
+  write("packages/omo-senpi/plugin/extensions/legacy.js", "version 1.0.0\n")
   write("src/a.ts", "export {}\n")
   git("add", "-A")
   git("commit", "-qm", "base")
@@ -128,6 +148,17 @@ describe("#given the release stamp's content check", () => {
   test("#then a version-only edit of a stamped file, a changelog and the manifests pass", () => {
     const head = candidate(() => write("packages/omo-codex/plugin/hooks/hooks.json", hooks("1.0.1", "cmd /c omo")))
     expect(checkStamp(head).status).toBe(0)
+  })
+
+  test("#then a pre-policy pin can refresh only artifacts it already tracked", () => {
+    const output = "packages/omo-senpi/plugin/extensions/legacy.js"
+    const head = candidate(() => write(output, "version 1.0.1\n"))
+    expect(checkStamp(head).status).toBe(0)
+    expect(check([output], base, repo).status).toBe(0)
+    const added = "packages/omo-senpi/plugin/extensions/new.js"
+    const addedHead = candidate(() => write(added, "new output\n"))
+    expect(check([added], base, repo).status).toBe(1)
+    expect(checkStamp(addedHead).status).toBe(1)
   })
 
   test("a stable pin stamps root and native beta versions independently, including the lockfile", () => {

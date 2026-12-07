@@ -10,6 +10,7 @@ import {
   readSourceFile,
   WORKSPACE_ROOT,
 } from "./no-raw-tls-client-scan"
+import { isRegenerableDevArtifact } from "./regenerable-dev-artifacts.mjs"
 
 // The raw TLS client guard over the whole shipped tree, run as its own check step (CI and the pre-push) instead of as
 // time-limited test cases (#15162). The tests cover the scanner and this check on a small fixture corpus.
@@ -26,11 +27,15 @@ export function checkShippedTree(
     const content = readSourceFile(path.join(root, file))
     if (content !== null) scan.push({ path: file, content })
   }
-  // Built-runtime entries are skipped when no build ran: the omowright runtime is gitignored build output, and its
-  // built copies are probed by no-raw-tls-client-built.test.ts after a build.
-  const entries = allowlist.filter(
-    (entry) => scan.some((item) => item.path === entry.file) || !isKnownBuiltRuntime(entry.file),
-  )
+  const present = new Set(scan.map((item) => item.path))
+  const omitMissingBuild = (file: string) =>
+    !present.has(file) &&
+    isKnownBuiltRuntime(file) &&
+    (process.env.CI === undefined || !isRegenerableDevArtifact(file))
+  const entries = allowlist.flatMap((entry) => {
+    if (omitMissingBuild(entry.file)) return []
+    return entry.bundles === undefined ? [entry] : [{ ...entry, bundles: entry.bundles.filter((file) => !omitMissingBuild(file)) }]
+  })
   return { ...evaluateShippedSource(scan, [...entries]), scanned: scan.map((item) => item.path) }
 }
 

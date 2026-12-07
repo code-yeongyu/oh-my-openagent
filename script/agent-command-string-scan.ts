@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve } from "node:path"
+import { listBuiltDevArtifacts } from "./regenerable-dev-artifacts.mjs"
 
 export const AGENT_COMMAND_RE = /\bomo (ulw-loop|boulder)\b/g
 export const HUMAN_COMMAND_RE = /\bomo (install|uninstall|cleanup|doctor|run|get-local-version|version|mcp)\b/g
@@ -63,9 +64,7 @@ export function trackedSourceFiles(workspaceRoot: string): string[] {
   if (result.exitCode !== 0) {
     throw new Error(`git ls-files failed: ${result.stderr.toString("utf8")}`)
   }
-  return result.stdout
-    .toString("utf8")
-    .split("\0")
+  return [...new Set([...result.stdout.toString("utf8").split("\0"), ...listBuiltDevArtifacts(workspaceRoot)])]
     .filter((filePath) => {
       if (!filePath || isExcluded(filePath)) {
         return false

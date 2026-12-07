@@ -266,7 +266,9 @@ jobs:
           # tooling the parent copied from that same dev head).
           work="$(mktemp -d "$RUNNER_TEMP/emergency.XXXXXXXXXX")"
           work="$(cd "$work" && pwd -P)"
-          for file in release-emergency.mjs release-state-paths.mjs; do git show "${GITHUB_SHA}:script/${file}" > "$work/$file"; done
+          for file in release-emergency.mjs release-state-paths.mjs regenerable-dev-artifacts.mjs; do
+            git show "${GITHUB_SHA}:script/${file}" > "$work/$file"
+          done
           node "$work/release-emergency.mjs" admit || exit 1
           if [ -n "$PREPARED_RELEASE_SHA" ]; then
             [ "$PREPARED_RELEASE_SHA" = "$GITHUB_SHA" ] || { echo "::error::prepared_release_sha ${PREPARED_RELEASE_SHA} is not this run's tag commit ${GITHUB_SHA}"; exit 1; }
@@ -575,13 +577,15 @@ jobs:
           git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
           git show "${GITHUB_SHA}:.github/scripts/release-platform-advisory.mjs" > "$proof_dir/release-platform-advisory.mjs"
           git show "${GITHUB_SHA}:.github/scripts/release-proof-contract.json" > "$proof_dir/release-proof-contract.json"
+          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$proof_dir/release-state-paths.mjs"
+          git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs" > "$proof_dir/regenerable-dev-artifacts.mjs"
           source "$proof_dir/release-push-proof.sh"
           if [ -n "$SOURCE_SHA" ]; then
             wait_for_ci "$SOURCE_SHA" "push"
             if [ -z "$PREPARED_RELEASE_SHA" ]; then exit 0; fi
-            # Read the checker from the green basis, not from the delta it is judging.
+            # Keep the current checker and its policy beside each other while moving to the green source pin.
             git checkout --detach "$SOURCE_SHA"
-            if node script/release-state-paths.mjs --check-stamp "$SOURCE_SHA" "$PREPARED_RELEASE_SHA"; then
+            if node "$proof_dir/release-state-paths.mjs" --check-stamp "$SOURCE_SHA" "$PREPARED_RELEASE_SHA"; then
               echo "Reusing push CI at ${SOURCE_SHA} for release stamp ${PREPARED_RELEASE_SHA}." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -603,9 +607,9 @@ jobs:
             exit 0
           fi
           stamp_base="$(git rev-parse "${PREPARED_RELEASE_SHA}^1")"
-          # Read the checker from the base, not from the delta it is judging.
+          # Keep the current checker and its policy beside each other while moving to the stamp base.
           git checkout --detach "$stamp_base"
-          if ! node script/release-state-paths.mjs --check-stamp "$stamp_base" "$PREPARED_RELEASE_SHA"; then
+          if ! node "$proof_dir/release-state-paths.mjs" --check-stamp "$stamp_base" "$PREPARED_RELEASE_SHA"; then
             echo "::error::${PREPARED_RELEASE_SHA} changes more than the release stamp over ${stamp_base}; pin the release with source_sha so it runs its own full-matrix CI."
             exit 1
           fi
@@ -951,9 +955,8 @@ jobs:
         with:
           bun-version: "1.4.4"
 
-      # build-extension.mjs derives its --external list from the runner's builtinModules;
-      # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
-      # the stamped bundle is byte-divergent and rejected as stale (#8329).
+      # Legacy pinned stamps rebuild Senpi outputs with build-extension.mjs, which derives its --external list from the
+      # runner's builtinModules. Keep Node 24 here so those historical tagged workflows reproduce their prior bytes.
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -974,7 +977,9 @@ jobs:
           git config --global user.name "YeonGyu-Kim"
           work="$(mktemp -d "$RUNNER_TEMP/emergency.XXXXXXXXXX")"
           work="$(cd "$work" && pwd -P)"
-          for file in release-emergency.mjs release-state-paths.mjs; do git show "${GITHUB_SHA}:script/${file}" > "$work/$file"; done
+          for file in release-emergency.mjs release-state-paths.mjs regenerable-dev-artifacts.mjs; do
+            git show "${GITHUB_SHA}:script/${file}" > "$work/$file"
+          done
           node "$work/release-emergency.mjs" build
           bun install --frozen-lockfile --ignore-scripts || bun install --ignore-scripts
 
@@ -989,6 +994,7 @@ jobs:
         # Credential-bearing operations live in the next step.
         env:
           SOURCE_SHA: ${{ inputs.source_sha || steps.emergency.outputs.source_sha }}
+          EMERGENCY_BASE_SHA: ${{ needs.gate-reuse.outputs.emergency_base_sha }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
@@ -1013,6 +1019,8 @@ jobs:
           git fetch origin "${BASE_REF}" --tags
 
           BASE_HEAD="$(git rev-parse "origin/${BASE_REF}")"
+          RELEASE_STATE_BASE_SHA="${EMERGENCY_BASE_SHA:-${SOURCE_SHA:-$BASE_HEAD}}"
+          export RELEASE_STATE_BASE_SHA
 
           if [ "${LAZYCODEX_ONLY:-}" = "true" ]; then
             # A LazyCodex-only release publishes the base head as-is: no omo manifest is stamped and no
@@ -1100,24 +1108,25 @@ jobs:
           # log blocks into changes.md and packages/*/changes.md, and deleted the fragments; stage all of it.
           git add CHANGELOG.md changes changes.md packages/*/changes.md
 
-          # Versions, lockfiles and every committed bundle that embeds a version: the dispatch commit's stamp procedure,
-          # which the pinned landing step below repeats on the base branch (#15513).
+          # Versions, lockfiles and Native generated files that embed a version: the dispatch commit's stamp procedure,
+          # which the pinned landing step below repeats on the base branch (#15513). Senpi and Codex artifacts are
+          # rebuilt by the package job after stamping.
           stamp_procedure="$(mktemp "$RUNNER_TEMP/release-state-stamp.XXXXXXXXXX")"
+          path_tools="$(mktemp -d "$RUNNER_TEMP/release-path-tools.XXXXXXXXXX")"
+          trap 'rm -f "$stamp_procedure"; rm -rf "$path_tools"' EXIT
           git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$stamp_procedure"
+          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$path_tools/release-state-paths.mjs"
+          git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs" > "$path_tools/regenerable-dev-artifacts.mjs"
           # shellcheck source=/dev/null
           source "$stamp_procedure"
           apply_release_stamp
 
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          if [ -n "$SOURCE_SHA" ]; then
-            # A historical pin may predate the path checker. Use the dispatch workflow's
-            # checker without staging it in the stamp or changing the published tree.
-            git restore --source="$GITHUB_SHA" --worktree -- script/release-state-paths.mjs
-          fi
           # The stamp may change only RELEASE_STATE_PATHS: gate-reuse proves an unpinned release's macOS/Windows by its
           # base's push run only for a stamp inside that list (--check-stamp), so a stamp outside it must stop here.
-          git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check
+          git diff --cached --no-renames --name-only -z |
+            node "$path_tools/release-state-paths.mjs" --check "$RELEASE_STATE_BASE_SHA"
           git diff --cached --quiet || GIT_COMMITTER_DATE="$stamp_time" git commit -m "release: v${VERSION}"
 
           echo "stamp_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -1140,6 +1149,7 @@ jobs:
           # belongs to the dispatch commit; neither the historical pin nor the stamp supplies it.
           if [ "$(git rev-parse "${stamp}^1")" != "$pin" ] ||
             ! git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$proof_dir/dispatch.mjs" ||
+            ! git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs" > "$proof_dir/regenerable-dev-artifacts.mjs" ||
             ! node "$proof_dir/dispatch.mjs" --check-stamp "$pin" "$stamp"; then
             echo "::error::Cannot prove pinned release stamp ${stamp}; refusing to push a stamp that would need exact push CI."
             exit 1
@@ -1150,9 +1160,17 @@ jobs:
           if [ "$accepts_pin" = true ]; then
             # A source-aware child independently repeats the proof using its green basis. A
             # path-only or missing checker there cannot prove this child can reuse the pin's CI.
-            if ! git show "${pin}:script/release-state-paths.mjs" > "$proof_dir/basis.mjs" ||
-              ! node "$proof_dir/basis.mjs" --check-stamp "$pin" "$stamp"; then
+            if ! git show "${pin}:script/release-state-paths.mjs" > "$proof_dir/basis.mjs"; then
               echo "::error::The source-aware child cannot prove this stamp from its basis ${pin}; refusing to push."
+              exit 1
+            fi
+            # Old source pins predate the canonical policy module. Their checker remains usable without it, while the
+            # dispatch checker above enforces the current policy for this stamp.
+            if git cat-file -e "${pin}:script/regenerable-dev-artifacts.mjs" 2>/dev/null; then
+              git show "${pin}:script/regenerable-dev-artifacts.mjs" > "$proof_dir/regenerable-dev-artifacts.mjs"
+            fi
+            if ! node "$proof_dir/basis.mjs" --check-stamp "$pin" "$stamp"; then
+              echo "::error::The source-aware child cannot prove this stamp from its green basis ${pin}; refusing to push."
               exit 1
             fi
           fi
@@ -1161,11 +1179,11 @@ jobs:
       # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
       # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
       # though, merges into a base that kept moving while the pin's CI ran, and a stamp computed on the pin's tree collides
-      # with every later base edit to a file the stamp regenerates (bundles, lockfiles, manifests): the PR conflicts, or
-      # merges bundles that are stale for the base's inputs and fails their freshness checks. So the PR is headed by a
+      # with every later base edit to a file the stamp regenerates (Native bundles, lockfiles, manifests): the PR
+      # conflicts, or merges Native bundles that are stale for the base's inputs and fails their freshness checks. So the PR is headed by a
       # landing: a merge whose first parent is the current base and whose second parent is the stamp, the shape of the
-      # manual landing #14818 judges. Its regenerated stamp paths are rebuilt on the base by the same stamp procedure
-      # (never resolved by hand) and only the stamp's release notes are merged; a release-notes conflict refuses. The base
+      # manual landing #14818 judges. Its regenerated Native stamp paths are rebuilt on the base by the same stamp
+      # procedure (never resolved by hand) and only the stamp's release notes are merged; a release-notes conflict refuses. The base
       # thus gains exactly a release stamp (`--check-stamp base landing`), the stamp reaches it as the landing's second
       # parent, and the published tree never contains base commits the pin's CI did not test: publishing the landing
       # instead would ship the moving base under a pinned release, so it is never tagged. Generation only, no credential.
@@ -1186,12 +1204,15 @@ jobs:
           base="$(git rev-parse "origin/${BASE_REF}")"
           work="$(mktemp -d "$RUNNER_TEMP/release-landing.XXXXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
-          # Node's canonical module path, so the checker's CLI entry point runs. Both files come from the dispatch commit.
+          # Node's canonical module path, so the checker's CLI entry point runs. All helpers come from the dispatch commit.
           work="$(cd "$work" && pwd -P)"
           git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$work/release-state-paths.mjs"
+          git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs" > "$work/regenerable-dev-artifacts.mjs"
           git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$work/release-state-stamp.sh"
 
           git checkout -q --force --detach "$base"
+          RELEASE_STATE_BASE_SHA="$base"
+          export RELEASE_STATE_BASE_SHA
           # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
           git merge --no-ff --no-commit "$stamp" > "$work/merge.log" 2>&1 || true
           if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
@@ -1199,9 +1220,10 @@ jobs:
             echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
             exit 1
           fi
-          # Every regenerated path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt below.
+          # Every regenerated Native path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt
+          # below. Regenerable Senpi and Codex outputs are packaging products and never enter this landing.
           git diff --no-renames --name-only -z "$pin" "$stamp" |
-            node "$work/release-state-paths.mjs" --select-regenerated > "$work/regenerated"
+            node "$work/release-state-paths.mjs" --select-regenerated "$pin" > "$work/regenerated"
           while IFS= read -r -d '' path; do
             if git cat-file -e "${base}:${path}" 2> /dev/null; then
               git checkout -q "$base" -- "$path"
@@ -1633,7 +1655,7 @@ jobs:
           set -euo pipefail
           proof="$(mktemp -d)"
           trap 'rm -rf "$proof"' EXIT
-          for file in release-state-paths.mjs verify-release-stamp-tree.mjs; do
+          for file in release-state-paths.mjs regenerable-dev-artifacts.mjs verify-release-stamp-tree.mjs; do
             git show "${GITHUB_SHA}:script/${file}" > "$proof/$file"
           done
           node "$proof/release-state-paths.mjs" --check-versions "$PIN" "$STAMP" "$VERSION" "$NATIVE_VERSION"
@@ -1764,6 +1786,7 @@ jobs:
               git fetch --no-tags origin "$GITHUB_SHA"
               git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$proof_dir/dispatch.mjs"
             fi
+            git show "${GITHUB_SHA}:script/regenerable-dev-artifacts.mjs" > "$proof_dir/regenerable-dev-artifacts.mjs"
             if [ "${INDEPENDENT_CI_REQUIRED:-}" = true ] || ! node "$proof_dir/dispatch.mjs" --check-stamp "$pin" "$RELEASE_SHA"; then
               # A reused stamp may already have exact push CI even though it cannot reuse the pin's CI.
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
@@ -2007,7 +2030,8 @@ jobs:
       # every artifact in the published `files` payload. The npm publish steps run with
       # --ignore-scripts, so they do NOT re-run prepublishOnly/prepack/prepare at pack time.
       # If these explicit builds are ever removed or reordered, the publishes would ship a
-      # stale or empty dist. Keep them before every publish.
+      # stale or empty dist. Keep them before every publish. The root build graph materializes Senpi
+      # outputs from the stamped source instead of depending on release-state Git changes.
       - name: Build main package
         if: >-
           steps.check.outputs.skip != 'true' ||

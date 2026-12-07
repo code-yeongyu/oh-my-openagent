@@ -154,7 +154,7 @@ function runStep(input: Run, seed?: GitOrigin): Outcome {
       CI_EVENT: input.ciEvent ?? "pull_request",
       CI_JOBS: join(root, "ci-jobs.json"),
       CI_YML: CI_YML_PATH,
-      BUN_EXE: process.execPath,
+      BUN_EXE: Bun.which("bun") ?? "bun",
       CI_HEAD: fixture.sha[input.ciHead ?? input.prepared],
       GITHUB_OUTPUT: join(root, "output"),
       GITHUB_STEP_SUMMARY: join(root, "summary"),

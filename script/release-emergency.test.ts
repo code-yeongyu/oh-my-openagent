@@ -155,6 +155,7 @@ describe("buildEmergencySource on a real repository", () => {
     return git(["rev-parse", "HEAD"]).trim()
   }
   const bundle = "packages/omo-native/bin/lib/service-auth.generated.js"
+  const legacyBundle = "packages/omo-senpi/plugin/extensions/omo.js"
   // A generated file dev added after the base tag: the base has no side of it to keep.
   const laterBundle = "packages/omo-senpi/plugin/runtime/omo-sdk/topics.js"
   let base = ""
@@ -173,6 +174,7 @@ describe("buildEmergencySource on a real repository", () => {
     git(["config", "user.name", "t"])
     write("src/app.ts", "v1\n")
     write(bundle, "bundle 5.1.89\n")
+    write(legacyBundle, "legacy bundle 5.1.89\n")
     write("bun.lock", "lock 5.1.89\n")
     write("script/release-old.ts", "retired tooling\n")
     write(".github/workflows/publish.yml", "old\n")
@@ -196,6 +198,7 @@ describe("buildEmergencySource on a real repository", () => {
     git(["rm", "-q", "script/release-old.ts"])
     write(".github/workflows/publish.yml", "new\n")
     write("script/release-emergency.mjs", "tooling\n")
+    write("script/regenerable-dev-artifacts.mjs", "export {}\n")
     write("script/release-emergency.test.ts", "test\n")
     dispatch = commit("newer release tooling")
   })
@@ -224,12 +227,19 @@ describe("buildEmergencySource on a real repository", () => {
       read("bun.lock"),
       read(".github/workflows/publish.yml"),
     ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle 5.1.89\n", "lock dev pinned\n", "new\n"])
+    expect(read(legacyBundle)).toBe("legacy bundle 5.1.89\n")
+    expect(existsSync(join(repo, "script/regenerable-dev-artifacts.mjs"))).toBe(true)
     // #16211: the stamp is the only writer of a regenerated file, so no pick commit in the delta touches the bundle.
     expect(git(["log", "--format=%H", `${base}..HEAD`, "--", bundle, laterBundle]).trim()).toBe("")
     expect(existsSync(join(repo, laterBundle))).toBe(false)
     for (const absent of ["src/unrelated.ts", "script/release-old.ts", "script/release-emergency.test.ts"])
       expect(existsSync(join(repo, absent))).toBe(false)
     expect(git(["status", "--porcelain"]).trim()).toBe("")
+  })
+
+  test("emergency delta admits legacy outputs only when the selected base predates the policy", () => {
+    expect(deltaRefusals({ changed: [legacyBundle], pickPaths: [], legacyArtifacts: [legacyBundle] })).toEqual([])
+    expect(deltaRefusals({ changed: [legacyBundle], pickPaths: [], legacyArtifacts: [] })).toHaveLength(1)
   })
 
   test("aborts on a conflict outside regenerated files, names the fallback and leaves no cherry-pick behind", () => {

@@ -4,6 +4,7 @@ import path from "node:path"
 import { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 import type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
 import { evaluateBundlePins } from "./no-raw-tls-client-bundle-pins"
+import { isRegenerableDevArtifact, listBuiltDevArtifacts } from "./regenerable-dev-artifacts.mjs"
 
 export { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 export type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
@@ -136,7 +137,7 @@ export const KNOWN_BUILT_RUNTIMES = [
 export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
 
 export function isKnownBuiltRuntime(relativePath: string): boolean {
-  return KNOWN_BUILT_RUNTIMES.includes(relativePath)
+  return KNOWN_BUILT_RUNTIMES.includes(relativePath) || isRegenerableDevArtifact(relativePath)
 }
 
 export type BuiltRuntimeProbeVerdict = { scanned: string[]; failures: string[] }
@@ -256,15 +257,10 @@ function isUnderRoots(relativePath: string, roots: string[]): boolean {
   return roots.some((entry) => relativePath === entry || relativePath.startsWith(entry + "/"))
 }
 
-// Tracked files only (review O1): install and build output (node_modules,
-// dist, gitignored bundles) never enter the scan, so the verdict cannot
-// depend on whether a build ran. The omowright built runtimes are the one
-// deliberate exception: they are probed and scanned when present, and in
-// CI the probe also fails when a known runtime is missing or a staged
-// runtime file is unlisted (review B4).
+// Scan tracked source and the explicitly owned shipped build outputs, never arbitrary node_modules or dist.
 export function collectShippedSourceFiles(): string[] {
   const roots = shippedRootEntries()
-  const files = listTrackedFiles().filter(
+  const files = [...listTrackedFiles(), ...listBuiltDevArtifacts(WORKSPACE_ROOT)].filter(
     (file) => isScannedSourceFile(file) && !THIRD_PARTY_EXCLUDED_BUNDLES.includes(file) && isUnderRoots(file, roots),
   )
   const probe = evaluateBuiltRuntimeProbe({
