@@ -181,6 +181,6 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
           ),
         call.signal,
       ),
-    ...sessionControls(execution, operator !== undefined),
+    ...sessionControls(execution, operator),
   }
 }

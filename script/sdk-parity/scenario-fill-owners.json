@@ -43,6 +43,7 @@
     "threads.read": "T2",
     "threads.rename": "T2",
     "threads.resume": "T1b",
+    "threads.retract": "T1b",
     "threads.setModel": "T2",
     "threads.setReasoning": "T2"
   }

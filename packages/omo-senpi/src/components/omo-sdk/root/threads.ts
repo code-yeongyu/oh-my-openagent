@@ -94,6 +94,7 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
           "threads.rename",
           "threads.handoff",
           "threads.interrupt",
+          "threads.retract",
           "threads.setModel",
         ] as const
       ).map((k) => [k, (input: never, opts: never) => withOperator(async (m) => await m[k](input, opts))]),

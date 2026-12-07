@@ -82,6 +82,7 @@ function buildThreadTools(options: ThreadToolSurfaceOptions) {
     ),
     tool("thread_send", (sdk, v, o) => sdk.send(v, o)),
     tool("thread_interrupt", (sdk, v, o) => sdk.interrupt(v, o)),
+    tool("thread_retract", (sdk, v, o) => sdk.retract(v, o)),
     tool("thread_close", (sdk, v, o) => sdk.close(v, o)),
     tool("thread_handoff", (sdk, v, o) => sdk.handoff(v, o)),
     tool("thread_rename", (sdk, v, o) => sdk.rename(v, o)),

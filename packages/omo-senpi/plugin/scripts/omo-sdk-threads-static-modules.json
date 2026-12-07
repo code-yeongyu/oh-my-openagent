@@ -524,6 +524,7 @@
     "packages/omo-senpi/src/components/thread/control/relay-session-host.ts",
     "packages/omo-senpi/src/components/thread/control/rename.ts",
     "packages/omo-senpi/src/components/thread/control/resume.ts",
+    "packages/omo-senpi/src/components/thread/control/retract.ts",
     "packages/omo-senpi/src/components/thread/control/session-host.ts",
     "packages/omo-senpi/src/components/thread/control/set-model-lazy.ts",
     "packages/omo-senpi/src/components/thread/control/unacted.ts",

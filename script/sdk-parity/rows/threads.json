@@ -1525,6 +1525,78 @@
       ]
     },
     {
+      "id": "threads.retract",
+      "kind": "capability",
+      "sdk": "threads.retract",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          },
+          "all_scope": {
+            "type": "boolean"
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread",
+          "turn_id"
+        ]
+      },
+      "cli": [],
+      "tool": [
+        {
+          "name": "thread_retract",
+          "branch": "retract",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "turn_id",
+            "all_scope",
+            "idempotency_key"
+          ]
+        }
+      ],
+      "planned": {
+        "cli": "T3"
+      },
+      "omitted": {},
+      "projection": {},
+      "scenarios": {
+        "effect": [
+          "threads.retract/queued-follow-up",
+          "threads.retract/idempotent-repeat",
+          "threads.retract/started-turn",
+          "threads.retract/all-scope"
+        ],
+        "refusal": [
+          "threads.retract/out-of-workspace",
+          "threads.retract/unknown-turn",
+          "threads.retract/steer",
+          "threads.retract/on-other-device",
+          "threads.retract/control-refuses-connector",
+          "threads.retract/control-refuses-service",
+          "threads.retract/cancelled",
+          "threads.retract/other-sender"
+        ]
+      },
+      "modules": [],
+      "addressScope": "this_device",
+      "addressReason": "a queued follow-up waits in the gateway store of the device that holds the thread, so it is withdrawn there. On another device it is refused unsupported (retract_remote_unsupported) before anything is asked"
+    },
+    {
       "id": "threads.list",
       "kind": "capability",
       "sdk": "threads.list",
@@ -3234,6 +3306,21 @@
       "table": "6.2",
       "position": 5,
       "ids": [
+        "threads.retract"
+      ],
+      "cells": [
+        "`threads.retract({ thread, turn_id, all_scope?, idempotency_key? })`: withdraws a queued follow-up, by the turn id its send answered, before that turn starts (FAP `thread_retract`)",
+        "none",
+        "`thread_retract`",
+        "yes",
+        "CLI planned (T3): `omo thread retract`",
+        "T1b"
+      ]
+    },
+    {
+      "table": "6.2",
+      "position": 6,
+      "ids": [
         "threads.close"
       ],
       "cells": [
@@ -3247,7 +3334,7 @@
     },
     {
       "table": "6.2",
-      "position": 6,
+      "position": 7,
       "ids": [
         "threads.unload"
       ],
@@ -3262,7 +3349,7 @@
     },
     {
       "table": "6.2",
-      "position": 7,
+      "position": 8,
       "ids": [
         "threads.release"
       ],
@@ -3277,7 +3364,7 @@
     },
     {
       "table": "6.2",
-      "position": 8,
+      "position": 9,
       "ids": [
         "threads.adopt"
       ],
@@ -3292,7 +3379,7 @@
     },
     {
       "table": "6.2",
-      "position": 9,
+      "position": 10,
       "ids": [
         "threads.setModel"
       ],
@@ -3307,7 +3394,7 @@
     },
     {
       "table": "6.2",
-      "position": 10,
+      "position": 11,
       "ids": [
         "threads.setReasoning"
       ],
@@ -3322,7 +3409,7 @@
     },
     {
       "table": "6.2",
-      "position": 11,
+      "position": 12,
       "ids": [
         "threads.rename"
       ],
@@ -3352,7 +3439,7 @@
     },
     {
       "table": "6.2",
-      "position": 14,
+      "position": 15,
       "ids": [
         "threads.handoff"
       ],
@@ -3367,7 +3454,7 @@
     },
     {
       "table": "6.2",
-      "position": 15,
+      "position": 16,
       "ids": [
         "threads.attach"
       ],
@@ -3382,7 +3469,7 @@
     },
     {
       "table": "6.2",
-      "position": 16,
+      "position": 17,
       "ids": [
         "threads.extensions.register",
         "threads.extensions.call"
@@ -3398,7 +3485,7 @@
     },
     {
       "table": "6.2",
-      "position": 17,
+      "position": 18,
       "ids": [
         "threads.extensions.sessionOps",
         "threads.extensions.sessionCall"
