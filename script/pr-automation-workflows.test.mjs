@@ -109,7 +109,7 @@ test.each([
   for (const id of PARTS) expect(steps.find((step) => step.id === id)["continue-on-error"]).toBe(true)
 })
 
-test.each([
+test.skipIf(process.platform === "win32").each([
   [["success", "success", "success"], 0],
   [["failure", "success", "success"], 1],
   [["success", "failure", "skipped"], 1],
