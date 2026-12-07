@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Writes packages/omo-senpi/bundle-inputs.json: every repo file the generators of the committed bundles read.
+// Writes a manifest of every repo file the bundle generators read.
 // The list is TRACED from the recipe, never hand-kept: the three generator checks below run under
 // bundle-inputs-trace.mjs, which records each file read, directory listed, module loaded and bundler input.
-// The merge gate reads the map at the base tip to tell whether a PR can change a generated artifact;
-// `--check` (CI) re-traces and fails when the committed map differs. A `directories` entry is recursive: any file
-// added anywhere below it is an input. Run only explicitly: `bun run bundle-inputs` (write) and `bun run bundle-inputs:check`
-// (CI). Never part of build:senpi-plugin:stage, `build`, `prepare` or a test chain: `bun install` runs `prepare`, and the trace
+// CI can retain the map outside the checkout as build evidence; the bundle guard treats Git copies as optional
+// impact evidence and runs conservatively when they are absent. `--check` compares against the selected output.
+// A `directories` entry is recursive: any file added anywhere below it is an input. Run only explicitly:
+// `bun run bundle-inputs` writes a temporary manifest by default; pass `--output` to retain evidence.
+// Never part of build:senpi-plugin:stage, `build`, `prepare` or a test chain: `bun install` runs `prepare`, and the trace
 // there hung every Windows install for the whole job timeout. Under an install lifecycle, and on Windows, where the recipe
 // stalls (#11100), it refuses before any recipe step; a step past RECIPE_STEP_TIMEOUT_MS fails the trace naming itself.
 import { spawnSync } from "node:child_process"
@@ -218,16 +219,38 @@ export function traceRefusal({ lifecycle, platform }) {
   return undefined
 }
 
+export function parseCliArgs(argv) {
+  let check = false
+  let output = join(tmpdir(), "omo-bundle-inputs.json")
+  for (let index = 0; index < argv.length; index++) {
+    if (argv[index] === "--check") {
+      check = true
+    } else if (argv[index] === "--output" && argv[index + 1] !== undefined) {
+      output = argv[++index]
+    } else {
+      return undefined
+    }
+  }
+  return { check, output }
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const refusal = traceRefusal({ lifecycle: process.env.npm_lifecycle_event, platform: process.platform })
   if (refusal !== undefined) {
     console.error(refusal)
     process.exit(1)
   }
-  const output = join(repoRoot, BUNDLE_INPUTS_PATH)
+  const args = parseCliArgs(process.argv.slice(2))
+  if (args === undefined) {
+    console.error(
+      `usage: node ${BUNDLE_INPUTS_PATH.replace("bundle-inputs.json", "plugin/scripts/bundle-inputs.mjs")} [--check] [--output <path>]`,
+    )
+    process.exit(2)
+  }
+  const output = nodePath.resolve(repoRoot, args.output)
   try {
     const rendered = renderBundleInputs(traceBundleInputs())
-    if (process.argv.includes("--check")) {
+    if (args.check) {
       const committed = existsSync(output) ? readFileSync(output, "utf8") : undefined
       if (committed !== rendered) {
         const want = JSON.parse(rendered)
@@ -239,16 +262,16 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
           (p) => !want.files.includes(p) && !want.directories.includes(p),
         )
         console.error(
-          `${BUNDLE_INPUTS_PATH} is not current (${committed === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs`,
+          `${output} is not current (${committed === undefined ? "missing" : `+${added.length} -${removed.length}`}): run bun run bundle-inputs --output ${output}`,
         )
         for (const p of added.slice(0, 20)) console.error(`  + ${p}`)
         for (const p of removed.slice(0, 20)) console.error(`  - ${p}`)
         process.exit(1)
       }
-      console.log(`${BUNDLE_INPUTS_PATH} is current`)
+      console.log(`${output} is current`)
     } else {
       writeFileSync(output, rendered)
-      console.log(`Wrote ${BUNDLE_INPUTS_PATH}`)
+      console.log(`Wrote ${output}`)
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)

@@ -7,6 +7,7 @@ import {
   isGeneratedReleasePath,
   isReleaseNotesPath,
   isVersionStampedPath,
+  legacyReleaseArtifactPaths,
   stampRefusals,
 } from "./release-state-paths.mjs"
 
@@ -82,6 +83,7 @@ function strictStampRefusals(pin, stamp) {
     [versionAt(pin, "packages/omo-native/package.json"), versionAt(stamp, "packages/omo-native/package.json")],
   ]
   const fields = git(["diff", "--no-renames", "--name-status", "-z", pin, stamp]).split("\0").filter(Boolean)
+  const legacyArtifacts = legacyReleaseArtifactPaths(pin)
   const refusals = [...stampRefusals(pin, stamp)]
   for (let index = 0; index < fields.length; index += 2) {
     const [status, path] = [fields[index], fields[index + 1]]
@@ -94,7 +96,7 @@ function strictStampRefusals(pin, stamp) {
     let reason
     if (/(?:^|\/)package\.json$/.test(path) && isVersionStampedPath(path)) reason = manifestDifference(before, after)
     else if (path === "bun.lock") reason = lockDifference(before, after, versions)
-    else if (isVersionStampedPath(path) || isGeneratedReleasePath(path))
+    else if (isVersionStampedPath(path) || isGeneratedReleasePath(path) || legacyArtifacts.has(path))
       reason = bundleDifference(before, after, versions)
     else reason = "outside the release stamp's files"
     if (reason !== undefined) refusals.push(`${path}: ${reason}`)

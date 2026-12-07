@@ -37,22 +37,49 @@ export function deriveBundleGuards(root: string): string[] {
     .sort()
 }
 
-function bundleInputsAt(root: string, rev: string): Set<string> {
+type BundleInputs = { readonly files: readonly string[]; readonly directories: readonly string[] }
+
+function bundleInputsAt(root: string, rev: string): BundleInputs | undefined {
   gitOut(root, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`])
   const listed = gitOut(root, ["ls-tree", "--name-only", rev, "--", BUNDLE_INPUTS])
-  if (listed.trim().length === 0) return new Set()
-  const shown = { out: gitOut(root, ["show", `${rev}:${BUNDLE_INPUTS}`]) }
-  const parsed: unknown = JSON.parse(shown.out)
-  if (typeof parsed !== "object" || parsed === null || !("files" in parsed) || !Array.isArray(parsed.files)) {
-    throw new Error(`${BUNDLE_INPUTS} at ${rev} has no files list`)
+  if (listed.trim().length === 0) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(gitOut(root, ["show", `${rev}:${BUNDLE_INPUTS}`]))
+  } catch {
+    return undefined
   }
-  return new Set(parsed.files.filter((file): file is string => typeof file === "string"))
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("files" in parsed) ||
+    !Array.isArray(parsed.files) ||
+    !parsed.files.every((file): file is string => typeof file === "string") ||
+    !("directories" in parsed) ||
+    !Array.isArray(parsed.directories) ||
+    !parsed.directories.every((directory): directory is string => typeof directory === "string") ||
+    parsed.files.length + parsed.directories.length === 0
+  ) {
+    return undefined
+  }
+  return { files: parsed.files, directories: parsed.directories }
 }
 
 function bundlePathsTouched(root: string, base: string, head: string): string[] {
-  const inputs = new Set([...bundleInputsAt(root, base), ...bundleInputsAt(root, head)])
   const diff = gitOut(root, ["diff", "--no-renames", "--name-only", `${base}...${head}`])
-  return lines(diff).filter((path) => inputs.has(path) || SHIPPED_PATH.test(path))
+  const changed = lines(diff)
+  const baseInputs = bundleInputsAt(root, base)
+  const headInputs = bundleInputsAt(root, head)
+  if (baseInputs === undefined || headInputs === undefined) return changed
+
+  const files = new Set([...baseInputs.files, ...headInputs.files])
+  const directories = [...baseInputs.directories, ...headInputs.directories]
+  return changed.filter(
+    (path) =>
+      files.has(path) ||
+      directories.some((directory) => path === directory || path.startsWith(`${directory}/`)) ||
+      SHIPPED_PATH.test(path),
+  )
 }
 
 function sandboxedEnv(home: string): Record<string, string | undefined> {

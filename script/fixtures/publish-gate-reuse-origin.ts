@@ -34,6 +34,10 @@ const COMMITS = [
   [
     "A", "main", "O",
     file("script/release-state-paths.mjs", readFileSync(new URL("../release-state-paths.mjs", import.meta.url), "utf8")) +
+      file(
+        "script/regenerable-dev-artifacts.mjs",
+        readFileSync(new URL("../regenerable-dev-artifacts.mjs", import.meta.url), "utf8"),
+      ) +
       ["release-push-proof.sh", "release-push-proof.mjs", "release-platform-advisory.mjs", "release-proof-contract.json"]
         .map((name) => file(`.github/scripts/${name}`, readFileSync(new URL(`../../.github/scripts/${name}`, import.meta.url), "utf8")))
         .join(""),

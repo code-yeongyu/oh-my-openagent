@@ -43,6 +43,11 @@ Build the plugin artifacts before installing:
 bun run --cwd packages/omo-senpi build
 ```
 
+The extension bundles, generated runtime files, installer and daemon launch
+spec are build outputs. Rebuild from the checkout you want to test after
+switching branches or changing their inputs. Do not add these outputs to Git;
+the release build includes them in the packaged plugin.
+
 Then install the built local path:
 
 ```sh

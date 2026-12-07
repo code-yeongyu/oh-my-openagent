@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
@@ -42,8 +42,9 @@ const MANIFESTS = [
   "packages/omo-codex/plugin/.codex-plugin/plugin.json",
 ]
 const NATIVE = "packages/omo-native/package.json"
-const INPUT = "packages/omo-senpi/src/input.ts"
-const BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
+const INPUT = "packages/omo-native/src/input.ts"
+const BUNDLE = "packages/omo-native/bin/lib/service-auth.generated.js"
+const RETIRED_BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
 const bundle = (input: string, version: string) => `bundle(${input})@${version}\n`
 
 const FIXTURE_STAMP_SH = `install_release_dependencies() { :; }
@@ -131,6 +132,7 @@ function createFixture(): Fixture {
     [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.0.0"}\n')).join("") +
     fastImportFile(INPUT, "input-a") +
     fastImportFile(BUNDLE, bundle("input-a", "1.0.0")) +
+    fastImportFile(RETIRED_BUNDLE, "legacy bundle\n") +
     fastImportFile("CHANGELOG.md", "# Changelog\n") +
     fastImportFile("changes/unreleased/1.md", "- a fix\n")
   const dispatchFiles =
@@ -138,6 +140,10 @@ function createFixture(): Fixture {
     fastImportFile(
       "script/release-state-paths.mjs",
       readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"),
+    ) +
+    fastImportFile(
+      "script/regenerable-dev-artifacts.mjs",
+      readFileSync(new URL("./regenerable-dev-artifacts.mjs", import.meta.url), "utf8"),
     )
   const stampFiles =
     [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.1.0"}\n')).join("") +
@@ -171,6 +177,7 @@ function createFixture(): Fixture {
 function landBundleInputOnDev(fixture: Fixture, input: string): string {
   put(fixture.seed, INPUT, input)
   put(fixture.seed, BUNDLE, bundle(input, "1.0.0"))
+  git(fixture.seed, fixture.gitConfig, fixture.tmp, ["rm", "-q", "--ignore-unmatch", RETIRED_BUNDLE])
   const head = commitAll(fixture.seed, fixture.gitConfig, fixture.tmp, `feat: ${input}`)
   git(fixture.seed, fixture.gitConfig, fixture.tmp, ["push", "-q", "origin", "dev"])
   return head
@@ -215,7 +222,7 @@ async function runLanding(
   return { ...last, outputs }
 }
 
-function mergeReleasePr(fixture: Fixture): { conflicted: boolean; bundle: string; merge: string } {
+function mergeReleasePr(fixture: Fixture): { conflicted: boolean; bundle: string; retiredPresent: boolean; merge: string } {
   const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
   git(fixture.seed, fixture.gitConfig, fixture.tmp, ["fetch", "-q", join(fixture.root, "work"), head])
   const merged = spawnSync("git", ["merge", "--no-ff", "-q", "-m", "Merge release-state PR", head], {
@@ -230,12 +237,13 @@ function mergeReleasePr(fixture: Fixture): { conflicted: boolean; bundle: string
   return {
     conflicted,
     bundle: readFileSync(join(fixture.seed, BUNDLE), "utf8"),
+    retiredPresent: existsSync(join(fixture.seed, RETIRED_BUNDLE)),
     merge: git(fixture.seed, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"]),
   }
 }
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (#15513)", () => {
-  test("#given a bundle input landed on dev after the pin #when the release-state PR merges #then dev gets fresh bundles and the stamp stays the published source", async () => {
+  test("#given a Native input landed on dev after the pin #when the release-state PR merges #then Native output refreshes and legacy Senpi output stays deleted", async () => {
     const fixture = createFixture()
     const devHead = landBundleInputOnDev(fixture, "input-b")
 
@@ -245,6 +253,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (
 
     expect(pr.conflicted).toBe(false)
     expect(pr.bundle).toBe(bundle("input-b", "1.1.0"))
+    expect(pr.retiredPresent).toBe(false)
     const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
     expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^1`])).toBe(devHead)
     expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^2`])).toBe(fixture.stamp)

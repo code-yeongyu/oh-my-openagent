@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { isRegenerableDevArtifact, REGENERABLE_DEV_ARTIFACTS } from "./regenerable-dev-artifacts.mjs"
 
 // What publish.yml's prepare-release-state may change when it stamps a release. The release cut refuses a stamp that
 // touches anything else (`--check`), ci-fast-path.mjs keeps a release-state pull request on Linux only when its whole
@@ -29,25 +30,12 @@ const VERSION_STAMPED_PATHS = [
   /^packages\/omo-codex\/plugin\/components\/[^/]+\/hooks\/hooks\.json$/,
 ]
 
-// Generated code that runs on macOS and Windows: only the outputs a required Linux job rebuilds and compares, so a
-// stale or hand-edited copy fails there. extensions/*.js|mjs and these runtime files: senpi-compatibility (ubuntu-latest)
-// "Verify committed Senpi plugin bundle is current" (build-extension.mjs --check). runtime/dag/ is not compared there.
-// install-local.mjs: script/codex-install-bundle-freshness.test.ts. service-auth.generated.js:
+// Native generated code that runs on macOS and Windows: only outputs a required Linux job rebuilds and compares.
+// service-auth.generated.js:
 // script/build-service-auth.test.ts "the native auth bundle matches its source" (test, ubuntu-latest). remote-sdk.generated.js
 // and omo-sdk.generated.js: script/build-remote-sdk.test.ts "every bundle and its declarations match their source" (test,
 // ubuntu-latest); their declaration trees carry no version, so a stamp never changes them.
-// The SDK root's lazily loaded runtime files (runtime/omo-sdk/<row>.js, slice P1c #15031) are rows of
-// plugin/scripts/runtime-files.mjs; this file stays self-contained (publish.yml runs a copy of it alone), so
-// release-state-paths.test.ts proves every row's output is admitted here.
 const LINUX_VERIFIED_GENERATED_PATHS = [
-  /^packages\/omo-senpi\/plugin\/extensions\/[^/]+\.m?js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/(?:agent-toolkit-sdk|bunshin-ts|omo-sdk|thread-sdk)\/sdk\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:threads|config|account|sign-in)\.js$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody|topics)\.js$/,
-  // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
-  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
-  /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
-  /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
   /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
@@ -56,7 +44,8 @@ const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path
 
 export function isReleaseStatePath(path) {
   return (
-    matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path) || matches(LINUX_VERIFIED_GENERATED_PATHS, path)
+    !isRegenerableDevArtifact(path) &&
+    (matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path) || matches(LINUX_VERIFIED_GENERATED_PATHS, path))
   )
 }
 
@@ -95,6 +84,19 @@ const blobAt = (blobs, spec) => {
   if (text === undefined) throw new Error(`git cat-file ${spec}: missing`)
   return text
 }
+
+// A pin made before the canonical policy landed may still track generated Senpi/Codex outputs. Keep those bytes
+// eligible for its release stamp, but only when the exact path already existed at that legacy pin.
+export function legacyReleaseArtifactPaths(pin) {
+  const policy = `${pin}:script/regenerable-dev-artifacts.mjs`
+  if (readBlobs([policy]).has(policy)) return new Set()
+  return new Set(
+    git(["ls-tree", "-rz", "--name-only", pin, "--", ...REGENERABLE_DEV_ARTIFACTS])
+      .split("\0")
+      .filter(isRegenerableDevArtifact),
+  )
+}
+
 const versionIn = (blobs, spec) => JSON.parse(blobAt(blobs, spec)).version
 
 // The release metadata, not the stamp's own manifests, specifies what will
@@ -175,6 +177,7 @@ function stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeSt
 // source file moved into a listed path still shows its deletion.
 export function stampRefusals(base, head) {
   const fields = git(["diff", "--no-renames", "--name-status", "-z", base, head]).split("\0").filter(Boolean)
+  const legacyArtifacts = legacyReleaseArtifactPaths(base)
   const nativeManifest = "packages/omo-native/package.json"
   const stamped = []
   for (let index = 0; index < fields.length; index += 2) {
@@ -190,7 +193,9 @@ export function stampRefusals(base, head) {
   const refusals = []
   for (let index = 0; index < fields.length; index += 2) {
     const [status, path] = [fields[index], fields[index + 1]]
-    if (!isReleaseStatePath(path)) refusals.push(`${path}: outside RELEASE_STATE_PATHS`)
+    if (!isReleaseStatePath(path) && !legacyArtifacts.has(path)) refusals.push(`${path}: outside RELEASE_STATE_PATHS`)
+    else if (legacyArtifacts.has(path) && status !== "M")
+      refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a legacy stamp only refreshes existing artifacts`)
     else if (!matches(VERSION_STAMPED_PATHS, path)) continue
     else if (status !== "M") refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a stamp only edits it`)
     else {
@@ -210,11 +215,17 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const [mode, base, head] = process.argv.slice(2)
   let refusals
   if (mode === "--select-regenerated") {
-    // The stamp paths a landing on a newer base rewrites with the stamp procedure instead of merging (#15513): every
-    // listed path except the release notes. NUL-separated paths in and out.
+    // A current landing refreshes Native outputs; a legacy pin's artifact outputs are selected only so the landing can
+    // take their deletion from the post-cutover base. NUL-separated paths in and out.
+    const legacyArtifacts = base ? legacyReleaseArtifactPaths(base) : new Set()
     const regenerated = readFileSync(0, "utf8")
       .split("\0")
-      .filter((path) => path.length > 0 && isReleaseStatePath(path) && !isReleaseNotesPath(path))
+      .filter(
+        (path) =>
+          path.length > 0 &&
+          (isReleaseStatePath(path) || legacyArtifacts.has(path)) &&
+          !isReleaseNotesPath(path),
+      )
     process.stdout.write(regenerated.map((path) => `${path}\0`).join(""))
     process.exit(0)
   }
@@ -229,10 +240,11 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     process.exit(0)
   }
   if (mode === "--check") {
-    // NUL-separated paths on stdin (git diff --no-renames --name-only -z).
+    // NUL-separated paths on stdin. A legacy base may refresh only generated outputs already tracked there.
+    const legacyArtifacts = base ? legacyReleaseArtifactPaths(base) : new Set()
     refusals = readFileSync(0, "utf8")
       .split("\0")
-      .filter((path) => path.length > 0 && !isReleaseStatePath(path))
+      .filter((path) => path.length > 0 && !isReleaseStatePath(path) && !legacyArtifacts.has(path))
       .map((path) => `${path}: outside RELEASE_STATE_PATHS`)
   } else if (mode === "--check-versions" && base !== undefined && head !== undefined) {
     refusals = versionRefusals(base, head, process.argv[5], process.argv[6])
@@ -240,7 +252,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     refusals = stampRefusals(base, head)
   } else {
     throw new Error(
-      "usage: release-state-paths.mjs --check < paths | --select-regenerated < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
+      "usage: release-state-paths.mjs --check [legacy-base] < paths | --select-regenerated [legacy-pin] < paths | --check-stamp <pin> <stamp> | --check-versions <pin> <stamp> <version> <native-version>",
     )
   }
   if (refusals.length > 0) {

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "e8ac5101c0e820cdbd71af274648c8643edf8fc65ea24cc3f99abccc72418a88",
+  "workflowSha256": "b5f7cecad5352d1f8df41fd4dc6b86538d851f30efa1af3e224848e1f09569c3",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -12,6 +12,7 @@
     ],
     "ci-mode": [
       "Run actions/checkout@v7",
+      "Reject tracked regenerable development artifacts",
       "Classify CI mode",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
@@ -327,7 +328,9 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
-      "Verify committed Senpi plugin bundle is current",
+      "Build fresh Senpi and Codex runtime artifacts",
+      "Verify generated Senpi artifacts and trace build inputs",
+      "Upload bundle input trace evidence",
       "Write job summary"
     ],
     "senpi-eq": [
