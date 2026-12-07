@@ -4,6 +4,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises"
 import { relative, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads"
 import { minify } from "terser"
 
 const BUILD_MARKER_PREFIX = "// omo:"
@@ -158,6 +159,87 @@ export function closeNodeMinifier(minifier = nodeMinifier) {
   minifier.child.stdin.end()
 }
 
+export function createMinifyPool(size) {
+  if (process.versions.bun !== undefined || !Number.isInteger(size) || size <= 1) {
+    return { minify: minifyBundle, close: async () => {} }
+  }
+  const workers = []
+  const idle = []
+  const queue = []
+  let nextId = 0
+  let closed = false
+
+  function dispatch() {
+    while (!closed && queue.length > 0) {
+      let slot = idle.pop()
+      if (slot === undefined) {
+        if (workers.length >= size) return
+        const worker = new Worker(BUILD_ARTIFACT_PATH, { workerData: { minifyWorker: true }, execArgv: [] })
+        slot = { worker, active: null }
+        workers.push(slot)
+        const currentSlot = slot
+        worker.on("message", (response) => {
+          const active = currentSlot.active
+          currentSlot.active = null
+          if (!closed) idle.push(currentSlot)
+          if (active !== null) {
+            if (response.error === undefined) active.resolve()
+            else active.reject(new Error(response.error))
+          }
+          dispatch()
+        })
+        worker.on("error", (error) => {
+          const active = currentSlot.active
+          currentSlot.active = null
+          const idx = workers.indexOf(currentSlot)
+          if (idx >= 0) workers.splice(idx, 1)
+          const idleIdx = idle.indexOf(currentSlot)
+          if (idleIdx >= 0) idle.splice(idleIdx, 1)
+          if (active !== null) active.reject(error)
+          dispatch()
+        })
+        worker.on("exit", (code) => {
+          const active = currentSlot.active
+          currentSlot.active = null
+          const idx = workers.indexOf(currentSlot)
+          if (idx >= 0) workers.splice(idx, 1)
+          const idleIdx = idle.indexOf(currentSlot)
+          if (idleIdx >= 0) idle.splice(idleIdx, 1)
+          if (active !== null) active.reject(new Error(`Minify worker exited unexpectedly: code=${String(code)}`))
+          dispatch()
+        })
+      }
+      const task = queue.shift()
+      slot.active = task
+      slot.worker.postMessage({
+        id: task.id,
+        output: task.output,
+        modernSdk: task.modernSdk,
+        compactConfig: task.compactConfig,
+      })
+    }
+  }
+
+  return {
+    minify(output, modernSdk = false, compactConfig = false) {
+      if (closed) return Promise.reject(new Error("Minify pool is closed"))
+      return new Promise((resolvePromise, reject) => {
+        queue.push({ id: ++nextId, output, modernSdk, compactConfig, resolve: resolvePromise, reject })
+        dispatch()
+      })
+    },
+    async close() {
+      if (closed) return
+      closed = true
+      const toClose = workers.splice(0)
+      idle.length = 0
+      const pending = queue.splice(0)
+      for (const task of pending) task.reject(new Error("Minify pool closed before task started"))
+      await Promise.all(toClose.map((slot) => slot.worker.terminate()))
+    },
+  }
+}
+
 export async function attachBuildMarker(options) {
   const body = await readFile(options.output, "utf8")
   const metadata = JSON.parse(await readFile(options.metafile, "utf8"))
@@ -239,7 +321,16 @@ async function holdReplyForTest() {
   await new Promise(() => {})
 }
 
-if (resolve(process.argv[1] ?? "") === resolve(BUILD_ARTIFACT_PATH)) {
+if (!isMainThread && workerData?.minifyWorker === true && parentPort !== null) {
+  parentPort.on("message", async (request) => {
+    try {
+      await minifyBundleInProcess(request.output, request.output, request.modernSdk, request.compactConfig)
+      parentPort.postMessage({ id: request.id })
+    } catch (error) {
+      parentPort.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+} else if (isMainThread && resolve(process.argv[1] ?? "") === resolve(BUILD_ARTIFACT_PATH)) {
   if (process.argv[2] === "--minify") {
     const output = process.argv[3]
     if (output === undefined) throw new Error("missing bundle path for --minify")

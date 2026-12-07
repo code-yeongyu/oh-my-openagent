@@ -78,7 +78,10 @@ export async function runTaskSend(
   }
   const deliver = options.deliverLateOutcome
   let worker: SendTargetIdentity | undefined
-  const sending = sendNow(manager, params, callerSessionId, teamRouting, (target) => { worker = target })
+  const observeTarget: ObserveSendTarget | undefined = deliver !== undefined || options.signal !== undefined
+    ? (target) => { worker = target }
+    : undefined
+  const sending = sendNow(manager, params, callerSessionId, teamRouting, observeTarget)
   const reported = await settledWithin(
     sending,
     deliver === undefined ? Number.POSITIVE_INFINITY : SEND_REPORT_WINDOW_MS,
@@ -133,7 +136,7 @@ async function sendNow(
   params: TaskSendInput,
   callerSessionId: string | undefined,
   teamRouting: TaskSendTeamRouting | undefined,
-  onResolvedTarget: ObserveSendTarget,
+  onResolvedTarget: ObserveSendTarget | undefined,
 ): Promise<SendToolResult> {
   const validation = validateParams(params)
   if (validation !== undefined) return validation
@@ -144,7 +147,9 @@ async function sendNow(
   if (params.redispatch === true) {
     if (manager.redispatchTask === undefined) return invalidArguments("this manager does not support redispatch")
     const outcome = resolvable
-      ? await manager.redispatchTask(params.to, callerSessionId, scope.allScope, onResolvedTarget)
+      ? onResolvedTarget === undefined
+        ? await manager.redispatchTask(params.to, callerSessionId, scope.allScope)
+        : await manager.redispatchTask(params.to, callerSessionId, scope.allScope, onResolvedTarget)
       : redispatchNotFound(params.to)
     return withResolvedWorker(manager, mapRedispatchOutcome(manager, outcome, scope))
   }
@@ -154,7 +159,7 @@ async function sendNow(
       idOrName: params.to,
       message: params.message,
       deliverAs: "steer" as const,
-      onResolvedTarget,
+      ...(onResolvedTarget === undefined ? {} : { onResolvedTarget }),
       ...(callerSessionId !== undefined ? { callerSessionId } : {}),
       ...(params.all_scope === true ? { allScope: true } : {}),
     }

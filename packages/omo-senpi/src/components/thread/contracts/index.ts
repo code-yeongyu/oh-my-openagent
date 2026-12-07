@@ -9,6 +9,8 @@ export {
   ThreadDeliveryMode,
   DEFAULT_THREAD_DELIVERY,
 } from "./fields"
+export * from "./devices"
+export * from "./harnesses"
 export * from "./params"
 export * from "./parse"
 export * from "./results"

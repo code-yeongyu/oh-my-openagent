@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:5e8e813663cf45f87ea6d2e60bf97c8a6eb203d4cfdcc93e254589462acc5812:be675b225ade16a634c50f20a410df0867b97287eef22d07d185954acca32057
+// omo-codex-install:1fb2fed8293939b04e41db1ee62c7e61861d23f624c769d893e21a1e27a7871e:9206e0fa91f22c27b4a5a2a3436338e3e5b7c84a3999fbeee56bc4de10f82dde
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19446,7 +19446,7 @@ var init_package = __esm(() => {
     },
     types: "./index.d.ts",
     scripts: {
-      typecheck: "tsgo --noEmit -p tsconfig.json",
+      typecheck: "bun check --no-script --all -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
       "build:plugin": "bun run --cwd plugin build",
       "sync:skills": "node plugin/scripts/sync-skills.mjs"
