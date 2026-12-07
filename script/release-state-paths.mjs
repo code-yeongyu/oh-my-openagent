@@ -69,7 +69,37 @@ export const isVersionStampedPath = (path) => matches(VERSION_STAMPED_PATHS, pat
 export const isReleaseNotesPath = (path) => matches(PROSE_PATHS, path)
 
 const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
-const versionAt = (commit, manifest) => JSON.parse(git(["show", `${commit}:${manifest}`])).version
+
+// Every `<commit>:<path>` blob a check reads, in one `git cat-file --batch`: a `git show` per manifest made the spawn
+// count grow with the release inventory, and on a loaded Windows runner each git start costs hundreds of milliseconds
+// (#16336). A missing path is absent from the map; any other non-blob is an error.
+function readBlobs(specs) {
+  const unique = [...new Set(specs)]
+  const out = execFileSync("git", ["cat-file", "--batch"], {
+    input: unique.map((spec) => `${spec}\n`).join(""),
+    maxBuffer: 256 * 1024 * 1024,
+  })
+  const blobs = new Map()
+  let offset = 0
+  for (const spec of unique) {
+    const end = out.indexOf(10, offset)
+    const header = out.toString("utf8", offset, end)
+    offset = end + 1
+    if (header === `${spec} missing`) continue
+    const [, type, size] = header.split(" ")
+    if (type !== "blob") throw new Error(`git cat-file ${spec}: ${header}`)
+    blobs.set(spec, out.toString("utf8", offset, offset + Number(size)))
+    offset += Number(size) + 1
+  }
+  return blobs
+}
+
+const blobAt = (blobs, spec) => {
+  const text = blobs.get(spec)
+  if (text === undefined) throw new Error(`git cat-file ${spec}: missing`)
+  return text
+}
+const versionIn = (blobs, spec) => JSON.parse(blobAt(blobs, spec)).version
 
 // The release metadata, not the stamp's own manifests, specifies what will
 // be published. Inspect the pin's inventory too: deletion is not an opt-out.
@@ -90,19 +120,19 @@ export function versionRefusals(pin, stamp, version, nativeVersion) {
         required.add(path)
     }
   }
+  const wrapper = `${stamp}:${WRAPPER_MANIFEST}`
+  const blobs = readBlobs([...[...required].map((path) => `${stamp}:${path}`), wrapper])
   const errors = []
   for (const path of required) {
     const expected = path === "packages/omo-native/package.json" ? nativeVersion : version
-    if (versionAt(stamp, path) !== expected) errors.push(`${path}: expected release version ${expected}`)
+    if (versionIn(blobs, `${stamp}:${path}`) !== expected) errors.push(`${path}: expected release version ${expected}`)
   }
   for (const [name, value] of Object.entries(
-    JSON.parse(git(["show", `${stamp}:package.json`])).optionalDependencies ?? {},
+    JSON.parse(blobAt(blobs, `${stamp}:package.json`)).optionalDependencies ?? {},
   )) {
     if (value !== version) errors.push(`package.json: expected optional dependency ${name} at ${version}`)
   }
-  if (git(["ls-tree", "--name-only", stamp, "--", WRAPPER_MANIFEST]).trim() === WRAPPER_MANIFEST) {
-    errors.push(...wrapperPinRefusals(JSON.parse(git(["show", `${stamp}:${WRAPPER_MANIFEST}`])), version))
-  }
+  if (blobs.has(wrapper)) errors.push(...wrapperPinRefusals(JSON.parse(blobs.get(wrapper)), version))
   return errors
 }
 
@@ -150,10 +180,17 @@ function stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeSt
 export function stampRefusals(base, head) {
   const fields = git(["diff", "--no-renames", "--name-status", "-z", base, head]).split("\0").filter(Boolean)
   const nativeManifest = "packages/omo-native/package.json"
-  const rootVersion = versionAt(base, "package.json")
-  const rootStamp = versionAt(head, "package.json")
-  const nativeVersion = versionAt(base, nativeManifest)
-  const nativeStamp = versionAt(head, nativeManifest)
+  const stamped = []
+  for (let index = 0; index < fields.length; index += 2) {
+    if (fields[index] === "M" && matches(VERSION_STAMPED_PATHS, fields[index + 1])) stamped.push(fields[index + 1])
+  }
+  const blobs = readBlobs(
+    ["package.json", nativeManifest, ...stamped].flatMap((path) => [`${base}:${path}`, `${head}:${path}`]),
+  )
+  const rootVersion = versionIn(blobs, `${base}:package.json`)
+  const rootStamp = versionIn(blobs, `${head}:package.json`)
+  const nativeVersion = versionIn(blobs, `${base}:${nativeManifest}`)
+  const nativeStamp = versionIn(blobs, `${head}:${nativeManifest}`)
   const refusals = []
   for (let index = 0; index < fields.length; index += 2) {
     const [status, path] = [fields[index], fields[index + 1]]
@@ -161,13 +198,13 @@ export function stampRefusals(base, head) {
     else if (!matches(VERSION_STAMPED_PATHS, path)) continue
     else if (status !== "M") refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a stamp only edits it`)
     else {
-      const original = git(["show", `${base}:${path}`])
+      const original = blobAt(blobs, `${base}:${path}`)
       let expected
       if (path === nativeManifest) expected = original.replaceAll(nativeVersion, nativeStamp)
       else if (path === "bun.lock")
         expected = stampedLock(original, { rootVersion, rootStamp, nativeVersion, nativeStamp })
       else expected = original.replaceAll(rootVersion, rootStamp)
-      if (git(["show", `${head}:${path}`]) !== expected) refusals.push(`${path}: changes more than the version`)
+      if (blobAt(blobs, `${head}:${path}`) !== expected) refusals.push(`${path}: changes more than the version`)
     }
   }
   return refusals
