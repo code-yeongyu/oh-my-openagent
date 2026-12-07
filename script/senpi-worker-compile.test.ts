@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { spawnSync, type SpawnSyncReturns } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -7,6 +7,28 @@ import { dirname, join } from "node:path"
 import { BYTECODE_COMPILE_ARGS } from "./build-omo-binary"
 import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import { removeTreeSync } from "../test-support/remove-tree"
+
+const IS_WINDOWS = process.platform === "win32"
+// Windows shard 2a runs under --parallel alongside Defender scans; 30s was exhausted at ~36.6s (#16369).
+const COMPILE_TIMEOUT_MS = IS_WINDOWS ? 90_000 : 60_000
+// Cold-starting a freshly compiled executable + three workers can stall briefly under Windows Defender.
+const RUN_TIMEOUT_MS = IS_WINDOWS ? 30_000 : 15_000
+// Static numeric const (lint-ratchet pin) strictly above max compile (90s) + run (30s) + removeTreeSync (~6s)
+// so spawnSync deadlines always report structured diagnostics before the outer test watchdog fires.
+const TEST_TIMEOUT_MS = 135_000
+
+function formatSpawnFailure(label: string, result: SpawnSyncReturns<string>): string {
+  const error = result.error as NodeJS.ErrnoException | undefined
+  const errorText = error ? `${error.code ? `${error.code}: ` : ""}${error.message}` : "none"
+  return [
+    `${label} failed`,
+    `status=${String(result.status)}`,
+    `signal=${String(result.signal)}`,
+    `error=${errorText}`,
+    `stdout=${result.stdout ?? ""}`,
+    `stderr=${result.stderr ?? ""}`,
+  ].join("\n")
+}
 
 test.each(["directory", "bun-link", "external-link"])(
   "#given a %s worker engine #when compiled and relocated #then two workers and the path identity worker start and the kill-guard judge imports without source files",
@@ -78,14 +100,14 @@ const identity = await new Promise((resolve, reject) => {
 console.log("two-workers-ready " + judge.KILL_GUARD_TAG + " " + identity);
 process.exit(0);`,
       )
-      const binary = join(scratch, process.platform === "win32" ? "omo.exe" : "omo")
+      const binary = join(scratch, IS_WINDOWS ? "omo.exe" : "omo")
       // when: use the same args as the release builder, then remove the entire source.
       const built = spawnSync(
         process.execPath,
         ["build", "--compile", ...BYTECODE_COMPILE_ARGS, entry, ...senpiWorkerCompileArgs(root), "--outfile", binary],
-        { cwd: root, encoding: "utf8", timeout: 30_000 },
+        { cwd: root, encoding: "utf8", timeout: COMPILE_TIMEOUT_MS },
       )
-      expect(built.status, built.stderr).toBe(0)
+      expect(built.status, formatSpawnFailure("bun build --compile", built)).toBe(0)
       console.log(
         JSON.stringify({
           layout,
@@ -98,12 +120,12 @@ process.exit(0);`,
       )
       const relocated = join(scratch, "relocated")
       mkdirSync(relocated)
-      const moved = join(relocated, process.platform === "win32" ? "omo.exe" : "omo")
+      const moved = join(relocated, IS_WINDOWS ? "omo.exe" : "omo")
       renameSync(binary, moved)
       removeTreeSync(buildRoot, { maxRetries: 10, retryDelay: 100 })
-      const result = spawnSync(moved, [], { cwd: relocated, encoding: "utf8", timeout: 10_000 })
+      const result = spawnSync(moved, [], { cwd: relocated, encoding: "utf8", timeout: RUN_TIMEOUT_MS })
       // then
-      expect(result.status, `signal=${result.signal} error=${result.error?.message} stderr=${result.stderr}`).toBe(0)
+      expect(result.status, formatSpawnFailure("relocated binary", result)).toBe(0)
       expect(result.stdout.trim()).toBe("two-workers-ready judge-ok path-identity-ok")
     } finally {
       // Windows keeps a just-executed image locked briefly after the process exits; allow the same
@@ -111,7 +133,7 @@ process.exit(0);`,
       removeTreeSync(scratch, { maxRetries: 10, retryDelay: 500 })
     }
   },
-  45_000,
+  TEST_TIMEOUT_MS,
 )
 
 test("#given no engine exporting the worker entries #when resolving compile args #then the legacy graph stays unchanged", () => {
