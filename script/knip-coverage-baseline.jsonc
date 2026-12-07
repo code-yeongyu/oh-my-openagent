@@ -4046,7 +4046,7 @@
         "scripts/build-extension.test-support.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) buildInstallCli, checkInstallCliCurrent
         "scripts/build-install.mjs": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) traceBundleInputs, INSTALL_LIFECYCLES
+        // pre-existing at origin dev 4686e425b5: unused export(s) INSTALL_LIFECYCLES
         "scripts/bundle-inputs.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) stageAstGrepMcpRuntime
         "scripts/stage-ast-grep-mcp-runtime.mjs": ["exports"],
