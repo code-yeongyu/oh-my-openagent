@@ -223,20 +223,19 @@ describe.skipIf(process.platform === "win32")("POSIX raw task host challenge-res
   }, 10_000)
 
   test("#given a slow handshake and a host that never answers #when askHost runs #then timeoutMs bounds the whole exchange", async () => {
-    await withContractHost({ auth: true, protocolDelayMs: 1500, silent: ["warm"] }, async (host) => {
+    await withContractHost({ auth: true, protocolDelayMs: 600, silent: ["warm"] }, async (host) => {
       const started = performance.now()
       const reply = (await Reflect.apply(askHost, undefined, [
         host.socket,
         { type: "warm", id: "warm-deadline", cwd: host.root, kind: "worker" },
-        2000,
+        900,
         { keyRoot: host.root },
       ])) as Awaited<ReturnType<typeof askHost>>
       const elapsed = performance.now() - started
       expect(reply).toBeUndefined()
       expect(host.frames.map(({ frame }) => frame.type)).toEqual(["get_protocol_info", "authenticate", "warm"])
-      // The total budget is 2000 ms. Restarting the timer per step cannot end before 1500 ms + 2000 ms, since a timer
-      // never fires early, so the bound sits just under that floor and all the slack is on the passing side.
-      expect(elapsed).toBeLessThan(3400)
+      // The total budget is 900 ms; restarting the timer per step would take 600 ms + 900 ms.
+      expect(elapsed).toBeLessThan(1300)
     })
   })
 
