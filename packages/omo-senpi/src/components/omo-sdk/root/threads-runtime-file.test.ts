@@ -60,7 +60,6 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "create",
         "resume",
         "interrupt",
-        "retract",
         "close",
         "rename",
         "setModel",
@@ -84,7 +83,6 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
           "threads.close",
           "threads.rename",
           "threads.interrupt",
-          "threads.retract",
           "threads.setModel",
           "threads.list",
           "threads.read",
@@ -603,7 +601,6 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
-  "threads.retract": { thread: "t", turn_id: "1" },
   "threads.setModel": { thread: "t", model: "m" },
   "threads.release": { thread: "t" },
   "threads.resolve": { address: "t" },
@@ -619,11 +616,11 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the twenty-two remaining thread members this boundary covers", () => {
+  test("#given the namespace #then it serves the twenty-one remaining thread members this boundary covers", () => {
     expect(members).not.toContain("threads.receipt")
     expect(members).not.toContain("threads.readAfterWait")
     expect(members).not.toContain("threads.sendAndFollow")
-    expect(members).toHaveLength(22)
+    expect(members).toHaveLength(21)
   })
 
   for (const member of members)
@@ -872,7 +869,6 @@ describe("a core's refusal and the root's refusal are told apart for every membe
               "threads.close",
               "threads.rename",
               "threads.interrupt",
-              "threads.retract",
               "threads.setModel",
               "threads.list",
               "threads.read",
@@ -908,7 +904,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(22)
+    expect(members.length).toBe(21)
   })
 
   for (const member of members) {

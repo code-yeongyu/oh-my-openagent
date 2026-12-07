@@ -1156,48 +1156,6 @@
       ]
     },
     {
-      "id": "threads.retract/control-refuses-connector",
-      "row": "threads.retract",
-      "input": {
-        "thread": "studio",
-        "turn_id": "8"
-      },
-      "principal": {
-        "kind": "connector",
-        "binding": "binding-1"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "change": "B5",
-      "expect": [
-        {
-          "port": "store",
-          "op": "refuse_queued",
-          "count": 0
-        }
-      ]
-    },
-    {
-      "id": "threads.retract/control-refuses-service",
-      "row": "threads.retract",
-      "input": {
-        "thread": "studio",
-        "turn_id": "8"
-      },
-      "principal": {
-        "kind": "service"
-      },
-      "kind": "refusal",
-      "refusal": "sender_not_allowed",
-      "expect": [
-        {
-          "port": "store",
-          "op": "refuse_queued",
-          "count": 0
-        }
-      ]
-    },
-    {
       "id": "threads.close/control-refuses-connector",
       "row": "threads.close",
       "input": {},

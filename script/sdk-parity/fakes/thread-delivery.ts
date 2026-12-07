@@ -16,7 +16,6 @@ export function deliveryBook(
   | "sessionWait"
   | "list"
   | "woken"
-  | "refuseQueued"
 > {
   const receipts = new Map<string, { hash: string; answer?: unknown }>()
   const receiptKey = (principal: string, key: string) => principal + "\0" + key
@@ -121,24 +120,13 @@ export function deliveryBook(
     },
     woken: { request: async () => undefined } as unknown as GatewayStore["woken"],
     list: async (filter = {}) => {
-      recorder.record("store", "list_deliveries", { ...filter })
       return [...rows.values()].filter(
         (row) => filter.target_durable_id === undefined || row.target_durable_id === filter.target_durable_id,
       )
     },
     deliveryView: async (deliveryId) => {
-      recorder.record("store", "delivery_view", { delivery_id: deliveryId })
       const row = rows.get(deliveryId)
       return row === undefined ? null : { row, queue_position: 0 }
-    },
-    // A retract (#15871) takes a row only while it is queued, as the real store's (store-ops.ts refuseQueued), so a row a
-    // step already refused answers false.
-    refuseQueued: async ({ delivery_id, reason }) => {
-      recorder.record("store", "refuse_queued", { delivery_id, reason })
-      const row = rows.get(delivery_id)
-      if (row?.state !== "queued") return false
-      rows.set(delivery_id, { ...row, state: "refused", reason })
-      return true
     },
   }
 }

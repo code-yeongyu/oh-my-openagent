@@ -58,7 +58,6 @@ export function operatorThreadCalls(
       "threads.list": shared["threads.list"],
       "threads.read": shared["threads.read"],
       "threads.interrupt": shared["threads.interrupt"],
-      "threads.retract": shared["threads.retract"],
       "threads.setModel": shared["threads.setModel"],
     },
     dispose: ops.dispose,

@@ -285,7 +285,7 @@ var SDK_RUNTIME_FILES = [
     output: "runtime/omo-sdk/account.js",
     specifier: "#omo-sdk-account-runtime",
     lazy: true,
-    ceiling: 344307,
+    ceiling: 344289,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"]
   },

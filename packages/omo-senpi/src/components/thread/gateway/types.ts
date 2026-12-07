@@ -41,8 +41,6 @@ export type RefusalReason =
   /** Dropped or re-queued on another session by the SDK's backlog call before the target took it (#15187). */
   | "cancelled"
   | "moved"
-  /** Its sender withdrew the follow-up before its turn started (`thread_retract`, #15871). */
-  | "retracted"
 
 export type ProcessIdentity = {
   readonly pid: number

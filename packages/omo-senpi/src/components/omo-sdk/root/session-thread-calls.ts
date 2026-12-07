@@ -43,7 +43,6 @@ export function sessionThreadCalls(run: RunSession, frame: CallFrame, timers?: P
         ? Promise.resolve(ATTACHMENT_REFUSAL)
         : call<result.ThreadSendResult>(opts, (ops, c) => ops.send(input, c)),
     "threads.interrupt": (input, opts) => call<result.ThreadInterruptResult>(opts, (ops, c) => ops.interrupt(input, c)),
-    "threads.retract": (input, opts) => call<result.ThreadRetractResult>(opts, (ops, c) => ops.retract(input, c)),
     "threads.close": (input = {}, opts) => call<result.ThreadCloseResult>(opts, (ops, c) => ops.close(input, c)),
     "threads.rename": (input = {}, opts) => call<result.ThreadRenameResult>(opts, (ops, c) => ops.rename(input, c)),
     "threads.handoff": (input, opts) => call<result.ThreadHandoffResult>(opts, (ops, c) => ops.handoff(input, c)),

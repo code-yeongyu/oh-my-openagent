@@ -69,13 +69,6 @@ export type ThreadInterruptInput = {
   idempotency_key?: string
 }
 
-export type ThreadRetractInput = {
-  thread: string
-  turn_id: string
-  all_scope?: boolean
-  idempotency_key?: string
-}
-
 export type ThreadCloseInput = {
   thread?: string
   idempotency_key?: string
@@ -145,7 +138,6 @@ export type ThreadToolName =
   | "thread_read"
   | "thread_send"
   | "thread_interrupt"
-  | "thread_retract"
   | "thread_close"
   | "thread_handoff"
   | "thread_rename"

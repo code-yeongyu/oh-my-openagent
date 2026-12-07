@@ -197,8 +197,7 @@ export async function recordThreadCreator(
   created: ThreadToolResult,
   metadata?: unknown,
 ): Promise<ThreadToolResult> {
-  // Only a create's answer (it always carries `deduplicated`) records a creator.
-  if (created.kind !== "ok" || !("deduplicated" in created) || typeof created.thread !== "string") return created
+  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
   const creator = await recordCreation(options, view, runtimeId, created.thread, metadata)
   return { ...created, created_by: creator === null ? null : { thread: creator } }
 }
