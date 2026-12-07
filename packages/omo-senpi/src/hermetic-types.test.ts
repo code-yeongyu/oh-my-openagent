@@ -45,7 +45,13 @@ type DecoyListing = {
   nodeTypes: string[]
 }
 
-async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes: boolean): Promise<DecoyListing> {
+// A project beside a decoy @types/node in a parent folder. The decoy declares DECOY_ONLY, which the project's source
+// reads: a checker that resolves the decoy accepts that name, a hermetic one reports it missing.
+async function decoyProject(
+  name: string,
+  linkPackageNodeTypes: boolean,
+  source: string,
+): Promise<{ decoy: string; project: string }> {
   const decoy = join(scratch, name)
   const project = join(decoy, "project")
   mkdirSync(join(decoy, "node_modules", "@types", "node"), { recursive: true })
@@ -55,11 +61,11 @@ async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes:
   )
   writeFileSync(
     join(decoy, "node_modules", "@types", "node", "index.d.ts"),
-    'declare module "child_process" { interface ForkOptions { cwd?: string } }\n',
+    'declare module "child_process" { interface ForkOptions { cwd?: string } }\ndeclare var DECOY_ONLY: number\n',
   )
   mkdirSync(join(project, "src"), { recursive: true })
   mkdirSync(join(project, "node_modules", "@types"), { recursive: true })
-  writeFileSync(join(project, "src", "index.ts"), "export const probe = 1\n")
+  writeFileSync(join(project, "src", "index.ts"), source)
   symlinkSync(
     realpathSync(join(packageDir, "node_modules", "bun-types")),
     join(project, "node_modules", "bun-types"),
@@ -76,7 +82,11 @@ async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes:
     join(project, "tsconfig.json"),
     JSON.stringify({ compilerOptions: tsconfig.compilerOptions, include: ["src/**/*"] }),
   )
+  return { decoy, project }
+}
 
+async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes: boolean): Promise<DecoyListing> {
+  const { decoy, project } = await decoyProject(name, linkPackageNodeTypes, "export const probe = 1\n")
   const proc = Bun.spawn([process.execPath, tsgo, "-p", join(project, "tsconfig.json"), "--listFilesOnly"], {
     stdout: "pipe",
     stderr: "pipe",
@@ -98,6 +108,25 @@ async function listNodeTypesUnderDecoyParent(name: string, linkPackageNodeTypes:
     files,
     nodeTypes: files.filter((file) => file.includes("/@types/node/")),
   }
+}
+
+// The root gate type checks with `bun check` (#11771), so the same parent-folder decoy is run through it too (#11782).
+async function bunCheckUnderDecoyParent(
+  name: string,
+  linkPackageNodeTypes: boolean,
+): Promise<{ exitCode: number; errors: string[] }> {
+  const { project } = await decoyProject(name, linkPackageNodeTypes, "export const probe: number = DECOY_ONLY\n")
+  const proc = Bun.spawn(
+    [process.execPath, "check", "--no-script", "--all", "--no-pretty", "-p", join(project, "tsconfig.json")],
+    { stdout: "pipe", stderr: "pipe" },
+  )
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ])
+  const errors = `${stdout}\n${stderr}`.split(/\r?\n/).filter((line) => /error TS\d+:/.test(line))
+  return { exitCode, errors }
 }
 
 // A frozen install may leave the root's overridden @types/node out of node_modules, and tsc/tsgo then walks up to a
@@ -131,6 +160,22 @@ describe("omo-senpi typecheck resolves only its own type packages", () => {
     expect(files.some((file) => file.includes("/bun-types/"))).toBe(true)
     expect(nodeTypes.filter((file) => file.startsWith(decoy))).toEqual([])
   }, 60_000)
+
+  test("#given a decoy @types/node in a parent folder and the package's own install #when bun check runs #then the decoy's global is unknown", async () => {
+    const { exitCode, errors } = await bunCheckUnderDecoyParent("bun-check-installed", true)
+
+    expect(exitCode).toBe(1)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain("TS2304")
+    expect(errors[0]).toContain("'DECOY_ONLY'")
+  })
+
+  test("#given a decoy @types/node in a parent folder and no local @types/node #when bun check runs #then node types are reported missing instead of read from the decoy", async () => {
+    const { exitCode, errors } = await bunCheckUnderDecoyParent("bun-check-missing-install", false)
+
+    expect(exitCode).toBe(1)
+    expect(errors.some((line) => line.includes("TS2688") && line.includes("'node'"))).toBe(true)
+  })
 
   test.each([
     ["./node_modules/@types", true],

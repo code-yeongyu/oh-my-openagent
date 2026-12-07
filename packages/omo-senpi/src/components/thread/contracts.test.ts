@@ -413,6 +413,7 @@ describe("thread error taxonomy", () => {
       "cancelled",
       "not_creator",
       "metadata_too_large",
+      "not_applied",
     ])
     expect(new Set(THREAD_ERROR_CODES).size).toBe(THREAD_ERROR_CODES.length)
   })
