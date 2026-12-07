@@ -619,11 +619,11 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the twenty-one remaining thread members this boundary covers", () => {
+  test("#given the namespace #then it serves the twenty-two remaining thread members this boundary covers", () => {
     expect(members).not.toContain("threads.receipt")
     expect(members).not.toContain("threads.readAfterWait")
     expect(members).not.toContain("threads.sendAndFollow")
-    expect(members).toHaveLength(21)
+    expect(members).toHaveLength(22)
   })
 
   for (const member of members)
@@ -908,7 +908,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(21)
+    expect(members.length).toBe(22)
   })
 
   for (const member of members) {
