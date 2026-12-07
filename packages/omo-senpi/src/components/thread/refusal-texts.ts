@@ -22,10 +22,19 @@ export type RefusalId = Extract<keyof RefusalTexts, string>
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module.
 const SIDECAR = "#omo-thread-client-runtime"
-const importSidecar: (specifier: string) => Promise<{ readonly REFUSAL_TEXTS?: RefusalTexts }> = (specifier) =>
-  import(specifier)
+const importSidecar: (specifier: string) => Promise<Record<string, unknown>> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
 let loading: Promise<void> | undefined
+
+/**
+ * Loads the thread client sidecar (`#omo-thread-client-runtime`) by its import-map alias so no bundle or module graph
+ * inlines or walks the sidecar through its callers. A failed load rejects with THREAD_CLIENT_UNAVAILABLE alone.
+ */
+export function loadThreadClientSidecar<T = Record<string, unknown>>(): Promise<T> {
+  return importSidecar(SIDECAR).catch(() => {
+    throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  }) as Promise<T>
+}
 
 /** Whether this bundle's templates are installed, so a call renders at once without awaiting loadRefusalTexts(). */
 export function refusalTextsLoaded(): boolean {
@@ -44,7 +53,7 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  */
 export function loadRefusalTexts(): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= importSidecar(SIDECAR)
+  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>()
     .then((runtime) => {
       installRefusalTexts(sidecarTable(runtime))
     })

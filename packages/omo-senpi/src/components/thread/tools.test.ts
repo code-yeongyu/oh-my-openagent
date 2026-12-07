@@ -54,14 +54,19 @@ function fixture() {
     sessions[index] = { ...sessions[index], name }
   })
   let model = { provider: "openai", id: "gpt-previous" }
-  const getState = async () => ({ isStreaming: false, model, thinkingLevel: "off" })
-  const setModel = mock(async (_sessionId: string, provider: string, modelId: string, _durableId?: string) => {
-    model = { provider, id: modelId }
-    return { ...model, name: "Selected model" }
-  })
+  let thinkingLevel = "off"
+  const getState = async () => ({ isStreaming: false, model, thinkingLevel })
+  const setModel = mock(
+    async (_sessionId: string, provider: string, modelId: string, _durableId?: string, _effectId?: string) => {
+      model = { provider, id: modelId }
+      return { ...model, name: "Selected model" }
+    },
+  )
   const getAvailableModels = mock(async (_sessionId: string) => models)
   const setThinkingLevel = mock(
-    async (_sessionId: string, _level: string, _scope?: "session" | "turn", _durableId?: string) => {},
+    async (_sessionId: string, level: string, _scope?: "session" | "turn", _durableId?: string) => {
+      thinkingLevel = level
+    },
   )
   const getAvailableThinkingLevels = mock(async (_sessionId: string) => ["off", "high"])
   const prompt = mock(async (_sessionId: string, _message: string) => ({ turnId: "turn-1" }))
@@ -131,7 +136,13 @@ describe("thread tool registration", () => {
     expect(await runner(f)("thread_set_model", { thread: "dur-peer", model: "openai/gpt-x" })).toMatchObject({
       kind: "ok",
     })
-    expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
+    expect(f.setModel.mock.calls[0]).toEqual([
+      "route-peer",
+      "openai",
+      "gpt-x",
+      "dur-peer",
+      expect.stringMatching(/^set_model:/),
+    ])
   })
 
   test("registers exactly the twelve contract tools with eval exposure", () => {
@@ -323,7 +334,9 @@ describe("thread tools under the argument names agents predict", () => {
     expect(
       await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x", reasoning: "high" }),
     ).toMatchObject({ kind: "ok", thread: "dur-peer", model: { provider: "openai", id: "gpt-x" } })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:[0-9a-f]{40}$/)],
+    ])
     expect(f.setThinkingLevel.mock.calls.map((call) => call[1])).toEqual(["high"])
   })
 
@@ -486,9 +499,13 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
     expect(f.getAvailableModels.mock.calls).toEqual([["route-peer"]])
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test.each([
@@ -503,6 +520,8 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id }, thinking_level: level ?? "off" },
     })
     expect(f.setThinkingLevel.mock.calls).toEqual(
       level === undefined ? [] : [["route-peer", level, "turn", "dur-peer"]],
@@ -562,13 +581,19 @@ describe("thread session controls", () => {
     expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-x" })
   })
 
-  test("#14445: set_model does not apply thinking to the old model when the switch is held", async () => {
+  test("#14445 #14939: set_model sends no level and answers not_applied when the target acknowledges a switch its state does not show", async () => {
     const f = fixture()
     f.setModel.mockResolvedValueOnce({ provider: "openai", id: "gpt-x", name: "Selected model" })
 
     expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
       kind: "error",
-      error: { code: "partial_commit", details: { reason: "model_switch_unconfirmed" } },
+      error: {
+        code: "not_applied",
+        details: {
+          reason: "unchanged",
+          in_effect: { model: { provider: "openai", id: "gpt-previous" }, thinking_level: "off" },
+        },
+      },
     })
     expect(f.setThinkingLevel).not.toHaveBeenCalled()
   })
@@ -624,8 +649,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model provider narrows a fragment shared across providers", async () => {
@@ -635,8 +664,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "other", id: "gpt-y" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "other", id: "gpt-y" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "other", "gpt-y", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "other", "gpt-y", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model refuses a cross-workspace id until all_scope is supplied", async () => {
@@ -654,7 +687,9 @@ describe("thread session controls", () => {
     expect(
       await run("thread_set_model", { thread: "dur-other", model: "gpt-x", all_scope: true }, undefined, "call-2"),
     ).toMatchObject({ kind: "ok", thread: "dur-other" })
-    expect(f.setModel.mock.calls).toEqual([["route-other", "openai", "gpt-x", "dur-other"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-other", "openai", "gpt-x", "dur-other", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test.each([undefined, "session", "turn"] as const)(

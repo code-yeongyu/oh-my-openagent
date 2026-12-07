@@ -222,8 +222,9 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    // 344,248 with #15871's threads.retract call registration (code registry, +18 on dev 344,230; measured, LEAD-approved)
-    ceiling: 344_248,
+    // 344,289 with #14939's not_applied thread code (code registry, +59 on dev 344,230; measured, LEAD-approved)
+    // 344,307 with #15871's threads.retract call registration (code registry, +18 on 344,289; measured, LEAD-approved)
+    ceiling: 344_307,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
