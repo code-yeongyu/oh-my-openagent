@@ -25,7 +25,7 @@
 	},
 	"types": "./index.d.ts",
 	"scripts": {
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "bun test src/**/*.test.ts",
 		"build:plugin": "bun run --cwd plugin build",
 		"sync:skills": "node plugin/scripts/sync-skills.mjs"

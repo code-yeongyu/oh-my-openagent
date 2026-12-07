@@ -13,7 +13,8 @@ import {
 import { archiveThread } from "../archive"
 import { closeLocated, holderPort } from "../../remote/lazy-ops"
 import { locateControl } from "../../control/locate"
-import { interruptThread, setModelOn, setThinkingLevelOn } from "../../control/operations"
+import { interruptThread, modelSwitchEffectId, setThinkingLevelOn } from "../../control/operations"
+import { setModelOn } from "../../control/set-model-lazy"
 import { renameThread } from "../../control/rename"
 import { resolveCallerDurableId } from "../resolution"
 import { type ThreadHostView, type ThreadToolSurfaceOptions } from "../../tools/ports"
@@ -83,11 +84,14 @@ export function sessionControls({ execute, options }: SessionExecution, forOpera
         call.id,
         args,
         call.callerId,
-        async (current, value, _operationId, callerId) => {
+        async (current, value, operationId, callerId) => {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return notLiveAnswer("control", located)
-          return await setModelOn(located.control, value.model, value.provider, value.reasoning)
+          // #14939: the call's operation id is the switch's effect id, so a retried call is answered from the holder's ledger.
+          return await setModelOn(located.control, value.model, value.provider, value.reasoning, {
+            effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
+          })
         },
         call.signal,
       ),

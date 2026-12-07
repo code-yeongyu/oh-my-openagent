@@ -18,6 +18,7 @@ import { locate, sendThread, sendToTarget, type DeliveryEnvelopeMarks } from "..
 import { readThread } from "../reads"
 import { createScopeRefusal } from "../../control/create-scope"
 import { withReadParentage } from "../../tools/parentage"
+import { withQueuedTurns } from "../../tools/queued-turns"
 import { createThread } from "../../control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../../control/prompt-start"
 import { type ThreadHostView, type ThreadToolSurfaceOptions } from "../../tools/ports"
@@ -148,7 +149,10 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
         args,
         call.callerId,
         async (current, value, _operationId, callerId) =>
-          withReadParentage(options.store, await readThread(options, current, value, callerId, call.signal)),
+          withQueuedTurns(
+            options.store,
+            await withReadParentage(options.store, await readThread(options, current, value, callerId, call.signal)),
+          ),
         call.signal,
       ),
     send: (args: ThreadSendInput, call: SessionInvocation) =>
