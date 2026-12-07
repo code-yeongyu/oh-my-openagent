@@ -24,6 +24,8 @@ export const HOLDERLESS_BREAK_AGE_MS = 5000
 export const FOREIGN_SCOPE_BREAK_AGE_MS = 60_000
 
 export type LockWait = { readonly patienceMs: number; readonly capMs: number }
+export type LockClock = { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> }
+const REAL_CLOCK: LockClock = { now: () => Date.now(), sleep: (ms) => delay(ms) }
 export const DEFAULT_WAIT: LockWait = { patienceMs: PATIENCE_MS, capMs: WAIT_CAP_MS }
 /** One attempt, no waiting: for a step that may be skipped while another call holds the lock. */
 export const NO_WAIT: LockWait = { patienceMs: 0, capMs: 0 }
@@ -103,9 +105,10 @@ export async function withCustodyLock<T>(
   logPath: string,
   action: () => Promise<T>,
   wait: LockWait = DEFAULT_WAIT,
+  clock: LockClock = REAL_CLOCK,
 ): Promise<T | undefined> {
   const lockPath = `${logPath}.lock`
-  const started = Date.now()
+  const started = clock.now()
   let holder: string | undefined
   let changed = started
   for (;;) {
@@ -122,13 +125,13 @@ export async function withCustodyLock<T>(
       })
     }
     if (await breakIfBreakable(lockPath, seen)) continue
-    const now = Date.now()
+    const now = clock.now()
     if (moved || seen !== holder) {
       holder = seen
       changed = now
     }
     if (now - changed >= wait.patienceMs || now - started >= wait.capMs) return undefined
-    await delay(RETRY_MS)
+    await clock.sleep(RETRY_MS)
   }
   try {
     return await action()
