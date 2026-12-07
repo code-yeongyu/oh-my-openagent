@@ -852,7 +852,6 @@
     "packages/team-core/src/team-state-store/lock-record.ts",
     "packages/team-core/src/team-state-store/lock-worker-lifetime.ts",
     "packages/team-core/src/team-state-store/locks.ts",
-    "packages/telemetry-core/src/constants.ts",
     "packages/thread-address-core/src/device.ts",
     "packages/thread-address-core/src/ladder.ts",
     "packages/thread-address-core/src/listing.ts",
