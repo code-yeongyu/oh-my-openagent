@@ -360,6 +360,14 @@ export type ThreadReadResult =
       readonly wait?: ThreadWaitOutcome
       /** A `limit` over the window's ceiling (200): what was asked and what the read used (#15146). */
       readonly reduced?: { readonly limit: { readonly requested: number; readonly used: number } }
+      /** Follow-ups waiting for their own turn (#15871), oldest first, under the turn id each was promised. */
+      readonly queued_turns?: readonly {
+        readonly turn_id: string
+        readonly status: "queued"
+        readonly delivery_id: string
+      }[]
+      /** Why this device's gateway store could not list the waiting follow-ups. */
+      readonly queued_turns_error?: string
     }
   | ThreadDataError
 
