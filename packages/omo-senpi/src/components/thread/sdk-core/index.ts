@@ -4,7 +4,7 @@ import { createLifecycle } from "./lifecycle"
 import { createReads } from "./reads"
 import { createResolution } from "./resolution"
 import { createSend } from "./send"
-import { omoHarnesses } from "../remote/lazy-ops"
+import { omoDevices, omoHarnesses } from "../remote/lazy-ops"
 
 export type { ThreadCoreOptions } from "./context"
 export type { CoreReleaseRequest } from "./lifecycle"
@@ -53,6 +53,7 @@ export function createThreadCore(options: ThreadCoreOptions) {
       await lifecycle.dispose()
     },
     harnesses: async () => await omoHarnesses(context.host),
+    devices: async () => await omoDevices(context.options.remote),
     extensions: {
       register: context.store.registerStoreExtension,
       call: context.store.extensionCall,

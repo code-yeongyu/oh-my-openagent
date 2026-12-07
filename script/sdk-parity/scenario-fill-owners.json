@@ -33,6 +33,7 @@
     "sync.status": "A2b",
     "threads.archive": "T2",
     "threads.close": "T2",
+    "threads.devices": "FAP devices",
     "threads.extensions.sessionCall": "T1e",
     "threads.extensions.sessionOps": "T1e",
     "threads.handoff": "T2",

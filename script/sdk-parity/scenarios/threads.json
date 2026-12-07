@@ -10263,6 +10263,21 @@
       }
     },
     {
+      "id": "threads.devices/roster",
+      "row": "threads.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "remote",
+          "op": "devices.list"
+        }
+      ],
+      "answer": {
+        "transport": "relay"
+      }
+    },
+    {
       "id": "threads.retract/queued-follow-up",
       "row": "threads.retract",
       "kind": "effect",

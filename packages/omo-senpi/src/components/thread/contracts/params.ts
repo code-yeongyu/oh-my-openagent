@@ -234,6 +234,12 @@ export const HarnessesParams = Type.Object({
   ),
 })
 
+/** FAP `devices` (./devices): the devices a thread can be created on. Takes no input. */
+export const DevicesParams = Type.Object(
+  {},
+  { description: "Takes no fields: it lists every device of this session's account, this machine first." },
+)
+
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
   archived: Type.Optional(
@@ -248,6 +254,7 @@ const ThreadArchiveParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  DevicesInput,
   HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
@@ -278,4 +285,5 @@ export const threadToolParamSchemas = {
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
   harnesses: HarnessesParams,
+  devices: DevicesParams,
 } as const

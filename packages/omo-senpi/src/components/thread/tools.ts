@@ -6,6 +6,7 @@ import {
   type ThreadCreateInput,
   type ThreadSendInput,
   type ThreadToolName,
+  type ThreadToolAnswer,
   type ThreadToolResult,
 } from "./contracts"
 import { THREAD_FAMILY_PROMPT_GUIDELINES } from "./metadata"
@@ -21,7 +22,7 @@ import { metadata, output, type AnyTool } from "./tools/internals"
 import type { CallOptions, OmoFailure } from "../omo-sdk/contract"
 import { lazyThreadSession, sessionPermission } from "../omo-sdk/session-entry"
 import { threadToolFailureOf } from "../omo-sdk/root/thread-failures"
-import { omoHarnesses } from "./remote/lazy-ops"
+import { omoDevices, omoHarnesses } from "./remote/lazy-ops"
 export type { ThreadTranscriptEntry } from "./reader"
 export type { ThreadHost, ThreadHostSession, ThreadToolSurfaceOptions } from "./tools/ports"
 export { UNKNOWN_CALLER } from "./tools/ports"
@@ -89,6 +90,7 @@ function buildThreadTools(options: ThreadToolSurfaceOptions) {
     tool("thread_set_reasoning", (sdk, v, o) => sdk.setReasoning(v, o)),
     tool("thread_archive", (sdk, v, o) => sdk.archive(v, o)),
     harnessesTool(options),
+    devicesTool(options),
   ]
   const sendFrom = async (caller: string, args: ThreadSendInput, id: string, envelope?: DeliveryEnvelopeMarks) =>
     projectThreadAnswer(await (await bind(id, caller, envelope)).send(args, {}))
@@ -126,6 +128,24 @@ function harnessesTool(options: ThreadToolSurfaceOptions): AnyTool {
       const parsed = parseThreadParams(threadToolParamSchemas.harnesses, args, { tool: "harnesses" })
       if (parsed.kind === "error") return output(parsed)
       return output(await omoHarnesses(options.host))
+    },
+  })
+}
+
+/**
+ * FAP `devices` (#15871): this device and the account's other devices by name, over the account relay; a read that
+ * changes nothing. Its body loads with the thread client sidecar (`remote/lazy-ops.ts`), as the original placed it.
+ */
+function devicesTool(options: ThreadToolSurfaceOptions): AnyTool {
+  return withThreadRenderers({
+    ...metadata("devices"),
+    parameters: registeredThreadSchema("devices", threadToolParamSchemas.devices),
+    permissionParser: sessionPermission("devices", options),
+    execute: async (_id: string, args: unknown, signal) => {
+      if (signal?.aborted) return output(CANCELLED_BEFORE_START)
+      const parsed = parseThreadParams(threadToolParamSchemas.devices, args, { tool: "devices" })
+      if (parsed.kind === "error") return output(parsed)
+      return output(await omoDevices(options.remote))
     },
   })
 }
