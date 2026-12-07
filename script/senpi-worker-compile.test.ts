@@ -9,13 +9,13 @@ import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import { removeTreeSync } from "../test-support/remove-tree"
 
 const IS_WINDOWS = process.platform === "win32"
-// Pinned at 45_000 in script/lint-ratchet.values.json (#15114); keep as a static numeric const.
-const TEST_TIMEOUT_MS = 45_000
-// Leave room inside TEST_TIMEOUT_MS for Windows EBUSY teardown so spawnSync reports structured
-// diagnostics (status/signal/error/stdout/stderr) before the test watchdog kills the child (#16369).
-const COMPILE_TIMEOUT_MS = IS_WINDOWS ? 37_000 : 35_000
+// Windows shard 2a runs under --parallel alongside Defender scans; 30s was exhausted at ~36.6s (#16369).
+const COMPILE_TIMEOUT_MS = IS_WINDOWS ? 90_000 : 60_000
 // Cold-starting a freshly compiled executable + three workers can stall briefly under Windows Defender.
-const RUN_TIMEOUT_MS = IS_WINDOWS ? 20_000 : 10_000
+const RUN_TIMEOUT_MS = IS_WINDOWS ? 30_000 : 15_000
+// Static numeric const (lint-ratchet pin) strictly above max compile (90s) + run (30s) + removeTreeSync (~6s)
+// so spawnSync deadlines always report structured diagnostics before the outer test watchdog fires.
+const TEST_TIMEOUT_MS = 135_000
 
 function formatSpawnFailure(label: string, result: SpawnSyncReturns<string>): string {
   const error = result.error as NodeJS.ErrnoException | undefined
