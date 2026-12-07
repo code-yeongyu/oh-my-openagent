@@ -38,6 +38,7 @@
         "postcss.config.mjs",
         "scripts/check-graph-budget.mjs",
         "scripts/render-app-icons.mjs",
+        "scripts/render-docs-diagrams.mjs",
         "scripts/render-graph-poster.mjs",
       ],
       "ignoreFiles": [
@@ -91,6 +92,10 @@
         "components/landing/graph/graph-hero.tsx": ["duplicates"],
         // pre-existing at origin dev 4686e425b5: imports of undeclared packages three-stdlib
         "components/landing/graph/graph-scene.tsx": ["unlisted"],
+        // imports the gitignored ./docs-content.generated that scripts/generate-docs-content.mjs writes (#12353)
+        "lib/docs-anchors.test.ts": ["unresolved"],
+        // imports the gitignored ./docs-content.generated that scripts/generate-docs-content.mjs writes (#12353)
+        "lib/docs-diagrams.test.ts": ["unresolved"],
         // pre-existing at origin dev 4686e425b5: imports that do not resolve ./docs-content.generated
         "lib/docs-page.test.ts": ["unresolved"],
         // pre-existing at origin dev 4686e425b5: imports that do not resolve ./docs-content.generated
