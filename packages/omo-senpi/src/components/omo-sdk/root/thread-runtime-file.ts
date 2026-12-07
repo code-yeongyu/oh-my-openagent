@@ -73,6 +73,7 @@ export const CORE_CALLS = [
   "close",
   "rename",
   "setModel",
+  "harnesses",
   "release",
   "releaseRow",
   "handOver",

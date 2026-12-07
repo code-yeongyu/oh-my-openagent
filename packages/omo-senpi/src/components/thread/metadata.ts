@@ -124,6 +124,13 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
       "Archives or unarchives a session so the session list hides or shows it again, for when the user is finished with a session but wants to keep it",
     exposure: THREAD_TOOL_EXPOSURE,
   },
+  {
+    name: "harnesses",
+    label: "List harnesses",
+    description:
+      "Lists the agent harnesses this device can start a session on, with what each supports (steer, fork, presets, reasoning levels), for when a caller needs a harness id or must check a feature before creating a session",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
 ]
 
 /**

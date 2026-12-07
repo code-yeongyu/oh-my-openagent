@@ -24,6 +24,7 @@ const pins: [
   Exact<Inputs.ThreadSetModelInput, Static<Schemas["thread_set_model"]>>,
   Exact<Inputs.ThreadSetReasoningInput, Static<Schemas["thread_set_reasoning"]>>,
   Exact<Inputs.ThreadArchiveInput, Static<Schemas["thread_archive"]>>,
+  Exact<Inputs.HarnessesInput, Static<Schemas["harnesses"]>>,
   Exact<Inputs.ThreadToolName, keyof Schemas>,
 ] = [true, true, true, true, true, true, true, true, true, true, true, true, true]
 

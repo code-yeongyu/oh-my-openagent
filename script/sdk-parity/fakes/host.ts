@@ -158,6 +158,10 @@ export function hostPort(
         ...(typeof result === "object" && result !== null ? engineState(result as Record<string, unknown>) : {}),
       }
     },
+    capabilities: async () => {
+      const { result } = recorder.record("host", "get_protocol_info", {})
+      return (Reflect.get(Object(result), "capabilities") as readonly string[] | undefined) ?? []
+    },
     prompt: unused("prompt"),
     interrupt: async (route, request, durable) => {
       const { result } = recorder.record("host", "abort", {

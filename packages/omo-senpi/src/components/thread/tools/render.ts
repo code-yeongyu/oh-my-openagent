@@ -210,6 +210,10 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         headline: `${r.archived === true ? "archived" : "unarchived"} ${target}`,
         details: device(r),
       }
+    case "harnesses": {
+      const rows = (r.harnesses ?? []) as readonly { readonly id?: string }[]
+      return { tone: "success", headline: `harnesses: ${rows.map((row) => text(row.id)).join(", ")}`, details: [] }
+    }
   }
 }
 

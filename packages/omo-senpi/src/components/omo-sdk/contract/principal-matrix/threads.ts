@@ -186,6 +186,13 @@ export const THREAD_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.1",
+    capability: "List the agent harnesses this device can start a thread on (FAP `harnesses`)",
+    slug: "harnesses",
+    rows: ["threads.harnesses"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.1",
     capability: "Unload",
     slug: "unload",
     rows: ["threads.unload"],

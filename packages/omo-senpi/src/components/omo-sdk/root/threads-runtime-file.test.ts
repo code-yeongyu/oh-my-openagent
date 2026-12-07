@@ -64,6 +64,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
         "close",
         "rename",
         "setModel",
+        "harnesses",
         "release",
         "releaseRow",
         "handOver",
