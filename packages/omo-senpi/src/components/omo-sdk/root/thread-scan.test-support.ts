@@ -69,6 +69,7 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
     scanned: true,
   },
   "threads.harnesses": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
+  "threads.devices": { kinds: { script: ["ok"], person: ["ok"] }, scanned: true },
   "threads.locate": {
     kinds: {
       script: ["not_found"],

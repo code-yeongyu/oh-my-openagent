@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import { untilStopped } from "../../thread/control/resume"
 import { createGatewayStore } from "../../thread/gateway/store"
+import type { RemoteThreadSurface } from "../../thread/remote/ports"
 import type { ThreadHost } from "../../thread/tools/ports"
 
 import { type DeviceServiceStatusPort, type OmoSdk } from ".."
@@ -122,6 +123,27 @@ const heldCapabilitiesRead = (): Held => {
   heldRoots.push({ sdk, agentDir })
   return { sdk, ...held }
 }
+// threads.devices reads the account roster through the remote port (tools/devices.ts), which takes no signal.
+const heldRosterRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-devices-"))
+  const host = { socket: join(agentDir, "rpc.sock"), listSessions: async () => [] } as unknown as ThreadHost
+  const remote = {
+    client: {
+      service: { status: async () => ({ kind: "ok", value: { state: "connected", device: { id: "here" } } }) },
+    },
+    sessions: { devices: async () => await read("devices.list"), thisDeviceName: async () => "this mac" },
+    chain: {},
+  } as unknown as RemoteThreadSurface
+  const sdk = testOmoSdk({
+    env,
+    cwd: agentDir,
+    agentDir,
+    ports: { host, remote, store: createGatewayStore({ agentDir }) },
+  })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
 const RACED: Readonly<
   Record<
     RacedCall,
@@ -141,6 +163,11 @@ const RACED: Readonly<
     call: (sdk, options) => sdk.threads.harnesses({}, options),
     late: ["open_session_fork"],
     held: heldCapabilitiesRead,
+  },
+  "threads.devices": {
+    call: (sdk, options) => sdk.threads.devices({}, options),
+    late: [],
+    held: heldRosterRead,
   },
 }
 const unhandled: unknown[] = []

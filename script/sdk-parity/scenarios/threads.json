@@ -10261,6 +10261,21 @@
         "device": "local",
         "rejected": []
       }
+    },
+    {
+      "id": "threads.devices/roster",
+      "row": "threads.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "remote",
+          "op": "devices.list"
+        }
+      ],
+      "answer": {
+        "transport": "relay"
+      }
     }
   ]
 }

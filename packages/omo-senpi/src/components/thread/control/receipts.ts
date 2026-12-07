@@ -1,4 +1,4 @@
-import type { ThreadToolName, ThreadToolResult } from "../contracts"
+import type { ThreadToolAnswer, ThreadToolName, ThreadToolResult } from "../contracts"
 import { gatewaySchemaRefusal } from "../errors"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "../gateway/constants"
 import { hashArgs } from "../gateway/hash-args"
@@ -214,7 +214,7 @@ export function createReceipts(
   }
 
   /** The call answered `result`; a create that may have acted without an answer stays uncertain under its note. */
-  async function settle(scope: ReceiptScope, result: ThreadToolResult, retrying: Retrying): Promise<void> {
+  async function settle(scope: ReceiptScope, result: ThreadToolAnswer, retrying: Retrying): Promise<void> {
     // A create that may have made its thread (its open's reply was lost) has no answer yet: its receipt stays uncertain,
     // so a retry under the key runs the create again, which finds that thread or answers uncertain again (#14060). The
     // note keeps the first uncertain answer's cause (#14569); a retry that fails in any way has not settled what the
@@ -274,7 +274,7 @@ export function createReceipts(
    * #13426: the call was cancelled after its command left this device. The key stays held until the run itself settles
    * and then records what it actually did, so a same-key retry waits (in progress) or replays the real outcome.
    */
-  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolResult>, retrying: Retrying): void {
+  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolAnswer>, retrying: Retrying): void {
     void run.then(
       (late) => settle(scope, late, retrying),
       async (error: unknown) => {

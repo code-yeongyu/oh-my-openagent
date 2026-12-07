@@ -123,6 +123,13 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
       "Lists the agent harnesses this device can start a session on, with what each supports (steer, fork, presets, reasoning levels), for when a caller needs a harness id or must check a feature before creating a session",
     exposure: THREAD_TOOL_EXPOSURE,
   },
+  {
+    name: "devices",
+    label: "List devices",
+    description:
+      "Lists the account's devices a session can be created on, by name, with whether each is online and which one is this machine, for when a caller must pick a device before creating a session",
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
 ]
 
 /**
