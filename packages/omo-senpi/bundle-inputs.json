@@ -2257,6 +2257,7 @@
     "packages/omo-senpi/src/extension/omo-sdk.ts",
     "packages/omo-senpi/src/extension/omo-task.ts",
     "packages/omo-senpi/src/extension/prewarm-diagnostics.ts",
+    "packages/omo-senpi/src/extension/python-bytecode-cache.ts",
     "packages/omo-senpi/src/extension/rollback-migrate-runtime.ts",
     "packages/omo-senpi/src/extension/sdk-root-provisioning.ts",
     "packages/omo-senpi/src/extension/senpi-seams.ts",
