@@ -269,7 +269,7 @@ describe("device service bootstrap", () => {
       })
       expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
       expect(calls.install).toBe(installs)
-      expect(ownerChecks).toBe(ownerRuns ? 2 : 1)
+      expect(ownerChecks).toBe(1)
     })
 
   // omo#16092: one reset or refused connection is not proof that the service is gone. It is asked again across the
