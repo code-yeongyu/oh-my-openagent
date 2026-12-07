@@ -84,6 +84,12 @@ type Engine = {
   readonly pendingDialogs?: readonly JsonObject[]
 }
 
+/** The model catalog b's fake engine serves (and a test can opt this device's host into via `localModels`). */
+export const ENGINE_MODELS = [
+  { provider: "anthropic", id: "claude-opus", name: "Opus" },
+  { provider: "openai", id: "gpt-6" },
+] as const
+
 export const ENGINE: Engine = {
   messages: Array.from({ length: 30 }, (_, index) => ({
     role: index % 2 === 0 ? "user" : "assistant",
@@ -841,13 +847,7 @@ export function createRemoteThreadFixture() {
         const started = /^\d+$/.test(epoch) ? String(Number(epoch) + 1) : epoch
         return ok(engine.streaming ? { kind: "queued", turnId: epoch } : { kind: "started", turnId: started })
       }
-      if (rpc["type"] === "get_available_models")
-        return ok({
-          models: [
-            { provider: "anthropic", id: "claude-opus", name: "Opus" },
-            { provider: "openai", id: "gpt-6" },
-          ],
-        })
+      if (rpc["type"] === "get_available_models") return ok({ models: [...ENGINE_MODELS] })
       if (rpc["type"] === "set_model") {
         const effectId = typeof rpc["effectId"] === "string" ? rpc["effectId"] : undefined
         if (effectId === undefined || !modelEffects.has(effectId)) {
@@ -1288,6 +1288,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
+      localModels?: readonly { readonly provider: string; readonly id: string; readonly name?: string }[]
     } = {},
   ) {
     const engine = extra.engine ?? ENGINE
@@ -1419,7 +1421,7 @@ export function createRemoteThreadFixture() {
         localModel.model = { provider, id }
         return { provider, id }
       },
-      getAvailableModels: async () => [],
+      getAvailableModels: async () => [...(extra.localModels ?? [])],
       setThinkingLevel: async (_s, level) => {
         if (!THINKING_LEVELS.includes(level))
           throw new Error(`thinking_level_unsupported:Thinking level ${level} is not supported by the active model.`)
