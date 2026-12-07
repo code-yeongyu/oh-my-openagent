@@ -215,6 +215,15 @@ export const ThreadSetModelParams = Type.Object({
 })
 
 export { ThreadSetReasoningParams } from "./fields"
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
+})
 
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
@@ -230,6 +239,7 @@ const ThreadArchiveParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -256,4 +266,5 @@ export const threadToolParamSchemas = {
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
 } as const

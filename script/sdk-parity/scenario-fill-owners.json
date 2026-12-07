@@ -36,6 +36,7 @@
     "threads.extensions.sessionCall": "T1e",
     "threads.extensions.sessionOps": "T1e",
     "threads.handoff": "T2",
+    "threads.harnesses": "FAP harnesses",
     "threads.interrupt": "T2",
     "threads.list": "T2",
     "threads.read": "T2",
