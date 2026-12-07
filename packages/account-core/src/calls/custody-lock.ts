@@ -55,7 +55,9 @@ async function breakable(path: string, text: string | undefined): Promise<boolea
     if (state === "alive") return false
   }
   const held = await stat(path).catch(() => undefined)
-  return held !== undefined && Date.now() - held.mtimeMs > (holder ? FOREIGN_SCOPE_BREAK_AGE_MS : HOLDERLESS_BREAK_AGE_MS)
+  return (
+    held !== undefined && Date.now() - held.mtimeMs > (holder ? FOREIGN_SCOPE_BREAK_AGE_MS : HOLDERLESS_BREAK_AGE_MS)
+  )
 }
 
 // Breakers are serialized by a second lock beside the first. Under it, the lock is judged again and removed: no taker can
