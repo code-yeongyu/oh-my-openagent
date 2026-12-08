@@ -88,7 +88,10 @@ test.each([
 // desktop#8613: the desktop's token call waited for the lock while another process (memory sync, a terminal) was inside
 // a renewal. That renewal's journal is not a verdict, so the answer is exit 6, never the exit 5 that signs the desktop out.
 test.each([
-  { journal: { refreshAttempt: { deadline: Date.parse("2030-01-01T00:00:25Z") } }, body: { deadline: "2030-01-01T00:00:25.000Z" } },
+  {
+    journal: { refreshAttempt: { deadline: Date.parse("2030-01-01T00:00:25Z") } },
+    body: { deadline: "2030-01-01T00:00:25.000Z" },
+  },
   { journal: {}, body: {} },
 ])("a token call that gets no verdict over a renewal journal exits 6 with $body", async ({ journal, body }) => {
   let reads = 0

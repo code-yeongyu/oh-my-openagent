@@ -55,6 +55,9 @@ export async function sessionFailure(
 }
 
 const pendingDeadline = (attempt: unknown): { readonly deadline?: string } => {
-  const deadline = typeof attempt === "object" && attempt !== null && "deadline" in attempt ? attempt.deadline : undefined
-  return typeof deadline === "number" && Number.isSafeInteger(deadline) ? { deadline: new Date(deadline).toISOString() } : {}
+  const deadline =
+    typeof attempt === "object" && attempt !== null && "deadline" in attempt ? attempt.deadline : undefined
+  return typeof deadline === "number" && Number.isSafeInteger(deadline)
+    ? { deadline: new Date(deadline).toISOString() }
+    : {}
 }
