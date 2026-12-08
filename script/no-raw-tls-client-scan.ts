@@ -140,7 +140,7 @@ export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
 // A plugin tree that only one build produces: nothing under it is tracked, so it exists exactly where that build ran.
 // packages/omo-native/plugin is build:omo-native output, which only the omo-ai-payload-check job runs (#12242). Its
 // runtimes are required in CI only when the tree exists; once it does, every one of them must be there.
-export const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
+const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
 
 export function isKnownBuiltRuntime(relativePath: string): boolean {
   return KNOWN_BUILT_RUNTIMES.includes(relativePath)
