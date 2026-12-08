@@ -2,6 +2,7 @@ import { expect, onTestFinished, spyOn, test } from "bun:test"
 import type { CredentialStore } from "../../account-core/src/keystore"
 import { RecoveryExhausted, RecoveryPending } from "../../account-core/src/owned-refresh"
 import { fakeApi, grant, memorySecrets, privateKeys, refusal, temporaryHome } from "../../account-core/src/test-support"
+import { SignInError } from "../../account-core/src/protocol"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 
 const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00:00:00Z" }
@@ -82,6 +83,45 @@ test.each([
   expect(exit).toBe(outcome.exit)
   expect(output).toEqual([outcome.body])
   expect(reads).toBe(1)
+})
+
+// desktop#8613: the desktop's token call waited for the lock while another process (memory sync, a terminal) was inside
+// a renewal. That renewal's journal is not a verdict, so the answer is exit 6, never the exit 5 that signs the desktop out.
+test.each([
+  { journal: { refreshAttempt: { deadline: Date.parse("2030-01-01T00:00:25Z") } }, body: { deadline: "2030-01-01T00:00:25.000Z" } },
+  { journal: {}, body: {} },
+])("a token call that gets no verdict over a renewal journal exits 6 with $body", async ({ journal, body }) => {
+  let reads = 0
+  const read = async () => {
+    reads++
+    if (reads === 1) throw new SignInError("synthetic credential lock wait timeout")
+    return { ...expired, refreshState: "uncertain" as const, ...journal }
+  }
+  const store: CredentialStore = {
+    read,
+    readAuthoritative: read,
+    write: async () => {
+      throw new Error("unexpected write")
+    },
+    clear: async () => {
+      throw new Error("unexpected clear")
+    },
+  }
+  const output: unknown[] = []
+  const exit = await runAccountVerb(
+    {
+      api: "https://synthetic.example",
+      store,
+      home: await temporaryHome(),
+      pinDir: () => "",
+      readStdin: async () => "",
+      output: (line) => output.push(JSON.parse(line)),
+      error: () => {},
+    },
+    ["token"],
+  )
+  expect(exit).toBe(ACCOUNT_EXIT.uncertain)
+  expect(output).toEqual([{ uncertain: body }])
 })
 
 test("adopt strips local recovery markers but preserves service owner and fresh-authorization input", async () => {
