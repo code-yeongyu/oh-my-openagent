@@ -47,40 +47,65 @@ export function buildRuntimeFile(
   row,
   output,
   buildDefines,
-  { keepMetafile, entry = resolve(packageRoot, row.entry), table = SDK_RUNTIME_FILES } = {},
+  {
+    keepMetafile,
+    entry = resolve(packageRoot, row.entry),
+    table = SDK_RUNTIME_FILES,
+    metafileOnly = false,
+    minify,
+  } = {},
 ) {
-  return buildEntry(entry, output, buildDefines, runtimeFileExternals(row, table), { keepMetafile })
+  return buildEntry(entry, output, buildDefines, runtimeFileExternals(row, table), {
+    keepMetafile,
+    metafileOnly,
+    ...(minify === undefined ? {} : { minify }),
+  })
+}
+
+async function mapConcurrent(items, concurrency, fn) {
+  const limit = Math.max(1, Math.min(concurrency, items.length))
+  const results = new Array(items.length)
+  let next = 0
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (next < items.length) {
+        const idx = next++
+        results[idx] = await fn(items[idx], idx)
+      }
+    }),
+  )
+  return results
 }
 
 /**
  * Every SDK runtime file of `table` at `outputs[row.name]`, all with ONE build stamp (design lane ruling on PR 15116): a
  * digest of the build's defines and of every source any of the files is built from, so the same sources give the same
  * stamp (--check reproduces it) and a changed source gives a new one. The root compares it with what a loaded file
- * exports before using it. A first pass collects the sources; the second writes every file with the stamp.
+ * exports before using it. A first pass collects the sources from bun build's metafile (without minifying outputs that
+ * pass 2 immediately overwrites); the second writes every file with the stamp.
  */
-export async function buildSdkRuntimeFiles(outputs, buildDefines, table = SDK_RUNTIME_FILES) {
-  const sources = new Set()
-  for (const row of table)
-    for (const input of await buildRuntimeFile(
+export async function buildSdkRuntimeFiles(
+  outputs,
+  buildDefines,
+  table = SDK_RUNTIME_FILES,
+  { concurrency = 1, minify } = {},
+) {
+  const pass1Inputs = await mapConcurrent(table, concurrency, (row) =>
+    buildRuntimeFile(
       row,
       outputs[row.name],
       { ...buildDefines, OMO_SDK_RUNTIME_STAMP: "" },
-      {
-        table,
-      },
-    ))
-      sources.add(input)
+      { table, metafileOnly: true },
+    ),
+  )
+  const sources = new Set()
+  for (const rowInputs of pass1Inputs) for (const input of rowInputs) sources.add(input)
   const stamp = await sourceStamp([...sources].sort(), buildDefines)
+  const pass2Inputs = await mapConcurrent(table, concurrency, (row) =>
+    buildRuntimeFile(row, outputs[row.name], { ...buildDefines, OMO_SDK_RUNTIME_STAMP: stamp }, { table, minify }),
+  )
   const inputs = {}
-  for (const row of table)
-    inputs[row.name] = await buildRuntimeFile(
-      row,
-      outputs[row.name],
-      { ...buildDefines, OMO_SDK_RUNTIME_STAMP: stamp },
-      {
-        table,
-      },
-    )
+  for (let idx = 0; idx < table.length; idx += 1) inputs[table[idx].name] = pass2Inputs[idx]
   await writeFile(sdkRuntimeStampPath(outputs), `${JSON.stringify({ stamp })}\n`)
   return inputs
 }
