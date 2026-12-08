@@ -371,6 +371,13 @@ export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
   { name: "no lock", facts: stuckHolder({ files: { [LOCK]: undefined } }), expected: { kind: "none" } },
   { name: "a live launcher", facts: stuckHolder({ pids: { [LAUNCHER]: "alive" } }), expected: { kind: "none" } },
   {
+    // A local lock reaches the reaper's liveness guard only through a stuck verdict; with no platform id the
+    // reservation records no machine id, so ownership falls to the hostname and the guard alone keeps it.
+    name: "a local launcher that cannot be checked on a platform with no machine id",
+    facts: stuckHolder({ pids: { [LAUNCHER]: "unknown" }, machineId: null }),
+    expected: kept(RUN, `launcher pid ${LAUNCHER} could not be checked`),
+  },
+  {
     name: "a dead holder with a recorded outcome",
     rule: "finalize",
     facts: { ...deadHolder(), mtimes: {} },

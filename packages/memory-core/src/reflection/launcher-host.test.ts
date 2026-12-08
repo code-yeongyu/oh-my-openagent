@@ -57,6 +57,12 @@ describe("reflection launcher host ownership (#11818, #11822)", () => {
     expect(launcherMachineHash(HARDWARE_ID)).toBe(MACHINE)
   })
 
+  // Known answer: sha256("omo-reflection-launcher-machine:" + id). Recorded hashes on disk must keep matching,
+  // so a changed domain prefix or hash input is a breaking change, not a refactor.
+  test("#given a fixed hardware id #when it is hashed #then it is the domain-separated sha256 known answer", () => {
+    expect(launcherMachineHash(HARDWARE_ID)).toBe("394cf10acf3e1cf79594ac509b92b226f3d5eac8be2b0064e9d26656a88768a6")
+  })
+
   test("#given a lookup that finds no id once #when asked again #then it retries and memoizes only the found id", async () => {
     const answers: (string | null)[] = [null, HARDWARE_ID]
     let reads = 0
