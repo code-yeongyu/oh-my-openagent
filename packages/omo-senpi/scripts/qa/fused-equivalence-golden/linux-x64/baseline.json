@@ -1,11 +1,11 @@
 {
  "repo": {
-  "head": "75724f6e4b3c6a261fb3a2a0991857b985952f51",
+  "head": "eadc1ee187131875390beb7f6245f4b5e2620cc8",
   "harness": "5ab795e3392325c961596d7944a1740f4d0a9e20"
  },
  "platform": "linux-x64",
  "runtimes": {
-  "harness": "node@24.22.3",
+  "harness": "node@24.23.0",
   "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.6 (pinned)"
  },
  "hashes": {
