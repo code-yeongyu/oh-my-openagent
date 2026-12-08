@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import { buildIdentityPaths, TranscriptJournal, type MemoryIdentityPaths } from "@oh-my-opencode/memory-core"
@@ -35,7 +35,7 @@ function fixture() {
     now: () => clock.at,
     createJournal: (journalDir) => {
       const journal = new TrackedJournal({ journalDir })
-      const sessionId = journalDir.slice(journalDir.lastIndexOf("/") + 1)
+      const sessionId = basename(journalDir)
       created.set(sessionId, [...(created.get(sessionId) ?? []), journal])
       return journal
     },
