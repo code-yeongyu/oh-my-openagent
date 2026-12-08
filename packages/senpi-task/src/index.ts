@@ -174,7 +174,8 @@ export {
   resolveCategory,
 } from "./category"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
-export { withoutExcludedModels } from "./model-exclusion"
+export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
+export { endpointHost, type ResolveRouteGateway, type TaskRoute, taskRoute } from "./manager/task-route"
 export { resolveTaskAgents } from "./agents/task-agents"
 export type {
   BuiltinCategoryDefinition,

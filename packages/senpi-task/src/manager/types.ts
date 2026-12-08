@@ -1,3 +1,4 @@
+import type { ResolveRouteGateway, TaskRoute } from "./task-route"
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import type { DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
@@ -169,6 +170,8 @@ export type StartResult =
       readonly status: "running" | "pending"
       readonly name: string
       readonly resolved_model?: ResolvedModelRecord
+      // The resolved route at start (omo#10378): provider, model, effort and gateway.
+      readonly route?: TaskRoute
       // The model the child ACTUALLY started on, read from the child itself (never the plan) -
       // absent for a queued start that has not launched yet (#9722).
       readonly effective_model?: EffectiveModelRecord
@@ -334,6 +337,8 @@ export type TaskManagerOptions = {
   readonly kernelToolBindings?: KernelToolBindingRegistry
   // The names a child of this parent already carries (same list the task tool grant reads).
   readonly resolveChildToolNames?: () => readonly string[]
+  // The endpoint host of a provider's model in the live registry, named as the gateway of a started task's route.
+  readonly resolveRouteGateway?: ResolveRouteGateway
   // Resolves `task.default_execution_mode: "auto"` ONCE per parent session (the shared-daemon
   // capability check). Absent -> `auto` reads as in-process, which is what a wiring without a
   // daemon (tests, a pinned engine without the host surface) must do.

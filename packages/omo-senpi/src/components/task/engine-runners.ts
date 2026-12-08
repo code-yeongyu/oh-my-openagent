@@ -56,6 +56,9 @@ export interface RunnerBuildContext {
   // omo.json exclude_models: an in-process child respawned or resumed on an excluded model fails
   // model_unavailable instead of running it. Read at every launch, so a mid-session edit applies.
   readonly excludeModels?: () => readonly string[] | undefined
+  // omo.json task.allowedProviders (omo#10378): every start, respawn and resume of a child, in process or as its own
+  // process, is refused outside the listed providers, and its fallback chain is cut to them. Read at every launch.
+  readonly allowedProviders?: () => readonly string[] | undefined
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
@@ -87,8 +90,13 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     () => build.runtime.modelRegistry(),
     () => build.runtime.projectTrusted(),
     () => build.excludeModels?.(),
+    () => build.allowedProviders?.(),
   )
-  return withoutExcludedFallbacks(createInProcessManagedRunner(inProcess, context), build.excludeModels)
+  return withoutExcludedFallbacks(
+    createInProcessManagedRunner(inProcess, context),
+    build.excludeModels,
+    build.allowedProviders,
+  )
 }
 
 // Package discovery reads settings and stats every installed package root. On a stuck mount that
@@ -162,17 +170,24 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
+      const filtered = withoutExcludedRpcFallbacks(spec, build)
       if (filtered.extensions !== undefined) return runner.start(filtered)
       return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
     },
   })
 }
 
-function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, excludeModels: readonly string[] | undefined): RpcRunnerSpec {
+function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, build: RunnerBuildContext): RpcRunnerSpec {
   return spec.fallbackModels === undefined
     ? spec
-    : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, excludeModels) }
+    : {
+        ...spec,
+        fallbackModels: withoutExcludedSelectors(
+          spec.fallbackModels,
+          build.excludeModels?.(),
+          build.allowedProviders?.(),
+        ),
+      }
 }
 
 /**
@@ -189,7 +204,7 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
+      const filtered = withoutExcludedRpcFallbacks(spec, build)
       return runner.start(
         filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered,
       )
@@ -206,9 +221,14 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
 export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunner | RpcProcessRunner {
   const inheritedExtensions = parseExtensionEntries(process.argv)
   const modelAdmission =
-    build.excludeModels === undefined
+    build.excludeModels === undefined && build.allowedProviders === undefined
       ? {}
-      : { modelAdmission: createRpcModelAdmission({ excludeModels: build.excludeModels }) }
+      : {
+          modelAdmission: createRpcModelAdmission({
+            ...(build.excludeModels === undefined ? {} : { excludeModels: build.excludeModels }),
+            ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
+          }),
+        }
   const parentLink = {
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
     ...(build.parentPermission === undefined ? {} : { parentPermission: build.parentPermission }),

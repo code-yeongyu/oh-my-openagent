@@ -26,6 +26,7 @@ import {
   type TaskManager,
   type TaskRecord,
   type TaskToolDeps,
+  endpointHost,
 } from "@oh-my-opencode/senpi-task"
 
 import type { IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
@@ -295,6 +296,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     runners: { "in-process": factories.inProcess(runnerContext), process: factories.process(runnerContext) },
     kernelToolBindings,
     resolveChildToolNames: kernelTools.childToolNames,
+    resolveRouteGateway: (provider, modelId) => endpointHost(runtime.modelRegistry()?.find(provider, modelId)),
     planner,
     config: settings,
     resolveInheritedExtensions,

@@ -7,6 +7,7 @@ import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../shared/model-resolver"
 import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
+import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -38,7 +39,21 @@ export function getRawFallbackModels(
   return getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
 }
 
+// omo#10378: a delegated child's runtime fallback is held to task.allowedProviders like its first route, so a
+// configured fallback can never move it to an unlisted provider.
 function getRawFallbackModelsForSession(
+  sessionID: string,
+  agent: string | undefined,
+  pluginConfig: OhMyOpenCodeConfig,
+): (string | FallbackModelObject)[] | undefined {
+  const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
+  const allowed = pluginConfig.task?.allowedProviders
+  if (models === undefined || allowed === undefined || getDelegatedChildSessionBootstrap(sessionID) === undefined)
+    return models
+  return allowedFallbackModels(models, allowed)
+}
+
+function configuredFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig,

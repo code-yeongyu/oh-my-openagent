@@ -1,3 +1,4 @@
+import type { ResolveRouteGateway } from "../task-route"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -187,6 +188,7 @@ export function makeManager(
     admit?: AdmitResident
     executionModeGate?: ExecutionModeGate
     destruction?: DestructionPort
+    resolveRouteGateway?: ResolveRouteGateway
   } = {},
 ) {
   const project = options.project ?? tempProject()
@@ -202,6 +204,7 @@ export function makeManager(
     ...(options.admit !== undefined && { admit: options.admit }),
     ...(options.executionModeGate !== undefined && { executionModeGate: options.executionModeGate }),
     ...(options.destruction !== undefined && { destruction: options.destruction }),
+    ...(options.resolveRouteGateway !== undefined && { resolveRouteGateway: options.resolveRouteGateway }),
   })
   return { manager, store, inProcess, process: processRunner, project }
 }

@@ -19,6 +19,7 @@ import { createOrGetSession } from "./session-creator"
 import { processMessages } from "./message-processor"
 import { waitForCompletion } from "./completion-poller"
 import { getFirstFallbackModel } from "../../agents/builtin-agents/model-resolution"
+import { gateDelegatedRoute } from "../../shared/delegation-allowed-providers"
 
 function createSyncExecutorDeps(modelFallbackControllerAccessor?: ModelFallbackControllerAccessor) {
   return {
@@ -110,6 +111,7 @@ export function createCallOmoAgent(
   agentOverrides?: AgentOverrides,
   userCategories?: CategoriesConfig,
   modelFallbackControllerAccessor?: ModelFallbackControllerAccessor,
+  loadAllowedProviders: () => readonly string[] | undefined = () => undefined,
 ): ToolDefinition {
   const agentDescriptions = ALLOWED_AGENTS.map((name) => `- ${name}: Specialized agent for ${name} tasks`).join("\n")
   const description = CALL_OMO_AGENT_DESCRIPTION.replace("{agents}", agentDescriptions)
@@ -153,11 +155,15 @@ export function createCallOmoAgent(
         return `Error: Agent "${normalizedAgent}" is disabled via disabled_agents configuration. Remove it from disabled_agents in your .omo/omo.jsonc to use it.`
       }
 
-      const { model: resolvedModel, fallbackChain } = resolveModelAndFallbackChain({
+      const { model: resolvedModel, fallbackChain: resolvedChain } = resolveModelAndFallbackChain({
         subagentType: args.subagent_type,
         agentOverrides,
         userCategories,
       })
+      // omo#10378: task.allowedProviders holds this subagent route to the listed providers, fallbacks included.
+      const gate = gateDelegatedRoute(resolvedModel, resolvedChain, loadAllowedProviders())
+      if (!gate.ok) return `Error: ${gate.error}`
+      const fallbackChain = gate.fallbackChain
 
       if (args.run_in_background) {
         if (args.session_id) {

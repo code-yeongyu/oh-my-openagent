@@ -82,6 +82,11 @@ export const OhMyOpenCodeConfigSchema = z.object({
    */
   runtime_fallback: z.union([z.boolean(), RuntimeFallbackConfigSchema]).optional(),
   background_task: BackgroundTaskConfigSchema.optional(),
+  /**
+   * omo.json `task.allowedProviders` (omo#10378), as the loader collects it across every layer (an intersection): the
+   * providers a delegated child may run on. Unset keeps today's behavior.
+   */
+  task: z.object({ allowedProviders: z.array(z.string()).optional() }).optional(),
   notification: NotificationConfigSchema.optional(),
   model_capabilities: ModelCapabilitiesConfigSchema.optional(),
   openclaw: OpenClawConfigSchema.optional(),

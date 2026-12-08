@@ -1,5 +1,5 @@
 import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
-import { excludedModelPattern } from "@oh-my-opencode/omo-config-core"
+import { allowedProvidersRefusal, disallowedProvider, excludedModelPattern } from "@oh-my-opencode/omo-config-core"
 
 import { asSenpiThinkingLevel } from "../senpi/thinking-level"
 import { splitModelDecorators } from "../senpi/explicit-pin"
@@ -42,12 +42,21 @@ export function createParentRegistrySessionContext(
   resolveRegistry: ParentModelRegistryResolver,
   resolveProjectTrust: ParentProjectTrustResolver = () => undefined,
   resolveExcludeModels: () => readonly string[] | undefined = () => undefined,
+  resolveAllowedProviders: () => readonly string[] | undefined = () => undefined,
 ): InProcessSessionContextProvider {
   const trust = (): Pick<InProcessSessionContext, "projectTrusted"> => {
     const projectTrusted = resolveProjectTrust()
     return projectTrusted === undefined ? {} : { projectTrusted }
   }
   const provide = (spec: ManagedStartSpec): InProcessSessionContext => {
+    // omo#10378: the last gate every in-process start passes. With task.allowedProviders set, a child must name a model
+    // whose provider is listed; one with no model would ride the settings default, whose route is never proven here.
+    const allowed = resolveAllowedProviders()
+    if (allowed !== undefined) {
+      const model = spec.model === undefined ? "" : splitModelDecorators(spec.model).base
+      if (disallowedProvider(model, allowed) !== undefined)
+        throw new RunnerError({ kind: "model_unavailable", message: allowedProvidersRefusal(model, allowed) })
+    }
     const registry = resolveRegistry()
     if (registry === undefined) {
       if (spec.model !== undefined) {
@@ -100,7 +109,7 @@ export function createParentRegistrySessionContext(
   }
   return Object.assign(provide, {
     resolveResumeContext: (spec: ManagedStartSpec): ResumeContextResult => {
-      const resolved = resolveResumeContext(resolveRegistry, spec, resolveExcludeModels())
+      const resolved = resolveResumeContext(resolveRegistry, spec, resolveExcludeModels(), resolveAllowedProviders())
       return resolved.ok ? { ok: true, context: { ...trust(), ...resolved.context } } : resolved
     },
   })
@@ -129,6 +138,7 @@ export function resolveResumeContext(
   resolveRegistry: ParentModelRegistryResolver,
   spec: ManagedStartSpec,
   excludeModels?: readonly string[],
+  allowedProviders?: readonly string[],
 ): ResumeContextResult {
   const registry = resolveRegistry()
   if (registry === undefined) {
@@ -140,7 +150,12 @@ export function resolveResumeContext(
     return { ok: false, code: "model_unavailable", reason: "spec carries no resolved_model to match against" }
   }
 
-  const excludedBy = excludedModelPattern(`${resolvedModel.provider}/${resolvedModel.model_id}`, excludeModels)
+  const selector = `${resolvedModel.provider}/${resolvedModel.model_id}`
+  if (allowedProviders !== undefined && disallowedProvider(selector, allowedProviders) !== undefined) {
+    return { ok: false, code: "model_unavailable", reason: allowedProvidersRefusal(selector, allowedProviders) }
+  }
+
+  const excludedBy = excludedModelPattern(selector, excludeModels)
   if (excludedBy !== undefined) {
     return {
       ok: false,

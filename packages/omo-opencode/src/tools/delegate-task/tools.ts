@@ -15,6 +15,7 @@ import {
 } from "./executor"
 import { prepareDelegateTaskArgs } from "./tool-argument-preparation"
 import { createDelegateTaskPresentation } from "./tool-description"
+import { gateDelegatedRoute } from "../../shared/delegation-allowed-providers"
 import type { AvailableSkill } from "../../agents/dynamic-agent-prompt-builder"
 import { mergeNativeSkillInfos, type NativeSkillEntry } from "../skill/native-skills"
 import type { SkillInfo } from "../skill/types"
@@ -170,6 +171,9 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         currentModelConfig === undefined
           ? options
           : { ...options, userCategories: currentModelConfig.categories, agentOverrides: currentModelConfig.agents }
+      // omo#10378: task.allowedProviders, read live like the model config, gates every route below.
+      const allowedProviders =
+        currentModelConfig === undefined ? options.allowedProviders : currentModelConfig.task?.allowedProviders
 
       let agentToUse: string
       let categoryModel: DelegatedModelConfig | undefined
@@ -196,8 +200,10 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         modelInfo = resolution.modelInfo
         actualModel = resolution.actualModel
         isUnstableAgent = resolution.isUnstableAgent
-        fallbackChain = resolution.fallbackChain
         maxPromptTokens = resolution.maxPromptTokens
+        const gate = gateDelegatedRoute(categoryModel, resolution.fallbackChain, allowedProviders)
+        if (!gate.ok) return gate.error
+        fallbackChain = gate.fallbackChain
 
         const isRunInBackgroundExplicitlyFalse = isExplicitSyncRun(delegateTaskArgs.run_in_background)
 
@@ -246,7 +252,9 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         }
         agentToUse = resolution.agentToUse
         categoryModel = resolution.categoryModel
-        fallbackChain = resolution.fallbackChain
+        const gate = gateDelegatedRoute(categoryModel, resolution.fallbackChain, allowedProviders)
+        if (!gate.ok) return gate.error
+        fallbackChain = gate.fallbackChain
       }
 
       const systemContent = buildSystemContent({

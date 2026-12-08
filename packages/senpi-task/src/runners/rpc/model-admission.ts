@@ -1,9 +1,9 @@
-import { excludedModelPattern } from "@oh-my-opencode/omo-config-core"
+import { allowedProvidersRefusal, disallowedProvider, excludedModelPattern } from "@oh-my-opencode/omo-config-core"
 import { log } from "@oh-my-opencode/utils"
 
 import { RunnerError } from "../in-process/runner-error"
 import type { RunnerFailureReason } from "../in-process/child-handle"
-import type { ExcludedModelPatterns } from "../../manager/exclude-fallbacks"
+import { type AllowedProviders, currentList, type ExcludedModelPatterns } from "../../manager/exclude-fallbacks"
 import { splitModelDecorators } from "../../senpi/explicit-pin"
 import type { RpcRunnerSpec } from "../types"
 import { type ModelCatalogProbeResult, parseModelCatalog, probeModelCatalog } from "./model-catalog-probe"
@@ -49,6 +49,9 @@ export type RpcModelAdmissionOptions = {
   // omo.json exclude_models: a spawn or revival on an excluded model fails before any probe. A getter
   // is read at every admission, so a mid-session omo.json edit applies to the next launch.
   readonly excludeModels?: ExcludedModelPatterns
+  // omo.json task.allowedProviders (omo#10378): a spawn or revival whose provider is not listed fails before any probe,
+  // and with the allowlist set a start with no model is refused (its route would be the child's settings default).
+  readonly allowedProviders?: AllowedProviders
   readonly buildSpawn?: (spec: RpcRunnerSpec) => RpcSpawnDescriptor
   readonly probe?: (descriptor: RpcSpawnDescriptor) => Promise<ModelCatalogProbeResult>
   readonly now?: () => number
@@ -183,6 +186,15 @@ export function createRpcModelAdmission(options: RpcModelAdmissionOptions = {}):
 
   return async (spec) => {
     const model = spec.model?.trim()
+    const allowed = currentList(options.allowedProviders)
+    if (allowed !== undefined) {
+      const base = model === undefined ? "" : splitModelDecorators(model).base
+      if (disallowedProvider(base, allowed) !== undefined)
+        throw new RunnerError({
+          kind: "model_unavailable",
+          message: `process model admission refused: ${allowedProvidersRefusal(base, allowed)}`,
+        })
+    }
     if (model === undefined || model.length === 0) return
     const excludeModels = typeof options.excludeModels === "function" ? options.excludeModels() : options.excludeModels
     const excludedBy = excludedModelPattern(splitModelDecorators(model).base, excludeModels)

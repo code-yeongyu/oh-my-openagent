@@ -89,6 +89,7 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     hostRouting,
     ...parentLink,
     excludeModels: () => getOmoConfig().exclude_models,
+    allowedProviders: () => getOmoConfig().task?.allowedProviders,
   }
   // One resolver for the whole session, so an ordinary spawn, a revival, a team member and a
   // workpool worker all inherit the SAME package-aware extension list (#8492).
