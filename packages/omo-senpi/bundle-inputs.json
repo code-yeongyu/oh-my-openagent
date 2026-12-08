@@ -1124,6 +1124,7 @@
     "packages/omo-senpi/src/components/fallback-architect/notice.ts",
     "packages/omo-senpi/src/components/feedback/collect-host.ts",
     "packages/omo-senpi/src/components/feedback/collect.ts",
+    "packages/omo-senpi/src/components/feedback/crash-marker.ts",
     "packages/omo-senpi/src/components/feedback/draft.ts",
     "packages/omo-senpi/src/components/feedback/index.ts",
     "packages/omo-senpi/src/components/feedback/runtime-loader.ts",
