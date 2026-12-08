@@ -64,6 +64,10 @@ const startDefault =
       onEvent: (event) => {
         if (event.kind === "register_failed")
           logger.warn("device service did not take this engine's agent dir", { reason: event.reason })
+        else if (event.kind === "status_watch_failed")
+          logger.warn("device service status stream failed; reconnecting", { reason: event.reason })
+        else if (event.kind === "watch_failed")
+          logger.warn("device service endpoint watch could not arm", { code: event.code })
       },
     })
 
