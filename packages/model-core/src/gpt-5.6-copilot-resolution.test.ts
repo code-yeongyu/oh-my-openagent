@@ -45,12 +45,6 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
       expectedVariant: "medium",
     },
     {
-      name: "momus",
-      requirement: AGENT_MODEL_REQUIREMENTS.momus,
-      expectedModel: "github-copilot/gpt-6-astra",
-      expectedVariant: "high",
-    },
-    {
       name: "unspecified-low",
       requirement: CATEGORY_MODEL_REQUIREMENTS["unspecified-low"],
       expectedModel: "github-copilot/gpt-5.6-sol",
@@ -98,9 +92,9 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
     })
   })
 
-  test("warm cache prefers the Copilot rung over a transformed Vercel astra", () => {
+  test("momus on a Copilot-only setup reaches the Copilot Claude Opus rung, never Copilot GPT-6 Astra", () => {
     // given
-    const availableModels = new Set(["github-copilot/gpt-6-astra", "vercel/openai/gpt-6-astra"])
+    const availableModels = new Set(["github-copilot/gpt-6-astra", "github-copilot/claude-opus-5-5"])
 
     // when
     const result = resolveModelWithFallback({
@@ -111,9 +105,9 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
 
     // then
     expect(result).toEqual({
-      model: "github-copilot/gpt-6-astra",
+      model: "github-copilot/claude-opus-5-5",
       source: "provider-fallback",
-      variant: "high",
+      variant: "max",
     })
   })
 
@@ -133,9 +127,13 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
     expect(copilotXhighEntries).toEqual([])
   })
 
-  test("momus prefers native Astra xhigh over the Copilot Astra rung when both are available", () => {
+  test("momus takes native GPT-6.2 Astra xhigh and passes over GPT-6 Astra on every lane", () => {
     // given
-    const availableModels = new Set(["chatgpt-subscription/gpt-6-astra", "github-copilot/gpt-6-astra"])
+    const availableModels = new Set([
+      "chatgpt-subscription/gpt-6-astra",
+      "github-copilot/gpt-6-astra",
+      "chatgpt-subscription/gpt-6.2-astra",
+    ])
 
     // when
     const result = resolveModelWithFallback({
@@ -146,7 +144,7 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
 
     // then
     expect(result).toEqual({
-      model: "chatgpt-subscription/gpt-6-astra",
+      model: "chatgpt-subscription/gpt-6.2-astra",
       source: "provider-fallback",
       variant: "xhigh",
     })
