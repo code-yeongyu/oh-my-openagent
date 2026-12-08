@@ -285,6 +285,30 @@ describe("MirrorSync lifecycle", () => {
       expect(tail).toContain("exit=128")
     }, 30_000)
 
+    it("#when the log contains quoted credential assignments #then the status tail masks the values", async () => {
+      // given
+      const { dir, mirror } = await createRepo()
+      await writeFile(
+        mirrorLogPath(dir),
+        [
+          "--- 2026-08-09T00:00:00 abc1234 on main ---",
+          'hook: password="hunter2Abrx9"',
+          "hook: api_key: 'Qx9realSecretVal'",
+          "exit=1",
+        ].join("\n"),
+        "utf8",
+      )
+
+      // when
+      const tail = (await mirror.status()).lastLogLines.join("\n")
+
+      // then
+      expect(tail).not.toContain("hunter2Abrx9")
+      expect(tail).not.toContain("Qx9realSecretVal")
+      expect(tail).toContain("hook: ***")
+      expect(tail).toContain("exit=1")
+    })
+
     it("#when a push to a credentialed remote fails #then the detail leaks no credential", async () => {
       // given
       const { mirror } = await createRepo()
