@@ -83,6 +83,24 @@ describe("cold wake on macOS", () => {
     },
   )
 
+  // A writer that parses and re-emits the table keeps omo's entry but not its bytes: the entry decides, not the string.
+  test.each(["bootout", "bootstrap", "settle"] as const)(
+    "a device service job another writer loads at our %s with the entry kept in a re-serialized table installs",
+    async (at) => {
+      const { host, state } = fakeLaunchd({ interloper: { at, keepsTable: true, rewrites: true } })
+      expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: true })
+      expect(JSON.parse(state.table ?? "").omo).toEqual({ launchd: "ai.omo.session-host", senders: [] })
+    },
+  )
+
+  test("an uninstall whose table another writer re-serializes with its own entry at the settle is removed", async () => {
+    const { host, state, arm } = fakeLaunchd()
+    await installColdWake(host, LAUNCH)
+    arm({ at: "settle", keepsTable: true, rewrites: true })
+    expect(await uninstallColdWake(host, LAUNCH)).toEqual({ kind: "removed", serviceRestarted: true })
+    expect(Object.keys(JSON.parse(state.table ?? ""))).toEqual(["other"])
+  })
+
   test("waits for the booted-out device service job to leave before it bootstraps it again", async () => {
     const { host, runs } = fakeLaunchd({ lingerPrints: 3 })
     expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: true })

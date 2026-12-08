@@ -15,7 +15,8 @@ export type ColdWakeHost = {
 
 /**
  * `serviceRestarted`: the device service was restarted (or its job reloaded) because its table changed.
- * `service_replaced`: another writer reinstalled the device service during its restart and dropped the table (macOS).
+ * `service_replaced`: another writer reinstalled the device service during its restart, and its table no longer carries
+ * omo's change to the cold-wake entry (macOS).
  */
 export type ColdWakeOutcome =
   | { readonly kind: "installed" | "removed"; readonly serviceRestarted: boolean }

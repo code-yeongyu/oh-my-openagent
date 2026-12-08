@@ -81,11 +81,21 @@ async function readTable(host: ColdWakeHost, plist: string): Promise<string | un
   return read.exitCode === 0 ? read.output.replace(/\n$/, "") : undefined
 }
 
-/** Whether the plist still holds `value` once the restart settles: a reinstall can follow omo's own bootstrap. */
-async function tableSettles(host: ColdWakeHost, plist: string, value: string | undefined): Promise<boolean> {
+type Edit = (raw: string | undefined) => TableEdit
+
+/**
+ * Whether the plist's table still has omo's change: the same edit leaves it unchanged. Another writer can re-emit the
+ * table (key order, whitespace, its own sibling entries) and keep omo's entry, so the bytes are never compared.
+ */
+async function tableKept(host: ColdWakeHost, plist: string, edit: Edit): Promise<boolean> {
+  return edit(await readTable(host, plist)).kind === "unchanged"
+}
+
+/** Whether the table keeps omo's change once the restart settles: a reinstall can follow omo's own bootstrap. */
+async function tableSettles(host: ColdWakeHost, plist: string, edit: Edit): Promise<boolean> {
   for (let poll = 0; poll < SETTLE_POLLS; poll++) {
     await host.pause(SETTLE_POLL_MS)
-    if ((await readTable(host, plist)) !== value) return false
+    if (!(await tableKept(host, plist, edit))) return false
   }
   return true
 }
@@ -100,11 +110,7 @@ async function writeTable(host: ColdWakeHost, plist: string, value: string | und
   return host.run(["plutil", "-replace", TABLE_KEY, "-string", value, plist])
 }
 
-async function applyTable(
-  host: ColdWakeHost,
-  edit: (raw: string | undefined) => TableEdit,
-  done: "installed" | "removed",
-): Promise<ColdWakeOutcome> {
+async function applyTable(host: ColdWakeHost, edit: Edit, done: "installed" | "removed"): Promise<ColdWakeOutcome> {
   const plist = plistPath(host.home, RELAYD_LAUNCHD_LABEL)
   if (!existsSync(plist)) return { kind: "service_not_installed" }
   const change = edit(await readTable(host, plist))
@@ -118,10 +124,7 @@ async function applyTable(
   // omo#14069: OmO Desktop reinstalls the device service when it stops, and that installer rewrites this plist from its
   // own environment before it loads the job, before or after omo's bootstrap. The job carries the table only if the
   // plist still does; a reinstall that dropped it is reported, never a launchd error or a false success.
-  const kept =
-    restart.by === "omo"
-      ? await tableSettles(host, plist, change.value)
-      : (await readTable(host, plist)) === change.value
+  const kept = restart.by === "omo" ? await tableSettles(host, plist, edit) : await tableKept(host, plist, edit)
   return kept ? { kind: done, serviceRestarted: true } : { kind: "service_replaced" }
 }
 

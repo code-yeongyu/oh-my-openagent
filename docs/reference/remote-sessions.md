@@ -284,8 +284,10 @@ The device service's installer rewrites its macOS plist on every install and upd
 the next bootstrap (every omo start, or `omo remote bootstrap`) writes it back. The Linux drop-in survives an install.
 On macOS the restart waits for launchd to unload the job before it bootstraps it again. OmO Desktop reinstalls the
 device service when it stops, so a restart can race that reinstall: a job another writer loaded is never bootstrapped
-over, and when the reinstalled plist no longer holds the entry (read after the reload, and for 3 s after omo's own
-bootstrap) the command prints a notice to run it again instead of a launchd error or a false success.
+over, and when the reinstalled plist's table no longer carries omo's change to the entry (read after the reload, and for
+3 s after omo's own bootstrap; the entry is compared, not the table's bytes, so a writer that re-emits the table with its
+own entries still counts as kept) the command prints a notice to quit or update OmO Desktop and run it again instead of
+a launchd error or a false success.
 
 `omo remote disable` disables and removes the unit and the entry, and while remote sessions are off,
 `omo remote bootstrap` removes them again instead of installing them. Removing the unit also stops the host

@@ -82,8 +82,18 @@ export const LABEL_PLIST = (home: string, label: string) => join(home, "Library"
 
 export const RELAYD_JOB = "gui/501/ai.omo.relay-daemon"
 
-/** omo#14069: OmO Desktop reinstalls the device service once, from a plist that kept or dropped the table. */
-export type Interloper = { readonly at: "bootout" | "bootstrap" | "settle"; readonly keepsTable: boolean }
+/**
+ * omo#14069: OmO Desktop reinstalls the device service once, from a plist that kept or dropped the table. `rewrites`:
+ * the kept table comes back re-serialized, with another service's entry first and its own whitespace, the way a writer
+ * that parses and re-emits it would leave it.
+ */
+export type Interloper = {
+  readonly at: "bootout" | "bootstrap" | "settle"
+  readonly keepsTable: boolean
+  readonly rewrites?: boolean
+}
+
+const SIBLING_SERVICE = { other: { launchd: "com.example.other", senders: [] } }
 
 /**
  * launchctl and plutil over one in-memory table value; the relayd plist file only has to exist, and its job starts
@@ -122,6 +132,8 @@ export function fakeLaunchd(
   const interlope = (at: Interloper["at"]) => {
     if (interloper?.at !== at || (at !== "settle" && state.jobs.has(RELAYD_JOB))) return
     if (!interloper.keepsTable) state.table = undefined
+    else if (interloper.rewrites)
+      state.table = JSON.stringify({ ...SIBLING_SERVICE, ...(state.table ? JSON.parse(state.table) : {}) }, null, 2)
     state.jobs.set(RELAYD_JOB, "900")
     state.lingering = undefined
     interloper = undefined
@@ -167,5 +179,10 @@ export function fakeLaunchd(
     return ok()
   }
   const host: ColdWakeHost = { platform: "darwin", home, uid: 501, run, pause: async () => {} }
-  return { host, home, runs, state, relayd, omo }
+  /** Arms another writer for the next restart, after the fake was created (an uninstall after an install). */
+  const arm = (next: Interloper) => {
+    interloper = next
+    relaydBootstrapped = false
+  }
+  return { host, home, runs, state, relayd, omo, arm }
 }
