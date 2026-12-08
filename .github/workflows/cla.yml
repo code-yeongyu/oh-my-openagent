@@ -48,8 +48,10 @@ jobs:
           path-to-signatures: 'signatures/cla.json'
           path-to-document: 'https://github.com/code-yeongyu/oh-my-openagent/blob/dev/CLA.md'
           branch: 'cla-signatures'
-          # Must equal CLA_ALLOWLIST in script/cla-signatures.mjs (pinned by pr-automation-workflows.test.mjs).
-          allowlist: code-yeongyu,pukuba,YeongYU,bot*,dependabot*,github-actions*,*[bot],sisyphus-dev-ai,omo-bot,web-flow
+          # The action matches logins and only decides its own comment; the `cla` check matches account ids
+          # (CLA_ALLOWLIST_IDS in script/cla-signatures.mjs). Keep exactly those accounts' logins, no wildcards
+          # (pinned by pr-automation-workflows.test.mjs).
+          allowlist: code-yeongyu,pukuba,sisyphus-dev-ai,sisyphus-kanye-po[bot],dependabot[bot],github-actions[bot],web-flow
           custom-notsigned-prcomment: |
             Thank you for your contribution! Before we can merge this PR, we need you to sign our [Contributor License Agreement (CLA)](https://github.com/code-yeongyu/oh-my-opencode/blob/master/CLA.md).
             
@@ -80,7 +82,7 @@ jobs:
             const { owner, repo } = context.repo;
             const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber: Number(process.env.PR_NUMBER) });
             core.setOutput('needs_cla_action', unsigned.length > 0 ? 'true' : 'false');
-            core.setOutput('unsigned_logins', unsigned.map((contributor) => contributor.login).join(','));
+            core.setOutput('unsigned_authors', unsigned.map((author) => author.label).join(','));
 
       - name: Report CLA result on the current PR head
         if: always()
@@ -89,7 +91,7 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number }}
           RESULT: ${{ steps.cla_state.outcome }}
           UNSIGNED: ${{ steps.cla_state.outputs.needs_cla_action }}
-          UNSIGNED_LOGINS: ${{ steps.cla_state.outputs.unsigned_logins }}
+          UNSIGNED_AUTHORS: ${{ steps.cla_state.outputs.unsigned_authors }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -97,7 +99,7 @@ jobs:
             if (pr.state !== 'open') return;
             const { pathToFileURL } = await import('node:url');
             const { claCheckResult } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
-            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedLogins: process.env.UNSIGNED_LOGINS });
+            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedAuthors: process.env.UNSIGNED_AUTHORS });
             await github.rest.checks.create({
               owner, repo, name: 'cla', head_sha: pr.head.sha,
               status: 'completed', conclusion,

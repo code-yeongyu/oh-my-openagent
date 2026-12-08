@@ -47,7 +47,8 @@ function fakeGitHub({ author, signed, existing, advanced, pr, run }) {
         expect(args).toMatchObject({ state: "open", head: `${author.login}:contribution` })
         return [pr]
       }
-      if (method === github.rest.pulls.listCommits) return [{ author }]
+      if (method === github.rest.pulls.listCommits)
+        return [{ author: author.id ? author : null, commit: { author: { email: author.email } } }]
       if (method === github.rest.issues.listComments)
         return existing
           ? [
@@ -71,6 +72,8 @@ async function replay({
   signed = false,
   allowlisted = false,
   login,
+  id = 567,
+  email,
   existing = false,
   advanced = false,
   result,
@@ -78,7 +81,12 @@ async function replay({
   const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
   const oldEnv = { ...process.env }
   const outputs = new Map()
-  const author = { login: login ?? (allowlisted ? "code-yeongyu" : "unsigned-fork-contributor"), id: 567 }
+  // `email` alone replays a commit whose author email links to no GitHub account.
+  const author = email
+    ? { login: "unsigned-fork-contributor", email }
+    : allowlisted
+      ? { login: "code-yeongyu", id: 11153873 }
+      : { login: login ?? "unsigned-fork-contributor", id }
   const pr = {
     number: 42,
     state: "open",
@@ -128,7 +136,7 @@ async function replay({
     if (check) await execute(check)
     process.env.RESULT = result ?? "success"
     process.env.UNSIGNED = outputs.get("needs_cla_action")
-    process.env.UNSIGNED_LOGINS = outputs.get("unsigned_logins")
+    process.env.UNSIGNED_AUTHORS = outputs.get("unsigned_authors")
     await execute(job.steps.find((step) => step.name === REPORT))
     return { comments, checks, outputs }
   } finally {
@@ -153,21 +161,40 @@ test("an unsigned fork workflow_run delivers signing instructions and fails the 
 })
 
 // Both entry points must agree on who is exempt: a login allowlisted in only one of them
-// passed a recheck comment but failed every push (#16404: omo-bot, pukuba).
-test.each(["pr-automation", "cla"])("%s: signed, allowlisted and automation authors pass", async (workflow) => {
-  for (const options of [{ signed: true }, { allowlisted: true }, { login: "omo-bot" }, { login: "pukuba" }]) {
+// passed a recheck comment but failed every push (#16404: pukuba). Exemption is by account id.
+test.each(["pr-automation", "cla"])("%s: signed, allowlisted and our automation authors pass", async (workflow) => {
+  for (const options of [
+    { signed: true },
+    { allowlisted: true },
+    { login: "pukuba", id: 50164908 },
+    { login: "sisyphus-kanye-po[bot]", id: 364048213 },
+  ]) {
     const result = await replay({ workflow, ...options })
     expect(result.comments).toHaveLength(0)
     expect(result.checks[0].conclusion).toBe("success")
   }
 })
 
-test.each(["pr-automation", "cla"])(
-  "%s: the allowlist entry is exact, a lookalike of omo-bot must sign",
-  async (workflow) => {
-    const result = await replay({ workflow, login: "omo-bot-impostor" })
+// omo-bot (196265294) is an account we do not own; `botanist` once matched the `bot*` prefix (#16404).
+test.each(["pr-automation", "cla"])("%s: accounts we do not own must sign", async (workflow) => {
+  for (const [login, id] of [
+    ["omo-bot", 196265294],
+    ["botanist", 901],
+    ["code-yeongyu", 905],
+  ]) {
+    const result = await replay({ workflow, login, id })
     expect(result.checks[0].conclusion).toBe("failure")
-    expect(result.checks[0].output.summary).toContain("@omo-bot-impostor")
+    expect(result.checks[0].output.summary).toContain(`@${login}`)
+  }
+})
+
+test.each(["pr-automation", "cla"])(
+  "%s: a commit with no linked account fails under its author email",
+  async (workflow) => {
+    const result = await replay({ workflow, email: "lane@localhost" })
+    expect(result.outputs.get("needs_cla_action")).toBe("true")
+    expect(result.checks[0].conclusion).toBe("failure")
+    expect(result.checks[0].output.summary).toContain("lane@localhost")
   },
 )
 

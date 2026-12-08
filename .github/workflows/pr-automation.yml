@@ -88,7 +88,7 @@ jobs:
             const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber });
 
             core.setOutput("needs_cla_action", unsigned.length > 0 ? "true" : "false");
-            core.setOutput("unsigned_logins", unsigned.map((contributor) => contributor.login).join(","));
+            core.setOutput("unsigned_authors", unsigned.map((author) => author.label).join(","));
 
             if (unsigned.length > 0) {
               const { data: current } = await github.rest.pulls.get({
@@ -98,10 +98,13 @@ jobs:
                   current.head.sha !== context.payload.pull_request.head.sha) return;
               const marker = "CLA Assistant Lite bot";
               const body = `Thank you for your contribution! ${unsigned
-                .map(contributor => `@${contributor.login}`).join(", ")} must sign the ` +
+                .map(author => author.login ? author.label : `\`${author.label}\``).join(", ")} must sign the ` +
                 `[Contributor License Agreement](https://github.com/${owner}/${repo}/blob/dev/CLA.md).\n\n` +
                 "To sign, comment on this PR with:\n```\n" +
                 "I have read the CLA Document and I hereby sign the CLA\n```\n\n" +
+                (unsigned.some(author => !author.login)
+                  ? "A commit whose author email is linked to no GitHub account must be re-authored with a linked email.\n\n"
+                  : "") +
                 `<sub>Posted by the **${marker}**.</sub>`;
               const comments = await github.paginate(github.rest.issues.listComments, {
                 owner, repo, issue_number: pullNumber, per_page: 100,
@@ -130,7 +133,7 @@ jobs:
           EXPECTED_SHA: ${{ steps.pr.outputs.head_sha }}
           RESULT: ${{ steps.cla_state.outcome }}
           UNSIGNED: ${{ steps.cla_state.outputs.needs_cla_action }}
-          UNSIGNED_LOGINS: ${{ steps.cla_state.outputs.unsigned_logins }}
+          UNSIGNED_AUTHORS: ${{ steps.cla_state.outputs.unsigned_authors }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -138,7 +141,7 @@ jobs:
             if (pr.state !== 'open' || (process.env.EXPECTED_SHA && pr.head.sha !== process.env.EXPECTED_SHA)) return;
             const { pathToFileURL } = await import('node:url');
             const { claCheckResult } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
-            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedLogins: process.env.UNSIGNED_LOGINS });
+            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedAuthors: process.env.UNSIGNED_AUTHORS });
             await github.rest.checks.create({
               owner, repo, name: 'cla', head_sha: pr.head.sha,
               status: 'completed', conclusion,
