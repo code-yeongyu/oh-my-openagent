@@ -8,7 +8,7 @@ import {
 } from "./toml-section-editor"
 import { ensureFeatureEnabled } from "./codex-config-features"
 
-const AUTONOMOUS_FEATURES = ["multi_agent", "unified_exec", "goals"] as const
+const AUTONOMOUS_FEATURES = ["unified_exec", "goals"] as const
 
 export function ensureAutonomousPermissions(config: string): string {
   let next = replaceOrInsertRootSetting(config, "approval_policy", JSON.stringify("never"))
