@@ -138,10 +138,14 @@ export function createInheritedExtensionsResolver(build: RunnerBuildContext): ()
     const { DefaultPackageManager, SettingsManager } = await loadSenpiBarrel()
     const cwd = build.runtime.cwd()
     const agentDir = build.agentDir ?? resolveAgentHome({ env: build.env ?? process.env })
+    // The parent's own trust decision decides whether project packages reach a child; an unknown decision is untrusted,
+    // as for in-process children (senpi#8334).
     return new DefaultPackageManager({
       cwd,
       agentDir,
-      settingsManager: SettingsManager.create(cwd, agentDir),
+      settingsManager: SettingsManager.create(cwd, agentDir, {
+        projectTrusted: build.runtime.projectTrusted() ?? false,
+      }),
     })
       .listConfiguredPackages()
       .flatMap(({ installedPath }) => (installedPath === undefined ? [] : [installedPath]))
