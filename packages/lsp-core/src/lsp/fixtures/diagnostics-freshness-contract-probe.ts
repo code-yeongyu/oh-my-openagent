@@ -103,13 +103,18 @@ try {
 	writeFileSync(stale.source, "const stale = 1;\n", "utf-8");
 	await stale.client.openFile(stale.source);
 	const staleResult = await stale.client.diagnostics(stale.source);
+	// #9271: a push-only server that stays silent after an edit answers with its last publish, flagged unconfirmed.
 	const staleEvidence = {
 		outcome: "stale",
 		items: staleResult.items.map((entry) => entry.message),
 		transientError: staleResult.transientError ?? null,
-		ok: staleResult.items.length === 0 && staleResult.transientError?.kind === "freshness_timeout",
+		unconfirmed: staleResult.unconfirmed?.kind ?? null,
+		ok:
+			JSON.stringify(staleResult.items) === JSON.stringify([diagnostic("stale")])
+			&& staleResult.unconfirmed?.kind === "not_republished"
+			&& staleResult.transientError === undefined,
 	};
-	requireProbe(staleEvidence.ok, "stale diagnostics unexpectedly satisfied the current request");
+	requireProbe(staleEvidence.ok, "stale diagnostics were not returned as an unconfirmed last publish");
 
 	const future = await harness.makeClient(
 		{

@@ -18,7 +18,7 @@ import type {
   WorkspaceEdit,
 } from "./types.js"
 import { LspRequestTimeoutError } from "./errors.js"
-import { WorkspaceDocumentState } from "./workspace-document-state.js"
+import { type PreviousPublishedDiagnostics, WorkspaceDocumentState } from "./workspace-document-state.js"
 import type { TimerProvider } from "./timer-provider.js"
 import type { LspRenameResult, WorkspaceEditCommitIo } from "./workspace-edit-types.js"
 import { WorkspaceMutationController } from "./workspace-mutation-controller.js"
@@ -30,6 +30,14 @@ export interface LspDiagnosticsResult {
   readonly items: Diagnostic[]
   readonly transientError?: {
     readonly kind: "freshness_timeout"
+    readonly message: string
+  }
+  /**
+   * Set when a push-only server published nothing for the current edit before the freshness window closed (#9271):
+   * `items` are its last published diagnostics for an earlier state of the file, which may not reflect the edit.
+   */
+  readonly unconfirmed?: {
+    readonly kind: "not_republished"
     readonly message: string
   }
 }
@@ -186,6 +194,17 @@ export class LspClient extends LspClientConnection {
     }
   }
 
+  private notRepublished(absPath: string, previous: PreviousPublishedDiagnostics): LspDiagnosticsResult {
+    const publishedFor = previous.version === undefined ? "an earlier state of the file" : `document version ${previous.version}`
+    return {
+      items: [...previous.diagnostics],
+      unconfirmed: {
+        kind: "not_republished",
+        message: `The language server published no diagnostics for the current edit of ${absPath} within ${this.diagnosticsFreshnessTimeoutMs}ms (servers often skip republishing an unchanged result). Showing its last published diagnostics, for ${publishedFor}; they may not reflect the edit.`,
+      },
+    }
+  }
+
   private parseDiagnosticPullReport(value: { items?: Diagnostic[]; kind?: string; resultId?: string }):
     | {
         readonly type: "full"
@@ -276,9 +295,15 @@ export class LspClient extends LspClientConnection {
         // pull cache from an older document version is never returned. Servers
         // that have published before keep timing out via publishGeneration > 0,
         // and a hung advertised pull keeps timing out because pull stays supported.
-        if (!this.isDiagnosticPullSupported() && snapshot.publishGeneration === 0) {
-          const cached = this.documents.getPullCache(snapshot)
-          return { items: cached === null ? [] : [...cached.diagnostics] }
+        if (!this.isDiagnosticPullSupported()) {
+          if (snapshot.publishGeneration === 0) {
+            const cached = this.documents.getPullCache(snapshot)
+            return { items: cached === null ? [] : [...cached.diagnostics] }
+          }
+          // A push-only server that published for an earlier state and stayed silent after the edit is allowed to
+          // skip an unchanged result (#9271): its last publish is the answer, flagged as unconfirmed for this edit.
+          const previous = this.documents.previousPublish(snapshot)
+          if (previous !== null) return this.notRepublished(absPath, previous)
         }
         return this.freshnessTimeout(absPath)
       }
