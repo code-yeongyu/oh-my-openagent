@@ -11,7 +11,7 @@ import { getElapsedMs, normalizeSessionId, nowIsoString, projectWorkToMirror, re
 const DISK_FULL_CODES = new Set(["ENOSPC", "EDQUOT"])
 
 /** boulder.json could not be saved; the previous file is unchanged. `code` is the system error code when there is one. */
-export class BoulderStateWriteError extends Error {
+class BoulderStateWriteError extends Error {
   readonly code: string | undefined
   readonly path: string
 

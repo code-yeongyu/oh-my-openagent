@@ -210,7 +210,7 @@ export declare function upsertTaskSessionStateForWork(
   workId: string,
   input: TaskSessionInput,
 ): BoulderState | null
-export declare class BoulderStateWriteError extends Error {
+declare class BoulderStateWriteError extends Error {
   readonly code: string | undefined
   readonly path: string
   constructor(path: string, cause: unknown)
