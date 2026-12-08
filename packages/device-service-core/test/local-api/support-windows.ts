@@ -1,4 +1,5 @@
 import { runPowerShell } from "../../src/local-api/dacl.ts"
+import { powerShellError } from "../../src/local-api/powershell.ts"
 
 // Reads a file as another local user: LogonUser with that user's password, then the read runs impersonated. The
 // answer is "read_ok", "read_denied" (UnauthorizedAccessException) or a diagnostic; a logon that fails in every
@@ -85,7 +86,8 @@ export const runOwned = async (
     LA_USER: user?.name ?? "",
     LA_PASSWORD: user?.password ?? "",
   })
-  if (result.code !== 0) throw new Error(`the owned run's PowerShell exited ${result.code}: ${result.err ?? ""}`)
+  if (result.code !== 0)
+    throw new Error(`the owned run's PowerShell exited ${result.code}: ${powerShellError(result.err)}`)
   return JSON.parse(result.out.trim()) as OwnedRun
 }
 

@@ -132,7 +132,10 @@ console.log(JSON.stringify({ ...verified, sddl: api === undefined ? "" : ffiRead
       try {
         // The target is readable by the standard user alone now, so its own run reports the DACL it read back.
         const verified = JSON.parse(ran.stdout.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string; sddl?: string }
-        expect({ exit: ran.exit, out: ran.exit === 0 ? "" : `${ran.stdout}${ran.stderr}` }).toEqual({ exit: 0, out: "" })
+        expect({ exit: ran.exit, out: ran.exit === 0 ? "" : `${ran.stdout}${ran.stderr}` }).toEqual({
+          exit: 0,
+          out: "",
+        })
         expect(verified.sid).toMatch(/^S-1-5-21-/)
         expect(verified.sid).not.toBe(user.sid)
         const standard = parseSddl(verified.sddl ?? "")
