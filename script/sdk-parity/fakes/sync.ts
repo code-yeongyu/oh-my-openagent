@@ -173,6 +173,7 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       recorder.record("host", "status")
       return { kind: "no_engine" }
     },
+    keptBack: async () => [],
     // The member read walks a chain from a real pin; parity scenarios carry neither, so every row's membership is unknown.
     members: async () => null,
     ownership: ownership(recorder, join(home, ".omo", "memory")),

@@ -82,7 +82,8 @@ const noOwnership: Pick<SyncCorePorts, "ownership" | "cwd" | "terminal" | "recov
 }
 
 function rootOver(
-  given: Pick<SyncCorePorts, "context" | "engineStatus"> & Partial<Pick<SyncCorePorts, "members" | "retiring" | "keptBack">>,
+  given: Pick<SyncCorePorts, "context" | "engineStatus"> &
+    Partial<Pick<SyncCorePorts, "members" | "retiring" | "keptBack">>,
   principal?: OmoPrincipal,
 ) {
   const ports: SyncCorePorts = {
