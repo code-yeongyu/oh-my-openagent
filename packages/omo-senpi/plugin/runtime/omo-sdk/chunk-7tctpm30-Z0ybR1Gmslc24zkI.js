@@ -1,2 +1,0 @@
-// omo:AmDL4coKsW_wnbpovMVuKXs15_e9qNETKYC69GZiZiY:E_CyFe0xg10KWwEcpH2P1Nv2rTsBXtkbUYoHiI74jeM
-var r="Z0ybR1Gmslc24zkIKFWrYDbnAlFWZ6SPC1A6aWptPJY";export{r as Te};
