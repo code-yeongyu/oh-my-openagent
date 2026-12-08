@@ -1,9 +1,12 @@
 import type { DrainWakeEvent, GatewayAdmissionKind, SessionRuntimePort, WakeReason } from "./adapter"
-import { decideDelivery } from "./decision"
+import { decideDelivery, effectiveLaneOf } from "./decision"
+import { createClaimedAdmitter } from "./drain-admit"
+import { intakeAdmissionPass, type IntakeAdmission } from "./intake-admission"
 import { isLockWaitExceeded } from "./lock-wait"
-import { deliveryProvenanceLine, deliverySender, renderDeliveryText } from "./provenance"
 import type { GatewayStore } from "./store"
 import type { DeliveryRow, ProcessIdentity } from "./types"
+
+export type { IntakeAdmission } from "./intake-admission"
 
 export type InboxDrainResult = {
   readonly admitted: readonly { readonly delivery_id: string; readonly kind: GatewayAdmissionKind }[]
@@ -20,6 +23,10 @@ export type InboxDrainOptions = {
   readonly notify?: (text: string) => void
   /** A delivery this drain started, steered or queued into the session, with how it was admitted; runs on every pass, including a busy retry. */
   readonly onAdmitted?: (deliveryId: string, kind: "started" | "steered" | "queued") => void
+  /** Asks the device service whether an intake row's sending device is admitted now (#13037 5.6); absent, no intake row is admitted. */
+  readonly admitIntake?: (device: string) => Promise<IntakeAdmission>
+  /** True while a woken session's row is opening under a live lease (A3.1.5): the pass admits nothing. */
+  readonly wakeGated?: () => Promise<boolean>
   /** Test seams: act as another process, or stop between the two phases of an admission. */
   readonly _test?: {
     readonly identity?: ProcessIdentity
@@ -56,6 +63,7 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
   const now = options.now ?? options.store.now
   const held = new Map<string, number>()
   const noticed = new Set<string>()
+  let restored = false
   let chain: Promise<unknown> = Promise.resolve()
 
   function noticeQueued(row: DeliveryRow): void {
@@ -77,14 +85,53 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
       self,
       ledger: runtime.listAdmittedDeliveries(),
       session_path: options.sessionPath(),
+      turn_epoch: runtime.admissionGate().turn_epoch,
     })
-    for (const id of reconciled.dual_runtime) options.log?.(`dual_runtime: delivery ${id} is claimed by another live process for ${options.durableId}`)
+    // The engine learns the ids this session issued before it started, once, and every id still promised (#15871).
+    if (!restored && reconciled.turn_epoch_issued > 0) runtime.restoreTurnEpoch?.(reconciled.turn_epoch_issued)
+    restored = true
+    if (reconciled.reserved_through > 0) runtime.reserveTurnsThrough?.(reconciled.reserved_through)
+    const reservedTurns = runtime.reserveTurnsThrough !== undefined
+    for (const id of reconciled.dual_runtime)
+      options.log?.(`dual_runtime: delivery ${id} is claimed by another live process for ${options.durableId}`)
     const admitted: { delivery_id: string; kind: GatewayAdmissionKind }[] = []
     for (const id of held.keys()) if (!reconciled.queued.some((row) => row.delivery_id === id)) held.delete(id)
-    for (const row of reconciled.queued) {
+    if ((await options.wakeGated?.()) === true) {
+      for (const row of reconciled.queued) admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
+      return { admitted }
+    }
+    const admission = intakeAdmissionPass(options.admitIntake)
+    const admitClaimed = createClaimedAdmitter({
+      store: options.store,
+      runtime,
+      durableId: options.durableId,
+      self,
+      now,
+      admitted,
+      held,
+      noticeQueued,
+      ...(options.log === undefined ? {} : { log: options.log }),
+      ...(options.onAdmitted === undefined ? {} : { onAdmitted: options.onAdmitted }),
+      ...(options._test?.afterAdmit === undefined ? {} : { afterAdmit: options._test.afterAdmit }),
+    })
+    // The pass's first row that would start the idle session is admitted last, after every later row of the pass has
+    // joined it, so that one start carries them all.
+    let heldStart: { readonly row: DeliveryRow; readonly claimed: DeliveryRow } | undefined
+    // Follow-ups start one at a time, in order: once one starts or must wait, every later one waits too.
+    let followUpsWait = false
+    // On wake every queued steer and auto row joins the first turn (steer-all), and each promised follow-up then opens
+    // its own turn after them, in order (#15871, LEAD ruling): the pass takes the mergeable rows first.
+    const promised = (row: DeliveryRow) =>
+      reservedTurns && row.mode_requested === "follow_up" && row.reserved_turn_epoch != null
+    const mergeable = reconciled.queued.filter((row) => !promised(row))
+    const passRows = [...mergeable, ...reconciled.queued.filter(promised)]
+    for (const [index, row] of passRows.entries()) {
       const gate = runtime.admissionGate()
       const heldRevision = held.get(row.delivery_id)
-      if (heldRevision !== undefined && !RELEASING_REASONS.has(event.reason) && heldRevision === gate.editor_revision) break
+      if (heldRevision !== undefined && !RELEASING_REASONS.has(event.reason) && heldRevision === gate.editor_revision) {
+        admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
+        break
+      }
       if (!gate.can_admit) {
         held.set(row.delivery_id, gate.editor_revision)
         noticeQueued(row)
@@ -92,6 +139,39 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         break
       }
       held.delete(row.delivery_id)
+      const verdict = await admission(row)
+      if (verdict === "skip") continue
+      if (verdict === "refuse") {
+        await options.store.refuseQueued({ now: now(), delivery_id: row.delivery_id, reason: "sender_not_admitted" })
+        admitted.push({ delivery_id: row.delivery_id, kind: "sender_not_admitted" })
+        continue
+      }
+      const reservedTurn = reservedTurns ? row.reserved_turn_epoch : null
+      if (row.mode_requested === "follow_up" && reservedTurn != null) {
+        if (followUpsWait || heldStart !== undefined || runtime.phase() !== "idle") {
+          followUpsWait = true
+          noticeQueued(row)
+          await options.store.holdQueued({
+            now: now(),
+            delivery_id: row.delivery_id,
+            wait_kind: runtime.phase() === "waiting_question" ? "approval" : null,
+          })
+          // Reported, so a sender sees its follow-up queued on a live session rather than offline.
+          admitted.push({ delivery_id: row.delivery_id, kind: "queued" })
+          continue
+        }
+        followUpsWait = true
+        const claimedFollowUp = await options.store.claim({
+          now: now(),
+          delivery_id: row.delivery_id,
+          self,
+          lane: "start",
+        })
+        if (claimedFollowUp.kind !== "claimed") continue
+        options._test?.afterClaim?.(claimedFollowUp.row)
+        if ((await admitClaimed(row, claimedFollowUp.row, { startTurn: reservedTurn })) === "stop") break
+        continue
+      }
       const decision = decideDelivery(runtime.phase(), row.mode_requested, row.expected_turn_id, gate.turn_epoch)
       if (decision.kind !== "admit") {
         const reason = decision.kind === "refuse" ? decision.reason : "turn_conflict"
@@ -99,47 +179,32 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
         admitted.push({ delivery_id: row.delivery_id, kind: reason })
         continue
       }
-      const claimed = await options.store.claim({ now: now(), delivery_id: row.delivery_id, self, lane: decision.deliverAs === "steer" ? "steer" : "follow_up" })
+      const starts = decision.expect === "started"
+      const claimed = await options.store.claim({
+        now: now(),
+        delivery_id: row.delivery_id,
+        self,
+        lane: starts && heldStart !== undefined ? "steer" : effectiveLaneOf(decision),
+      })
       if (claimed.kind !== "claimed") continue
       options._test?.afterClaim?.(claimed.row)
-      let result: ReturnType<SessionRuntimePort["admitExternalMessage"]>
-      try {
-        result = runtime.admitExternalMessage({
-          delivery_id: row.delivery_id,
-          text: renderDeliveryText(claimed.row),
-          sender: deliverySender(claimed.row),
-          display_text: `${deliveryProvenanceLine(claimed.row.envelope.provenance)}\n${claimed.row.body}`,
-          deliverAs: decision.deliverAs,
-          ...(decision.expected_turn_id === undefined ? {} : { expected_turn_id: decision.expected_turn_id }),
-        })
-      } catch (error) {
-        await options.store.recordOutcome({ now: now(), delivery_id: row.delivery_id, self, outcome: { kind: "requeue" } })
-        options.log?.(`admission closed for ${options.durableId}: ${error instanceof Error ? error.message : String(error)}`)
-        break
+      // A run that began while the pass waited on the store takes the held start first, so the session still sees the
+      // rows in seq order.
+      if (heldStart !== undefined && runtime.phase() !== "idle") {
+        const first = heldStart
+        heldStart = undefined
+        if ((await admitClaimed(first.row, first.claimed, {})) === "stop") break
       }
-      options._test?.afterAdmit?.(claimed.row, result.kind)
-      if (result.kind === "held_draft") {
-        await options.store.recordOutcome({ now: now(), delivery_id: row.delivery_id, self, outcome: { kind: "requeue" } })
-        held.set(row.delivery_id, runtime.admissionGate().editor_revision)
-        noticeQueued(row)
-        admitted.push({ delivery_id: row.delivery_id, kind: "held_draft" })
-        break
+      if (starts && heldStart === undefined && index < mergeable.length - 1 && runtime.phase() === "idle") {
+        heldStart = { row, claimed: claimed.row }
+        continue
       }
-      if (result.kind === "queued") noticeQueued(claimed.row)
-      if (result.kind === "turn_conflict") {
-        await options.store.recordOutcome({ now: now(), delivery_id: row.delivery_id, self, outcome: { kind: "refused", reason: "turn_conflict" } })
-      } else {
-        const written = result.kind === "already_admitted" && runtime.listAdmittedDeliveries().emitted.includes(row.delivery_id)
-        await options.store.recordOutcome({
-          now: now(),
-          delivery_id: row.delivery_id,
-          self,
-          outcome: { kind: written ? "applied" : "admitted", admission_kind: result.kind, turn_epoch: result.turn_epoch },
-        })
-      }
-      admitted.push({ delivery_id: row.delivery_id, kind: result.kind })
-      if (result.kind === "started" || result.kind === "steered" || result.kind === "queued") options.onAdmitted?.(row.delivery_id, result.kind)
+      const step = await admitClaimed(row, claimed.row, heldStart === undefined ? {} : { joinsStart: true })
+      if (step === "stop") break
     }
+    if (heldStart !== undefined) await admitClaimed(heldStart.row, heldStart.claimed, {})
+    const order = new Map(reconciled.queued.map((row, index) => [row.delivery_id, index]))
+    admitted.sort((a, b) => (order.get(a.delivery_id) ?? 0) - (order.get(b.delivery_id) ?? 0))
     return { admitted }
   }
 
@@ -159,7 +224,9 @@ export function createInboxDrain(options: InboxDrainOptions): InboxDrain {
       },
       (error: unknown) => {
         if (!isLockWaitExceeded(error) || stopped || retry !== undefined) return
-        options.log?.(`drain for ${options.durableId} is waiting on the store's write lock; retrying in ${options.store.busyTimeoutMs} ms`)
+        options.log?.(
+          `drain for ${options.durableId} is waiting on the store's write lock; retrying in ${options.store.busyTimeoutMs} ms`,
+        )
         retry = setTimeout(() => {
           retry = undefined
           if (!stopped) void run(event).catch(() => undefined)

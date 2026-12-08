@@ -7,6 +7,7 @@ import { bootstrapDeviceService, type BootstrapDependencies, forgetDeviceService
 import { connectDeviceService, type DeviceCredential, type DeviceService } from "../src/index.ts"
 import type { AccountShowResult } from "../src/account-state.ts"
 import { writeToken } from "../src/local-api/access.ts"
+import { LocalApiError } from "../src/local-api/errors.ts"
 import { startFakeOwner, type FakeOwner } from "./local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "./local-api/conformance/world.ts"
 import { testSecure } from "./local-api/support.ts"
@@ -24,12 +25,19 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-const SIGNED_IN: AccountShowResult = { exitCode: 0, stdout: JSON.stringify({ signedIn: true, device: { id: "dev-self", name: "This Mac" }, refreshState: "ok" }) }
+const SIGNED_IN: AccountShowResult = {
+  exitCode: 0,
+  stdout: JSON.stringify({ signedIn: true, device: { id: "dev-self", name: "This Mac" }, refreshState: "ok" }),
+}
 
 const credential = (): DeviceCredential => ({
   device: { id: "dev-self", name: "This Mac" },
-  signingPrivateKey: generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
-  sealingPrivateKey: generateKeyPairSync("x25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+  signingPrivateKey: generateKeyPairSync("ed25519")
+    .privateKey.export({ format: "der", type: "pkcs8" })
+    .toString("base64"),
+  sealingPrivateKey: generateKeyPairSync("x25519")
+    .privateKey.export({ format: "der", type: "pkcs8" })
+    .toString("base64"),
 })
 
 const home = (): string => {
@@ -46,11 +54,25 @@ const ownerAt = async (stateDir: string, version: string): Promise<FakeOwner> =>
   return owner
 }
 
-type Harness = { readonly deps: BootstrapDependencies; readonly calls: { install: number; connect: number } }
+type Harness = {
+  readonly deps: BootstrapDependencies
+  readonly calls: { install: number; connect: number }
+  readonly credentialReads: () => number
+}
 
 const harness = (stateDir: string, overrides: Partial<BootstrapDependencies> = {}): Harness => {
   const calls = { install: 0, connect: 0 }
+  // Design D r9 section 3: the bootstrap's own credential read is OFF relay's path. A credential reader is still
+  // offered here (as omo 1dc315f1cc wired one), and the bootstrap must never call it.
+  let reads = 0
+  const offered = {
+    credential: async (): Promise<DeviceCredential> => {
+      reads += 1
+      return credential()
+    },
+  }
   const deps: BootstrapDependencies = {
+    ...offered,
     accountShow: async () => SIGNED_IN,
     stateDir,
     pinVersion: PIN,
@@ -65,35 +87,50 @@ const harness = (stateDir: string, overrides: Partial<BootstrapDependencies> = {
       services.push(service)
       return service
     },
-    credential: async () => credential(),
     refresher: REFRESHER,
     agentDir: AGENT_DIR,
+    absenceRecheckMs: [0, 0, 0],
     ...overrides,
   }
-  return { deps, calls }
+  return { deps, calls, credentialReads: () => reads }
 }
 
 describe("device service bootstrap", () => {
   test("signed in proceeds: an installed service at the pin is connected without an acquisition", async () => {
     const stateDir = home()
     const owner = await ownerAt(stateDir, PIN)
-    const { deps, calls } = harness(stateDir)
+    const { deps, calls, credentialReads } = harness(stateDir)
     const outcome = await bootstrapDeviceService(deps)
     expect(outcome.kind).toBe("connected")
     expect(calls.install).toBe(0)
-    expect(owner.state.adoptions).toBe(1)
+    expect(owner.state.adoptions).toBe(0)
+    expect(credentialReads()).toBe(0)
   })
 
   test("a clean home signed in ends connected against the fake owner with the sequence asserted", async () => {
     const stateDir = home()
-    const { deps, calls } = harness(stateDir)
+    const { deps, calls, credentialReads } = harness(stateDir)
     const outcome = await bootstrapDeviceService(deps)
     expect(outcome).toMatchObject({ kind: "connected", status: { state: "connected" } })
     expect(calls).toEqual({ install: 1, connect: 1 })
     const owner = owners[0]
-    expect(owner?.state.log).toEqual(["refresher.register", "device.adopt", "endpoints.register", "status.get"])
+    // No device.adopt: keys reach the service only from a credential a client already holds in memory.
+    expect(owner?.state.log).toEqual(["refresher.register", "endpoints.register", "status.get"])
+    expect(credentialReads()).toBe(0)
     expect(owner?.state.refresher).toEqual({ binary_path: REFRESHER.binaryPath, version: REFRESHER.version })
     expect([...(owner?.state.endpoints ?? [])]).toEqual([AGENT_DIR])
+  })
+
+  // D1 (#12051): the per-device opt-out belongs to the user; starting omo must never turn remote control back on.
+  test("a connected bootstrap leaves a detached host detached", async () => {
+    const stateDir = home()
+    const owner = await ownerAt(stateDir, PIN)
+    const { deps } = harness(stateDir)
+    const setter = await deps.connect()
+    await setter.setAttachControl(false)
+    expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "connected" })
+    expect(owner.state.attach.attached).toBe(false)
+    expect(owner.state.log.filter((type) => type === "control.attach.set")).toHaveLength(1)
   })
 
   test("acquisition runs again when welcome.service_version is older than the pin", async () => {
@@ -114,10 +151,38 @@ describe("device service bootstrap", () => {
   })
 
   test.each([
-    ["signedIn false stops with omo login hint", { exitCode: 0, stdout: JSON.stringify({ signedIn: false }) }, "signed_out", "omo login"],
-    ["locked store reports keychain_locked and installs nothing", { exitCode: 7, stdout: JSON.stringify({ keychain: "locked" }) }, "keychain_locked", "Unlock"],
-    ["store unavailable reports service_degraded", { exitCode: 9, stdout: JSON.stringify({ error: "store-unavailable" }) }, "service_degraded", "credential store"],
-    ["invalid json is account_unavailable", { exitCode: 0, stdout: "{signedIn: true" }, "account_unavailable", "omo login"],
+    [
+      "signedIn false stops with omo login hint",
+      { exitCode: 0, stdout: JSON.stringify({ signedIn: false }) },
+      "signed_out",
+      "omo login",
+    ],
+    [
+      "locked store reports keychain_locked and installs nothing",
+      { exitCode: 7, stdout: JSON.stringify({ keychain: "locked" }) },
+      "keychain_locked",
+      "Unlock",
+    ],
+    // No store means no proof of a sign-in: its own state, which the start-up component keeps quiet (a never-signed-in
+    // machine without a keyring must not warn at every start).
+    [
+      "store unavailable reports store_unavailable",
+      { exitCode: 9, stdout: JSON.stringify({ error: "store-unavailable" }) },
+      "store_unavailable",
+      "credential store",
+    ],
+    [
+      "keychain unavailable (exit 8) reports store_unavailable",
+      { exitCode: 8, stdout: JSON.stringify({ keychain: "unavailable" }) },
+      "store_unavailable",
+      "credential store",
+    ],
+    [
+      "invalid json is account_unavailable",
+      { exitCode: 0, stdout: "{signedIn: true" },
+      "account_unavailable",
+      "omo login",
+    ],
   ])("%s", async (_name, account, state, hint) => {
     const { deps, calls } = harness(home(), { accountShow: async () => account })
     const outcome = await bootstrapDeviceService(deps)
@@ -139,12 +204,123 @@ describe("device service bootstrap", () => {
     expect(calls.connect).toBe(0)
   })
 
+  test.skipIf(process.platform === "win32")(
+    "a running service that only times out its handshake is never reinstalled",
+    async () => {
+      const stateDir = home()
+      const owner = await ownerAt(stateDir, PIN)
+      const { deps, calls } = harness(stateDir, {
+        connect: async () => {
+          calls.connect += 1
+          throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
+        },
+      })
+      expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+      expect(calls).toEqual({ install: 0, connect: 2 })
+      expect(owner.state.adoptions).toBe(0)
+    },
+  )
+
+  test.skipIf(process.platform === "win32")(
+    "one slow handshake is retried and the running service is used, not replaced",
+    async () => {
+      const stateDir = home()
+      const owner = await ownerAt(stateDir, PIN)
+      let slow = true
+      const { deps, calls } = harness(stateDir, {
+        connect: async () => {
+          calls.connect += 1
+          if (slow) {
+            slow = false
+            throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
+          }
+          const service = await connectDeviceService({ version: REFRESHER.version, stateDir })
+          services.push(service)
+          return service
+        },
+      })
+      expect((await bootstrapDeviceService(deps)).kind).toBe("connected")
+      expect(calls).toEqual({ install: 0, connect: 2 })
+      expect(owner.state.adoptions).toBe(0)
+    },
+  )
+
+  // omo#15963: on Windows a handshake timeout is a stopped service only when relayd's own process no longer holds the
+  // state dir (a stale endpoint.json port taken by another program). A running service is never installed over: the
+  // install could not stop it and could not replace its locked program (copy_failed, then upgrade_shutdown_timeout).
+  for (const [ownerRuns, installs] of [
+    [true, 0],
+    [false, 1],
+  ] as const)
+    test(`on Windows, a handshake timeout while relayd ${ownerRuns ? "holds" : "does not hold"} the state dir installs ${installs ? "over the stale endpoint" : "nothing"}`, async () => {
+      const stateDir = home()
+      await ownerAt(stateDir, PIN)
+      let ownerChecks = 0
+      const { deps, calls } = harness(stateDir, {
+        platform: "win32",
+        ownerRuns: () => {
+          ownerChecks += 1
+          return ownerRuns
+        },
+        connect: async () => {
+          calls.connect += 1
+          throw new LocalApiError("handshake_timeout", "the owner did not complete the handshake")
+        },
+      })
+      expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+      expect(calls.install).toBe(installs)
+      expect(ownerChecks).toBe(1)
+    })
+
+  // omo#16092: one reset or refused connection is not proof that the service is gone. It is asked again across the
+  // absence window, and an endpoint that stays down is installed over only when relayd's own process no longer holds
+  // the state dir; installing over a running service fails on Windows on its locked program.
+  const refusing = (code: string, failures: number, calls: Harness["calls"], stateDir: string) => async () => {
+    calls.connect += 1
+    if (calls.connect <= failures) throw Object.assign(new Error(code), { code })
+    const service = await connectDeviceService({ version: REFRESHER.version, stateDir })
+    services.push(service)
+    return service
+  }
+  for (const platform of ["win32", "linux"] as const)
+    for (const code of ["ECONNRESET", "ECONNREFUSED"])
+      test(`on ${platform}, ${code} that persists while relayd holds the state dir installs nothing`, async () => {
+        const stateDir = home()
+        await ownerAt(stateDir, PIN)
+        const { deps, calls } = harness(stateDir, { platform, ownerRuns: () => true })
+        const overridden = { ...deps, connect: refusing(code, Number.POSITIVE_INFINITY, calls, stateDir) }
+        expect(await bootstrapDeviceService(overridden)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+        expect(calls).toEqual({ install: 0, connect: 4 })
+      })
+
+  test("one reset the endpoint recovers from within the window connects and installs nothing", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNRESET", 1, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 0, connect: 2 })
+  })
+
+  test("with no owner and the endpoint refused across the window, the install runs", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNREFUSED", 4, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 1, connect: 5 })
+  })
+
   test("a bad server_proof drops the connection with zero adopts and installs nothing", async () => {
     const stateDir = home()
     const owner = await ownerAt(stateDir, PIN)
     await writeToken(stateDir, testSecure)
     const { deps, calls } = harness(stateDir)
-    expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded", exitCode: 3 })
+    expect(await bootstrapDeviceService(deps)).toMatchObject({
+      kind: "stopped",
+      state: "service_degraded",
+      exitCode: 3,
+    })
     expect(owner.state.adoptions).toBe(0)
     expect(owner.state.log).toEqual([])
     expect(calls.install).toBe(0)

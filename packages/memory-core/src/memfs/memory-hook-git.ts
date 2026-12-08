@@ -1,7 +1,7 @@
-import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 
 import { readFileSync } from "../fs/resilient"
+import { spawnGitSync } from "../git/git-sync-spawn"
 
 export interface StagedEntry {
   readonly status: string
@@ -15,13 +15,11 @@ export interface StagedEntry {
 const ZERO = /^0+$/
 
 export function git(cwd: string, args: readonly string[]): string | undefined {
-  const result = spawnSync("git", ["--literal-pathspecs", ...args], {
+  const result = spawnGitSync(["--literal-pathspecs", ...args], {
     cwd,
     // Git rejects literal pathspecs combined with inherited glob or case-folding modes.
     env: { ...process.env, GIT_GLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" },
-    encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
   })
   return result.status === 0 ? result.stdout : undefined
 }
@@ -38,7 +36,11 @@ export function parseRawZ(output: string): StagedEntry[] {
     const [, dstMode = "", srcBlob = "", dstBlob = "", status = ""] = meta.slice(1).split(" ")
     const first = tokens[index++] ?? ""
     const base = { status, srcBlob, dstBlob, dstMode }
-    entries.push(status.startsWith("R") || status.startsWith("C") ? { ...base, from: first, path: tokens[index++] ?? "" } : { ...base, path: first })
+    entries.push(
+      status.startsWith("R") || status.startsWith("C")
+        ? { ...base, from: first, path: tokens[index++] ?? "" }
+        : { ...base, path: first },
+    )
   }
   return entries
 }
@@ -64,7 +66,10 @@ export function mergeHeads(cwd: string): string[] {
   if (path === undefined || path === "") return []
   try {
     const absolute = path.startsWith("/") || /^[A-Za-z]:/.test(path) ? path : join(cwd, path)
-    return readFileSync(absolute, "utf8").split("\n").map((line) => line.trim()).filter(Boolean)
+    return readFileSync(absolute, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
   } catch {
     return []
   }

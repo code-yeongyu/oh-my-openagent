@@ -1,16 +1,12 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { readFile, readdir } from "node:fs/promises"
+import { readFile, readdir, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { rmEfaultTolerant } from "../teardown.test-support"
 import { windowsTreeKillArgs } from "../../../../../memory-core/src/concurrency/windows-process-tree.mjs"
 import { makeSupervisorRun } from "./supervisor-manifest.test-support"
-import {
-  advanceTestClock,
-  createTestClock,
-  waitForFilesystemState,
-} from "./supervisor-test-signals"
+import { advanceTestClock, createTestClock, waitForFilesystemState } from "./supervisor-test-signals"
 
 // Each case drives a real supervisor, bootstrap, and model child - three spawned bun processes
 // plus git work. The 5s default is a fast-machine assumption, not a budget those subprocesses
@@ -33,12 +29,13 @@ async function removeRoot(root: string): Promise<void> {
     await rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
   } catch (error) {
     if (
-      process.platform === "win32"
-      && error instanceof Error
-      && "code" in error
-      && typeof error.code === "string"
-      && WINDOWS_CLEANUP_RACE_CODES.has(error.code)
-    ) return
+      process.platform === "win32" &&
+      error instanceof Error &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      WINDOWS_CLEANUP_RACE_CODES.has(error.code)
+    )
+      return
     throw error
   }
 }
@@ -59,11 +56,13 @@ function launchSupervisor(runDir: string): ChildProcess {
     windowsHide: true,
     detached: true,
     stdio: "ignore",
-    env: existsSync(clockPath) ? {
-      ...process.env,
-      OMO_MEMORY_SUPERVISOR_ALLOW_TEST_SEAMS: "1",
-      OMO_MEMORY_SUPERVISOR_CLOCK_PATH: clockPath,
-    } : process.env,
+    env: existsSync(clockPath)
+      ? {
+          ...process.env,
+          OMO_MEMORY_SUPERVISOR_ALLOW_TEST_SEAMS: "1",
+          OMO_MEMORY_SUPERVISOR_CLOCK_PATH: clockPath,
+        }
+      : process.env,
   })
   // Track every supervisor so afterEach can tree-kill it: on win32 the checked PID list takes the
   // supervisor, bootstrap, and model child together, which is what releases the run directory.
@@ -76,15 +75,20 @@ async function advanceClock(runDir: string, value: number): Promise<void> {
 }
 
 async function waitForPath(path: string, timeoutMs = WAIT_MS): Promise<void> {
-  await waitForFilesystemState(dirname(path), () => existsSync(path) ? true : undefined, timeoutMs, path)
+  await waitForFilesystemState(dirname(path), () => (existsSync(path) ? true : undefined), timeoutMs, path)
 }
 
 async function waitForLedgerChild(runDir: string): Promise<{ readonly childPid: number }> {
   const path = join(runDir, "ledger.json")
-  return await waitForFilesystemState(runDir, async () => {
-    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>
-    return typeof value.childPid === "number" ? { childPid: value.childPid } : undefined
-  }, WAIT_MS, "child identity")
+  return await waitForFilesystemState(
+    runDir,
+    async () => {
+      const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>
+      return typeof value.childPid === "number" ? { childPid: value.childPid } : undefined
+    },
+    WAIT_MS,
+    "child identity",
+  )
 }
 
 async function readOutcome(runDir: string): Promise<Outcome> {
@@ -198,12 +202,20 @@ describe("memory run supervisor", () => {
     await exit
 
     // then
-    const observation = JSON.parse(await readFile(join(runDir, "child-observation.json"), "utf8")) as Record<string, unknown>
+    const observation = JSON.parse(await readFile(join(runDir, "child-observation.json"), "utf8")) as Record<
+      string,
+      unknown
+    >
     expect(observation.pid).toBe(supervisor.pid)
     expect(typeof observation.processStart === "string" || observation.processStart === null).toBe(true)
     expect(typeof observation.childPid).toBe("number")
     expect(typeof observation.childProcessStart === "string" || observation.childProcessStart === null).toBe(true)
-    expect(outcome).toMatchObject({ version: 1, runId: "run-a", childExit: { code: 23, signal: null }, timedOut: false })
+    expect(outcome).toMatchObject({
+      version: 1,
+      runId: "run-a",
+      childExit: { code: 23, signal: null },
+      timedOut: false,
+    })
     expect(existsSync(join(runDir, "launch.json"))).toBe(false)
     expect((await readdir(runDir)).filter((name) => name === "outcome.json")).toEqual(["outcome.json"])
   }, 60_000)
@@ -211,7 +223,10 @@ describe("memory run supervisor", () => {
   test("#given a detached supervisor launched by a parent #when the parent is killed #then the supervisor still publishes the child outcome", async () => {
     // given
     const runDir = await makeRun({ mode: "inspect" })
-    const parent = spawn(process.execPath, [parentFixture, supervisorPath, runDir], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true })
+    const parent = spawn(process.execPath, [parentFixture, supervisorPath, runDir], {
+      stdio: ["pipe", "pipe", "inherit"],
+      windowsHide: true,
+    })
     const parentExit = waitForExit(parent)
     const ready = await new Promise<string>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error(`waited ${WAIT_MS}ms for parent launch receipt`)), WAIT_MS)
@@ -296,6 +311,31 @@ describe("memory run supervisor", () => {
       expect(existsSync(join(runDir, "child-terminated.json"))).toBe(true)
     }
   }, 60_000)
+
+  // win32 tree-kills the model at the deadline, so a child cannot hold its exit there.
+  test.skipIf(process.platform === "win32")(
+    "#given the deadline fired #when the clock steps back before the child closes #then child-exit still records timedOut",
+    async () => {
+      // given
+      const runDir = await makeRun({ mode: "held-exit", hardDeadlineAt: 2_000, terminationGraceMs: 60_000 })
+      await createTestClock(runDir, 1_000)
+
+      // when
+      const supervisor = launchSupervisor(runDir)
+      const exit = waitForExit(supervisor)
+      await waitForPath(join(runDir, "child-started.json"))
+      await advanceClock(runDir, 2_000)
+      await waitForPath(join(runDir, "child-terminated.json"))
+      await advanceClock(runDir, 1_500)
+      await writeFile(join(runDir, "release-exit"), "")
+      await readOutcome(runDir)
+      await exit
+
+      // then
+      const childExit = JSON.parse(await readFile(join(runDir, "child-exit.json"), "utf8")) as Record<string, unknown>
+      expect(childExit).toMatchObject({ code: 0, signal: null, timedOut: true })
+    },
+  )
 
   test("#given a child that ignores SIGTERM #when termination grace expires #then the process group is killed", async () => {
     // given

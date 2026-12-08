@@ -143,11 +143,28 @@ describe("agent clicks and card", () => {
     expect(texts.some((text) => text.startsWith("category") && text.includes("deep-high"))).toBe(true)
   })
 
-  test("#given a child that knows little #when the card is built #then absent fields are omitted", () => {
+  test("#given a child with a category and a model #when the card is built #then the model sits right after the category", () => {
     // when
-    const texts = buildAgentCardRows({ id: "st_2", name: "x", status: "queued", startedAt: 0 }, 1_000).map((r) => r.text)
+    const texts = buildAgentCardRows({ ...child, model: "anthropic/claude-opus-5-5:high" }, 60_000).map(
+      (row) => row.text,
+    )
 
     // then
+    const category = texts.findIndex((text) => text.startsWith("category"))
+    expect(category).toBeGreaterThanOrEqual(0)
+    expect(texts[category + 1]).toMatch(/^model\s+anthropic\/claude-opus-5-5:high$/)
+  })
+
+  test("#given a child that knows little #when the card is built #then absent fields are omitted", () => {
+    // when
+    const texts = buildAgentCardRows(
+      { id: "st_2", name: "x", category: "quick", status: "queued", startedAt: 0 },
+      1_000,
+    ).map((r) => r.text)
+
+    // then
+    expect(texts.some((text) => text.startsWith("category"))).toBe(true)
+    expect(texts.some((text) => text.startsWith("model") || text.includes("undefined"))).toBe(false)
     expect(texts.some((text) => text.startsWith("cost"))).toBe(false)
     expect(texts.some((text) => text.startsWith("turns"))).toBe(false)
   })
@@ -223,7 +240,9 @@ describe("where a child runs", () => {
 
   test("#given a child whose lane was never recorded #when the card is built #then no lane row appears", () => {
     // given records written before runner_kind shipped carry none
-    const texts = buildAgentCardRows({ id: "st_10", name: "x", status: "running", startedAt: 0 }, 60_000).map((r) => r.text)
+    const texts = buildAgentCardRows({ id: "st_10", name: "x", status: "running", startedAt: 0 }, 60_000).map(
+      (r) => r.text,
+    )
 
     // then
     expect(texts.some((text) => text.startsWith("runs"))).toBe(false)

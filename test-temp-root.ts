@@ -1,8 +1,8 @@
 /// <reference types="bun-types" />
 import { type ChildProcess, spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { removeTestRootBestEffort, skippedTestRoots } from "./test-support/held-test-root.mjs"
 import reportOnlyPrefixesByOwner from "./test-temp-leak-report-only.json"
 import { isOsCreatedTempEntry, reportOnlyOwner as ownerIn } from "./test-temp-leak-match"
@@ -21,6 +21,8 @@ const RUN_ROOT_PREFIX = "omo-test-run-"
 const OWNER_PID_FILE = ".owner-pid"
 // A run root renamed aside for a detached remover; it keeps the prefix, so the abandoned-root sweep still finds it.
 const ASIDE_SUFFIX = ".removing"
+// Declared before the module-level sweep below: an abandoned root found at load already spawns a detached remover.
+const DETACHED_STDIO = { detached: true, stdio: "ignore" } as const
 
 function ownerIsAlive(pid: number): boolean {
   try {
@@ -92,11 +94,28 @@ export function markTestInfrastructureDir(path: string): void {
   infrastructureEntries.add(basename(path))
 }
 
+// Paths a test helper registers for removal once more at teardown (process-wide, under a registry symbol so a helper in
+// any package can add to it without importing this file): a test that times out is abandoned, not stopped, and its call
+// can recreate a directory its own cleanup already removed (account-core temporaryHome, #15803).
+const REMOVE_AT_TEARDOWN = Symbol.for("omo.test-temp-root.remove-at-teardown")
+
+function removeRegisteredPaths(): void {
+  const paths: unknown = Reflect.get(globalThis, REMOVE_AT_TEARDOWN)
+  if (!(paths instanceof Set)) return
+  for (const path of paths) if (typeof path === "string") rmSync(path, { recursive: true, force: true })
+  paths.clear()
+}
+
 function leftoverEntries(): string[] {
   try {
     return readdirSync(runRoot)
-      .filter((entry) => !infrastructureEntries.has(entry) && !isOsCreatedTempEntry(entry)
-        && !skippedTestRoots.has(join(runRoot, entry)) && !isRootBeingRemoved(entry))
+      .filter(
+        (entry) =>
+          !infrastructureEntries.has(entry) &&
+          !isOsCreatedTempEntry(entry) &&
+          !skippedTestRoots.has(join(runRoot, entry)) &&
+          !isRootBeingRemoved(entry),
+      )
       .sort()
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
@@ -125,38 +144,59 @@ function reportKnownLeaks(entries: readonly string[]): void {
 }
 
 /**
- * Removes a run root without holding the caller for as long as the tree takes to delete (#11630).
+ * Removes a run root without holding the caller for as long as the tree takes to delete (#11630, #12209).
  *
  * The root collects everything the run's processes wrote under the OS temp dir, child bun caches included,
  * and a synchronous recursive remove of a large one overran the end-of-run hook budget (43 s for 1.2 GB on a
- * loaded machine) as an unnamed hook failure. The root is renamed aside in one step, which empties its path
- * at once, and a detached `rm` deletes the renamed tree after this process has gone. The aside name keeps
- * the run-root prefix and the owner pid file, so a remover that dies is swept by the next run like any
- * abandoned root. Only this run's own root is touched; nothing else in the OS temp dir is read or removed.
+ * loaded machine, 95 s for a full shard's root on a windows-latest runner) as an unnamed hook failure. The
+ * root is renamed aside in one step, which empties its path at once, and a detached remover deletes the
+ * renamed tree after this process has gone. The aside name keeps the run-root prefix and the owner pid file,
+ * so a remover that dies is swept by the next run like any abandoned root. Only this run's own root is
+ * touched; nothing else in the OS temp dir is read or removed.
  *
- * Windows, or a root that cannot be renamed (a held handle), keeps the synchronous best-effort removal.
+ * A root that cannot be renamed (a held handle) keeps the synchronous best-effort removal on POSIX. On win32 it
+ * goes to the remover where it stands, so the run never waits for the handle to close: the remover retries
+ * transient failures for a bounded interval.
  */
 export function removeRunRootAside(
   root: string,
   spawnRemover: (path: string) => ChildProcess = spawnDetachedRemover,
 ): ChildProcess | undefined {
-  if (process.platform === "win32") {
-    removeTestRootBestEffort(root)
-    return undefined
-  }
   if (root.endsWith(ASIDE_SUFFIX)) return spawnRemover(root)
   const aside = `${root}${ASIDE_SUFFIX}`
   try {
     renameSync(root, aside)
-  } catch {
-    removeTestRootBestEffort(root)
-    return undefined
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    // Windows kept the synchronous best-effort removal here, and that walk is the hook failure above.
+    if (process.platform !== "win32") {
+      removeTestRootBestEffort(root)
+      return undefined
+    }
+    return spawnRemover(root)
   }
   return spawnRemover(aside)
 }
 
 function spawnDetachedRemover(path: string): ChildProcess {
-  const remover = spawn("/bin/rm", ["-rf", path], { detached: true, stdio: "ignore" })
+  // Use the existing removal policy for sharing failures and partial deletes. The helper's cwd must not
+  // hold its target open. If the runner ends the detached process, the next run still sweeps the aside.
+  const remover =
+    process.platform === "win32"
+      ? spawn(
+          process.execPath,
+          [
+            "-e",
+            `import(${JSON.stringify(new URL("./test-support/remove-tree.ts", import.meta.url).href)}).then(({ removeTree }) => removeTree(process.argv[1], { maxRetries: 15, retryDelay: 250 }))`,
+            path,
+          ],
+          {
+            ...DETACHED_STDIO,
+            windowsHide: true,
+            cwd: dirname(process.execPath),
+          },
+        )
+      : spawn("/bin/rm", ["-rf", path], DETACHED_STDIO)
   remover.unref()
   return remover
 }
@@ -178,6 +218,7 @@ function removeRunRoot(): void {
  * hosts that write under the root: it then runs even when the hermetic home's own check throws.
  */
 export function runTestTempRootTeardown(): void {
+  removeRegisteredPaths()
   const leftovers = leftoverEntries()
   removeRunRoot()
   const known = leftovers.filter((entry) => reportOnlyOwner(entry) !== undefined)
@@ -185,8 +226,8 @@ export function runTestTempRootTeardown(): void {
   if (known.length > 0) reportKnownLeaks(known)
   if (unexpected.length === 0) return
   throw new Error(
-    `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). `
-      + "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n"
-      + unexpected.map((entry) => `  ${entry}`).join("\n"),
+    `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). ` +
+      "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n" +
+      unexpected.map((entry) => `  ${entry}`).join("\n"),
   )
 }

@@ -4,18 +4,32 @@ import { getSessionAgent, handedBackSyncSessions } from "../../features/claude-c
 import { normalizeSDKResponse } from "../../shared"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { log } from "../../shared/logger"
-import { latestAssistantTurnBlocksInternalPrompt } from "@oh-my-opencode/utils/prompt-async-gate/pending-tool-turn"
+import {
+  getAbortWindowElapsedMs,
+  getTranscriptContinuationSkipReason,
+  type TranscriptContinuationSkipReason,
+} from "../shared/idle-continuation-guards"
 
-import { isLastAssistantMessageAborted } from "./abort-detection"
 import { acknowledgeCompactionGuard, isCompactionGuardActive } from "./compaction-guard"
-import { ABORT_WINDOW_MS, CONTINUATION_COOLDOWN_MS, DEFAULT_SKIP_AGENTS, FAILURE_RESET_WINDOW_MS, HOOK_NAME, MAX_CONSECUTIVE_FAILURES } from "./constants"
+import {
+  CONTINUATION_COOLDOWN_MS,
+  DEFAULT_SKIP_AGENTS,
+  FAILURE_RESET_WINDOW_MS,
+  HOOK_NAME,
+  MAX_CONSECUTIVE_FAILURES,
+} from "./constants"
 import { startCountdown } from "./countdown"
-import { hasUnansweredQuestion } from "./pending-question-detection"
 import { resolveLatestMessageInfo } from "./resolve-message-info"
 import type { SessionStateStore } from "./session-state"
 import { shouldStopForStagnation } from "./stagnation-detection"
 import { getIncompleteCount } from "./todo"
 import type { MessageWithInfo, ResolvedMessageInfo, Todo } from "./types"
+
+const TRANSCRIPT_SKIP_LOG_MESSAGES: Record<TranscriptContinuationSkipReason, string> = {
+  "last-assistant-aborted": "last assistant message was aborted (API fallback)",
+  "pending-question": "pending question awaiting user response",
+  "pending-internal-response": "pending internal continuation response",
+}
 
 export async function handleSessionIdle(args: {
   ctx: PluginInput
@@ -40,7 +54,10 @@ export async function handleSessionIdle(args: {
   const observedCompactionEpoch = state.recentCompactionEpoch
 
   if (state.allTodosCompletedAt) {
-    log(`[${HOOK_NAME}] Skipped: all todos were already completed`, { sessionID, allTodosCompletedAt: state.allTodosCompletedAt })
+    log(`[${HOOK_NAME}] Skipped: all todos were already completed`, {
+      sessionID,
+      allTodosCompletedAt: state.allTodosCompletedAt,
+    })
     return
   }
 
@@ -65,23 +82,26 @@ export async function handleSessionIdle(args: {
   }
 
   if (state.unrecoverableErrorDetected) {
-    log(`[${HOOK_NAME}] Skipped: non-retryable request error detected, re-injecting would rebuild the same request`, { sessionID })
+    log(`[${HOOK_NAME}] Skipped: non-retryable request error detected, re-injecting would rebuild the same request`, {
+      sessionID,
+    })
     return
   }
 
   if (state.abortDetectedAt) {
-    const timeSinceAbort = Date.now() - state.abortDetectedAt
-    if (timeSinceAbort < ABORT_WINDOW_MS) {
+    const timeSinceAbort = getAbortWindowElapsedMs(state.abortDetectedAt, Date.now())
+    state.abortDetectedAt = undefined
+    if (timeSinceAbort !== undefined) {
       log(`[${HOOK_NAME}] Skipped: abort detected via event ${timeSinceAbort}ms ago`, { sessionID })
-      state.abortDetectedAt = undefined
       return
     }
-    state.abortDetectedAt = undefined
   }
 
   const hasRunningBgTasks = backgroundManager
-    ? backgroundManager.getTasksByParentSession(sessionID).some((task: { status: string }) => task.status === "running" || task.status === "pending")
-      || backgroundManager.hasPendingParentWake?.(sessionID) === true
+    ? backgroundManager
+        .getTasksByParentSession(sessionID)
+        .some((task: { status: string }) => task.status === "running" || task.status === "pending") ||
+      backgroundManager.hasPendingParentWake?.(sessionID) === true
     : false
 
   if (hasRunningBgTasks) {
@@ -96,16 +116,9 @@ export async function handleSessionIdle(args: {
       query: { directory: ctx.directory },
     })
     prefetchedMessages = normalizeSDKResponse(messagesResp, [] as MessageWithInfo[])
-    if (isLastAssistantMessageAborted(prefetchedMessages)) {
-      log(`[${HOOK_NAME}] Skipped: last assistant message was aborted (API fallback)`, { sessionID })
-      return
-    }
-    if (hasUnansweredQuestion(prefetchedMessages)) {
-      log(`[${HOOK_NAME}] Skipped: pending question awaiting user response`, { sessionID })
-      return
-    }
-    if (latestAssistantTurnBlocksInternalPrompt(prefetchedMessages)) {
-      log(`[${HOOK_NAME}] Skipped: pending internal continuation response`, { sessionID })
+    const transcriptSkipReason = getTranscriptContinuationSkipReason(prefetchedMessages)
+    if (transcriptSkipReason !== undefined) {
+      log(`[${HOOK_NAME}] Skipped: ${TRANSCRIPT_SKIP_LOG_MESSAGES[transcriptSkipReason]}`, { sessionID })
       return
     }
   } catch (error) {
@@ -144,23 +157,32 @@ export async function handleSessionIdle(args: {
   }
 
   if (
-    state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES
-    && state.lastInjectedAt
-    && Date.now() - state.lastInjectedAt >= FAILURE_RESET_WINDOW_MS
+    state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES &&
+    state.lastInjectedAt &&
+    Date.now() - state.lastInjectedAt >= FAILURE_RESET_WINDOW_MS
   ) {
     state.consecutiveFailures = 0
-    log(`[${HOOK_NAME}] Reset consecutive failures after recovery window`, { sessionID, failureResetWindowMs: FAILURE_RESET_WINDOW_MS })
+    log(`[${HOOK_NAME}] Reset consecutive failures after recovery window`, {
+      sessionID,
+      failureResetWindowMs: FAILURE_RESET_WINDOW_MS,
+    })
   }
 
   if (state.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-    log(`[${HOOK_NAME}] Skipped: max consecutive failures reached`, { sessionID, consecutiveFailures: state.consecutiveFailures })
+    log(`[${HOOK_NAME}] Skipped: max consecutive failures reached`, {
+      sessionID,
+      consecutiveFailures: state.consecutiveFailures,
+    })
     return
   }
 
-  const effectiveCooldown =
-    CONTINUATION_COOLDOWN_MS * 2 ** Math.min(state.consecutiveFailures, 5)
+  const effectiveCooldown = CONTINUATION_COOLDOWN_MS * 2 ** Math.min(state.consecutiveFailures, 5)
   if (state.lastInjectedAt && Date.now() - state.lastInjectedAt < effectiveCooldown) {
-    log(`[${HOOK_NAME}] Skipped: cooldown active`, { sessionID, effectiveCooldown, consecutiveFailures: state.consecutiveFailures })
+    log(`[${HOOK_NAME}] Skipped: cooldown active`, {
+      sessionID,
+      effectiveCooldown,
+      consecutiveFailures: state.consecutiveFailures,
+    })
     return
   }
 
@@ -187,7 +209,9 @@ export async function handleSessionIdle(args: {
     resolvedInfo = { ...resolvedInfo, agent: sessionAgent }
   }
 
-  const acknowledgedCompaction = resolvedInfo?.agent ? acknowledgeCompactionGuard(state, observedCompactionEpoch) : false
+  const acknowledgedCompaction = resolvedInfo?.agent
+    ? acknowledgeCompactionGuard(state, observedCompactionEpoch)
+    : false
   const compactionGuardActive = isCompactionGuardActive(state, Date.now())
 
   log(`[${HOOK_NAME}] Agent check`, {
@@ -201,7 +225,7 @@ export async function handleSessionIdle(args: {
   })
 
   const resolvedAgentName = resolvedInfo?.agent
-  if (resolvedAgentName && skipAgents.some(s => getAgentConfigKey(s) === getAgentConfigKey(resolvedAgentName))) {
+  if (resolvedAgentName && skipAgents.some((s) => getAgentConfigKey(s) === getAgentConfigKey(resolvedAgentName))) {
     log(`[${HOOK_NAME}] Skipped: agent in skipAgents list`, { sessionID, agent: resolvedAgentName })
     return
   }
@@ -210,7 +234,11 @@ export async function handleSessionIdle(args: {
     return
   }
   if (compactionGuardActive) {
-    log(`[${HOOK_NAME}] Skipped: compaction guard still armed for current epoch`, { sessionID, observedCompactionEpoch, currentCompactionEpoch: state.recentCompactionEpoch })
+    log(`[${HOOK_NAME}] Skipped: compaction guard still armed for current epoch`, {
+      sessionID,
+      observedCompactionEpoch,
+      currentCompactionEpoch: state.recentCompactionEpoch,
+    })
     return
   }
 
@@ -219,11 +247,7 @@ export async function handleSessionIdle(args: {
     return
   }
 
-  const progressUpdate = sessionStateStore.trackContinuationProgress(
-    sessionID,
-    incompleteCount,
-    todos,
-  )
+  const progressUpdate = sessionStateStore.trackContinuationProgress(sessionID, incompleteCount, todos)
   if (state.continuationBlockReason) {
     log(`[${HOOK_NAME}] Skipped: continuation paused at turn boundary`, {
       sessionID,

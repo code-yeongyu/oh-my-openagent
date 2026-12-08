@@ -11,12 +11,12 @@ Use the `task` tool. A single spawn needs `prompt` plus exactly one of `category
 - `run_in_background: false` (default) waits and returns the child's final response inline.
 - `run_in_background: true` returns a task id (prefixed `st_`) immediately so you can keep working and check back later.
 - `name` gives the child a stable, human-friendly handle within the session so you can steer it by name instead of id.
-- `model` is valid only with `subagent_type`; category-routed tasks reject it and resolve their model from category config. `load_skills` prepends named SKILL.md content to the child prompt.
+- `model` is valid only with `subagent_type` naming a custom agent from your omo.json. Category-routed tasks reject it and resolve their model from category config. The builtin agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`, `omo-native-code-reviewer`, `omo-native-qa-executor`, `omo-native-gate-reviewer`) also reject it with `agent_with_model`, because a call-site model would replace their designated chain; change one with `agents.<name>.model` or `agents.<name>.models` in omo.json. `load_skills` prepends named SKILL.md content to the child prompt.
 - `subagent_type` must name a loaded agent. A name that is unknown or disabled fails with `unknown_target` listing the available agents; it is never resolved as a category of the same name, so `task(subagent_type="architect")` fails instead of quietly returning the `architect` category's model. Pass `category: "architect"` when a category is what you want.
 
 To continue an existing child with full context instead of spawning a new one, use `task_send` with `to` set to the child id or name.
 
-For fanout, pass `tasks:[...]` instead of the top-level `prompt`/target fields. Each item chooses its own `category` or `subagent_type` and may set `name` and `load_skills`; `model` is available only to items routed by `subagent_type`:
+For fanout, pass `tasks:[...]` instead of the top-level `prompt`/target fields. Each item chooses its own `category` or `subagent_type` and may set `name` and `load_skills`; `model` is available only to items routed by `subagent_type` to a custom agent:
 
 ```jsonc
 {
@@ -96,6 +96,27 @@ Named teams come from the project `teams` block in `omo.json` or `<project>/.omo
 `task_send` appends each team message to the recipient's durable inbox and returns immediately. Inbox pollers reserve unread messages and inject them into the recipient session; member delivery uses `pi.sendMessage` with steer delivery, while the lead poller queues the same injection-driven notification path. Each member process polls its own inbox; the lead adapter polls only teams whose persisted `leadSessionId` belongs to the current session. Lead polling runs on session start and every second while the parent is idle or streaming, and pauses during compaction, session switching, and shutdown.
 
 There is no `team_wait` tool. When the next step depends on a reply, send with `task_send`, end the turn, and let the steered team-message notification resume the conversation when the reply arrives. Durable reservation and processed-message state prevent an inbox message from being lost during delivery or restart reconciliation.
+
+## Nesting depth and independent verification
+
+A child cannot spawn children of its own by default: `task.max_depth` is `1`, so a spawn from a child fails with an error containing `depth 2, beyond max_depth 1`. This keeps the delegation tree flat. Every child, its cost and its result stay visible to the session that started the work, and a worker cannot quietly turn itself into an orchestrator.
+
+When a worker's result should be checked independently (a source comparison, a second read of a diff, a review), the parent starts the verifier as a sibling:
+
+1. The parent spawns the worker and waits for its completion notification.
+2. The parent spawns a read-only verifier (for example `explore`, or a review category) with the worker's result as input: pass the worker's task id, the files it changed, or its output. Do not paste a summary of what the worker claims.
+3. The parent compares the two results and decides. If the verifier finds a problem, the parent steers the worker with `task_send` or starts a fix.
+
+The verifier never sees the worker's reasoning, only its output and the repository. That separation is what makes the check independent. A worker that asked its own child to verify it would choose what that child sees.
+
+If a deeper tree is genuinely needed, use the narrowest control that fits. Both are read from the agent being **started**, not from the agent that starts it (see the [`agents` reference](../reference/omo-json.md#agents)):
+
+- `agents.<name>.max_depth` lets that one agent run deeper than the session limit, whichever agent starts it. The session value stays as it is for every other agent.
+- An agent whose own `allowed_subagents` lists its own name may be started past the depth limit by any parent.
+
+For in-process children (always the case for the curated read-only agents such as `explore` and `librarian`, and for the ulw plan reviewers), the runner adds a fixed cap of one level past `task.max_depth`. So neither setting can take an in-process child deeper than `task.max_depth + 1`; with the default of 1, a child at depth 3 is refused even when the setting admits it.
+
+Raising `task.max_depth` (see the [`task` reference](../reference/omo-json.md#task)) is the last resort. It applies to every agent in the session, so any worker can then start its own children: the tree gets deeper, cost and running work spread across levels the session that started the work no longer sees directly, and a worker can again verify itself.
 
 ## Configuration
 

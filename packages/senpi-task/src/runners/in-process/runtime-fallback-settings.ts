@@ -43,9 +43,10 @@ export function createRuntimeFallbackSettings(
   }
   const global = withoutChildOwnedRetry(source.getGlobalSettings(), retryOverride)
   const project = withoutChildOwnedRetry(source.getProjectSettings(), retryOverride)
-  const policy = selectedModel === undefined
-    ? { modelFallback: false }
-    : designatedFallbackProfile(selectedModel, (fallbackModels ?? []).map(modelSelector))
+  const policy =
+    selectedModel === undefined
+      ? { modelFallback: false }
+      : designatedFallbackProfile(selectedModel, (fallbackModels ?? []).map(modelSelector))
   const childGlobal: SettingsSnapshot = {
     ...global,
     retry: {
@@ -53,17 +54,30 @@ export function createRuntimeFallbackSettings(
       ...retryOverride,
       modelFallback: policy.modelFallback,
       ...("fallbackChains" in policy
-        ? { fallbackChains: Object.fromEntries(Object.entries(policy.fallbackChains).map(([key, chain]) => [key, [...chain]])) }
+        ? {
+            fallbackChains: Object.fromEntries(
+              Object.entries(policy.fallbackChains).map(([key, chain]) => [key, [...chain]]),
+            ),
+          }
         : {}),
     },
   }
-  return manager.fromStorage(new SnapshotSettingsStorage(childGlobal, project))
+  // The child holds the caller's decision, never the engine's default: a manager given none is trusted on older senpi
+  // and untrusted since senpi#8334, and either default would be wrong for one side (project MCP, hooks, packages).
+  return manager.fromStorage(new SnapshotSettingsStorage(childGlobal, project), {
+    projectTrusted: caller.projectTrusted,
+  })
 }
 
 // A project layer merges over global, so a child-owned key left there would beat the child's value.
 function withoutChildOwnedRetry(settings: SettingsSnapshot, retryOverride: ChildRetryOverride): SettingsSnapshot {
   if (settings.retry === undefined) return settings
-  const { modelFallback: _modelFallback, fallbackChains: _fallbackChains, fallbackRevertPolicy: _revertPolicy, ...rest } = settings.retry
+  const {
+    modelFallback: _modelFallback,
+    fallbackChains: _fallbackChains,
+    fallbackRevertPolicy: _revertPolicy,
+    ...rest
+  } = settings.retry
   const kept = Object.fromEntries(Object.entries(rest).filter(([key]) => !(key in retryOverride)))
   return { ...settings, retry: kept }
 }

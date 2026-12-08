@@ -29,13 +29,17 @@ const PACKED_ARTIFACTS = [
   "plugin/extensions/omo.js",
   "plugin/extensions/gateway-store-worker.mjs",
   "plugin/extensions/omo-device-account.js",
+  "plugin/extensions/omo-memory-sync-rpc.js",
   "plugin/extensions/omo-feedback.js",
   "plugin/skills-conditional/x-search/SKILL.md",
   "plugin/runtime/lsp-daemon/dist/cli.js",
   "plugin/runtime/ast-grep-mcp/cli.js",
   "plugin/runtime/dag/sdk.js",
   "plugin/runtime/agent-toolkit-sdk/sdk.js",
+  "plugin/runtime/bunshin-ts/sdk.js",
   "plugin/runtime/thread-sdk/sdk.js",
+  "plugin/runtime/omo-sdk/sdk.js",
+  "plugin/runtime/omo-sdk/stamp.json",
   "plugin/runtime/category-coverage/index.js",
   "plugin/runtime/category-coverage/assets.generated.json",
   "plugin/runtime/task-config/index.js",
@@ -57,6 +61,12 @@ interface VerifierRun {
   readonly exitCode: number
   readonly output: string
 }
+
+// The SDK runtime files' stamp.json lists the chunks they share (#15857); a fixture without its own lists none.
+const SDK_STAMP = "plugin/runtime/omo-sdk/stamp.json"
+const SDK_CHUNK = "plugin/runtime/omo-sdk/chunk-abc123xy-AAAAAAAAAAAAAAAA.js"
+const stampListing = (...chunks: string[]): string =>
+  `${JSON.stringify({ stamp: "fixture", chunks: chunks.map((path) => path.split("/").at(-1)) })}\n`
 
 function writeFixtureFile(packageDir: string, relativePath: string, content: string): void {
   const target = join(packageDir, relativePath)
@@ -87,7 +97,11 @@ function runVerifierOnPayload(
       "utf8",
     )
     for (const relativePath of payloadPaths) {
-      writeFixtureFile(packageDir, relativePath, contents[relativePath] ?? "// fixture\n")
+      writeFixtureFile(
+        packageDir,
+        relativePath,
+        contents[relativePath] ?? (relativePath === SDK_STAMP ? stampListing() : "// fixture\n"),
+      )
       const mode = options.modes?.[relativePath]
       if (mode !== undefined) chmodSync(join(packageDir, relativePath), mode)
     }
@@ -112,13 +126,47 @@ function skillPaths(count: number): string[] {
 
 describe("omo-ai payload verifier", () => {
   test("#given a payload missing only the agent toolkit SDK #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([...PACKED_ARTIFACTS.filter(path => path !== "plugin/runtime/agent-toolkit-sdk/sdk.js"), ...skillPaths(PACKED_SKILL_COUNT)])
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/agent-toolkit-sdk/sdk.js"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
     expect(run.exitCode).toBe(1)
     expect(run.output).toContain("missing artifact: plugin/runtime/agent-toolkit-sdk/sdk.js")
   })
 
+  test("#given a payload missing only the omo SDK #when verified #then it fails naming that artifact", () => {
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/omo-sdk/sdk.js"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
+    expect(run.exitCode).toBe(1)
+    expect(run.output).toContain("missing artifact: plugin/runtime/omo-sdk/sdk.js")
+  })
+
+  // #15857: a chunk the SDK runtime files import is named only in the packed stamp.json; each one must ship.
+  test("#given a packed stamp.json listing a shared chunk #when the chunk is packed, absent, or empty #then only the packed chunk passes", () => {
+    const payload = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)]
+    const listed = { [SDK_STAMP]: stampListing(SDK_CHUNK) }
+    expect(runVerifierOnPayload([...payload, SDK_CHUNK], listed).exitCode).toBe(0)
+    const absent = runVerifierOnPayload(payload, listed)
+    expect(absent.output).toContain(`missing artifact: ${SDK_CHUNK}`)
+    const empty = runVerifierOnPayload([...payload, SDK_CHUNK], { ...listed, [SDK_CHUNK]: "" })
+    expect(empty.output).toContain(`empty artifact: ${SDK_CHUNK}`)
+  })
+
+  test("#given a payload whose thread SDK is packed empty #when verified #then it fails naming that artifact", () => {
+    const run = runVerifierOnPayload([...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)], {
+      "plugin/runtime/thread-sdk/sdk.js": "",
+    })
+    expect(run.exitCode).toBe(1)
+    expect(run.output).toContain("empty artifact: plugin/runtime/thread-sdk/sdk.js")
+  })
+
   test("#given a payload missing only the device-account extension #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([...PACKED_ARTIFACTS.filter(path => path !== "plugin/extensions/omo-device-account.js"), ...skillPaths(PACKED_SKILL_COUNT)])
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/extensions/omo-device-account.js"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
     expect(run.exitCode).toBe(1)
     expect(run.output).toContain("missing artifact: plugin/extensions/omo-device-account.js")
   })
@@ -132,17 +180,41 @@ describe("omo-ai payload verifier", () => {
       expect(run.exitCode).toBe(1)
     })
 
-    test.skipIf(process.platform === "win32")("#when the helper is packed without u+x #then it fails on the execute bit", () => {
-      const run = runVerifierOnPayload([...complete, KEYCHAIN_HELPER], {}, { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o644 } })
-      expect(run.output).toContain(`not executable (u+x): ${KEYCHAIN_HELPER}`)
-      expect(run.exitCode).toBe(1)
-    })
+    test.skipIf(process.platform === "win32")(
+      "#when the helper is packed without u+x #then it fails on the execute bit",
+      () => {
+        const run = runVerifierOnPayload(
+          [...complete, KEYCHAIN_HELPER],
+          {},
+          { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o644 } },
+        )
+        expect(run.output).toContain(`not executable (u+x): ${KEYCHAIN_HELPER}`)
+        expect(run.exitCode).toBe(1)
+      },
+    )
 
     test.skipIf(process.platform === "win32")("#when the helper is packed with mode 0755 #then it passes", () => {
-      const run = runVerifierOnPayload([...complete, KEYCHAIN_HELPER], {}, { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } })
+      const run = runVerifierOnPayload(
+        [...complete, KEYCHAIN_HELPER],
+        {},
+        { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } },
+      )
       expect(run.output).not.toContain(KEYCHAIN_HELPER)
       expect(run.exitCode).toBe(0)
     })
+
+    test.skipIf(process.platform === "win32")(
+      "#when the helper is packed empty with mode 0755 #then it fails as empty",
+      () => {
+        const run = runVerifierOnPayload(
+          [...complete, KEYCHAIN_HELPER],
+          { [KEYCHAIN_HELPER]: "" },
+          { args: ["--release"], modes: { [KEYCHAIN_HELPER]: 0o755 } },
+        )
+        expect(run.output).toContain(`empty artifact: ${KEYCHAIN_HELPER}`)
+        expect(run.exitCode).toBe(1)
+      },
+    )
 
     test("#when the PR lane verifies without --release #then the helper is not required", () => {
       const run = runVerifierOnPayload(complete)
@@ -152,7 +224,10 @@ describe("omo-ai payload verifier", () => {
   })
 
   test("#given a payload missing only the omo daemon task-config runtime #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([...PACKED_ARTIFACTS.filter(path => path !== "plugin/runtime/task-config/index.js"), ...skillPaths(PACKED_SKILL_COUNT)])
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/task-config/index.js"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
     expect(run.exitCode).toBe(1)
     expect(run.output).toContain("missing artifact: plugin/runtime/task-config/index.js")
   })
@@ -198,10 +273,14 @@ describe("omo-ai payload verifier", () => {
       const bundle = "plugin/runtime/dag/library.js"
       const payload = [...PACKED_ARTIFACTS, bundle, ...skillPaths(PACKED_SKILL_COUNT)]
 
-      const run = runVerifierOnPayload(payload, { [bundle]: MINIFIED_SIBLING_READ.replace("assets.generated.json", "library-data.json") })
+      const run = runVerifierOnPayload(payload, {
+        [bundle]: MINIFIED_SIBLING_READ.replace("assets.generated.json", "library-data.json"),
+      })
 
       expect(run.output).not.toContain("missing artifact:")
-      expect(run.output).toContain(`missing sibling asset: ${bundle} reads plugin/runtime/dag/library-data.json, which is not packed`)
+      expect(run.output).toContain(
+        `missing sibling asset: ${bundle} reads plugin/runtime/dag/library-data.json, which is not packed`,
+      )
       expect(run.exitCode).toBe(1)
     })
   })

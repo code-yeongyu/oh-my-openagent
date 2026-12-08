@@ -6,7 +6,7 @@ type RemoteMcpConfig = {
   readonly oauth: false
 }
 
-export function createContext7Config(env: Record<string, string | undefined> = process.env): RemoteMcpConfig {
+function createContext7Config(env: Record<string, string | undefined> = process.env): RemoteMcpConfig {
   const context7ApiKey = normalizeContext7ApiKey(env.CONTEXT7_API_KEY)
 
   return {
@@ -24,7 +24,11 @@ function normalizeContext7ApiKey(value: string | undefined): string | null {
 }
 
 function isPlaceholderContext7ApiKey(value: string): boolean {
-  const normalized = value.trim().toLowerCase().replace(/[<>"'`]/g, "").replace(/[\s_-]+/g, " ")
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[<>"'`]/g, "")
+    .replace(/[\s_-]+/g, " ")
   return normalized.length === 0 || normalized === "your api key"
 }
 

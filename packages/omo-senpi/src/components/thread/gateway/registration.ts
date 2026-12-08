@@ -27,12 +27,24 @@ export type SenpiWakeEvent = Parameters<RegisterControlEndpointOptions["drain"]>
 export type SessionControlActionsPort = {
   readonly registerControlEndpoint: SessionControlRegistrar
   readonly admissionGate: () => SessionAdmissionGate
-  readonly admitExternalMessage: (input: AdmitExternalMessageInput) => { readonly kind: ExternalAdmissionKind; readonly turn_epoch: number }
+  readonly admitExternalMessage: (input: AdmitExternalMessageInput) => {
+    readonly kind: ExternalAdmissionKind
+    readonly turn_epoch: number
+  }
   readonly listAdmittedDeliveries: () => { readonly pending: readonly string[]; readonly emitted: readonly string[] }
   readonly persistHeaderNow: () => Promise<void>
+  /** senpi with reserved turns (#15871) only; an older engine leaves both out and follow-ups keep their old path. */
+  readonly reserveTurnsThrough?: (epoch: number) => void
+  readonly restoreTurnEpoch?: (epoch: number) => void
 }
 
-const CONTROL_METHODS = ["registerControlEndpoint", "admissionGate", "admitExternalMessage", "listAdmittedDeliveries", "persistHeaderNow"] as const
+const CONTROL_METHODS = [
+  "registerControlEndpoint",
+  "admissionGate",
+  "admitExternalMessage",
+  "listAdmittedDeliveries",
+  "persistHeaderNow",
+] as const
 
 /** `pi.session` when the host exposes the whole control surface; `undefined` on every engine that predates it. */
 export function sessionControlOf(pi: unknown): SessionControlActionsPort | undefined {
@@ -41,11 +53,24 @@ export function sessionControlOf(pi: unknown): SessionControlActionsPort | undef
   if (typeof session !== "object" || session === null) return undefined
   const surface = session as Record<string, unknown>
   if (!CONTROL_METHODS.every((method) => typeof surface[method] === "function")) return undefined
+  const reserve = surface.reserveTurnsThrough
+  const restore = surface.restoreTurnEpoch
+  const reservedTurns =
+    typeof reserve === "function" && typeof restore === "function"
+      ? {
+          reserveTurnsThrough: (epoch: number) => (reserve as (epoch: number) => void).call(session, epoch),
+          restoreTurnEpoch: (epoch: number) => (restore as (epoch: number) => void).call(session, epoch),
+        }
+      : {}
   return {
-    registerControlEndpoint: (options) => (surface.registerControlEndpoint as SessionControlActionsPort["registerControlEndpoint"]).call(session, options),
+    ...reservedTurns,
+    registerControlEndpoint: (options) =>
+      (surface.registerControlEndpoint as SessionControlActionsPort["registerControlEndpoint"]).call(session, options),
     admissionGate: () => (surface.admissionGate as SessionControlActionsPort["admissionGate"]).call(session),
-    admitExternalMessage: (input) => (surface.admitExternalMessage as SessionControlActionsPort["admitExternalMessage"]).call(session, input),
-    listAdmittedDeliveries: () => (surface.listAdmittedDeliveries as SessionControlActionsPort["listAdmittedDeliveries"]).call(session),
+    admitExternalMessage: (input) =>
+      (surface.admitExternalMessage as SessionControlActionsPort["admitExternalMessage"]).call(session, input),
+    listAdmittedDeliveries: () =>
+      (surface.listAdmittedDeliveries as SessionControlActionsPort["listAdmittedDeliveries"]).call(session),
     persistHeaderNow: () => (surface.persistHeaderNow as SessionControlActionsPort["persistHeaderNow"]).call(session),
   }
 }
@@ -61,7 +86,8 @@ export type ControlSession = {
 export function controlSessionOf(eventCtx: unknown): ControlSession | undefined {
   if (typeof eventCtx !== "object" || eventCtx === null) return undefined
   const context = eventCtx as { readonly sessionManager?: unknown; readonly isIdle?: unknown; readonly ui?: unknown }
-  const manager = context.sessionManager as { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
+  const manager = context.sessionManager as
+    { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
   if (typeof manager?.getSessionId !== "function") return undefined
   const durableId: unknown = manager.getSessionId.call(manager)
   if (typeof durableId !== "string" || durableId.length === 0) return undefined
@@ -96,6 +122,15 @@ export function hostInstanceOf(pi: unknown): string | undefined {
   return typeof instance === "string" && instance.length > 0 ? instance : undefined
 }
 
+/** The public socket of the senpi host a session runs in (`pi.sessionContext.host_socket`); `undefined` in a terminal. */
+export function hostSocketOf(pi: unknown): string | undefined {
+  if (typeof pi !== "object" || pi === null) return undefined
+  const context = (pi as { readonly sessionContext?: unknown }).sessionContext
+  if (typeof context !== "object" || context === null) return undefined
+  const socket = (context as { readonly host_socket?: unknown }).host_socket
+  return typeof socket === "string" && socket.length > 0 ? socket : undefined
+}
+
 export type ControlEndpointRegistrantOptions = {
   readonly control: SessionControlActionsPort
   readonly agentDir: () => string
@@ -103,12 +138,8 @@ export type ControlEndpointRegistrantOptions = {
   readonly runtimeInstance?: string
   /** The component's store, shared with the thread tools; the registrant then neither opens nor disposes one. */
   readonly store?: GatewayStore
-  /**
-   * Awaited before the drain pass of a wake another process asked for (a `wake` command): the edge
-   * on which the session learns of work written outside it, such as a completion armed from the CLI.
-   * Ordinary edges (idle, submission, the inbox watcher) never call it.
-   */
-  readonly onCommandWake?: (durableId: string) => Promise<void>
+  /** Whether a row's sending device is admitted now (#13037 5.6); absent, every row from another device waits. */
+  readonly admitIntake?: InboxDrainOptions["admitIntake"]
   readonly log?: (line: string) => void
   /** Test seams: the store to use, and drain options (clock, crash hooks, a foreign identity). */
   readonly _test?: {
@@ -122,12 +153,25 @@ export type ControlEndpointRegistrant = {
   readonly noteCompaction: (active: boolean) => void
   /** A question the session waits on for its answer opened (`waiting` true) or ended; the session's phase is `waiting_question` while any is open. */
   readonly noteQuestion: (id: string, waiting: boolean) => void
+  /**
+   * A run began: one pass records the session's turn id in the store at once (#15871), so a follow-up a sender queues
+   * during this run is promised an id above it, and the engine learns every id already promised.
+   */
+  readonly noteTurnStarted: () => void
   /** Disposes the registration first - senpi's clean exit asks `isSessionReferenced` then - and the store last. */
   readonly stop: () => Promise<void>
   readonly currentDrain: () => InboxDrain | undefined
 }
 
-const SENPI_REASONS: ReadonlySet<string> = new Set<WakeReason>(["idle", "submission", "draft_cleared", "command", "inbox", "emitted", "continue"])
+const SENPI_REASONS: ReadonlySet<string> = new Set<WakeReason>([
+  "idle",
+  "submission",
+  "draft_cleared",
+  "command",
+  "inbox",
+  "emitted",
+  "continue",
+])
 
 function drainEvent(event: SenpiWakeEvent): DrainWakeEvent {
   const reason = SENPI_REASONS.has(event.reason) ? (event.reason as WakeReason) : "inbox"
@@ -190,19 +234,36 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     }
     const agentDir = options.agentDir()
     // Creating the store opens nothing; its file is opened by its first operation, below.
-    store ??= createGatewayStore({ agentDir, ...(options.runtimeInstance === undefined ? {} : { runtimeInstance: options.runtimeInstance }) })
+    store ??= createGatewayStore({
+      agentDir,
+      ...(options.runtimeInstance === undefined ? {} : { runtimeInstance: options.runtimeInstance }),
+    })
     const runtime: SessionRuntimePort = {
-      phase: (): RuntimePhase => (compacting ? "compacting" : session.isIdle() ? "idle" : openQuestions.size > 0 ? "waiting_question" : "mid_turn"),
+      phase: (): RuntimePhase =>
+        compacting
+          ? "compacting"
+          : session.isIdle()
+            ? "idle"
+            : openQuestions.size > 0
+              ? "waiting_question"
+              : "mid_turn",
       admissionGate: () => control.admissionGate(),
       admitExternalMessage: (input) => control.admitExternalMessage(input),
       listAdmittedDeliveries: () => control.listAdmittedDeliveries(),
+      ...(control.reserveTurnsThrough === undefined || control.restoreTurnEpoch === undefined
+        ? {}
+        : { reserveTurnsThrough: control.reserveTurnsThrough, restoreTurnEpoch: control.restoreTurnEpoch }),
     }
+    const gate = store
     const drain = createInboxDrain({
       store,
       runtime,
       durableId: session.durableId,
       sessionPath: session.sessionPath,
       log,
+      // A3.1.5: while a carrier is opening this session under a live lease, the session's own drain admits nothing.
+      wakeGated: () => gate.woken.gated({ durable_id: session.durableId }),
+      ...(options.admitIntake === undefined ? {} : { admitIntake: options.admitIntake }),
       ...(session.notify === undefined ? {} : { notify: session.notify }),
       ...options._test?.drain,
     })
@@ -225,7 +286,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       inboxDir: gatewayInboxDirectory(agentDir, session.durableId),
       drain: async (event) => {
         if (retired || !(await holder) || retired) return { admitted: [] }
-        if (event.reason === "command" || event.reasons.includes("command")) await options.onCommandWake?.(session.durableId)
         return await drainOnce(event)
       },
       isSessionReferenced: () => drain.isSessionReferenced(),
@@ -233,21 +293,31 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     if (reply.status !== "registered") {
       retire()
       recorded(false)
-      if (reply.status === "failed") log(`thread gateway: the control endpoint for ${session.durableId} failed to register: ${reply.reason}`)
+      if (reply.status === "failed")
+        log(`thread gateway: the control endpoint for ${session.durableId} failed to register: ${reply.reason}`)
       return reply
     }
     const incarnation = randomUUID()
     try {
       await store.registerIncarnation({
-        durable_id: session.durableId, incarnation,
+        durable_id: session.durableId,
+        incarnation,
         endpoint: { socket: reply.socket, kind: endpointKindOf(reply.socket, []) },
       })
     } catch (error) {
       retire()
       recorded(false)
       const reason = error instanceof Error ? error.message : String(error)
-      log(`thread gateway: the session incarnation for ${session.durableId} could not be recorded, so the session is not registered: ${reason}`)
-      await reply.dispose().catch((disposal: unknown) => log(`thread gateway: the control endpoint for ${session.durableId} was not disposed: ${disposal instanceof Error ? disposal.message : String(disposal)}`))
+      log(
+        `thread gateway: the session incarnation for ${session.durableId} could not be recorded, so the session is not registered: ${reason}`,
+      )
+      await reply
+        .dispose()
+        .catch((disposal: unknown) =>
+          log(
+            `thread gateway: the control endpoint for ${session.durableId} was not disposed: ${disposal instanceof Error ? disposal.message : String(disposal)}`,
+          ),
+        )
       return { status: "failed", reason }
     }
     recorded(true)
@@ -263,6 +333,13 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     noteQuestion: (id, waiting) => {
       if (waiting) openQuestions.add(id)
       else openQuestions.delete(id)
+    },
+    noteTurnStarted: () => {
+      void active?.drain
+        .drain({ reason: "inbox" })
+        .catch((error: unknown) =>
+          log(`thread gateway: recording the turn of ${active?.durableId ?? "a session"} failed: ${String(error)}`),
+        )
     },
     stop: () =>
       serialized(async () => {

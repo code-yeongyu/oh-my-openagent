@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { readModelContextWindow, readModelPricing, selectRegistryFallbackModels } from "./registry-fallback"
+import { readModelPricing, selectRegistryFallbackModels } from "./registry-fallback"
 
 const priced = (provider: string, id: string, input: number, contextWindow = 200_000) => ({
   provider,
@@ -24,11 +24,7 @@ describe("selectRegistryFallbackModels", () => {
       const result = selectRegistryFallbackModels(available)
 
       // then
-      expect(result.map((entry) => entry.model)).toEqual([
-        "openai/cheapest",
-        "openai/middle",
-        "openai/fourth",
-      ])
+      expect(result.map((entry) => entry.model)).toEqual(["openai/cheapest", "openai/middle", "openai/fourth"])
     })
 
     test("#when two models share a price #then the larger context window breaks the tie", () => {
@@ -82,21 +78,8 @@ describe("selectRegistryFallbackModels", () => {
       const result = selectRegistryFallbackModels(available)
 
       // then
-      expect(result.map((entry) => entry.model)).toEqual([
-        "cloud/billed",
-        "local/swift-flash",
-        "local/heavyweight",
-      ])
+      expect(result.map((entry) => entry.model)).toEqual(["cloud/billed", "local/swift-flash", "local/heavyweight"])
     })
-  })
-})
-
-describe("readModelContextWindow", () => {
-  test("#given registry entries #when read #then only a numeric context window survives", () => {
-    expect(readModelContextWindow({ contextWindow: 272_000 })).toBe(272_000)
-    expect(readModelContextWindow({ contextWindow: "272000" })).toBeUndefined()
-    expect(readModelContextWindow({})).toBeUndefined()
-    expect(readModelContextWindow(undefined)).toBeUndefined()
   })
 })
 

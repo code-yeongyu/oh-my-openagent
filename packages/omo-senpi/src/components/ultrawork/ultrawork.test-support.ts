@@ -33,6 +33,7 @@ export async function dispatchInput(
   source: unknown = "interactive",
   streamingBehavior?: unknown,
   eventCtx?: unknown,
+  attribution?: unknown,
 ): Promise<InputDispatchResult> {
   const [result] = await pi.dispatch(
     "input",
@@ -41,6 +42,7 @@ export async function dispatchInput(
       text,
       source,
       ...(streamingBehavior === undefined ? {} : { streamingBehavior }),
+      ...(attribution === undefined ? {} : { attribution }),
     },
     eventCtx,
   )
@@ -99,7 +101,11 @@ export function expectReminderMessage(pi: FakeExtensionAPI, index: number): void
 }
 
 /** The directive must ride in as ONE hidden custom message, never as rewritten user text. */
-export function expectHiddenInjection(pi: FakeExtensionAPI, result: unknown, expectedDeliverAs?: "steer" | "followUp"): void {
+export function expectHiddenInjection(
+  pi: FakeExtensionAPI,
+  result: unknown,
+  expectedDeliverAs?: "steer" | "followUp",
+): void {
   expect(result).toEqual({ action: "continue" })
   expect(pi.messages).toHaveLength(1)
 
