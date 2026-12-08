@@ -6,7 +6,8 @@ import type { TaskRecordStore } from "../store"
 import { describeRecordError, TaskRecordWriteError } from "../store/record-error"
 
 export function spawnFailureMessage(error: unknown): string {
-  const kind = error instanceof TaskRecordWriteError ? "spawn bookkeeping failed" : "unexpected spawn transition failure"
+  const kind =
+    error instanceof TaskRecordWriteError ? "spawn bookkeeping failed" : "unexpected spawn transition failure"
   return `${kind}: ${describeRecordError(error)}`
 }
 

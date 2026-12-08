@@ -37,10 +37,16 @@ export function createCompletionObservingStore(backing: TaskRecordStore, deps: C
     markSpawnFailed: (record, errorMessage) => {
       const before = backing.load(record.task_id)
       const failed = backing.markSpawnFailed(record, errorMessage)
-      if (before !== null && !TERMINAL_STATUSES.has(before.status)
-        && failed?.status === "error" && failed.parent_session_id === deps.currentSessionId?.()) {
+      if (
+        before !== null &&
+        !TERMINAL_STATUSES.has(before.status) &&
+        failed?.status === "error" &&
+        failed.parent_session_id === deps.currentSessionId?.()
+      ) {
         deps.notifier.notifyTerminal({
-          record: failed, parentState: deps.parentState(), runInBackground: deps.wasBackground(record.task_id),
+          record: failed,
+          parentState: deps.parentState(),
+          runInBackground: deps.wasBackground(record.task_id),
         })
         deps.onTerminal?.(failed)
       }

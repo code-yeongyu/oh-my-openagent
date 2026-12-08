@@ -83,7 +83,8 @@ export function createTaskRecordStore(
     },
     save(record) {
       const path = taskPath(stateDir, parseTaskId(record.task_id))
-      if (existsSync(spawnFailurePath(path))) throw new TaskRecordCollisionError({ taskId: parseTaskId(record.task_id), path })
+      if (existsSync(spawnFailurePath(path)))
+        throw new TaskRecordCollisionError({ taskId: parseTaskId(record.task_id), path })
       writeRecord(path, record, "create", platform, options)
       cacheSet(path)
     },
@@ -100,13 +101,19 @@ export function createTaskRecordStore(
       return withTaskRecordLock(path, () => {
         const fresh = readRecord(path)
         if (fresh === null) return null
-        if (fresh.host_pid !== record.host_pid || fresh.notification.run_epoch !== record.notification.run_epoch) return fresh
+        if (fresh.host_pid !== record.host_pid || fresh.notification.run_epoch !== record.notification.run_epoch)
+          return fresh
         if (fresh.status !== "pending" && fresh.status !== "running") return fresh
-        if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined) return fresh
+        if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined)
+          return fresh
         const timestamp = new Date().toISOString()
         const failed: TaskRecord = {
-          ...fresh, status: "error", residency_state: "disposed", error_message: errorMessage,
-          terminal_at: timestamp, updated_at: timestamp,
+          ...fresh,
+          status: "error",
+          residency_state: "disposed",
+          error_message: errorMessage,
+          terminal_at: timestamp,
+          updated_at: timestamp,
         }
         // The held target is never replaced or unlinked. Publish the complete terminal record at
         // a separate path through the SAME atomic writer, so readers never see a partial marker.
@@ -290,13 +297,20 @@ function readCached(path: string, cache: Map<string, CacheEntry>): TaskRecord | 
   }
 
   const hit = cache.get(path)
-  if (hit !== undefined && hit.selectedPath === selectedPath && hit.ino === stat.ino && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+  if (
+    hit !== undefined &&
+    hit.selectedPath === selectedPath &&
+    hit.ino === stat.ino &&
+    hit.mtimeMs === stat.mtimeMs &&
+    hit.size === stat.size
+  ) {
     return hit.record
   }
 
   const warnings: string[] = []
   const record = readSelectedRecord(selectedPath, warnings)
-  if (record !== null) cache.set(path, { selectedPath, record, ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size, warnings })
+  if (record !== null)
+    cache.set(path, { selectedPath, record, ino: stat.ino, mtimeMs: stat.mtimeMs, size: stat.size, warnings })
   return record
 }
 

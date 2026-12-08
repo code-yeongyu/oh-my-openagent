@@ -13,11 +13,11 @@ export function describeRecordError(error: unknown): string {
   if (!(error instanceof Error)) return sanitizePaths(String(error))
   const code = "code" in error ? String(error.code) : error.name
   const errno = "errno" in error ? ` errno=${String(error.errno)}` : ""
-  const path = "path" in error && typeof error.path === "string"
-    ? ` file=${basename(error.path.replaceAll("\\", "/"))}` : ""
+  const path =
+    "path" in error && typeof error.path === "string" ? ` file=${basename(error.path.replaceAll("\\", "/"))}` : ""
   return `${code}${errno}${path}: ${sanitizePaths(error.message)}`
 }
 
 function sanitizePaths(message: string): string {
-  return message.replace(/(?:[A-Za-z]:[\\/]|\/)[^\s"'<>]+/g, path => basename(path.replaceAll("\\", "/")))
+  return message.replace(/(?:[A-Za-z]:[\\/]|\/)[^\s"'<>]+/g, (path) => basename(path.replaceAll("\\", "/")))
 }

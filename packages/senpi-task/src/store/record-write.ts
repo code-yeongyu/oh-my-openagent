@@ -37,7 +37,13 @@ export class TaskRecordCollisionError extends Error {
   }
 }
 
-export function writeRecord(path: string, record: TaskRecord, mode: WriteRecordMode, platform: NodeJS.Platform, deps: RecordWriteDeps = {}): void {
+export function writeRecord(
+  path: string,
+  record: TaskRecord,
+  mode: WriteRecordMode,
+  platform: NodeJS.Platform,
+  deps: RecordWriteDeps = {},
+): void {
   mkdirSync(dirname(path), { recursive: true })
   const payload = JSON.stringify(toStorableTaskRecord(record))
   if (mode === "create") {
@@ -56,7 +62,12 @@ export function writeRecord(path: string, record: TaskRecord, mode: WriteRecordM
 }
 
 // Shared by task records and plain workpool data. Callers own the short record lock.
-export function atomicReplace(path: string, payload: string, platform: NodeJS.Platform = process.platform, deps: RecordWriteDeps = {}): void {
+export function atomicReplace(
+  path: string,
+  payload: string,
+  platform: NodeJS.Platform = process.platform,
+  deps: RecordWriteDeps = {},
+): void {
   mkdirSync(dirname(path), { recursive: true })
   // pid + random segment: two writers in one process (or a pid reused across a crash) never share
   // a temp name. Cleanup retries a held tmp without masking the write error.

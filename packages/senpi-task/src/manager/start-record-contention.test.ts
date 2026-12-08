@@ -23,25 +23,37 @@ test.each(["bookkeeping", "start"] as const)(
     const runner = new FakeRunner()
     const logs: string[] = []
     configureSharedSubunitLogger((message, data) => logs.push(`${message} ${JSON.stringify(data)}`))
-    const durableStore = createTaskRecordStore({ project_dir: project }, {
-      platform: "win32",
-      rename: (from, to) => {
-        attempts += 1
-        if (blocked && String(to).endsWith(".json") && (stage === "bookkeeping" || attempts > 1)) {
-          throw Object.assign(new Error("EPERM: rename '/Users/private-owner/state/held.json'"), {
-            code: "EPERM", errno: -4048, path: "/Users/private-owner/state/held.json",
-          })
-        }
-        renameSync(from, to)
+    const durableStore = createTaskRecordStore(
+      { project_dir: project },
+      {
+        platform: "win32",
+        rename: (from, to) => {
+          attempts += 1
+          if (blocked && String(to).endsWith(".json") && (stage === "bookkeeping" || attempts > 1)) {
+            throw Object.assign(new Error("EPERM: rename '/Users/private-owner/state/held.json'"), {
+              code: "EPERM",
+              errno: -4048,
+              path: "/Users/private-owner/state/held.json",
+            })
+          }
+          renameSync(from, to)
+        },
+        sleep: (ms) => {
+          elapsed += ms
+        },
       },
-      sleep: (ms) => { elapsed += ms },
-    })
+    )
     const store = {
       ...durableStore,
-      remove: () => { throw Object.assign(new Error("held target cannot be deleted"), { code: "EPERM" }) },
+      remove: () => {
+        throw Object.assign(new Error("held target cannot be deleted"), { code: "EPERM" })
+      },
     }
     const { manager } = makeManager({
-      project, store, inProcess: runner, config: settings({ default_concurrency: 1, max_depth: 1 }),
+      project,
+      store,
+      inProcess: runner,
+      config: settings({ default_concurrency: 1, max_depth: 1 }),
     })
 
     // when
@@ -59,16 +71,20 @@ test.each(["bookkeeping", "start"] as const)(
     expect(rendered).toContain("-4048")
     expect(rendered).toContain("held.json")
     expect(rendered).not.toContain("/Users/private-owner")
-    const failures = logs.filter(line => line.includes("spawn") && line.includes("EPERM"))
+    const failures = logs.filter((line) => line.includes("spawn") && line.includes("EPERM"))
     expect(failures).toHaveLength(1)
     expect(failures[0]).toContain("-4048")
     expect(failures[0]).toContain("held.json")
     expect(failures[0]).not.toContain("/Users/private-owner")
-    expect(createTaskRecordStore({ project_dir: project }).list().records.every(record => record.status !== "pending")).toBe(true)
+    expect(
+      createTaskRecordStore({ project_dir: project })
+        .list()
+        .records.every((record) => record.status !== "pending"),
+    ).toBe(true)
     expect(runner.handles.size).toBe(0)
     expect(manager.residentTaskIds()).toEqual([])
     expect(elapsed).toBeGreaterThanOrEqual(1_000)
-    expect(readdirSync(join(store.stateDir, "tasks")).filter(file => file.endsWith(".tmp"))).toEqual([])
+    expect(readdirSync(join(store.stateDir, "tasks")).filter((file) => file.endsWith(".tmp"))).toEqual([])
     blocked = false
     const next = await manager.start(baseSpec({ name: "held-record" }))
     expect(next.kind).toBe("started")
@@ -89,7 +105,10 @@ test.each(["launch", "refusal"] as const)(
     let claimedId = ""
     const store: TaskRecordStore = {
       ...inner,
-      save(record) { claimedId = record.task_id; inner.save(record) },
+      save(record) {
+        claimedId = record.task_id
+        inner.save(record)
+      },
       replace(record) {
         if (stage === "refusal") throw new Error("initial persistence fault")
         inner.replace(record)
@@ -107,7 +126,7 @@ test.each(["launch", "refusal"] as const)(
     expect(JSON.stringify(output)).toContain("transitions were not applied")
     expect(JSON.stringify(output)).toContain("unexpected")
     expect(inProcess.startedSpecs).toEqual([])
-    const failures = logs.filter(line => line.includes("transitions were not applied"))
+    const failures = logs.filter((line) => line.includes("transitions were not applied"))
     expect(failures).toHaveLength(1)
     expect(failures[0]).toContain("unexpected")
   },
@@ -122,7 +141,7 @@ test("#given a newer live child #when an old launch failure is fenced out #then 
     transition(taskId, transition) {
       if (intercept && transition.type === "start") {
         intercept = false
-        inner.mutate(taskId, record => ({ ...record, status: "running", child_session_id: "newer-child" }))
+        inner.mutate(taskId, (record) => ({ ...record, status: "running", child_session_id: "newer-child" }))
         throw Object.assign(new Error("obsolete write failed"), { code: "EPERM" })
       }
       return inner.transition(taskId, transition)
@@ -145,19 +164,25 @@ test("#given a queued child with a permanent start-write refusal #when capacity 
   // given
   const project = tempProject()
   let blockedId: string | undefined
-  const store = createTaskRecordStore({ project_dir: project }, {
-    platform: "win32",
-    rename: (from, to) => {
-      if (blockedId !== undefined && String(to).endsWith(`${blockedId}.json`)) {
-        throw Object.assign(new Error("synthetic held queued record"), { code: "EPERM" })
-      }
-      renameSync(from, to)
+  const store = createTaskRecordStore(
+    { project_dir: project },
+    {
+      platform: "win32",
+      rename: (from, to) => {
+        if (blockedId !== undefined && String(to).endsWith(`${blockedId}.json`)) {
+          throw Object.assign(new Error("synthetic held queued record"), { code: "EPERM" })
+        }
+        renameSync(from, to)
+      },
+      sleep: () => {},
     },
-    sleep: () => {},
-  })
+  )
   const runner = new FakeRunner()
   const { manager } = makeManager({
-    project, store, inProcess: runner, config: settings({ default_concurrency: 1, max_depth: 1 }),
+    project,
+    store,
+    inProcess: runner,
+    config: settings({ default_concurrency: 1, max_depth: 1 }),
   })
   const active = await manager.start(baseSpec())
   const queued = await manager.start(baseSpec({ run_in_background: true }))
@@ -180,7 +205,7 @@ test("#given a queued child with a permanent start-write refusal #when capacity 
     expect(manager.wasBackground(queued.task_id)).toBe(true)
     expect(manager.get(queued.task_id)?.residency_state).toBe("disposed")
     expect(manager.residentTaskIds()).not.toContain(queued.task_id)
-    expect(readdirSync(join(store.stateDir, "tasks")).filter(file => file.endsWith(".tmp"))).toEqual([])
+    expect(readdirSync(join(store.stateDir, "tasks")).filter((file) => file.endsWith(".tmp"))).toEqual([])
   } finally {
     clearTimeout(watchdog)
   }

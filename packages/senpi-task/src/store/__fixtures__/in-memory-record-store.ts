@@ -87,9 +87,11 @@ export function createInMemoryTaskRecordStore(stateDir: string): InMemoryTaskRec
     markSpawnFailed(record, errorMessage = "spawn bookkeeping failed") {
       const fresh = read(record.task_id)
       if (fresh === null) return null
-      if (fresh.host_pid !== record.host_pid || fresh.notification.run_epoch !== record.notification.run_epoch) return fresh
+      if (fresh.host_pid !== record.host_pid || fresh.notification.run_epoch !== record.notification.run_epoch)
+        return fresh
       if (fresh.status !== "pending" && fresh.status !== "running") return fresh
-      if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined) return fresh
+      if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined)
+        return fresh
       const timestamp = new Date().toISOString()
       const failed: TaskRecord = {
         ...fresh,
