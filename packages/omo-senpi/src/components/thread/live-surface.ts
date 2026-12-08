@@ -925,8 +925,12 @@ export function createLiveThreadSurface(
       await send("set_session_archived", { sessionId, archived }, durableId)
     }),
     // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-    setModel: preparesMutation((sessionId, provider, modelId, durableId) =>
-      send("set_model", { sessionId, provider, modelId, scope: "session" }, durableId),
+    setModel: preparesMutation((sessionId, provider, modelId, durableId, effectId) =>
+      send(
+        "set_model",
+        { sessionId, provider, modelId, scope: "session", ...(effectId === undefined ? {} : { effectId }) },
+        durableId,
+      ),
     ),
     getAvailableModels: async (sessionId) => {
       const { models } = await send<{ models: Awaited<ReturnType<ThreadHost["getAvailableModels"]>> }>(
@@ -1148,6 +1152,7 @@ export { createCliRemoteSurface } from "./remote/cli-remote-surface"
 export { claimCreatedAlias, listAcross, planCreate, renameAlias, withAlias } from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
 export { listCandidates } from "./tools/list-candidates"
+export { omoHarnesses } from "./tools/harnesses"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
@@ -1155,8 +1160,10 @@ export { createRelayControl } from "./control/relay-control"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
+export { setModelOn } from "./control/set-model"
 export { agentHolderMemory } from "./remote/holder-memory"
 export { closeLocated } from "./control/close-located"
+export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"
