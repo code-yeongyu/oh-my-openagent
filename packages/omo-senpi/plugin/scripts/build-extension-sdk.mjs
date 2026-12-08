@@ -288,8 +288,10 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
  * another Windows drive. The work directory's own name is unique per build, so the wrapper is matched by that name and
  * `entries/`, with separators normalised, never by a resolved-path prefix (#16421).
  */
-export const isSplitWrapperInput = (input, work) =>
-  input.replaceAll("\\", "/").includes(`/${basename(work)}/entries/`)
+export const isSplitWrapperInput = (input, work) => {
+  const portable = (path) => path.replaceAll("\\", "/")
+  return portable(input).includes(`/${portable(work).split("/").at(-1)}/entries/`)
+}
 
 export const sdkRuntimeStampPath = (outputs) => join(dirname(Object.values(outputs)[0]), "stamp.json")
 
