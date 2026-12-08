@@ -112,6 +112,28 @@ describe("installing the device service", () => {
       expect(existsSync(join(stateDir, "bin", PIN_VERSION))).toBe(false)
     })
 
+    test("a newer verified release installed while the pin downloads refuses the install as newer_installed, running nothing", async () => {
+      // given: a release roll writes a signed 1.5.0 into <state dir>/bin while this omo is still acquiring its 1.4.0 pin
+      const { options, runs, stateDir, key } = setup()
+      let published = false
+      const fetch: typeof options.fetch = async (url) => {
+        if (!published) {
+          published = true
+          installRelease(stateDir, buildRelease({ key, host: HOST, version: "1.5.0" }), "1.5.0")
+        }
+        return options.fetch(url)
+      }
+
+      // when
+      const outcome = await installDeviceService({ ...options, fetch })
+
+      // then
+      expect(published).toBe(true)
+      expect(outcome).toMatchObject({ ok: false, state: "newer_installed", reason: "newer_installed" })
+      expect(outcome.ok ? "" : outcome.action).toContain("1.5.0")
+      expect(runs).toEqual([])
+    })
+
     test.each([
       [
         "a tampered binary",
