@@ -398,6 +398,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       }
       const resetSession = (sessionId: string): void => {
         userActivity.reset(sessionId)
+        const identity = resolveContext(sessionId)
+        if (identity !== undefined) journalWiringFor(identity).release(sessionId)
       }
       const parts = {
         shutdownDrain,
