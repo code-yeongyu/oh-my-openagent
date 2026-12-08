@@ -27,7 +27,9 @@ export function storeCandidates(input: {
   return [
     ...input.registered,
     ...bundleCandidates(input.moduleUrl),
-    ...(new URL(input.moduleUrl).pathname.startsWith("/$bunfs/") ? [join(dirname(input.execPath), "omo-keychain")] : []),
+    ...(new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
+      ? [join(dirname(input.execPath), "omo-keychain")]
+      : []),
     ...machineCandidates(input.home),
   ]
 }
