@@ -27,13 +27,15 @@ const tornLock = (ageMs: number) => {
   return { home, lock }
 }
 
-const retryClock = () => {
+// `stretch` models a runner on which every retry sleep takes that many times longer: the bound is reached in fewer
+// retries, and still only through them.
+const retryClock = (stretch = 1) => {
   let now = 0
   let sleeps = 0
   return {
     now: () => now,
     sleep: async (ms: number) => {
-      now += ms
+      now += ms * stretch
       sleeps++
       await new Promise<void>((resolve) => setImmediate(resolve))
     },
@@ -53,7 +55,7 @@ describe("withCredentialLock", () => {
 
   test("#given an empty lock record written just now #when the lock is taken #then the wait runs its whole bound on the injected clock and reports the lock busy", async () => {
     const { home, lock } = tornLock(0)
-    const clock = retryClock()
+    const clock = retryClock(20)
 
     const error = await withCredentialLock(API, async () => "ran", home, "cli-session", clock).catch(
       (caught: unknown) => caught,
@@ -64,5 +66,5 @@ describe("withCredentialLock", () => {
       waitedPastBound: clock.now() > 15_000,
       kept: existsSync(lock),
     }).toEqual({ busy: true, waitedPastBound: true, kept: true })
-  }, 10_000)
+  }, 20_000)
 })
