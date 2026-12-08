@@ -89,6 +89,7 @@ const harness = (stateDir: string, overrides: Partial<BootstrapDependencies> = {
     },
     refresher: REFRESHER,
     agentDir: AGENT_DIR,
+    absenceRecheckMs: [0, 0, 0],
     ...overrides,
   }
   return { deps, calls, credentialReads: () => reads }
@@ -288,8 +289,47 @@ describe("device service bootstrap", () => {
       })
       expect(await bootstrapDeviceService(deps)).toMatchObject({ kind: "stopped", state: "service_degraded" })
       expect(calls.install).toBe(installs)
-      expect(ownerChecks).toBe(ownerRuns ? 2 : 1)
+      expect(ownerChecks).toBe(1)
     })
+
+  // omo#16092: one reset or refused connection is not proof that the service is gone. It is asked again across the
+  // absence window, and an endpoint that stays down is installed over only when relayd's own process no longer holds
+  // the state dir; installing over a running service fails on Windows on its locked program.
+  const refusing = (code: string, failures: number, calls: Harness["calls"], stateDir: string) => async () => {
+    calls.connect += 1
+    if (calls.connect <= failures) throw Object.assign(new Error(code), { code })
+    const service = await connectDeviceService({ version: REFRESHER.version, stateDir })
+    services.push(service)
+    return service
+  }
+  for (const platform of ["win32", "linux"] as const)
+    for (const code of ["ECONNRESET", "ECONNREFUSED"])
+      test(`on ${platform}, ${code} that persists while relayd holds the state dir installs nothing`, async () => {
+        const stateDir = home()
+        await ownerAt(stateDir, PIN)
+        const { deps, calls } = harness(stateDir, { platform, ownerRuns: () => true })
+        const overridden = { ...deps, connect: refusing(code, Number.POSITIVE_INFINITY, calls, stateDir) }
+        expect(await bootstrapDeviceService(overridden)).toMatchObject({ kind: "stopped", state: "service_degraded" })
+        expect(calls).toEqual({ install: 0, connect: 4 })
+      })
+
+  test("one reset the endpoint recovers from within the window connects and installs nothing", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNRESET", 1, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 0, connect: 2 })
+  })
+
+  test("with no owner and the endpoint refused across the window, the install runs", async () => {
+    const stateDir = home()
+    await ownerAt(stateDir, PIN)
+    const { deps, calls } = harness(stateDir, { ownerRuns: () => false })
+    const overridden = { ...deps, connect: refusing("ECONNREFUSED", 4, calls, stateDir) }
+    expect((await bootstrapDeviceService(overridden)).kind).toBe("connected")
+    expect(calls).toEqual({ install: 1, connect: 5 })
+  })
 
   test("a bad server_proof drops the connection with zero adopts and installs nothing", async () => {
     const stateDir = home()
