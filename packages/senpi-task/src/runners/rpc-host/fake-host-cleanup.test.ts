@@ -79,10 +79,15 @@ async function controlledHost() {
     listener.server.emit("connection", socket)
     return { socket, closed, authenticate: () => listener.authenticate.get(socket)?.() }
   }
+  const listener = (generation: number): Listener => {
+    const found = listeners[generation]
+    if (!found) throw new Error(`listener generation ${generation} was never created`)
+    return found
+  }
   return {
     host,
     events,
-    listeners,
+    listener,
     connect,
     cleanup: async () => {
       for (const socket of accepted) socket.destroy()
@@ -111,7 +116,7 @@ describe("fake host accepted-socket cleanup", () => {
     async (action) => {
       // given
       const world = await controlledHost()
-      const peer = world.connect(world.listeners[0]!)
+      const peer = world.connect(world.listener(0))
       try {
         expect(world.host.connections).toBe(0)
 
@@ -137,7 +142,7 @@ describe("fake host accepted-socket cleanup", () => {
     async (action) => {
       // given
       const world = await controlledHost()
-      const first = world.listeners[0]!
+      const first = world.listener(0)
       const live = world.connect(first)
       live.authenticate()
       const pending = world.connect(first)
@@ -150,7 +155,7 @@ describe("fake host accepted-socket cleanup", () => {
         await Promise.all([live.closed, pending.closed, restarted])
         expect(live.socket.destroyed).toBe(true)
         expect(pending.socket.destroyed).toBe(true)
-        const current = world.connect(world.listeners[1]!)
+        const current = world.connect(world.listener(1))
         current.authenticate()
         pending.authenticate()
         const late = world.connect(first)
