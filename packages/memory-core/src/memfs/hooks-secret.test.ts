@@ -175,8 +175,8 @@ describe("hook secret pattern parity", () => {
 
       // when
       await writeFiles(dir, { "positive.txt": positive, "prose.txt": prose })
-      const pos = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' positive.txt`], dir)
-      const neg = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' prose.txt`], dir)
+      const pos = await run(["grep", "-E", "-q", "-e", entry.ere, "positive.txt"], dir)
+      const neg = await run(["grep", "-E", "-q", "-e", entry.ere, "prose.txt"], dir)
 
       // then: the same positive the TypeScript scanner flags, and the prose control stays clean
       expect(pos.code).toBe(0)

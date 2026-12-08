@@ -168,6 +168,26 @@ describe("compileMemoryBlock secret screening", () => {
     expect(block).toContain("uses ***")
   })
 
+  it("#given a system file whose body carries credential assignments with quoted keys #when compiled #then the values are masked", async () => {
+    // given
+    const { repo } = await repoWith([
+      {
+        relativePath: "system/human.md",
+        content: memory(
+          "HUMAN_DESCRIPTION",
+          "config {\"password\": \"Hunter2Hunter2\"}\nand 'api_key': 'Qx9realSecretVal'\n",
+        ),
+      },
+    ])
+
+    // when
+    const block = await compileMemoryBlock(repo, { agentId: "quoted-key-agent" })
+
+    // then
+    expect(block).not.toContain("Hunter2Hunter2")
+    expect(block).not.toContain("Qx9realSecretVal")
+  })
+
   it("#given a clean system file #when compiled #then the block is byte-identical to the pre-change renderer output", async () => {
     // given
     const { repo } = await repoWith([

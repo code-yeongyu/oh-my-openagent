@@ -23,8 +23,7 @@ import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
  * that survives counts. The exclusion is anchored to the match's OWN keyword and separator and must consume
  * the whole value, so a reference-looking tail after a real value (password=hunter2:true) or a literal after
  * a reference (process.env.X||hunter2) is still refused. The token list mirrors REFERENCE_TOKEN in
- * sync/redact.ts; single-quoted forms are left out because the expression is embedded in single quotes, which
- * only makes the hook stricter.
+ * sync/redact.ts; single-quoted lookups such as os.environ['X'] are left out, which only makes the hook stricter.
  */
 const END = '[],<>})"]*$'
 const REFERENCE_TOKEN =
@@ -41,8 +40,8 @@ export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
   { class: "aws_access_key", ere: "(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)" },
   {
     class: "credential_assignment",
-    ere: "(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[[:space:]]*[=:][[:space:]]*[^[:space:]]{1,255}",
-    exclude: `${MATCH_START}[A-Za-z_-]+[[:space:]]*[=:][[:space:]]*${REFERENCE_TOKEN}${END}`,
+    ere: "(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[\"']?[[:space:]]*[=:][[:space:]]*[^[:space:]]{1,255}",
+    exclude: `${MATCH_START}[A-Za-z_-]+["']?[[:space:]]*[=:][[:space:]]*${REFERENCE_TOKEN}${END}`,
   },
   {
     class: "authorization_header",
@@ -57,11 +56,14 @@ export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
   },
 ]
 
+/** Each expression is embedded in a single-quoted shell word, so a quote inside it (a quoted JSON or YAML key) closes and reopens that word. */
+const shellQuoted = (expression: string): string => `'${expression.replaceAll("'", "'\\''")}'`
+
 const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere, exclude }) =>
   [
     exclude === undefined
-      ? `      if printf '%s' "$blob" | grep -E -q -e '${ere}'; then`
-      : `      if printf '%s' "$blob" | grep -E -o -e '${ere}' | grep -E -v -i -e '${exclude}' | grep -q .; then`,
+      ? `      if printf '%s' "$blob" | grep -E -q -e ${shellQuoted(ere)}; then`
+      : `      if printf '%s' "$blob" | grep -E -o -e ${shellQuoted(ere)} | grep -E -v -i -e ${shellQuoted(exclude)} | grep -q .; then`,
     `        printf 'memory pre-commit: %s contains secret-like content (${patternClass})\\n' "$p"`,
     "      fi",
   ].join("\n"),

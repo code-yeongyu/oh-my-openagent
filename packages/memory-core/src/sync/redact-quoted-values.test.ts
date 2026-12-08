@@ -69,3 +69,60 @@ describe("secret scanner: credential assignments whose value is quoted", () => {
     })
   }
 })
+
+describe("secret scanner: credential assignments whose key is quoted", () => {
+  const keyed = [
+    '"password": "hunter2Abrx9"',
+    "'api_key': 'Qx9realSecretVal'",
+    '"token":"Qx9realSecretVal"',
+    '"secret": hunter2Abrx9',
+    "'pwd': \"hunter2Abrx9\"",
+  ]
+  for (const text of keyed) {
+    it(`#given ${JSON.stringify(text)} #when scanned #then one credential_assignment runs from the keyword to the end`, () => {
+      // when
+      const matches = scanSecretLikeMaterial(text)
+
+      // then
+      expect(matches).toEqual([{ class: "credential_assignment", start: 1, end: text.length }])
+    })
+  }
+
+  it("#given a JSON object carrying a password #when redacted #then the value is masked and the other members survive", () => {
+    // given
+    const json = '{"user":"bob","password":"hunter2Abrx9","n":3}'
+
+    // when
+    const masked = redactSecretLikeMaterial(json)
+
+    // then
+    expect(masked).toBe('{"user":"bob","***,"n":3}')
+  })
+
+  it("#given a quoted whitespace-split key #when scanned #then it is a split_credential_assignment", () => {
+    // given
+    const text = '"p a s s w o r d" : "hunter2Abrx9"'
+
+    // when
+    const matches = scanSecretLikeMaterial(text)
+
+    // then
+    expect(matches.map((match) => match.class)).toEqual(["split_credential_assignment"])
+    expect(redactSecretLikeMaterial(text)).toBe('"***')
+  })
+
+  const notSecrets = [
+    '"password": "${VAR}"',
+    '"password": ""',
+    "'token': '$TOKEN'",
+    '"api_key": "<your-key>"',
+    '"password": null',
+    '"secret": "changeme"',
+    '"token": "{{ secrets.TOKEN }}"',
+  ]
+  for (const text of notSecrets) {
+    it(`#given ${JSON.stringify(text)} #when scanned #then it is not secret-like`, () => {
+      expect(containsSecretLikeMaterial(text)).toBe(false)
+    })
+  }
+})

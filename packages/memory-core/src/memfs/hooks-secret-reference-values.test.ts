@@ -31,6 +31,9 @@ describe("pre-commit hook: assignments that only reference a credential", () => 
 
   const credentials = [
     "password: hunter2Abrx9",
+    '"password": "hunter2Abrx9"',
+    "'api_key': 'Qx9realSecretVal'",
+    '"token":"Qx9realSecretVal"',
     "token=nullable-9fQ2xK7",
     "Authorization: Bearer abcdef123456",
     // a reference-looking tail after the real value must not hide it (#10528 review)

@@ -136,7 +136,12 @@ describe("reflection completion secret screening", () => {
     expect(await repo.head()).toBe(base)
   })
 
-  for (const assignment of ['password="hunter2Abrx9"', "api_key: 'Qx9realSecretVal'"]) {
+  for (const assignment of [
+    'password="hunter2Abrx9"',
+    "api_key: 'Qx9realSecretVal'",
+    '{"password": "hunter2Abrx9"}',
+    "'api_key': 'Qx9realSecretVal'",
+  ]) {
     it(`#given a changed file carrying ${assignment} #when validated #then its content is refused`, async () => {
       // given
       const { repo, worktree } = await fixture()
