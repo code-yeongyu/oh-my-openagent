@@ -1,7 +1,7 @@
 use omo_computer_core::methods::Method;
 
-use crate::Session;
 use crate::mutate::Mutation;
+use crate::Session;
 
 use super::look::Action;
 use super::reports::{CursorReports, Publisher};

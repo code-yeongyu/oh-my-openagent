@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::presence::look::{Action, CursorLook};
 use crate::presence::reports::{CursorPlacement, CursorReport, CursorReports};
 
-use super::{Probe, Run, SCENARIO, click, params, wire};
+use super::{click, params, wire, Probe, Run, SCENARIO};
 
 struct FakeRenderer {
     reports: CursorReports,
@@ -107,12 +107,11 @@ fn report_precedes_the_send_and_the_send_does_not_wait_for_the_glide() {
         ))
         .expect("second click with held renderer");
     assert_eq!(run.sink.len(), 6);
-    assert!(
-        run.sink
-            .lines()
-            .iter()
-            .all(|line| line.contains("route=backgroundwindow"))
-    );
+    assert!(run
+        .sink
+        .lines()
+        .iter()
+        .all(|line| line.contains("route=backgroundwindow")));
     assert!(
         renderer.drawn.is_none(),
         "no renderer tick was needed for either click"
