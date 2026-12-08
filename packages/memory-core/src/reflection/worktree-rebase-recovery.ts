@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import { existsSync } from "../fs/resilient"
 import type { GitExec, GitExecResult } from "../git"
 import { NO_AUTO_MAINTENANCE } from "../git/no-auto-maintenance"
+import { STABLE_LOG_OUTPUT } from "../git/stable-log-output"
 import { resolveAppendOnlyConflicts } from "./append-conflict-resolution"
 import { validateCompletion } from "./completion-validation"
 import { boundDetail, formatPathList, listLines } from "./merge-conflict-detail"
@@ -98,7 +99,14 @@ async function restoreValidatedTip(worktree: ReflectionWorktree, tipSha: string)
   if (current.code !== 0 || current.stdout.trim() !== ref) return false
   const previous = await run(worktree.exec, worktree.dir, ["rev-parse", "--verify", `${ref}@{1}`])
   if (previous.code !== 0 || previous.stdout.trim() !== tipSha) return false
-  const action = await run(worktree.exec, worktree.dir, ["reflog", "show", "-1", "--format=%gs", ref])
+  const action = await run(worktree.exec, worktree.dir, [
+    ...STABLE_LOG_OUTPUT,
+    "reflog",
+    "show",
+    "-1",
+    "--format=%gs",
+    ref,
+  ])
   if (action.code !== 0 || !action.stdout.startsWith("rebase (finish):")) return false
   const status = await run(worktree.exec, worktree.dir, ["status", "--porcelain"])
   if (status.code !== 0 || status.stdout.trim()) return false
