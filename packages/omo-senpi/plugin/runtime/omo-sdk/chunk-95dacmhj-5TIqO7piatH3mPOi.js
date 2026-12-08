@@ -1,2 +1,0 @@
-// omo:BSXc_NUuWxWY85PS4UTmiG_sjO7FapP4VjyPQEeBWeE:qJZBC4qEtjTBM54taJJ6q5Z9G3xaIuQR7gJzQtUHb4E
-var p="5TIqO7piatH3mPOiBJtnf4xBOZYAP1efTJLWrcmpYIY";export{p as Te};
