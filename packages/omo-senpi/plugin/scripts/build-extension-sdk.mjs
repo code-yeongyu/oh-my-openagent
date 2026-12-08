@@ -277,11 +277,6 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
 }
 
 /**
- * The build stamp beside the files it stamped: omo-ai/sdk's script root, bundled apart from them, reads it to take a
- * file of the installed plugin only when that file comes from the plugin's own build (#15737). Every row's file is in
- * the one runtime/omo-sdk directory, so any of the build's outputs locates it, whichever rows the table has.
- */
-/**
  * Whether a metafile input is one of the build's own one-line entry wrappers (written under `<work>/entries/` and deleted
  * when the build ends) rather than a repo source. The bundler names a wrapper in whatever form the platform hands back:
  * a realpath (`/private/var/...` for macOS's `/var/...` tmpdir), a path relative to the repo, or an absolute path on
@@ -295,6 +290,11 @@ export const isSplitWrapperInput = (input, work) => {
   return parts.some((part, index) => part === workName && parts[index + 1] === "entries")
 }
 
+/**
+ * The build stamp beside the files it stamped: omo-ai/sdk's script root, bundled apart from them, reads it to take a
+ * file of the installed plugin only when that file comes from the plugin's own build (#15737). Every row's file is in
+ * the one runtime/omo-sdk directory, so any of the build's outputs locates it, whichever rows the table has.
+ */
 export const sdkRuntimeStampPath = (outputs) => join(dirname(Object.values(outputs)[0]), "stamp.json")
 
 async function sourceStamp(sources, buildDefines) {
