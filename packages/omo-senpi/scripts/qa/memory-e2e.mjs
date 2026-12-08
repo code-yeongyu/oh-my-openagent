@@ -10,13 +10,13 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, watch, writeFileSync } from "node:fs"
 import { basename, delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { createSandbox, seedSandbox } from "./drive.mjs"
+import { isolatedChildEnv } from "./sandbox-child-env.mjs"
 
 if (process.versions.bun === undefined) {
   console.error("memory-e2e requires Bun: run bun packages/omo-senpi/scripts/qa/memory-e2e.mjs")
   process.exit(1)
 }
-const { createSandbox, seedSandbox } = await import("./drive.mjs")
-const { isolatedChildEnv } = await import("./sandbox-child-env.mjs")
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "task-e2e-mock-provider.ts")
@@ -48,13 +48,15 @@ if (senpiBin === null) fail("senpi binary not found (set SENPI_BIN)")
 const sandboxes = []
 
 function baseEnv(sandbox, extra = {}) {
-  const env = isolatedChildEnv(process.env, sandbox.agentDir)
-  for (const name of Object.keys(env)) {
-    if (name.toUpperCase().startsWith("GIT_") || name.startsWith("MOCK_DUMP_") || name === "MOCK_SCRIPT_PATH")
-      delete env[name]
-  }
+  // The caller's git and mock variables are dropped before the helper runs, so its telemetry opt-out is applied last.
+  const callerEnv = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) =>
+        !name.toUpperCase().startsWith("GIT_") && !name.startsWith("MOCK_DUMP_") && name !== "MOCK_SCRIPT_PATH",
+    ),
+  )
   return {
-    ...env,
+    ...isolatedChildEnv(callerEnv, sandbox.agentDir),
     HOME: sandbox.homeDir,
     USERPROFILE: sandbox.homeDir,
     XDG_CONFIG_HOME: sandbox.xdgConfigHome,
