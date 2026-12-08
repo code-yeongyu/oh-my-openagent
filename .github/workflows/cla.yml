@@ -67,7 +67,8 @@ jobs:
           lock-pullrequest-aftermerge: false
 
       # Reads the stored signatures after the action had its chance to record one, with the same policy
-      # pr-automation.yml applies to every PR head, so a recheck and a push always agree (#16404).
+      # pr-automation.yml applies to every PR head, so a recheck and a push always agree (#16404). The head is captured
+      # BEFORE the commit authors are read: the verdict below belongs to that head and is published on no other.
       - name: Check stored CLA signatures
         id: cla_state
         if: always()
@@ -80,7 +81,10 @@ jobs:
             const { pathToFileURL } = await import('node:url');
             const { findUnsignedAuthors } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
             const { owner, repo } = context.repo;
-            const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber: Number(process.env.PR_NUMBER) });
+            const pullNumber = Number(process.env.PR_NUMBER);
+            const { data: inspected } = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+            core.setOutput('head_sha', inspected.head.sha);
+            const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber });
             core.setOutput('needs_cla_action', unsigned.length > 0 ? 'true' : 'false');
             core.setOutput('unsigned_authors', unsigned.map((author) => author.label).join(','));
 
@@ -89,6 +93,7 @@ jobs:
         uses: actions/github-script@v9
         env:
           PR_NUMBER: ${{ github.event.issue.number }}
+          EXPECTED_SHA: ${{ steps.cla_state.outputs.head_sha }}
           RESULT: ${{ steps.cla_state.outcome }}
           UNSIGNED: ${{ steps.cla_state.outputs.needs_cla_action }}
           UNSIGNED_AUTHORS: ${{ steps.cla_state.outputs.unsigned_authors }}
@@ -96,7 +101,8 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_NUMBER) });
-            if (pr.state !== 'open') return;
+            // A push after the authors were read leaves the new head to its own run, as in pr-automation.yml.
+            if (pr.state !== 'open' || (process.env.EXPECTED_SHA && pr.head.sha !== process.env.EXPECTED_SHA)) return;
             const { pathToFileURL } = await import('node:url');
             const { claCheckResult } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
             const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedAuthors: process.env.UNSIGNED_AUTHORS });

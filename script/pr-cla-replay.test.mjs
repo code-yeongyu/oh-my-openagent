@@ -15,7 +15,7 @@ const REPORT = "Report CLA result on the current PR head"
 function fakeGitHub({ author, signed, existing, advanced, pr, run }) {
   const comments = []
   const checks = []
-  let gets = 0
+  let authorsRead = false
   const github = {
     rest: {
       actions: { getWorkflowRun: async () => ({ data: run }) },
@@ -31,7 +31,7 @@ function fakeGitHub({ author, signed, existing, advanced, pr, run }) {
         }),
       },
       pulls: {
-        get: async () => ({ data: advanced && ++gets > 1 ? { ...pr, head: { ...pr.head, sha: "new-head" } } : pr }),
+        get: async () => ({ data: advanced && authorsRead ? { ...pr, head: { ...pr.head, sha: "new-head" } } : pr }),
         listCommits() {},
         list() {},
       },
@@ -47,8 +47,10 @@ function fakeGitHub({ author, signed, existing, advanced, pr, run }) {
         expect(args).toMatchObject({ state: "open", head: `${author.login}:contribution` })
         return [pr]
       }
-      if (method === github.rest.pulls.listCommits)
+      if (method === github.rest.pulls.listCommits) {
+        authorsRead = true
         return [{ author: author.id ? author : null, commit: { author: { email: author.email } } }]
+      }
       if (method === github.rest.issues.listComments)
         return existing
           ? [
@@ -81,6 +83,9 @@ async function replay({
   const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
   const oldEnv = { ...process.env }
   const outputs = new Map()
+  // Outputs per step id, so each step's declared `env` resolves exactly as Actions would.
+  const stepOutputs = new Map()
+  let running
   // `email` alone replays a commit whose author email links to no GitHub account.
   const author = email
     ? { login: "unsigned-fork-contributor", email }
@@ -114,7 +119,10 @@ async function replay({
     setFailed: (message) => {
       throw new Error(message)
     },
-    setOutput: (key, value) => outputs.set(key, String(value)),
+    setOutput: (key, value) => {
+      outputs.set(key, String(value))
+      if (running) stepOutputs.set(`${running}.${key}`, String(value))
+    },
   }
   const job = viaComment ? commentRecheck : automation
   try {
@@ -122,21 +130,31 @@ async function replay({
     process.env.RUNNER_TEMP = dir
     process.env.GITHUB_EVENT_NAME = context.eventName
     process.env.GITHUB_EVENT_PATH = join(dir, "actual-event.json")
+    // A step runs with the env its YAML declares, resolved from the earlier steps' outputs and outcome.
+    const resolve = (value) =>
+      String(value).replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (_, expression) => {
+        const output = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(expression)
+        if (output) return stepOutputs.get(`${output[1]}.${output[2]}`) ?? ""
+        if (/^steps\.[\w-]+\.outcome$/.test(expression)) return result ?? "success"
+        if (expression === "github.event.issue.number") return "42"
+        throw new Error(`unresolved workflow expression: ${expression}`)
+      })
     const execute = async (step) => {
-      await new AsyncFunction("github", "context", "core", step.with.script)(github, context, core)
+      for (const [key, value] of Object.entries(step.env ?? {})) process.env[key] = resolve(value)
+      running = step.id
+      try {
+        await new AsyncFunction("github", "context", "core", step.with.script)(github, context, core)
+      } finally {
+        running = undefined
+      }
     }
-    if (viaComment) process.env.PR_NUMBER = "42"
-    else {
+    if (!viaComment) {
       await execute(automation.steps.find((step) => step.id === "pr"))
       expect(JSON.parse(await readFile(join(dir, "cla-pr-event.json"), "utf8")).number).toBe(42)
       process.env.PR_NUMBER = outputs.get("pr_number")
-      process.env.EXPECTED_SHA = outputs.get("head_sha")
     }
     const check = job.steps.find((step) => step.id === "cla_state")
     if (check) await execute(check)
-    process.env.RESULT = result ?? "success"
-    process.env.UNSIGNED = outputs.get("needs_cla_action")
-    process.env.UNSIGNED_AUTHORS = outputs.get("unsigned_authors")
     await execute(job.steps.find((step) => step.name === REPORT))
     return { comments, checks, outputs }
   } finally {
@@ -228,3 +246,14 @@ test("a superseded head receives neither signing instructions nor a successful c
   expect(result.comments).toHaveLength(0)
   expect(result.checks).toHaveLength(0)
 })
+
+// A push between reading the commit authors and publishing must not inherit that verdict: the reporter publishes only
+// on the head captured before the authors were read (#16404 review). The fake advances the head once the commit list
+// has been read, so a head fetched after that is the new, uninspected one.
+test.each(["pr-automation", "cla"])(
+  "%s: a head that advances after the authors are read receives no successful check",
+  async (workflow) => {
+    const result = await replay({ workflow, signed: true, advanced: true })
+    expect(result.checks).toEqual([])
+  },
+)
