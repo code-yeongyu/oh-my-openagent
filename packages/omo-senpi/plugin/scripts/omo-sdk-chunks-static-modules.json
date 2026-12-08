@@ -702,7 +702,6 @@
     "packages/omo-native/remote-session-args.ts",
     "packages/omo-native/remote-verbs.ts",
     "packages/omo-senpi/src/components/call-budget/call-deadline.ts",
-    "packages/omo-senpi/src/components/claude-code/find-on-path.ts",
     "packages/omo-senpi/src/components/memory/desktop-sync/launchClassification.ts",
     "packages/omo-senpi/src/components/memory/device-session/account-source.ts",
     "packages/omo-senpi/src/components/memory/device-session/cli-account-operation.ts",

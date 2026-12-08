@@ -883,7 +883,6 @@
     "packages/omo-native/remote-session-verbs.ts",
     "packages/omo-native/remote-verbs.ts",
     "packages/omo-senpi/src/components/call-budget/call-deadline.ts",
-    "packages/omo-senpi/src/components/claude-code/find-on-path.ts",
     "packages/omo-senpi/src/components/omo-sdk/account/sign-in-runtime-entry.ts",
     "packages/omo-senpi/src/components/omo-sdk/runtime-stamp.ts",
     "packages/omo-senpi/src/components/process-account.ts",
