@@ -162,12 +162,18 @@ export function buildNonClaudePlannerSection(model: string): string {
 
   return `### Plan Agent Dependency (Non-Claude)
 
-Multi-step task? **ALWAYS consult Plan Agent first.** Do NOT start implementation without a plan.
+Consult the Plan Agent when a consequential planning decision is still open. A step count alone is never a reason to consult it.
 
-- Single-file fix or trivial change → proceed directly
-- Anything else (2+ steps, unclear scope, architecture) → \`task(subagent_type="plan", ...)\` FIRST
-- Use \`task_id\` to resume the same Plan Agent - ask follow-up questions aggressively
-- If ANY part of the task is ambiguous, ask Plan Agent before guessing
+Consult Plan first via \`task(subagent_type="plan", ...)\` when:
+- the task or its success criteria are still ambiguous after reading it
+- an architecture, migration, or data-model decision must be made first
+- the change can break existing consumers, contracts, or downstream owners
+- the work spans several owners whose order must be coordinated
+- the user asked for a plan
+
+Proceed directly when the action, scope, success criteria, and verification are already known, even if the work takes several steps (for example, one edit followed by its test).
+
+Use \`task_id\` to resume the same Plan Agent and ask follow-up questions while a planning question is still open.
 
 Plan Agent returns a structured work breakdown with parallel execution opportunities. Follow it.`
 }
