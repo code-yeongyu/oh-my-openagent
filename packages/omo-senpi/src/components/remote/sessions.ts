@@ -6,7 +6,8 @@ import type { DeviceService } from "@oh-my-opencode/device-service-core/device-s
 import type { ThreadThinkingLevel, ThreadToolResult } from "../thread/contracts"
 import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
-import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
+import { answered, closeOptions, closeThread, setThinkingLevelOn } from "../thread/control/operations"
+import { setModelOn } from "../thread/control/set-model-lazy"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import { THREAD_CLIENT_UNAVAILABLE_TEXT, type ThreadToolFailure } from "../thread/errors"
@@ -814,13 +815,15 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           setModelOn(
             {
               ...control,
-              setModel: async (provider, id) => {
+              setModel: async (provider, id, switchOptions) => {
+                const effectId = switchOptions?.effectId
                 const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
                   type: "set_model",
                   sessionId: session,
                   provider,
                   modelId: id,
                   scope: "session",
+                  ...(effectId === undefined ? {} : { effectId }),
                 })
                 if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
                 const reply = replyData(outcome.response)
@@ -832,6 +835,26 @@ export function sessionMembers(core: ClientCore): SessionMembers {
           ),
         (result) => ({
           model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+          // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+          ...("model_switch" in result
+            ? {
+                model_switch: result.model_switch,
+                in_effect: {
+                  model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                  thinking_level: result.in_effect.thinking_level,
+                },
+                ...("pending" in result
+                  ? {
+                      pending: {
+                        model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                        ...(result.pending.thinking_level === undefined
+                          ? {}
+                          : { thinking_level: result.pending.thinking_level }),
+                      },
+                    }
+                  : {}),
+              }
+            : {}),
         }),
         // This device's host sets a model only as its default for every session, never this session's own.
         async ({ device }) =>

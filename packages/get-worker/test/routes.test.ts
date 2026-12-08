@@ -43,16 +43,21 @@ describe("install scripts", () => {
 })
 
 describe("channel pointers", () => {
-  test("reads the mirrored pointer and caches it for a minute", async () => {
+  test("keeps the pointer in the edge cache for a minute and tells clients to revalidate every time", async () => {
     const h = harness()
     h.bucket.put("channels/latest", "5.1.1\n")
     const response = await route(get("/channels/latest"), h.ctx)
     expect(await response.text()).toBe("5.1.1\n")
     expect(response.headers.get("X-Omo-Source")).toBe("r2")
-    expect(response.headers.get("Cache-Control")).toBe("public, max-age=60")
+    expect(response.headers.get("Cache-Control")).toBe("no-cache")
     await h.settle()
+    expect(h.cache.entries.get("https://get.omo.dev/channels/latest")?.headers.get("Cache-Control")).toBe(
+      "public, max-age=60",
+    )
     h.bucket.objects.clear()
-    expect(await (await route(get("/channels/latest"), h.ctx)).text()).toBe("5.1.1\n")
+    const cached = await route(get("/channels/latest"), h.ctx)
+    expect(await cached.text()).toBe("5.1.1\n")
+    expect(cached.headers.get("Cache-Control")).toBe("no-cache")
   })
 
   test("falls back to the npm dist-tag and maps the npm pre-release form to the GitHub tag", async () => {
