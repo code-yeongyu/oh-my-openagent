@@ -6,7 +6,7 @@
   },
   "packages/account-core/src/credential-lock-torn.test.ts": {
     "timeout": [
-      20000
+      10000
     ]
   },
   "packages/account-core/src/refresh-process.test.ts": {
