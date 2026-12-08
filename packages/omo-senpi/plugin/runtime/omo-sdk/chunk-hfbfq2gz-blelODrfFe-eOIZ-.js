@@ -1,2 +1,2 @@
-// omo:otzYaalB5O3KdXqxzn6QIjiySEZiTSCMX6bTrdsM_ww:Ee4UpPAcGlnz3IhkSxdpIfe8m7fMPcfVgRtJ3mALH9o
+// omo:eIZ4w5QF_HE-rIPQmRIQX3XCMyVka_Ks5WHbXeVPkaA:Ee4UpPAcGlnz3IhkSxdpIfe8m7fMPcfVgRtJ3mALH9o
 import{homedir as o}from"node:os";function r(r=process.env,e=process.platform){return("win32"===e?r.USERPROFILE:r.HOME)||o()}export{r as N};
