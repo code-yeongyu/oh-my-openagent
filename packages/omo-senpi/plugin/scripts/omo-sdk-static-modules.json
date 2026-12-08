@@ -13,6 +13,7 @@
     "node:path",
     "node:readline",
     "node:stream",
+    "node:timers/promises",
     "node:url",
     "node:util",
     "node:worker_threads",
