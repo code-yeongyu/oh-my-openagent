@@ -120,6 +120,8 @@ describe("Senpi compatibility test script", () => {
       await mkdir(join(pluginRoot, "skills", "browser", "runtime", "omowright"), { recursive: true })
       await writeFile(join(pluginRoot, "skills", "browser", "runtime", "omowright", "index.js"), "export {}\n")
       await writeFile(join(pluginRoot, "skills", "browser", "runtime", "omowright", "page-bundle.js"), "\n")
+      for (const notice of ["LICENSE", "THIRD_PARTY_NOTICES"])
+        await writeFile(join(pluginRoot, "skills", "browser", "runtime", "omowright", notice), "fixture notice\n")
       // Credential-gated skill: staged outside pi.skills but still a required payload artifact.
       await mkdir(join(pluginRoot, "skills-conditional", "x-search"), { recursive: true })
       await writeFile(join(pluginRoot, "skills-conditional", "x-search", "SKILL.md"), "# x-search\n")
