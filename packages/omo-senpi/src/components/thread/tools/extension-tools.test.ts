@@ -6,7 +6,7 @@ import { join } from "node:path"
 
 import { DISPLAY_UNSAFE, ORDINARY, unsafeCodeUnits } from "@oh-my-opencode/utils/testing/display-unsafe"
 import { gatewayDatabasePath } from "../gateway/paths"
-import { LEDGER_COLUMNS } from "../gateway/schema"
+import { LEDGER_COLUMNS, TURN_RESERVATION_COLUMNS } from "../gateway/schema"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import type { SessionCallableOp, StoreExtensionRegistration } from "../gateway/store-extensions"
 import { createThreadTools, registerThreadTools, type ThreadHost, type ThreadHostSession } from "../tools"
@@ -555,6 +555,7 @@ test("#given a store at the previous schema version with data #when it opens #th
     db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_text")
     db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_display_text")
     for (const column of LEDGER_COLUMNS) db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
+    for (const [table, column] of TURN_RESERVATION_COLUMNS) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
     db.exec(`PRAGMA user_version = ${previous}`)
     db.query("INSERT INTO gateway_meta (key, value) VALUES ('fixture-keep', 'kept')").run()
   } finally {
