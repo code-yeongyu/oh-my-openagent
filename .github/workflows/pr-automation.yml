@@ -90,6 +90,7 @@ jobs:
               "github-actions*",
               "*[bot]",
               "sisyphus-dev-ai",
+              "omo-bot",
               "web-flow",
             ];
 
@@ -174,6 +175,7 @@ jobs:
             });
 
             core.setOutput("needs_cla_action", unsigned.length > 0 ? "true" : "false");
+            core.setOutput("unsigned_logins", unsigned.map(contributor => contributor.login).join(", "));
 
             if (unsigned.length > 0) {
               const { data: current } = await github.rest.pulls.get({
@@ -215,15 +217,21 @@ jobs:
           EXPECTED_SHA: ${{ steps.pr.outputs.head_sha }}
           RESULT: ${{ steps.cla_state.outcome }}
           UNSIGNED: ${{ steps.cla_state.outputs.needs_cla_action }}
+          UNSIGNED_LOGINS: ${{ steps.cla_state.outputs.unsigned_logins }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_NUMBER) });
             if (pr.state !== 'open' || (process.env.EXPECTED_SHA && pr.head.sha !== process.env.EXPECTED_SHA)) return;
+            const result = process.env.RESULT !== 'success'
+              ? { conclusion: 'failure', summary: `CLA signature check did not complete (step outcome: ${process.env.RESULT || 'unknown'}).` }
+              : process.env.UNSIGNED === 'true'
+                ? { conclusion: 'failure', summary: `CLA signature required for: ${process.env.UNSIGNED_LOGINS || 'unknown contributors'}.` }
+                : { conclusion: 'success', summary: 'All linked commit authors have signed the CLA or are allowlisted.' };
             await github.rest.checks.create({
               owner, repo, name: 'cla', head_sha: pr.head.sha,
-              status: 'completed', conclusion: process.env.RESULT === 'success' && process.env.UNSIGNED !== 'true' ? 'success' : 'failure',
-              output: { title: 'CLA signature check', summary: `Trusted CLA automation: ${process.env.RESULT}.` },
+              status: 'completed', conclusion: result.conclusion,
+              output: { title: 'CLA signature check', summary: result.summary },
             });
 
       - name: Ensure canonical labels exist

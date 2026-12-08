@@ -4,19 +4,27 @@ import { readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { evaluate } from "../test-support/github-expression"
 
 const automation = Bun.YAML.parse(
   readFileSync(new URL("../.github/workflows/pr-automation.yml", import.meta.url), "utf8"),
 ).jobs.automation
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 
-async function replay({ signed = false, allowlisted = false, existing = false, advanced = false } = {}) {
+async function replay({
+  signed = false,
+  allowlisted = false,
+  existing = false,
+  advanced = false,
+  login,
+  outcome = "success",
+} = {}) {
   const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
   const oldEnv = { ...process.env }
   const outputs = new Map()
   const comments = []
   const checks = []
-  const author = { login: allowlisted ? "code-yeongyu" : "unsigned-fork-contributor", id: 567 }
+  const author = { login: login ?? (allowlisted ? "code-yeongyu" : "unsigned-fork-contributor"), id: 567 }
   const pr = {
     number: 42,
     state: "open",
@@ -100,12 +108,16 @@ async function replay({ signed = false, allowlisted = false, existing = false, a
     }
     await execute(automation.steps.find((step) => step.id === "pr"))
     expect(JSON.parse(await readFile(join(dir, "cla-pr-event.json"), "utf8")).number).toBe(42)
-    await execute(automation.steps.find((step) => step.id === "cla_state"))
-    process.env.PR_NUMBER = outputs.get("pr_number")
-    process.env.EXPECTED_SHA = outputs.get("head_sha")
-    process.env.RESULT = "success"
-    process.env.UNSIGNED = outputs.get("needs_cla_action")
-    await execute(automation.steps.find((step) => step.name === "Report CLA result on the current PR head"))
+    if (outcome === "success") await execute(automation.steps.find((step) => step.id === "cla_state"))
+    const report = automation.steps.find((step) => step.name === "Report CLA result on the current PR head")
+    const steps = {
+      pr: { outputs: Object.fromEntries(outputs) },
+      cla_state: { outcome, outputs: Object.fromEntries(outputs) },
+    }
+    for (const [key, expression] of Object.entries(report.env)) {
+      process.env[key] = String(evaluate(expression, { github: {}, steps }) ?? "")
+    }
+    await execute(report)
     return { comments, checks, outputs }
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key]
@@ -124,14 +136,41 @@ test("an unsigned fork workflow_run delivers signing instructions and fails the 
   expect(result.comments[0].body).toMatch(/CLA Assistant Lite bot/)
   expect(result.checks).toHaveLength(1)
   expect(result.checks[0]).toMatchObject({ name: "cla", head_sha: "fork-head", conclusion: "failure" })
+  expect(result.checks[0].output.summary).toContain("unsigned-fork-contributor")
+  expect(result.checks[0].output.summary).not.toMatch(/success/i)
 })
 
-test.each([{ signed: true }, { allowlisted: true }])(
+test.each([{ signed: true }, { allowlisted: true }, { login: "omo-bot" }])(
   "signed or allowlisted contributors pass without a signing request: %j",
   async (options) => {
     const result = await replay(options)
     expect(result.comments).toHaveLength(0)
     expect(result.checks[0].conclusion).toBe("success")
+    expect(result.checks[0].output.summary).toMatch(/signed|allowlisted/i)
+  },
+)
+
+test("the comment-driven CLA action allowlists only the exact omo-bot login (#16404)", () => {
+  const workflow = Bun.YAML.parse(readFileSync(new URL("../.github/workflows/cla.yml", import.meta.url), "utf8"))
+  const action = workflow.jobs.cla.steps.find((step) => step.uses?.startsWith("contributor-assistant/"))
+  const entries = action.with.allowlist.split(",")
+  expect(entries).toContain("omo-bot")
+  expect(entries.filter((entry) => entry.startsWith("omo"))).toEqual(["omo-bot"])
+})
+
+test("an unsigned lookalike of omo-bot still fails CLA (#16404)", async () => {
+  const result = await replay({ login: "omo-bot-external" })
+  expect(result.checks[0].conclusion).toBe("failure")
+  expect(result.comments[0].body).toContain("@omo-bot-external")
+})
+
+test.each(["failure", "skipped", "cancelled"])(
+  "a %s signature-check step reports failure with its outcome",
+  async (outcome) => {
+    const result = await replay({ outcome })
+    expect(result.checks[0].conclusion).toBe("failure")
+    expect(result.checks[0].output.summary).toContain(outcome)
+    expect(result.checks[0].output.summary).not.toMatch(/success/i)
   },
 )
 
