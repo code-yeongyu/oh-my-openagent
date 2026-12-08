@@ -23,21 +23,16 @@ async function readSignatures({ github, owner, repo }) {
     throw new Error(`${SIGNATURE_PATH} is not a file on ${SIGNATURE_BRANCH}`)
   const parsed = JSON.parse(Buffer.from(data.content, data.encoding).toString("utf8"))
   const records = Array.isArray(parsed.signedContributors) ? parsed.signedContributors : []
-  const ids = new Set()
-  const namesWithoutId = new Set()
-  for (const record of records) {
-    // A record carries the id of the account that signed; its name only identifies records that have no id.
-    if (record.id != null && Number.isFinite(Number(record.id))) ids.add(Number(record.id))
-    else if (record.name) namesWithoutId.add(String(record.name).toLowerCase())
-  }
-  return { ids, namesWithoutId }
+  // A signature binds the account id that signed. A record without one (the pinned action writes
+  // `id: committer.databaseId || ''`) names only a login, which anyone can hold later, so it signs nobody.
+  return new Set(records.map((record) => Number(record.id)).filter((id) => Number.isSafeInteger(id) && id > 0))
 }
 
 // Commit authors of the PR that must sign: linked accounts that are neither allowlisted nor signed, and every
 // author email that is linked to no GitHub account (it cannot sign until it is linked or the commit re-authored).
 // Each entry carries `label`: `@login` or the author email.
 export async function findUnsignedAuthors({ github, owner, repo, pullNumber }) {
-  const [signatures, commits] = await Promise.all([
+  const [signedIds, commits] = await Promise.all([
     readSignatures({ github, owner, repo }),
     github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pullNumber, per_page: 100 }),
   ])
@@ -45,11 +40,7 @@ export async function findUnsignedAuthors({ github, owner, repo, pullNumber }) {
   for (const commit of commits) {
     const account = commit.author
     if (account?.id) {
-      const signed =
-        CLA_ALLOWLIST_IDS.has(account.id) ||
-        signatures.ids.has(account.id) ||
-        signatures.namesWithoutId.has(String(account.login).toLowerCase())
-      if (!signed)
+      if (!CLA_ALLOWLIST_IDS.has(account.id) && !signedIds.has(account.id))
         unsigned.set(`id:${account.id}`, { id: account.id, login: account.login, label: `@${account.login}` })
       continue
     }
