@@ -74,6 +74,11 @@ test("a signature counts for the account id it was recorded with, not for whoeve
   expect(await unsignedOf([linked("anything", 1)], signed)).toEqual([])
 })
 
+test("an id-less signature cannot authorize the account that currently holds its recorded login (#16404)", async () => {
+  const signed = [{ name: "legacy-signer" }]
+  expect(await unsignedOf([linked("legacy-signer", 906)], signed)).toEqual(["legacy-signer"])
+})
+
 test("a signature path that is not a file fails the check instead of treating everyone as unsigned", async () => {
   await expect(findUnsignedAuthors({ ...where, github: github({ data: [] }) })).rejects.toThrow(
     "signatures/cla.json is not a file on cla-signatures",

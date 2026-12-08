@@ -24,20 +24,18 @@ async function readSignatures({ github, owner, repo }) {
   const parsed = JSON.parse(Buffer.from(data.content, data.encoding).toString("utf8"))
   const records = Array.isArray(parsed.signedContributors) ? parsed.signedContributors : []
   const ids = new Set()
-  const namesWithoutId = new Set()
   for (const record of records) {
-    // A record carries the id of the account that signed; its name only identifies records that have no id.
+    // A login alone cannot establish the historical signer: it may have been reassigned.
     if (record.id != null && Number.isFinite(Number(record.id))) ids.add(Number(record.id))
-    else if (record.name) namesWithoutId.add(String(record.name).toLowerCase())
   }
-  return { ids, namesWithoutId }
+  return ids
 }
 
 // Commit authors of the PR that must sign: linked accounts that are neither allowlisted nor signed, and every
 // author email that is linked to no GitHub account (it cannot sign until it is linked or the commit re-authored).
 // Each entry carries `label`: `@login` or the author email.
 export async function findUnsignedAuthors({ github, owner, repo, pullNumber }) {
-  const [signatures, commits] = await Promise.all([
+  const [signedIds, commits] = await Promise.all([
     readSignatures({ github, owner, repo }),
     github.paginate(github.rest.pulls.listCommits, { owner, repo, pull_number: pullNumber, per_page: 100 }),
   ])
@@ -45,10 +43,7 @@ export async function findUnsignedAuthors({ github, owner, repo, pullNumber }) {
   for (const commit of commits) {
     const account = commit.author
     if (account?.id) {
-      const signed =
-        CLA_ALLOWLIST_IDS.has(account.id) ||
-        signatures.ids.has(account.id) ||
-        signatures.namesWithoutId.has(String(account.login).toLowerCase())
+      const signed = CLA_ALLOWLIST_IDS.has(account.id) || signedIds.has(account.id)
       if (!signed)
         unsigned.set(`id:${account.id}`, { id: account.id, login: account.login, label: `@${account.login}` })
       continue
