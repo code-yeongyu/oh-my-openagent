@@ -30,19 +30,32 @@ export class BoulderStateWriteError extends Error {
 
 export type BoulderWriteResult = { readonly ok: true } | { readonly ok: false; readonly error: BoulderStateWriteError }
 
+/** The file operations behind the boulder.json replace; tests pass one that fails part-way. */
+type BoulderStateFileSystem = {
+  readonly writeFileSync: (path: string, data: string, encoding: "utf-8") => void
+  readonly renameSync: (from: string, to: string) => void
+  readonly rmSync: (path: string, options: { force: true }) => void
+}
+
+const nodeFileSystem: BoulderStateFileSystem = { writeFileSync, renameSync, rmSync }
+
 /** Writes through a temp file and a rename, so a failed write (a full disk) never leaves a truncated boulder.json. */
-function replaceFile(filePath: string, content: string): void {
+function replaceFile(filePath: string, content: string, fileSystem: BoulderStateFileSystem): void {
   const temporary = `${filePath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
   try {
-    writeFileSync(temporary, content, "utf-8")
-    renameSync(temporary, filePath)
+    fileSystem.writeFileSync(temporary, content, "utf-8")
+    fileSystem.renameSync(temporary, filePath)
   } catch (error) {
-    rmSync(temporary, { force: true })
+    fileSystem.rmSync(temporary, { force: true })
     throw error
   }
 }
 
-export function writeBoulderState(directory: string, state: BoulderState): BoulderWriteResult {
+export function writeBoulderState(
+  directory: string,
+  state: BoulderState,
+  options: { readonly fileSystem?: BoulderStateFileSystem } = {},
+): BoulderWriteResult {
   const filePath = getBoulderFilePath(directory)
   try {
     const dir = dirname(filePath)
@@ -77,7 +90,7 @@ export function writeBoulderState(directory: string, state: BoulderState): Bould
       }
     }
 
-    replaceFile(filePath, JSON.stringify(stateToWrite, null, 2))
+    replaceFile(filePath, JSON.stringify(stateToWrite, null, 2), options.fileSystem ?? nodeFileSystem)
     return { ok: true }
   } catch (error) {
     return { ok: false, error: new BoulderStateWriteError(filePath, error) }
