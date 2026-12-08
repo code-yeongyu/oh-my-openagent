@@ -5,6 +5,7 @@ describe("built omowright runtime probe (CI)", () => {
   test("#given CI and a missing KNOWN_BUILT_RUNTIMES file #when probed #then the failure names the expected path", () => {
     const verdict = evaluateBuiltRuntimeProbe({
       known: KNOWN_BUILT_RUNTIMES,
+      treeExists: () => true,
       present: () => false,
       discovered: [],
       ci: "true",
@@ -22,6 +23,7 @@ describe("built omowright runtime probe (CI)", () => {
     const staged = "packages/omo-codex/plugin/skills/browser/runtime/omowright/worker.js"
     const verdict = evaluateBuiltRuntimeProbe({
       known: KNOWN_BUILT_RUNTIMES,
+      treeExists: () => true,
       present: () => true,
       discovered: [...KNOWN_BUILT_RUNTIMES, staged],
       ci: "true",
@@ -32,9 +34,25 @@ describe("built omowright runtime probe (CI)", () => {
     ).toBe(true)
   })
 
+  test("#given CI and the omo-native runtime unbuilt #when probed #then only a built omo-native tree must hold it (#12242)", () => {
+    const native = KNOWN_BUILT_RUNTIMES.filter((file) => file.startsWith("packages/omo-native/plugin/"))
+    const nativeMissing = (treeExists: boolean) =>
+      evaluateBuiltRuntimeProbe({
+        known: KNOWN_BUILT_RUNTIMES,
+        treeExists: () => treeExists,
+        present: (file) => !native.includes(file),
+        discovered: [],
+        ci: "true",
+      }).failures
+    expect(native.length).toBeGreaterThan(0)
+    expect(nativeMissing(false)).toEqual([])
+    expect(nativeMissing(true).filter((line) => native.some((file) => line.includes(file)))).toHaveLength(native.length)
+  })
+
   test("#given no CI #when a runtime is absent or unlisted #then the probe scans what exists without failing", () => {
     const verdict = evaluateBuiltRuntimeProbe({
       known: KNOWN_BUILT_RUNTIMES,
+      treeExists: () => true,
       present: (file) => file === KNOWN_BUILT_RUNTIMES[0],
       discovered: [KNOWN_BUILT_RUNTIMES[0], "packages/omo-codex/plugin/skills/browser/runtime/omowright/worker.js"],
       ci: undefined,

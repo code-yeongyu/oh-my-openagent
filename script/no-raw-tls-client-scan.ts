@@ -137,6 +137,11 @@ export const KNOWN_BUILT_RUNTIMES = [
 // untracked node_modules out of the scan (review O1).
 export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
 
+// A plugin tree that only one build produces: nothing under it is tracked, so it exists exactly where that build ran.
+// packages/omo-native/plugin is build:omo-native output, which only the omo-ai-payload-check job runs (#12242). Its
+// runtimes are required in CI only when the tree exists; once it does, every one of them must be there.
+export const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
+
 export function isKnownBuiltRuntime(relativePath: string): boolean {
   return KNOWN_BUILT_RUNTIMES.includes(relativePath)
 }
@@ -147,11 +152,13 @@ export type BuiltRuntimeProbeVerdict = { scanned: string[]; failures: string[] }
 // absent runtime just means no build ran, but CI always builds before
 // running tests, so an absent KNOWN_BUILT_RUNTIMES file means the staging
 // path drifted and the guard silently lost coverage. When CI is set,
-// every known runtime must exist, and every scannable file discovered
+// every known runtime must exist (one under BUILD_GATED_PLUGIN_ROOTS only
+// when its tree does), and every scannable file discovered
 // under a plugin skills runtime/omowright/ directory must be listed.
 export function evaluateBuiltRuntimeProbe(input: {
   known: readonly string[]
   present: (relativePath: string) => boolean
+  treeExists: (relativePath: string) => boolean
   discovered: readonly string[]
   ci: string | undefined
 }): BuiltRuntimeProbeVerdict {
@@ -162,6 +169,8 @@ export function evaluateBuiltRuntimeProbe(input: {
       scanned.push(runtime)
       continue
     }
+    const gate = BUILD_GATED_PLUGIN_ROOTS.find((root) => runtime.startsWith(`${root}/`))
+    if (gate !== undefined && !input.treeExists(gate)) continue
     if (input.ci !== undefined) {
       failures.push(
         "CI: expected built runtime to exist: " +
@@ -272,6 +281,7 @@ export function collectShippedSourceFiles(): string[] {
   const probe = evaluateBuiltRuntimeProbe({
     known: KNOWN_BUILT_RUNTIMES,
     present: (runtime) => readSourceFile(path.join(WORKSPACE_ROOT, runtime)) !== null,
+    treeExists: (root) => existsSync(path.join(WORKSPACE_ROOT, root)),
     discovered: discoverPluginBuiltRuntimes(),
     ci: process.env.CI,
   })
