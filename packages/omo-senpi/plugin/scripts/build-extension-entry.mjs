@@ -61,6 +61,9 @@ export async function buildEntry(
   const target = assets
     ? ["--outdir", dirname(output), "--entry-naming", basename(output), "--asset-naming", "[name].[ext]"]
     : ["--outfile", output]
+  const sdkRow = SDK_RUNTIME_FILES.find((row) => resolve(packageRoot, row.entry) === entry)
+  // Keep the config sidecar within its byte ceiling without touching the config schema or other runtimes.
+  const compactConfig = sdkRow?.name === "config"
   try {
     runBuildCommand(resolveBunExecutable(), [
       "build",
@@ -72,6 +75,7 @@ export async function buildEntry(
       ...target,
       "--minify-syntax",
       "--minify-whitespace",
+      ...(compactConfig ? ["--minify-identifiers"] : []),
       `--metafile=${metafile}`,
       ...Object.entries(buildDefines).flatMap(([name, value]) => ["--define", `${name}=${JSON.stringify(value)}`]),
       ...externals.flatMap((specifier) => ["--external", specifier]),
@@ -82,10 +86,7 @@ export async function buildEntry(
       return Object.keys(metadata.inputs ?? {})
     }
     await normalizeBuiltinImports(output, builtinModuleNames)
-    await minify(
-      output,
-      entry === threadSdkEntryPath || SDK_RUNTIME_FILES.some((row) => resolve(packageRoot, row.entry) === entry),
-    )
+    await minify(output, entry === threadSdkEntryPath || sdkRow !== undefined, compactConfig)
     const inputs = await attachBuildMarker({
       output,
       entry,

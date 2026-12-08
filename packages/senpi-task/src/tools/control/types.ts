@@ -19,10 +19,12 @@ export type CallerSessionResolver = (ctx: SessionIdCarrier) => string | undefine
 
 // The engine surface each tool drives. Tools NEVER touch the store directly (W1-V seam obligation 2):
 // every mutation goes through these public manager APIs.
-export type SendManager = Pick<TaskManager, "sendToTask" | "list" | "redispatchTask">
+export type SendManager = Pick<TaskManager, "sendToTask" | "list" | "redispatchTask"> & Partial<Pick<TaskManager, "get">>
 export type CancelManager = Pick<TaskManager, "cancelTask" | "get">
 
-export type SendResultDetails =
+export type ControlWorkerLabel = { readonly nickname?: string; readonly name?: string }
+
+export type SendResultDetails = ControlWorkerLabel & (
   | { readonly kind: "unresponsive"; readonly task_id: string; readonly retryable: true; readonly reason: string }
   | { readonly kind: "uncertain"; readonly task_id: string; readonly effect_id: string; readonly reason: string }
   | {
@@ -59,9 +61,9 @@ export type SendResultDetails =
     }
   | { readonly kind: "not_found"; readonly reason: string; readonly known_tasks: readonly string[] }
   | { readonly kind: "invalid_arguments"; readonly reason: string }
-  | { readonly kind: "delivering"; readonly to: string; readonly reason: "host_slow" | "aborted" }
+  | { readonly kind: "delivering"; readonly to: string; readonly task_id?: string; readonly reason: "host_slow" | "aborted" }
   | { readonly kind: "aborted"; readonly to: string }
-  | { readonly kind: "send_failed"; readonly to: string; readonly reason: string }
+  | { readonly kind: "send_failed"; readonly to: string; readonly task_id?: string; readonly reason: string }
   | { readonly kind: "team_message"; readonly team: TeamSendDetails }
   | { readonly kind: "shutdown_requested"; readonly team_run_id: string; readonly member: string }
   | {
@@ -77,9 +79,9 @@ export type SendResultDetails =
       readonly member: string
       readonly code: SenpiShutdownErrorCode | "team_state_missing"
       readonly reason: string
-    }
+    })
 
-export type CancelResultDetails =
+export type CancelResultDetails = ControlWorkerLabel & (
   | {
       readonly kind: "cancelled"
       readonly task_id: string
@@ -102,7 +104,7 @@ export type CancelResultDetails =
       readonly undelivered_messages?: number
     }
   | { readonly kind: "not_found"; readonly reason: string }
-  | { readonly kind: "invalid_arguments"; readonly reason: string }
+  | { readonly kind: "invalid_arguments"; readonly reason: string })
 
 export type SendToolResult = ToolExecutionResult<SendResultDetails>
 export type CancelToolResult = AgentToolResult<CancelResultDetails>

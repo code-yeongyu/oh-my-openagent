@@ -1,0 +1,2 @@
+// omo:tIK0TewKJPeI6N_E1Hztp7C32hTtQ9Dz-fepebAnIis:AkGHK6K3mbOc0sgJi0Sk6gy53_I4mJvsJrHUDz5v52w
+import{Ir as o}from"./chunk-ffdy8jjs-2BKRGoauSnIFMJ6Q.js";import"./chunk-kz0yez6w-2BKRGoauSnIFMJ6Q.js";export{o as remoteFailure};
