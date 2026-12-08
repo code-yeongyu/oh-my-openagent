@@ -74,6 +74,15 @@ test("a signature counts for the account id it was recorded with, not for whoeve
   expect(await unsignedOf([linked("anything", 1)], signed)).toEqual([])
 })
 
+// The pinned signing action records `id: committer.databaseId || ''`, so a record can carry no id. Whoever
+// holds that name later is a stranger to the signature: it must not exempt them (#16404).
+test("a record without an account id exempts nobody, whoever holds its name", async () => {
+  for (const id of [undefined, null, "", 0, -5, "abc"]) {
+    const signed = [{ id, name: "legacy-signer" }]
+    expect(await unsignedOf([linked("legacy-signer", 906)], signed)).toEqual(["legacy-signer"])
+  }
+})
+
 test("a signature path that is not a file fails the check instead of treating everyone as unsigned", async () => {
   await expect(findUnsignedAuthors({ ...where, github: github({ data: [] }) })).rejects.toThrow(
     "signatures/cla.json is not a file on cla-signatures",
