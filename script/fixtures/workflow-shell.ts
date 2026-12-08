@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn, spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { killProcessTree, runToCompletion } from "../../test-support/process-tree"
 import { removeTreeSync } from "../../test-support/remove-tree"
 
 /**
@@ -100,42 +101,13 @@ while [ "$grew" = 1 ]; do
 done
 kill -9 $tree 2>/dev/null || true`
 
-function runToCompletion(command: string, args: readonly string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      const proc = spawn(command, args, { stdio: "ignore", windowsHide: true })
-      proc.once("error", () => resolve(false))
-      proc.once("close", (code) => resolve(code === 0))
-    } catch {
-      resolve(false)
-    }
-  })
-}
-
-async function killProcessTree(child: ChildProcess, msysShellPidFile: string): Promise<void> {
-  if (child.pid === undefined) return
-  const killDirect = () => {
-    try {
-      child.kill("SIGKILL")
-    } catch {
-      // Already exited.
-    }
-  }
-  if (process.platform !== "win32") {
-    try {
-      process.kill(-child.pid, "SIGKILL")
-      return
-    } catch {
-      killDirect()
-      return
-    }
-  }
-  if (existsSync(msysShellPidFile)) {
+async function killWorkflowShellTree(child: ChildProcess, msysShellPidFile: string): Promise<void> {
+  if (process.platform === "win32" && existsSync(msysShellPidFile)) {
     const msysPid = readFileSync(msysShellPidFile, "utf8").trim()
     if (/^\d+$/.test(msysPid)) await runToCompletion("bash", ["-c", MSYS_TREE_KILL, "bash", msysPid])
   }
   // Native Windows children keep their spawning stub alive, so taskkill still walks to them.
-  if (!(await runToCompletion("taskkill", ["/pid", String(child.pid), "/T", "/F"]))) killDirect()
+  await killProcessTree(child)
 }
 
 export async function runWorkflowBashAsync(
@@ -187,7 +159,7 @@ export async function runWorkflowBashAsync(
       // for as long as it lives (the win32 hang that outran the 30s test budget, #16320).
       const timer = setTimeout(() => {
         timedOut = true
-        void killProcessTree(child, msysShellPidFile).then(() => {
+        void killWorkflowShellTree(child, msysShellPidFile).then(() => {
           child.stdout?.destroy()
           child.stderr?.destroy()
           const signal = child.signalCode ?? "none"
