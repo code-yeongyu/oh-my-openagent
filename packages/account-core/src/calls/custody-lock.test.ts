@@ -4,7 +4,13 @@ import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
 import { audited, custodyLog, custodyLogPath } from "./custody-log"
-import { FOREIGN_SCOPE_BREAK_AGE_MS, HOLDERLESS_BREAK_AGE_MS, type LockWait, withCustodyLock } from "./custody-lock"
+import {
+  FOREIGN_SCOPE_BREAK_AGE_MS,
+  HOLDERLESS_BREAK_AGE_MS,
+  type LockClock,
+  type LockWait,
+  withCustodyLock,
+} from "./custody-lock"
 import { ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
 
@@ -108,6 +114,18 @@ describe("the custody log's lock", () => {
       })
       let inside = 0
       let most = 0
+      // Each waiter's patience counts its own retries, not the wall clock: on Windows every take and every holder check
+      // reads a start identity, so twenty at once can stall past 2 s of real time while the queue still moves (#16414).
+      const retries = (): LockClock => {
+        let now = 0
+        return {
+          now: () => now,
+          sleep: async (ms) => {
+            now += ms
+            await new Promise<void>((resolve) => setImmediate(resolve))
+          },
+        }
+      }
       const taken = await Promise.all(
         Array.from({ length: 20 }, () =>
           withCustodyLock(
@@ -121,6 +139,7 @@ describe("the custody log's lock", () => {
               return record
             },
             wait(2000, 10_000),
+            retries(),
           ),
         ),
       )
