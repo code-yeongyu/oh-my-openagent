@@ -15,6 +15,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { KEYCHAIN_HELPER_RELEASE_ASSET, KEYCHAIN_HELPER_SOURCE } from "./release-keychain-helper-target"
 import { runBlock } from "./release-workflow-test-steps"
 import {
@@ -58,7 +59,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
     expect(verify.value.run).toBe("node script/verify-omo-ai-payload.mjs --release")
   })
 
-  test.skipIf(process.platform === "win32")(
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
     "extracts this run's helper with its execute bit",
     () => {
       withRoot("omo-keychain-omo-ai-", (root) => {
@@ -76,7 +77,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
     SUBPROCESS_TEST_TIMEOUT_MS,
   )
 
-  describe("skip_platform restores the release asset by digest and fails closed", () => {
+  describe.skipIf(POSIX_WORKFLOW_ONLY)("skip_platform restores the release asset by digest and fails closed", () => {
     const script = runBlock(
       publishWorkflow,
       "      - name: Restore keychain helper from the existing release\n",
@@ -123,7 +124,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
     const line = (name: string, bytes: string): string =>
       `${createHash("sha256").update(bytes).digest("hex")}  ${name}\n`
 
-    test.skipIf(process.platform === "win32")(
+    test(
       "installs a digest-matching asset with mode 0755",
       () => {
         const { root, result, installed, stepTemp } = restore(
