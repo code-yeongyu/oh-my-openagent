@@ -1,16 +1,19 @@
-import { homedir } from "node:os"
-import { join } from "node:path"
-
 import {
   loadOmoConfig,
+  resolveHomeDir,
   resolveModelReferences,
+  resolveUserOmoConfigPath,
   type LoadOmoConfigOptions,
   type LoadOmoConfigResult,
   type OmoConfig,
   type OmoConfigDiagnostic,
   type OmoModelReferenceDiagnostic,
 } from "@oh-my-opencode/omo-config-core"
-import { findPromptAppendConfigPath, promptAppendFailureMessage, resolvePromptAppend } from "@oh-my-opencode/senpi-task"
+import {
+  findPromptAppendConfigPath,
+  promptAppendFailureMessage,
+  resolvePromptAppend,
+} from "@oh-my-opencode/senpi-task/prompt-append"
 
 export type SenpiPromptAppendDiagnostic = {
   readonly kind: "prompt_append"
@@ -30,13 +33,12 @@ export function loadSenpiOmoConfig(options: LoadOmoConfigOptions = {}): SenpiOmo
   const { harness: _ignoredHarness, ...loadOptions } = options
   const loaded = loadOmoConfig({ ...loadOptions, harness: "senpi" })
   const resolvedModels = resolveModelReferences(loaded.config)
-  const homeDir =
-    options.env?.HOME ?? options.env?.USERPROFILE ?? process.env.HOME ?? process.env.USERPROFILE ?? homedir()
+  const env = options.env ?? process.env
   const resolvedAppends = resolveAgentPromptAppends(
     resolvedModels.view,
-    { projectDir: options.cwd ?? process.cwd(), homeDir },
+    { projectDir: options.cwd ?? process.cwd(), homeDir: resolveHomeDir(env) },
     loaded.layers,
-    join(homeDir, ".omo", "omo.jsonc"),
+    resolveUserOmoConfigPath(env),
   )
   return {
     ...loaded,

@@ -2391,6 +2391,7 @@
     "packages/senpi-task/src/agents/interaction-policy.ts",
     "packages/senpi-task/src/agents/invocation-guard.ts",
     "packages/senpi-task/src/agents/omo-config-agents.ts",
+    "packages/senpi-task/src/agents/prompt-append.ts",
     "packages/senpi-task/src/agents/resolve-agent-categories.ts",
     "packages/senpi-task/src/agents/resolve-agent.ts",
     "packages/senpi-task/src/agents/task-agents.ts",

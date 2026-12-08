@@ -50,7 +50,7 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
   }
 }
 
-export function describePromptAppendFailure(reason: PromptAppendFailureReason, targetPath?: string): string {
+function describePromptAppendFailure(reason: PromptAppendFailureReason, targetPath?: string): string {
   const at = targetPath === undefined ? "" : `: ${targetPath}`
   switch (reason) {
     case "malformed_uri":

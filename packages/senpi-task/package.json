@@ -37,6 +37,10 @@
       "types": "./src/agents/category-shadow.ts",
       "import": "./src/agents/category-shadow.ts"
     },
+    "./prompt-append": {
+      "types": "./src/agents/prompt-append.ts",
+      "import": "./src/agents/prompt-append.ts"
+    },
     "./dag": {
       "types": "./src/dag/index.ts",
       "import": "./src/dag/index.ts"
