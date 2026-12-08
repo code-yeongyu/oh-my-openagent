@@ -2,7 +2,9 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { observedLaunch, withProductLaunchSpec } from "./host-launch.js"
 import { withPinnedColdStart } from "./pinned-session-host.js"
+import { shortBuild } from "./daemon-status.js"
 import {
+  handOverStaleHost,
   parseEngineLine,
   parseStoreArgs,
   hostCommandEnvironment,
@@ -257,7 +259,8 @@ export function runDaemonCommand(args, options) {
     })
     if (outcome !== undefined) return outcome
   }
-  const engineArgs = buildArgs(subcommand, args, { pluginRoot, policy: resolvePolicy(args, config) })
+  const policy = resolvePolicy(args, config)
+  const engineArgs = buildArgs(subcommand, args, { pluginRoot, policy })
   let commandEnv = hostCommandEnvironment(env, agentDir, config)
   // omo#13594: the session host unit's run. Only the host this ensure starts is pinned; task hosts drop the variable.
   // omo#15401: a plain run on a machine with that unit installed starts the same pinned host.
@@ -274,12 +277,33 @@ export function runDaemonCommand(args, options) {
       const profile = parsed?.productPlugin ? `; product plugin: ${parsed.productPlugin}` : ""
       stdout.write(`${summarize(subcommand, parsed, answer.exitCode)}${profile}\n`)
     }
-    if (subcommand === "run" && answer.exitCode === DAEMON_EXIT.ok) return warmAfterRun(options)
-    return answer.exitCode
+    if (subcommand !== "run" || answer.exitCode !== DAEMON_EXIT.ok) return answer.exitCode
+    const stale = handOverStaleHost({ engine, ensured: parsed, pluginRoot, policy, agentDir, env: commandEnv })
+    if (stale !== undefined) reportStaleHandover(stale, args.includes("--json") ? stderr : stdout, stderr)
+    return warmAfterRun(options)
   }
   return subcommand === "run" && options.observe
     ? observedLaunch(result, { args: engineArgs, agentDir, pluginRoot, observe: options.observe }).then(finish)
     : finish(result)
+}
+
+/**
+ * The outcome of the idle handover a reused stale host was asked for (#14375). The host already serves, so the run's
+ * exit code does not change; `--json` keeps stdout to the ensure's one line and reports on stderr.
+ */
+function reportStaleHandover(stale, out, stderr) {
+  if (stale.stderr) stderr.write(stale.stderr)
+  const action = stale.parsed?.action
+  const from = shortBuild(stale.from)
+  const to = shortBuild(stale.to)
+  if (stale.exitCode === DAEMON_EXIT.ok && action === "handover_completed")
+    out.write(`daemon: stale install replaced: the host now runs ${to} (was ${from})\n`)
+  else if (stale.exitCode === DAEMON_EXIT.ok && action === "handover_pending")
+    out.write(`daemon: stale install: the host runs ${from}; it hands over to ${to} when idle\n`)
+  else
+    stderr.write(
+      `omo daemon: the host runs ${from}, not the installed ${to}, and its idle handover was refused${refusalDetail(stale.parsed ?? {})}\n`,
+    )
 }
 
 /**
