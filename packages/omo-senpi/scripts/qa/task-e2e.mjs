@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os"
 import { basename, delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { createSandbox, digestDirectory, seedSandbox } from "./drive.mjs"
+import { createSandbox, digestDirectory, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import {
   changedRealPaths,
   classifyRealSenpiChanges,
@@ -57,6 +57,7 @@ function findOnPath(bin) {
 function seedScenario(script, { withMarker } = {}) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-e2e-mock-provider.ts")
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")
