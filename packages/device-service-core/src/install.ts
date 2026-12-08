@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { acquireDeviceService, type AcquireOptions } from "./release/acquire.ts"
+import { newerInstalledRelease } from "./release/installed.ts"
 
 export type RunCommand = (argv: readonly string[]) => Promise<{ readonly exitCode: number; readonly output: string }>
 
@@ -7,7 +8,7 @@ export type InstallOutcome =
   | { readonly ok: true }
   | {
       readonly ok: false
-      readonly state: "update_required" | "service_degraded" | "not_published"
+      readonly state: "update_required" | "service_degraded" | "not_published" | "newer_installed"
       readonly action: string
       /**
        * The service's installer could not confirm this machine's service registration (no reachable service manager, as
@@ -44,11 +45,27 @@ const REASON = /"reason"\s*:\s*"([a-z][a-z0-9_]{0,63})"/
 
 /**
  * Acquires the pinned release, then hands it to the service's own installer: `<binary> install-service --from
- * <release dir>`, which registers, starts and version-checks the service.
+ * <release dir>`, which registers, starts and version-checks the service. A newer release that still verifies already in
+ * `<state dir>/bin` refuses it first as `newer_installed` (omo#13114): an older omo never downgrades the service, even
+ * while the newer one is stopped (a release roll restarting it).
  */
 export const installDeviceService = async (
   options: AcquireOptions & { readonly run?: RunCommand },
 ): Promise<InstallOutcome> => {
+  const newer = await newerInstalledRelease({
+    stateDir: options.stateDir,
+    pinVersion: options.version,
+    host: options.host,
+    ...(options.releaseKeys === undefined ? {} : { releaseKeys: options.releaseKeys }),
+    ...(options.verifyCodeSignature === undefined ? {} : { verifyCodeSignature: options.verifyCodeSignature }),
+  })
+  if (newer !== undefined)
+    return {
+      ok: false,
+      state: "newer_installed",
+      reason: "newer_installed",
+      action: `OmO device service ${newer} is already installed on this device, newer than the ${options.version} this omo pins; it was left in place. Update omo to use it.`,
+    }
   const acquired = await acquireDeviceService(options)
   if (!acquired.ok)
     return {
