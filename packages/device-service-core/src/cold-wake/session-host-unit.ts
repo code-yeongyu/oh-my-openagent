@@ -1,4 +1,5 @@
-import { basename, isAbsolute } from "node:path"
+import { accessSync, constants } from "node:fs"
+import { basename, delimiter, isAbsolute, join } from "node:path"
 
 // omo#13594: the ONE session host unit, always on beside the device service and its only cold-wake unit: the device
 // service starts it only by the fixed name its launch-time table carries (OMO_RELAYD_SERVICES entry "omo"), and it runs
@@ -48,7 +49,8 @@ export class SessionHostLaunch {
 
   /**
    * A compiled omo runs directly. An npm launcher script (`bin/omo.js`) needs a JS runtime: the current one when it is
-   * bun or node, else (a compiled caller, omo#13781) the preferred runtime, then the other, from `findRuntime`.
+   * bun or node, else (a compiled caller, omo#13781) the preferred runtime, then the other, from `findRuntime`, which
+   * defaults to an executable lookup on the unit's `path`.
    */
   static from(options: {
     readonly omoBin: string
@@ -59,11 +61,26 @@ export class SessionHostLaunch {
     readonly findRuntime?: (name: "bun" | "node") => string | null
   }): SessionHostLaunch {
     const program = checked("omo binary", options.omoBin, true)
-    const omo = program.endsWith(".js") ? [launcherRuntime(options), program] : [program]
+    const findRuntime = options.findRuntime ?? ((name: "bun" | "node") => executableOnPath(name, options.path))
+    const omo = program.endsWith(".js") ? [launcherRuntime({ ...options, findRuntime }), program] : [program]
     const env: (readonly [string, string])[] = [["OMO_CODING_AGENT_DIR", checked("agent dir", options.agentDir, true)]]
     if (options.path !== undefined && options.path !== "") env.push(["PATH", checked("PATH", options.path, false)])
     return new SessionHostLaunch(omo, env)
   }
+}
+
+function executableOnPath(name: string, path: string | undefined): string | null {
+  for (const directory of (path ?? "").split(delimiter)) {
+    if (!directory) continue
+    const candidate = join(directory, name)
+    try {
+      accessSync(candidate, constants.X_OK)
+      return candidate
+    } catch {
+      continue
+    }
+  }
+  return null
 }
 
 function launcherRuntime(options: {

@@ -1,7 +1,5 @@
 import { homedir } from "node:os"
 
-import { findOnPath } from "../omo-senpi/src/components/claude-code/find-on-path"
-
 import {
   type ColdWakeOutcome,
   ColdWakeUnitError,
@@ -69,7 +67,6 @@ function deviceColdWake(options: ColdWakeOptions) {
         agentDir: options.agentDir,
         path: env.PATH,
         preferredRuntime: env.SENPI_RUNTIME,
-        findRuntime: (name) => findOnPath(name, env),
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
