@@ -132,17 +132,25 @@ console.log(JSON.stringify({ ...verified, sddl: api === undefined ? "" : ffiRead
         String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$secure = ConvertTo-SecureString $env:LA_PASSWORD -AsPlainText -Force
-$credential = New-Object System.Management.Automation.PSCredential(".\$env:LA_USER", $secure)
-$out = Join-Path $env:LA_WORK 'out.txt'
-$process = Start-Process -FilePath $env:LA_BINARY -ArgumentList ('"' + $env:LA_TARGET + '"') -Credential $credential -WorkingDirectory $env:LA_WORK -RedirectStandardOutput $out -PassThru -NoNewWindow
-# Windows PowerShell 5.1 can return a null ExitCode for Start-Process -Wait -PassThru unless Handle is cached before WaitForExit() (#16296).
-$null = $process.Handle
+# Not Start-Process -Credential: it returns Process.GetProcessById(pid) after closing the handle CreateProcessWithLogonW
+# gave it, so ExitCode rests on a later OpenProcess on another user's process and can come back empty (#16296). A
+# Process started here keeps that creation handle, so ExitCode is read from it.
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = $env:LA_BINARY
+$start.Arguments = '"' + $env:LA_TARGET + '"'
+$start.WorkingDirectory = $env:LA_WORK
+$start.UserName = $env:LA_USER
+$start.Domain = '.'
+$start.Password = ConvertTo-SecureString $env:LA_PASSWORD -AsPlainText -Force
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardOutput = $true
+$process = [System.Diagnostics.Process]::Start($start)
+$stdout = $process.StandardOutput.ReadToEnd()
 $process.WaitForExit()
-$exitCode = $process.ExitCode
+Write-Output ("exit=" + $process.ExitCode)
+Write-Output $stdout
 $process.Dispose()
-Write-Output ("exit=" + $exitCode)
-Get-Content -LiteralPath $out
 `,
         { LA_USER: SECOND_USER, LA_PASSWORD: password, LA_WORK: work, LA_BINARY: binary, LA_TARGET: target },
       )
