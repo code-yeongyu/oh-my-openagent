@@ -66,7 +66,7 @@ function messageContents(results: readonly unknown[]): string[] {
   )
 }
 
-describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", () => {
+describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626) and stays out of model-visible pointers (#12549)", () => {
   for (const entry of cases) {
     test(`#given OMO_BUNDLED_SKILLS_DIR is ${entry.name} #when the skills root and every caller resolve #then they name the loader's directory and the override is reported at most once`, async () => {
       // given
@@ -93,7 +93,11 @@ describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", ()
       const pointerApi = new FakeExtensionAPI()
       await registerSkillPointers(pointerApi)
       await dispatchInput(pointerApi, "should we ulw plan this later")
-      expect(injectedContent(pointerApi, ULW_PLAN_CUSTOM_TYPE)).toContain(`${expected}ulw-plan/SKILL.md`)
+      // #12549: like the onboarding context below, the pointer names the bundled skill by its stable name
+      // and carries no install path, so the model-visible text is the same whatever root the loader resolved.
+      const pointer = injectedContent(pointerApi, ULW_PLAN_CUSTOM_TYPE)
+      expect(pointer).toContain("built-in `ulw-plan` skill")
+      expect(pointer).not.toContain(expected)
 
       const onboarding = createOnboardingHarness(join(root, "onboarding-state"))
       await onboarding.start()
@@ -107,7 +111,9 @@ describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", ()
       const repo = makeCoverageRepo()
       const advisor = createHarness(repo, "Run now")
       await runAdvisor(advisor.pi, componentContext, advisor.eventCtx)
-      expect(String(advisor.pi.messages[0]?.message["content"])).toContain(`${expected}/init-deep/SKILL.md`)
+      const advice = String(advisor.pi.messages[0]?.message["content"])
+      expect(advice).toContain("built-in `init-deep` skill")
+      expect(advice).not.toContain(expected)
 
       // telemetry: the skill is recognised under the resolved root, and only its allowlisted name is exported
       const telemetryApi = new FakeExtensionAPI()
