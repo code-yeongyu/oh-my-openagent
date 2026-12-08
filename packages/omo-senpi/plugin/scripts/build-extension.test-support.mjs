@@ -27,6 +27,7 @@ export function outputPathsIn(root) {
     sessionHistoryOutputPath: join(root, "omo-session-history.js"),
     recallStoreOutputPath: join(root, "omo-recall-store.js"),
     deviceServiceOutputPath: join(root, "omo-device-service.js"),
+    claudeCodeOutputPath: join(root, "omo-claude-code.js"),
     telemetryPosthogOutputPath: join(root, "omo-telemetry-posthog.js"),
     telemetryOtlpOutputPath: join(root, "omo-telemetry-otlp.js"),
     memorySyncOutputPath: join(root, "omo-memory-sync.js"),
