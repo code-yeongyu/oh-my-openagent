@@ -440,6 +440,7 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   join5("extensions", "omo-session-history.js"),
   join5("extensions", "omo-recall-store.js"),
   join5("extensions", "omo-device-service.js"),
+  join5("extensions", "omo-claude-code.js"),
   join5("extensions", "omo-telemetry-posthog.js"),
   join5("extensions", "omo-telemetry-otlp.js"),
   join5("extensions", "omo-memory-sync.js"),
