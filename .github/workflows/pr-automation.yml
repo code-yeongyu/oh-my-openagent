@@ -55,6 +55,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/ensure-package-labels.sh
+            script/cla-signatures.mjs
             script/pr-automation-context.mjs
           sparse-checkout-cone-mode: false
 
@@ -79,100 +80,12 @@ jobs:
         with:
           script: |
             const { readFile } = await import('node:fs/promises');
+            const { pathToFileURL } = await import('node:url');
+            const { findUnsignedAuthors } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
             context.payload = JSON.parse(await readFile(`${process.env.RUNNER_TEMP}/cla-pr-event.json`, 'utf8'));
-            const signaturePath = "signatures/cla.json";
-            const signatureBranch = "cla-signatures";
-            const allowlist = [
-              "code-yeongyu",
-              "YeongYU",
-              "bot*",
-              "dependabot*",
-              "github-actions*",
-              "*[bot]",
-              "sisyphus-dev-ai",
-              "omo-bot",
-              "web-flow",
-            ];
-
-            const matchesAllowlist = (login) => {
-              const normalizedLogin = login.toLowerCase();
-
-              return allowlist.some((entry) => {
-                const pattern = entry.toLowerCase();
-
-                if (pattern.startsWith("*")) {
-                  return normalizedLogin.endsWith(pattern.slice(1));
-                }
-
-                if (pattern.endsWith("*")) {
-                  return normalizedLogin.startsWith(pattern.slice(0, -1));
-                }
-
-                return normalizedLogin === pattern;
-              });
-            };
-
             const { owner, repo } = context.repo;
             const pullNumber = context.payload.pull_request.number;
-
-            const [signatureFile, commits] = await Promise.all([
-              github.rest.repos.getContent({
-                owner,
-                repo,
-                path: signaturePath,
-                ref: signatureBranch,
-              }),
-              github.paginate(github.rest.pulls.listCommits, {
-                owner,
-                repo,
-                pull_number: pullNumber,
-                per_page: 100,
-              }),
-            ]);
-
-            if (Array.isArray(signatureFile.data) || signatureFile.data.type !== "file") {
-              core.setFailed(`${signaturePath} is not a file on ${signatureBranch}`);
-              return;
-            }
-
-            const signatureContent = Buffer.from(
-              signatureFile.data.content,
-              signatureFile.data.encoding,
-            ).toString("utf8");
-            const signatures = JSON.parse(signatureContent);
-            const signedContributors = Array.isArray(signatures.signedContributors)
-              ? signatures.signedContributors
-              : [];
-            const signedIds = new Set(
-              signedContributors
-                .map((contributor) => Number(contributor.id))
-                .filter((id) => Number.isFinite(id)),
-            );
-            const signedNames = new Set(
-              signedContributors
-                .map((contributor) => String(contributor.name || "").toLowerCase())
-                .filter(Boolean),
-            );
-            const contributors = new Map();
-
-            for (const commit of commits) {
-              if (commit.author?.login && commit.author?.id) {
-                contributors.set(commit.author.login, {
-                  id: commit.author.id,
-                  login: commit.author.login,
-                });
-              }
-            }
-
-            const unsigned = [...contributors.values()].filter((contributor) => {
-              const login = contributor.login.toLowerCase();
-
-              return (
-                !matchesAllowlist(contributor.login) &&
-                !signedIds.has(contributor.id) &&
-                !signedNames.has(login)
-              );
-            });
+            const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber });
 
             core.setOutput("needs_cla_action", unsigned.length > 0 ? "true" : "false");
             core.setOutput("unsigned_logins", unsigned.map((contributor) => contributor.login).join(","));
@@ -223,14 +136,9 @@ jobs:
             const { owner, repo } = context.repo;
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_NUMBER) });
             if (pr.state !== 'open' || (process.env.EXPECTED_SHA && pr.head.sha !== process.env.EXPECTED_SHA)) return;
-            // The summary comes from the same decision as the conclusion, so it always names the real reason (#16404).
-            const unsigned = (process.env.UNSIGNED_LOGINS || '').split(',').filter(Boolean).map((login) => `@${login}`);
-            const [conclusion, summary] =
-              process.env.RESULT !== 'success'
-                ? ['failure', `The stored-signature check did not complete (step outcome: ${process.env.RESULT || 'unknown'}); see the PR Automation run log.`]
-                : process.env.UNSIGNED === 'true'
-                  ? ['failure', `Unsigned CLA: ${unsigned.join(', ') || 'a commit author'} must sign. Comment "I have read the CLA Document and I hereby sign the CLA" on this PR.`]
-                  : ['success', 'All linked commit authors signed the CLA or are allowlisted.'];
+            const { pathToFileURL } = await import('node:url');
+            const { claCheckResult } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
+            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedLogins: process.env.UNSIGNED_LOGINS });
             await github.rest.checks.create({
               owner, repo, name: 'cla', head_sha: pr.head.sha,
               status: 'completed', conclusion,

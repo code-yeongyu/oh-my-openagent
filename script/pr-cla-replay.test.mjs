@@ -5,44 +5,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const automation = Bun.YAML.parse(
-  readFileSync(new URL("../.github/workflows/pr-automation.yml", import.meta.url), "utf8"),
-).jobs.automation
+const workflowJob = (name, job) =>
+  Bun.YAML.parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8")).jobs[job]
+const automation = workflowJob("pr-automation", "automation")
+const commentRecheck = workflowJob("cla", "cla")
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+const REPORT = "Report CLA result on the current PR head"
 
-async function replay({
-  signed = false,
-  allowlisted = false,
-  login,
-  existing = false,
-  advanced = false,
-  result = "success",
-} = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
-  const oldEnv = { ...process.env }
-  const outputs = new Map()
+function fakeGitHub({ author, signed, existing, advanced, pr, run }) {
   const comments = []
   const checks = []
-  const author = { login: login ?? (allowlisted ? "code-yeongyu" : "unsigned-fork-contributor"), id: 567 }
-  const pr = {
-    number: 42,
-    state: "open",
-    head: { sha: "fork-head", repo: { id: 2 } },
-    base: { repo: { id: 1, full_name: "owner/project" } },
-  }
-  const run = {
-    path: ".github/workflows/pr-automation-signal.yml",
-    event: "pull_request",
-    status: "completed",
-    conclusion: "success",
-    repository: pr.base.repo,
-    head_repository: { id: 2, owner: { login: author.login } },
-    head_branch: "contribution",
-    head_sha: pr.head.sha,
-    pull_requests: [],
-  }
-  const payload = { workflow_run: { id: 123 } }
-  const context = { repo: { owner: "owner", repo: "project" }, eventName: "workflow_run", payload }
   let gets = 0
   const github = {
     rest: {
@@ -89,6 +61,46 @@ async function replay({
       throw new Error("Unexpected paginated API")
     },
   }
+  return { github, comments, checks }
+}
+
+// Replays the real workflow scripts: the workflow_run consumer (pr-automation.yml) or the
+// signing/recheck comment path (cla.yml). `result` stands in for a signature step that did not complete.
+async function replay({
+  workflow = "pr-automation",
+  signed = false,
+  allowlisted = false,
+  login,
+  existing = false,
+  advanced = false,
+  result,
+} = {}) {
+  const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
+  const oldEnv = { ...process.env }
+  const outputs = new Map()
+  const author = { login: login ?? (allowlisted ? "code-yeongyu" : "unsigned-fork-contributor"), id: 567 }
+  const pr = {
+    number: 42,
+    state: "open",
+    head: { sha: "fork-head", repo: { id: 2 } },
+    base: { repo: { id: 1, full_name: "owner/project" } },
+  }
+  const run = {
+    path: ".github/workflows/pr-automation-signal.yml",
+    event: "pull_request",
+    status: "completed",
+    conclusion: "success",
+    repository: pr.base.repo,
+    head_repository: { id: 2, owner: { login: author.login } },
+    head_branch: "contribution",
+    head_sha: pr.head.sha,
+    pull_requests: [],
+  }
+  const { github, comments, checks } = fakeGitHub({ author, signed, existing, advanced, pr, run })
+  const viaComment = workflow === "cla"
+  const context = viaComment
+    ? { repo: { owner: "owner", repo: "project" }, eventName: "issue_comment", payload: { issue: { number: 42 } } }
+    : { repo: { owner: "owner", repo: "project" }, eventName: "workflow_run", payload: { workflow_run: { id: 123 } } }
   const core = {
     info() {},
     setFailed: (message) => {
@@ -96,24 +108,28 @@ async function replay({
     },
     setOutput: (key, value) => outputs.set(key, String(value)),
   }
+  const job = viaComment ? commentRecheck : automation
   try {
     process.env.GITHUB_WORKSPACE = fileURLToPath(new URL("..", import.meta.url))
     process.env.RUNNER_TEMP = dir
-    // Real runner metadata stays workflow_run; no action env overrides are applied.
-    process.env.GITHUB_EVENT_NAME = "workflow_run"
-    process.env.GITHUB_EVENT_PATH = join(dir, "actual-workflow-run.json")
+    process.env.GITHUB_EVENT_NAME = context.eventName
+    process.env.GITHUB_EVENT_PATH = join(dir, "actual-event.json")
     const execute = async (step) => {
       await new AsyncFunction("github", "context", "core", step.with.script)(github, context, core)
     }
-    await execute(automation.steps.find((step) => step.id === "pr"))
-    expect(JSON.parse(await readFile(join(dir, "cla-pr-event.json"), "utf8")).number).toBe(42)
-    await execute(automation.steps.find((step) => step.id === "cla_state"))
-    process.env.PR_NUMBER = outputs.get("pr_number")
-    process.env.EXPECTED_SHA = outputs.get("head_sha")
-    process.env.RESULT = result
+    if (viaComment) process.env.PR_NUMBER = "42"
+    else {
+      await execute(automation.steps.find((step) => step.id === "pr"))
+      expect(JSON.parse(await readFile(join(dir, "cla-pr-event.json"), "utf8")).number).toBe(42)
+      process.env.PR_NUMBER = outputs.get("pr_number")
+      process.env.EXPECTED_SHA = outputs.get("head_sha")
+    }
+    const check = job.steps.find((step) => step.id === "cla_state")
+    if (check) await execute(check)
+    process.env.RESULT = result ?? "success"
     process.env.UNSIGNED = outputs.get("needs_cla_action")
     process.env.UNSIGNED_LOGINS = outputs.get("unsigned_logins")
-    await execute(automation.steps.find((step) => step.name === "Report CLA result on the current PR head"))
+    await execute(job.steps.find((step) => step.name === REPORT))
     return { comments, checks, outputs }
   } finally {
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key]
@@ -136,30 +152,40 @@ test("an unsigned fork workflow_run delivers signing instructions and fails the 
   expect(result.checks[0].output.summary).not.toMatch(/success/i)
 })
 
-test("the omo-bot automation identity is allowlisted (#16404)", async () => {
-  const result = await replay({ login: "omo-bot" })
-  expect(result.comments).toHaveLength(0)
-  expect(result.checks[0].conclusion).toBe("success")
+// Both entry points must agree on who is exempt: a login allowlisted in only one of them
+// passed a recheck comment but failed every push (#16404: omo-bot, pukuba).
+test.each(["pr-automation", "cla"])("%s: signed, allowlisted and automation authors pass", async (workflow) => {
+  for (const options of [{ signed: true }, { allowlisted: true }, { login: "omo-bot" }, { login: "pukuba" }]) {
+    const result = await replay({ workflow, ...options })
+    expect(result.comments).toHaveLength(0)
+    expect(result.checks[0].conclusion).toBe("success")
+  }
 })
 
-test("the allowlist entry is exact: a lookalike of omo-bot still has to sign", async () => {
-  const result = await replay({ login: "omo-bot-impostor" })
-  expect(result.checks[0].conclusion).toBe("failure")
-})
+test.each(["pr-automation", "cla"])(
+  "%s: the allowlist entry is exact, a lookalike of omo-bot must sign",
+  async (workflow) => {
+    const result = await replay({ workflow, login: "omo-bot-impostor" })
+    expect(result.checks[0].conclusion).toBe("failure")
+    expect(result.checks[0].output.summary).toContain("@omo-bot-impostor")
+  },
+)
 
-test("a signature check that did not complete fails with its outcome, never a success summary", async () => {
-  const result = await replay({ signed: true, result: "failure" })
-  expect(result.checks[0].conclusion).toBe("failure")
-  expect(result.checks[0].output.summary).toContain("failure")
+test("a recheck comment for an unsigned author reports failure naming that author", async () => {
+  const result = await replay({ workflow: "cla" })
+  expect(result.outputs.get("needs_cla_action")).toBe("true")
+  expect(result.checks[0]).toMatchObject({ name: "cla", head_sha: "fork-head", conclusion: "failure" })
+  expect(result.checks[0].output.summary).toContain("@unsigned-fork-contributor")
   expect(result.checks[0].output.summary).not.toMatch(/success/i)
 })
 
-test.each([{ signed: true }, { allowlisted: true }])(
-  "signed or allowlisted contributors pass without a signing request: %j",
-  async (options) => {
-    const result = await replay(options)
-    expect(result.comments).toHaveLength(0)
-    expect(result.checks[0].conclusion).toBe("success")
+test.each(["pr-automation", "cla"])(
+  "%s: a signature check that did not complete fails with its outcome, never a success summary",
+  async (workflow) => {
+    const result = await replay({ workflow, signed: true, result: "failure" })
+    expect(result.checks[0].conclusion).toBe("failure")
+    expect(result.checks[0].output.summary).toContain("failure")
+    expect(result.checks[0].output.summary).not.toMatch(/success/i)
   },
 )
 

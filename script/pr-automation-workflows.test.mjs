@@ -75,6 +75,14 @@ test("CLA signing and administrator rechecks remain reachable", () => {
   expect(w.jobs.cla.steps.some((step) => step.name === "Report CLA result on the current PR head")).toBe(true)
 })
 
+// Config contract: the signing action takes its allowlist as a string input, so it must carry exactly the
+// shared list both workflows' signature checks import; any drift exempts a login on one path only (#16404).
+test("the CLA signing action carries exactly the shared allowlist", async () => {
+  const { CLA_ALLOWLIST } = await import("./cla-signatures.mjs")
+  const action = workflow("cla").jobs.cla.steps.find((step) => step.uses?.startsWith("contributor-assistant/"))
+  expect(action.with.allowlist.split(",")).toEqual(CLA_ALLOWLIST)
+})
+
 test("a cancelled or skipped signal never disappears silently", () => {
   const notice = workflow("pr-automation").jobs["notice-skipped-signal"]
   expect(notice.if).toContain("github.event_name == 'workflow_run'")
