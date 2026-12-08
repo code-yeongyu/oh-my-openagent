@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import {
@@ -18,6 +18,7 @@ import {
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-core.mjs"
 import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
  * Compares the current outputs against an independent reproduction of the build. By default the
@@ -280,8 +281,20 @@ export async function sdkRuntimeFilesCurrent(current, expected) {
   const stamp = sdkRuntimeStampPath(current)
   const stampText = await readBuiltEntry(stamp)
   if (stampText === undefined) return { ok: false, reason: "missing-output", output: stamp }
-  if (stampText !== (await readFile(sdkRuntimeStampPath(expected), "utf8")))
-    return { ok: false, reason: "stale-output", output: stamp }
+  const expectedStamp = await readFile(sdkRuntimeStampPath(expected), "utf8")
+  if (stampText !== expectedStamp) return { ok: false, reason: "stale-output", output: stamp }
+  // The chunks the files share (#15857): each one the reproduction's stamp.json lists, and no other chunk file.
+  const currentDir = dirname(stamp)
+  const expectedDir = dirname(sdkRuntimeStampPath(expected))
+  const chunks = sdkRuntimeChunkPaths(expectedStamp).map((path) => basename(path))
+  for (const name of chunks) {
+    const text = await readBuiltEntry(join(currentDir, name))
+    if (text === undefined) return { ok: false, reason: "missing-output", output: join(currentDir, name) }
+    if (!artifactsMatch(text, await readFile(join(expectedDir, name), "utf8")))
+      return { ok: false, reason: "stale-output", output: join(currentDir, name) }
+  }
+  const stray = (await readdir(currentDir)).find((name) => SDK_RUNTIME_CHUNK_FILE.test(name) && !chunks.includes(name))
+  if (stray !== undefined) return { ok: false, reason: "stale-output", output: join(currentDir, stray) }
   return { ok: true }
 }
 

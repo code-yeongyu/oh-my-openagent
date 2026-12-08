@@ -5,7 +5,12 @@ import { dirname, join } from "node:path"
 
 import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 
-import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths } from "../../plugin/scripts/runtime-files.mjs"
+import {
+  RUNTIME_IMPORT_MAP,
+  runtimeArtifactPaths,
+  SDK_RUNTIME_STAMP,
+  sdkRuntimeChunkPaths,
+} from "../../plugin/scripts/runtime-files.mjs"
 import { isRecord } from "./senpi-settings"
 
 export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
@@ -75,6 +80,7 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("runtime", "agent-toolkit-sdk", "sdk.js"),
   join("runtime", "bunshin-ts", "sdk.js"),
   ...runtimeArtifactPaths(),
+  SDK_RUNTIME_STAMP,
   RUNTIME_IMPORT_MAP,
   join("runtime", "thread-sdk", "sdk.js"),
   join("runtime", "ast-grep-mcp", "cli.js"),
@@ -134,6 +140,15 @@ async function hasMissingPluginArtifact(pluginPath: string): Promise<boolean> {
   for (const artifact of REQUIRED_PLUGIN_ARTIFACTS) {
     if (!(await fileExists(join(pluginPath, artifact)))) return true
   }
+  // The chunks the SDK runtime files share (#15857) are named by their build, so the build's stamp.json lists them; a
+  // listed chunk that is absent, or a list that does not read, is a missing artifact like any other.
+  let chunks: string[]
+  try {
+    chunks = sdkRuntimeChunkPaths(await readFile(join(pluginPath, SDK_RUNTIME_STAMP), "utf8"))
+  } catch {
+    return true
+  }
+  for (const chunk of chunks) if (!(await fileExists(join(pluginPath, chunk)))) return true
   return false
 }
 
