@@ -1,29 +1,18 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { createSandbox, credentialDigest, seedSandbox } from "./drive.mjs"
+import { createSandbox, credentialDigest, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import { parseJsonEvents } from "./task-e2e-analysis.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
 import { windowsTreeKillArgs } from "../../../memory-core/src/concurrency/windows-process-tree.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const providerEntry = join(scriptDir, "task-runtime-fallback-mock-provider.ts")
-const pluginRoot = resolve(scriptDir, "..", "..", "plugin")
 const finalText = "omo e2e fallback child final text"
 const realAgentDir = join(homedir(), ".senpi", "agent")
 const daemonMockProviderName = "omo-qa-runtime-fallback-mock-provider.ts"
@@ -247,23 +236,6 @@ function readTaskArtifacts(stateDir) {
   return { task, log }
 }
 
-// The sandbox's own copy of the plugin, with the mock provider listed in its daemon launch spec.
-// Settings point the parent at the copy, so the daemon it ensures resolves this spec; the repo's
-// plugin and any real install stay untouched.
-function seedDaemonPlugin(sandbox) {
-  const sandboxPlugin = join(sandbox.root, "plugin")
-  cpSync(pluginRoot, sandboxPlugin, { recursive: true })
-  copyFileSync(providerEntry, join(sandboxPlugin, daemonMockProviderName))
-  const specPath = join(sandboxPlugin, "daemon-launch-spec.json")
-  const spec = JSON.parse(readFileSync(specPath, "utf8"))
-  spec.core.extensions.push(`./${daemonMockProviderName}`)
-  writeFileSync(specPath, `${JSON.stringify(spec, null, 2)}\n`)
-  chmodSync(specPath, 0o600)
-  const settingsPath = join(sandbox.agentDir, "settings.json")
-  const settings = JSON.parse(readFileSync(settingsPath, "utf8"))
-  writeFileSync(settingsPath, `${JSON.stringify({ ...settings, packages: [sandboxPlugin] }, null, 2)}\n`)
-}
-
 // The user's own settings, written before the run the way a user configures them.
 function mergeUserSettings(sandbox, userSettings) {
   const settingsPath = join(sandbox.agentDir, "settings.json")
@@ -405,7 +377,7 @@ async function runScenario(scenario, runner, outDir) {
   let settingsAfter
   try {
     seedSandbox(sandbox)
-    if (runner.daemon === true) seedDaemonPlugin(sandbox)
+    if (runner.daemon === true) seedDaemonMockProvider(sandbox, providerEntry, daemonMockProviderName)
     if (scenario.userSettings !== undefined) mergeUserSettings(sandbox, scenario.userSettings)
     const omoDir = join(sandbox.cwd, ".omo")
     mkdirSync(omoDir, { recursive: true })
