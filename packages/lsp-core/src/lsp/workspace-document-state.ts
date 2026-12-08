@@ -250,7 +250,9 @@ export class WorkspaceDocumentState {
     if (publish.version !== undefined) {
       return publish.version < snapshot.version ? { diagnostics: publish.diagnostics, version: publish.version } : null
     }
-    return publish.documentGenerationAtArrival < snapshot.documentGeneration ? { diagnostics: publish.diagnostics } : null
+    return publish.documentGenerationAtArrival < snapshot.documentGeneration
+      ? { diagnostics: publish.diagnostics }
+      : null
   }
 
   waitForDiagnosticsActivity(snapshot: DiagnosticSnapshot, timeoutMs: number): Promise<void> {

@@ -195,7 +195,8 @@ export class LspClient extends LspClientConnection {
   }
 
   private notRepublished(absPath: string, previous: PreviousPublishedDiagnostics): LspDiagnosticsResult {
-    const publishedFor = previous.version === undefined ? "an earlier state of the file" : `document version ${previous.version}`
+    const publishedFor =
+      previous.version === undefined ? "an earlier state of the file" : `document version ${previous.version}`
     return {
       items: [...previous.diagnostics],
       unconfirmed: {
