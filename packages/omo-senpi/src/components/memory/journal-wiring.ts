@@ -26,6 +26,7 @@ import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
 export interface MemoryJournalWiringOptions {
   readonly identityPaths: MemoryIdentityPaths
   readonly createJournal?: (journalDir: string) => TranscriptJournal
+  readonly now?: () => number
   readonly logger?: ComponentLogger
 }
 
@@ -61,8 +62,9 @@ export function createMemoryJournalWiring(options: MemoryJournalWiringOptions): 
         journalDir,
         warn: (message, fields) => options.logger?.warn(message, { ...fields }),
       }))
-  const residency = createJournalResidency((sessionId) =>
-    createJournal(join(options.identityPaths.transcripts, sessionId)),
+  const residency = createJournalResidency(
+    (sessionId) => createJournal(join(options.identityPaths.transcripts, sessionId)),
+    options.now ?? Date.now,
   )
   const journalFor = residency.journalFor
 
