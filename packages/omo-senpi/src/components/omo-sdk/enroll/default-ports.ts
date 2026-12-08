@@ -9,7 +9,7 @@ import {
   signWithDeviceKey,
   spendEnrollmentGrant,
 } from "@oh-my-opencode/account-core"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import type { SessionPort } from "../access-types"
 import { deviceRevoked, liveDevices } from "../account"
@@ -91,7 +91,7 @@ export function defaultEnrollPorts(options: {
     spendGrant: minting(spendEnrollmentGrant),
     grantNamePrefix: (grant) => signedIn(access.signedIn(({ session }) => enrollmentGrantPrefix(session, grant))),
     machines: async () => {
-      const read = { stateDir, version: OMO_SENPI_VERSION }
+      const read = { stateDir, version: createOmoNativeProductConfig().packageVersion }
       return sightingsOf(await readDeviceServiceStatus(read), await readDeviceServiceDevices(read))
     },
     clock: { now: Date.now, sleep },

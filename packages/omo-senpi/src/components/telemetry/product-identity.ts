@@ -43,8 +43,7 @@ export {
 
 declare const OMO_SENPI_PACKAGE_VERSION: string
 
-export const OMO_SENPI_VERSION =
-  typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
+const PACKAGE_VERSION = typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
 const SALT_FILE_NAME = "session-id-salt"
 const SALT_LENGTH = 32
 const fallbackSalts = new Map<string, Buffer>()
@@ -56,7 +55,7 @@ export function createOmoNativeProductConfig(): TelemetryProductConfig {
     defaultHost: DEFAULT_POSTHOG_HOST,
     eventName: "daily_active",
     packageName: "@oh-my-opencode/omo-senpi",
-    packageVersion: OMO_SENPI_VERSION,
+    packageVersion: PACKAGE_VERSION,
     platform: "omo-senpi",
     productEnvPrefix: "OMO_SENPI",
     productName: "omo-native",

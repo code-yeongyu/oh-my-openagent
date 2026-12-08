@@ -1,7 +1,7 @@
 import { isAbsolute, normalize } from "node:path"
 import { createDeviceConnection } from "../../remote/device-connection"
 import type { RemoteFailure } from "../../remote/types"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { OmoFailure } from "../contract"
 import type { MemberOf } from "../root/members"
 import { stoppedBy, waitSignal } from "../root/wait-signal"
@@ -42,7 +42,7 @@ export function endpointMembers(options: {
     return stateDir === undefined
       ? undefined
       : createDeviceConnection({
-          version: OMO_SENPI_VERSION,
+          version: createOmoNativeProductConfig().packageVersion,
           stateDir,
           ...(options.timers === undefined ? {} : { timers: options.timers }),
         })

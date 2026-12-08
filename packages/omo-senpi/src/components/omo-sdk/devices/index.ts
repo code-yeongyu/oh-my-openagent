@@ -1,7 +1,7 @@
 import { ApiRefusal, type LiveDevice, renameDevice } from "@oh-my-opencode/account-core"
 import type { DeviceRow, RemoteClientDeps, RemoteFailure } from "../../remote"
 import { createDeviceConnection } from "../../remote/device-connection"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { AccountAccess } from "../access"
 import { stoppedBy } from "../root/wait-signal"
 import { noDeviceServiceHome } from "../device-service"
@@ -75,7 +75,7 @@ export function createDevicesApi(access: AccountAccess, listing: DeviceListing):
       // The listing opens the remote client's connection alone, never the client: its session members carry the whole
       // cross-device send path, which only a thread call (threads.js) needs (#15576).
       const connection = createDeviceConnection({
-        version: OMO_SENPI_VERSION,
+        version: createOmoNativeProductConfig().packageVersion,
         stateDir,
         ...(listing.timers === undefined ? {} : { timers: listing.timers }),
       })

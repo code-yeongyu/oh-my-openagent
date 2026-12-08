@@ -171,6 +171,7 @@
     "packages/senpi-task/src/category/google-categories.ts",
     "packages/senpi-task/src/category/kimi-categories.ts",
     "packages/senpi-task/src/category/openai-categories.ts",
+    "packages/telemetry-core/src/constants.ts",
     "packages/thread-address-core/src/device.ts",
     "packages/thread-address-core/src/name.ts",
     "packages/thread-address-core/src/parse.ts",

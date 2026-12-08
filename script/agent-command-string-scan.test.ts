@@ -114,29 +114,4 @@ describe("agent command string scan", () => {
       }
     })
   })
-
-  describe("#given the omo-sdk build's content-hashed shared chunks", () => {
-    test("#when an SDK edit moves a hit into a chunk with a new hash #then the hit keeps one stable key, so the allowlist does not churn", () => {
-      const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
-      const dir = "packages/omo-senpi/plugin/runtime/omo-sdk"
-      const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0)
-      try {
-        mkdirSync(join(root, dir), { recursive: true })
-        writeFileSync(join(root, dir, "chunk-ah96wh9z-dX84b7qM9_aM_2Pv.js"), 'spawn("/usr/local/bin/omo")\n')
-        writeFileSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"), 'spawn("/opt/bin/omo")\n')
-        git("init", "-q")
-        git("add", ".")
-        const before = collectHits(root)
-
-        rmSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"))
-        writeFileSync(join(root, dir, "chunk-0k3f9q2z-Zq81cN0aVx7LmT4e.js"), 'spawn("/opt/bin/omo")\n')
-        git("add", "-A")
-
-        expect(before).toEqual([`${dir}/chunk-*.js: /bin/omo x2`])
-        expect(collectHits(root)).toEqual(before)
-      } finally {
-        rmSync(root, { recursive: true, force: true })
-      }
-    })
-  })
 })

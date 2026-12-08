@@ -6,7 +6,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
@@ -169,7 +169,7 @@ export function shippedNamespaces(options: {
   })
   const topics = deviceServiceTopics({
     stateDir,
-    version: OMO_SENPI_VERSION,
+    version: createOmoNativeProductConfig().packageVersion,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
     ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
     ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),

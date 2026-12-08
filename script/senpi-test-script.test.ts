@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { runSenpiInstaller } from "../packages/omo-senpi/src/install/install-senpi"
 import { BUILD_NODES, selectBuildNodes } from "./build-nodes"
-import { runtimeArtifactPaths, SDK_RUNTIME_STAMP } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
+import { runtimeArtifactPaths } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
 
 const packageManifestPath = new URL("../package.json", import.meta.url)
 const ciWorkflowPath = new URL("../.github/workflows/ci.yml", import.meta.url)
@@ -159,10 +159,6 @@ describe("Senpi compatibility test script", () => {
         await mkdir(dirname(join(pluginRoot, artifact)), { recursive: true })
         await writeFile(join(pluginRoot, artifact), "export {}\n")
       }
-      // The shared chunks are the ones the build's stamp.json lists (#15857); the installer requires each.
-      const chunk = "chunk-fixture0-AAAAAAAAAAAAAAAA.js"
-      await writeFile(join(pluginRoot, SDK_RUNTIME_STAMP), `${JSON.stringify({ stamp: "fixture", chunks: [chunk] })}\n`)
-      await writeFile(join(pluginRoot, "runtime", "omo-sdk", chunk), "export {}\n")
       await mkdir(join(pluginRoot, "runtime", "thread-sdk"), { recursive: true })
       await writeFile(join(pluginRoot, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "reflection-persona.md"), "# reflection persona fixture\n")

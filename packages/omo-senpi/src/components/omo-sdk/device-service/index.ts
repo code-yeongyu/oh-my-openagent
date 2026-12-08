@@ -1,5 +1,5 @@
 import { LocalApiError, readBackgroundSetup, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import { ok, type OmoResult, refused } from "../result"
 import type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort } from "./types"
 
@@ -8,7 +8,7 @@ export type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort }
 const readStatus: DeviceServiceStatusPort = ({ stateDir, signal }) =>
   readDeviceServiceStatus({
     stateDir,
-    version: OMO_SENPI_VERSION,
+    version: createOmoNativeProductConfig().packageVersion,
     ...(signal === undefined ? {} : { signal }),
   })
 

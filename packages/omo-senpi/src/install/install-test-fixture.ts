@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { runtimeArtifactPaths, SDK_RUNTIME_STAMP } from "../../plugin/scripts/runtime-files.mjs"
+import { runtimeArtifactPaths } from "../../plugin/scripts/runtime-files.mjs"
 
 const REQUIRED_SKILL_NAMES = [
   "ast-grep",
@@ -63,13 +63,6 @@ export async function createPluginFixture(
   await writeFixtureFile(join(pluginPath, "runtime", "agent-toolkit-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "bunshin-ts", "sdk.js"), "export {}\n")
   for (const artifact of runtimeArtifactPaths()) await writeFixtureFile(join(pluginPath, artifact), "export {}\n")
-  // The shared chunks are the ones the build's stamp.json lists (#15857).
-  const chunk = "chunk-fixture0-AAAAAAAAAAAAAAAA.js"
-  await writeFixtureFile(
-    join(pluginPath, SDK_RUNTIME_STAMP),
-    `${JSON.stringify({ stamp: "fixture", chunks: [chunk] })}\n`,
-  )
-  await writeFixtureFile(join(pluginPath, "runtime", "omo-sdk", chunk), "export {}\n")
   await writeFixtureFile(join(pluginPath, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "omo-member.js"), "export default {}\n")
   await writeFixtureFile(join(pluginPath, "extensions", "memory-run-supervisor.mjs"), "export {}\n")

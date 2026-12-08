@@ -12,7 +12,7 @@ import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
 import { rootStateDir, shippedNamespaces } from "./root/shipped"
-import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -74,7 +74,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
   return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
     threadsServing(options, env, cwd, principal, true, assembly, {
-      version: OMO_SENPI_VERSION,
+      version: createOmoNativeProductConfig().packageVersion,
       origin: access.origin,
       signedIn: access.signedIn,
       stateDir,

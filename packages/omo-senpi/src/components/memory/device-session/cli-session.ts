@@ -15,7 +15,7 @@ import {
   type Session,
 } from "@oh-my-opencode/account-core"
 import type { DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
-import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
+import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
 import type { HeldCredentialRelay } from "./account-source"
 
 /**
@@ -25,7 +25,7 @@ import type { HeldCredentialRelay } from "./account-source"
 export function engineDeviceService(
   stateDir: string = deviceServiceStateDir(),
   connect: () => Promise<DeviceService> = () =>
-    connectDeviceService({ version: OMO_SENPI_VERSION, stateDir, background: true }),
+    connectDeviceService({ version: createOmoNativeProductConfig().packageVersion, stateDir, background: true }),
   log?: (line: string) => void,
 ): HeldCredentialRelay {
   return {
