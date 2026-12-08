@@ -9,7 +9,7 @@ import { isOmoDeviceServiceEnabled, type OmoDeviceServiceConfigView } from "@oh-
 import { OMO_SENPI_TASK_RPC_CHILD } from "@oh-my-opencode/senpi-task/rpc-spawn"
 
 import type { ComponentLogger } from "../../extension/types"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 
 // The agent dir registrant's start (#12379): one per engine process for every tui or rpc engine, except task
 // children, CI and `device_service.enabled: false`. It registers the agent dir the engine itself resolved, and it is
@@ -60,7 +60,7 @@ const startDefault =
     startAgentDirRegistrant({
       agentDir,
       stateDir: deviceServiceStateDir(),
-      version: createOmoNativeProductConfig().packageVersion,
+      version: OMO_SENPI_VERSION,
       onEvent: (event) => {
         if (event.kind === "register_failed")
           logger.warn("device service did not take this engine's agent dir", { reason: event.reason })
