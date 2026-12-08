@@ -30,6 +30,7 @@ function toAgentDefinition(name: string, def: OmoAgentDef): AgentDefinition {
     name,
     ...(def.description === undefined ? {} : { description: def.description }),
     ...(def.prompt === undefined ? {} : { prompt: def.prompt }),
+    ...(def.prompt_append === undefined ? {} : { prompt_append: def.prompt_append }),
     ...(def.model === undefined ? {} : { model: def.model }),
     ...(def.models === undefined ? {} : { models: def.models }),
     ...(def.models_distribution === undefined ? {} : { models_distribution: def.models_distribution }),

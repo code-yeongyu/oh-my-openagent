@@ -1,5 +1,6 @@
 import type { BuiltinCategoryDefinition } from "./types"
 import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
+import { isGemini4FamilyModel, isGemini4HydrogenModel } from "./gemini-models"
 
 // Ported from packages/omo-opencode/src/tools/delegate-task/openai-categories.ts.
 //
@@ -57,6 +58,59 @@ export const UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA = `<Category_Co
 The orchestrator routed this task here because it spans systems or modules and fits no specialist category, so breadth of consideration is what this category buys. Before committing to an approach, survey the whole surface the change touches: every caller and consumer of what you will modify, sibling modules that implement the same pattern, the tests, docs, schemas, config, scripts, and CI that encode the current behavior, and the history of the area (git log and blame) for the reasons it is shaped this way. Fan out explore and librarian subagents in parallel when that surface is wider than one read wave covers.
 
 Weigh at least two ways to do it against what you found, choose one, and say in the final message why it won. Then deliver it across every surface you identified, so behavior stays consistent everywhere the change is observable and no caller, test, doc, schema, or config still describes the old state. A question ends your turn and hands the task back unfinished, so decide from context, record each assumption in the final message, and finish.
+</Category_Context>`
+
+export const ULTRABRAIN_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="ultrabrain">
+This task needs deep first-principles logical analysis and root-cause synthesis. Establish the approach from verified code and runtime evidence, letting correctness outrank speed.
+
+Workflow:
+- Gather all independent file reads, searches, and probes in one parallel wave before concluding.
+- Test your conclusion against the strongest counter-case or failure boundary in the code or tests.
+- Cite concrete evidence from this turn (workspace-relative path:line, executed command output, or observed state) for every load-bearing claim.
+- Deliver one decision-complete recommendation or minimal fix, naming any open assumption explicitly.
+</Category_Context>`
+
+export const DEEP_LOW_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="deep-low">
+Autonomous goal delivery: settle decisions from code, tests, and history without asking clarifying questions, since a question ends your turn and returns the task unfinished.
+
+Workflow:
+- Batch-read target files, callers, and neighboring tests in one parallel wave until you can trace the full mechanism before editing.
+- Deliver every step or phase in the brief as one complete task; fix root causes at least two levels above the symptom with minimal diff.
+- Escalation is a valid complete result: if the central decision requires an unsettled architecture trade-off or cross-package contract that evidence cannot verify, stop before editing and return \`ESCALATE: deep-high\` as the first line followed by what you inspected and the options.
+- Verify once and close with delivered changes, test/check evidence, and assumptions made.
+</Category_Context>`
+
+export const DEEP_HIGH_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="deep-high">
+Deep autonomous delivery for escalated trade-offs, cross-boundary contracts, or mechanisms lacking an existing pattern.
+
+Workflow:
+- Survey every dependency, caller, schema, and contract across boundaries in parallel read waves before the first edit.
+- Deliver all requested phases cleanly with minimal blast radius; fix root causes rather than adding symptom guards.
+- Verify the affected contract and tests once, then report delivered changes, verification output, settled decision with rejected alternative, and explicit assumptions.
+</Category_Context>`
+
+export const UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="unspecified-high">
+Cross-module task requiring broad surface alignment across callers, sibling implementations, tests, configs, schemas, and docs.
+
+Workflow:
+- Survey the impacted surface in parallel waves (callers, sibling patterns, tests, config/docs) before choosing a design.
+- Compare at least two approaches briefly, pick the simplest consistent option, and apply it across every affected surface so no stale references remain.
+- Decide ambiguities from context, run verification once, and report changes, checks, and assumptions clearly.
+</Category_Context>`
+
+export const QUICK_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="quick">
+Focused fast-path execution for small, well-scoped changes.
+
+Workflow:
+- Open only the named or directly implicated file(s) without speculative repo-wide searches.
+- Apply the minimal exact edit matching existing style, run one targeted check, and report concisely.
+</Category_Context>`
+
+export const UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="unspecified-low">
+Contained multi-file task with moderate effort inside a clear scope.
+
+Workflow:
+- Batch-read the target files and immediate callers together, follow existing repository idioms without extra abstractions, verify the touched files once, and summarize cleanly.
 </Category_Context>`
 
 const ULTRABRAIN_CATEGORY_PROMPT_APPEND = `<Category_Context>
@@ -134,22 +188,45 @@ export function resolveUltrabrainCategoryPromptAppend(model: string | undefined)
   if (model && isGpt6Model(model)) {
     return ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA
   }
+  if (isGemini4FamilyModel(model)) {
+    return ULTRABRAIN_CATEGORY_PROMPT_APPEND_GEMINI_4
+  }
   return ULTRABRAIN_CATEGORY_PROMPT_APPEND
 }
 
 export function resolveDeepLowCategoryPromptAppend(model: string | undefined): string {
-  return isGptDeepLaneModel(model) ? DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT : DEEP_LOW_CATEGORY_PROMPT_APPEND
+  if (isGptDeepLaneModel(model)) return DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT
+  if (isGemini4FamilyModel(model)) return DEEP_LOW_CATEGORY_PROMPT_APPEND_GEMINI_4
+  return DEEP_LOW_CATEGORY_PROMPT_APPEND
 }
 
 export function resolveDeepHighCategoryPromptAppend(model: string | undefined): string {
-  return isGptDeepLaneModel(model) ? DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT : DEEP_HIGH_CATEGORY_PROMPT_APPEND
+  if (isGptDeepLaneModel(model)) return DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT
+  if (isGemini4FamilyModel(model)) return DEEP_HIGH_CATEGORY_PROMPT_APPEND_GEMINI_4
+  return DEEP_HIGH_CATEGORY_PROMPT_APPEND
 }
 
 export function resolveUnspecifiedHighCategoryPromptAppend(model: string | undefined): string {
   if (model && isGpt6Model(model)) {
     return UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA
   }
+  if (isGemini4FamilyModel(model)) {
+    return UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GEMINI_4
+  }
   return UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND
+}
+
+export function resolveQuickCategoryPromptAppend(model: string | undefined): string {
+  return isGemini4FamilyModel(model) ? QUICK_CATEGORY_PROMPT_APPEND_GEMINI_4 : QUICK_CATEGORY_PROMPT_APPEND
+}
+
+export function resolveUnspecifiedLowCategoryPromptAppend(model: string | undefined): string {
+  if (isGemini4HydrogenModel(model)) {
+    return QUICK_CATEGORY_PROMPT_APPEND_GEMINI_4
+  }
+  return isGemini4FamilyModel(model)
+    ? UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND_GEMINI_4
+    : UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND
 }
 
 const QUICK_CATEGORY_PROMPT_APPEND = `<Category_Context>
@@ -230,6 +307,7 @@ export const OPENAI_CATEGORIES = [
     description: "Trivial tasks - single file changes, typo fixes, simple modifications",
     callerGuidance: QUICK_CATEGORY_CALLER_GUIDANCE,
     promptAppend: QUICK_CATEGORY_PROMPT_APPEND,
+    resolvePromptAppend: resolveQuickCategoryPromptAppend,
   },
   {
     name: "unspecified-low",
@@ -237,6 +315,7 @@ export const OPENAI_CATEGORIES = [
     description: "Tasks that don't fit other categories, low effort required",
     callerGuidance: UNSPECIFIED_LOW_CATEGORY_CALLER_GUIDANCE,
     promptAppend: UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND,
+    resolvePromptAppend: resolveUnspecifiedLowCategoryPromptAppend,
   },
   {
     name: "unspecified-high",

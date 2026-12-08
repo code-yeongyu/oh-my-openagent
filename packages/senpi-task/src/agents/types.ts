@@ -11,6 +11,7 @@ export type AgentDefinition = {
   readonly name: string
   readonly description?: string
   readonly prompt?: string
+  readonly prompt_append?: string
   readonly mode?: string
   readonly model?: string
   readonly models?: readonly AgentModelEntry[]
