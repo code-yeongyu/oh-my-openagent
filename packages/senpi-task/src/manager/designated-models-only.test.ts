@@ -108,7 +108,7 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(record.model_refusals?.map((refusal) => [refusal.model, refusal.reason])).toEqual([
       [PRIMARY, "model_not_found"],
     ])
-  }, 30_000)
+  })
 
   test("#given a model_not_found that also carries a 401 #when the next designated model is on the same provider #then that sibling still runs, because the answer is about one model (#11355)", async () => {
     // given / when
@@ -121,7 +121,7 @@ describe("a child runs only on its designated models, never on the parent's mode
     // then
     expect(record.status).toBe("completed")
     expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, SIBLING])
-  }, 30_000)
+  })
 
   test("#given a one-model chain whose model is not served by its route #when it answers model_not_found #then the task fails typed, listing the model with reason model not found, and no other model is called (#11355)", async () => {
     // given / when
@@ -136,7 +136,7 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(record.status).toBe("error")
     expect(record.failure_kind).toBe("model_chain_exhausted")
     expect(record.error_message).toContain(`${PRIMARY}: model not found`)
-  }, 30_000)
+  })
 
   test("#given a two-model chain where both answer model_not_found #when the chain is exhausted #then exactly the designated models ran, never the parent's or a default model, and each is listed (#11355)", async () => {
     // given / when
@@ -152,5 +152,5 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(record.failure_kind).toBe("model_chain_exhausted")
     expect(record.error_message).toContain(`${PRIMARY}: model not found`)
     expect(record.error_message).toContain(`${SECOND}: model not found`)
-  }, 30_000)
+  })
 })
