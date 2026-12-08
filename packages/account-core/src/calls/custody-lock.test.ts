@@ -137,18 +137,21 @@ describe("the custody log's lock", () => {
   test("#given a holder that keeps changing for longer than the patience #then the waiter is not starved and gets the lock", async () => {
     const own = await self()
     const { log, lock } = lockAt(await temporaryHome(), own)
+    let now = 0
     let turn = 0
-    const moving = setInterval(() => writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn })), 60)
-    const release = setTimeout(() => {
-      clearInterval(moving)
-      rmSync(lock, { force: true })
-    }, 600)
-    try {
-      expect(await withCustodyLock(log, async () => "held", wait(200, 2000))).toBe("held")
-    } finally {
-      clearTimeout(release)
-      clearInterval(moving)
+    const clock = {
+      now: () => now,
+      sleep: async () => {
+        now += 60
+        if (now >= 600) {
+          rmSync(lock, { force: true })
+        } else {
+          writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn }))
+        }
+      },
     }
+    expect(await withCustodyLock(log, async () => "held", wait(200, 2000), clock)).toBe("held")
+    expect(now).toBeGreaterThanOrEqual(600)
   })
 
   test("#given the lock held by a live process #when a sign-out runs #then it writes no record and says the audit was unavailable", async () => {
@@ -168,14 +171,18 @@ describe("the custody log's lock", () => {
   test("#given a holder that keeps changing for longer than the wait's cap #then the wait ends at the cap while the holder is still there", async () => {
     const own = await self()
     const { log, lock } = lockAt(await temporaryHome(), own)
+    let now = 0
     let turn = 0
-    const moving = setInterval(() => writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn })), 40)
-    try {
-      expect(await withCustodyLock(log, async () => "held", wait(300, 600))).toBeUndefined()
-      expect(existsSync(lock)).toBe(true)
-    } finally {
-      clearInterval(moving)
+    const clock = {
+      now: () => now,
+      sleep: async () => {
+        now += 40
+        writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn }))
+      },
     }
+    expect(await withCustodyLock(log, async () => "held", wait(300, 600), clock)).toBeUndefined()
+    expect(now).toBeGreaterThanOrEqual(600)
+    expect(existsSync(lock)).toBe(true)
   })
 
   test("#given a lock this process takes #then the lock file names its pid, start identity and scope", async () => {

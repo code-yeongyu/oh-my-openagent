@@ -81,6 +81,7 @@ export async function staticModuleSet(entry, options = {}) {
       entry,
       keepMetafile: metafilePath,
       table: options.table,
+      metafileOnly: true,
     })
     metafile = JSON.parse(readFileSync(metafilePath, "utf8"))
   } finally {
