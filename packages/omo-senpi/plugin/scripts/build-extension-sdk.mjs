@@ -289,8 +289,10 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
  * `entries/`, with separators normalised, never by a resolved-path prefix (#16421).
  */
 export const isSplitWrapperInput = (input, work) => {
-  const portable = (path) => path.replaceAll("\\", "/")
-  return portable(input).includes(`/${portable(work).split("/").at(-1)}/entries/`)
+  const segments = (path) => path.replaceAll("\\", "/").split("/")
+  const workName = segments(work).at(-1)
+  const parts = segments(input)
+  return parts.some((part, index) => part === workName && parts[index + 1] === "entries")
 }
 
 export const sdkRuntimeStampPath = (outputs) => join(dirname(Object.values(outputs)[0]), "stamp.json")

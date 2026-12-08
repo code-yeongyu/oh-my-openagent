@@ -26,6 +26,10 @@ test("a wrapper named relative to the repo is the build's own", () => {
   expect(isSplitWrapperInput("../../../tmp/omo-sdk-runtime-split-0lfcR7/entries/threads.ts", work)).toBe(true)
 })
 
+test("a wrapper named from the work dir itself (TMPDIR is the checkout root) is the build's own", () => {
+  expect(isSplitWrapperInput("omo-sdk-runtime-split-0lfcR7/entries/sdk.ts", work)).toBe(true)
+})
+
 test("a repo source is not a wrapper, nor is another build's work directory", () => {
   expect(isSplitWrapperInput("packages/omo-senpi/src/extension/omo-sdk.ts", work)).toBe(false)
   expect(isSplitWrapperInput("/tmp/omo-sdk-runtime-split-OTHER1/entries/account.ts", work)).toBe(false)
