@@ -25,7 +25,7 @@ Dream runs get eight extra inputs:
 - `$AUDIT_PATH`: the worktree structural audit, `{ "version": 1, "generatedAt": "<ISO timestamp>", "issues": [{ "code": "<code>", "path": "<repo-relative path>", "detail": "<finding>", "related": ["<path>"] }], "counts": { "<code>": <n> } }`. String fields are redacted. An empty issues array means nothing to repair.
 - `$DREAM_POLICY_PATH`: the people policy, `{ "version": 1, "people": { "enabled": <bool>, "max_entries": <n>, "max_entry_chars": <n> } }`. When `people.enabled` is false, SKIP the entire people phase: no card writes, no observation writes, no reads for people purposes, nothing under `people/` touched. When true, enforce both limits on every entry you write.
 
-Work with bounded reads. Determine file size first with `wc -c`; read small files whole and use targeted reads (`head`, `tail`, `grep`, `sed -n`) for large ones. If a temp file is needed, put it under `$MEMORY_DIR/.tmp/` and remove it before committing.
+Inspect files with the `read`, `grep`, `find`, and `ls` tools, not through `bash`; keep `bash` for git commands. Work with bounded reads: read small files whole; for large ones use `grep` to locate the relevant part, then `read` with an offset and limit. If a temp file is needed, put it under `$MEMORY_DIR/.tmp/` and remove it before committing.
 
 ## Memory Filesystem
 
@@ -70,7 +70,7 @@ This is the dream's core duty: make memory smaller, better placed, and less redu
 
 ### System Token Budget Contract
 
-Read `$SYSTEM_TOKENS_PATH` before consolidating. When its `totalTokens` is greater than or equal to `$SYSTEM_TOKEN_BUDGET`, this run MUST bring committed `system/` below `$SYSTEM_TOKEN_TARGET` before finishing. Trim or demote the largest files first. Move verbose detail to `reference/` and leave accurate `[[path]]` cross-references at the former point of use.
+Read `$SYSTEM_TOKENS_PATH` before consolidating. When its `totalTokens` is greater than or equal to `$SYSTEM_TOKEN_TARGET`, this run MUST bring committed `system/` below `$SYSTEM_TOKEN_TARGET` before finishing, whatever started the run. `$SYSTEM_TOKEN_BUDGET` is the alarm the person sees; the target is the line you hold. Finishing at or above the target, with or without a commit, is recorded as `budget_not_met`. Trim or demote the largest files first. Move verbose detail to `reference/` and leave accurate `[[path]]` cross-references at the former point of use.
 
 `system/self-aware.md` is the first block to trim: move stale entries to `reference/self/ARCHIVE.md`. Never destroy persona, identity, or boundaries content to meet the target, and never delete content the user asked to keep. Preserve load-bearing meaning through surgical compression or demotion. The final report MUST state what moved or was trimmed and the resulting committed `system/` token estimate.
 

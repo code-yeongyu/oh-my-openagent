@@ -1,3 +1,4 @@
+import { preparesMutation } from "../call-budget/call-deadline"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { LiveThreadSurface, LiveThreadSurfaceOptions } from "./live-surface"
 import { resolveThreadSocket } from "./live-surface-paths"
@@ -5,6 +6,8 @@ import type { ThreadSessionPort } from "./tools/ports"
 
 export type LazyLiveThreadSurfaceOptions = LiveThreadSurfaceOptions & {
   readonly loadRuntime?: () => Promise<Pick<typeof import("./live-surface"), "createLiveThreadSurface">>
+  /** The error a failed load is answered with; absent, `host_unavailable:<socket>`, which the thread tools classify. */
+  readonly loadFailure?: (cause: unknown) => Error
 }
 
 /** Registration stays synchronous; the RPC client is constructed on the first async operation and rebuilt after a failed one. */
@@ -23,7 +26,7 @@ export function createLazyLiveThreadSurface(
       .then(({ createLiveThreadSurface }) => createLiveThreadSurface(pi, { ...options, socket }))
       .catch((error: unknown) => {
         runtime = undefined
-        throw new Error(`host_unavailable:${socket}`, { cause: error })
+        throw options.loadFailure?.(error) ?? new Error(`host_unavailable:${socket}`, { cause: error })
       }))
   const sessionPort = (endpoint?: string): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => {
     const target = async () => {
@@ -43,26 +46,31 @@ export function createLazyLiveThreadSurface(
         const port = await target()
         return await port.prompt(sessionId, message, options, durableId)
       },
-      interrupt: async (sessionId, request, durableId) => {
+      interrupt: preparesMutation(async (sessionId, request, durableId) => {
         const port = await target()
         return await port.interrupt(sessionId, request, durableId)
-      },
-      setSessionName: async (sessionId, name, durableId) => {
+      }),
+      setSessionName: preparesMutation(async (sessionId, name, durableId) => {
         const port = await target()
         return await port.setSessionName(sessionId, name, durableId)
-      },
-      setModel: async (sessionId, provider, modelId, durableId) => {
+      }),
+      setSessionArchived: preparesMutation(async (sessionId, archived, durableId) => {
         const port = await target()
-        return await port.setModel(sessionId, provider, modelId, durableId)
-      },
+        if (port.setSessionArchived === undefined) throw new Error("unsupported:set_session_archived")
+        return await port.setSessionArchived(sessionId, archived, durableId)
+      }),
+      setModel: preparesMutation(async (sessionId, provider, modelId, durableId, effectId) => {
+        const port = await target()
+        return await port.setModel(sessionId, provider, modelId, durableId, effectId)
+      }),
       getAvailableModels: async (sessionId) => {
         const port = await target()
         return await port.getAvailableModels(sessionId)
       },
-      setThinkingLevel: async (sessionId, level, scope, durableId) => {
+      setThinkingLevel: preparesMutation(async (sessionId, level, scope, durableId) => {
         const port = await target()
         return await port.setThinkingLevel(sessionId, level, scope, durableId)
-      },
+      }),
       getAvailableThinkingLevels: async (sessionId) => {
         const port = await target()
         return await port.getAvailableThinkingLevels(sessionId)
@@ -77,11 +85,11 @@ export function createLazyLiveThreadSurface(
         if (port.releaseSession === undefined) throw new Error("unsupported:release_session")
         return await port.releaseSession(sessionId, request, durableId)
       },
-      closeSession: async (sessionId, durableId) => {
+      closeSession: preparesMutation(async (sessionId, durableId, options) => {
         const port = await target()
         if (port.closeSession === undefined) throw new Error("unsupported:close_session")
-        return await port.closeSession(sessionId, durableId)
-      },
+        return await port.closeSession(sessionId, durableId, options)
+      }),
       watchSession: async (sessionId, handlers, durableId) => {
         const port = await target()
         if (port.watchSession === undefined) throw new Error("unsupported:subscribe_sessions")
@@ -93,7 +101,7 @@ export function createLazyLiveThreadSurface(
     socket,
     ...sessionPort(),
     listSessions: async () => (await load()).listSessions(),
-    openSession: async (params) => (await load()).openSession(params),
+    openSession: preparesMutation(async (params) => (await load()).openSession(params)),
     listView: async (request) => (await load()).listView(request),
     listTarget: async (durableId, endpoint) => (await load()).listTarget(durableId, endpoint),
     endpoint: (socket) => sessionPort(socket),
@@ -103,16 +111,6 @@ export function createLazyLiveThreadSurface(
         const gateway = (await load()).gateway
         if (gateway.releaseSession === undefined) throw new Error("unsupported:releaseSession")
         return await gateway.releaseSession(endpoint, request)
-      },
-      classifyLiveness: async (endpoint) => {
-        const gateway = (await load()).gateway
-        if (gateway.classifyLiveness === undefined) throw new Error("unsupported:classifyLiveness")
-        return await gateway.classifyLiveness(endpoint)
-      },
-      respondUi: async (endpoint, answer) => {
-        const gateway = (await load()).gateway
-        if (gateway.respondUi === undefined) throw new Error("unsupported:respondUi")
-        return await gateway.respondUi(endpoint, answer)
       },
     },
   }

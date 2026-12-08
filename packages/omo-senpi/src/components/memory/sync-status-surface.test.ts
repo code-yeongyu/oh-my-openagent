@@ -161,12 +161,15 @@ test("#given a change for the active repo #when it is delivered #then the footer
 
 test.each([
   [
-    "files held for being too large (#12284)",
+    "files held for being too large (#12284, #12392)",
     {
-      kind: "failing",
-      since: 0,
-      attempts: 1,
-      failure: { kind: "oversized_item", keys: ["big.md"], stuck: [], limitBytes: 8388608, reason: "r", action: "a" },
+      kind: "held",
+      at: 1,
+      held: {
+        since: 0,
+        attempts: 1,
+        failure: { kind: "oversized_item", keys: ["big.md"], stuck: [], limitBytes: 8388608, reason: "r", action: "a" },
+      },
     } as const,
     SYNC_HELD_NOTICE_PREFIX,
   ],
@@ -226,3 +229,23 @@ test.each([
     for (const value of Object.values(cause)) expect(notices[0]).toContain(String(value))
   },
 )
+
+test("#given an announced failure #when the engine stops because sync was turned off on this device #then nothing says sync is working again, and a later failure is announced afresh (#14093)", async () => {
+  let status: EngineStatus | null = failing("offline", "Cannot reach the service.", "Check your connection.")
+  const notices: Array<{ message: string; level: string }> = []
+  const ui = { notify: (message: string, level: "info" | "warning" | "error") => notices.push({ message, level }) }
+  const notifier = createSyncStatusNotifier(async () => status)
+  await notifier.changed("/repo", ui)
+
+  // A repo with no engine has no status at all: it did not recover.
+  status = null
+  await notifier.changed("/repo", ui)
+  expect(notices.map((notice) => notice.message)).not.toContain(SYNC_RECOVERED_NOTICE)
+
+  status = failing("offline", "Cannot reach the service.", "Check your connection.")
+  await notifier.changed("/repo", ui)
+  expect(notices).toEqual([
+    { message: "Memory sync is blocked. Cannot reach the service. Check your connection.", level: "warning" },
+    { message: "Memory sync is blocked. Cannot reach the service. Check your connection.", level: "warning" },
+  ])
+})

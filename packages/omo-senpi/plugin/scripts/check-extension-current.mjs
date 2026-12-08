@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import {
@@ -14,9 +14,11 @@ import {
   GATEWAY_STORE_WORKER_NAME,
   memorySyncAssetSources,
   resolveOutputs,
+  sdkRuntimeStampPath,
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-core.mjs"
 import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
  * Compares the current outputs against an independent reproduction of the build. By default the
@@ -49,6 +51,7 @@ export async function checkExtensionCurrent(options = {}) {
     telemetryPosthogOutput,
     telemetryOtlpOutput,
     memorySyncOutput,
+    memorySyncRpcOutput,
     threadClientOutput,
     wakeOutput,
     telemetryRecoveryOutput,
@@ -57,6 +60,7 @@ export async function checkExtensionCurrent(options = {}) {
     claimReceiptOutput,
     gatewayStoreWorkerOutput,
     threadSdkOutput,
+    sdkRuntimeOutputs,
   } = resolveOutputs(options)
   const currentToolkitSdk = await readBuiltEntry(toolkitSdkOutput)
   if (currentToolkitSdk === undefined) return { ok: false, reason: "missing-output", output: toolkitSdkOutput }
@@ -97,6 +101,8 @@ export async function checkExtensionCurrent(options = {}) {
   const currentClaimReceipt = await readBuiltEntry(claimReceiptOutput)
   const currentMemorySync = await readBuiltEntry(memorySyncOutput)
   if (currentMemorySync === undefined) return { ok: false, reason: "missing-output", output: memorySyncOutput }
+  const currentMemorySyncRpc = await readBuiltEntry(memorySyncRpcOutput)
+  if (currentMemorySyncRpc === undefined) return { ok: false, reason: "missing-output", output: memorySyncRpcOutput }
   // Each committed sidecar asset must be byte-identical to its source: the wasm to the INSTALLED Loro
   // package's (a Loro bump without a rebuild would leave a stale binary beside new glue).
   for (const [name, source] of Object.entries(memorySyncAssetSources())) {
@@ -145,6 +151,9 @@ export async function checkExtensionCurrent(options = {}) {
   const currentThreadSdk = await readBuiltEntry(threadSdkOutput)
   if (currentThreadSdk === undefined) return { ok: false, reason: "missing-output", output: threadSdkOutput }
 
+  for (const path of Object.values(sdkRuntimeOutputs))
+    if ((await readBuiltEntry(path)) === undefined) return { ok: false, reason: "missing-output", output: path }
+
   const ownsReproduction = options.expectedRoot === undefined
   const tempRoot = ownsReproduction ? await mkdtemp(join(tmpdir(), "omo-senpi-build-check-")) : options.expectedRoot
   const expected = {
@@ -157,6 +166,7 @@ export async function checkExtensionCurrent(options = {}) {
     onboardingScanRuntimeOutputPath: join(tempRoot, "omo-onboarding-scan.js"),
     toolkitSdkOutputPath: join(tempRoot, "runtime", "agent-toolkit-sdk", "sdk.js"),
     bunshinTsOutputPath: join(tempRoot, "runtime", "bunshin-ts", "sdk.js"),
+    sdkRuntimeRoot: tempRoot,
     rollbackRuntimeOutputPath: join(tempRoot, "runtime", "rollback-migrate.js"),
     memoryDoctorOutputPath: join(tempRoot, "omo-memory-doctor.js"),
     memoryMemfsOutputPath: join(tempRoot, "omo-memory-memfs.js"),
@@ -169,6 +179,7 @@ export async function checkExtensionCurrent(options = {}) {
     telemetryPosthogOutputPath: join(tempRoot, "omo-telemetry-posthog.js"),
     telemetryOtlpOutputPath: join(tempRoot, "omo-telemetry-otlp.js"),
     memorySyncOutputPath: join(tempRoot, "omo-memory-sync.js"),
+    memorySyncRpcOutputPath: join(tempRoot, "omo-memory-sync-rpc.js"),
     threadClientOutputPath: join(tempRoot, "omo-thread-client.js"),
     wakeOutputPath: join(tempRoot, "omo-wake.js"),
     telemetryRecoveryOutputPath: join(tempRoot, "omo-telemetry-recovery.js"),
@@ -181,6 +192,8 @@ export async function checkExtensionCurrent(options = {}) {
   }
   try {
     if (ownsReproduction) await buildExtension(expected)
+    const sdkRuntimes = await sdkRuntimeFilesCurrent(sdkRuntimeOutputs, resolveOutputs(expected).sdkRuntimeOutputs)
+    if (!sdkRuntimes.ok) return sdkRuntimes
     for (const [current, built, outputFile] of [
       [currentRollbackRuntime, expected.rollbackRuntimeOutputPath, rollbackRuntimeOutput],
       [currentToolkitSdk, expected.toolkitSdkOutputPath, toolkitSdkOutput],
@@ -203,6 +216,7 @@ export async function checkExtensionCurrent(options = {}) {
       [currentTelemetryPosthog, expected.telemetryPosthogOutputPath, telemetryPosthogOutput],
       [currentTelemetryOtlp, expected.telemetryOtlpOutputPath, telemetryOtlpOutput],
       [currentMemorySync, expected.memorySyncOutputPath, memorySyncOutput],
+      [currentMemorySyncRpc, expected.memorySyncRpcOutputPath, memorySyncRpcOutput],
       [currentThreadClient, expected.threadClientOutputPath, threadClientOutput],
       [currentWake, expected.wakeOutputPath, wakeOutput],
       [currentTelemetryRecovery, expected.telemetryRecoveryOutputPath, telemetryRecoveryOutput],
@@ -246,6 +260,37 @@ export async function checkExtensionCurrent(options = {}) {
   } finally {
     if (ownsReproduction) await rm(tempRoot, { recursive: true, force: true })
   }
+}
+
+/**
+ * Every SDK runtime file (runtime-files.mjs, one per row) against its reproduction: `current` and `expected` map each
+ * row's name to its output path, so a row added to the table is checked like the others.
+ */
+export async function sdkRuntimeFilesCurrent(current, expected) {
+  for (const [name, path] of Object.entries(current)) {
+    const text = await readBuiltEntry(path)
+    if (text === undefined) return { ok: false, reason: "missing-output", output: path }
+    if (!artifactsMatch(text, await readFile(expected[name], "utf8")))
+      return { ok: false, reason: "stale-output", output: path }
+  }
+  const stamp = sdkRuntimeStampPath(current)
+  const stampText = await readBuiltEntry(stamp)
+  if (stampText === undefined) return { ok: false, reason: "missing-output", output: stamp }
+  const expectedStamp = await readFile(sdkRuntimeStampPath(expected), "utf8")
+  if (stampText !== expectedStamp) return { ok: false, reason: "stale-output", output: stamp }
+  // The chunks the files share (#15857): each one the reproduction's stamp.json lists, and no other chunk file.
+  const currentDir = dirname(stamp)
+  const expectedDir = dirname(sdkRuntimeStampPath(expected))
+  const chunks = sdkRuntimeChunkPaths(expectedStamp).map((path) => basename(path))
+  for (const name of chunks) {
+    const text = await readBuiltEntry(join(currentDir, name))
+    if (text === undefined) return { ok: false, reason: "missing-output", output: join(currentDir, name) }
+    if (!artifactsMatch(text, await readFile(join(expectedDir, name), "utf8")))
+      return { ok: false, reason: "stale-output", output: join(currentDir, name) }
+  }
+  const stray = (await readdir(currentDir)).find((name) => SDK_RUNTIME_CHUNK_FILE.test(name) && !chunks.includes(name))
+  if (stray !== undefined) return { ok: false, reason: "stale-output", output: join(currentDir, stray) }
+  return { ok: true }
 }
 
 function isErrno(error, code) {

@@ -13,20 +13,34 @@ import type {
   resolveSpace,
 } from "@oh-my-opencode/memory-core/sync-engine"
 import type { DeviceKeyMaterial, DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
+import { join } from "node:path"
 
 import type { SyncSessionRequest, SyncSessionResolution } from "../sync-runner"
 import { SyncSessionDeferredError } from "../sync-session-deferred"
 import type { DeviceAccountSource } from "./account-source"
+import { watchPathCreated } from "./path-created-watch"
 
 const REPO_NOT_CREATED = "the memory repository is not created yet; sync starts after the first memory write."
 
 export interface DeviceSessionRuntime {
   readonly openAccountSession: (options: AccountSessionOptions) => Promise<AccountSessionOutcome>
   readonly deviceKeyringFromMaterial: (material: DeviceKeyMaterial) => Promise<DeviceKeyring>
+  readonly isDeviceSyncOff: (pinDir: string, account: string, serviceDeviceId: string) => Promise<boolean>
   readonly GitSpaceConfig: typeof GitSpaceConfig
   readonly listRemotes: typeof listRemotes
   readonly repoHasCommit: typeof repoHasCommit
   readonly resolveSpace: typeof resolveSpace
+}
+
+/**
+ * omo#14094 (LEAD ruling, option A with limits): a device that has joined the account (its trust pin exists, read from
+ * the pin directory with no credential) gets its memory repository from the first-write seam, so the account's memory
+ * arrives without a write here. The runner calls the resolver only while sync is on; a device that has not joined, and
+ * every read, still create no identity storage (#13493).
+ */
+export interface JoinedRepoCreation {
+  readonly joined: (account: string) => Promise<boolean>
+  readonly create: (request: SyncSessionRequest) => Promise<void>
 }
 
 export function createDeviceSessionResolver(options: {
@@ -35,19 +49,45 @@ export function createDeviceSessionResolver(options: {
   readonly pinDir: string
   readonly loadRuntime: () => Promise<DeviceSessionRuntime>
   readonly fetch?: typeof fetch
+  readonly joinedRepo?: JoinedRepoCreation
+  /** Watches for the repository's first commit; the default watches the filesystem (#13702). */
+  readonly watchFirstCommit?: (repo: string, onCommitted: () => void) => () => void
 }): (request: SyncSessionRequest) => Promise<SyncSessionResolution> {
-  // Repos whose last pass deferred because the memory repository had no first commit yet, with the lifetime signal of
-  // the account that pass resolved.
-  const awaitingRepo = new Map<string, AbortSignal>()
-  return async ({ paths, space }) => {
+  const watchFirstCommit =
+    options.watchFirstCommit ??
+    ((repo: string, onCommitted: () => void) => watchPathCreated(join(repo, ".git", "logs", "HEAD"), onCommitted))
+  // Repos whose last pass deferred because the memory repository had no first commit yet: the wake signal (the lifetime
+  // of the account that pass resolved, or the repository's first commit, #13702), that account's id, and the stop of
+  // the commit watch.
+  const awaitingRepo = new Map<
+    string,
+    { readonly signal: AbortSignal; readonly account: string; readonly stopWatch: () => void }
+  >()
+  const endWait = (repo: string): void => {
+    awaitingRepo.get(repo)?.stopWatch()
+    awaitingRepo.delete(repo)
+  }
+  // A joined device creates its repository; a failed creation (another writer holds the lock) is left to the retry.
+  const createIfJoined = async (request: SyncSessionRequest, account: string): Promise<void> => {
+    const joinedRepo = options.joinedRepo
+    if (joinedRepo === undefined || !(await joinedRepo.joined(account))) return
+    await joinedRepo.create(request).catch(() => undefined)
+  }
+  return async (request) => {
+    const { paths, space } = request
     // The account was resolved on the pass that deferred; while the repository is still missing and that account is
     // still live, a retry asks no credential and makes no request (a keychain "Allow", not "Always Allow", would
     // otherwise prompt every time). Its signal aborting (signed out, channel closed, #13624) ends the wait: the account
-    // is read again, so a signed-out device goes idle and an unavailable one reports why.
+    // is read again, so a signed-out device goes idle and an unavailable one reports why. A device that joined during
+    // the wait creates its repository here (#14094), and the pass goes on to read the account and open the session.
     const waiting = awaitingRepo.get(paths.repo)
-    if (waiting !== undefined && !waiting.aborted && !(await options.loadRuntime()).repoHasCommit(paths.repo))
-      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, waiting)
-    awaitingRepo.delete(paths.repo)
+    if (waiting !== undefined && !waiting.signal.aborted) {
+      const runtime = await options.loadRuntime()
+      if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, waiting.account)
+      if (!runtime.repoHasCommit(paths.repo))
+        throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, waiting.signal)
+    }
+    endWait(paths.repo)
     const account = await options.source()
     if (account === null) return null
     if (account.kind === "unavailable") return { idle: account.reason }
@@ -56,9 +96,17 @@ export function createDeviceSessionResolver(options: {
     // The space binding lives in the repository's git config, and the repository is created at the first memory write,
     // never by a read or a session start (#13486). Until its first commit lands, the creation may still be writing that
     // config, so the session is deferred and the runner retries it.
+    const accountId = account.kind === "desktop" ? account.descriptor.accountId : account.accountId
+    if (!runtime.repoHasCommit(paths.repo)) await createIfJoined(request, accountId)
     if (!runtime.repoHasCommit(paths.repo)) {
-      awaitingRepo.set(paths.repo, account.signal)
-      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, account.signal)
+      // The first memory write creates the repository: wake the deferred start at once instead of at the next backoff
+      // step, which can be minutes away (#13702). The backoff timer stays the fallback.
+      const committed = new AbortController()
+      const stopWatch = watchFirstCommit(paths.repo, () => committed.abort())
+      const signal = AbortSignal.any([account.signal, committed.signal])
+      signal.addEventListener("abort", stopWatch, { once: true })
+      awaitingRepo.set(paths.repo, { signal, account: accountId, stopWatch })
+      throw new SyncSessionDeferredError(REPO_NOT_CREATED, undefined, signal)
     }
     const resolved = runtime.resolveSpace(new runtime.GitSpaceConfig(paths.repo), {
       profile: space.profile,
@@ -70,6 +118,7 @@ export function createDeviceSessionResolver(options: {
     if (account.kind === "desktop") {
       const opened = await runtime.openAccountSession({
         account: account.descriptor.accountId,
+        serviceDeviceId: account.descriptor.serviceDeviceId,
         keyring: account.keyring,
         chain: account.chain,
         transport: account.transport,
@@ -82,6 +131,8 @@ export function createDeviceSessionResolver(options: {
       return {
         ...opened.session,
         ...legacy,
+        turnedOff: () =>
+          runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId, account.descriptor.serviceDeviceId),
         onEnded: (notify) => {
           if (account.signal.aborted) notify()
           else account.signal.addEventListener("abort", notify, { once: true })
@@ -105,6 +156,7 @@ export function createDeviceSessionResolver(options: {
       baseUrl: account.api,
       token,
       account: account.accountId,
+      serviceDeviceId: account.serviceDeviceId,
       keyring: await account.keyring(runtime.deviceKeyringFromMaterial),
       pinDir: options.pinDir,
       spaceId: Uint8Array.from(Buffer.from(resolved.spaceId, "hex")),
@@ -114,6 +166,7 @@ export function createDeviceSessionResolver(options: {
     return {
       ...opened.session,
       ...legacy,
+      turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId, account.serviceDeviceId),
       onEnded: (notify) => {
         ended.add(notify)
       },

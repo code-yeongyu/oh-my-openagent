@@ -6,13 +6,13 @@ import type { TaskRecord } from "../state"
 import { createUnhandledHostSessionCancel } from "./host-session-cancel"
 import { runMoved, staleCancel } from "./stale-run"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
-import type { CancelOptions, CancelOutcome, InterruptOutcome, SteeringPort } from "./types"
+import type { CancelOptions, CancelOutcome, InterruptOptions, InterruptOutcome, SteeringPort } from "./types"
 
 export const CANCEL_PENDING_REASON = "cancel requested, child unreachable"
 
 export function createSteeringControls(
   port: SteeringPort,
-  resolve: (idOrName: string) => TaskRecord | undefined,
+  resolve: (idOrName: string, caller?: CancelOptions["caller"]) => TaskRecord | undefined,
   clearPersistedQueue: (taskId: string) => void,
 ) {
   const nowIso = (): string => new Date(port.now()).toISOString()
@@ -30,8 +30,8 @@ export function createSteeringControls(
     )
   }
 
-  async function interruptTask(idOrName: string): Promise<InterruptOutcome> {
-    const record = resolve(idOrName)
+  async function interruptTask(idOrName: string, options?: InterruptOptions): Promise<InterruptOutcome> {
+    const record = resolve(idOrName, options?.caller)
     if (record === undefined) return { kind: "not_found", reason: `No task found for "${idOrName}".` }
     if (record.status !== "running") {
       return {
@@ -72,8 +72,7 @@ export function createSteeringControls(
   }
 
   async function cancelTask(idOrName: string, reason?: string, options?: CancelOptions): Promise<CancelOutcome> {
-    const record = resolve(idOrName)
-    const destructionCause = options?.abort === "skip" ? "cancel_without_abort" : "cancel"
+    const record = resolve(idOrName, options?.caller)
     if (record === undefined) return { kind: "not_found", reason: `No task found for "${idOrName}".` }
     const expected = options?.expectedRunEpoch
     if (runMoved(record, expected)) return staleCancel(record)
@@ -102,7 +101,7 @@ export function createSteeringControls(
         type: "cancelled",
         payload: { previous_status: "pending", ...(reason !== undefined ? { reason } : {}) },
       })
-      await port.destruction.destroyResidentTask(record.task_id, destructionCause)
+      await port.destruction.destroyResidentTask(record.task_id, "cancel")
       return {
         kind: "cancelled",
         task_id: record.task_id,
@@ -182,13 +181,9 @@ export function createSteeringControls(
       type: "cancelled",
       payload: { previous_status: record.status, ...(reason !== undefined ? { reason } : {}) },
     })
-    // Active in-process sessions reach their exact outcome boundary before deferred DAG disposal;
-    // RPC children still terminate immediately. Lifecycle remains the sole destruction writer.
-    if (options?.abort === "skip" && handle !== undefined && handle.terminate === undefined) {
-      destroyAfterSettlement(handle, record.task_id)
-    } else {
-      await port.destruction.destroyResidentTask(record.task_id, destructionCause)
-    }
+    // The child is torn down inside this call, whatever its turn is doing (omo#15191): the lifecycle,
+    // the sole destruction writer, terminates a process child and aborts then disposes an in-process one.
+    await port.destruction.destroyResidentTask(record.task_id, "cancel")
     return {
       kind: "cancelled",
       task_id: record.task_id,
@@ -275,16 +270,6 @@ export function createSteeringControls(
       reason,
       ...((record.pending_steering?.length ?? 0) > 0 ? { undelivered_messages: record.pending_steering?.length } : {}),
     }
-  }
-
-  function destroyAfterSettlement(handle: ManagedChildHandle, taskId: string): void {
-    const destroy = (): Promise<void> => port.destruction.destroyResidentTask(taskId, "cancel_without_abort")
-    void handle
-      .waitForOutcome()
-      .then(destroy, destroy)
-      .catch((error: unknown) => {
-        log("senpi-task deferred cancel destruction rejected", { taskId, error: String(error) })
-      })
   }
 
   return { interruptTask, cancelTask }

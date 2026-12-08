@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { ThreadToolResult } from "../contracts"
-import { hashArgs } from "../gateway/bindings"
+import { hashArgs } from "../gateway/hash-args"
 import { createRemoteThreadFixture } from "../thread-remote-fixture"
 import type { ThreadHostSession } from "../tools"
 import { createdThreadId } from "./session-host"
@@ -17,6 +17,15 @@ type Created = Extract<ThreadToolResult, { kind: "ok" }> & {
 }
 
 describe("thread_create survives a lost open reply (#14060)", () => {
+  test("a same-key create replay reports the original thread as deduplicated", async () => {
+    const { run, openSession } = surface(undefined, { openLosesReply: 0 })
+    const args = { name: "replay", idempotency_key: "create-replay" }
+    const thread = createdThreadId("dur-caller", args.idempotency_key)
+    expect(await run("thread_create", args)).toMatchObject({ kind: "ok", thread, deduplicated: false })
+    expect(await run("thread_create", args)).toMatchObject({ kind: "ok", thread, deduplicated: true })
+    expect(openSession).toHaveBeenCalledTimes(1)
+  })
+
   test("#given the host makes the session but the reply is lost #when thread_create runs with a prompt #then it answers that thread and admits the prompt once", async () => {
     const { run, openSession, enqueuedFor } = surface(undefined, { openLosesReply: 1 })
     const result = (await run("thread_create", {
@@ -39,13 +48,14 @@ describe("thread_create survives a lost open reply (#14060)", () => {
     const id = createdThreadId("dur-caller", "atomic-2")
     expect(enqueuedFor(id)).toBe(0)
     const retry = (await run("thread_create", args)) as Created
-    expect(retry).toMatchObject({ kind: "ok", thread: id })
+    expect(retry).toMatchObject({ kind: "ok", thread: id, deduplicated: true })
     expect(openSession).toHaveBeenCalledTimes(1)
     expect(enqueuedFor(id)).toBe(1)
     const again = (await run("thread_create", args)) as Created
-    // A third run under the key finds the same thread; the prompt's own receipt answers it as already delivered.
-    expect(again).toMatchObject({ kind: "ok", thread: id, prompt: { deduplicated: true } })
+    // #14623 H1: the recovery's answer was recorded, so a third run under the key replays it and runs nothing.
+    expect(again).toEqual(retry)
     expect(openSession).toHaveBeenCalledTimes(1)
+    expect(enqueuedFor(id)).toBe(1)
   })
 
   test("#given a host that ignores the derived id and a lost reply #when the create is retried under the same key #then idempotency_uncertain and no second thread", async () => {
@@ -60,22 +70,34 @@ describe("thread_create survives a lost open reply (#14060)", () => {
     expect(openSession).toHaveBeenCalledTimes(1)
   })
 
-  test("#given a create on another device whose earlier run failed #when it is retried under the same key #then idempotency_uncertain and nothing reaches that device", async () => {
-    const a = account()
+  // #15002: a device that can prove it holds nothing under the derived id is opened again; one whose engine cannot say
+  // (it predates find_session) may hold a thread nothing here finds, so the retry stays uncertain and opens nothing.
+  test("#given a create on another device whose earlier run failed and a device that cannot look the thread up #when it is retried under the same key #then idempotency_uncertain and nothing reaches that device", async () => {
+    const a = account({ sessionFiles: "none" })
     const { run, store } = surface(a.remote)
     const args = { device: "studio", name: "remote-retry", idempotency_key: "atomic-4" }
     const scope = { principal: "session:dur-caller", operation: "thread_create", idempotency_key: "atomic-4" }
     expect(await store.toolReceiptBegin({ ...scope, now: Date.now(), args_hash: hashArgs(args) })).toEqual({
       kind: "accepted",
     })
-    await store.toolReceiptSettle({ ...scope, now: Date.now(), error_note: "the call failed after b opened the session" })
+    await store.toolReceiptSettle({
+      ...scope,
+      now: Date.now(),
+      error_note: "the call failed after b opened the session",
+    })
     expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toEqual([])
   })
 
   test("#given the earlier run named the thread it made before failing #when the named create is retried under the same key #then it answers that thread, not name_conflict", async () => {
     const sessions: ThreadHostSession[] = [
-      { sessionId: "route-local", durableSessionId: "dur-local", cwd: process.cwd(), name: "local peer", status: "open" },
+      {
+        sessionId: "route-local",
+        durableSessionId: "dur-local",
+        cwd: process.cwd(),
+        name: "local peer",
+        status: "open",
+      },
     ]
     const { run, openSession, enqueuedFor } = surface(undefined, {
       sessions,
@@ -88,7 +110,10 @@ describe("thread_create survives a lost open reply (#14060)", () => {
     const made = sessions.findIndex((session) => session.durableSessionId === id)
     expect(made).toBeGreaterThan(-1)
     // The engine names the session after its open (set_session_name), before a later step of the first run failed.
-    sessions[made] = { ...sessions[made]!, name: "named-retry" }
+    const existing = sessions[made]
+    expect(existing).toBeDefined()
+    if (!existing) throw new Error(`created session ${id} missing from sessions`)
+    sessions[made] = { ...existing, name: "named-retry" }
     expect(await run("thread_create", args)).toMatchObject({ kind: "ok", thread: id })
     expect(openSession).toHaveBeenCalledTimes(1)
     expect(enqueuedFor(id)).toBe(1)

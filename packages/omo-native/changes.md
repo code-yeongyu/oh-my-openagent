@@ -1,3 +1,73 @@
+## 2026-12-04 - `omo remote topic` (#16192)
+
+`remote-topic.ts` parses `send` and `watch`, reads a `-` body from stdin, and reaches the topic core through the remote module's `admin` entry. Both launchers route `omo remote topic` before the general `remote` handler, so the code shared with the sign-in runtime carries no topic code.
+
+## 2026-11-25 - The install namespace as typed calls (#14985)
+
+`bin/lib/install-calls.js` holds one body per install operation; each takes its input, then its ports as one argument with real defaults, and answers a typed value or failure without printing, exiting or reading a terminal. `self-update.js` (`runSelfUpdate`), `setup-import.js` (`runSetup`), the launcher's `--version` and the compiled entry render those answers byte for byte; `compiled-update.ts` keeps `compiledUpdate` as the renderer of the compiled edition's update. `install.setup.apply` with `consent: "each"` asks `decide` once per pending stage before that stage writes. The setup plan carries a typed summary whose phrases `summaryPhrase` builds from the same fields, and typed `{ key, value }` entries for the dry-run and count lines (`setupEntryText`); it never holds the stage plans, file bytes or keys. The launcher's unreachable `setup` branch and `updateVersionedInstall` are removed.
+
+## 2026-12-04 - Adapt endpoint inventory and withdrawal in the native CLI (#16194)
+
+The remote command lists endpoints and forgets one through the published SDK
+root, loaded only when that command runs. It reads no account and carries no
+additional relay client.
+
+## 2026-11-29 - the device service client lists and withdraws registered agent dirs (#15666)
+
+`DeviceService` gains `endpoints()` (`endpoints.list`) and `unregisterEndpoints()` (`endpoints.unregister`). The SDK calls and the `omo remote endpoints` command on top of them are a follow-up (#15665). Fixes #15665.
+
+## 2026-11-29 - `omo account sign-in` redeems a device invite (#15631)
+
+`--stdin` takes `{"via":"invite","step":"keys"}` (fresh device keys, the private halves in an owner-only file in the account home, `invite_keys` printed) and `{"via":"invite","invite","issuer"}` (the redeem proof, the credential stored, the device service set up). `--check` answers `{"event":"ready","via":["code","invite"]}`. `omo account devices revoke` uses the shared `service-auth/devices.ts` `revokeDevice`.
+
+## 2026-11-16 - `omo remote interrupt` names the background jobs it stopped or left running
+
+`remote-render.ts` `sessionVerbLines`: an `interrupt` that stopped a turn adds `Stopped <n> background job(s): <description or id>, ...` and one `Could not stop background job <description or id>: <reason>.` line per failure. A `not_supported` result (an engine before senpi's `interrupt { background }`) adds `Background jobs that turn started were left running: the engine on <label> cannot stop them.`. `interrupted: false` still prints only `Nothing was running on <label>.`. Test: `test/remote-cli.test.ts` "interrupt without --json names the background jobs it stopped or left".
+
+## 2026-11-27 - Recover refuses on a device that already syncs (#14464)
+
+`omo sync recover` answers that the device is already part of memory sync instead of recovering it again, and turns sync on through the recovery engine's own recover-then-turn-on path.
+
+## 2026-11-22 - Thread train 11 (#14623)
+
+omo thread keeps list, send and read (#14319):
+
+`bin/lib/thread.js`: the binding verbs, `report`, `answer`, `outbox`, `ack`, `send --binding` and the author flags are removed; a removed verb is an unknown subcommand (exit 2).
+
+## 2026-11-20 - omo sync status (#14437)
+
+- `sync-status-cli.ts` collects the report (`collectSyncStatus`, one typed section per source) and renders it (`syncStatusLines`). Joined = a live trust pin under `trustAnchorDir`; switch = `isDeviceSyncOff`; devices come from `service-auth/devices.ts` `listLiveDevices` (the same read and schema `omo account devices` uses; it parses `syncing`), exposed on `SyncContext.listDevices`.
+- `sync-engine-status.ts` reports engine presence only: the operator socket (`resolveTaskHostSocket`) is read with senpi-task's shared `probeSocket` (the host liveness probe): `no_engine` when absent, not a socket, or refused; `running` when a connect succeeds; `unreadable` with the reason for a permission error or a host that does not answer within 2 s. The probe closes without sending a request, so it neither authenticates nor attaches; on POSIX the supervisor still counts the connection as activity, so it resets an idle engine's idle-exit clock. The engine answers `omo.memory.sync.status` only inside a session, and attaching to read it would resume and re-park another surface's session, so the engine's sync details are not read here: code-yeongyu/senpi#7107 tracks the session-less read and #14456 wires it into this command.
+- `sync-cli.ts` (399 lines) is split by verb: `sync-recover-cli.ts`, `sync-approve-cli.ts` and `sync-void-notice.ts`.
+
+## 2026-11-21 - `omo account sign-in` (#14513)
+
+`account-cli.ts` / `account-sign-in.ts`: the machine-interface verb `sign-in [--stdin|--check]` prints one JSON object per line (`code`, then `signed_in` or `refused`) and nothing else on stdout; the interface's description says this verb alone widens one line to lines. The origin comes from `OMO_SERVICE_API_URL`; there is no origin flag.
+
+## 2026-11-20 - the brand profile names the plugin the launcher prepends (#14467)
+
+`bin/lib/engine-environment.js` `brandProfile()` and `compiled-environment.ts` add `extensions: [<plugin dir>]` to `SENPI_BRAND`: the exact path `spawnSenpi` / `buildSenpiArgs` pass with `--extension`. senpi's attach plan (senpi#6914) refuses every `--extension` on a start that attaches to a host-held session, and the brand field is how it tells the distribution's own plugin from a user flag (#14465). Older engines ignore the key.
+
+## 2026-11-19 - omo update for the side-by-side versions layout (#14256)
+
+- `versioned-install.js`: `findVersionedInstall` recognises `<versions>/<ver>/node_modules/omo-ai` with `<versions>/current` linking into `<versions>`; `updateVersionedInstall` bun-installs the same package.json shape into `.stage-<ver>-<pid>`, rewrites the `omo` wrapper to the new dir, renames it to `<ver>`, runs it, writes `.complete`, then renames a fresh symlink over `current`. A failed install or a dir reporting another version never becomes `current` (`.failed-<ver>-<ts>`).
+- A target dir another writer already installed is adopted when it runs the target (no reinstall, `.complete` added); a live `.stage-<target>-<pid>` of another installer stops the update; `versioned-leftovers.js` keeps the 2 newest `.failed-*` and removes stages whose pid is gone. The `omo` wrapper is generated from its template for the new dir.
+- `path-omo.js`: the first executable `omo` on PATH and its `--version` line; a mismatch after the switch exits 1 naming both paths (#12022).
+- `self-update.js` chooses the versioned layout before the npm/bun target; `RunOptions` gains `cwd`.
+
+## 2026-11-17 - omo sync disable (#14093)
+
+- `sync-cli.ts`: `omo sync disable` turns memory sync off for this device through `disableSync`; exit 0 with the off line, exit 1 when the service refuses or the device is signed out. `bin/lib/service-auth.generated.js` is rebuilt.
+
+## 2026-11-17 - opt-in OmO keychain for Macs whose login keychain stays locked (#14033)
+
+`keychain-helper`:
+- New `store` request field and the `store-create` / `store-activate` / `store-deactivate` / `store-erase` verbs (`dedicated.c`, `dedicated-lifecycle.c`, `store-select.c`).
+- The store is `~/Library/Application Support/OmO/credential-keychain` (`0700`) with a `0600` keychain and key.
+- Store-less requests are refused while it is active. Items there get an any-application ACL.
+
+`account-store.ts` adds `omo account store`. `keychain-helper-doctor.js` adds a `credential store` line. The service-auth `store-binding` chooses the store per call and has no helper-less path while it is active (#13116).
+
 ## 2026-11-17 - omo thread and omo remote print the thread field (#14056)
 
 - `bin/lib/thread-output.js`, `remote-render.ts`, `remote-session-verbs.ts`: `omo thread list|send` and `omo remote open|send` read and print `thread`; `omo remote open --json` answers the flat `thread_create` shape.

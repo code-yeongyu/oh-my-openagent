@@ -1,50 +1,30 @@
 import { Command } from "commander"
+import { accountSignIn, DEFAULT_ACCOUNTS_ORIGIN } from "@oh-my-opencode/account-core/calls/sign-in"
+import { AUDIT_UNAVAILABLE_NOTE, processCustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
+import { accountSignOut } from "@oh-my-opencode/account-core/calls/sign-out"
+import { accountWhoami, notSignedInMessage } from "@oh-my-opencode/account-core/calls/whoami"
 import { isCancel, select, confirm } from "@clack/prompts"
-import { serviceAccountsOpen } from "./accounts-gate"
+import { serviceAccountsOpen } from "@oh-my-opencode/account-core/accounts-gate"
 import { isClosedBareLogin, isClosedDeviceLogin, withClosedDeviceLoginOptions } from "./closed-device-login"
-import { openSignInBrowser } from "./browser"
-import { deviceName, devicePlatform } from "./device-name"
-import { advertisesMachineIdentity, readMachineDigest } from "./machine-digest"
-import { refuseSecondMachineDevice } from "./machine-device"
-import { createCredentialStore, INTERACTIVE_READ_WAIT } from "./keystore"
-import { signInByRoute } from "./login-routes"
-import { type ChooseDevice, type ListedDevice, RequestFailure, serviceOrigin, SignInError } from "./protocol"
-import { decideReplace } from "./replace-device"
+import {
+  createCredentialStore,
+  CredentialStoreError,
+  INTERACTIVE_READ_WAIT,
+} from "@oh-my-opencode/account-core/keystore"
+import { beginLogin } from "@oh-my-opencode/account-core/login-prelude"
+import { type ChooseDevice, type ListedDevice, serviceOrigin, SignInError } from "@oh-my-opencode/account-core/protocol"
+import { decideReplace } from "@oh-my-opencode/account-core/replace-device"
 import { resolveMemoryRoot, syncPinDir } from "@oh-my-opencode/memory-core/sync-device-retire"
 
-import { createSession, type DeviceServiceHandoff, type Session } from "./session"
-import { retireSyncPinOnDiscard } from "./sync-pin-retire"
-import { terminalText } from "./terminal-text"
+import { createSession, type DeviceServiceHandoff } from "@oh-my-opencode/account-core/session"
+import { retireSyncPinOnDiscard } from "@oh-my-opencode/account-core/sync-pin-retire"
+import { terminalText } from "@oh-my-opencode/account-core/terminal-text"
+import { dedicatedStoreState } from "@oh-my-opencode/account-core/keychain-helper/dedicated-store"
 
-// Probe the service before anything user-visible (a browser tab, a device code) so an
-// unreachable or unhealthy service fails at once instead of after a dead page and a wait.
-async function ensureServiceAvailable(session: Pick<Session, "request">, api: string): Promise<unknown> {
-  try {
-    return await session.request("/v1/health", { method: "GET" })
-  } catch (error) {
-    if (!(error instanceof SignInError)) throw error
-    // No usable HTTP answer (DNS, refused, TLS, timeout, non-JSON body): the client can't tell a
-    // service that hasn't launched from an offline network, so it names both.
-    if (error instanceof RequestFailure) {
-      throw new SignInError(
-        `Can't reach OmO accounts at ${api}. The service may not be available yet, or your network, proxy or certificate settings are blocking it.`,
-      )
-    }
-    throw new SignInError(`OmO accounts at ${api} aren't available right now. Try again later.`)
-  }
-}
-
-/**
- * Login order (#6503): refuse a second device from the stored sign-in and the machine's device service before
- * `/v1/health`. A logged-out computer is the one that waits on accounts being reachable.
- */
-export async function beginLogin(
-  session: Pick<Session, "accessSnapshot" | "request">,
-  deviceService: DeviceServiceHandoff | undefined,
-  api: string,
-): Promise<unknown> {
-  await refuseSecondMachineDevice(session, deviceService)
-  return ensureServiceAvailable(session, api)
+// #13116 design 7: a sign-in kept in OmO's own keychain says so; the login keychain default adds no line.
+function noteDedicatedStore(): void {
+  if (process.platform === "darwin" && dedicatedStoreState() === "active")
+    console.log("The sign-in is kept in OmO's own keychain on this Mac (omo account store status).")
 }
 
 type Options = {
@@ -58,6 +38,8 @@ type Options = {
 
 /** What the host adds to the account commands: its device service for an API origin (design D r9 sections 4-5). */
 export type ServiceAuthHooks = { readonly deviceService?: (api: string) => DeviceServiceHandoff }
+
+export { beginLogin }
 
 export function deviceChoices(devices: readonly ListedDevice[]) {
   return devices.map((device) => ({ value: device.id, label: terminalText(device.name) }))
@@ -77,8 +59,7 @@ const chooseDevice: ChooseDevice = async (devices) => {
   return agreed === true ? chosen : null
 }
 
-/** The OmO sign-in page. `accounts.omo.dev` is the identity provider's own account portal (#9965). */
-export const DEFAULT_ACCOUNTS_ORIGIN = "https://signin.omo.dev"
+export { DEFAULT_ACCOUNTS_ORIGIN }
 
 /** The default OmO API origin; a different one is printed before any device code (#13265). */
 const DEFAULT_API_ORIGIN = "https://api.omo.dev"
@@ -88,11 +69,17 @@ export function accountsOrigin(options: Pick<Options, "accounts">, env: Record<s
   return serviceOrigin(options.accounts ?? env.OMO_SERVICE_ACCOUNTS_URL ?? DEFAULT_ACCOUNTS_ORIGIN)
 }
 
-async function run(
-  action: "login" | "logout" | "whoami",
-  options: Options,
-  hooks: ServiceAuthHooks = {},
-): Promise<void> {
+type ServiceAuthAction = "login" | "logout" | "whoami"
+
+/**
+ * #11065: a logout whose credential-store read failed is store-unavailable (exit 9, like omo account's native storage
+ * failures): the store was waited on exactly once, nothing was cleared, and the stored credentials were left as they
+ * were. Other actions and other errors exit 1. The SDK's exit projection for these verbs is checked against this.
+ */
+export const serviceAuthExit = (action: ServiceAuthAction, error: unknown): 1 | 9 =>
+  action === "logout" && error instanceof CredentialStoreError ? 9 : 1
+
+async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAuthHooks = {}): Promise<void> {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   process.once("SIGINT", cancel)
@@ -113,60 +100,54 @@ async function run(
       }),
     })
     if (action === "logout") {
-      const revoked = await session.logout()
+      const { revoked, auditUnavailable } = await accountSignOut({ session, custody: processCustodyLog() })
       console.log("Signed out of OmO. Stored credentials and device keys were removed.")
+      if (auditUnavailable === true) console.error(AUDIT_UNAVAILABLE_NOTE)
       if (!revoked)
         console.error(
-          "Server device revocation could not be confirmed. Remove this device from the Devices page of your OmO account when connected.",
+          "Server device revocation could not be confirmed. Remove this device from the Devices page of your OmO account when connected. A later omo login on this computer also tries to revoke it, but cannot while the service still counts it as this computer's device.",
         )
       return
     }
     if (action === "whoami") {
-      await session.accessToken()
-      const [saved, email] = await Promise.all([store.read(), session.accountEmail().catch(() => undefined)])
-      console.log(
-        saved
-          ? email === undefined
-            ? `Signed in to ${api} as ${terminalText(saved.device.name)}.`
-            : `Signed in to ${api} as ${terminalText(email)} (${terminalText(saved.device.name)}).`
-          : "Not signed in.",
-      )
-      return
-    }
-    // Local sign-in and the device service first, so an already-signed-in computer is told to log out
-    // even when accounts are unreachable. A logged-out computer then hears a health failure as itself.
-    const health = await beginLogin(session, deviceService, api)
-    const machineDigest = advertisesMachineIdentity(health) ? await readMachineDigest() : undefined
-    const digest = machineDigest === undefined ? {} : { machineDigest }
-    const name = deviceName()
-    const platform = devicePlatform()
-    // #13265: a redirected API origin is visible before any code prints, and the success line names the account
-    // (C5): a wrong-account approval is silent no longer, and a failed account read still says how to see it.
-    if (api !== DEFAULT_API_ORIGIN) console.log(`OmO API: ${api}`)
-    const signedIn = async () => {
-      const email = await session.accountEmail().catch(() => undefined)
+      const read = await accountWhoami({ store, session })
+      if (read.kind === "refused") throw new SignInError(notSignedInMessage())
+      const { device, account } = read.value
+      const email = account.kind === "read" ? account.email : undefined
       console.log(
         email === undefined
-          ? "Signed in to OmO. The account could not be read; run omo whoami to see it."
-          : `Signed in to OmO as ${terminalText(email)}.`,
+          ? `Signed in to ${api} as ${terminalText(device.name)}.`
+          : `Signed in to ${api} as ${terminalText(email)} (${terminalText(device.name)}).`,
       )
+      noteDedicatedStore()
+      return
     }
-    const { replacedDeviceId } = await signInByRoute(session, {
-      ...(!options.device && options.browser !== false
-        ? {
-            loopback: {
-              accounts: accountsOrigin(options, process.env),
-              name,
-              platform,
-              open: openSignInBrowser,
-              chooseDevice,
-              ...digest,
-            },
-          }
-        : {}),
-      device: {
-        name,
-        platform,
+    // Local sign-in and the device service first (the core's prelude), so an already-signed-in computer is told to log
+    // out even when accounts are unreachable. #13265: a redirected API origin is visible before any code prints, and the
+    // success line names the account (C5): a wrong-account approval is silent no longer, and a failed account read still
+    // says how to see it.
+    const signedIn = await accountSignIn(
+      {
+        api,
+        session,
+        store,
+        ...(deviceService === undefined ? {} : { deviceService }),
+        accountsOpen: serviceAccountsOpen(),
+        custody: processCustodyLog(),
+      },
+      {
+        method: options.device ? "device_code" : "browser",
+        openBrowser: options.browser !== false,
+        accounts: accountsOrigin(options, process.env),
+        signal: controller.signal,
+        onStarted: () => {
+          if (api !== DEFAULT_API_ORIGIN) console.log(`OmO API: ${api}`)
+        },
+        onUserCode: (code) => {
+          console.log(`Open ${code.verificationUri}`)
+          console.log(`User code: ${code.userCode}`)
+          console.log(`Matching code: ${code.matchingCode}`)
+        },
         chooseDevice,
         replaceDevice: decideReplace({
           replace: options.replace === true,
@@ -174,33 +155,46 @@ async function run(
           confirm: async (message) => (await confirm({ message, initialValue: false })) === true,
           log: (line) => console.log(line),
         }),
-        ...digest,
-        show: (code) => {
-          console.log(`Open ${code.verificationUri}`)
-          console.log(`User code: ${code.userCode}`)
-          console.log(`Matching code: ${code.matchingCode}`)
-        },
       },
-    })
+    )
+    if (signedIn.kind === "refused")
+      throw signedIn.code === "accounts_closed"
+        ? new SignInError(CLOSED_LOGIN_MESSAGE)
+        : signedIn.code === "cancelled"
+          ? new SignInError("Sign-in cancelled.")
+          : (signedIn.cause ?? new Error(signedIn.message))
+    const { replacedDeviceId, auditUnavailable } = signedIn.value
+    if (auditUnavailable === true) console.error(AUDIT_UNAVAILABLE_NOTE)
     if (replacedDeviceId !== undefined)
       console.log(`This computer's earlier OmO device (id ${terminalText(replacedDeviceId)}) was signed out.`)
-    await signedIn()
+    const email = await session.accountEmail().catch(() => undefined)
+    console.log(
+      email === undefined
+        ? "Signed in to OmO. The account could not be read; run omo whoami to see it."
+        : `Signed in to OmO as ${terminalText(email)}.`,
+    )
+    noteDedicatedStore()
   } catch (error) {
+    // The store-unavailable logout is decided before SignInError: CredentialStoreError extends SignInError, and its
+    // message would hide the #11065 guidance that nothing was cleared.
+    const exit = serviceAuthExit(action, error)
     console.error(
-      controller.signal.aborted
-        ? "Sign-in cancelled."
+      exit === 9
+        ? "OmO could not read the credential store. Stored credentials and device keys were left untouched; run omo logout again when the keyring answers."
         : error instanceof SignInError
           ? error.message
-          : "OmO sign-in stopped on an unexpected error. Run the command again, and report it with /bug if it keeps failing.",
+          : controller.signal.aborted
+            ? "Sign-in cancelled."
+            : "OmO sign-in stopped on an unexpected error. Run the command again, and report it with /bug if it keeps failing.",
     )
-    process.exitCode = 1
+    process.exitCode = exit
   } finally {
     process.removeListener("SIGINT", cancel)
     process.removeListener("SIGTERM", cancel)
   }
 }
 
-export { SERVICE_ACCOUNTS_OPEN } from "./accounts-gate"
+export { SERVICE_ACCOUNTS_OPEN } from "@oh-my-opencode/account-core/accounts-gate"
 
 /** #13265: the forms of omo login that still refuse while accounts are closed hear a refusal that names the route. */
 export const CLOSED_LOGIN_MESSAGE =

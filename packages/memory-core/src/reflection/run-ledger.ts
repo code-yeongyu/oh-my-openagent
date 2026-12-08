@@ -54,6 +54,8 @@ export interface ReservationRunLedger {
   readonly finalizedAt?: string
   /** Cleanup left a worktree or branch behind; the reflection orphan sweep reclaims it later. */
   readonly cleanupIncomplete?: boolean
+  /** First time a dirty parent deferred integrating the validated tip; the run stays open until it lands. */
+  readonly integrationDeferredAt?: number
 }
 
 export function parseReservationRunLedger(value: unknown): ReservationRunLedger {
@@ -99,16 +101,14 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
   if (value.targetDoc !== undefined && (kind !== "dream" || typeof value.targetDoc !== "string")) {
     throw new Error("Invalid dream target document")
   }
+  // Reflections carry the budget too (#15054), so finalization can check what they did to system/.
   for (const field of ["systemTokenBudget", "systemTokenTarget"] as const) {
-    if (
-      value[field] !== undefined &&
-      (kind !== "dream" || !Number.isInteger(value[field]) || Number(value[field]) <= 0)
-    ) {
-      throw new Error(`Invalid dream ${field}`)
+    if (value[field] !== undefined && (!Number.isInteger(value[field]) || Number(value[field]) <= 0)) {
+      throw new Error(`Invalid ${field}`)
     }
   }
   if ((value.systemTokenBudget === undefined) !== (value.systemTokenTarget === undefined)) {
-    throw new Error("Dream token budget metadata is incomplete")
+    throw new Error("Token budget metadata is incomplete")
   }
   if (
     !optionalPid(value.pid) ||
@@ -140,6 +140,12 @@ export function parseReservationRunLedger(value: unknown): ReservationRunLedger 
   }
   if (value.cleanupIncomplete !== undefined && typeof value.cleanupIncomplete !== "boolean") {
     throw new Error("Invalid reservation run cleanup state")
+  }
+  if (
+    value.integrationDeferredAt !== undefined &&
+    (typeof value.integrationDeferredAt !== "number" || !Number.isFinite(value.integrationDeferredAt))
+  ) {
+    throw new Error("Invalid reservation run integration deferral")
   }
   if (value.commonConfigSnapshot !== null && typeof value.commonConfigSnapshot !== "string") {
     throw new Error("Invalid common config snapshot")

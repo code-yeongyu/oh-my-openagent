@@ -127,6 +127,20 @@ To retrieve the complete output, re-call this tool with:
   const textContent = extractedContent.filter((text) => text.length > 0).join("\n\n")
   const duration = formatDuration(task.startedAt ?? new Date(), task.completedAt)
 
+  if (!textContent) {
+    return `Task Result
+
+Task ID: ${task.id}
+Description: ${task.description}
+Duration: ${duration}
+Session ID: ${task.sessionId}
+
+---
+
+Empty result: the task's new messages contain no text output. Treat this run as failed, not as a success.
+Use session_read(session_id="${task.sessionId}") to see what the model did before retrying.`
+  }
+
   return `Task Result
 
 Task ID: ${task.id}
@@ -136,5 +150,5 @@ Session ID: ${task.sessionId}
 
 ---
 
-${textContent || "(No text output)"}`
+${textContent}`
 }

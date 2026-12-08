@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { existsSync } from "node:fs"
 import type { JsonObject, RemoteCommandOutcome, RemoteThreadSurface } from "../remote/ports"
 import { createRemoteThreadFixture } from "../thread-remote-fixture"
 import { gitRepoKit } from "./git-repo.testkit"
@@ -59,9 +60,31 @@ describe("thread_create with worktree on this device", () => {
     const path = (result as unknown as { worktree: { path: string } }).worktree.path
     expect(path.startsWith(agentDir)).toBe(true)
     expect(openSession.mock.calls.map((call) => call[0])).toEqual([
-      { cwd: path, name: "thread-create-worktree-50", durableSessionId: expect.any(String) },
+      { cwd: path, name: "thread-create-worktree-50", refuseApprovals: true, durableSessionId: expect.any(String) },
     ])
     expect(kit.git(path, "branch", "--show-current")).toBe("feat/thread")
+  })
+
+  test("#given a host that never registers the new session #when thread_create with a worktree and a prompt is refused #then the worktree and the branch this call made are removed (#14648 review)", async () => {
+    const repo = kit.repository()
+    const { run } = surface(account().remote, { firstPromptWaitMs: 50, createdNeverDrains: true, closeUnlists: true })
+    const result = await run("thread_create", {
+      name: "thread-create-worktree-rollback",
+      cwd: repo,
+      worktree: { branch: "feat/rolled-back" },
+      prompt: "build it",
+    })
+    expect(failure(result)).toMatchObject({
+      code: "host_unavailable",
+      details: {
+        reason: "control_endpoint_unregistered",
+        created: false,
+        worktree: { branch: "feat/rolled-back", removed: true },
+      },
+    })
+    const path = (failure(result)?.details as { worktree: { path: string } }).worktree.path
+    expect(existsSync(path)).toBe(false)
+    expect(kit.git(repo, "branch", "--list", "feat/rolled-back")).toBe("")
   })
 
   test("#given the branch already exists #when thread_create asks for it #then name_conflict branch_exists and no thread opens", async () => {
@@ -118,6 +141,29 @@ describe("thread_create with worktree on another device", () => {
     })
     expect(failure(result)).toMatchObject({ code: "unsupported", details: { device: "b" } })
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toHaveLength(1)
+  })
+
+  test("#given this device's relay sign-in lapsed after the open #when thread_create addresses its worktree session on b #then host_unavailable names the sign-in, not an update", async () => {
+    const a = account()
+    const far = withFarWorktree(a.remote, kit.folder("thread-wt-far-"))
+    const signedOut = {
+      ...far.remote,
+      sessions: {
+        ...far.remote.sessions,
+        locate: async () => ({ kind: "refused", reason: "sign_in_required" }) as const,
+      },
+    }
+    const { run } = surface(signedOut)
+    const result = await run("thread_create", {
+      name: "thread-create-worktree-signed-out",
+      device: "studio",
+      cwd: "/repo/on/b",
+      worktree: {},
+    })
+    expect(failure(result)).toMatchObject({
+      code: "host_unavailable",
+      details: { device: "b", reason: "sign_in_required" },
+    })
   })
 
   test("#given b refuses the worktree (branch exists there) #when thread_create targets b #then b's typed failure is the answer, naming b", async () => {

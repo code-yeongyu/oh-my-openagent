@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 import type { ThreadToolResult } from "../contracts"
 import { gatewayDatabasePath } from "../gateway/paths"
-import { B_ROW, comparable, createRemoteThreadFixture } from "../thread-remote-fixture"
+import { B_FILE, B_ROW, comparable, createRemoteThreadFixture } from "../thread-remote-fixture"
 import type { ThreadHostSession } from "../tools"
 
 // #12884 (part of #12879): thread_create (new / open existing / fork) is one body over the SessionHost port. The same
@@ -160,12 +160,22 @@ describe("SessionHost: opening an existing thread on both legs", () => {
     const there = await run("thread_create", { thread: "dur-on-b" })
     expect(here).toMatchObject({ kind: "ok", thread: "dur-created-here", deduplicated: false })
     expect(there).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b", deduplicated: false })
-    expect(localOpenFrames(openSession)).toEqual([{ sessionPath: expect.stringContaining("dur-on-disk.jsonl") }])
-    expect(a.sent).toEqual([
+    // Each reopen names the folder its file records, so neither engine probes the path (#14296).
+    expect(localOpenFrames(openSession)).toEqual([
+      { sessionPath: expect.stringContaining("dur-on-disk.jsonl"), refuseApprovals: true, cwd: process.cwd() },
+    ])
+    expect(a.sent.filter((entry) => entry.via === "endpoint")).toEqual([
+      { via: "endpoint", device: "b", rpc: { type: "find_session", durableSessionId: "dur-on-b" } },
       {
         via: "endpoint",
         device: "b",
-        rpc: { type: "open_session", retain_on_disconnect: true, sessionPath: B_ROW.path },
+        rpc: {
+          type: "open_session",
+          retain_on_disconnect: true,
+          sessionPath: B_FILE,
+          cwd: B_ROW.project,
+          context: { approvals: "refuse" },
+        },
       },
     ])
   })
@@ -178,6 +188,18 @@ describe("thread_create refuses an empty create (#14050)", () => {
     const { run, openSession } = surface(a.remote)
     for (const args of [{}, { device: "studio" }, { name: "   " }])
       expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+    expect(openSession).not.toHaveBeenCalled()
+    expect(openFrames(a.sent)).toEqual([])
+  })
+
+  test("#given a blank prompt, alone or with a name #when created here and on b #then invalid_arguments and nothing is opened", async () => {
+    const a = account()
+    const { run, openSession } = surface(a.remote)
+    for (const args of [{ prompt: "   " }, { prompt: "\n\t", device: "studio" }, { name: "named", prompt: " " }])
+      expect(await run("thread_create", args)).toMatchObject({
+        kind: "error",
+        error: { code: "invalid_arguments", details: { field: "prompt" } },
+      })
     expect(openSession).not.toHaveBeenCalled()
     expect(openFrames(a.sent)).toEqual([])
   })
@@ -215,9 +237,16 @@ describe("thread_create reopens a thread whose process exited (#14049)", () => {
       const file = sessionFile(agentDir, exited)
       const result = await run("thread_create", { thread: exited })
       expect(result).toMatchObject({ kind: "ok", thread: exited, deduplicated: false })
-      expect(localOpenFrames(openSession)).toEqual([{ sessionPath: file }])
+      expect(localOpenFrames(openSession)).toEqual([{ sessionPath: file, refuseApprovals: true, cwd: process.cwd() }])
       expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toEqual([])
     })
+
+  test("#given only the session file of an exited thread and no account #when thread_create opens it as here/<id> #then it is opened from that file (review L3 of #14328)", async () => {
+    const { run, openSession, agentDir } = surface(undefined, { sessionsDirectory: true })
+    const file = sessionFile(agentDir, exited)
+    expect(await run("thread_create", { thread: `here/${exited}` })).toMatchObject({ kind: "ok", thread: exited })
+    expect(localOpenFrames(openSession)).toEqual([{ sessionPath: file, refuseApprovals: true, cwd: process.cwd() }])
+  })
 
   test("#given an id no device holds #when thread_create opens it #then a typed not_found and nothing is opened", async () => {
     const a = account()
@@ -273,6 +302,67 @@ describe("SessionHost: the creator record and the alias follow the open on both 
     ])
   })
 
+  // #15221 row 25: the hosting device records the opener too, so the opener rides on the open itself on both legs.
+  test("#given a listed caller #when it creates here and on b #then both opens name it and its device as the opener; an opened existing thread names none", async () => {
+    const a = account({ rows: [ENDED_ROW] })
+    const { run, openSession } = surface(a.remote, { sessions: [caller, local] })
+    await run("thread_create", { name: "ledger here" })
+    await run("thread_create", { device: "studio", name: "ledger there" })
+    await run("thread_create", { thread: "dur-on-b" })
+    const opener = { thread: "dur-caller", device: "here" }
+    expect(localOpenFrames(openSession)).toEqual([expect.objectContaining({ openedBy: opener })])
+    const [created, reopened] = openFrames(a.sent)
+    expect(created?.["context"]).toMatchObject({ opened_by: JSON.stringify(opener) })
+    expect((reopened?.["context"] as Record<string, unknown> | undefined)?.["opened_by"]).toBeUndefined()
+  })
+
+  // #15221 row 25 (slice B): metadata given at create is stored here and rides the open to the hosting device.
+  test("#given metadata #when a caller creates here and on b #then thread_read shows it and both opens carry it; over 4 KB opens nothing", async () => {
+    const a = account()
+    const { run, openSession } = surface(a.remote, { sessions: [caller, local] })
+    const metadata = { role: "worker", waits_on: ["build"] }
+    const here = (await run("thread_create", { name: "meta here", metadata })) as { thread: string }
+    await run("thread_create", { device: "studio", name: "meta there", metadata })
+    expect(localOpenFrames(openSession)).toEqual([expect.objectContaining({ metadata })])
+    expect(openFrames(a.sent)[0]?.["context"]).toMatchObject({ metadata: JSON.stringify(metadata) })
+    expect(await run("thread_read", { thread: here.thread })).toMatchObject({ kind: "ok", metadata })
+
+    const opens = openSession.mock.calls.length
+    expect(await run("thread_create", { name: "meta too big", metadata: "x".repeat(4096) })).toMatchObject({
+      kind: "error",
+      error: { code: "metadata_too_large", details: { limit: 4096 } },
+    })
+    expect(openSession.mock.calls.length).toBe(opens)
+  })
+
+  // #15221 row 25: a create always says who opened the new thread; null when no session made the call (a script, the CLI).
+  test("#given a listed caller and a caller no session resolves #when each creates #then the first answer names the opener and the second says created_by null", async () => {
+    const listed = surface(account().remote, { sessions: [caller, local] })
+    expect(await listed.run("thread_create", { name: "opened by caller" })).toMatchObject({
+      kind: "ok",
+      created_by: { thread: "dur-caller" },
+    })
+    const unknown = surface(account().remote)
+    expect(await unknown.run("thread_create", { name: "opened by nobody" })).toMatchObject({
+      kind: "ok",
+      created_by: null,
+    })
+  })
+
+  // #15221 row 25 (slice B): close what I opened. With mine, a thread the caller did not open is refused, nothing closed.
+  test("#given a thread the caller opened and one it did not #when it closes each with mine #then the first is closed and the second is refused not_creator", async () => {
+    const { run } = surface(account().remote, { sessions: [caller, local] })
+    const made = (await run("thread_create", { name: "mine to close" })) as { thread: string }
+    expect(await run("thread_close", { thread: made.thread, mine: true })).toMatchObject({
+      kind: "ok",
+      thread: made.thread,
+    })
+    expect(await run("thread_close", { thread: "dur-local", mine: true })).toMatchObject({
+      kind: "error",
+      error: { code: "not_creator", details: { thread: "dur-local" } },
+    })
+  })
+
   test("#given a free alias #when a create on b claims it #then the alias is held by the new thread on b, as a local create's is held here", async () => {
     const a = account()
     const { run } = surface(a.remote)
@@ -307,7 +397,7 @@ describe("SessionHost: the creator record and the alias follow the open on both 
     expect(there).toMatchObject({ requested_skills: ["programming"] })
     expect(localOpenFrames(openSession)).toEqual([expect.objectContaining({ initialSkills: ["programming"] })])
     expect(openFrames(a.sent)).toEqual([
-      expect.objectContaining({ context: { initial_skills: JSON.stringify(["programming"]) } }),
+      expect.objectContaining({ context: { initial_skills: JSON.stringify(["programming"]), approvals: "refuse" } }),
     ])
   })
 })

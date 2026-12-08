@@ -110,6 +110,7 @@ export {
   formatStatusTarget,
   formatTargetIdentity,
   formatTargetWithModel,
+  formatTaskModel,
   taskIdentityLabel,
   toolCountSuffix,
 } from "./status-line"
@@ -179,6 +180,7 @@ export type {
   BuiltinCategoryDefinition,
   CategoryModelSelection,
   CategoryResolutionResult,
+  ModelSelectionSource,
   ResolvedChildSpec,
   SenpiModelPort,
   SenpiModelRegistryPort,
@@ -372,6 +374,8 @@ export type {
   TaskConcurrencyConfig,
   TaskManager,
   TaskManagerOptions,
+  OwnerResumeFence,
+  OwnerResumeVerdict,
   TrustedRespawnLaunch,
   TrustedRespawnLaunchResolver,
 } from "./manager"

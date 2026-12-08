@@ -71,6 +71,7 @@ function realSpaceRuntime(opened: string[]): DeviceSessionRuntime {
     repoHasCommit,
     resolveSpace,
     deviceKeyringFromMaterial: async () => ({}) as DeviceKeyring,
+    isDeviceSyncOff: async () => false,
     openAccountSession: async (options) => {
       opened.push(Buffer.from(options.spaceId).toString("hex"))
       return { ok: false, reason: "not_member" } as never
@@ -167,6 +168,45 @@ describe("the first session on a new device (#13486)", () => {
       expect(errors).toEqual([])
     } finally {
       jest.useRealTimers()
+      await runner.release(paths.repo)
+    }
+  })
+})
+
+describe("a deferred start woken by the repository's first commit (#13702)", () => {
+  test("#given sync deferred with its backoff at the cap #when the first memory write creates the repository #then sync starts at that commit with no timer advanced", async () => {
+    const { paths, projectDir } = await freshDevice()
+    const opened: string[] = []
+    const sessionOpened = Promise.withResolvers<void>()
+    const runtime = realSpaceRuntime(opened)
+    const runner = createSyncRunner({
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      deferredRetryMs: 300_000,
+      // No runner timer ever fires: only the commit can start sync.
+      timers: { setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>, clearTimeout: () => undefined },
+      resolveSession: createDeviceSessionResolver({
+        source: countingSource().source,
+        pinDir: join(projectDir, "pins"),
+        loadRuntime: async () => ({
+          ...runtime,
+          openAccountSession: async (options) => {
+            const outcome = await runtime.openAccountSession(options)
+            sessionOpened.resolve()
+            return outcome
+          },
+        }),
+      }),
+    })
+    try {
+      await runner.acquire("agent", paths, { enabled: true }, { profile: null, projectDir })
+      expect(opened).toEqual([])
+
+      git(projectDir, "init", "-q", paths.repo)
+      firstCommit(paths.repo)
+      await sessionOpened.promise
+
+      expect(opened).toHaveLength(1)
+    } finally {
       await runner.release(paths.repo)
     }
   })

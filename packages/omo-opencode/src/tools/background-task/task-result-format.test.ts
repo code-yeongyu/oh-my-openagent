@@ -46,6 +46,25 @@ describe("formatTaskResult", () => {
     expect(output).toContain("Forbidden: Selected provider is forbidden")
   })
 
+  test("marks a completed task with no text output as an empty result instead of a plain success body", async () => {
+    //#given
+    const task = createTask({ id: "task-empty", sessionId: "ses-empty" })
+    const client: BackgroundOutputClient = {
+      session: {
+        messages: async () => ({
+          data: [{ info: { role: "assistant", time: { created: 1 } }, parts: [{ type: "tool", tool: "bash" }] }],
+        }),
+      },
+    }
+
+    //#when
+    const output = await formatTaskResult(task, client)
+
+    //#then
+    expect(output).toContain("Empty result: the task's new messages contain no text output.")
+    expect(output).not.toContain("(No text output)")
+  })
+
   test("#given an old abort and a newer report #when collecting twice #then only the first read returns the report", async () => {
     const task = createTask({ sessionId: "ses-resumed-success" })
     const data: BackgroundOutputMessage[] = [

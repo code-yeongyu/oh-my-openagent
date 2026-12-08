@@ -36,20 +36,26 @@ const session = (routing: string, durable: string, name: string): ThreadHostSess
 function tools(sessions: ThreadHostSession[]) {
   const [first] = sessions
   if (first === undefined) throw new Error("the scan needs a session")
+  // The model and level the engine reports in every get_state; a switch is applied at once (#14939).
+  let model = { provider: "openai", id: "gpt-previous" }
   const host: ThreadHost = {
     socket: SOCKET,
     listSessions: async () => sessions,
     openSession: async () => first,
     getMessages: async () => [{ role: "user", content: "hello" }],
-    getState: async () => ({ isStreaming: false }),
+    getState: async () => ({ isStreaming: false, model, thinkingLevel: "off" }),
     prompt: async () => ({ turnId: "turn-1" }),
     interrupt: async () => ({ interrupted: false }),
     setSessionName: async () => {},
-    setModel: async (_sessionId, provider, id) => ({ provider, id, name: "Model" }),
+    setSessionArchived: async () => {},
+    setModel: async (_sessionId, provider, id) => {
+      model = { provider, id }
+      return { provider, id, name: "Model" }
+    },
     getAvailableModels: async () => [{ provider: "openai", id: "gpt-x", name: "GPT X" }],
     setThinkingLevel: async () => {},
     getAvailableThinkingLevels: async () => ["off", "high"],
-    closeSession: async () => "closed",
+    closeSession: async () => ({ outcome: "closed", dropped_deliveries: [] }),
   }
   const agentDir = mkdtempSync(join(tmpdir(), "thread-field-"))
   directories.push(agentDir)
@@ -125,16 +131,31 @@ describe("one field names a session (#14044 4a)", () => {
       thread_send: await run("thread_send", { thread, message: "hi" }),
       thread_handoff: await run("thread_handoff", { thread, message: "go" }),
       thread_interrupt: await run("thread_interrupt", { thread }),
+      // A follow-up queued here is the turn the retract withdraws, by the turn id its send answered.
+      thread_retract: await run("thread_retract", {
+        thread,
+        turn_id: String(
+          (
+            (await run("thread_send", { thread, message: "later", delivery: "follow_up" }))["delivery"] as Record<
+              string,
+              unknown
+            >
+          )["turn_id"],
+        ),
+      }),
       thread_rename: await run("thread_rename", { thread, name: "peer renamed" }),
       thread_set_model: await run("thread_set_model", { thread, model: "openai/gpt-x" }),
       thread_set_reasoning: await run("thread_set_reasoning", { thread, level: "high" }),
+      thread_archive: await run("thread_archive", { thread }),
+      harnesses: await run("harnesses", {}),
+      devices: await run("devices", {}),
       thread_close: await run("thread_close", { thread }),
       thread_create: await run("thread_create", { name: "fresh" }),
     }
 
-    // then: every verb is either scanned here or a relay tool, addressed by binding, never by session
+    // then: every verb is scanned here
     const unscanned = (Object.keys(threadToolParamSchemas) as ThreadToolName[]).filter(
-      (name) => answers[name] === undefined && !inputNames(name).includes("binding_id"),
+      (name) => answers[name] === undefined,
     )
     expect(unscanned).toEqual([])
     expect(typeof thread).toBe("string")
