@@ -7,7 +7,7 @@
 export const ALLOWED_PROVIDERS_SETTING = "task.allowedProviders"
 
 /** The provider a `provider/model[:level]` reference routes to; "" when it names none. */
-export function modelProvider(model: string): string {
+function modelProvider(model: string): string {
   const slash = model.indexOf("/")
   return slash <= 0 ? "" : model.slice(0, slash).trim()
 }
