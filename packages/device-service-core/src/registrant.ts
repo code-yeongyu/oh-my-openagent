@@ -54,7 +54,8 @@ const NONE = Symbol("none registered")
 
 // A register is "answered" once the service accepts or refuses it: the connection is then known to work, so its
 // close restarts the connect walk from the first retry instead of continuing the bounded schedule. A connection whose
-// status stream failed is not known to work, whatever its registers did.
+// status stream failed is not known to work, whatever its registers did: that failure is latched for the connection,
+// so a register answer that arrives after it (the half-closed socket still delivers one) cannot restore its health.
 function holdConnection(
   service: DeviceService,
   agentDir: string,
@@ -150,12 +151,13 @@ export function startAgentDirRegistrant(options: AgentDirRegistrantOptions): Age
         }
         current = service
         let answered = false
+        let statusLost = false
         void service.closed.then(() => {
           if (current !== service) return
           current = undefined
           emit({ kind: "disconnected" })
           if (!existsSync(endpoint)) rearmWatch()
-          if (answered) {
+          if (answered && !statusLost) {
             unansweredCloses = 0
             trigger()
             return
@@ -176,7 +178,7 @@ export function startAgentDirRegistrant(options: AgentDirRegistrantOptions): Age
             answered = true
           },
           statusLost: () => {
-            answered = false
+            statusLost = true
           },
         })
       },

@@ -178,6 +178,65 @@ describe("agent dir registrant gaps (#12385)", () => {
     expect(connects).toBe(4)
   })
 
+  test("#given a status subscribe refused while a register is held #when the held register answers before the close settles #then reconnects still walk the bounded retries and give up", async () => {
+    // given: every connection refuses status.subscribe and its pending register answers after the refusal, before
+    // service.closed settles (the half-closed socket still delivers it), as Kanye's real-socket probe showed (#12385)
+    let connects = 0
+    const timers = manualSchedule()
+    const seen = recorder()
+    const gaveUp = seen.next((event) => event.kind === "gave_up", "the registrant giving up")
+    const connect = async (): Promise<DeviceService> => {
+      connects += 1
+      // Bound the walk even if the registrant reconnects with no delay, so a regression fails instead of spinning.
+      if (connects > 10) throw new Error("connect refused after 10 attempts")
+      const closed = Promise.withResolvers<void>()
+      const register = Promise.withResolvers<void>()
+      let registered: Promise<void> | undefined
+      const service = {
+        registerEndpoints: (_agentDir: string) => {
+          registered = register.promise
+          return registered
+        },
+        watchStatus: () => Promise.reject(new Error("status.subscribe refused")),
+        close: () => {
+          register.resolve()
+          // The registrant's own handler on the register was attached first, so it runs before closed settles.
+          void (registered ?? Promise.resolve()).then(() => closed.resolve())
+        },
+        closed: closed.promise,
+      }
+      return service as unknown as DeviceService
+    }
+    let nextClose = seen.next((event) => event.kind === "disconnected", "close 1")
+
+    // when
+    start({
+      stateDir: liveStateDir(),
+      onEvent: seen.onEvent,
+      connect,
+      schedule: timers.schedule,
+      watchEndpoint: noWatch,
+    })
+    const delays: (number | undefined)[] = []
+    const connectsAtClose: number[] = []
+    for (let step = 0; step < 3; step += 1) {
+      await nextClose
+      expect(seen.events.filter((event) => event.kind === "registered")).toHaveLength(step + 1)
+      connectsAtClose.push(connects)
+      nextClose = seen.next((event) => event.kind === "disconnected", `close ${step + 2}`)
+      const delay = timers.runNext()
+      delays.push(delay)
+      if (delay === undefined) break
+    }
+
+    // then
+    expect(delays).toEqual([250, 1_000, 4_000])
+    expect(connectsAtClose).toEqual([1, 2, 3])
+    await nextClose
+    await gaveUp
+    expect(connects).toBe(4)
+  })
+
   test("#given a directory watch that cannot arm #when the registrant starts #then it emits the error code", async () => {
     // given
     const seen = recorder()
