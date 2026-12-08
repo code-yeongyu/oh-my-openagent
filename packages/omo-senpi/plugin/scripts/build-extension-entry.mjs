@@ -49,7 +49,7 @@ export async function buildEntry(
   output,
   buildDefines,
   externals = externalSpecifiers,
-  { assets = false, keepMetafile } = {},
+  { assets = false, keepMetafile, metafileOnly = false, minify = minifyBundle } = {},
 ) {
   await mkdir(dirname(output), { recursive: true })
   const metafile = `${output}.meta.json`
@@ -71,8 +71,13 @@ export async function buildEntry(
       ...Object.entries(buildDefines).flatMap(([name, value]) => ["--define", `${name}=${JSON.stringify(value)}`]),
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
+    if (metafileOnly) {
+      const metadata = JSON.parse(await readFile(metafile, "utf8"))
+      if (keepMetafile !== undefined) await copyFile(metafile, keepMetafile)
+      return Object.keys(metadata.inputs ?? {})
+    }
     await normalizeBuiltinImports(output, builtinModuleNames)
-    await minifyBundle(
+    await minify(
       output,
       entry === threadSdkEntryPath || SDK_RUNTIME_FILES.some((row) => resolve(packageRoot, row.entry) === entry),
     )
