@@ -1,6 +1,6 @@
 /// <reference types="bun-types" />
 
-import { afterEach, describe, expect, it, mock, spyOn } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test"
 
 import { FakeExtensionAPI } from "../../test-support/fake-extension-api"
 import * as formatterModule from "../components/formatter/formatter"
@@ -96,6 +96,32 @@ describe("deferred startup construction", () => {
 })
 
 describe("deferred session_start work", () => {
+  // A user-chosen bytecode prefix is never omo's to prune, so only the component work below reaches the scheduler.
+  // The test preload restores process.env after every test.
+  beforeEach(() => {
+    process.env.PYTHONPYCACHEPREFIX = "/user/chosen/pycache"
+  })
+
+  it("#given no python bytecode variable set #when the extension composes #then omo defers exactly one cache prune and a user prefix defers none", async () => {
+    // given
+    delete process.env.PYTHONPYCACHEPREFIX
+    const owned: Scheduled[] = []
+    const userChosen: Scheduled[] = []
+
+    // when
+    await composeOmoSenpiExtension([], { logger: silentLogger, scheduleStartupWork: recordingScheduler(owned) })(
+      new FakeExtensionAPI(),
+    )
+    process.env.PYTHONPYCACHEPREFIX = "/user/chosen/pycache"
+    await composeOmoSenpiExtension([], { logger: silentLogger, scheduleStartupWork: recordingScheduler(userChosen) })(
+      new FakeExtensionAPI(),
+    )
+
+    // then
+    expect(owned).toHaveLength(1)
+    expect(userChosen).toHaveLength(0)
+  })
+
   it("#given a component that defers startup work #when session_start fires #then the work runs on the scheduled tick and not on the dispatch path", async () => {
     // given
     const scheduled: Scheduled[] = []

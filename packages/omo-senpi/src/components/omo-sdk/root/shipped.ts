@@ -21,7 +21,7 @@ import { deviceServiceTopics } from "./device-service-topics"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
-import { stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
 import { endpointMembers } from "../device-service/endpoints"
 import { resolveAgentHome } from "../../agent-home/resolve-agent-home"
 
@@ -34,24 +34,6 @@ function serviceStatus(api: Pick<DeviceServiceApi, "status">): DeviceServiceApi[
     if (second === undefined) return api.status(first)
     const signal = waitSignal(second)
     return api.status(signal === undefined ? {} : { signal })
-  }
-}
-
-// account.devices's core waits on the account service and takes neither option, so the root honours them on the answer
-// (design lane ruling (A)): the caller's signal or deadline answers cancelled or timeout at once, while the read, which
-// changes nothing, runs on until close() aborts it. Its late result and late rejection are both dropped here.
-function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: CallOptions) => Promise<T> {
-  return (_input, options = {}) => {
-    const signal = waitSignal(options)
-    if (signal === undefined) return read()
-    const stopped = (): T => stoppedBy(signal) as T
-    if (signal.aborted) return Promise.resolve(stopped())
-    const reading = read()
-    reading.catch(() => undefined)
-    return Promise.race([
-      reading,
-      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
-    ])
   }
 }
 

@@ -124,6 +124,7 @@ describe("B1: a thread no engine runs answers every tool the same way, and never
       ["thread_rename", { name: "renamed" }],
       ["thread_set_model", { model: "opus" }],
       ["thread_set_reasoning", { level: "low" }],
+      ["thread_archive", {}],
     ] as const) {
       const here = errorOf(await local.run(tool, { thread: local.id, ...args }))
       const there = errorOf(await remote.run(tool, { thread: remote.id, ...args }))
@@ -182,6 +183,7 @@ describe("#13215: a session another device holds but lists nowhere answers read 
       ["thread_rename", { name: "renamed" }],
       ["thread_set_model", { model: "opus" }],
       ["thread_set_reasoning", { level: "low" }],
+      ["thread_archive", {}],
     ] as const) {
       const here = errorOf(await local.run(tool, { thread: CLOSED, ...args }))
       const there = errorOf(await remote.run(tool, { thread: CLOSED, ...args }))

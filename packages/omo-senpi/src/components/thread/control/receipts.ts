@@ -1,4 +1,4 @@
-import type { ThreadToolName, ThreadToolResult } from "../contracts"
+import type { ThreadToolAnswer, ThreadToolName, ThreadToolResult } from "../contracts"
 import { gatewaySchemaRefusal } from "../errors"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "../gateway/constants"
 import { hashArgs } from "../gateway/hash-args"
@@ -22,8 +22,12 @@ export const CANCELLED_BEFORE_START = failure(
 /** #13426: the note a reserved create recovery keeps when it is cancelled before it started and had no first cause. */
 const CANCELLED_NOTE = "the recovery was cancelled before it started"
 
-/** The calls that may run again under a key whose earlier run is uncertain: the call itself finds what the first run did. */
-const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create"])
+/**
+ * The calls that may run again under a key whose earlier run is uncertain, because the repeat cannot act twice:
+ * thread_create finds the thread its first run made (#14060), and thread_set_model's switch carries an effect id the
+ * holder answers from its ledger (#14939).
+ */
+const RETRIES_UNCERTAIN: ReadonlySet<ThreadToolName> = new Set(["thread_create", "thread_set_model"])
 
 /** A thread_create in its resume form (#15280) resumes a run, so an uncertain earlier create is not its to retry. */
 const isResume = (value: unknown): boolean =>
@@ -210,7 +214,7 @@ export function createReceipts(
   }
 
   /** The call answered `result`; a create that may have acted without an answer stays uncertain under its note. */
-  async function settle(scope: ReceiptScope, result: ThreadToolResult, retrying: Retrying): Promise<void> {
+  async function settle(scope: ReceiptScope, result: ThreadToolAnswer, retrying: Retrying): Promise<void> {
     // A create that may have made its thread (its open's reply was lost) has no answer yet: its receipt stays uncertain,
     // so a retry under the key runs the create again, which finds that thread or answers uncertain again (#14060). The
     // note keeps the first uncertain answer's cause (#14569); a retry that fails in any way has not settled what the
@@ -270,7 +274,7 @@ export function createReceipts(
    * #13426: the call was cancelled after its command left this device. The key stays held until the run itself settles
    * and then records what it actually did, so a same-key retry waits (in progress) or replays the real outcome.
    */
-  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolResult>, retrying: Retrying): void {
+  function settleLate(scope: ReceiptScope, run: Promise<ThreadToolAnswer>, retrying: Retrying): void {
     void run.then(
       (late) => settle(scope, late, retrying),
       async (error: unknown) => {
