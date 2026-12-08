@@ -114,7 +114,7 @@ TTL deletion is a two-phase tombstone (`lifecycle/ttl.ts`): phase 1 inside the r
 ## QA
 
 ```sh
-tsgo --noEmit -p packages/senpi-task/tsconfig.json
+bun check --no-script --all -p packages/senpi-task/tsconfig.json
 bun test packages/senpi-task
 ```
 

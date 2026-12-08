@@ -1,11 +1,33 @@
-import { expect, onTestFinished, test } from "bun:test"
+import { afterAll, beforeAll, expect, onTestFinished, test } from "bun:test"
 import { withLock } from "@oh-my-opencode/team-core/team-state-store/locks"
+import { mkdtempSync, rmSync } from "node:fs"
 import { mkdir, readdir, readFile, stat } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { systemPlatformFacts, userRecordHome } from "./account-home"
 import { credentialId } from "./keystore"
 import { credentialSchema, type Credentials } from "./protocol"
 import { childEnv, fakeApi, grant, noOwnDevice, privateKeys, temporaryHome } from "./test-support"
+
+// Each refresh child runs one prebuilt bundle of refresh-child.fixture.ts, not the TypeScript source (#16323). From
+// source, every child transpiles and resolves the whole session graph before its first request: about 410 ms of CPU on
+// an idle Windows runner against about 75 ms for the lock and HTTP work itself. Two children pay it at once, and on a
+// loaded `--parallel` shard that start-up grew past the 10 s deadline, so bun ended both children (exit 143) while
+// they were still loading. Built once here, outside every test's deadline, the children run only the code under test.
+const bundleRoot = mkdtempSync(join(tmpdir(), "omo-refresh-child-"))
+let refreshChild = ""
+beforeAll(async () => {
+  const built = await Bun.build({
+    entrypoints: [join(import.meta.dir, "refresh-child.fixture.ts")],
+    outdir: bundleRoot,
+    target: "bun",
+  })
+  if (!built.success) throw new Error(built.logs.join("\n"))
+  const [output] = built.outputs
+  if (output === undefined) throw new Error("no refresh child bundle")
+  refreshChild = output.path
+})
+afterAll(() => rmSync(bundleRoot, { recursive: true, force: true }))
 
 test("two processes share the refresh lock and never persist credentials in HOME or child arguments", async () => {
   const home = await temporaryHome()
@@ -25,7 +47,7 @@ test("two processes share the refresh lock and never persist credentials in HOME
   const directory = join(home, ".omo", "session-locks")
   await mkdir(directory, { recursive: true })
   const path = join(directory, `${credentialId(api)}.lock`)
-  const args = [process.execPath, join(import.meta.dir, "refresh-child.fixture.ts"), api, home]
+  const args = [process.execPath, refreshChild, api, home]
   const env = childEnv(home)
   expect(JSON.stringify({ args, env })).not.toContain(grant.refreshToken)
   const children: ReturnType<typeof Bun.spawn>[] = []
@@ -101,7 +123,7 @@ test("two refreshers with different HOME values present one refresh token once (
   lockPath = join(account, ".omo", "session-locks", `${credentialId(api)}.lock`)
   const homes = [await temporaryHome(), await temporaryHome()]
   const children = homes.map((home) =>
-    Bun.spawn([process.execPath, join(import.meta.dir, "refresh-child.fixture.ts"), api, "", account], {
+    Bun.spawn([process.execPath, refreshChild, api, "", account], {
       env: childEnv(home),
       stdout: "pipe",
       stderr: "pipe",

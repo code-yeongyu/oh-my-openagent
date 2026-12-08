@@ -812,8 +812,10 @@ rung at once: sonnet-5-5 wins, then mimo-v2.6-pro once it is removed, then grok-
   or cannot warm (`state: "unsupported"`) gets the previous warm-up session (`warm_up_session`). A known refusal or no
   answer rejects with `HostWarmRefusedError`. The temp directory is removed on every path. `warmHostSession` is no
   longer exported.
-- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs)`, the one-connection request
-  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers.
+- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs, options)`, the one-connection request
+  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers. `options` carries an
+  optional `keyRoot` and `agentDir`. It resolves `undefined` when the host cannot be reached or does not answer within
+  `timeoutMs`, and throws `RpcIdentityError` when the host cannot prove its identity (`auth_required` included).
 - Barrel: `registerStoreIndex`, `StoreIndexUnavailableError`, `warmTaskHost`, `HostWarmRefusedError`, `TaskHostWarmth`.
 - `__fixtures__/fake-host*.ts`: a `warm` answer option and a fixed `socketPath` option.
 
