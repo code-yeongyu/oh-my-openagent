@@ -42,7 +42,11 @@ function wiringFor(f: ReturnType<typeof fixture>) {
 }
 
 function turns(count: number) {
-  return Array.from({ length: count }, (_, index) => ({ kind: "user" as const, messageId: `m${index}`, text: `turn ${index}` }))
+  return Array.from({ length: count }, (_, index) => ({
+    kind: "user" as const,
+    messageId: `m${index}`,
+    text: `turn ${index}`,
+  }))
 }
 
 describe("journal residency (code-yeongyu/senpi#8168)", () => {

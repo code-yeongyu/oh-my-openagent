@@ -29,7 +29,11 @@ function journal(): { readonly store: TranscriptJournal; readonly transcriptRead
 }
 
 function userTurns(count: number) {
-  return Array.from({ length: count }, (_, index) => ({ kind: "user" as const, messageId: `m${index}`, text: `turn ${index}` }))
+  return Array.from({ length: count }, (_, index) => ({
+    kind: "user" as const,
+    messageId: `m${index}`,
+    text: `turn ${index}`,
+  }))
 }
 
 describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
