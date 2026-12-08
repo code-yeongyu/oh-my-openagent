@@ -4,11 +4,13 @@ import { dirname, join } from "node:path"
 
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from "../fs/resilient"
 import { getProcessStartIdentity } from "../locks"
+import { currentLauncherMachineId } from "./launcher-host"
 import type { ReflectionRequest, ReservedRun } from "./machine"
 
 export interface ReflectionLauncherIdentity {
   readonly pid: number
   readonly hostname: string
+  readonly machineId: string | null
   readonly processStart: string | null
 }
 
@@ -99,6 +101,7 @@ export async function currentLauncherIdentity(): Promise<ReflectionLauncherIdent
   return {
     pid: process.pid,
     hostname: hostname(),
+    machineId: await currentLauncherMachineId(),
     processStart: await getProcessStartIdentity(process.pid),
   }
 }

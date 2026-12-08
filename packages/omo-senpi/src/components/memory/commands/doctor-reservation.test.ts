@@ -59,6 +59,19 @@ describe("checkGhostReservation", () => {
     expect(await checkGhostReservation(paths, { isProcessAlive: () => false })).toMatchObject({ level: "ok" })
   })
 
+  test.each([
+    ["another machine sharing this hostname (#11822)", hostname(), "machine-b", "machine-a", "ok"],
+    ["this machine under an earlier hostname (#11818)", "Mac-765", "machine-a", "machine-a", "warn"],
+    ["a machine id this platform cannot read", hostname(), "machine-a", null, "ok"],
+  ] as const)(
+    "#given an old reservation with a dead launcher owned by %s #then only this machine's ghost warns",
+    async (_name, launcherHostname, launcherMachineId, current, level) => {
+      const paths = await identityPathsWithActive({ ...GHOST_ACTIVE, launcherHostname, launcherMachineId })
+      const check = await checkGhostReservation(paths, { isProcessAlive: () => false, machineId: async () => current })
+      expect(check.level).toBe(level)
+    },
+  )
+
   test("#given a reservation missing launcher identity #then it warns about the legacy ghost", async () => {
     const paths = await identityPathsWithActive({ runId: "reflection-run-2", request: GHOST_ACTIVE.request })
     const check = await checkGhostReservation(paths, {})
