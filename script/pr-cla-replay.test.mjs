@@ -10,13 +10,20 @@ const automation = Bun.YAML.parse(
 ).jobs.automation
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 
-async function replay({ signed = false, allowlisted = false, existing = false, advanced = false } = {}) {
+async function replay({
+  signed = false,
+  allowlisted = false,
+  login,
+  existing = false,
+  advanced = false,
+  result = "success",
+} = {}) {
   const dir = await mkdtemp(join(tmpdir(), "cla-replay-"))
   const oldEnv = { ...process.env }
   const outputs = new Map()
   const comments = []
   const checks = []
-  const author = { login: allowlisted ? "code-yeongyu" : "unsigned-fork-contributor", id: 567 }
+  const author = { login: login ?? (allowlisted ? "code-yeongyu" : "unsigned-fork-contributor"), id: 567 }
   const pr = {
     number: 42,
     state: "open",
@@ -103,8 +110,9 @@ async function replay({ signed = false, allowlisted = false, existing = false, a
     await execute(automation.steps.find((step) => step.id === "cla_state"))
     process.env.PR_NUMBER = outputs.get("pr_number")
     process.env.EXPECTED_SHA = outputs.get("head_sha")
-    process.env.RESULT = "success"
+    process.env.RESULT = result
     process.env.UNSIGNED = outputs.get("needs_cla_action")
+    process.env.UNSIGNED_LOGINS = outputs.get("unsigned_logins")
     await execute(automation.steps.find((step) => step.name === "Report CLA result on the current PR head"))
     return { comments, checks, outputs }
   } finally {
@@ -124,6 +132,26 @@ test("an unsigned fork workflow_run delivers signing instructions and fails the 
   expect(result.comments[0].body).toMatch(/CLA Assistant Lite bot/)
   expect(result.checks).toHaveLength(1)
   expect(result.checks[0]).toMatchObject({ name: "cla", head_sha: "fork-head", conclusion: "failure" })
+  expect(result.checks[0].output.summary).toContain("@unsigned-fork-contributor")
+  expect(result.checks[0].output.summary).not.toMatch(/success/i)
+})
+
+test("the omo-bot automation identity is allowlisted (#16404)", async () => {
+  const result = await replay({ login: "omo-bot" })
+  expect(result.comments).toHaveLength(0)
+  expect(result.checks[0].conclusion).toBe("success")
+})
+
+test("the allowlist entry is exact: a lookalike of omo-bot still has to sign", async () => {
+  const result = await replay({ login: "omo-bot-impostor" })
+  expect(result.checks[0].conclusion).toBe("failure")
+})
+
+test("a signature check that did not complete fails with its outcome, never a success summary", async () => {
+  const result = await replay({ signed: true, result: "failure" })
+  expect(result.checks[0].conclusion).toBe("failure")
+  expect(result.checks[0].output.summary).toContain("failure")
+  expect(result.checks[0].output.summary).not.toMatch(/success/i)
 })
 
 test.each([{ signed: true }, { allowlisted: true }])(
