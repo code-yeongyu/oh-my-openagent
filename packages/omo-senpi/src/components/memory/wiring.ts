@@ -395,6 +395,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     onSessionShutdown(input: ShutdownDrainInput): Promise<void> {
       const resetSession = (sessionId: string): void => {
         userActivity.reset(sessionId)
+        const identity = resolveContext(sessionId)
+        if (identity !== undefined) journalWiringFor(identity).release(sessionId)
       }
       const parts = {
         shutdownDrain,
