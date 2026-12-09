@@ -5,6 +5,7 @@ import { join, resolve } from "node:path"
 import { loadOmoConfig, OmoConfigWriteError, resolveHomeDir, updateOmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
+import { loadSenpiOmoConfig } from "../config-resolution"
 import { BUILTIN_MODEL_PROFILES } from "./builtin-profiles"
 
 /**
@@ -78,7 +79,8 @@ function readProjectModelProfile(cwd: string): ProjectModelProfileState & { read
   const parseError =
     loaded.diagnostics.find((diagnostic) => diagnostic.path === path && diagnostic.kind === "parse")?.message ?? null
   const value = layer?.config["model_profile"]
-  const userProfiles = loaded.config.model_profiles ?? {}
+  // Profile ids come from the native harness view, the one session startup resolves a model_profile against.
+  const userProfiles = loadSenpiOmoConfig({ cwd }).config.model_profiles ?? {}
   return {
     path,
     exists: existsSync(path),

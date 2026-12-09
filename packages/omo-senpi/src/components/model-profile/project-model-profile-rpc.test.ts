@@ -55,6 +55,14 @@ describe("project model_profile RPC (#13188)", () => {
     })
   })
 
+  test("#given a custom profile defined only for the native harness #when it is set #then it is accepted, as session startup sees it", () => {
+    const cwd = folder('{ "[native]": { "model_profiles": { "custom": { "models": ["a/b"] } } } }\n')
+
+    const reply = setProjectModelProfile(trusted(cwd), { modelProfile: "custom" })
+
+    expect(reply).toMatchObject({ kind: "ok", modelProfile: "custom" })
+  })
+
   test("#given a folder with no omo config #when a builtin profile is set #then the file is created with it", () => {
     const cwd = folder()
 
