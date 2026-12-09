@@ -7,13 +7,18 @@
 // sentinel files so the driver alone decides when a run may finish.
 import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
-import { seedSandbox } from "./drive.mjs"
+import { seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
+
+// Every quit->resume lane drives the same mock provider; its task children run on the sandbox daemon.
+const resumeMockProviderEntry = join(dirname(fileURLToPath(import.meta.url)), "task-resume-e2e-mock-provider.ts")
 
 export function seedResumeProject(sandbox, omoConfig) {
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, resumeMockProviderEntry, "omo-qa-task-resume-e2e-mock-provider.ts")
   const omoDir = join(sandbox.cwd, ".omo")
   mkdirSync(omoDir, { recursive: true })
   writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(omoConfig, null, 2)}\n`)

@@ -39,7 +39,7 @@ Colocated at `src/` root. These are executable package-contract tests, not docum
 
 ```bash
 bun test packages/omo-senpi                                   # package suite
-tsgo --noEmit -p packages/omo-senpi/tsconfig.json             # typecheck
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json   # typecheck
 bun run test:senpi                                            # full gate: build + stage + typecheck + tests
 ```
 
