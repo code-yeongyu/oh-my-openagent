@@ -135,27 +135,28 @@ for (const kind of ["agreements", "soul"] as const) {
       const warn = spyOn(console, "warn").mockImplementation(() => undefined)
       const watermark = kind === "agreements" ? AGREEMENTS_NOTICE_WATERMARK_FILENAME : SOUL_NOTICE_WATERMARK_FILENAME
       let renameSpy: { readonly mockRestore: () => void } | undefined
-      let consoleCalls: number
+      let consoleCalls: number | undefined
       let caught: unknown
       try {
-        // when: the first consume publishes with a directory-sync warning; forcing a second,
-        // throwing publication proves the console spy is restored by the finally alone (#11353).
-        await f.consume()
-        consoleCalls = warn.mock.calls.length
-        await rm(join(f.noticesDir, watermark), { force: true })
-        const rename = fs.rename
-        renameSpy = spyOn(fs, "rename").mockImplementation(async (from, to) => {
-          if (dirname(String(to)) !== f.noticesDir) return rename(from, to)
-          throw renameFailure
-        })
-        caught = await f.consume().then(
-          () => undefined,
-          (error: unknown) => error,
-        )
-      } finally {
-        renameSpy?.mockRestore()
-        intercepted.mockRestore()
-        warn.mockRestore()
+        try {
+          // when: the first consume publishes with a directory-sync warning; a second, throwing
+          // publication leaves this block exceptionally, so only the finally can restore the spy (#11353).
+          await f.consume()
+          consoleCalls = warn.mock.calls.length
+          await rm(join(f.noticesDir, watermark), { force: true })
+          const rename = fs.rename
+          renameSpy = spyOn(fs, "rename").mockImplementation(async (from, to) => {
+            if (dirname(String(to)) !== f.noticesDir) return rename(from, to)
+            throw renameFailure
+          })
+          await f.consume()
+        } finally {
+          renameSpy?.mockRestore()
+          intercepted.mockRestore()
+          warn.mockRestore()
+        }
+      } catch (error) {
+        caught = error
       }
       // then
       expect(caught).toBe(renameFailure)
