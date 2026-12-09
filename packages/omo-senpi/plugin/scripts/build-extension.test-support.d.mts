@@ -22,6 +22,7 @@ export interface ExtensionOutputPaths {
   sessionHistoryOutputPath: string
   recallStoreOutputPath: string
   deviceServiceOutputPath: string
+  claudeCodeOutputPath: string
   telemetryPosthogOutputPath: string
   telemetryOtlpOutputPath: string
   memorySyncOutputPath: string
