@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:d23cc1efdad9763e599dc97b3d3b4381b6c8845673ae447848e068cee0030e86:27f50bf5efe356e0189a9b3b84746eebc87710b279f6cbf209e49a3c25f973d3
+// omo-codex-install:34deb67146dbab5d7a6984f75b343c7c11383fdcbbef0260013941f0d574eea3:ef6af8d0b9a27bd8482162fbd0200096c37fd281a683eef189a86afdbb8b06f7
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19497,11 +19497,8 @@ var init_config_gate = __esm(() => {
 });
 
 // packages/omo-codex/src/telemetry/diagnostics.ts
-function writeTelemetryDiagnostic2(input, now = new Date) {
-  writeTelemetryDiagnostic(input, {
-    diagnosticsDir: getActivityStateDir(),
-    now
-  });
+function writeTelemetryDiagnostic2(input, now = new Date, diagnosticsDir = getActivityStateDir()) {
+  writeTelemetryDiagnostic(input, { diagnosticsDir, now });
 }
 var init_diagnostics2 = __esm(() => {
   init_src2();
@@ -19542,8 +19539,10 @@ function createPostHogClient(source, options = {}) {
   if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
     return NO_OP_POSTHOG;
   }
+  const { stateDir } = options;
+  const diagnostics = stateDir === undefined ? writeTelemetryDiagnostic2 : (input) => writeTelemetryDiagnostic2(input, new Date, stateDir);
   const client = createTelemetryClient2({
-    diagnostics: writeTelemetryDiagnostic2,
+    diagnostics,
     env: options.env ?? process.env,
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
@@ -19557,7 +19556,7 @@ function createPostHogClient(source, options = {}) {
   return {
     trackActive: (reason) => {
       const activityState = options.stateDir === undefined ? activityStateProvider() : getDailyActiveCaptureState({
-        diagnostics: writeTelemetryDiagnostic2,
+        diagnostics,
         now: options.now,
         stateDir: options.stateDir
       });
