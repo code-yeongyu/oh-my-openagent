@@ -147,6 +147,11 @@ function isEntry(input: string, lstat: (path: string) => unknown): boolean {
   }
 }
 
+/** The target's segments after its root, split on both Windows separator spellings. */
+function rawWindowsSegments(target: string): string[] {
+  return target.slice(win32.parse(target).root.length).split(/[\\/]/)
+}
+
 function resolveWindowsLexical(
   target: string,
   realpath: (path: string) => string,
@@ -177,6 +182,11 @@ function resolveWindowsLexical(
     }
     if (!lstat(ancestor).isDirectory()) throw notDirectory(ancestor)
     if (allowMissing === false) throw unresolvable(target)
+    // win32.resolve above already collapsed `.`, `..` and empty segments, so the missing remainder is judged on the
+    // raw target: a remainder spelled with one of them names a path the caller never asked for, as on POSIX.
+    if (rawWindowsSegments(target).some((segment) => segment === "" || segment === "." || segment === "..")) {
+      throw unresolvable(target)
+    }
     return win32.join(ancestor, ...missing)
   }
 }
