@@ -176,9 +176,12 @@ describe("hook secret pattern parity", () => {
       const dir = await tempDir("memory-hook-ere-")
 
       // when
-      await writeFiles(dir, { "positive.txt": positive, "prose.txt": prose })
-      const pos = await run(["grep", "-E", "-q", "-e", entry.ere, "positive.txt"], dir)
-      const neg = await run(["grep", "-E", "-q", "-e", entry.ere, "prose.txt"], dir)
+      // The ERE reaches grep through -f, never argv: on Windows a direct spawn hands Git's MSYS grep.exe one
+      // command line, and the MSYS runtime globs and brace-expands every word it did not see quoted, so an ERE
+      // without a space or quote (aws_access_key) arrived with AKIA[0-9A-Z]{16} rewritten to AKIA[0-9A-Z]16.
+      await writeFiles(dir, { "pattern.ere": `${entry.ere}\n`, "positive.txt": positive, "prose.txt": prose })
+      const pos = await run(["grep", "-E", "-q", "-f", "pattern.ere", "positive.txt"], dir)
+      const neg = await run(["grep", "-E", "-q", "-f", "pattern.ere", "prose.txt"], dir)
 
       // then: the same positive the TypeScript scanner flags, and the prose control stays clean
       expect(pos.code).toBe(0)
