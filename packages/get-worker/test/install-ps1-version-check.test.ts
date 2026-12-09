@@ -14,7 +14,8 @@ import { join } from "node:path"
  * Windows. A shell that is absent skips its cases.
  */
 
-const script = readFileSync(join(import.meta.dir, "..", "scripts", "install.ps1"), "utf8")
+// A Windows checkout carries CRLF line endings; the function boundary below is matched on LF.
+const script = readFileSync(join(import.meta.dir, "..", "scripts", "install.ps1"), "utf8").replaceAll("\r\n", "\n")
 const SHELL_BREAKER_MS = 4_500
 
 function shellAvailable(shell: string): boolean {
