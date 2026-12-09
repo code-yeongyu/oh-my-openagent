@@ -1,10 +1,11 @@
-import type { ThreadModel, ThreadSetReasoningInput, ThreadToolResult } from "../contracts"
+import type { ThreadSetReasoningInput, ThreadToolResult } from "../contracts"
 import type { GatewayStore } from "../gateway/store"
+import { createHash } from "node:crypto"
+import { refusal } from "../refusal-texts"
 import { withdrawQueued } from "../wake/closed-intake"
-import { failure } from "../tools/internals"
-import { exactModel, matchModel, modelPatternFailure, modelWithReasoning } from "../tools/model-match"
+import { failure, failureResult } from "../tools/internals"
 import type { ThreadCloseOptions } from "../tools/ports"
-import { controlIdentity, controlRefusalOf, refuse, type SessionControl, type SessionModelState } from "./port"
+import { controlIdentity, controlRefusalOf, type SessionControl } from "./port"
 import { unacted } from "./unacted"
 
 /** A control's answer for a thread no engine holds live, on this device or another: nothing acted, so a key retries it. */
@@ -104,11 +105,12 @@ export async function closeThread(
   if (invalid !== undefined) return invalid
   const { outcome, dropped_deliveries, graceful } = await control.close(options)
   if (outcome === "held_elsewhere")
-    return failure(
-      "foreign_live_owner",
-      `Thread ${control.thread_id} has no session file yet and another client still holds it, so only this tool's hold was released.`,
-      "Close it from the client that holds it, or send it a message first so it can be closed for every holder.",
-      control.device === undefined ? undefined : { device: control.device },
+    return failureResult(
+      refusal(
+        "control.close_held_elsewhere",
+        { thread: control.thread_id },
+        control.device === undefined ? undefined : { device: control.device },
+      ),
     )
   const closed = outcome === "closed"
   return {
@@ -128,164 +130,11 @@ export async function closeThread(
  * surface with no session directory) closes as before, retiring nothing.
  */
 /**
- * One matching rule on the thread's own catalog. A catalog the control holds (bounded in age) decides only an exact
- * provider/id, at once; any other pattern is matched against a fresh catalog. A set the engine refuses (the held
- * catalog may predate the model leaving that device) is answered as a fresh catalog answers it: its own miss, the
- * model it matches set, or the set's refusal when it matches the same model.
+ * The effect id a model switch carries for an idempotency key (#14939): one per caller and key, within the engine's
+ * 256-character bound, so a repeat under the key is answered from the holder's effect ledger and never switches again.
  */
-export async function setModelOn(
-  control: SessionControl,
-  pattern: string,
-  provider: string | undefined,
-  reasoning?: string,
-): Promise<ThreadToolResult> {
-  const model = modelWithReasoning(pattern, reasoning)
-  if (typeof model !== "string") return model
-  const empty = modelPatternFailure(model)
-  if (empty !== undefined) return empty
-  const fresh = async () => matchModel((await control.getAvailableModels({ fresh: true })).models, model, provider)
-  const first = await control.getAvailableModels()
-  const held = first.held ? exactModel(first.models, model, provider) : undefined
-  let matched: Awaited<ReturnType<typeof fresh>> =
-    held !== undefined
-      ? { kind: "match" as const, model: held }
-      : first.held
-        ? await fresh()
-        : matchModel(first.models, model, provider)
-  if (matched.kind !== "match") return matched
-  let previous = await modelBeforeSwitch(control, matched.thinkingLevel)
-  let selected: ThreadModel
-  try {
-    selected = await control.setModel(matched.model.provider, matched.model.id)
-  } catch (error) {
-    const refusal = controlRefusalOf(error)
-    if (refusal === undefined || refusal.code === "idempotency_uncertain") throw error
-    let rematched: Awaited<ReturnType<typeof fresh>>
-    try {
-      rematched = await fresh()
-    } catch {
-      throw error
-    }
-    if (rematched.kind !== "match") return rematched
-    if (rematched.model.provider === matched.model.provider && rematched.model.id === matched.model.id) throw error
-    // The engine's refusal is the more specific answer when the target also cannot report its model state now; any other
-    // failure (a transport error reading that state) is its own answer.
-    try {
-      previous = await modelBeforeSwitch(control, rematched.thinkingLevel)
-    } catch (stateError) {
-      if (controlRefusalOf(stateError)?.details?.reason === "model_state_unavailable") throw error
-      throw stateError
-    }
-    selected = await control.setModel(rematched.model.provider, rematched.model.id)
-    matched = rematched
-  }
-  if (previous !== undefined && matched.thinkingLevel !== undefined) {
-    const refusal = await applyModelThinking(control, selected, previous, matched.thinkingLevel)
-    if (refusal !== undefined) return refusal
-  }
-  return { kind: "ok", ...controlIdentity(control), model: { provider: selected.provider, id: selected.id } }
-}
-
-async function modelBeforeSwitch(
-  control: SessionControl,
-  level: string | undefined,
-): Promise<SessionModelState | undefined> {
-  if (level === undefined) return undefined
-  const previous = await control.getModelState()
-  if (previous !== undefined) return previous
-  throw refuse(
-    "unsupported",
-    "The target did not report a current model and thinking level to restore if the suffix fails.",
-    "Retry when the target reports its active model and level, or switch the model without a thinking suffix.",
-    { reason: "model_state_unavailable" },
-  )
-}
-
-async function applyModelThinking(
-  control: SessionControl,
-  selected: ThreadModel,
-  previous: SessionModelState,
-  level: string,
-): Promise<ThreadToolResult | undefined> {
-  // A set_model receipt can acknowledge a switch held for compaction. Never apply the level to the old model.
-  try {
-    const active = await control.getModelState()
-    if (active === undefined || !sameModel(active.model, selected))
-      return partialModelSwitch(control, selected, previous, level, "model_switch_unconfirmed")
-  } catch (error) {
-    return partialModelSwitch(control, selected, previous, level, "model_switch_unconfirmed", error)
-  }
-  let refusal: ThreadToolResult | undefined
-  try {
-    refusal = await applyThinkingLevel(control, level)
-  } catch (error) {
-    const partial = await restoreModelState(control, selected, previous, level)
-    if (partial !== undefined) return partial
-    throw error
-  }
-  if (refusal !== undefined) return (await restoreModelState(control, selected, previous, level)) ?? refusal
-}
-
-function sameModel(left: ThreadModel, right: ThreadModel): boolean {
-  return left.provider === right.provider && left.id === right.id
-}
-
-function partialModelSwitch(
-  control: SessionControl,
-  selected: ThreadModel,
-  previous: SessionModelState,
-  level: string,
-  reason: "model_switch_unconfirmed" | "model_restore_failed",
-  error?: unknown,
-): ThreadToolResult {
-  return failure(
-    "partial_commit",
-    "The model and thinking change did not complete and the prior state could not be confirmed.",
-    "Read the target's current model and thinking level before retrying.",
-    {
-      ...controlIdentity(control),
-      reason,
-      previous_model: previous.model,
-      previous_thinking_level: previous.thinkingLevel,
-      selected_model: selected,
-      requested_thinking_level: level,
-      ...(error === undefined
-        ? {}
-        : { detail: controlRefusalOf(error)?.code ?? (error instanceof Error ? error.message : String(error)) }),
-    },
-  )
-}
-
-async function restoreModelState(
-  control: SessionControl,
-  selected: ThreadModel,
-  previous: SessionModelState,
-  level: string,
-): Promise<ThreadToolResult | undefined> {
-  const partial = (error: unknown) =>
-    partialModelSwitch(control, selected, previous, level, "model_restore_failed", error)
-  try {
-    let current = await control.getModelState()
-    if (current === undefined) return partial("model_state_unavailable")
-    if (!sameModel(current.model, previous.model)) {
-      if (!sameModel(current.model, selected)) return partial("active_model_changed")
-      await control.setModel(previous.model.provider, previous.model.id)
-      current = await control.getModelState()
-      if (current === undefined || !sameModel(current.model, previous.model)) return partial("restore_unconfirmed")
-    }
-    if (current.thinkingLevel !== previous.thinkingLevel) {
-      await control.setThinkingLevel(previous.thinkingLevel)
-      const restored = await control.getModelState()
-      if (
-        restored === undefined ||
-        !sameModel(restored.model, previous.model) ||
-        restored.thinkingLevel !== previous.thinkingLevel
-      )
-        return partial("restore_unconfirmed")
-    }
-  } catch (error) {
-    return partial(error)
-  }
+export function modelSwitchEffectId(principal: string, key: string): string {
+  return `set_model:${createHash("sha256").update(`${principal}\n${key}`).digest("hex").slice(0, 40)}`
 }
 
 export async function setThinkingLevelOn(
@@ -297,17 +146,15 @@ export async function setThinkingLevelOn(
   return refusal ?? { kind: "ok", ...controlIdentity(control), level, scope: scope ?? "session" }
 }
 
-async function applyThinkingLevel(control: SessionControl, level: string): Promise<ThreadToolResult | undefined> {
+export async function applyThinkingLevel(
+  control: SessionControl,
+  level: string,
+): Promise<ThreadToolResult | undefined> {
   try {
     await control.setThinkingLevel(level)
   } catch (error) {
     if (controlRefusalOf(error)?.code !== "thinking_level_unsupported") throw error
     const supported = await control.getAvailableThinkingLevels()
-    return failure(
-      "thinking_level_unsupported",
-      `Thinking level "${level}" is not supported by the active model.`,
-      "Choose a level from the supported list and retry.",
-      { supported },
-    )
+    return failureResult(refusal("control.thinking_level_unsupported", { level }, { supported }))
   }
 }
