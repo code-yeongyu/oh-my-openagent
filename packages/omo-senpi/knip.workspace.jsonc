@@ -588,8 +588,6 @@
     "packages/omo-senpi/src/components/claim-receipt/classify.ts": ["maskQuotedProse", "splitSentences"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAIM_RECEIPT_RUNTIME_ARTIFACT
     "packages/omo-senpi/src/components/claim-receipt/runtime-loader.ts": ["CLAIM_RECEIPT_RUNTIME_ARTIFACT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) executableName, offlineMessage
-    "packages/omo-senpi/src/components/claude-code/acquire.ts": ["executableName", "offlineMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAUDE_CODE_PROVIDER, claudeCodeRuntimeDir, claudeCodeProgressLine
     "packages/omo-senpi/src/components/claude-code/index.ts": ["CLAUDE_CODE_PROVIDER", "claudeCodeRuntimeDir", "claudeCodeProgressLine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) commentCheckerFailureNotice

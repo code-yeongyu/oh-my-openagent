@@ -49,6 +49,11 @@ export interface DialogUi {
 export type MemoryReporter = () => Readonly<Record<string, number>>
 
 /** Structural transport capability; absent on internal calls and older hosts. */
+/** senpi's `rpc.handle` options: `observe` marks a side-effect-free read that `read_extension_state` may reach (senpi#7107). */
+export interface ExtensionRpcHandleOptions {
+  readonly observe?: "device" | "session"
+}
+
 export interface ExtensionRpcRequestContext {
   readonly ownerId: string
   readonly disconnectSignal: AbortSignal
@@ -104,6 +109,7 @@ export interface SenpiExtensionAPI {
     handle?(
       name: string,
       handler: (data: unknown, context?: ExtensionRpcRequestContext) => unknown | Promise<unknown>,
+      options?: ExtensionRpcHandleOptions,
     ): void
   }
   events?: {

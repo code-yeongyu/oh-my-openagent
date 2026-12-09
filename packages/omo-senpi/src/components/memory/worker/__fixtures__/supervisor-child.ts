@@ -1,3 +1,4 @@
+import { existsSync, watch } from "node:fs"
 import { readFile, writeFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import { join } from "node:path"
@@ -50,6 +51,21 @@ if (mode === "model-not-found") {
     grandchild.unref()
     await writeMarker("grandchild.json", { pid: grandchild.pid })
   }
+} else if (mode === "held-exit") {
+  // Exits cleanly after SIGTERM, but only once the test writes `release-exit`, so the test can
+  // move the clock between the deadline firing and the child closing.
+  let terminating = false
+  process.on("SIGTERM", () => {
+    if (terminating) return
+    terminating = true
+    void writeMarker("child-terminated.json", { signal: "SIGTERM" }).then(() => {
+      const exitWhenReleased = () => {
+        if (existsSync(join(runDir, "release-exit"))) process.exit(0)
+      }
+      watch(runDir, exitWhenReleased)
+      exitWhenReleased()
+    })
+  })
 } else if (mode === "stubborn") {
   process.on("SIGTERM", () => {
     void writeMarker("child-terminated.json", { signal: "SIGTERM" })
