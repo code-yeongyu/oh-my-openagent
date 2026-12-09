@@ -278,7 +278,9 @@ describe("Senpi compatibility test script", () => {
     const linuxTests = sliceWorkflowSection(workflow, "  senpi-tests-linux:", "  linux-senpi-status:")
     const linuxStatus = sliceWorkflowSection(workflow, "  linux-senpi-status:", "  save-shard-timings:")
     const posixScript = readFileSync(new URL("../.github/scripts/ci-senpi-posix.sh", import.meta.url), "utf8")
-    const needsReferences = workflow.match(/needs: \[[^\]]*windows-senpi-status[^\]]*\]/g) ?? []
+    // Every downstream job that gates on the Linux senpi status gates on the Windows one too (the release-only
+    // auto-commit-schema job is gone since #13256, so the count of such lists is not the contract).
+    const linuxGated = workflow.match(/needs: \[[^\]]*linux-senpi-status[^\]]*\]/g) ?? []
 
     // #then
     expect(senpiJob).toContain("runs-on: windows-latest")
@@ -312,9 +314,10 @@ describe("Senpi compatibility test script", () => {
       )
     }
     expect(senpiJob).not.toContain("senpi install")
+    expect(linuxGated.length, "a downstream job must gate on the senpi-compatibility statuses").toBeGreaterThan(0)
     expect(
-      needsReferences.length,
-      "the Windows senpi-compatibility status must be included in both downstream needs lists",
-    ).toBeGreaterThanOrEqual(2)
+      linuxGated.filter((needs) => !needs.includes("windows-senpi-status")),
+      "the Windows senpi-compatibility status must be in every needs list that has the Linux one",
+    ).toEqual([])
   })
 })

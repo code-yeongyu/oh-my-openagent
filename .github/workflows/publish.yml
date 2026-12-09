@@ -1221,7 +1221,9 @@ jobs:
           apply_release_stamp
           # The public schemas describe the release that publishes (the stamp), not the newer base the runtime bundles were
           # rebuilt on: keep the stamp's bytes (#13256). verify-release-written-schemas.ts checks a landing against the stamp.
-          git checkout -q "$stamp" -- assets/omo.schema.json assets/oh-my-opencode.schema.json
+          for schema in assets/omo.schema.json assets/oh-my-opencode.schema.json; do
+            if git cat-file -e "${stamp}:${schema}" 2> /dev/null; then git checkout -q "$stamp" -- "$schema"; fi
+          done
           git commit -q --no-verify -m "Land release v${VERSION} on ${BASE_REF}" \
             -m "First parent: ${BASE_REF} ${base}. Second parent: the published release stamp ${stamp} (pinned source ${pin})."
 
