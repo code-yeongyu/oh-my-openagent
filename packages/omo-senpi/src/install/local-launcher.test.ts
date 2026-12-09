@@ -145,8 +145,9 @@ describe("local omo launcher", () => {
       }
 
       // A built checkout stamped at its first commit, then a commit that changes a plugin input.
-      function staleCheckout(withStampModule: boolean): { home: string; launcher: string } {
-        const home = makeHome()
+      function staleCheckout(withStampModule: boolean): { launcher: string; env: Record<string, string> } {
+        const sandbox = newSandbox()
+        const home = sandbox.root
         const pluginPath = join(home, "packages", "omo-senpi", "plugin")
         const source = join(home, "packages", "omo-senpi", "src", "index.ts")
         mkdirSync(join(pluginPath, "extensions"), { recursive: true })
@@ -175,14 +176,13 @@ describe("local omo launcher", () => {
         writeFileSync(engine, "process.stdout.write('ENGINE STARTED')\n")
         const launcher = join(home, "omo.mjs")
         writeFileSync(launcher, renderLocalLauncher({ ...BASE, pluginPath, senpiCliPath: engine }))
-        return { home, launcher }
+        return { launcher, env: sandbox.spawnEnv() }
       }
 
       test("#then it warns once naming the build command and still starts the engine", () => {
-        const { home, launcher } = staleCheckout(true)
+        const { launcher, env } = staleCheckout(true)
 
-        const run = spawnSync(process.execPath, [launcher, "--version"], { encoding: "utf8" })
-        rmSync(home, { recursive: true, force: true })
+        const run = spawnSync(process.execPath, [launcher, "--version"], { env, encoding: "utf8" })
 
         expect(run.status).toBe(0)
         expect(run.stdout).toContain("ENGINE STARTED")
@@ -192,10 +192,9 @@ describe("local omo launcher", () => {
       // The launcher is installed once and outlives the checkout's version: a checkout switched to a commit before
       // #13232 has no stamp module, and the launcher must start exactly as it did before.
       test("#then a checkout without the stamp module starts as before, with no warning", () => {
-        const { home, launcher } = staleCheckout(false)
+        const { launcher, env } = staleCheckout(false)
 
-        const run = spawnSync(process.execPath, [launcher, "--version"], { encoding: "utf8" })
-        rmSync(home, { recursive: true, force: true })
+        const run = spawnSync(process.execPath, [launcher, "--version"], { env, encoding: "utf8" })
 
         expect(run.status).toBe(0)
         expect(run.stdout).toContain("ENGINE STARTED")
