@@ -27,6 +27,10 @@ function verify(merge: string): number {
     console.log("This pull request does not change assets/*.schema.json; they describe the last release (#13256).")
     return 0
   }
+  // CI checks out the merge ref at depth 2, where the head is a shallow boundary and hides its parents: deepen to the
+  // head's grandparents (landing -> stamp -> pin) so a landing is recognised.
+  if (git(["rev-parse", "--is-shallow-repository"]).trim() === "true")
+    git(["fetch", "--quiet", "--no-tags", "--depth=3", "origin", head])
   const stamp = landedStamp(head)
   if (stamp !== undefined) {
     const differing = git(["diff", "--name-only", stamp, head, "--", ...RELEASE_SCHEMA_FILES])

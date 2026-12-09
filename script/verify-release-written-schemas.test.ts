@@ -117,6 +117,21 @@ test("#given a pinned landing that keeps the stamp's schemas #then it passes alt
   expect(run.stdout).toContain("equal to a fresh")
 })
 
+test("#given a pinned landing checked out at depth 2 as CI does #then the stamp is still found and its kept schemas pass", () => {
+  const merge = landing("v2\n")
+  git("branch", "-f", "pr-merge", merge)
+  git("config", "uploadpack.allowAnySHA1InWant", "true")
+  const clone = mkdtempSync(join(tmpdir(), "release-written-schemas-shallow-"))
+  try {
+    execFileSync("git", ["clone", "-q", "--no-local", "--depth", "2", "--branch", "pr-merge", `file://${repo}`, clone])
+    const run = spawnSync(process.execPath, [verifier, merge], { cwd: clone, encoding: "utf8" })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout).toContain("equal to a fresh")
+  } finally {
+    rmSync(clone, { recursive: true, force: true })
+  }
+})
+
 test("#given a pinned landing whose schemas were rebuilt on the newer dev #then it fails: they would publish unreleased config", () => {
   const run = verify(landing("v2 plus an unreleased key\n"))
   expect(run.status).toBe(1)
