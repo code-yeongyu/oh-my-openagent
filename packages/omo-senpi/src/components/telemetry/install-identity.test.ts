@@ -208,13 +208,14 @@ describe("telemetry is off by default for automated runs that cannot hold a stab
   })
 
   it("#given a darwin HOME written with different case under a users dir #when the automation check runs #then the answer matches the same path in canonical case (#11891)", () => {
+    // TMPDIR is the users dir itself, so a HOME that misses the profile exemption counts as ephemeral.
     const deps = {
       platform: "darwin" as const,
       realpath: (p: string) => p,
-      tmpdir: () => "/var/folders/ab/T",
+      tmpdir: () => "/HOME",
       posixTempRoots: [],
     }
-    expect(automatedRunReason({ HOME: "/HOME/me" }, deps)).toBe(automatedRunReason({ HOME: "/home/me" }, deps))
+    expect(automatedRunReason({ HOME: "/HOME/me" }, deps)).toBeUndefined()
     expect(automatedRunReason({ HOME: "/home/me" }, deps)).toBeUndefined()
   })
 
