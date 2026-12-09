@@ -262,6 +262,20 @@ release moved into place as a whole under `<state dir>/bin/<version>/`. A downlo
 fails verification is not installed and the command says so. The state dir is `~/.omo/device-service`
 (macOS and Linux) or `%LOCALAPPDATA%\OmO\device-service` (Windows).
 
+An omo never installs a device service older than one already on the device. Before it downloads
+anything, the install looks in `<state dir>/bin/` for a release newer than its own pin that still
+passes the same checks (the signature over `checksums.txt`, each file's sha256, `latest.json` naming
+that version and, on macOS, the binary's code signature). When it finds one, even a stopped one, it
+leaves it in place and stops with `newer_installed`: the bootstrap's stop state, and the
+`setup_failed` code `omo remote status --json` reports for a background setup
+(`packages/device-service-core/src/release/installed.ts`, `src/background-setup.ts`). Update omo to
+use that release. A newer directory that fails any check, such as an unsigned build, does not count.
+
+Older omo builds could leave a KeepAlive LaunchAgent `ai.omo.primary-host` that ran
+`omo host ensure` in a loop. Every bootstrap on macOS unloads it (`launchctl bootout`) and deletes
+`~/Library/LaunchAgents/ai.omo.primary-host.plist`, signed in or not; no other agent is touched
+(`packages/device-service-core/src/cold-wake/legacy-primary-host.ts`).
+
 ## Session host unit and cold wake
 
 `omo remote bootstrap` (and the same bootstrap at every omo start) and `omo remote enable` install and start one fixed, always-on

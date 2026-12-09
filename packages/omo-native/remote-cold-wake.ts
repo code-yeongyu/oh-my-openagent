@@ -5,8 +5,11 @@ import {
   ColdWakeUnitError,
   installColdWake,
   installedSessionHostRuntimeVersion,
+  LEGACY_PRIMARY_HOST_LABEL,
+  type LegacyAgentOutcome,
   readColdWake,
   refreshColdWake,
+  retireLegacyPrimaryHost,
   runCommand,
   SessionHostLaunch,
   uninstallColdWake,
@@ -21,6 +24,8 @@ export type ColdWake = {
   readonly uninstall: () => Promise<ColdWakeOutcome>
   /** What this device's service manager reports about both units; undefined where there is no session host unit. */
   readonly status: () => Promise<LocalStatus | undefined>
+  /** Unloads and removes the legacy `ai.omo.primary-host` KeepAlive agent an older omo installed (macOS, omo#13114). */
+  readonly retireLegacyAgent: () => Promise<LegacyAgentOutcome>
 }
 
 /** The `local` part of `omo remote status --json`. */
@@ -80,13 +85,19 @@ function deviceColdWake(options: ColdWakeOptions) {
 export function coldWakeSetup(options: ColdWakeOptions): ColdWake {
   const device = deviceColdWake(options)
   if (device === undefined)
-    return { install: async () => UNSUPPORTED, uninstall: async () => UNSUPPORTED, status: async () => undefined }
+    return {
+      install: async () => UNSUPPORTED,
+      uninstall: async () => UNSUPPORTED,
+      status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "unsupported" }),
+    }
   const { host, launchOf } = device
   const withLaunch = async (apply: (launch: SessionHostLaunch) => Promise<ColdWakeOutcome>) => {
     const launch = launchOf()
     return launch instanceof SessionHostLaunch ? apply(launch) : launch
   }
   return {
+    retireLegacyAgent: () => retireLegacyPrimaryHost(host),
     install: () => withLaunch((launch) => installColdWake(host, launch)),
     uninstall: () => withLaunch((launch) => uninstallColdWake(host, launch)),
     status: async () => {
@@ -160,6 +171,24 @@ export function sessionHostRuntimeVersion(
 ): string | undefined {
   const host = coldWakeHost(options.platform ?? process.platform, options.home)
   return host === undefined ? undefined : installedSessionHostRuntimeVersion(host)
+}
+
+/**
+ * Retires the legacy `ai.omo.primary-host` agent (omo#13114); a failure is one line on `error` and never stops the
+ * bootstrap that runs it.
+ */
+export async function retireLegacyAgent(coldWake: ColdWake, error: (line: string) => void): Promise<void> {
+  try {
+    const outcome = await coldWake.retireLegacyAgent()
+    if (outcome.kind === "failed")
+      error(
+        `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${outcome.step}: ${outcome.detail}). Remove it with launchctl bootout, then delete its plist in ~/Library/LaunchAgents.`,
+      )
+  } catch (cause) {
+    error(
+      `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${cause instanceof Error ? cause.message : String(cause)}).`,
+    )
+  }
 }
 
 export async function applyColdWake(
