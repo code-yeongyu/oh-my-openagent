@@ -1,4 +1,4 @@
-import { MODELS, LEVELS } from "./thread-models"
+import { engineState, MODELS, LEVELS } from "./thread-models"
 import type {
   RemoteSessionRow,
   RemoteThreadSurface,
@@ -126,8 +126,14 @@ export function remotePort(recorder: Recorder): {
             if (catalog) return reply(args[2], catalog)
           }
           const [op, recorded] = named(...args)
-          const code = refusalOf(recorder.record("remote", op, recorded).result)
-          return code === undefined ? await (value as Fn).apply(object, args) : refused(code)
+          const { result } = recorder.record("remote", op, recorded)
+          const code = refusalOf(result)
+          if (code !== undefined) return refused(code)
+          // A state the scenario states for the session's get_state is the device's answer (#14939's model switches).
+          const rpc: unknown = key === "sessionCommand" ? args[2] : undefined
+          if (Reflect.get(Object(rpc), "type") === "get_state" && typeof result === "object" && result !== null)
+            return reply(rpc, { isStreaming: false, ...engineState(result as Record<string, unknown>) })
+          return await (value as Fn).apply(object, args)
         }
       },
     })
