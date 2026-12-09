@@ -37,7 +37,7 @@ const NO_SESSION_CONTROL = {
   },
 } as const
 
-const UNEXPECTED: OmoFailure = {
+export const UNEXPECTED: OmoFailure = {
   kind: "error",
   error: {
     code: "internal_error",

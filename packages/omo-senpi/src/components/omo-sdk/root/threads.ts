@@ -7,9 +7,9 @@ import type * as result from "../contract/results/threads"
 import { EXTENSION_UNEXPECTED, settledExtension, extensionFailure } from "./extension-codes"
 import type { Members, NamespaceServing } from "./members"
 import { onRoot, threadFailure } from "./thread-failures"
-import { deviceResolution, restrictedThreadSurface, NO_SESSION_READ_WAIT } from "./refusal-candidates"
+import { deviceResolution, restrictedThreadSurface, NO_SESSION_READ_WAIT, UNEXPECTED } from "./refusal-candidates"
 import { facadeControls, loadedThreadCall, answered, isFailure, threadCoreAccess } from "./thread-runtime-file"
-import { stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
 
 /** The thread options of design 4.1: the facade's own options of the same meaning. */
 async function unbuilt(key: RootCallKey, input: unknown, acted: readonly string[]): Promise<OmoFailure | undefined> {
@@ -94,6 +94,7 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
           "threads.rename",
           "threads.handoff",
           "threads.interrupt",
+          "threads.retract",
           "threads.setModel",
         ] as const
       ).map((k) => [k, (input: never, opts: never) => withOperator(async (m) => await m[k](input, opts))]),
@@ -146,6 +147,22 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
           }
         }),
       ),
+    // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
+    // connection held, so it answers fixed text (ruling B8).
+    "threads.harnesses": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.harnesses()) as result.ThreadHarnessesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
+    "threads.devices": answeredInTime(async () => {
+      try {
+        return answered(await use(async (core) => onRoot((await core.devices()) as result.ThreadDevicesResult)))
+      } catch {
+        return UNEXPECTED
+      }
+    }),
     "threads.create": async (input, opts) => {
       if (input?.launch_spec !== undefined) return await loadedThreadCall((o) => o.HOST_SPEC_FIXED)
       if (typeof input?.prompt === "object" && input.prompt.attachments !== undefined)

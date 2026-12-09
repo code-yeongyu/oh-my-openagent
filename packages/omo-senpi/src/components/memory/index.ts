@@ -258,6 +258,7 @@ export function createMemoryComponent(options: MemoryComponentOptions = {}): Omo
             ? undefined
             : syncRunner.release(state.syncRepo, { flushWithinMs: Math.max(0, deadlineAt - now()) })
         await wiring.onSessionShutdown({
+          eventCtx,
           reason: readShutdownReason(payload),
           sessionId,
           deadlineAt,
