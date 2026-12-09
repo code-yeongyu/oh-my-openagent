@@ -4,6 +4,15 @@ import { join } from "node:path"
 import type { TaskRecord } from "../state"
 import { createTaskRecordStore } from "../store"
 import type { TaskRecordStore } from "../store"
+import { existsSync, readFileSync } from "node:fs"
+import type { RunnerOutcome } from "../runners/in-process/child-handle"
+import {
+  cleanupIsolationProjects,
+  isolatedSpec,
+  makeIsolationManager,
+  tempGitRepo,
+  WritingRunner,
+} from "./__fixtures__/isolation-fakes"
 import { baseSpec, cleanupProjects, flush, makeManager, tempProject } from "./__fixtures__/manager-fakes"
 import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
@@ -283,4 +292,113 @@ describe("TaskManager background intent", () => {
     expect(promoted).toBe(true)
     expect(manager.wasBackground("st_0000ffff")).toBe(true)
   })
+})
+
+type SettlementCase = {
+  readonly name: string
+  readonly outcome: RunnerOutcome
+  readonly childWritesArtifact: boolean
+  readonly status: TaskRecord["status"]
+  readonly mergeKind: NonNullable<NonNullable<TaskRecord["isolation"]>["merge_result"]>["kind"]
+  readonly artifactInParent: boolean
+}
+
+const artifact = { path: "artifact.txt", content: "child artifact\n" }
+
+const settlementCases: readonly SettlementCase[] = [
+  {
+    name: "an empty completion",
+    outcome: { status: "completed", finalResponse: "" },
+    childWritesArtifact: true,
+    status: "error",
+    mergeKind: "retained",
+    artifactInParent: false,
+  },
+  {
+    name: "a whitespace-only completion",
+    outcome: { status: "completed", finalResponse: " \n\t " },
+    childWritesArtifact: true,
+    status: "error",
+    mergeKind: "retained",
+    artifactInParent: false,
+  },
+  {
+    name: "a substantive completion with an artifact",
+    outcome: { status: "completed", finalResponse: "  wrote artifact.txt\n" },
+    childWritesArtifact: true,
+    status: "completed",
+    mergeKind: "applied",
+    artifactInParent: true,
+  },
+  {
+    name: "a one-word completion with an artifact",
+    outcome: { status: "completed", finalResponse: "ok" },
+    childWritesArtifact: true,
+    status: "completed",
+    mergeKind: "applied",
+    artifactInParent: true,
+  },
+  {
+    name: "an explicit no-change completion",
+    outcome: { status: "completed", finalResponse: "No changes were needed." },
+    childWritesArtifact: false,
+    status: "completed",
+    mergeKind: "no-changes",
+    artifactInParent: false,
+  },
+  {
+    name: "a failed turn",
+    outcome: { status: "error", failure: { kind: "child-turn-failed", message: "boom" } },
+    childWritesArtifact: true,
+    status: "error",
+    mergeKind: "retained",
+    artifactInParent: false,
+  },
+  {
+    name: "an interrupted turn",
+    outcome: { status: "interrupted", finalResponse: "partial" },
+    childWritesArtifact: true,
+    status: "interrupted",
+    mergeKind: "retained",
+    artifactInParent: false,
+  },
+]
+
+describe("settlement of an isolated child", () => {
+  afterEach(cleanupIsolationProjects)
+
+  test.each(settlementCases)(
+    "#given an isolated child #when $name settles #then the terminal state and the merge-back agree",
+    async ({ outcome, childWritesArtifact, status, mergeKind, artifactInParent }) => {
+      // given
+      const fixture = tempGitRepo()
+      const runner = new WritingRunner(childWritesArtifact ? [artifact] : [])
+      const { manager, store } = makeIsolationManager({ fixture, runner })
+      const started = await manager.start(isolatedSpec())
+      if (started.kind !== "started") throw new Error("expected started")
+      const waiter = manager.waitFor(started.task_id)
+
+      // when
+      runner.settle(started.task_id, outcome)
+      const record = await waiter
+
+      // then
+      const stored = store.load(started.task_id)
+      const parentArtifact = join(fixture.repoRoot, artifact.path)
+      expect({
+        status: record.status,
+        storedStatus: stored?.status,
+        mergeKind: stored?.isolation?.merge_result?.kind,
+        artifactInParent: existsSync(parentArtifact),
+      }).toEqual({
+        status,
+        storedStatus: status,
+        mergeKind,
+        artifactInParent,
+      })
+      if (artifactInParent) expect(readFileSync(parentArtifact, "utf8")).toBe(artifact.content)
+      if (status === "completed" && outcome.status === "completed")
+        expect(stored?.final_response).toBe(outcome.finalResponse)
+    },
+  )
 })
