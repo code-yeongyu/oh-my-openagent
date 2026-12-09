@@ -134,14 +134,14 @@ test("the process runner's default spawn reports a dropped ancestry to the runne
   // given a runner built as the adapter builds it (no spawn override) and an older engine as SENPI_BIN
   const bin = senpiBin(OLDER)
   const warnings: string[] = []
-  let launched: string | undefined
+  let launched: readonly string[] | undefined
   const runner = new RpcProcessRunner({
     onWarning: (message) => {
       warnings.push(message)
     },
     modelAdmission: async () => {},
     spawnChild: (descriptor) => {
-      launched = descriptor.command
+      launched = [descriptor.command, ...descriptor.args]
       throw new Error("spawn stopped by the test")
     },
   })
@@ -154,8 +154,9 @@ test("the process runner's default spawn reports a dropped ancestry to the runne
     if (previous === undefined) delete process.env.SENPI_BIN
     else process.env.SENPI_BIN = previous
   }
-  // then the drop reaches the runner's sink, naming the engine it launched
-  expect(launched).toBe(bin)
+  // then the drop reaches the runner's sink, naming the engine it launched: the command itself, or on Windows the
+  // script the current runtime runs as its first argument
+  expect(launched?.slice(0, 2)).toContain(bin)
   expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(bin)])
 })
 
