@@ -9,7 +9,7 @@ import { createGatewayServices } from "../tools/gateway-services"
 import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
-import { THREAD_CLIENT_UNAVAILABLE } from "./failures"
+import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
 
 /**
  * The session a core acts as (security design 4.1, the session column): its durable id, fixed when the root is built, and

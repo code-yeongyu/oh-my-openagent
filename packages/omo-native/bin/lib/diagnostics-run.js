@@ -10,6 +10,7 @@ import { doctorCoverageFindings } from "./category-coverage.js"
 import { doctorComputerUseFindings } from "./computer-use-doctor.js"
 import { doctorConfigFindings } from "./config-doctor.js"
 import { daemonFindings } from "./daemon.js"
+import { deviceServiceDoctorFindings } from "./device-service-doctor.js"
 import { finding } from "./diagnostics-findings.js"
 import { artifactFindings, engineFindings, npmVersionFindings, settingsFindings } from "./diagnostics-install-checks.js"
 import {
@@ -184,6 +185,7 @@ async function npmFindings(ports) {
     ...launchSpecFindings(ports.pluginRoot ?? pluginRoot, ports.launchSpecIo),
     ...(ports.keychainHelper ?? (() => keychainHelperFindings({ packageRoot })))(),
     ...(await daemonSection({ daemonEngine: NPM_DAEMON_ENGINE, ...ports }, pluginRoot)),
+    ...(await deviceServiceDoctorFindings({ env: ports.env, homeDir: ports.homeDir, platform: ports.platform })),
     ...computerUse,
     ...coverage,
     ...setupFindings(inventory),
@@ -212,6 +214,7 @@ async function compiledFindings(install, ports) {
     ...launchSpecFindings(pluginRoot),
     ...sources.keychainHelper(),
     ...(await daemonSection(ports, pluginRoot)),
+    ...(await deviceServiceDoctorFindings({ env: ports.env, homeDir: ports.homeDir, platform: ports.platform })),
     ...migrationReport({ ...ports, standalone: true }, null),
     ...settingsFindings(),
     ...anthropicSubscriptionFindings(lane(ports)),
