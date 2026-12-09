@@ -25,7 +25,13 @@ test("fixture changes bind both answers and effects, with no free case or crossi
   expect(check([{ ...row, after: { ...after, sent: ["rename"] } }])).toEqual(["rename: wrong after"])
   expect(check([row], {}, { rename: after })).toEqual(["rename: fixture drift"])
   expect(check([row], { rename: before }, {})).toEqual(["rename: fixture drift"])
-  expect(records.map((r) => r.inventory).sort()).toEqual(["address", ...Array(6).fill("ended-cli"), "legacy", "legacy"])
+  expect(records.map((r) => r.inventory).sort()).toEqual([
+    "address",
+    ...Array(6).fill("ended-cli"),
+    "legacy",
+    "legacy",
+    "legacy",
+  ])
 })
 
 test("the original legacy, ended and merge-base address/effect captures have not drifted", () => {

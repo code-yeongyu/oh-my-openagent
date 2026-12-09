@@ -3,7 +3,7 @@ import type { CredentialStore } from "@oh-my-opencode/account-core"
 
 import type { OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import type { FeedbackDraft, FeedbackKind, UploadRedactor } from "./draft"
 import {
   feedbackRuntimeLoadFailure,
@@ -57,7 +57,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
     name: "feedback",
     register(pi, { logger }) {
       const env = options.env ?? process.env
-      const omoVersion = options.omoVersion ?? createOmoNativeProductConfig().packageVersion
+      const omoVersion = options.omoVersion ?? OMO_SENPI_VERSION
       const senpiVersion = options.senpiVersion ?? pi.hostVersion ?? "unknown"
       const liveSessions = new Map<string, SessionLike>()
       let latestSessionId: string | undefined
