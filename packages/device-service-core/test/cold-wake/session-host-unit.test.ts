@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
   ColdWakeUnitError,
@@ -67,6 +70,63 @@ describe("the systemd user unit", () => {
       "--pinned",
     ])
     expect(systemdSessionHostUnit(launch)).not.toContain("PATH=")
+  })
+
+  // omo#13781: a compiled omo writing the unit for an npm launcher must not pair its own executable with omo.js.
+  test.each([
+    ["node", "/runtime/node"],
+    [undefined, "/runtime/bun"],
+  ] as const)(
+    "runs an npm launcher from a compiled caller under a JS runtime (preferred %s)",
+    (preferredRuntime, expected) => {
+      const launch = SessionHostLaunch.from({
+        omoBin: "/npm/bin/omo.js",
+        execPath: "/bin/omo",
+        agentDir: AGENT_DIR,
+        preferredRuntime,
+        findRuntime: (name) => `/runtime/${name}`,
+      })
+      expect(launch.argv).toEqual([expected, "/npm/bin/omo.js", "daemon", "run", "--pinned"])
+    },
+  )
+
+  test("falls back to node for an npm launcher when a compiled caller finds no bun", () => {
+    const launch = SessionHostLaunch.from({
+      omoBin: "/npm/bin/omo.js",
+      execPath: "/bin/omo",
+      agentDir: AGENT_DIR,
+      findRuntime: (name) => (name === "node" ? "/usr/bin/node" : null),
+    })
+    expect(launch.argv[0]).toBe("/usr/bin/node")
+  })
+
+  test("finds the JS runtime for an npm launcher on the unit PATH when the caller passes no lookup", () => {
+    const dir = mkdtempSync(join(tmpdir(), "session-host-unit-"))
+    try {
+      writeFileSync(join(dir, "bun"), "")
+      writeFileSync(join(dir, "node"), "")
+      chmodSync(join(dir, "node"), 0o755)
+      const launch = SessionHostLaunch.from({
+        omoBin: "/npm/bin/omo.js",
+        execPath: "/bin/omo",
+        agentDir: AGENT_DIR,
+        path: `/missing:${dir}`,
+      })
+      expect(launch.argv[0]).toBe(join(dir, "node"))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("refuses an npm launcher when a compiled caller finds no JS runtime", () => {
+    expect(() =>
+      SessionHostLaunch.from({
+        omoBin: "/npm/bin/omo.js",
+        execPath: "/bin/omo",
+        agentDir: AGENT_DIR,
+        findRuntime: () => null,
+      }),
+    ).toThrow(ColdWakeUnitError)
   })
 
   test("escapes quotes, backslashes, % specifiers and $ expansion so a path stays one literal argument", () => {
