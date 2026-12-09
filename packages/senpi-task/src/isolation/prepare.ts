@@ -52,11 +52,28 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
     return { ok: false, reason: message(error) }
   }
 
+  // Settlement attributes every difference between the baseline and the clone to the child and
+  // applies it to the parent. A clone that already differs before the child runs would overwrite
+  // parent work the child never touched, so it is refused before the child starts.
+  let drift: Awaited<ReturnType<IsolationRuntime["captureDelta"]>>
+  try {
+    drift = await input.runtime.captureDelta(handle.mergedDir, baseline)
+  } catch (error) {
+    return refuse(input.runtime, handle, `the prepared clone could not be verified: ${message(error)}`)
+  }
+  if (drift.rootPatch.trim() || drift.nestedPatches.some((nested) => nested.patch.trim())) {
+    const paths = [...(drift.rootPatch.trim() ? ["."] : []), ...drift.nestedPatches.map((n) => n.relativePath)]
+    return refuse(
+      input.runtime,
+      handle,
+      `${CLONE_BASELINE_MISMATCH}: the prepared clone differs from the parent checkout it was captured from (${paths.join(", ")})`,
+    )
+  }
+
   try {
     writeBaseline(input.stateDir, input.taskId, baseline)
   } catch (error) {
-    await input.runtime.cleanup(handle).catch(() => undefined)
-    return { ok: false, reason: `baseline could not be persisted: ${message(error)}` }
+    return refuse(input.runtime, handle, `baseline could not be persisted: ${message(error)}`)
   }
 
   return {
@@ -71,6 +88,27 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
       mode: input.mode,
       apply: input.apply,
     },
+  }
+}
+
+/** Machine-readable prefix of the refusal for a clone that does not match its baseline. */
+export const CLONE_BASELINE_MISMATCH = "clone_baseline_mismatch"
+
+/**
+ * Refuse after the clone exists. The child never ran, so the clone holds no unique work; a teardown
+ * that fails is still reported with the clone's path instead of being dropped, so the leftover can be
+ * found and reclaimed (its owner marker also makes it eligible for the stale sweep).
+ */
+async function refuse(
+  runtime: IsolationRuntime,
+  handle: IsolationHandle,
+  reason: string,
+): Promise<IsolationPreparation> {
+  try {
+    await runtime.cleanup(handle)
+    return { ok: false, reason }
+  } catch (error) {
+    return { ok: false, reason: `${reason}; the clone at ${handle.baseDir} could not be removed: ${message(error)}` }
   }
 }
 
