@@ -14,7 +14,7 @@ const SHARED_OK_REPRODUCTION_FAILS = [
   'import { fileURLToPath } from "node:url"',
   'const rootsFile = fileURLToPath(new URL("./roots", import.meta.url))',
   "export async function buildExtension({ outputPath }) {",
-  '  appendFileSync(rootsFile, `${dirname(outputPath)}\n`)',
+  "  appendFileSync(rootsFile, `${dirname(outputPath)}\n`)",
   '  if (outputPath.includes("-reproduction-")) throw new Error("reproduction build failed")',
   '  writeFileSync(outputPath, "")',
   "  return { mainInputs: [] }",
