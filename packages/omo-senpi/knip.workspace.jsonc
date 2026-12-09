@@ -552,8 +552,8 @@
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-alt.mjs": ["runAltRootSuccessorScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MOCK_ENTRY, scenarioConfig, requestView, batchTaskStep, heldTaskStep, writeParentScript, handoff, sessionRow, privateHostSocket, supervisorCount and 2 more
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-support.mjs": ["MOCK_ENTRY", "scenarioConfig", "requestView", "batchTaskStep", "heldTaskStep", "writeParentScript", "handoff", "sessionRow", "privateHostSocket", "supervisorCount", "nextSockets", "sessionFile"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, crossEndpointHazardPassed, idleGcIndexResumePassed, finishRow
-    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "crossEndpointHazardPassed", "idleGcIndexResumePassed", "finishRow"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, idleGcIndexResumePassed, finishRow
+    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "idleGcIndexResumePassed", "finishRow"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REATTACH_TAG, requestCount, fail
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-support.mjs": ["REATTACH_TAG", "requestCount", "fail"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CHILD_PROMPT, hostConfig, spawnScript, holdParent, CHILD_BUSY, CHILD_DONE, TERMINAL_STATUSES, childrenSettled, toolDetails, transcriptSizes and 3 more

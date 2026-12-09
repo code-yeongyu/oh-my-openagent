@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { stepFor } from "./task-host-e2e-shards-rollback-live.mjs"
+import { stepFor } from "./task-host-e2e-shards-rollback-live-steps.mjs"
 
 test("#given prior child prompt in resumed parent history #when routed #then parent reads its task", () => {
   const step = stepFor(
