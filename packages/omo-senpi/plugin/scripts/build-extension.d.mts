@@ -18,6 +18,7 @@ export interface BuildExtensionOptions {
   sessionHistoryOutputPath?: string
   recallStoreOutputPath?: string
   deviceServiceOutputPath?: string
+  claudeCodeOutputPath?: string
   telemetryPosthogOutputPath?: string
   memorySyncOutputPath?: string
   threadClientOutputPath?: string
@@ -45,6 +46,7 @@ export function buildExtension(options?: BuildExtensionOptions): Promise<{
   sessionHistoryInputs: string[]
   recallStoreInputs: string[]
   deviceServiceInputs: string[]
+  claudeCodeInputs: string[]
   telemetryPosthogInputs: string[]
   memorySyncInputs: string[]
   threadClientInputs: string[]
