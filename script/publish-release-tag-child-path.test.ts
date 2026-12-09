@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { CI_YML_PATH, ciJobs, type Validation, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
 import { type CommitName, createGitOrigin, type GitOrigin, runReleaseBash } from "./fixtures/publish-gate-reuse-origin"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import {
   needsOf,
   PRE_TAG_WRITERS,
@@ -189,7 +190,7 @@ function runStep(input: Run, seed?: GitOrigin): Outcome {
 }
 
 describe("publish.yml child path release tag", () => {
-  test.each(["missing", "A", "C"] as const)(
+  test.skipIf(POSIX_WORKFLOW_ONLY).each(["missing", "A", "C"] as const)(
     "child tagging requires independent proof for the exact tree (%s)",
     (proof) => {
       const result = runStep({ where: TAG_STEP, prepared: "C", independentProof: proof })
@@ -197,7 +198,7 @@ describe("publish.yml child path release tag", () => {
       expect(result.originTag(`v${VERSION}`)).toBe(proof === "C" ? result.sha.C : "")
     },
   )
-  test.each([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
     ["H", "HT"],
     ["O", "OT"],
   ] as const)("a legitimate historical pin %s is pushed and dispatched without exact stamp CI", (pin, prepared) => {
@@ -212,44 +213,56 @@ describe("publish.yml child path release tag", () => {
     expect(prePush.releaseBranch).toBe(prePush.sha[prepared])
   })
 
-  test("an unproved historical stamp cannot push the release branch or supply its own checker", () => {
-    const input = { prepared: "HX", pin: "H", pinSupported: false } as const
-    const prePush = runStep({ where: PRE_PUSH, ...input })
-    expect(prePush.status).not.toBe(0)
-    expect(prePush.output).toContain("Cannot prove pinned release stamp")
-    expect(prePush.releaseBranch).toBe("")
-    const dispatched = runStep({ where: DISPATCH_STEP, ...input })
-    expect(dispatched.status).not.toBe(0)
-    expect(dispatched.output).toContain("No exact push CI")
-    expect(dispatched.originTag(`v${VERSION}`)).toBe("")
-    expect(dispatched.ghCalls).not.toContain("workflow run")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "an unproved historical stamp cannot push the release branch or supply its own checker",
+    () => {
+      const input = { prepared: "HX", pin: "H", pinSupported: false } as const
+      const prePush = runStep({ where: PRE_PUSH, ...input })
+      expect(prePush.status).not.toBe(0)
+      expect(prePush.output).toContain("Cannot prove pinned release stamp")
+      expect(prePush.releaseBranch).toBe("")
+      const dispatched = runStep({ where: DISPATCH_STEP, ...input })
+      expect(dispatched.status).not.toBe(0)
+      expect(dispatched.output).toContain("No exact push CI")
+      expect(dispatched.originTag(`v${VERSION}`)).toBe("")
+      expect(dispatched.ghCalls).not.toContain("workflow run")
+    },
+  )
 
-  test("a source-aware child with a path-only basis checker cannot push the release branch", () => {
-    const result = runStep({ where: PRE_PUSH, prepared: "OT", pin: "O", pinSupported: true })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain("The source-aware child cannot prove this stamp")
-    expect(result.releaseBranch).toBe("")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a source-aware child with a path-only basis checker cannot push the release branch",
+    () => {
+      const result = runStep({ where: PRE_PUSH, prepared: "OT", pin: "O", pinSupported: true })
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("The source-aware child cannot prove this stamp")
+      expect(result.releaseBranch).toBe("")
+    },
+  )
 
-  test("a source-aware child cannot receive a non-stamp delta approved only by PR CI", () => {
-    const result = runStep({ where: DISPATCH_STEP, prepared: "C", pin: "B" })
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain("No exact push CI")
-    expect(result.originTag(`v${VERSION}`)).toBe("")
-    expect(result.ghCalls).not.toContain("workflow run")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a source-aware child cannot receive a non-stamp delta approved only by PR CI",
+    () => {
+      const result = runStep({ where: DISPATCH_STEP, prepared: "C", pin: "B" })
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("No exact push CI")
+      expect(result.originTag(`v${VERSION}`)).toBe("")
+      expect(result.ghCalls).not.toContain("workflow run")
+    },
+  )
 
-  test("a reused historical stamp can dispatch with a completed push at the exact stamp", () => {
-    const result = runStep({ where: DISPATCH_STEP, prepared: "HX", pin: "H", pinSupported: false, ciEvent: "push" })
-    expect(result.status, result.output).toBe(0)
-    expect(result.ghCalls).toContain(`head_sha=${result.sha.HX}`)
-    expect(result.ghCalls).toContain("/actions/runs/42/attempts/2/jobs?")
-    expect(result.originTag(`v${VERSION}`)).toBe(result.sha.HX)
-    expect(result.ghCalls).toContain(`workflow run publish.yml --ref v${VERSION}`)
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a reused historical stamp can dispatch with a completed push at the exact stamp",
+    () => {
+      const result = runStep({ where: DISPATCH_STEP, prepared: "HX", pin: "H", pinSupported: false, ciEvent: "push" })
+      expect(result.status, result.output).toBe(0)
+      expect(result.ghCalls).toContain(`head_sha=${result.sha.HX}`)
+      expect(result.ghCalls).toContain("/actions/runs/42/attempts/2/jobs?")
+      expect(result.originTag(`v${VERSION}`)).toBe(result.sha.HX)
+      expect(result.ghCalls).toContain(`workflow run publish.yml --ref v${VERSION}`)
+    },
+  )
 
-  test.each(["skipped-job", "skipped-step"] as const)(
+  test.skipIf(POSIX_WORKFLOW_ONLY).each(["skipped-job", "skipped-step"] as const)(
     "the parent dispatch fallback refuses a green exact push with %s",
     (validation) => {
       const result = runStep({ where: DISPATCH_STEP, prepared: "HX", pin: "H", ciEvent: "push", validation })
@@ -260,24 +273,27 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
-  test("a legacy child can receive a tag for a non-stamp delta only with exact push CI", () => {
-    const root = mkdtempSync(join(tmpdir(), "publish-release-tag-seed-"))
-    scratch.push(root)
-    const seed = createGitOrigin(root)
-    for (const [ciEvent, ciHead, allowed] of [
-      ["pull_request", "C", false],
-      ["push", "B", false],
-      ["push", "C", true],
-    ] as const) {
-      const result = runStep(
-        { where: DISPATCH_STEP, prepared: "C", pin: "B", pinSupported: false, ciEvent, ciHead },
-        seed,
-      )
-      expect(result.originTag(`v${VERSION}`)).toBe(allowed ? result.sha.C : "")
-      expect(result.ghCalls.includes("workflow run")).toBe(allowed)
-      expect(result.status === 0).toBe(allowed)
-    }
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a legacy child can receive a tag for a non-stamp delta only with exact push CI",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "publish-release-tag-seed-"))
+      scratch.push(root)
+      const seed = createGitOrigin(root)
+      for (const [ciEvent, ciHead, allowed] of [
+        ["pull_request", "C", false],
+        ["push", "B", false],
+        ["push", "C", true],
+      ] as const) {
+        const result = runStep(
+          { where: DISPATCH_STEP, prepared: "C", pin: "B", pinSupported: false, ciEvent, ciHead },
+          seed,
+        )
+        expect(result.originTag(`v${VERSION}`)).toBe(allowed ? result.sha.C : "")
+        expect(result.ghCalls.includes("workflow run")).toBe(allowed)
+        expect(result.status === 0).toBe(allowed)
+      }
+    },
+  )
   test("#given both steps #then they read the prepared release SHA from the dispatch input", () => {
     for (const where of [TAG_STEP, RELEASE_STEP]) {
       expect({ ...where, sha: step(where).env?.RELEASE_SHA }).toEqual({
@@ -397,23 +413,31 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
-  test("#given a child run #when prepare-release-state generates #then it hands back the prepared SHA and pushes nothing", () => {
-    const root = mkdtempSync(join(tmpdir(), "publish-prepare-child-"))
-    scratch.push(root)
-    const output = join(root, "output")
-    writeFileSync(output, "")
-    const sha = "0123456789abcdef0123456789abcdef01234567"
-    const run = step({ job: "prepare-release-state", name: "Prepare release state (generation)" }).run
-    const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
-      cwd: root,
-      encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", GITHUB_OUTPUT: output, GITHUB_SHA: sha, PREPARED_RELEASE_SHA: sha, VERSION },
-    })
-    expect(result.status).toBe(0)
-    expect(readFileSync(output, "utf8").split("\n")).toEqual(
-      expect.arrayContaining([`release_sha=${sha}`, "needs_push=false"]),
-    )
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a child run #when prepare-release-state generates #then it hands back the prepared SHA and pushes nothing",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "publish-prepare-child-"))
+      scratch.push(root)
+      const output = join(root, "output")
+      writeFileSync(output, "")
+      const sha = "0123456789abcdef0123456789abcdef01234567"
+      const run = step({ job: "prepare-release-state", name: "Prepare release state (generation)" }).run
+      const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
+        cwd: root,
+        encoding: "utf8",
+        env: hermeticBashEnv(join(root, "tmp"), {
+          GITHUB_OUTPUT: output,
+          GITHUB_SHA: sha,
+          PREPARED_RELEASE_SHA: sha,
+          VERSION,
+        }),
+      })
+      expect(result.status).toBe(0)
+      expect(readFileSync(output, "utf8").split("\n")).toEqual(
+        expect.arrayContaining([`release_sha=${sha}`, "needs_push=false"]),
+      )
+    },
+  )
 
   test("#given the workflow #then exactly one step tags the prepared source", () => {
     const tagSteps = Object.entries(workflow.jobs).flatMap(([name, job]) =>
@@ -422,14 +446,17 @@ describe("publish.yml child path release tag", () => {
     expect(tagSteps).toEqual([TAG_JOB])
   })
 
-  test("#given a stamp on a different parent #when the parent dispatch runs #then no tag or child is created", () => {
-    const result = runStep({ where: DISPATCH_STEP, prepared: "T", pin: "A" })
-    expect(result.status).not.toBe(0)
-    expect(result.originTag(`v${VERSION}`)).toBe("")
-    expect(result.ghCalls).toBe("")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a stamp on a different parent #when the parent dispatch runs #then no tag or child is created",
+    () => {
+      const result = runStep({ where: DISPATCH_STEP, prepared: "T", pin: "A" })
+      expect(result.status).not.toBe(0)
+      expect(result.originTag(`v${VERSION}`)).toBe("")
+      expect(result.ghCalls).toBe("")
+    },
+  )
 
-  test.each([true, false])(
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([true, false])(
     "#given tag input support=%s #then dispatch passes only supported inputs at the stamp",
     (pinSupported) => {
       const result = runStep({ where: DISPATCH_STEP, prepared: "T", pin: "B", pinSupported })
@@ -441,7 +468,7 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
-  test.each([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
     ["an omo release", false, `v${VERSION}`],
     ["a LazyCodex-only release", true, `lazycodex-v${VERSION}`],
   ] as const)(
@@ -454,7 +481,7 @@ describe("publish.yml child path release tag", () => {
     TEST_TIMEOUT_MS,
   )
 
-  test(
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
     "#given the parent already pushed the tag at the prepared SHA #when the tag job runs #then it accepts it unchanged",
     () => {
       const outcome = runStep({ where: TAG_STEP, prepared: "B", originTags: { [`v${VERSION}`]: "B" } })
@@ -464,7 +491,7 @@ describe("publish.yml child path release tag", () => {
     TEST_TIMEOUT_MS,
   )
 
-  test.each([TAG_STEP, RELEASE_STEP])(
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([TAG_STEP, RELEASE_STEP])(
     "#given the release tag points at another commit #when $job runs $name #then it refuses and creates nothing",
     (where) => {
       const outcome = runStep({ where, prepared: "B", originTags: { [`v${VERSION}`]: "A" } })
@@ -478,7 +505,7 @@ describe("publish.yml child path release tag", () => {
     TEST_TIMEOUT_MS,
   )
 
-  test.each([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
     ["the tag the tag job pushed", { [`v${VERSION}`]: "B" }],
     ["no tag yet", {}],
   ] as const)(
