@@ -16,6 +16,7 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_read: { thread: "019233a1-7c2e-7bbb", cursor: "rev12:seq40", max_bytes: 65536 },
   thread_send: { thread: "019233a1-7c2e-7bbb", message: "Continue the payments migration.", delivery: "auto" },
   thread_interrupt: { thread: "019233a1-7c2e-7bbb", turn_id: "turn-7" },
+  thread_retract: { thread: "019233a1-7c2e-7bbb", turn_id: "8", idempotency_key: "retract-1" },
   thread_close: { thread: "019233a1-7c2e-7bbb", idempotency_key: "close-1" },
   thread_handoff: {
     thread: "payments",
@@ -27,6 +28,8 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_set_model: { thread: "019233a1-7c2e-7bbb", model: "claude-opus-4" },
   thread_set_reasoning: { thread: "019233a1-7c2e-7bbb", reasoning: "high" },
   thread_archive: { thread: "019233a1-7c2e-7bbb", archived: false },
+  harnesses: { account: true },
+  devices: {},
 }
 
 const NEGATED_USE = /do not use|don't use|never use/i
@@ -53,12 +56,15 @@ describe("thread tool param schemas", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
+      "harnesses",
+      "devices",
     ])
 
     const verbs = Object.keys(threadToolParamSchemas).map((name) => name.replace(/^thread_/, ""))
@@ -413,6 +419,7 @@ describe("thread error taxonomy", () => {
       "cancelled",
       "not_creator",
       "metadata_too_large",
+      "not_applied",
     ])
     expect(new Set(THREAD_ERROR_CODES).size).toBe(THREAD_ERROR_CODES.length)
   })
