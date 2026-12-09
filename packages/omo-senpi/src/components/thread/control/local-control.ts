@@ -24,7 +24,7 @@ const ARCHIVE_UNSUPPORTED = "unsupported:set_session_archived"
 
 /** A thread this device's endpoint holds, controlled through the endpoint that listed it (`sessionPort`). */
 export function createLocalControl(
-  options: ThreadToolSurfaceOptions,
+  options: Pick<ThreadToolSurfaceOptions, "host" | "waitTimers">,
   session: ThreadHostSession,
   threadId: string,
   title: string,

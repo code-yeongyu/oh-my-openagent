@@ -497,6 +497,7 @@
     "packages/memory-core/src/facts/failures-store.ts",
     "packages/memory-core/src/facts/mutation-plan.ts",
     "packages/memory-core/src/facts/parked.ts",
+    "packages/memory-core/src/facts/payload-cap.ts",
     "packages/memory-core/src/facts/person-index.ts",
     "packages/memory-core/src/facts/person-routing.ts",
     "packages/memory-core/src/facts/queue-scan.ts",
