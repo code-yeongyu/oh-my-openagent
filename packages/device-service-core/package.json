@@ -12,7 +12,9 @@
     "./device-service": "./src/device-service.ts",
     "./local-only": "./src/local-only.ts",
     "./owner-only": "./src/owner-only.ts",
-    "./state-dir": "./src/state-dir.ts"
+    "./service-diagnostics": "./src/service-diagnostics.ts",
+    "./state-dir": "./src/state-dir.ts",
+    "./windows-task-query": "./src/windows-task-query.ts"
   },
   "dependencies": {
     "@oh-my-opencode/utils": "workspace:*"

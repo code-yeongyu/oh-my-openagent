@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:415137e62f935ef1fb4cbb7b28251b4a312fc6ba9006d325d7e78a7ce783973a:64570aae9f61e1190cd926c29896d9a8ddaba0f188fb5125086eba9b0f4ed11e
+// omo-codex-install:564d071a4b2158dc7258e9502f2e0dc6dde79fb42abe900e1f0113235834ae1c:1e26a242fa459901f45c09db38f920544c628f11a4945f16a87786949a2ebeb7
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19395,7 +19395,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.99",
+    version: "5.1.102",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -19420,7 +19420,7 @@ var init_package = __esm(() => {
     },
     types: "./index.d.ts",
     scripts: {
-      typecheck: "tsgo --noEmit -p tsconfig.json",
+      typecheck: "bun check --no-script --all -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
       "build:plugin": "bun run --cwd plugin build",
       "sync:skills": "node plugin/scripts/sync-skills.mjs"
