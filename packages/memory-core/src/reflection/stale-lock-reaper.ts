@@ -4,7 +4,6 @@
 // minimal writers here. Anything not proven gone is kept and reported. `omo doctor` runs a generated
 // bundle of this file, so every rule carries a `rule:` tag with a scenario the parity test replays.
 
-import { hostname as readHostname } from "node:os"
 import { basename, join } from "node:path"
 
 import { mkdir, readdir, readFile, stat, unlink } from "../fs/resilient"
@@ -15,6 +14,7 @@ import { reflectionSchedulerLockPath, runFinalizationLockPath } from "../locks/d
 import { createLockRecord } from "../locks/lock-record"
 import { appendMemoryReceiptOnce, type MemoryReceiptInput } from "../receipts/receipts"
 import { writeAbandoned, type AbandonedReason } from "./abandoned"
+import { launcherHostOwnership } from "./launcher-host"
 import type { ReservedRun } from "./machine"
 import { REFLECTION_ORPHAN_GRACE_MS } from "./orphan-sweep"
 import { RESERVATION_EVIDENCE_FILENAME, writeQuarantine, type QuarantineReason } from "./quarantine"
@@ -229,6 +229,7 @@ export const TORN_LOCK_MIN_AGE_MS = 60 * 60_000
 
 const TORN_LAUNCHER_PID = /"launcherPid"\s*:\s*(\d+)/
 const TORN_LAUNCHER_HOST = /"launcherHostname"\s*:\s*"([^"]*)"/
+const TORN_LAUNCHER_MACHINE = /"launcherMachineId"\s*:\s*"([^"]*)"/
 const TORN_LAUNCHER_START = /"launcherProcessStart"\s*:\s*"([^"]*)"/
 
 // The fail-closed conditions under which a torn active.lock may be moved aside (DESIGN.r2 4.4, M4);
@@ -242,7 +243,13 @@ async function tornLockBlocker(
   const lockAt = await modifiedAt(join(reflectionDir, "active.lock"), probe)
   if (lockAt === undefined || now - lockAt <= TORN_LOCK_MIN_AGE_MS) return "it is recent" // rule:torn-recent
   const host = TORN_LAUNCHER_HOST.exec(bytes)?.[1]
-  if (host !== undefined && host !== (probe.hostname ?? readHostname)()) return `its launcher is on host ${host}` // rule:torn-other-host
+  // The reservation writes the machine id before the hostname, so a complete hostname means any machine id is complete too.
+  const owner =
+    host === undefined
+      ? undefined
+      : await launcherHostOwnership({ hostname: host, machineId: TORN_LAUNCHER_MACHINE.exec(bytes)?.[1] }, probe)
+  if (owner === "other-host") return `its launcher is on host ${host}` // rule:torn-other-host
+  if (owner === "machine-unknown") return "its launcher machine cannot be identified here" // rule:torn-machine-unknown
   const pid = TORN_LAUNCHER_PID.exec(bytes)?.[1]
   // The reservation writes the pid before the hostname, so a pid with no complete host may be another host's.
   if (pid !== undefined && host === undefined) return "its launcher host is unknown" // rule:torn-host-unknown
@@ -296,7 +303,11 @@ async function decideStuck(
       return tornLock(reflectionDir, lock.text, "active.lock is not a reservation", probe)
     return { kind: "stuck", runId: verdict.runId, reason: "its launcher identity is missing; a session reconciles it" } // rule:legacy-lock
   }
-  if (launcherHostname !== (probe.hostname ?? readHostname)()) return passThrough
+  if (
+    (await launcherHostOwnership({ hostname: launcherHostname, machineId: fields.launcherMachineId }, probe)) !==
+    "local"
+  )
+    return passThrough
   if ((await reflectionLauncherLiveness(launcherPid, fields.launcherProcessStart, probe)) !== "dead") return passThrough
   const runId = verdict.runId
   const runDir = join(reflectionDir, "runs", runId)

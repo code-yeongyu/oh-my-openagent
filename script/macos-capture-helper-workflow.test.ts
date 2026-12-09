@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 import { desktopEngineLegs, runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
 
@@ -110,7 +111,7 @@ describe("embedded macOS capture helper release workflow", () => {
   })
 
   for (const missing of material) {
-    test(`refuses helper signing when ${missing} is missing`, () => {
+    test.skipIf(POSIX_WORKFLOW_ONLY)(`refuses helper signing when ${missing} is missing`, () => {
       const root = trackedMkdtemp("omo-helper-signing-")
       const binary = join(root, "senpi-desktop-capture-helper")
       const env: NodeJS.ProcessEnv = { ...process.env, MACOS_SIGNING_REQUIRED: "true" }
