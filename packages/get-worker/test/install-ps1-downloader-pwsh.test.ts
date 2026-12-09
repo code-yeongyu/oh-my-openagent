@@ -25,9 +25,11 @@ const pwshProbe = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.
 const hasPwsh = pwshProbe.status === 0
 
 /** Inactivity window substituted for the shipped 60 s so the test stays fast; same semantics. */
-const TEST_IDLE_MS = "2000"
-const PWSH_CIRCUIT_BREAKER_MS = 30_000
-const SLOW_FIXTURE = { slowBytes: 1_572_864, slowChunkBytes: 25_600, slowIntervalMs: 100 } // ~250 KB/s
+const TEST_IDLE_MS = "1000"
+// Below bun's 5 s per-test default, so a hung child fails the assertion instead of the test runner's timeout.
+const PWSH_CIRCUIT_BREAKER_MS = 4_500
+// 15 chunks at 100 ms: the transfer outlasts the 1 s idle window, passes 1 MB for a progress note, and ends in ~1.5 s.
+const SLOW_FIXTURE = { slowBytes: 1_572_864, slowChunkBytes: 104_858, slowIntervalMs: 100 }
 
 function downloaderFunctions(): string {
   const start = script.indexOf("function Invoke-OmoFetch")
@@ -126,7 +128,7 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
       expect(result.elapsedMs, "the idle window must actually elapse before the abort").toBeGreaterThan(
         Number(TEST_IDLE_MS) - 500,
       )
-      expect(result.elapsedMs).toBeLessThan(15_000)
+      expect(result.elapsedMs).toBeLessThan(PWSH_CIRCUIT_BREAKER_MS)
     },
   )
 

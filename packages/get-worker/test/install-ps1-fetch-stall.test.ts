@@ -234,8 +234,8 @@ describe("install.ps1 downloader contracts only PowerShell can execute (#12344)"
     const lines = script.split(/\r?\n/)
     const bounded = lines.findIndex((l) => /\.WaitForExit\(\d+\)/.test(l))
     expect(bounded).toBeGreaterThanOrEqual(0)
-    const before = lines.slice(Math.max(0, bounded - 8), bounded).join("\n")
-    expect(before).toMatch(/first run|antivirus/i)
+    const timeoutBranch = lines.slice(bounded, bounded + 4).join("\n")
+    expect(timeoutBranch).toMatch(/first run|antivirus/i)
   })
 
   test("the progress-mode curl invocation carries the same stall bound", () => {

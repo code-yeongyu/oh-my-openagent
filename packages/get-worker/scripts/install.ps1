@@ -360,6 +360,27 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
   }
 
+  function Invoke-OmoVersionCheck([string]$FilePath, [string[]]$ArgumentList, [string]$OutFile) {
+    try {
+      $proc = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -NoNewWindow -PassThru -RedirectStandardOutput $OutFile
+    } catch {
+      Stop-OmoInstall "$FilePath --version failed to start: $($_.Exception.Message)"
+    }
+    # Windows PowerShell 5.1 reports a null ExitCode for a -PassThru process waited on without -Wait unless its
+    # handle was opened before it exited (PowerShell #20400), so read it before the bounded wait.
+    $null = $proc.Handle
+    try {
+      if (-not $proc.WaitForExit(60000)) {
+        try { $proc.Kill() } catch { }
+        Stop-OmoInstall "$FilePath --version did not answer within 60 s (likely an antivirus scan holding a first run); wait for the scan to finish and install again"
+      }
+      $proc.WaitForExit()
+      if ($proc.ExitCode -ne 0) { Stop-OmoInstall "$FilePath --version failed (exit code $($proc.ExitCode))" }
+    } finally {
+      $proc.Dispose()
+    }
+  }
+
   $want = $Target
   if (-not $want) { $want = 'latest' }
   if ($want -cne 'latest' -and $want -cne 'beta' -and -not (Test-OmoVersion $want)) {
@@ -418,16 +439,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wP
 
     Write-OmoSay '  Verifying the binary (--version); a first run can pause for an antivirus scan'
     $versionOut = Join-Path $work 'version.txt'
-    try {
-      $proc = Start-Process -FilePath $exe -ArgumentList '--version' -NoNewWindow -PassThru -RedirectStandardOutput $versionOut
-    } catch {
-      Stop-OmoInstall "$exe --version failed to start: $($_.Exception.Message)"
-    }
-    if (-not $proc.WaitForExit(60000)) {
-      try { $proc.Kill() } catch { }
-      Stop-OmoInstall "$exe --version did not answer within 60 s (likely an antivirus scan holding a first run); wait for the scan to finish and install again"
-    }
-    if ($proc.ExitCode -ne 0) { Stop-OmoInstall "$exe --version failed (exit code $($proc.ExitCode))" }
+    Invoke-OmoVersionCheck $exe @('--version') $versionOut
     $firstVersionLine = @((Get-Content -LiteralPath $versionOut -ErrorAction SilentlyContinue))[0]
     if ($firstVersionLine) { Write-OmoSay "  $firstVersionLine" }
 
