@@ -3,8 +3,6 @@ import { createRequire } from "node:module"
 import { basename, dirname, join, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { log } from "@oh-my-opencode/utils/logger"
-
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
 import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
@@ -68,7 +66,8 @@ export type RpcSpawnRuntime = {
   // When omitted or unreadable, the parity check is skipped (candidates are accepted). It is also the
   // launched engine's version when the child runs the compiled engine or the rpc-entry fallback.
   readonly engineVersion?: string
-  // Diagnostics for rejected PATH/sibling candidates and a dropped --spawned-by. Defaults to the debug log.
+  // Diagnostics for rejected PATH/sibling candidates and a dropped --spawned-by. RpcProcessRunner routes them to
+  // its own onWarning, the adapter's notice sink; a direct caller that omits it gets none.
   readonly onWarning?: (message: string) => void
 }
 
@@ -164,8 +163,6 @@ function defaultRuntime(): RpcSpawnRuntime {
     parentEnv: process.env,
     resolveRpcEntry: resolveRpcEntrySpecifier,
     engineVersion: readRunningEngineVersion(),
-    // Production warnings go to the debug log, as the host path's spawnedBy drop does (#11352).
-    onWarning: (message) => log(message),
   }
 }
 
@@ -234,7 +231,8 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   const ancestryArgs = accepts && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
   // The host path logs its drop; this one names the launch target so a dropped ancestry is diagnosable (#11352).
   if (!accepts && spawnedBy !== undefined) {
-    const target = launcher !== null ? launcher.command : resolved.resolveRpcEntry()
+    // A Windows npm shim launches Node with the Senpi CLI as its first argument: name the CLI, whose version this is.
+    const target = launcher !== null ? (launcher.prefixArgs[0] ?? launcher.command) : resolved.resolveRpcEntry()
     resolved.onWarning?.(
       `senpi-task: launching ${target} without --spawned-by: its engine version (${engineVersion ?? "unknown"}) does not accept it`,
     )
