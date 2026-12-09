@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -255,7 +256,7 @@ test.each([
   },
 )
 
-test.each([
+test.skipIf(POSIX_WORKFLOW_ONLY).each([
   {
     version: "5.1.29",
     distTag: "",
