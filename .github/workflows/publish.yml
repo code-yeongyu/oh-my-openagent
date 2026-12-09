@@ -2281,7 +2281,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
-          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
         run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
 
       # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
@@ -2848,7 +2848,8 @@ jobs:
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The wait below has one 90-minute deadline; the margin covers checkout and setup.
+    # The wait below gives each package its own 90-minute budget and waits for all of them concurrently, so it
+    # ends within 90 minutes plus one 15 s probe; the margin covers checkout and setup.
     timeout-minutes: 105
     needs: [release-metadata, prepare-release-state, publish-main, publish-wrapper]
     # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
@@ -2876,10 +2877,11 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          # ONE 90-minute deadline shared by every package, probe time included (each probe is capped at
-          # 15 s): inside the job's 105-minute timeout, so a missing package fails with its name. npm's slow
-          # processing step lands at 55.3-56 min (#15400), which left a 60-minute deadline only ~5 min of headroom.
-          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+          # A 90-minute budget PER PACKAGE, probe time included (each probe is capped at 15 s), each on its own
+          # polling loop: a sibling whose probes hang cannot starve another package, and each package that runs
+          # out gets its own error naming it (#9778). The loops run concurrently, so the step stays inside the
+          # job's 105-minute timeout. npm's slow processing step lands at 55.3-56 min (#15400).
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
         run: |
           set -euo pipefail
           # npm answers every publish with 202 "being processed": 5.1.38's oh-my-openagent printed

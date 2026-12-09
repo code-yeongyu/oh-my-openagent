@@ -8,7 +8,7 @@ import {
 import { isOmoDeviceServiceEnabled, type OmoDeviceServiceConfigView } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentLogger } from "../../extension/types"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import { skipsDeviceService } from "./start-eligibility"
 export { isCi } from "./start-eligibility"
 
@@ -56,10 +56,14 @@ const startDefault =
     startAgentDirRegistrant({
       agentDir,
       stateDir: deviceServiceStateDir(),
-      version: createOmoNativeProductConfig().packageVersion,
+      version: OMO_SENPI_VERSION,
       onEvent: (event) => {
         if (event.kind === "register_failed")
           logger.warn("device service did not take this engine's agent dir", { reason: event.reason })
+        else if (event.kind === "status_watch_failed")
+          logger.warn("device service status stream failed; reconnecting", { reason: event.reason })
+        else if (event.kind === "watch_failed")
+          logger.warn("device service endpoint watch could not arm", { code: event.code })
       },
     })
 
