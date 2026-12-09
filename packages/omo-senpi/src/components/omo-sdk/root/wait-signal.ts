@@ -36,3 +36,21 @@ export const stoppedBy = (signal: AbortSignal): OmoFailure => ({
           next_action: OMO_CODE_REGISTRY.cancelled.next_action,
         },
 })
+
+// A read whose core takes neither option (contract/cancellation.ts ROOT_RACED_CALLS) is honoured on the answer (design lane
+// ruling (A)): the caller's signal or deadline answers cancelled or timeout at once, while the read, which changes
+// nothing, runs on until close() aborts it. Its late result and late rejection are both dropped here.
+export function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: CallOptions) => Promise<T> {
+  return (_input, options = {}) => {
+    const signal = waitSignal(options)
+    if (signal === undefined) return read()
+    const stopped = (): T => stoppedBy(signal) as T
+    if (signal.aborted) return Promise.resolve(stopped())
+    const reading = read()
+    reading.catch(() => undefined)
+    return Promise.race([
+      reading,
+      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
+    ])
+  }
+}
