@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
-import { parseSddl, runPowerShell } from "../../src/local-api/dacl.ts"
+import { parseSddl } from "../../src/local-api/dacl.ts"
 import { chooseInProcessPass } from "../../src/owner-only.ts"
 import {
   FfiCallError,
@@ -14,7 +14,7 @@ import {
 } from "../../src/release/windows-dacl-ffi.ts"
 import { aliasedDaclVerdict, verifyExactDacl, windowsOwnerOnlyPass } from "../../src/release/windows-dacl.ts"
 import { cleanup, freshStateDir } from "./support.ts"
-import { EVERYONE, icacls } from "./support-windows.ts"
+import { EVERYONE, icacls, runOwned } from "./support-windows.ts"
 
 afterEach(cleanup)
 
@@ -128,26 +128,14 @@ console.log(JSON.stringify({ ...verified, sddl: api === undefined ? "" : ffiRead
       expect(built.exitCode).toBe(0)
       const target = join(work, "target")
       mkdirSync(target)
-      const ran = await runPowerShell(
-        String.raw`
-$ErrorActionPreference = 'Stop'
-$secure = ConvertTo-SecureString $env:LA_PASSWORD -AsPlainText -Force
-$credential = New-Object System.Management.Automation.PSCredential(".\$env:LA_USER", $secure)
-$out = Join-Path $env:LA_WORK 'out.txt'
-$process = Start-Process -FilePath $env:LA_BINARY -ArgumentList ('"' + $env:LA_TARGET + '"') -Credential $credential -WorkingDirectory $env:LA_WORK -RedirectStandardOutput $out -Wait -PassThru -NoNewWindow
-Write-Output ("exit=" + $process.ExitCode)
-Get-Content -LiteralPath $out
-`,
-        { LA_USER: SECOND_USER, LA_PASSWORD: password, LA_WORK: work, LA_BINARY: binary, LA_TARGET: target },
-      )
+      const ran = await runOwned(binary, `"${target}"`, work, { name: SECOND_USER, password })
       try {
         // The target is readable by the standard user alone now, so its own run reports the DACL it read back.
-        const verified = JSON.parse(ran.out.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string; sddl?: string }
-        expect({
-          code: ran.code,
-          exit: ran.out.includes("exit=0"),
-          out: ran.out.includes("exit=0") ? "" : `${ran.out}${ran.err}`,
-        }).toEqual({ code: 0, exit: true, out: "" })
+        const verified = JSON.parse(ran.stdout.trim().split(/\r?\n/).at(-1) ?? "{}") as { sid?: string; sddl?: string }
+        expect({ exit: ran.exit, out: ran.exit === 0 ? "" : `${ran.stdout}${ran.stderr}` }).toEqual({
+          exit: 0,
+          out: "",
+        })
         expect(verified.sid).toMatch(/^S-1-5-21-/)
         expect(verified.sid).not.toBe(user.sid)
         const standard = parseSddl(verified.sddl ?? "")
