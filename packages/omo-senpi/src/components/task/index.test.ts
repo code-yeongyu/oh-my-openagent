@@ -217,7 +217,8 @@ describe("omo-senpi task component wiring", () => {
     expect(toolNames(pi)).toEqual([])
     expect(pi.commands).toEqual([])
     expect(pi.messageRenderers).toEqual([])
-    expect(pi.handlers).toEqual([])
+    // a member is still a task child: only the task.allowedProviders dispatch gate (omo#10378) is wired
+    expect(pi.handlers.map((handler) => handler.event)).toEqual(["before_provider_request"])
   })
 
   it("#given a fake ExtensionAPI boot #when the task component registers #then tools, commands, the completion renderer, and event handlers are wired", async () => {
@@ -255,6 +256,7 @@ describe("omo-senpi task component wiring", () => {
     const parentModeWakeEvents = ["session_start", "turn_start"]
     expect(pi.handlers.map((handler) => handler.event).sort()).toEqual(
       [
+        "before_provider_request",
         ...TASK_EVENTS,
         ...SKILL_INVOCATION_TRACKER_EVENTS,
         ...DAG_LIFECYCLE_EVENTS,
@@ -367,7 +369,7 @@ describe("omo-senpi task component wiring", () => {
 
     // then
     expect(pi.tools).toEqual([])
-    expect(pi.handlers.map((handler) => handler.event)).toEqual(["session_start"])
+    expect(pi.handlers.map((handler) => handler.event)).toEqual(["before_provider_request", "session_start"])
     expect(pi.messageRenderers).toEqual([])
     expect(logger.entries).toContainEqual({ level: "info", message: "omo-senpi task component disabled by flag" })
   })
@@ -644,7 +646,7 @@ describe("omo-senpi task component wiring", () => {
 
     // then no tools wired; only the unconditional hygiene sweep handler remains
     expect(pi.tools).toEqual([])
-    expect(pi.handlers.map((handler) => handler.event)).toEqual(["session_start"])
+    expect(pi.handlers.map((handler) => handler.event)).toEqual(["before_provider_request", "session_start"])
     const skipWarnings = logger.entries.filter(
       (entry) => entry.level === "warn" && entry.message.includes("missing ExtensionAPI capabilities"),
     )

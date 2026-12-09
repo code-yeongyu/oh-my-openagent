@@ -1,9 +1,12 @@
 import type { ResourceLoader, SettingsManager } from "@code-yeongyu/senpi"
 
 import { senpiBarrel } from "../../lazy/senpi-barrel"
+import { refuseUnlistedProviderRequest } from "../../provider-request-gate"
 
 export type ChildResourceLoaderOptions = {
   readonly onProviderRequest?: () => void
+  // omo.json task.allowedProviders, read at every provider request this child sends (omo#10378).
+  readonly allowedProviders?: () => readonly string[] | undefined
   readonly cwd: string
   readonly agentDir?: string
   readonly settingsManager: SettingsManager
@@ -27,12 +30,13 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    ...(options.onProviderRequest === undefined
+    ...(options.onProviderRequest === undefined && options.allowedProviders === undefined
       ? {}
       : {
           extensionFactories: [
             (pi) => {
-              pi.on("before_provider_request", () => {
+              pi.on("before_provider_request", (event) => {
+                refuseUnlistedProviderRequest(event, options.allowedProviders?.())
                 options.onProviderRequest?.()
               })
             },

@@ -25,6 +25,7 @@ export type BuildChildSessionOptionsInput = {
   readonly sessionManager: SessionManager
   readonly sharedParentTools: readonly ToolDefinition[]
   readonly uiOnlyToolNames: readonly string[]
+  readonly allowedProviders?: () => readonly string[] | undefined
 }
 
 /**
@@ -142,6 +143,7 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
     sessionManager,
     resourceLoader: createChildResourceLoader({
       ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
+      ...(input.allowedProviders === undefined ? {} : { allowedProviders: input.allowedProviders }),
       cwd: spec.cwd,
       settingsManager,
       ...(spec.agentDir === undefined ? {} : { agentDir: spec.agentDir }),

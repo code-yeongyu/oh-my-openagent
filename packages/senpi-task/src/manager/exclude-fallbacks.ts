@@ -9,7 +9,7 @@ export type ExcludedModelPatterns = readonly string[] | (() => readonly string[]
 /** omo.json `task.allowedProviders` (omo#10378), or a getter read at every launch; undefined allows every provider. */
 export type AllowedProviders = readonly string[] | (() => readonly string[] | undefined) | undefined
 
-export const currentList = (list: ExcludedModelPatterns | AllowedProviders): readonly string[] | undefined =>
+const currentList = (list: ExcludedModelPatterns | AllowedProviders): readonly string[] | undefined =>
   typeof list === "function" ? list() : list
 
 /**

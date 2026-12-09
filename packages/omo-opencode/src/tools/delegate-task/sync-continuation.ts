@@ -18,7 +18,6 @@ import { resolveMetadataModel } from "./resolve-metadata-model"
 import { log } from "../../shared/logger"
 import { cancelSyncSessionDeletion, scheduleSyncSessionDeletion } from "./sync-session-cleanup"
 import { formatDeletedSyncSessionError, isSyncSessionDeleted } from "./sync-session-existence"
-import { gateDelegatedRoute } from "../../shared/delegation-allowed-providers"
 
 type ResumeModel = { providerID: string; modelID: string }
 
@@ -140,11 +139,6 @@ export async function executeSyncContinuation(
     resumeVariant = resumeContext.resumeVariant
     anchorMessageCount = resumeContext.anchorMessageCount
     anchorMessageID = resumeContext.anchorMessageID
-
-    // omo#10378: the continued child resends its recorded model, so hold it to the current task.allowedProviders;
-    // a resume model this code cannot recover would ride a route it cannot prove and is refused too.
-    const routeGate = gateDelegatedRoute(resumeModel, undefined, executorCtx.allowedProviders)
-    if (!routeGate.ok) throw new Error(routeGate.error)
 
     const resumeModelForMetadata =
       resumeModel && resumeVariant !== undefined ? { ...resumeModel, variant: resumeVariant } : resumeModel

@@ -7,24 +7,7 @@ import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../shared/model-resolver"
 import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
-import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
-import type { HookDeps } from "./types"
-import { subagentSessions } from "../../features/claude-code-session-state"
-
-/**
- * A session task.allowedProviders governs: a delegated child for its whole life. The bootstrap alone is not enough,
- * because it is cleared once the child's first prompt is persisted.
- */
-export function isDelegatedChildSession(sessionID: string): boolean {
-  return subagentSessions.has(sessionID) || getDelegatedChildSessionBootstrap(sessionID) !== undefined
-}
-
-/** omo.json `task.allowedProviders` in force now: the live reader when the hook has one, else the startup snapshot. */
-export function allowedProvidersInForce(
-  deps: Pick<HookDeps, "currentAllowedProviders" | "pluginConfig">,
-): readonly string[] | undefined {
-  return deps.currentAllowedProviders ? deps.currentAllowedProviders() : deps.pluginConfig?.task?.allowedProviders
-}
+import { allowedFallbackModels, allowedProvidersForSession } from "../../shared/delegation-allowed-providers"
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -35,11 +18,10 @@ export function getFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig | undefined,
-  allowedProviders: readonly string[] | undefined = pluginConfig?.task?.allowedProviders,
 ): string[] {
   if (!pluginConfig) return []
 
-  const raw = getRawFallbackModelsForSession(sessionID, agent, pluginConfig, allowedProviders)
+  const raw = getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
   return flattenToFallbackModelStrings(raw) ?? []
 }
 
@@ -52,23 +34,20 @@ export function getRawFallbackModels(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig | undefined,
-  allowedProviders: readonly string[] | undefined = pluginConfig?.task?.allowedProviders,
 ): (string | FallbackModelObject)[] | undefined {
   if (!pluginConfig) return undefined
-  return getRawFallbackModelsForSession(sessionID, agent, pluginConfig, allowedProviders)
+  return getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
 }
 
-// omo#10378: a delegated child's runtime fallback is held to task.allowedProviders like its first route, so a
-// configured fallback can never move it to an unlisted provider.
+// omo#10378: a delegated child's fallback is chosen among the providers task.allowedProviders lists now, so a chain
+// never offers one the dispatch gate would refuse.
 function getRawFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig,
-  allowed: readonly string[] | undefined,
 ): (string | FallbackModelObject)[] | undefined {
   const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
-  if (models === undefined || allowed === undefined || !isDelegatedChildSession(sessionID)) return models
-  return allowedFallbackModels(models, allowed)
+  return models === undefined ? models : allowedFallbackModels(models, allowedProvidersForSession(sessionID))
 }
 
 function configuredFallbackModelsForSession(

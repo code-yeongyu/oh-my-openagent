@@ -11,7 +11,7 @@ import {
   containsErrorContent,
 } from "./error-classifier"
 import { canPrepareFallback, createFallbackState } from "./fallback-state"
-import { allowedProvidersInForce, getFallbackModelsForSession } from "./fallback-models"
+import { getFallbackModelsForSession } from "./fallback-models"
 import { resolveFallbackBootstrapModel } from "./fallback-bootstrap-model"
 import { dispatchFallbackRetry } from "./fallback-retry-dispatcher"
 import { hasVisibleAssistantResponse } from "./visible-assistant-response"
@@ -159,12 +159,7 @@ export function createMessageUpdateHandler(deps: HookDeps, helpers: AutoRetryHel
           sessionID,
           model,
         })
-        const availableModels = getFallbackModelsForSession(
-          sessionID,
-          resolvedAgent,
-          pluginConfig,
-          allowedProvidersInForce(deps),
-        )
+        const availableModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
         if (!canPrepareFallback(state, availableModels, deps.config, model)) {
           log(`[${HOOK_NAME}] fallback exhausted; leaving native retry running (fallback-exhausted-no-abort)`, {
             sessionID,
@@ -216,12 +211,7 @@ export function createMessageUpdateHandler(deps: HookDeps, helpers: AutoRetryHel
         )
       }
 
-      const fallbackModels = getFallbackModelsForSession(
-        sessionID,
-        resolvedAgent,
-        pluginConfig,
-        allowedProvidersInForce(deps),
-      )
+      const fallbackModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
 
       if (fallbackModels.length === 0) {
         if (subagentSessions.has(sessionID) && classifyErrorType(error) === "quota_exceeded") {

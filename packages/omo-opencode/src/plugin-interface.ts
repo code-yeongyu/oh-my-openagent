@@ -22,6 +22,8 @@ import type { NativePromptContext } from "./agents/native-prompt-frame"
 import { toolPromptSnippet } from "./agents/native-tool-snippet"
 import { createSessionToolPermissionLookup } from "./plugin/session-tool-permissions"
 import { rebaseSisyphusRuntimePrompt } from "./agents/sisyphus-runtime-prompt-reconciler"
+import { loadPluginConfig } from "./plugin-config"
+import { assertDispatchAllowed, setAllowedProvidersReader } from "./shared/delegation-allowed-providers"
 
 export function createPluginInterface(args: {
   ctx: PluginContext
@@ -41,6 +43,7 @@ export function createPluginInterface(args: {
     Object.entries(tools).map(([name, definition]) => [name, toolPromptSnippet(definition.description)]),
   )
   const sessionToolPermissions = createSessionToolPermissionLookup(ctx)
+  setAllowedProvidersReader(() => loadPluginConfig(ctx.directory, process.env).task?.allowedProviders)
   const handleEvent = createEventHandler({
     ctx,
     pluginConfig,
@@ -54,6 +57,7 @@ export function createPluginInterface(args: {
 
     "chat.params": async (input: unknown, output: unknown) => {
       const chatParamsInput = input as {
+        sessionID?: unknown
         agent?: string | { name?: string }
         model?: { providerID?: unknown; modelID?: unknown; id?: unknown }
         message?: { variant?: string }
@@ -62,6 +66,13 @@ export function createPluginInterface(args: {
       const providerID = chatParamsInput.model?.providerID
       const rawModelID = chatParamsInput.model?.modelID ?? chatParamsInput.model?.id
       const modelID = typeof rawModelID === "string" ? rawModelID : undefined
+      if (typeof chatParamsInput.sessionID === "string") {
+        await assertDispatchAllowed(ctx.client, {
+          sessionID: chatParamsInput.sessionID,
+          providerID: typeof providerID === "string" ? providerID : "",
+          modelID: modelID ?? "",
+        })
+      }
       if (chatParamsInput.message && typeof providerID === "string" && modelID !== undefined) {
         applyAgentVariant(pluginConfig, agentName, chatParamsInput.message, { providerID, modelID })
       }

@@ -24,8 +24,6 @@ export interface ExecutorContext {
   onSyncSessionCreated?: (event: { sessionID: string; parentID: string; title: string }) => Promise<void>
   syncPollTimeoutMs?: number
   taskCleanupDelayMs?: number
-  /** omo.json `task.allowedProviders` in force for this call (omo#10378); unset means unrestricted. */
-  allowedProviders?: readonly string[]
 }
 
 export interface ParentContext {

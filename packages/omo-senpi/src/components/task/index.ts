@@ -53,6 +53,7 @@ import { createTaskStatusUi } from "./status-ui"
 import { missingTaskCapabilities } from "./surface"
 import { createTaskSkillLoader } from "./task-skill-loader"
 import { registerWorkpoolTool } from "./workpool-tool"
+import { registerDelegatedProviderGate } from "./delegated-provider-gate"
 
 const TASK_ENABLED_FLAG = "omo-task"
 
@@ -74,6 +75,18 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
   return {
     name: "task",
     async register(pi: SenpiExtensionAPI, ctx: ComponentContext): Promise<void> {
+      const cwd = options.resolveCwd?.() ?? sessionCwd(pi)
+      const loaded = loadConfig({ cwd })
+      const getLiveOmoConfig = createLiveConfigProvider({
+        cwd,
+        loadConfig,
+        initialResult: loaded,
+        logger: ctx.logger,
+      })
+      // Before every gate below: a DAG child, a team member and a session with the task engine off are task
+      // children all the same, and task.allowedProviders holds each of their provider requests (omo#10378).
+      registerDelegatedProviderGate(pi, getLiveOmoConfig)
+
       // One extension set serves every session of the shared daemon, so the component gates itself
       // on what THIS session is. A DAG child never boots a task engine (parity with the per-child
       // launch, which drops omo's own `-e` entry for DAG-owned children) and a team member gets the
@@ -103,16 +116,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       // this bundle's dynamic import alive through minification and covers a standalone load.
       await loadPiTui()
 
-      const cwd = options.resolveCwd?.() ?? sessionCwd(pi)
-      const loaded = loadConfig({ cwd })
       const loadSkills = options.loadSkills ?? createTaskSkillLoader({ logger: ctx.logger })
-
-      const getLiveOmoConfig = createLiveConfigProvider({
-        cwd,
-        loadConfig,
-        initialResult: loaded,
-        logger: ctx.logger,
-      })
 
       const engine = composeTaskEngine({
         pi,

@@ -56,8 +56,9 @@ export interface RunnerBuildContext {
   // omo.json exclude_models: an in-process child respawned or resumed on an excluded model fails
   // model_unavailable instead of running it. Read at every launch, so a mid-session edit applies.
   readonly excludeModels?: () => readonly string[] | undefined
-  // omo.json task.allowedProviders (omo#10378): every start, respawn and resume of a child, in process or as its own
-  // process, is refused outside the listed providers, and its fallback chain is cut to them. Read at every launch.
+  // omo.json task.allowedProviders (omo#10378): every provider request an in-process child sends is refused outside the
+  // list read at that request (a process child runs omo, whose own gate does the same), and fallback chains are cut
+  // to the listed providers at every launch so a child never falls back onto a refused one.
   readonly allowedProviders?: () => readonly string[] | undefined
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
@@ -85,12 +86,12 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     depthPolicy: { maxDepth: Math.max(build.settings.max_depth + 1, 1) },
     ...(build.kernelToolBindings === undefined ? {} : { kernelToolBindings: build.kernelToolBindings }),
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
+    ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
     () => build.runtime.projectTrusted(),
     () => build.excludeModels?.(),
-    () => build.allowedProviders?.(),
   )
   return withoutExcludedFallbacks(
     createInProcessManagedRunner(inProcess, context),
@@ -225,14 +226,9 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
 export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunner | RpcProcessRunner {
   const inheritedExtensions = parseExtensionEntries(process.argv)
   const modelAdmission =
-    build.excludeModels === undefined && build.allowedProviders === undefined
+    build.excludeModels === undefined
       ? {}
-      : {
-          modelAdmission: createRpcModelAdmission({
-            ...(build.excludeModels === undefined ? {} : { excludeModels: build.excludeModels }),
-            ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
-          }),
-        }
+      : { modelAdmission: createRpcModelAdmission({ excludeModels: build.excludeModels }) }
   const parentLink = {
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
     ...(build.parentPermission === undefined ? {} : { parentPermission: build.parentPermission }),

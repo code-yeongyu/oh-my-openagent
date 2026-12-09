@@ -1,8 +1,42 @@
 import { allowedProvidersRefusal, disallowedProvider, isProviderAllowed } from "@oh-my-opencode/omo-config-core"
 
 import type { FallbackModelObject } from "../config/schema/fallback-models"
+import { isKnownDelegatedChild, resolveDelegatingParent } from "./delegated-session-links"
 import type { DelegatedModelConfig } from "./model-resolution-types"
 import type { FallbackEntry } from "./model-requirements"
+
+// omo.json `task.allowedProviders` read at the moment it is needed; the plugin points this at its live config loader.
+let readAllowedProviders: () => readonly string[] | undefined = () => undefined
+
+export function setAllowedProvidersReader(reader: () => readonly string[] | undefined): void {
+  readAllowedProviders = reader
+}
+
+export function liveAllowedProviders(): readonly string[] | undefined {
+  return readAllowedProviders()
+}
+
+/** The live allowlist when the session is a known delegated child, so a fallback is chosen among listed providers. */
+export function allowedProvidersForSession(sessionID: string): readonly string[] | undefined {
+  return isKnownDelegatedChild(sessionID) ? readAllowedProviders() : undefined
+}
+
+/**
+ * The one enforcement point (omo#10378): OpenCode runs `chat.params` before every model request of every session, so a
+ * delegated child's first prompt, `task_id` continuation, runtime-fallback retry, model-fallback switch and background
+ * retry all pass here, and each is held to the list read now. A refusal throws, which fails the request before it is
+ * sent. A session whose parent cannot be read is refused too while the allowlist is set.
+ */
+export async function assertDispatchAllowed(
+  client: Parameters<typeof resolveDelegatingParent>[0],
+  dispatch: { readonly sessionID: string; readonly providerID: string; readonly modelID: string },
+): Promise<void> {
+  const allowed = readAllowedProviders()
+  if (allowed === undefined) return
+  if ((await resolveDelegatingParent(client, dispatch.sessionID)) === null) return
+  const selector = `${dispatch.providerID}/${dispatch.modelID}`
+  if (disallowedProvider(selector, allowed) !== undefined) throw new Error(allowedProvidersRefusal(selector, allowed))
+}
 
 export type DelegatedRouteGate =
   | { readonly ok: true; readonly fallbackChain: FallbackEntry[] | undefined }

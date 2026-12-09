@@ -1,7 +1,7 @@
 import type { AutoRetryDispatchOutcome, FallbackState, HookDeps, RuntimeFallbackTimeout } from "./types"
 import { COMPACTION_WATCHDOG_BUDGET_MS, HOOK_NAME } from "./constants"
 import { log } from "../../shared/logger"
-import { allowedProvidersInForce, getFallbackModelsForSession } from "./fallback-models"
+import { getFallbackModelsForSession } from "./fallback-models"
 import { canPrepareFallback, prepareFallback } from "./fallback-state"
 import { restoreFallbackState, snapshotFallbackState } from "./fallback-state-snapshot"
 import { subagentSessions } from "../../features/claude-code-session-state"
@@ -197,12 +197,7 @@ export function createFallbackTimeoutHelpers(
         log(`[${HOOK_NAME}] Overriding in-flight retry due to session timeout`, { sessionID })
       }
 
-      const fallbackModels = getFallbackModelsForSession(
-        sessionID,
-        effectiveResolvedAgent,
-        pluginConfig,
-        allowedProvidersInForce(deps),
-      )
+      const fallbackModels = getFallbackModelsForSession(sessionID, effectiveResolvedAgent, pluginConfig)
       if (!canPrepareFallback(state, fallbackModels, config)) {
         // A timeout outside compaction is a deliberate wedge return: the stream
         // is considered stuck, so abort to return control to the user even when

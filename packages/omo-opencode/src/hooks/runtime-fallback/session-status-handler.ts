@@ -4,7 +4,7 @@ import { HOOK_NAME, RETRYABLE_ERROR_PATTERNS } from "./constants"
 import { log } from "../../shared/logger"
 import { extractAutoRetrySignal } from "./error-classifier"
 import { canPrepareFallback, createFallbackState } from "./fallback-state"
-import { allowedProvidersInForce, getFallbackModelsForSession } from "./fallback-models"
+import { getFallbackModelsForSession } from "./fallback-models"
 import { normalizeRetryStatusMessage, extractRetryAttempt } from "../../shared/retry-status-utils"
 import { resolveFallbackBootstrapModel } from "./fallback-bootstrap-model"
 import { dispatchFallbackRetry } from "./fallback-retry-dispatcher"
@@ -95,12 +95,7 @@ export function createSessionStatusHandler(
         })
         const state = sessionStates.get(sessionID)
         const resolvedAgentForAbort = await helpers.resolveAgentForSessionFromContext(sessionID, agent)
-        const availableModels = getFallbackModelsForSession(
-          sessionID,
-          resolvedAgentForAbort,
-          pluginConfig,
-          allowedProvidersInForce(deps),
-        )
+        const availableModels = getFallbackModelsForSession(sessionID, resolvedAgentForAbort, pluginConfig)
         if (!canPrepareFallback(state, availableModels, deps.config, model)) {
           log(`[${HOOK_NAME}] fallback exhausted; leaving native retry running (fallback-exhausted-no-abort)`, {
             sessionID,
@@ -120,12 +115,7 @@ export function createSessionStatusHandler(
     }
 
     const resolvedAgent = await helpers.resolveAgentForSessionFromContext(sessionID, agent)
-    const fallbackModels = getFallbackModelsForSession(
-      sessionID,
-      resolvedAgent,
-      pluginConfig,
-      allowedProvidersInForce(deps),
-    )
+    const fallbackModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
     if (fallbackModels.length === 0) {
       if (!sessionStates.has(sessionID)) {
         sessionStatusRetryKeys.delete(sessionID)

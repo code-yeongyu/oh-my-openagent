@@ -76,7 +76,6 @@ export function createRuntimeFallbackHook(
     internallyAbortedSessions: new Set(),
     fallbackExhaustionToastStates: new Map(),
     deferredSessionErrors: new Map(),
-    ...(options?.loadAllowedProviders === undefined ? {} : { currentAllowedProviders: options.loadAllowedProviders }),
   }
 
   const helpers = factories.createAutoRetryHelpers(deps)

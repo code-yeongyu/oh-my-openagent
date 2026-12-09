@@ -1,18 +1,19 @@
 import { describe, expect, test } from "bun:test"
 
-import { ModelRegistry, ModelRuntime } from "@code-yeongyu/senpi"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
-import { RunnerError } from "../runners/in-process/runner-error"
-import type { ChildSpec } from "../runners/in-process"
-import { createRpcModelAdmission } from "../runners/rpc/model-admission"
-import type { RpcRunnerSpec } from "../runners/types"
+import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
+
+import { InProcessRunner, type ChildSpec } from "../runners/in-process"
 import { withoutExcludedFallbacks, withoutExcludedSelectors } from "./exclude-fallbacks"
-import { createParentRegistrySessionContext, resolveResumeContext } from "./parent-registry-context"
 import { createInProcessManagedRunner } from "./runner"
 import type { ManagedStartSpec } from "./types"
 
-// omo#10378: task.allowedProviders is enforced fail closed at the last gate of every child launch - an in-process start
-// and resume, a process admission - and a persisted fallback chain is cut to the listed providers.
+// omo#10378: an in-process child's every provider request - its first prompt, a task_send follow-up to the resident
+// session, an in-session fallback - passes its own loader's `before_provider_request`, which holds it to the
+// task.allowedProviders read at that request; a persisted fallback chain is cut to the listed providers.
 
 const ALLOWED = ["opencodex"]
 
@@ -29,78 +30,77 @@ function spec(overrides: Partial<ManagedStartSpec> = {}): ManagedStartSpec {
   }
 }
 
-function registry(): ModelRegistry {
-  const live = new ModelRegistry(ModelRuntime.createSync())
-  for (const provider of ["opencodex", "opengateway"]) {
-    live.registerProvider(provider, {
-      name: provider,
-      baseUrl: `file://${provider}`,
-      apiKey: "mock",
-      api: "openai-completions",
-      models: [
-        {
-          id: "deepseek/deepseek-v4-pro",
-          name: "DeepSeek",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 16_000,
-          maxTokens: 4096,
-        },
-      ],
+async function childProviderRequestHandlers(allowed: () => readonly string[] | undefined) {
+  const dir = mkdtempSync(join(tmpdir(), "senpi-task-provider-gate-"))
+  const stopped = new Error("stop once the session options are built")
+  let captured: CreateAgentSessionOptions | undefined
+  const runner = new InProcessRunner({
+    allowedProviders: allowed,
+    createSession: async (options) => {
+      captured = options
+      throw stopped
+    },
+  })
+  await runner
+    .start({
+      taskId: "st_child",
+      cwd: dir,
+      sessionDir: join(dir, "sessions"),
+      agentDir: join(dir, "agent"),
+      prompt: "work",
+      depth: 1,
+      parentSessionId: "parent",
+      rootSessionId: "parent",
     })
-  }
-  return live
+    .catch(() => undefined)
+  rmSync(dir, { recursive: true, force: true })
+  const loader = captured?.resourceLoader
+  if (loader === undefined) throw new Error("the child session was not built")
+  await loader.reload()
+  // Only the child loader's own inline extension: the engine builtins need a live session.
+  return loader
+    .getExtensions()
+    .extensions.filter((extension) => extension.path.startsWith("<inline:"))
+    .flatMap((extension) => extension.handlers.get("before_provider_request") ?? [])
 }
 
-const refusal = (run: () => unknown): string => {
+async function requestOutcome(
+  handlers: readonly ((event: unknown, ctx: unknown) => unknown)[],
+  model?: { provider: string; id: string },
+): Promise<string> {
   try {
-    run()
+    for (const handler of handlers)
+      await handler({ type: "before_provider_request", payload: {}, ...(model === undefined ? {} : { model }) }, {})
+    return "sent"
   } catch (error) {
-    if (error instanceof RunnerError) return error.message
-    throw error
+    return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
   }
-  return ""
 }
 
-describe("in-process start and resume", () => {
-  const provide = createParentRegistrySessionContext(
-    registry,
-    () => undefined,
-    () => undefined,
-    () => ALLOWED,
-  )
+describe("in-process child dispatch gate", () => {
+  test("#given a resident child #when the allowlist narrows between two requests #then the next request is refused with the engine's refusal error", async () => {
+    // given
+    let allowed: readonly string[] | undefined = ["opencodex", "opengateway"]
+    const handlers = await childProviderRequestHandlers(() => allowed)
+    const unlisted = { provider: "opengateway", id: "deepseek/deepseek-v4-pro" }
+    expect(await requestOutcome(handlers, unlisted)).toBe("sent")
 
-  test("#given an unlisted provider #when the child starts #then it is refused naming the provider, model and setting", () => {
-    const message = refusal(() => provide(spec({ model: "opengateway/deepseek/deepseek-v4-pro:high" })))
-    expect(message).toContain('"opengateway"')
-    expect(message).toContain("opengateway/deepseek/deepseek-v4-pro")
-    expect(message).toContain("task.allowedProviders")
+    // when
+    allowed = ["opencodex"]
+    const outcome = await requestOutcome(handlers, unlisted)
+
+    // then
+    expect(outcome).toStartWith("ProviderRequestRefusedError: ")
+    expect(outcome).toContain('"opengateway"')
+    expect(outcome).toContain("task.allowedProviders")
+    expect(await requestOutcome(handlers, { provider: "opencodex", id: "glm-5.3" })).toBe("sent")
   })
 
-  test("#given no model at all #when the child starts #then it is refused: the settings default is no proven route", () => {
-    expect(refusal(() => provide(spec()))).toContain("task.allowedProviders")
-  })
-
-  test("#given a listed provider #when the child starts #then it runs; with no allowlist nothing changes", () => {
-    expect(() => provide(spec({ model: "opencodex/deepseek/deepseek-v4-pro" }))).not.toThrow()
-    expect(() =>
-      createParentRegistrySessionContext(registry)(spec({ model: "opengateway/deepseek/deepseek-v4-pro" })),
-    ).not.toThrow()
-  })
-
-  test("#given a resumed child persisted on an unlisted provider #when resumed #then it is refused", () => {
-    const resumed = spec({
-      resolvedModel: {
-        source: "category",
-        provider: "opengateway",
-        model_id: "deepseek/deepseek-v4-pro",
-        display: "opengateway/deepseek/deepseek-v4-pro",
-      },
-    })
-    const refused = resolveResumeContext(registry, resumed, undefined, ALLOWED)
-    expect(refused.ok ? "" : refused.reason).toContain("task.allowedProviders")
-    expect(resolveResumeContext(registry, resumed).ok).toBe(true)
+  test("#given an allowlist #when a request names no model #then it is refused; with no allowlist it is sent", async () => {
+    expect(await requestOutcome(await childProviderRequestHandlers(() => ["opencodex"]))).toStartWith(
+      "ProviderRequestRefusedError: ",
+    )
+    expect(await requestOutcome(await childProviderRequestHandlers(() => undefined))).toBe("sent")
   })
 })
 
@@ -137,31 +137,5 @@ describe("fallback chains", () => {
         ALLOWED,
       ),
     ).toEqual(["opencodex/glm-5.3"])
-  })
-})
-
-describe("process admission", () => {
-  const rpcSpec = (model?: string): RpcRunnerSpec => ({
-    task_id: "st_child",
-    cwd: "/tmp/project",
-    state_dir: "/tmp/state",
-    prompt: "",
-    ...(model === undefined ? {} : { model }),
-  })
-  const neverProbed = () => Promise.reject(new Error("an unlisted provider must be refused before any probe"))
-
-  test("#given an unlisted provider or no model #when admitted #then it is refused before any probe", async () => {
-    const admit = createRpcModelAdmission({
-      allowedProviders: () => ALLOWED,
-      probe: neverProbed,
-    })
-    await expect(admit(rpcSpec("opengateway/deepseek/deepseek-v4-pro:high"))).rejects.toMatchObject({
-      failure: { kind: "model_unavailable" },
-    })
-    await expect(admit(rpcSpec())).rejects.toMatchObject({ failure: { kind: "model_unavailable" } })
-  })
-
-  test("#given no allowlist and no model #when admitted #then it passes as today", async () => {
-    await expect(createRpcModelAdmission({ probe: neverProbed })(rpcSpec())).resolves.toBeUndefined()
   })
 })

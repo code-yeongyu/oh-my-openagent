@@ -135,26 +135,14 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
 
       const parentContext = await resolveParentContext(ctx, options.client)
 
-      const currentModelConfig = options.loadCurrentModelConfig?.()
-      // omo#10378: task.allowedProviders, read live like the model config, gates every route below, continuations included.
-      const allowedProviders =
-        currentModelConfig === undefined ? options.allowedProviders : currentModelConfig.task?.allowedProviders
-
       if (delegateTaskArgs.task_id) {
-        const continuationOptions = { ...options, allowedProviders }
         if (runInBackground) {
-          return executeBackgroundContinuation(
-            delegateTaskArgs,
-            ctx,
-            continuationOptions,
-            parentContext,
-            continuationSystemContent,
-          )
+          return executeBackgroundContinuation(delegateTaskArgs, ctx, options, parentContext, continuationSystemContent)
         }
         return executeSyncContinuation(
           delegateTaskArgs,
           ctx,
-          continuationOptions,
+          options,
           parentContext,
           undefined,
           continuationSystemContent,
@@ -178,6 +166,11 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         ? `${parentContext.model.providerID}/${parentContext.model.modelID}`
         : undefined
 
+      const currentModelConfig = options.loadCurrentModelConfig?.()
+      // omo#10378: task.allowedProviders, read live like the model config, picks the new route below; continuations and
+      // fallbacks are held to it where every request is dispatched (the chat.params gate).
+      const allowedProviders =
+        currentModelConfig === undefined ? options.allowedProviders : currentModelConfig.task?.allowedProviders
       const modelOptions =
         currentModelConfig === undefined
           ? options
