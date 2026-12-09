@@ -1,9 +1,14 @@
-import { deviceListing, type DeviceListing } from "@oh-my-opencode/thread-address-core"
+import {
+  deviceListing,
+  deviceListingCause,
+  type DeviceListing,
+  type ListingCause,
+} from "@oh-my-opencode/thread-address-core"
 import type { RemoteClient, RemoteFailure } from "../../remote"
 import type { ThreadToolFailure } from "../errors"
 import { remoteReady } from "../remote/remote-ops"
-import { deviceListing as oneDeviceListing } from "../remote/address-book"
-import type { RemoteDevice, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
+import { deviceListing as oneDeviceListing, relayNotSetUp } from "../remote/address-book"
+import type { HolderMemory, RemoteDevice, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 
 const LOCAL_ONLY = "local"
 
@@ -66,9 +71,16 @@ function onAccount(
  */
 export async function accountState(
   client: RemoteClient,
-): Promise<{ readonly state: string; readonly here: string | null } | RemoteFailure> {
+): Promise<{ readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure> {
   const status = await client.service.status()
-  return status.kind === "error" ? status : { state: status.value.state, here: status.value.device?.id ?? null }
+  if (status.kind === "error") return status
+  // omo#15863: why a sign_in_required service asks for sign-in, when it said (a 0.1.31+ service, asked by status.get).
+  const reason = status.value.detail?.sign_in_reason
+  return {
+    state: status.value.state,
+    here: status.value.device?.id ?? null,
+    ...(reason === undefined ? {} : { signInReason: reason }),
+  }
 }
 
 /** The account in one read: this device, its roster, the listing rows of devices still on it, each device's listing. */
@@ -81,14 +93,17 @@ export type Account = {
   readonly rows: readonly RemoteSessionRow[]
   readonly incomplete: readonly string[]
   readonly listingOf: (device: string) => DeviceListing
+  /** Why the device's listing is `incomplete` this round (#15258); undefined for a device listed in full or offline. */
+  readonly listingCauseOf: (device: string) => ListingCause | undefined
   /** The device an earlier round listed `id` on (a thread id or listing key), when that device missed this round. */
   readonly missedHolder: (id: string) => string | undefined
+  /**
+   * The row an earlier round (this process or, through `RemoteThreadSurface.lastHolders`, an earlier one) listed `id` on
+   * another device, when that device did not list in full this round: offline with its rows dropped, missed, or gone from
+   * the roster (#15277). A device that listed in full without `id` no longer holds it, so it answers undefined.
+   */
+  readonly lastHolder: (id: string) => RemoteSessionRow | undefined
 }
-
-/** Device-service states in which no relay is set up for this account: a local address miss stays a local miss. */
-const NOT_SET_UP: ReadonlySet<string> = new Set(["not_configured", "disabled", "signed_out", "sign_in_required"])
-const notSetUp = (state: unknown): boolean =>
-  state === undefined || (typeof state === "string" && NOT_SET_UP.has(state))
 
 export type AccountRead =
   | { readonly kind: "account"; readonly account: Account }
@@ -97,34 +112,57 @@ export type AccountRead =
   /** A configured relay that is failing, or a plan without one: answered before not_found. */
   | { readonly kind: "unavailable"; readonly error: ThreadToolFailure }
 
-// The device each thread id (durable id and listing key) was last listed on, per sessions port, so a thread whose device
-// misses one round is still tied to it (#14172). A name is never remembered: names change. Bounded; the id listed longest
-// ago leaves first.
+// The row each thread id (durable id and listing key) was last listed on, per sessions port, so a thread whose device
+// misses one round, or whose rows later leave the listing, is still tied to it (#14172, #15277). A name is never
+// remembered: names change. Bounded; the id listed longest ago leaves first. A port whose surface carries `lastHolders`
+// starts from the rows an earlier process saved, and saves again whenever an id moves to another device or session.
 const LAST_LISTED_MAX = 4096
-const lastListed = new WeakMap<object, Map<string, string>>()
+const lastListed = new WeakMap<object, Promise<Map<string, RemoteSessionRow>>>()
+
+const rowIds = (row: RemoteSessionRow): readonly string[] =>
+  [...new Set([row.durable_id ?? "", row.session_id])].filter((id) => id.length > 0)
+
+// One load per port, shared by every resolution that starts before it settles.
+function memoryOf(port: object, saved: HolderMemory | undefined): Promise<Map<string, RemoteSessionRow>> {
+  const known = lastListed.get(port)
+  if (known !== undefined) return known
+  const loading = (saved?.load() ?? Promise.resolve([])).then((rows) => {
+    const ids = new Map<string, RemoteSessionRow>()
+    for (const row of rows) for (const id of rowIds(row)) ids.set(id, row)
+    return ids
+  })
+  lastListed.set(port, loading)
+  return loading
+}
 
 // Updates the memory in place and returns how it read BEFORE this round: only the entries this round overwrote, added or
 // evicted are kept aside, so a resolution never copies the whole map.
-function remember(port: object, rows: readonly RemoteSessionRow[]): (id: string) => string | undefined {
-  const ids = lastListed.get(port) ?? new Map<string, string>()
-  lastListed.set(port, ids)
+async function remember(
+  port: object,
+  rows: readonly RemoteSessionRow[],
+  saved: HolderMemory | undefined,
+): Promise<{ readonly before: (id: string) => string | undefined; readonly now: Map<string, RemoteSessionRow> }> {
+  const ids = await memoryOf(port, saved)
   const before = new Map<string, string | undefined>()
+  let moved = false
   const keep = (id: string) => {
-    if (!before.has(id)) before.set(id, ids.get(id))
+    if (!before.has(id)) before.set(id, ids.get(id)?.device)
   }
   for (const row of rows)
-    for (const id of new Set([row.durable_id ?? "", row.session_id])) {
-      if (id.length === 0) continue
+    for (const id of rowIds(row)) {
       keep(id)
+      const old = ids.get(id)
+      if (old === undefined || old.device !== row.device || old.session_id !== row.session_id) moved = true
       ids.delete(id)
-      ids.set(id, row.device)
+      ids.set(id, row)
       const oldest = ids.size > LAST_LISTED_MAX ? ids.keys().next() : undefined
       if (oldest !== undefined && oldest.done !== true) {
         keep(oldest.value)
         ids.delete(oldest.value)
       }
     }
-  return (id) => (before.has(id) ? before.get(id) : ids.get(id))
+  if (moved && saved !== undefined) saved.save([...new Set(ids.values())])
+  return { before: (id) => (before.has(id) ? before.get(id) : ids.get(id)?.device), now: ids }
 }
 
 /** The status round of a resolution: this device's id, or why the relay cannot be used. */
@@ -141,9 +179,7 @@ export type AccountReads = {
 }
 
 const notReady = (ready: Exclude<Ready, { readonly here: string | null }>): AccountRead =>
-  ready.error.code === "host_unavailable" && notSetUp(ready.error.details?.["state"])
-    ? { kind: "none" }
-    : { kind: "unavailable", error: ready.error }
+  relayNotSetUp(ready.error) ? { kind: "none" } : { kind: "unavailable", error: ready.error }
 
 const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[] | undefined> =>
   rosterOf(remote.client).then(
@@ -162,7 +198,9 @@ export function rosterAccount(here: string | null, roster: readonly RemoteDevice
     rows: [],
     incomplete: [],
     listingOf: (device) => deviceListing(device, listing, online),
+    listingCauseOf: () => undefined,
     missedHolder: () => undefined,
+    lastHolder: () => undefined,
   }
 }
 
@@ -190,10 +228,11 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
         : remote.sessions.sessions().then((rows) => ({ rows, incomplete: [] as readonly string[] })),
     "roster" in given ? Promise.resolve(given.roster) : rosterRead(remote),
   ])
-  const earlier = remember(remote.sessions, listing.rows)
+  const { before: earlier, now: remembered } = await remember(remote.sessions, listing.rows, remote.lastHolders)
   const here = ready.here
   const online = (roster ?? []).map((device) => ({ id: device.device, online: device.online }))
   const missing = new Set(listing.incomplete)
+  const onRoster = (device: string) => roster === undefined || roster.some((row) => row.device === device)
   return {
     kind: "account",
     account: {
@@ -204,9 +243,22 @@ export async function readAccount(remote: RemoteThreadSurface, given: AccountRea
       incomplete: listing.incomplete,
       ...("host_counts" in listing ? { host_counts: listing.host_counts } : {}),
       listingOf: (device) => deviceListing(device, listing, online),
+      listingCauseOf: (device) =>
+        deviceListing(device, listing, online) === "incomplete"
+          ? deviceListingCause(
+              device,
+              listing,
+              listing.rows.filter((row) => row.device === device && row.source !== "cache").length,
+            )
+          : undefined,
       missedHolder: (id) => {
         const device = earlier(id)
         return device !== undefined && device !== here && missing.has(device) ? device : undefined
+      },
+      lastHolder: (id) => {
+        const row = remembered.get(id)
+        if (row === undefined || row.device === here) return undefined
+        return !onRoster(row.device) || deviceListing(row.device, listing, online) !== "listed" ? row : undefined
       },
     },
   }

@@ -54,14 +54,19 @@ function fixture() {
     sessions[index] = { ...sessions[index], name }
   })
   let model = { provider: "openai", id: "gpt-previous" }
-  const getState = async () => ({ isStreaming: false, model, thinkingLevel: "off" })
-  const setModel = mock(async (_sessionId: string, provider: string, modelId: string, _durableId?: string) => {
-    model = { provider, id: modelId }
-    return { ...model, name: "Selected model" }
-  })
+  let thinkingLevel = "off"
+  const getState = async () => ({ isStreaming: false, model, thinkingLevel })
+  const setModel = mock(
+    async (_sessionId: string, provider: string, modelId: string, _durableId?: string, _effectId?: string) => {
+      model = { provider, id: modelId }
+      return { ...model, name: "Selected model" }
+    },
+  )
   const getAvailableModels = mock(async (_sessionId: string) => models)
   const setThinkingLevel = mock(
-    async (_sessionId: string, _level: string, _scope?: "session" | "turn", _durableId?: string) => {},
+    async (_sessionId: string, level: string, _scope?: "session" | "turn", _durableId?: string) => {
+      thinkingLevel = level
+    },
   )
   const getAvailableThinkingLevels = mock(async (_sessionId: string) => ["off", "high"])
   const prompt = mock(async (_sessionId: string, _message: string) => ({ turnId: "turn-1" }))
@@ -131,10 +136,57 @@ describe("thread tool registration", () => {
     expect(await runner(f)("thread_set_model", { thread: "dur-peer", model: "openai/gpt-x" })).toMatchObject({
       kind: "ok",
     })
-    expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
+    expect(f.setModel.mock.calls[0]).toEqual([
+      "route-peer",
+      "openai",
+      "gpt-x",
+      "dur-peer",
+      expect.stringMatching(/^set_model:/),
+    ])
   })
 
-  test("registers exactly the eleven contract tools with eval exposure", () => {
+  // FAP host contract (the FAP spec's thread setup): the one omo row, and a fork only where the
+  // engine forks, so a caller never picks a fork_from that thread_create would refuse.
+  test.each([
+    ["forks on open_session", ["open_session_fork"], true],
+    ["opens blank sessions", [], false],
+  ] as const)(
+    "#given this device's engine %s #when harnesses runs #then it lists the omo harness with fork %p",
+    async (_label, capabilities, fork) => {
+      const f = fixture()
+      const run = runner({ ...f, host: { ...f.host, capabilities: async () => capabilities } })
+
+      expect(await run("harnesses", {})).toEqual({
+        kind: "ok",
+        device: "local",
+        harnesses: [
+          {
+            id: "omo",
+            label: "omo",
+            origin: "builtin",
+            capabilities: {
+              steer: true,
+              resume: true,
+              fork,
+              usage: "none",
+              presets: ["full-access", "auto", "accept-edits", "read-only"],
+              reasoning: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+              handover: "native",
+              models: "free",
+              placement: "local",
+            },
+            binary: null,
+            version: null,
+            available: true,
+            route: "local",
+          },
+        ],
+        rejected: [],
+      })
+    },
+  )
+
+  test("registers exactly the contract tools with eval exposure", () => {
     const tools: Record<string, unknown>[] = []
     const f = fixture()
     registerThreadTools(
@@ -147,12 +199,15 @@ describe("thread tool registration", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
+      "harnesses",
+      "devices",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")
@@ -278,6 +333,80 @@ describe("thread tool registration", () => {
     expect(pages.reverse().flatMap((page) => page.contents)).toEqual(
       transcript.map((message) => JSON.stringify(message.content)),
     )
+  })
+})
+
+// #15073: the names the fleet census found agents predicting do what they say on the real tools, not only in the parser.
+describe("thread tools under the argument names agents predict", () => {
+  test.each(["tail", "lines"] as const)(
+    "#given a ten-message thread #when thread_read names %s 3 #then it returns the newest three",
+    async (field) => {
+      const f = fixture()
+      const ten = Array.from({ length: 10 }, (_, index) => ({ role: "user", content: `m${index + 1}` }))
+      const read = (await runner({ ...f, host: { ...f.host, getMessages: async () => ten } })("thread_read", {
+        thread: "peer",
+        [field]: 3,
+      })) as unknown as { kind: string; items: unknown[] }
+      expect(read.kind).toBe("ok")
+      expect(read.items.map((item) => JSON.stringify(item))).toEqual([
+        expect.stringContaining("m8"),
+        expect.stringContaining("m9"),
+        expect.stringContaining("m10"),
+      ])
+    },
+  )
+
+  test("#given two threads #when thread_list names query and then limit #then the rows narrow and the cut is counted", async () => {
+    const f = fixture()
+    f.sessions.push({ sessionId: "route-other", durableSessionId: "dur-other", cwd: process.cwd(), name: "other" })
+    const run = runner(f)
+    const matched = (await run("thread_list", { query: "OTH" }, undefined, "call-q")) as unknown as {
+      threads: Array<{ thread: string }>
+    }
+    const cut = (await run("thread_list", { limit: 1 }, undefined, "call-l")) as unknown as {
+      threads: unknown[]
+      rows_omitted?: number
+    }
+    expect(matched.threads.map((row) => row.thread)).toEqual(["dur-other"])
+    expect(cut.threads).toHaveLength(1)
+    expect(cut.rows_omitted).toBe(1)
+  })
+
+  test("#given thread_set_model with reasoning #when it switches #then the engine gets the model and the level", async () => {
+    const f = fixture()
+    expect(
+      await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x", reasoning: "high" }),
+    ).toMatchObject({ kind: "ok", thread: "dur-peer", model: { provider: "openai", id: "gpt-x" } })
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:[0-9a-f]{40}$/)],
+    ])
+    expect(f.setThinkingLevel.mock.calls.map((call) => call[1])).toEqual(["high"])
+  })
+
+  test("#given a model whose suffix names another level than reasoning #when set #then it is refused and nothing switches", async () => {
+    const f = fixture()
+    expect(
+      await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:off", reasoning: "high" }),
+    ).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+    expect(f.setModel).not.toHaveBeenCalled()
+  })
+
+  test("#given a host that cannot report a turn end #when thread_read waits 0 then 1 ms #then 0 reads at once with wait not_waited and 1 tries to wait", async () => {
+    const run = runner(fixture())
+    const now = await run("thread_read", { thread: "peer", wait_ms: 0 })
+    const waited = await run("thread_read", { thread: "peer", wait_ms: 1 }, undefined, "call-2")
+    expect(now).toMatchObject({ kind: "ok", wait: { outcome: "not_waited", waited_ms: 0 } })
+    expect(waited).toMatchObject({ kind: "error", error: { code: "unsupported" } })
+  })
+
+  test("#given a receipt read #when it also names limit #then it is refused by name, never answered with limit dropped", async () => {
+    const result = await runner(fixture())("thread_read", { thread: "peer", delivery_id: "d-1", limit: 3 })
+    expect(result).toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { field: "limit" } } })
+  })
+
+  test("#given thread_create with all_scope true and no thread #when run #then it creates, since a create already looks in every workspace", async () => {
+    const result = await runner(fixture())("thread_create", { name: "fresh", all_scope: true }, undefined, "call-c")
+    expect(result).toMatchObject({ kind: "ok" })
   })
 })
 
@@ -413,9 +542,13 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
     expect(f.getAvailableModels.mock.calls).toEqual([["route-peer"]])
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test.each([
@@ -430,6 +563,8 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id }, thinking_level: level ?? "off" },
     })
     expect(f.setThinkingLevel.mock.calls).toEqual(
       level === undefined ? [] : [["route-peer", level, "turn", "dur-peer"]],
@@ -489,13 +624,19 @@ describe("thread session controls", () => {
     expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-x" })
   })
 
-  test("#14445: set_model does not apply thinking to the old model when the switch is held", async () => {
+  test("#14445 #14939: set_model sends no level and answers not_applied when the target acknowledges a switch its state does not show", async () => {
     const f = fixture()
     f.setModel.mockResolvedValueOnce({ provider: "openai", id: "gpt-x", name: "Selected model" })
 
     expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
       kind: "error",
-      error: { code: "partial_commit", details: { reason: "model_switch_unconfirmed" } },
+      error: {
+        code: "not_applied",
+        details: {
+          reason: "unchanged",
+          in_effect: { model: { provider: "openai", id: "gpt-previous" }, thinking_level: "off" },
+        },
+      },
     })
     expect(f.setThinkingLevel).not.toHaveBeenCalled()
   })
@@ -551,8 +692,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model provider narrows a fragment shared across providers", async () => {
@@ -562,8 +707,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "other", id: "gpt-y" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "other", id: "gpt-y" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "other", "gpt-y", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "other", "gpt-y", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model refuses a cross-workspace id until all_scope is supplied", async () => {
@@ -581,7 +730,9 @@ describe("thread session controls", () => {
     expect(
       await run("thread_set_model", { thread: "dur-other", model: "gpt-x", all_scope: true }, undefined, "call-2"),
     ).toMatchObject({ kind: "ok", thread: "dur-other" })
-    expect(f.setModel.mock.calls).toEqual([["route-other", "openai", "gpt-x", "dur-other"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-other", "openai", "gpt-x", "dur-other", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test.each([undefined, "session", "turn"] as const)(
@@ -1045,6 +1196,7 @@ describe("tool receipts the store could not settle", () => {
     const store: GatewayStore = {
       ...real,
       toolReceiptBegin: async (request) => {
+        if (request.inspect) return await real.toolReceiptBegin(request)
         const failure = failures.shift()
         if (failure !== undefined) throw failure
         return await real.toolReceiptBegin(request)
@@ -1070,7 +1222,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
-        if (!dropReply) return admission
+        if (request.inspect || !dropReply) return admission
         // The worker committed the prepared receipt, then exited before its reply reached the caller.
         dropReply = false
         throw new Error("the gateway store worker exited (1)")
@@ -1110,8 +1262,10 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const mode = admissions.mode
+        if (request.inspect && mode !== "held") return await real.toolReceiptBegin(request)
         if (mode === "fail") throw new Error("the gateway store worker exited (1)")
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         if (mode === "held") {
           const { promise, resolve } = Promise.withResolvers<void>()
           held.push(resolve)
@@ -1127,25 +1281,31 @@ describe("tool receipts the store could not settle", () => {
       { registerTool: (tool) => tools.push(tool) },
       { ...f, store, now: () => clock.now, callerSessionId: () => "caller", callerWorkspaceRoot: () => process.cwd() },
     )
-    const rename = async (key: string): Promise<ThreadToolResult> => {
-      const tool = tools.find((candidate) => candidate.name === "thread_rename") as {
+    const run = async (key: string, name: "thread_rename" | "thread_list"): Promise<ThreadToolResult> => {
+      const tool = tools.find((candidate) => candidate.name === name) as {
         execute: (...args: unknown[]) => Promise<{ details: { result: ThreadToolResult } }>
       }
       return (
         await tool.execute(
           `call-${key}`,
-          { thread: "dur-peer", name: "Renamed", idempotency_key: key },
+          name === "thread_list"
+            ? { idempotency_key: key }
+            : { thread: "dur-peer", name: "Renamed", idempotency_key: key },
           undefined,
           undefined,
           { sessionManager: { getSessionId: () => "caller" } },
         )
       ).details.result
     }
-    /** `count` calls whose admissions fail without a reply and without a receipt. */
+    const rename = (key: string) => run(key, "thread_rename")
+    /** Recovery slots are shared across operations. Fill them with failed list admissions, without 4,096 host lookups. */
     const failMany = async (prefix: string, count: number) => {
       admissions.mode = "fail"
       for (let index = 0; index < count; index++)
-        expect(await rename(`${prefix}-${index}`)).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+        expect(await run(`${prefix}-${index}`, "thread_list")).toMatchObject({
+          kind: "error",
+          error: { code: "internal_error" },
+        })
       admissions.mode = "real"
     }
     return { admissions, rename, failMany, whenHeld, releaseHeld, dispose: surface.dispose }
@@ -1263,6 +1423,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         // The second invocation's admission (in_progress, nothing written) never reaches it.
         if (++begins === 2) throw new Error("the gateway store worker exited (1)")
         return admission

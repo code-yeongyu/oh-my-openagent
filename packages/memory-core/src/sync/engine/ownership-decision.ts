@@ -11,7 +11,7 @@ import { join } from "node:path"
 
 import { readdir } from "../../fs/resilient"
 import { AGENTS_DIRNAME, buildIdentityPaths } from "../../identity/layout"
-import { readJson, writeJson } from "./atomic"
+import { type ConfirmPlace, MovedDuringUse, readJson, writeJson } from "./atomic"
 
 export const UNDECIDED_FILE = "omo-sync-undecided.json"
 export const DECISION_FILE = "omo-sync-ownership.json"
@@ -36,8 +36,15 @@ export type DecideResult =
   | { readonly kind: "other_account"; readonly account: string }
   | { readonly kind: "changed"; readonly files: number }
 
-export function readUndecided(gitDir: string): Promise<UndecidedNotice | null> {
-  return readJson<UndecidedNotice | null>(join(gitDir, UNDECIDED_FILE), null)
+/** `confirm`, when given, re-checks the repository's place at the point of use (atomic.ts `ConfirmPlace`). */
+export function readUndecided(gitDir: string, confirm?: ConfirmPlace): Promise<UndecidedNotice | null> {
+  return readJson<UndecidedNotice | null>(join(gitDir, UNDECIDED_FILE), null, confirm)
+}
+
+/** A scanned repository as the caller resolved it, with the check its notice read re-runs at the point of use. */
+export interface PlacedRepo {
+  readonly repo: string
+  readonly confirm?: ConfirmPlace
 }
 
 export interface Undecided {
@@ -46,14 +53,26 @@ export interface Undecided {
   readonly notice: UndecidedNotice
 }
 
-/** Every memory repository under `memoryRoot` whose engine waits for a choice for `account`, in name order. */
-export async function listUndecided(memoryRoot: string, account: string): Promise<Undecided[]> {
+/**
+ * Every memory repository under `memoryRoot` whose engine waits for a choice for `account`, in name order. `place`, when
+ * given, resolves each scanned repository (null skips it) and supplies the check its notice read re-runs; an entry that
+ * moved during that read is skipped.
+ */
+export async function listUndecided(
+  memoryRoot: string,
+  account: string,
+  place: (repo: string) => Promise<PlacedRepo | null> = async (repo) => ({ repo }),
+): Promise<Undecided[]> {
   const names = await readdir(join(memoryRoot, AGENTS_DIRNAME)).catch(() => [] as string[])
   const waiting: Undecided[] = []
   for (const name of names.toSorted()) {
-    const repo = buildIdentityPaths(memoryRoot, name).repo
-    const notice = await readUndecided(join(repo, ".git"))
-    if (notice?.account === account) waiting.push({ repo, notice })
+    const placed = await place(buildIdentityPaths(memoryRoot, name).repo)
+    if (placed === null) continue
+    const notice = await readUndecided(join(placed.repo, ".git"), placed.confirm).catch((error: unknown) => {
+      if (error instanceof MovedDuringUse) return null
+      throw error
+    })
+    if (notice?.account === account) waiting.push({ repo: placed.repo, notice })
   }
   return waiting
 }
@@ -67,12 +86,13 @@ export async function decideOwnership(
   account: string,
   decision: OwnershipChoice,
   confirmedFiles: number,
+  confirm?: ConfirmPlace,
 ): Promise<DecideResult> {
-  const notice = await readUndecided(gitDir)
+  const notice = await readUndecided(gitDir, confirm)
   if (notice === null) return { kind: "not_undecided" }
   if (notice.account !== account) return { kind: "other_account", account: notice.account }
   if (decision === "use" && notice.files !== confirmedFiles) return { kind: "changed", files: notice.files }
   const record: OwnershipDecision = { account, decision, files: confirmedFiles }
-  await writeJson(join(gitDir, DECISION_FILE), record)
+  await writeJson(join(gitDir, DECISION_FILE), record, confirm)
   return { kind: "recorded" }
 }

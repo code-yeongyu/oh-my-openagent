@@ -20,6 +20,32 @@ import type { Found, ResolveContext, ResolveOptions, Resolved } from "./types"
 
 const failed = (error: unknown): AccountAttempt => ({ kind: "failed", error })
 
+/**
+ * Why a `<device>/<thread>` address that misses here could not be looked for on its device (#15691 review): the account
+ * was not read because this caller has no device service, or because its relay is not set up (signed out, off, no
+ * service installed). It is that cause, never a plain not_found that hides the device; only a bare address that misses
+ * here stays this device's not_found.
+ */
+async function unreached(
+  remote: RemoteThreadSurface | undefined,
+  ready: () => Promise<Ready>,
+  device: string,
+): Promise<ThreadRefusal | undefined> {
+  if (remote === undefined)
+    return asRefusal(
+      threadToolFailure(
+        "device_service_unavailable",
+        `The address names device ${device}, and this caller has no device service to reach another device through.`,
+        "Address a thread on this device, or call from where this device's device service runs.",
+        { reason: "no_device_service", device },
+      ),
+    )
+  const status = await ready().catch(() => undefined)
+  return status !== undefined && "kind" in status
+    ? asRefusal({ ...status.error, details: { ...status.error.details, device } })
+    : undefined
+}
+
 /** Reads the account at most once per resolution, whichever step asks first, on the resolution's one status round. */
 function once(remote: RemoteThreadSurface, ready: () => Promise<Ready>): () => Promise<AccountAttempt> {
   let read: Promise<AccountAttempt> | undefined
@@ -190,10 +216,13 @@ export async function resolveAddress(
   // #12709: the device part is resolved from the roster alone, and the thread part from that one device's reads; the
   // account-wide listing round is read only for the whole text's bare reading.
   const roster = remote === undefined ? undefined : await readRoster(remote, ready()).catch(failed)
-  if (remote === undefined || roster?.kind !== "account")
-    return parsed.device === HERE
-      ? await bare(parsed.thread, { ...ctx, local: ctx.localFor?.(parsed.thread) ?? ctx.local })
-      : await bare(text)
+  if (remote === undefined || roster?.kind !== "account") {
+    if (parsed.device === HERE)
+      return await bare(parsed.thread, { ...ctx, local: ctx.localFor?.(parsed.thread) ?? ctx.local })
+    const whole = await bare(text)
+    if (whole.kind !== "error" || whole.code !== "not_found") return whole
+    return (await unreached(remote, ready, parsed.device)) ?? whole
+  }
   const device = resolveAccountDevice(roster.account, parsed.device, { online: opts.need === "online" })
   if (device.kind === "error") {
     const whole = await resolveBare(ctx, text, opts, read)

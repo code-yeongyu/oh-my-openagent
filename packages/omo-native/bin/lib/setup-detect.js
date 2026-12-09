@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
-import { canonicalAgentDir } from "./agent-dir.js"
+import { canonicalAgentDir, userHomeDir } from "./agent-dir.js"
 import { describeReadFailure } from "./read-failure.js"
+import { REAL_SETUP_FS } from "./setup-fs.js"
 import { readRow, readRows } from "./sqlite-rows.js"
 
 export const KNOWN_AUTH_SCHEMA_VERSIONS = new Set([4, 7])
@@ -24,11 +24,13 @@ function harness(id, installed, providers = [], credentialTypes = [], modelHint 
   }
 }
 
-function readAuthJson(id, path) {
+function readAuthJson(id, path, read = REAL_SETUP_FS.read) {
   if (!existsSync(path)) return harness(id, false)
   const result = harness(id, true)
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"))
+    const text = read(path)
+    if (text === undefined) throw new Error("the file is gone")
+    const parsed = JSON.parse(text)
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       result.notices.push("could not parse auth.json: not an object")
       return result
@@ -136,7 +138,7 @@ function inspectSqlite(id, path, DatabaseSync, modelHint) {
  * what the answer depends on. `detectHarnesses` resolves its own paths through this list, which
  * keeps the cache key and the live detection from ever drifting apart.
  */
-export function detectedFilePaths(home = homedir(), env = process.env) {
+export function detectedFilePaths(home = userHomeDir(), env = process.env) {
   const agentDir = canonicalAgentDir(env, home)
   const dataHome = env.XDG_DATA_HOME || join(home, ".local", "share")
   return [
@@ -151,13 +153,13 @@ export function detectedFilePaths(home = homedir(), env = process.env) {
 }
 
 export async function detectHarnesses(options = {}) {
-  const home = options.home ?? homedir()
+  const home = options.home ?? userHomeDir()
   const env = options.env ?? process.env
   const [senpiAuthPath, senpiModelsPath, opencodeAuthPath, ompPath, ompModelsPath, gjcPath, gjcConfigPath] =
     detectedFilePaths(home, env)
   const senpi = readAuthJson("senpi", senpiAuthPath)
   readSenpiModels(senpiModelsPath, senpi)
-  const opencode = readAuthJson("opencode", opencodeAuthPath)
+  const opencode = readAuthJson("opencode", opencodeAuthPath, options.fs?.read)
   const ompModels = existsSync(ompModelsPath) ? "models.db: yes" : "models.db: no"
   const gjcModels = readGajaeModels(gjcConfigPath)
   let DatabaseSync

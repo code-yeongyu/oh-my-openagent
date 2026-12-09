@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { REQUIRED_PLUGIN_ARTIFACTS } from "../../src/install/plugin-artifacts.ts"
 import { checkInstallCliCurrent } from "./build-install.mjs"
 import { runtimeFileExternals } from "./build-extension-core.mjs"
 import { staticSetPath } from "./omo-sdk-static-set.mjs"
-import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths, SDK_RUNTIME_FILES } from "./runtime-files.mjs"
+import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 // Slice P1c (#15031): the SDK root's runtime files are one declaration table. Every list that names a runtime file is
 // derived from it, so a row added there reaches the build, the freshness check and the installer without a second
@@ -17,8 +17,6 @@ const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"))
 const pluginManifest = readJson(join(packageRoot, "plugin", "package.json"))
 const sourceManifest = readJson(join(packageRoot, "package.json"))
-
-const row = (name) => SDK_RUNTIME_FILES.find((entry) => entry.name === name)
 
 describe("the SDK runtime file table", () => {
   test("#given the table #then it has one root, and every row its own name, output, specifier, ceiling and kept list", () => {
@@ -72,26 +70,67 @@ describe("the committed installer's copy of the table", () => {
   })
 })
 
+// Each lazy row's entry module, by row name (literal imports: remote import guard G1 refuses a computed one).
+const LAZY_ENTRIES = {
+  threads: () => import("../../src/components/thread/sdk-core/runtime-entry.ts"),
+  config: () => import("../../src/components/omo-sdk/config/runtime-entry.ts"),
+  enroll: () => import("../../src/components/omo-sdk/enroll/runtime-entry.ts"),
+  topics: () => import("../../src/components/omo-sdk/topics/runtime-entry.ts"),
+  account: () => import("../../src/components/omo-sdk/account/runtime-entry.ts"),
+  custody: () => import("../../src/components/omo-sdk/custody/runtime-entry.ts"),
+  signIn: () => import("../../src/components/omo-sdk/account/sign-in-runtime-entry.ts"),
+}
+
 describe("the boundary between the files carries data and functions only", () => {
-  test("#given the thread file's entry module #then every export is a plain function or plain data (an object or the build stamp), never a class", async () => {
-    const entry = await import("../../src/components/thread/sdk-core/runtime-entry.ts")
-    expect(row("threads").entry).toBe("src/components/thread/sdk-core/runtime-entry.ts")
-    for (const [name, value] of Object.entries(entry)) {
-      const kind = typeof value
-      expect({ name, kind: ["function", "object", "string"].includes(kind) ? "allowed" : kind }).toEqual({
-        name,
-        kind: "allowed",
-      })
-      if (kind === "function")
-        expect({ name, isClass: /^class\b/.test(Function.prototype.toString.call(value)) }).toEqual({
+  test("#given the table's lazy rows #then each has its entry module here, at the row's entry", () => {
+    expect(Object.keys(LAZY_ENTRIES).sort()).toEqual(
+      SDK_RUNTIME_FILES.filter((candidate) => candidate.lazy)
+        .map((candidate) => candidate.name)
+        .sort(),
+    )
+  })
+
+  for (const lazy of SDK_RUNTIME_FILES.filter((candidate) => candidate.lazy))
+    test(`#given the ${lazy.name} file's entry module #then every export is a plain function or plain data (an object or the build stamp), never a class`, async () => {
+      const entry = await LAZY_ENTRIES[lazy.name]()
+      for (const [name, value] of Object.entries(entry)) {
+        const kind = typeof value
+        expect({ name, kind: ["function", "object", "string"].includes(kind) ? "allowed" : kind }).toEqual({
           name,
-          isClass: false,
+          kind: "allowed",
         })
-      if (kind === "object")
-        expect({ name, prototype: Object.getPrototypeOf(value) === Object.prototype }).toEqual({
-          name,
-          prototype: true,
-        })
-    }
+        if (kind === "function")
+          expect({ name, isClass: /^class\b/.test(Function.prototype.toString.call(value)) }).toEqual({
+            name,
+            isClass: false,
+          })
+        if (kind === "object")
+          expect({ name, prototype: Object.getPrototypeOf(value) === Object.prototype }).toEqual({
+            name,
+            prototype: true,
+          })
+      }
+    })
+})
+
+// #15857: the chunks the runtime files share are listed in stamp.json by file name. The installer, the freshness check
+// and the payload check join that list into paths with the host's own path module, so a Windows install gets
+// backslashed paths; a name that is not a chunk name is refused rather than joined.
+describe("the shared chunks' list and specifiers", () => {
+  const chunk = "chunk-abc123xy-AAAAAAAAAAAAAAAA.js"
+  const stamp = JSON.stringify({ stamp: "s", chunks: [chunk] })
+
+  test("#given a stamp.json chunk list #when joined with win32 or posix paths #then each is under runtime/omo-sdk in that platform's form", () => {
+    expect(sdkRuntimeChunkPaths(stamp, win32.join)).toEqual([`runtime\\omo-sdk\\${chunk}`])
+    expect(sdkRuntimeChunkPaths(stamp, posix.join)).toEqual([`runtime/omo-sdk/${chunk}`])
+  })
+
+  test.each([
+    ["../chunk-abc123xy-AAAAAAAAAAAAAAAA.js"],
+    ["sub\\chunk-abc123xy-AAAAAAAAAAAAAAAA.js"],
+    ["chunk-abc123xy.js"],
+    [7],
+  ])("#given a chunk list naming %p #then it is refused, never joined as a path", (name) => {
+    expect(() => sdkRuntimeChunkPaths(JSON.stringify({ stamp: "s", chunks: [name] }), win32.join)).toThrow()
   })
 })

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, join, parse } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -60,7 +60,7 @@ export function updateTarget(
   root = packageRoot,
   platform = process.platform,
   version = installedVersion(root),
-  homeDir = process.env.HOME || process.env.USERPROFILE || homedir(),
+  homeDir = process.env.HOME || process.env.USERPROFILE || userHomeDir(),
   exists = existsSync,
   targetVersion = undefined,
 ) {
@@ -80,10 +80,12 @@ export function updateTarget(
     // `$BUN_INSTALL/install/global` (or `~/.bun` when that env is unset). The prefix is the
     // ancestor of `/install/global/`, and the spawn overlays it so this install is the one that
     // moves. A legacy Bun home-root install must carry Bun's lockfile and keeps its ambient configuration.
+    // `--trust` lets omo-ai's postinstall run (bun blocks it by default) and records the trust for later
+    // installs: that postinstall is what lets the new `omo` start where node is not on PATH (#15865).
     return {
       manager: "bun",
-      command: `bun add -g ${spec}`,
-      argv: ["bun", "add", "-g", spec],
+      command: `bun add -g --trust ${spec}`,
+      argv: ["bun", "add", "-g", "--trust", spec],
       ...(bunInstall === undefined ? {} : { env: { BUN_INSTALL: bunInstall } }),
     }
   }

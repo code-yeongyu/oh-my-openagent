@@ -1,5 +1,12 @@
 export { createHttpTransport, SyncHttpError, type HttpTransportOptions } from "./adapters/http-transport"
-export { type EngineStatus, type Failing, type SyncFailure, type SyncFailureKind, SyncEngine } from "./engine"
+export {
+  type EngineStatus,
+  type Failing,
+  type HeldShown,
+  type SyncFailure,
+  type SyncFailureKind,
+  SyncEngine,
+} from "./engine"
 export type { SyncFailureCause, SyncStage } from "./failure-cause"
 // The sync sidecar re-exports the Loro loader so a packaged install can prove the wasm beside it loads.
 export { loadLoroRuntime } from "../../crdt/loro-runtime"
@@ -14,6 +21,11 @@ export {
 export { type ApproveOutcome, approveDevice } from "../account/approve"
 export { type EnableMethod, type EnableOutcome, enableSync } from "../account/enable"
 export { type DisableOutcome, disableSync, isDeviceSyncOff } from "../account/device-switch"
+export { type RecoverSyncOutcome, recoverAndTurnOnSync } from "../account/recover-sync"
+export { readRecoveryStatus, type RecoveryStatus } from "../recovery/membership"
+export type { RecoverRefusalReason } from "../recovery/recover"
+export type { RecoverBeginResult, RecoverBridgeResult, RecoverySessionBridge } from "../recovery/ports"
+export { createRejectionCounter } from "../crypto/rejection"
 export {
   acknowledgePhraseVoid,
   type AcknowledgeInput,

@@ -1,5 +1,6 @@
 import * as path from "node:path"
 import * as os from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { accessSync, constants, mkdirSync } from "node:fs"
 import { resolveXdgDataDir } from "@oh-my-opencode/utils"
 
@@ -47,7 +48,7 @@ export function getOpenCodeStorageDir(): string {
  * - All platforms: XDG_CACHE_HOME or ~/.cache
  */
 function getCacheDir(): string {
-  const preferredDir = process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache")
+  const preferredDir = process.env.XDG_CACHE_HOME ?? path.join(userHomeDir(), ".cache")
   return resolveWritableDirectory(preferredDir, "opencode-cache")
 }
 

@@ -11,7 +11,12 @@ export {
   type BootstrapOutcome,
   forgetDeviceService,
 } from "./bootstrap.ts"
-export { handDeviceKeys, type HeldDeviceCredential, readDeviceServiceStatus } from "./hand-device-keys.ts"
+export {
+  handDeviceKeys,
+  type HeldDeviceCredential,
+  readDeviceServiceDevices,
+  readDeviceServiceStatus,
+} from "./hand-device-keys.ts"
 export {
   type ColdWakeHost,
   type ColdWakeOutcome,
@@ -19,7 +24,10 @@ export {
   ColdWakeUnitError,
   installColdWake,
   installedSessionHostRuntimeVersion,
+  LEGACY_PRIMARY_HOST_LABEL,
+  type LegacyAgentOutcome,
   readColdWake,
+  retireLegacyPrimaryHost,
   refreshColdWake,
   type UnitState,
   SessionHostLaunch,
