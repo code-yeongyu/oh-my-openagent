@@ -6,7 +6,11 @@ import { windowsTaskkillArgs } from "./windows-taskkill-args"
 // #11006: Windows never rewrites ParentProcessId, so taskkill /T also ends an older unrelated process that names a
 // recycled parent PID. The tree is read once and only descendants created after their parent are signalled.
 const ROOT = 2_147_480_001 // not a live PID here, so the forced pass is skipped and nothing real is signalled
-const PROCESS_ROWS = [`${ROOT} 4 200 node.exe`, `5001 ${ROOT} 300 bash.exe`, `5002 ${ROOT} 100 older-unrelated.exe`].join("\r\n")
+const PROCESS_ROWS = [
+  `${ROOT} 4 200 node.exe`,
+  `5001 ${ROOT} 300 bash.exe`,
+  `5002 ${ROOT} 100 older-unrelated.exe`,
+].join("\r\n")
 
 afterEach(() => mock.restore())
 
@@ -24,7 +28,12 @@ test("#given a recycled parent PID #when a Windows tree is terminated #then only
     if (command !== "powershell.exe") throw new Error(`unexpected spawnSync ${command}`)
     return { status: 0, stdout: PROCESS_ROWS, stderr: "", pid: 0, output: [], signal: null }
   }) as unknown as typeof childProcess.spawnSync)
-  spyOn(childProcess, "execFile").mockImplementation(((command: string, args: string[], _options: unknown, callback: (error: Error | null) => void) => {
+  spyOn(childProcess, "execFile").mockImplementation(((
+    command: string,
+    args: string[],
+    _options: unknown,
+    callback: (error: Error | null) => void,
+  ) => {
     if (command !== "taskkill.exe") throw new Error(`unexpected execFile ${command}`)
     taskkillCalls.push(args)
     callback(null)
