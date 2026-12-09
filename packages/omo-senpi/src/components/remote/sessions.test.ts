@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { connectDeviceService } from "@oh-my-opencode/device-service-core/device-service"
-import { mkdtempSync, rmSync } from "node:fs"
-import type { Socket } from "node:net"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { Socket } from "node:net"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
 import type { JsonObject, ListingRow } from "../../../../device-service-core/src/local-api/protocol.ts"
@@ -17,6 +17,7 @@ import { createLiveThreadSurface } from "../thread/live-surface"
 import { DEADLINES } from "./deadlines"
 import { createLocalSessions } from "./local-sessions"
 import { canonicalizeThreadHandle, handleOf } from "./seams"
+import { clientMessageIdOf } from "../thread/remote/client-message-id"
 import { personIdentity } from "./sessions"
 import {
   clientOn,
@@ -40,7 +41,7 @@ afterEach(async () => {
   for (const dir of emptyDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-const NEW_KEY = "bmV3LXNlc3Npb24ta2V5MQ"
+const NEW_KEY = "FAKE_session_key_test1"
 const ENGINE_ID = "dur-new"
 
 // One engine reply for every record a session takes on the delegated channel (the owner answers each with the same data):
@@ -77,8 +78,8 @@ const world = (): World => {
   const replying = { ...live, delegated: { data: SESSION_REPLY, frames: [] } }
   return {
     ...base,
-    endpoints: { [PEER]: ["ZW5kcG9pbnQta2V5LTAwMD"] },
-    primary: { [PEER]: "ZW5kcG9pbnQta2V5LTAwMD" },
+    endpoints: { [PEER]: ["FAKE_endpoint_key_tst1"] },
+    primary: { [PEER]: "FAKE_endpoint_key_tst1" },
     endpointCommand: {
       data: { sessionId: "engine-routing-1", state: { sessionId: ENGINE_ID, cwd: "/work" } },
       outcome: [{ state: "engine_applied", retryable: false }],
@@ -170,6 +171,39 @@ describe("sessions.open", () => {
     expect(again.thread).toBe(opened.thread)
     expect(sent("open_session")).toHaveLength(1)
     expect(sent("prompt")).toHaveLength(1)
+  })
+
+  test("#given an open whose first prompt held the session's attach #when the client closes #then no attach idle timer outlives it (#14091)", async () => {
+    // given
+    const armed = new Set<unknown>()
+    const realSetTimeout = globalThis.setTimeout
+    const realClearTimeout = globalThis.clearTimeout
+    const setSpy = spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, ms?: number) => {
+      const timer = realSetTimeout(callback, ms)
+      if (ms === 600_000) armed.add(timer)
+      return timer
+    }) as typeof setTimeout)
+    const clearSpy = spyOn(globalThis, "clearTimeout").mockImplementation((timer) => {
+      armed.delete(timer)
+      Reflect.apply(realClearTimeout, globalThis, [timer])
+    })
+    try {
+      const { owner } = await onWorld()
+      const client = clientOn(owner.stateDir, fakeClock())
+      await valueOf(
+        client.sessions.open({ device: PEER, workspace: "/work", first: { text: "start" }, idempotency_key: "open-1" }),
+      )
+      expect(armed.size).toBe(1)
+
+      // when
+      client.close()
+
+      // then
+      expect(armed.size).toBe(0)
+    } finally {
+      setSpy.mockRestore()
+      clearSpy.mockRestore()
+    }
   })
 
   test("#given a model that is not provider/id #when sessions.open runs #then invalid_arguments and nothing is sent", async () => {
@@ -299,7 +333,9 @@ describe("sessions.send and sessions.read", () => {
     const steer = { text: "s", mode: "steer", idempotency_key: "k-probe" } as const
     const first = failureOf(await client.sessions.send(LIVE, steer))
     const second = failureOf(await client.sessions.send(LIVE, steer))
-    expect([first.code, second.code]).toEqual(["host_unavailable", "host_unavailable"])
+    // #15093: a lost state-read answer is uncertain (read first), never "changed nothing"; nothing was sent, so the key
+    // stays free and the retry reads the device again.
+    expect([first.code, second.code]).toEqual(["idempotency_uncertain", "idempotency_uncertain"])
     expect(sent("get_state")).toHaveLength(2)
     expect(sent("prompt")).toEqual([])
   })
@@ -330,6 +366,45 @@ describe("sessions.send and sessions.read", () => {
     expect(header).toContain('device="dev-self"')
     expect(header).toContain("sender_session=dur-caller")
   })
+
+  // #13004, the second case carried from omo-native remote-session-verbs.test.ts (#13414 4c-2): a service that names no
+  // device for this one still delivers, and its envelope names no device rather than a wrong one.
+  test("#given a device service that names no device for this one #when a session client sends #then it delivers and its envelope names no device", async () => {
+    const base = world()
+    const owner = await startOwner({ ...base, service_version: "0.1.30", status: { ...base.status, device: null } })
+    const sent = (type: string) => owner.state.commands.filter((rpc) => rpc["type"] === type)
+    const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
+    expect(await valueOf(session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({ lane: "started" })
+    const [admitted] = sent("admit_external_message")
+    const header = /\[OMO_GATEWAY ([^\]]*)\]/.exec(String(admitted?.["text"]))?.[1]?.split(" ") ?? []
+    expect(header).toContain("sender_session=dur-caller")
+    expect(header.filter((field) => field.startsWith("device"))).toEqual([])
+  })
+
+  // #14941 review LOW: the receipt keeps what the peer's engine said the message waits on, not only an approval.
+  test.each([
+    [
+      "the engine-turn cap",
+      { kind: "held", turnId: "8", engineTurnCap: { reason: "cap-per-message", count: 3 } },
+      { kind: "engine_turn_cap", reason: "cap-per-message", count: 3 },
+    ],
+    ["a person's Stop", { kind: "held", turnId: "8", holds: ["session_hold"] }, { kind: "hold" }],
+  ] as const)(
+    "#given a peer engine that keeps a session client's message behind %s #when sessions.send runs #then the receipt is queued and names that wait",
+    async (_wait, admitted, waitingOn) => {
+      const base = world()
+      const sessions = base.sessions.map((session) => ({
+        ...session,
+        delegated: { data: { ...SESSION_REPLY, ...admitted }, frames: [] },
+      }))
+      const owner = await startOwner({ ...base, service_version: "0.1.30", sessions })
+      const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
+      expect(await valueOf(session.sessions.send(LIVE, { text: "hello" }))).toMatchObject({
+        lane: "queued",
+        waiting_on: { ...waitingOn, device: PEER },
+      })
+    },
+  )
 
   test("#given an attachment or an author on a person client #when sessions.send runs #then it is refused typed and nothing is sent", async () => {
     const { owner } = await onWorld()
@@ -393,7 +468,11 @@ describe("sessions controls", () => {
   test("#given the live session #when its model and reasoning are set #then set_model has scope session and set_thinking_level scope turn", async () => {
     const { owner, sent } = await onWorld()
     const client = clientOn(owner.stateDir, fakeClock())
-    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({
+      model: "anthropic/claude",
+      model_switch: "applied",
+      in_effect: { model: "anthropic/claude", thinking_level: "high" },
+    })
     expect(await valueOf(client.sessions.setReasoning(LIVE, "high"))).toEqual({ reasoning: "high" })
     expect(sent("set_model")).toEqual([
       expect.objectContaining({ provider: "anthropic", modelId: "claude", scope: "session" }),
@@ -464,7 +543,11 @@ describe("durable-id addressing", () => {
       const { client, sent } = await opened()
       const thread = handleOf(PEER, session)
       expect(await valueOf(client.sessions.send(thread, { text: "go" }))).toMatchObject({ lane: "started" })
-      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({
+        model: "anthropic/claude",
+        model_switch: "applied",
+        in_effect: { model: "anthropic/claude", thinking_level: "high" },
+      })
       expect(await valueOf(client.sessions.interrupt(thread))).toMatchObject({ interrupted: true })
       expect(await valueOf(client.sessions.close(thread))).toEqual({ closed: true, dropped_deliveries: [] })
       for (const type of ["prompt", "set_model", "interrupt", "unload_session"])
@@ -609,6 +692,82 @@ describe("#13756 review", () => {
     expect(sent("open_session")).toHaveLength(257)
     await valueOf(client.sessions.open({ device: PEER, idempotency_key: "k-0" }))
     expect(sent("open_session")).toHaveLength(258)
+  })
+
+  // #15011, measured before any fix: the client's receipt map is a cache. These pin what reaches the holder when the
+  // cache no longer holds the key: the prompt goes again, under the SAME client message id, which the holder's engine
+  // admits once (senpi ClientAdmissions: a repeated id with the same message answers replayed).
+  test("#15011 (a) #given one client and 257 keyed sends #when the first key is sent again #then the cache miss is safe: the repeat reaches the holder under the first send's client message id and answers its delivery", async () => {
+    const { owner, sent } = await onWorld()
+    const client = clientOn(owner.stateDir, fakeClock())
+    const first = await valueOf(client.sessions.send(LIVE, { text: "m-0", idempotency_key: "k-0" }))
+    for (let index = 1; index <= 256; index++)
+      await valueOf(client.sessions.send(LIVE, { text: `m-${index}`, idempotency_key: `k-${index}` }))
+    const again = await valueOf(client.sessions.send(LIVE, { text: "m-0", idempotency_key: "k-0" }))
+    const ids = sent("prompt")
+      .filter((record) => record["message"] === "m-0")
+      .map((record) => record["clientMessageId"])
+    expect({
+      prompts: ids.length,
+      sameId: ids[0] === ids[1],
+      delivery: again.delivery_id === first.delivery_id,
+    }).toEqual({
+      prompts: 2,
+      sameId: true,
+      delivery: true,
+    })
+  })
+
+  // Held (thread/remote/held-answers.ts send-derived-id-remote, owner T1b): a keyed send through the relay names its
+  // prompt by the caller and the key, as dev does, until T1b derives the id from the thread on both legs.
+  test("#given a person's keyed send to another device #then its prompt and answer carry the caller-and-key id dev names it by", async () => {
+    const { owner, sent } = await onWorld()
+    const answer = await valueOf(
+      clientOn(owner.stateDir, fakeClock()).sessions.send(LIVE, { text: "m", idempotency_key: "k-held" }),
+    )
+    const dev = clientMessageIdOf(personIdentity("user-1").caller, "k-held")
+    expect({ prompt: sent("prompt").map((record) => record["clientMessageId"]), answer: answer.delivery_id }).toEqual({
+      prompt: [dev],
+      answer: dev,
+    })
+  })
+
+  test("#15011 (b) #given a keyed send #when a fresh client sends the same key #then the repeat reaches the holder under the same client message id", async () => {
+    const { owner, sent } = await onWorld()
+    const first = await valueOf(
+      clientOn(owner.stateDir, fakeClock()).sessions.send(LIVE, { text: "m", idempotency_key: "k" }),
+    )
+    const again = await valueOf(
+      clientOn(owner.stateDir, fakeClock()).sessions.send(LIVE, { text: "m", idempotency_key: "k" }),
+    )
+    const ids = sent("prompt").map((record) => record["clientMessageId"])
+    expect({
+      prompts: ids.length,
+      sameId: ids[0] === ids[1],
+      delivery: again.delivery_id === first.delivery_id,
+    }).toEqual({
+      prompts: 2,
+      sameId: true,
+      delivery: true,
+    })
+  })
+
+  test("#15011 #given a keyed send #when a fresh client sends other text under the same key #then the holder refuses it client_message_id_conflict", async () => {
+    const { owner } = await onWorld()
+    // The security owner's ruling (#15021): the conflict carries no text from either message, in any field.
+    await valueOf(
+      clientOn(owner.stateDir, fakeClock()).sessions.send(LIVE, { text: "CANARY-FIRST-7c1", idempotency_key: "k" }),
+    )
+    const other = await clientOn(owner.stateDir, fakeClock()).sessions.send(LIVE, {
+      text: "CANARY-SECOND-9d4",
+      idempotency_key: "k",
+    })
+    const answer = JSON.stringify(other)
+    expect(answer).toContain("client_message_id_conflict")
+    expect({ first: answer.includes("CANARY-FIRST"), second: answer.includes("CANARY-SECOND") }).toEqual({
+      first: false,
+      second: false,
+    })
   })
 
   test("#given a keyed send then a long run of unkeyed sends #when the key is retried #then it replays within the last 256 receipts and reaches the device again past them (L37)", async () => {
@@ -856,8 +1015,10 @@ describe("an open on this device", () => {
     })
   })
 
-  test("#given a session opened on this device #when send, get, read, interrupt, setReasoning and close address it #then each runs on this device's own host and the relay is never asked (#13787)", async () => {
-    await withContractHost({ auth: true }, async (host) => {
+  test("#given a session opened on this device #when send, get, read, interrupt, setReasoning, setModel and close address it #then each runs on this device's own host and the relay is never asked (#13787, #13437)", async () => {
+    // The engine's get_state names the session's model, which setModel reads back to confirm the switch.
+    const state = { isStreaming: false, model: { provider: "p", id: "m" }, thinkingLevel: "high" }
+    await withContractHost({ auth: true, state }, async (host) => {
       const { owner, client } = await localClient(host)
       expect((await valueOf(client.sessions.open({ device: SELF, workspace: host.root }))).thread).toBe(SELF_SESSION)
       const receipt = await valueOf(client.sessions.send(SELF_SESSION, { text: "hello here" }))
@@ -879,13 +1040,17 @@ describe("an open on this device", () => {
         device: SELF,
       })
       expect(await valueOf(client.sessions.setReasoning(SELF_SESSION, "high"))).toEqual({ reasoning: "high" })
+      expect(await valueOf(client.sessions.setModel(SELF_SESSION, "p/m"))).toMatchObject({ model: "p/m" })
       expect(await valueOf(client.sessions.close(SELF_SESSION))).toEqual({ closed: true, dropped_deliveries: [] })
       expect(host.mutations.map((frame) => frame["type"])).toEqual([
         "prompt",
         "interrupt",
         "set_thinking_level",
+        "set_model",
         "unload_session",
       ])
+      // Only this session switches: a set_model without the scope would change the device's default model.
+      expect(host.mutations[3]).toMatchObject({ provider: "p", modelId: "m", scope: "session" })
       expect(host.mutations[0]).toMatchObject({ message: "hello here", streamingBehavior: "followUp" })
       expect(typeof host.mutations[0]?.["clientMessageId"]).toBe("string")
       expect(host.mutations[0]?.["clientMessageId"]).toBe(receipt.delivery_id)
@@ -893,13 +1058,9 @@ describe("an open on this device", () => {
     })
   })
 
-  test("#given a session on this device #when setModel addresses it, or a session client sends to it #then each is refused, typed, before anything runs (#13787)", async () => {
+  test("#given a session on this device #when a session client sends to it #then it is refused, typed, before anything runs (#13787)", async () => {
     await withContractHost({ durableId: UNLISTED_KEY }, async (host) => {
-      const { owner, client } = await localClient(host)
-      expect(failureOf(await client.sessions.setModel(UNLISTED_SESSION, "p/m"))).toMatchObject({
-        code: "unsupported",
-        details: { feature: "session_model_on_this_device" },
-      })
+      const { owner } = await localClient(host)
       const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
       expect(failureOf(await session.sessions.send(UNLISTED_SESSION, { text: "x" })).code).toBe("local_only")
       expect(host.mutations).toEqual([])
@@ -969,6 +1130,20 @@ describe("an open on this device", () => {
         failureOf(await session.sessions.open({ device: SELF, workspace: host.root, first: { text: "go" } })).code,
       ).toBe("local_only")
       expect(opensOn(host)).toEqual([])
+    })
+  })
+
+  // Held (thread/remote/held-answers.ts send-derived-id-remote, owner T1b): this device's leg names the prompt by the
+  // caller and the key too, as dev does.
+  test("#given a person's keyed send on this device #then its prompt and answer carry the caller-and-key id dev names it by", async () => {
+    await withContractHost({}, async (host) => {
+      const { client } = await localClient(host)
+      const answer = await valueOf(client.sessions.send(SELF_SESSION, { text: "once", idempotency_key: "lk-held" }))
+      const dev = clientMessageIdOf(personIdentity("user-1").caller, "lk-held")
+      const prompts = host.mutations
+        .filter((frame) => frame["type"] === "prompt")
+        .map((frame) => frame["clientMessageId"])
+      expect({ prompts, answer: answer.delivery_id }).toEqual({ prompts: [dev], answer: dev })
     })
   })
 
@@ -1073,6 +1248,151 @@ describe("an open on this device", () => {
       expect(listing.rows.filter((row) => row.device.id === SELF)).toEqual([])
       expect(listing.unanswered).toContainEqual(expect.objectContaining({ id: SELF, self: true }))
     })
+  })
+
+  test("#given an operator socket left behind by a host that exited #when sessions.list reads the whole account #then the refused connect means this device holds no session, not that it missed the round", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-remote-left-behind-"))
+    emptyDirs.push(dir)
+    const socket = join(dir, "rpc.sock")
+    writeFileSync(socket, "")
+    let dialed = 0
+    const owner = await startOwner(selfWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () =>
+          createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
+            socket,
+            env: {},
+            statusAll: async () => undefined,
+            registry: async () => [],
+            // What the kernel answers a connect to a socket path nothing listens on any more.
+            connect: () => {
+              dialed++
+              const refused = new Socket()
+              queueMicrotask(() =>
+                refused.destroy(Object.assign(new Error(`connect ECONNREFUSED ${socket}`), { code: "ECONNREFUSED" })),
+              )
+              return refused
+            },
+          }),
+        ),
+    })
+    const listing = await valueOf(client.sessions.list())
+    expect(dialed).toBeGreaterThan(0)
+    expect(listing.rows.map((row) => row.device.id)).toContain(PEER)
+    expect(listing.rows.filter((row) => row.device.id === SELF)).toEqual([])
+    expect(listing.unanswered.map((row) => row.id)).not.toContain(SELF)
+  })
+
+  test("#given an operator socket that refuses the connect and a registered endpoint that fails another way #when sessions.list reads the whole account #then this device is unanswered, not reported as holding no session", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omo-remote-mixed-"))
+    emptyDirs.push(dir)
+    const operator = join(dir, "rpc.sock")
+    const shard = join(dir, "i-0123456789abcdef.sock")
+    for (const path of [operator, shard]) writeFileSync(path, "")
+    // The kernel's answer for each socket: nothing listens on the operator's any more; the shard's connection breaks.
+    const failure = (path: string) =>
+      path === operator
+        ? Object.assign(new Error(`connect ECONNREFUSED ${path}`), { code: "ECONNREFUSED" })
+        : Object.assign(new Error(`write EPIPE ${path}`), { code: "EPIPE" })
+    const owner = await startOwner(selfWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () =>
+          createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
+            socket: operator,
+            env: {},
+            statusAll: async () => undefined,
+            registry: async () => [
+              { socket: shard, dir, identity: "endpoint", endpoint_kind: "rpc_host", registry_version: 2 },
+            ],
+            connect: (path) => {
+              const broken = new Socket()
+              queueMicrotask(() => broken.destroy(failure(path)))
+              return broken
+            },
+          }),
+        ),
+    })
+    const listing = await valueOf(client.sessions.list())
+    expect(listing.rows.map((row) => row.device.id)).toContain(PEER)
+    expect(listing.rows.filter((row) => row.device.id === SELF)).toEqual([])
+    expect(listing.unanswered.map((row) => row.id)).toContain(SELF)
+  })
+
+  test("#given no operator socket on this device and a registered endpoint whose connection breaks #when sessions.list reads the whole account #then this device is unanswered, not reported as holding no session", async () => {
+    // The operator's missing socket is only the first endpoint's failure; the registered one is broken, not stopped.
+    const dir = mkdtempSync(join(tmpdir(), "omo-remote-no-operator-"))
+    emptyDirs.push(dir)
+    const operator = join(dir, "rpc.sock")
+    const shard = join(dir, "i-0123456789abcdef.sock")
+    writeFileSync(shard, "")
+    const owner = await startOwner(selfWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () =>
+          createLiveThreadSurface(undefined, {
+            // The connect answers below are a POSIX kernel's: a socket file dialed directly. On win32 a host is reached through
+            // the pipe its `<socket>.secret` record names instead (live-surface-pipe-record.test.ts), so the platform is pinned.
+            platform: "linux",
+            socket: operator,
+            env: {},
+            statusAll: async () => undefined,
+            registry: async () => [
+              { socket: shard, dir, identity: "endpoint", endpoint_kind: "rpc_host", registry_version: 2 },
+            ],
+            connect: (path) => {
+              const broken = new Socket()
+              const failure =
+                path === operator
+                  ? Object.assign(new Error(`connect ENOENT ${path}`), { code: "ENOENT" })
+                  : Object.assign(new Error(`write EPIPE ${path}`), { code: "EPIPE" })
+              queueMicrotask(() => broken.destroy(failure))
+              return broken
+            },
+          }),
+        ),
+    })
+    const listing = await valueOf(client.sessions.list())
+    expect(listing.rows.map((row) => row.device.id)).toContain(PEER)
+    expect(listing.rows.filter((row) => row.device.id === SELF)).toEqual([])
+    expect(listing.unanswered.map((row) => row.id)).toContain(SELF)
+  })
+
+  test("#given a one-endpoint host whose socket refuses the connect #when sessions.list reads the whole account #then this device holds no session, not that it missed the round", async () => {
+    // A ThreadHost without listView raises its one endpoint's failure from listSessions.
+    const unused = async (): Promise<never> => {
+      throw new Error("not used by a listing")
+    }
+    const refusing: ThreadHost = {
+      socket: "refused.sock",
+      listSessions: async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED refused.sock"), { code: "ECONNREFUSED" })
+      },
+      openSession: unused,
+      getMessages: unused,
+      getState: unused,
+      prompt: unused,
+      interrupt: unused,
+      setSessionName: unused,
+      setModel: unused,
+      getAvailableModels: unused,
+      setThinkingLevel: unused,
+      getAvailableThinkingLevels: unused,
+    }
+    const owner = await startOwner(selfWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () => createLocalSessions(async () => refusing),
+    })
+    const listing = await valueOf(client.sessions.list())
+    expect(listing.rows.map((row) => row.device.id)).toContain(PEER)
+    expect(listing.unanswered.map((row) => row.id)).not.toContain(SELF)
   })
 
   test("#given a keyed send on this device still in flight #when more than 256 other keyed sends settle #then its retry joins it instead of sending again, and the oldest settled key is the one forgotten (#13787 review L2)", async () => {

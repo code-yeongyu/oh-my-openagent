@@ -90,9 +90,6 @@ describe("createMemoryPromptHandler", () => {
     expect(result?.message?.content).toContain(
       "- 3 earlier messages were compacted out of the live context; what still matters from them arrives on its own as <recalled-memory> blocks",
     )
-    // The no-recall-tool fact is standing, not session-volatile: it belongs to the compiled reminder.
-    expect(result?.message?.content).not.toContain("recall tool")
-    expect(result?.systemPrompt).toContain("there is no recall tool to call")
   }, 30_000)
 
   test("#given a branch that never compacted and no other notice line #when before_agent_start dispatches #then no compacted-out line and no message at all are injected", async () => {
@@ -298,7 +295,7 @@ describe("createMemoryPromptHandler", () => {
     expect(pressureLines[0]).toContain("24002/30000")
   }, 30_000)
 
-  test("#given the estimate's own read fails #when the pressure line is compiled #then the failure surfaces instead of passing for no pressure", async () => {
+  test("#given the estimate's own read fails #when the pressure line is compiled #then memory is omitted rather than reported as under budget", async () => {
     // given - the block compiles from the first listing; only the estimate's own read fails, so this
     // isolates the estimator from the compile path. Answering 0 here would report "no pressure" for a
     // repository whose size is simply unknown, which silences the advisory exactly when it cannot be
@@ -330,9 +327,8 @@ describe("createMemoryPromptHandler", () => {
     )
 
     // when / then
-    await expect(
-      dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0))),
-    ).rejects.toThrow("tree unreadable")
+    const result = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0)))
+    expect(result).toEqual({ systemPrompt: "BASE PROMPT" })
   }, 30_000)
 
   test("#given nudge state at the threshold #when before_agent_start compiles #then the late message carries the behavioral nudge token", async () => {

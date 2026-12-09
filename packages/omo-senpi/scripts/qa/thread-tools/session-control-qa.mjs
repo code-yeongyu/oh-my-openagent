@@ -43,7 +43,7 @@ const omoRoot = resolve(here, "..", "..", "..", "..", "..")
  * a host older than that silently ignores the flag and closes every session the moment the opening
  * connection drops. Pinning the engine here also keeps the scenario runnable with no env setup.
  */
-const PINNED_CLI = join(omoRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+const PINNED_CLI = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))
 
 async function startPinnedHost(scratch) {
   const socket = join(scratch.dir, "rpc.sock")

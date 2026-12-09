@@ -1,0 +1,16 @@
+{
+  "from": "skill-creator/surface",
+  "files": {
+    "cli.ts": "eb1abe2af93c1f9b7ed3bf260244dd2eafd4cedc97d6ff73430ad3215f23157b",
+    "flags.ts": "b0a4625ce2228689885c48b0b62c0465f26e3342025024a585eb0fd08dc53ecb",
+    "help.ts": "99b6da60136c48bc526f8d324b0661cec3846783bbc97b67e67afc1f4dfb72e5",
+    "http.ts": "932bd91feeae47045267227bc6235c093d1d6320605ba9b04d7422759bb30f38",
+    "index.ts": "1ffdc25a3375e143ef5fd195cad6680afac76b500f5cdfca45d694037413ada1",
+    "mcp.ts": "c278d2546bd22bf71694fa50d4f6ac0aa7ba3daad18385a0017b453b1ef2296b",
+    "pick.ts": "a7bdc5b7133603a854698768e83ca88c3168afadf0ee8e0ecbccd3cf247b321c",
+    "schema.ts": "523b7c6f8dbb8708c91eb1eea65d7c19146278e9e04872e383f9a761ab93c030",
+    "stdio.ts": "3f94670e6a3ed3e4aace92a147420337571e832549cebfd7ae5c53853dfa732a",
+    "surface.ts": "6adec6e830cb845d5854b163dbd6b31f84a63b99249cb6e48d981c915c66db06",
+    "tools.ts": "d84be74864c8c82b890208836ca4438fb3c025b27ce5e68a6e9566d6ea6fffb9"
+  }
+}

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import type { ThemeColor } from "@code-yeongyu/senpi"
 
-import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
 import { renderRecallEntry, type MemoryRecallRecord } from "./recall-notice"
 
 const PLAIN_THEME = {
@@ -40,10 +39,5 @@ describe("renderRecallEntry", () => {
 
     // then
     expect(component).toBeUndefined()
-  })
-
-  test("#given the renderer channel #when its custom type is read #then it matches the injected recall message", () => {
-    // given / when / then
-    expect(RECALL_CUSTOM_TYPE).toBe("omo-kibitzer:recall")
   })
 })
