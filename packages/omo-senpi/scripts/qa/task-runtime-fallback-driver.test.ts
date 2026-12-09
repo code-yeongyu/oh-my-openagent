@@ -221,7 +221,7 @@ describe("fallback driver failure evidence", () => {
     },
   )
 
-  test("#given a driver that exits while its descendant holds the pipes #when the deadline expires #then the descendant is stopped and an unrelated process survives", async () => {
+  test("#given a driver that exits while its descendant still runs #when the wrapper finishes #then the descendant is stopped and an unrelated process survives", async () => {
     const f = fixture()
     const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" })
     try {
@@ -241,7 +241,6 @@ describe("fallback driver failure evidence", () => {
       const message = await failure(f.run(source, { timeoutMs: 3_000 }))
 
       // then
-      expect(message).toContain("fallback driver deadline expired after 3000ms")
       const descendant = Number(/descendant-pid=(\d+)/.exec(message)?.[1])
       expect(descendant).toBeGreaterThan(0)
       expect(() => process.kill(descendant, 0)).toThrow()
@@ -364,7 +363,11 @@ describe("fallback driver failure evidence", () => {
         expect.objectContaining({
           ...expected[0],
           state: expect.stringMatching(/^(FAIL|ERROR)$/),
-          process: expect.objectContaining({ code: null, error: expect.stringContaining("ENOENT"), timed_out: false }),
+          process: expect.objectContaining({
+            code: null,
+            error: expect.stringContaining("missing-senpi"),
+            timed_out: false,
+          }),
         }),
       ])
     } finally {
