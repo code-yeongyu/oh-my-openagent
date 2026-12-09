@@ -71,10 +71,7 @@ export function formatTargetIdentity(input: Pick<StatusTargetInput, "category" |
 // is the only useful signal left.
 export function formatTargetWithModel(input: StatusTargetInput): string | undefined {
   const identity = formatTargetIdentity(input)
-  const model =
-    formatStatusModel(input.effectiveModel) ??
-    formatStatusModel(input.resolvedModel) ??
-    optionalRendererText(input.model)
+  const model = formatTaskModel(input)
   const target =
     identity !== undefined
       ? model === undefined
@@ -85,6 +82,18 @@ export function formatTargetWithModel(input: StatusTargetInput): string | undefi
         : undefined
   if (target === undefined) return undefined
   return input.effectiveModel?.switched_by_operator === true ? `${target} (switched by operator)` : target
+}
+
+// WHICH model the task runs on (`<provider>/<model>:<effort>`): the live route from the child's model
+// events (a fallback hop included) wins over the spawn plan, and the raw model string is the last resort.
+export function formatTaskModel(
+  input: Pick<StatusTargetInput, "effectiveModel" | "resolvedModel" | "model">,
+): string | undefined {
+  return (
+    formatStatusModel(input.effectiveModel) ??
+    formatStatusModel(input.resolvedModel) ??
+    optionalRendererText(input.model)
+  )
 }
 
 // WHERE it runs: the routing target plus the model actually resolved for it.

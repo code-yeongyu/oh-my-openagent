@@ -68,7 +68,7 @@ Recursively deep-merges plain objects; scalars and arrays replace. `__proto__`, 
 ## QA
 
 ```sh
-tsgo --noEmit -p packages/omo-config-core/tsconfig.json
+bun check --no-script --all -p packages/omo-config-core/tsconfig.json
 bun test packages/omo-config-core
 ```
 
