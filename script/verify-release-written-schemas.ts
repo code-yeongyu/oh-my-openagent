@@ -31,7 +31,11 @@ function verify(merge: string): number {
   rmSync(worktree, { recursive: true, force: true })
   git(["worktree", "add", "--quiet", "--detach", worktree, head])
   try {
-    execFileSync("bun", ["script/build-schema.ts", "assets"], { cwd: worktree, stdio: "inherit" })
+    // The head's own builder, by its path inside that worktree, on the bun running this script.
+    execFileSync(process.execPath, [join(worktree, "script", "build-schema.ts"), "assets"], {
+      cwd: worktree,
+      stdio: "inherit",
+    })
     const stale = git(["status", "--porcelain", "--", ...RELEASE_SCHEMA_FILES], worktree)
       .split("\n")
       .filter(Boolean)
