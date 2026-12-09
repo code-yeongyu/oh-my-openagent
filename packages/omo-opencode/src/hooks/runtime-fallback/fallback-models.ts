@@ -9,6 +9,15 @@ import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
 import type { HookDeps } from "./types"
+import { subagentSessions } from "../../features/claude-code-session-state"
+
+/**
+ * A session task.allowedProviders governs: a delegated child for its whole life. The bootstrap alone is not enough,
+ * because it is cleared once the child's first prompt is persisted.
+ */
+export function isDelegatedChildSession(sessionID: string): boolean {
+  return subagentSessions.has(sessionID) || getDelegatedChildSessionBootstrap(sessionID) !== undefined
+}
 
 /** omo.json `task.allowedProviders` in force now: the live reader when the hook has one, else the startup snapshot. */
 export function allowedProvidersInForce(
@@ -58,8 +67,7 @@ function getRawFallbackModelsForSession(
   allowed: readonly string[] | undefined,
 ): (string | FallbackModelObject)[] | undefined {
   const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
-  if (models === undefined || allowed === undefined || getDelegatedChildSessionBootstrap(sessionID) === undefined)
-    return models
+  if (models === undefined || allowed === undefined || !isDelegatedChildSession(sessionID)) return models
   return allowedFallbackModels(models, allowed)
 }
 

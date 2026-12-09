@@ -20,9 +20,8 @@ import { isAmbiguousPostDispatchPromptFailure } from "../../shared/prompt-failur
 import { resolveOriginalUserRetryMetadata } from "./auto-retry-metadata"
 import { stringifyRuntimeModelWithVariant } from "./fallback-state"
 import { resolveRuntimeModelSettings } from "./runtime-model-settings"
-import { allowedProvidersInForce } from "./fallback-models"
+import { allowedProvidersInForce, isDelegatedChildSession } from "./fallback-models"
 import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
-import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 
 export function createAutoRetryDispatcher(
   deps: HookDeps,
@@ -49,24 +48,30 @@ export function createAutoRetryDispatcher(
       return { accepted: false, status: "superseded", reason: "retry already in flight" }
     }
 
-    // omo#10378: the last check before a delegated child's retry leaves. The allowlist is read now, so an edit made
-    // after this fallback was chosen, or while its retry was deferred, still binds.
-    const allowedProviders = allowedProvidersInForce(deps)
-    if (
-      allowedProviders !== undefined &&
-      getDelegatedChildSessionBootstrap(sessionID) !== undefined &&
-      allowedFallbackModels([newModel], allowedProviders).length === 0
-    ) {
+    // omo#10378: a delegated child's retry is held to task.allowedProviders read at each check, so an edit made after
+    // this fallback was chosen, while its messages load, or while its prompt is deferred or queued, still binds.
+    const retryProviderAllowed = (): boolean => {
+      const allowedProviders = allowedProvidersInForce(deps)
+      return (
+        allowedProviders === undefined ||
+        !isDelegatedChildSession(sessionID) ||
+        allowedFallbackModels([newModel], allowedProviders).length > 0
+      )
+    }
+    const providerRefusedOutcome = (): AutoRetryDispatchOutcome => {
       log(`[${HOOK_NAME}] Retry refused: provider not in task.allowedProviders (${source})`, {
         sessionID,
         model: newModel,
       })
+      return { accepted: false, status: "invalid-model", reason: "provider not in task.allowedProviders" }
+    }
+    if (!retryProviderAllowed()) {
       const state = sessionStates.get(sessionID)
       if (state) {
         state.pendingFallbackModel = undefined
         state.pendingFallbackPromptMayHaveBeenAccepted = false
       }
-      return { accepted: false, status: "invalid-model", reason: "provider not in task.allowedProviders" }
+      return providerRefusedOutcome()
     }
 
     const retryModelPayload = buildRetryModelPayload(
@@ -174,19 +179,21 @@ export function createAutoRetryDispatcher(
           settleMs: 0,
           ...(queueBehavior ? { queueBehavior } : {}),
           ...(wasInternallyAborted ? { checkToolState: false } : {}),
-          shouldDispatch: isCurrentFallbackGeneration,
+          shouldDispatch: () => isCurrentFallbackGeneration() && retryProviderAllowed(),
           input: retryPromptInput,
         })
 
       if (!isCurrentFallbackGeneration()) return staleGenerationOutcome()
       let promptResult = await dispatchRetryPrompt(`runtime-fallback:${source}`, "defer")
       if (!isCurrentFallbackGeneration()) return staleGenerationOutcome()
+      if (!retryProviderAllowed()) return providerRefusedOutcome()
       if (promptResult.status === "active") {
         log(`[${HOOK_NAME}] Session active, queueing fallback dispatch (${source})`, {
           sessionID,
         })
         promptResult = await dispatchRetryPrompt(`runtime-fallback:${source}:active-queue`)
         if (!isCurrentFallbackGeneration()) return staleGenerationOutcome()
+        if (!retryProviderAllowed()) return providerRefusedOutcome()
         acceptedStatus = "queued"
       }
       if (promptResult.status === "failed") {
@@ -223,6 +230,7 @@ export function createAutoRetryDispatcher(
             "defer",
           )
           if (!isCurrentFallbackGeneration()) return staleGenerationOutcome()
+          if (!retryProviderAllowed()) return providerRefusedOutcome()
           if (reservedResult.status !== "reserved") break
         }
         if (reservedResult.status === "failed") {
