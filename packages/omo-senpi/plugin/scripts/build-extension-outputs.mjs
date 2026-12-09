@@ -30,6 +30,7 @@ const {
   sessionHistoryOutputPath,
   recallStoreOutputPath,
   deviceServiceOutputPath,
+  claudeCodeOutputPath,
   telemetryPosthogOutputPath,
   telemetryOtlpOutputPath,
   memorySyncOutputPath,
@@ -91,6 +92,7 @@ export function resolveOutputs(options) {
     sessionHistoryOutput: sibling(options.sessionHistoryOutputPath, sessionHistoryOutputPath, "omo-session-history.js"),
     recallStoreOutput: sibling(options.recallStoreOutputPath, recallStoreOutputPath, "omo-recall-store.js"),
     deviceServiceOutput: sibling(options.deviceServiceOutputPath, deviceServiceOutputPath, "omo-device-service.js"),
+    claudeCodeOutput: sibling(options.claudeCodeOutputPath, claudeCodeOutputPath, "omo-claude-code.js"),
     telemetryPosthogOutput: sibling(
       options.telemetryPosthogOutputPath,
       telemetryPosthogOutputPath,
