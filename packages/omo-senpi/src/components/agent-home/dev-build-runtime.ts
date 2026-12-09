@@ -1,8 +1,8 @@
 import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 
-import { type PlatformFacts, systemPlatformFacts, userRecordHome } from "@oh-my-opencode/omo-opencode/account-home"
+import { type PlatformFacts, systemPlatformFacts, userRecordHome } from "@oh-my-opencode/account-core/account-home"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
@@ -69,7 +69,7 @@ function canonical(path: string, depth = 0): string {
 function accountHomes(env: NodeJS.ProcessEnv, facts: PlatformFacts): readonly string[] | null {
   const record = userRecordHome(facts)
   if (record === undefined) return null
-  return [env.HOME, env.USERPROFILE, homedir(), record].filter(
+  return [env.HOME, env.USERPROFILE, userHomeDir(), record].filter(
     (home): home is string => home !== undefined && home.length > 0,
   )
 }

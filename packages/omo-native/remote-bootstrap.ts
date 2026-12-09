@@ -5,12 +5,14 @@ import {
   type BootstrapDependencies,
   type BootstrapOutcome,
   bootstrapDeviceService,
+  clearBackgroundSetup,
   DEVICE_SERVICE_VERSION,
   deviceServiceHost,
   installDeviceService,
+  recordBackgroundSetup,
 } from "../device-service-core/src/index.ts"
 import packageJson from "./package.json" with { type: "json" }
-import { applyColdWake, type ColdWake } from "./remote-cold-wake"
+import { applyColdWake, type ColdWake, retireLegacyAgent } from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT } from "./remote-exit"
 import { statusLines } from "./remote-render"
@@ -82,8 +84,9 @@ export function omoBinaryPath(
 ): string {
   const execPath = running.execPath ?? process.execPath
   const argv1 = running.argv1 ?? process.argv[1]
-  const bun: unknown = Reflect.get(globalThis, "Bun")
-  const embedded: unknown = typeof bun === "object" && bun !== null ? Reflect.get(bun, "embeddedFiles") : undefined
+  // A member read of embeddedFiles on the runtime global, never the global as a value: the SDK's sign-in runtime file
+  // inlines this, and the shipped SDK runtimes carry no raw TLS client hit (script/omo-sdk-runtime-connect-seams.test.ts).
+  const embedded: unknown = (globalThis as typeof globalThis & { Bun?: { embeddedFiles?: unknown } }).Bun?.embeddedFiles
   if (running.compiled ?? (Array.isArray(embedded) && embedded.length > 0)) return execPath
   if (argv1 !== undefined && isNpmLauncher(argv1)) return resolve(argv1)
   const declared = env.OMO_BIN
@@ -127,6 +130,8 @@ export type RemoteSetup = {
  * this agent dir), then the switch on, the device link and the always-on session host unit, and it clears a recorded
  * opt-out (omo#13594, omo#13602). Every step is idempotent, so running it again changes nothing already in place.
  * `afterLogin`: started by `omo login`, not typed by the user; an opt-out recorded by then keeps remote off instead.
+ * That background run records how it ended in the state dir (omo#15672), the only trace a detached child leaves; any
+ * enable that succeeds leaves no failure on record.
  */
 export async function runEnableVerb(
   io: BootstrapIo,
@@ -135,10 +140,41 @@ export async function runEnableVerb(
   json: boolean,
   afterLogin = false,
 ): Promise<number> {
-  const enabled = await enableRemote(io, setup, remote, json, afterLogin, (on) =>
-    io.output(json ? JSON.stringify({ enabled: on }) : `Remote sessions are ${on ? "on" : "off"} for this device.`),
+  const record = (write: () => void) => {
+    try {
+      write()
+    } catch (error) {
+      io.error(
+        `omo remote enable: the setup outcome could not be recorded (${error instanceof Error ? error.message : String(error)}).`,
+      )
+    }
+  }
+  if (afterLogin) record(() => recordBackgroundSetup(io.stateDir, { state: "started", pid: process.pid }))
+  let enabled: Awaited<ReturnType<typeof enableRemote>>
+  try {
+    enabled = await enableRemote(io, setup, remote, json, afterLogin, (on) =>
+      io.output(json ? JSON.stringify({ enabled: on }) : `Remote sessions are ${on ? "on" : "off"} for this device.`),
+    )
+  } catch (error) {
+    if (afterLogin) record(() => recordBackgroundSetup(io.stateDir, { state: "failed", code: "internal_error" }))
+    throw error
+  }
+  if (typeof enabled === "object") {
+    const { state, reason } = enabled
+    if (afterLogin)
+      record(() =>
+        recordBackgroundSetup(io.stateDir, {
+          state: "failed",
+          code: state,
+          ...(reason === undefined ? {} : { reason }),
+        }),
+      )
+    return REMOTE_EXIT.unavailable
+  }
+  record(() =>
+    afterLogin ? recordBackgroundSetup(io.stateDir, { state: "succeeded" }) : clearBackgroundSetup(io.stateDir),
   )
-  return enabled === "stopped" ? REMOTE_EXIT.unavailable : REMOTE_EXIT.ok
+  return REMOTE_EXIT.ok
 }
 
 /** An opt-out on a connected service, as the bootstrap enforces it: the switch off if it is on, the unit removed. */
@@ -163,9 +199,9 @@ async function enableRemote(
   afterLogin: boolean,
   report: (enabled: boolean) => void,
   quietSuppressed = false,
-): Promise<boolean | "stopped"> {
+): Promise<boolean | Extract<BootstrapOutcome, { kind: "stopped" }>> {
   const outcome = await bootstrap(io, setup, json, quietSuppressed)
-  if (outcome.kind === "stopped") return "stopped"
+  if (outcome.kind === "stopped") return outcome
   // Re-read after the install, which can take minutes (#13724 review M1): a `omo remote disable` typed meanwhile found
   // no service to switch off, so this enable, which login started, enforces it and leaves the record in place.
   if (afterLogin && remote.optOut.read()) {
@@ -284,13 +320,15 @@ export type BootstrapReport =
 /**
  * One bootstrap and what follows it on a connected service: a recorded opt-out turns the switch off, an enabled service
  * with no device is linked, and the session host unit is set to match. The body of `omo remote bootstrap` and of the
- * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing.
+ * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing. First, signed in
+ * or not, it retires the legacy `ai.omo.primary-host` agent an older omo installed (omo#13114).
  */
 export async function bootstrapOnce(
   io: Pick<BootstrapIo, "accountShow" | "stateDir" | "connect" | "error">,
   setup: BootstrapSetup,
   remote: RemoteSetup,
 ): Promise<BootstrapReport> {
+  await retireLegacyAgent(remote.coldWake, io.error)
   const outcome = await bootstrapDeviceService({
     accountShow: io.accountShow,
     stateDir: io.stateDir,

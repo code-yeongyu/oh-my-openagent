@@ -1,3 +1,4 @@
+import { newestFamilyModelOnProvider } from "@oh-my-opencode/model-core"
 import type { CategoryConfig } from "../../config/schema"
 import type { BuiltinCategoryDefinition } from "./builtin-category-definition"
 import { CATEGORY_MODEL_REQUIREMENTS } from "../../shared/model-requirements"
@@ -55,9 +56,10 @@ export function builtinCategoryGateModels(
 }
 
 // The live registry models (`provider/id`) through which a provider this gated category's chain lists
-// serves a gate model, spelled exactly; undefined for an ungated category. Builtin resolution sees only
-// this set, because delegate-core matches a default or rung id by substring and would otherwise let
-// `gpt-6.2-sol` select `gpt-6.2-sol-fast` (#14155).
+// serves a gate model, spelled exactly or as a newer GA member of the gate model's family (#16240, an
+// anchored pattern); undefined for an ungated category. Builtin resolution sees only this set, because
+// delegate-core matches a default or rung id by substring and would otherwise let `gpt-6.2-sol` select
+// `gpt-6.2-sol-fast` (#14155).
 export function categoryGateServedModels(
   categoryName: string,
   availableModels: ReadonlySet<string>,
@@ -69,9 +71,11 @@ export function categoryGateServedModels(
   return new Set(
     gateModels.flatMap((gateModel) =>
       chainProviders.flatMap((provider) =>
-        [`${provider}/${gateModel}`, `${provider}/${transformModelForProvider(provider, gateModel)}`].filter((id) =>
-          availableModels.has(id),
-        ),
+        [
+          `${provider}/${gateModel}`,
+          `${provider}/${transformModelForProvider(provider, gateModel)}`,
+          newestFamilyModelOnProvider(gateModel, provider, availableModels),
+        ].filter((id): id is string => id !== null && availableModels.has(id)),
       ),
     ),
   )

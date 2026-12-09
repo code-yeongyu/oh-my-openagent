@@ -223,6 +223,13 @@ describe("resolveTarget exact ladder", () => {
     expect(result).toMatchObject({ kind: "ok", resolution: "id_prefix", entry: { thread_id: "0123abcd-1234" } })
   })
 
+  test("#given two threads whose ids share the typed 8-hex start #when resolved #then ambiguous_target names the candidates and its next_action never suggests a prefix", () => {
+    // #15221 decision 6: the resolver keeps the prefix step for people, but model-facing text never offers it.
+    const entries = [thread({ thread_id: "0123abcd-1111" }), thread({ thread_id: "0123abcd-2222" })]
+    const error = expectError(resolveTarget(entries, "0123abcd", { callerWorkspaceRoot: CALLER }), "ambiguous_target")
+    expect(error.next_action).not.toMatch(/prefix/i)
+  })
+
   test("#given no entries at all #when an address is resolved #then it is not_found, never a throw", () => {
     const result = resolveTarget([], "anything", { callerWorkspaceRoot: CALLER })
     expectError(result, "not_found")

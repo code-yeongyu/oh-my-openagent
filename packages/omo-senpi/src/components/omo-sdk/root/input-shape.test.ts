@@ -1,5 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { runInNewContext } from "node:vm"
 
 import { assembleOmoSdk } from "../assembly"
@@ -17,12 +19,16 @@ const record =
     throw new Error(`port ${name} used with ${args.length} argument(s)`)
   }
 
+// An accepted keyed control is admitted through the gateway store under the agent dir (#14995), so the dir is this file's.
+const agentDir = mkdtempSync(join(tmpdir(), "omo-input-shape-"))
+afterAll(() => rmSync(agentDir, { recursive: true, force: true }))
+
 const root = () =>
   assembleOmoSdk(
     {
       env: { OMO_SERVICE_API_URL: "https://accounts.example.test" },
       cwd: tmpdir(),
-      agentDir: tmpdir(),
+      agentDir,
       principal: { kind: "script", uid: 501 },
       ports: {
         desktopLaunch: record("desktopLaunch"),
@@ -156,10 +162,11 @@ describe("the root's input shape check", () => {
   const expectRefusedOrAsEmpty = async (sdk: ReturnType<typeof root>, key: RootCallKey, input: unknown) => {
     const outcome = await settle(sdk, key, input)
     expect([key, JSON.stringify(outcome).includes(SECRET)]).toEqual([key, false])
-    if (outcome.failure?.code === "invalid_arguments")
-      expect([key, outcome.failure.message, outcome.ports]).toEqual([key, invalidInput(key).message, []])
+    const boundaryRefused =
+      outcome.failure?.code === "invalid_arguments" && outcome.failure.message === invalidInput(key).message
+    if (boundaryRefused) expect(outcome.ports).toEqual([])
     else expect([key, outcome]).toEqual([key, await settle(sdk, key, {})])
-    return outcome.failure?.code === "invalid_arguments"
+    return boundaryRefused
   }
 
   for (const trap of TRAPS)

@@ -217,12 +217,13 @@ describe("the terminal check refuses, one row per 5.2 step", () => {
     })
   })
 
-  test("#given the shipped list, which names no Linux host yet #then a Linux pty is platform_unsupported, not unlisted", async () => {
+  test("#given the shipped list, which now names Linux hosts #then an unknown Linux emulator is refused as unlisted", async () => {
     expect(await classify({}, TERMINAL_HOSTS)).toEqual({
       admitted: false,
       code: "terminal_not_admitted",
       step: 3,
-      reason: "platform_unsupported",
+      reason: "holder_unlisted",
+      holder_class: "unlisted",
     })
   })
 
@@ -406,6 +407,41 @@ describe("the shipped macOS hosts (the security owner's sign-off on #15597)", ()
     expect(await darwinHolder(signed("TEAMOTHER1", "com.mitchellh.ghostty"))).toMatchObject({
       admitted: false,
       reason: "holder_unlisted",
+    })
+  })
+})
+
+describe("the shipped Linux hosts (the security owner's sign-off on #15644)", () => {
+  const linuxHolder = (identity: ReturnType<typeof rootFile>) => classify(holding(identity), TERMINAL_HOSTS)
+
+  test.each([
+    ["Alacritty", "/usr/bin/alacritty"],
+    ["kitty", "/usr/bin/kitty"],
+    ["GNOME Terminal", "/usr/libexec/gnome-terminal-server"],
+    ["xterm", "/usr/bin/xterm"],
+  ])("#given %s, root-owned at %s, holding the pty #then it is admitted", async (_name, path) => {
+    expect(await linuxHolder(rootFile(path))).toMatchObject({
+      admitted: true,
+      destination: { host: { identity: `linux_file:${path}` } },
+    })
+  })
+
+  test("#given a copy at an admitted path that is not root-owned along its chain #then it is refused", async () => {
+    expect(await linuxHolder(homeFile("/usr/bin/kitty"))).toMatchObject({ admitted: false, reason: "holder_unlisted" })
+  })
+
+  test("#given an emulator hosted by an interpreter (its executable is python3) #then it is refused", async () => {
+    expect(await linuxHolder(rootFile("/usr/bin/python3"))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
+    })
+  })
+
+  test("#given Konsole, held by the security owner for its same-user D-Bus input path #then it is refused", async () => {
+    expect(await linuxHolder(rootFile("/usr/bin/konsole"))).toMatchObject({
+      admitted: false,
+      reason: "holder_unlisted",
+      holder_class: "unlisted",
     })
   })
 })

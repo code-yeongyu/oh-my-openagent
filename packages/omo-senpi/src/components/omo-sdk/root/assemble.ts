@@ -1,8 +1,11 @@
+import type { CallGate } from "./agent-gate"
 import type { Namespace, OmoFailure, OmoSdkRoot, OmoStream, RootCallKey } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
 import { ROOT_CALL_ANSWERS } from "../contract/call-answers"
 import type { CoreContext, CoreLoaders, NamespaceServing } from "./members"
+import { inputFirstRefusal } from "./authority"
 import { notImplemented } from "./not-implemented"
+import { RUNTIME_FILE_UNAVAILABLE } from "./runtime-file"
 
 type Node = Record<string, unknown>
 type Call = (...args: unknown[]) => unknown
@@ -91,216 +94,36 @@ export const invalidInput = (key: RootCallKey): OmoFailure["error"] => ({
   next_action: OMO_CODE_REGISTRY.invalid_arguments.next_action,
 })
 
-/**
- * Calls whose unknown top-level input keys are dropped before the schema check, as their shipped members ignore them
- * today (design lane ruling on closed schemas). Closed list: slice P1a's follow-up fills it and pins each call; whether
- * such a key should be refused instead is a later, recorded decision.
- */
-const UNKNOWN_KEYS_DROPPED: readonly RootCallKey[] = []
-
-/** The input as its schema sees it: for a call in the list, only the keys the schema names. */
-async function checkedInput(key: RootCallKey, input: Record<string, unknown>): Promise<unknown> {
-  if (!UNKNOWN_KEYS_DROPPED.includes(key)) return input
-  const { ROOT_CALLS } = await import("../contract/calls")
-  const named = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  return Object.fromEntries(Object.entries(input).filter(([field]) => named.includes(field)))
-}
-
-/**
- * A call's input is a plain object: its prototype is Object.prototype or null. A Date, a Map, a boxed string or a class
- * instance would satisfy a schema with no required field as if it were the empty input, so the boundary refuses it, and
- * so is an object built in another realm (a vm context), whose prototype is that realm's own.
- */
-const isPlainInput = (input: unknown): input is Record<string, unknown> => {
-  if (typeof input !== "object" || input === null) return false
-  try {
-    if (Array.isArray(input)) return false
-    const prototype: unknown = Object.getPrototypeOf(input)
-    return prototype === Object.prototype || prototype === null
-  } catch {
-    return false
-  }
-}
-
-/**
- * The boundary's one read of the caller's object: its own string-keyed fields, enumerable or not (the shipped
- * SignInOptions never required enumerable ones), and the plain objects and arrays inside them, each read once into a
- * copy, so neither the schema nor a member reads the caller's object again. Below the top level the same rule as at it:
- * a value where the schema asks for an object or array must be plain (or null-prototype) or an array; a non-plain value
- * is kept as it is only where the schema accepts any value or describes nothing (`inputShape`). Every read here may run
- * the caller's code (a proxy trap, a getter); a throw, a cycle or a nesting deeper than MAX_INPUT_DEPTH makes the input
- * malformed, answered with the fixed refusal and never the thrown text (review 6075306724; the security read of
- * b01f3fbdd4, N1).
- */
-export const ownCopy = (input: unknown, shape: InputShape): Record<string, unknown> | undefined => {
-  if (!isPlainInput(input)) return undefined
-  try {
-    return copyFields(input, "", shape, new Set(), 0)
-  } catch {
-    return undefined
-  }
-}
-
-/** The deepest plain nesting an input may have (the call table's schemas go 6 deep); deeper input is refused. */
-const MAX_INPUT_DEPTH = 32
-
-const childPath = (path: string, key: string) => (path === "" ? key : `${path}.${key}`)
-
-/**
- * What the boundary needs of a call's input schema: the field paths it describes, and among them those that accept any
- * value. A path is a field name, `a.b` below it, `a[]` for an array's items and `a.*` for a pattern's keys.
- */
-export type InputShape = {
-  readonly described: ReadonlySet<string>
-  readonly anyValue: ReadonlySet<string>
-  readonly cloned: ReadonlySet<string>
-}
-
-// The any-value fields whose member clones the value with structuredClone (the store's extension facade does): the
-// boundary makes that clone once, so every field is read there, a value that cannot be cloned answers the fixed
-// invalid_arguments, and the member receives only the clone (LEAD ruling (1), the coordinator's direction of 20:38Z).
-const CLONED_AT: Partial<Record<RootCallKey, readonly string[]>> = {
-  "threads.extensions.call": ["args"],
-  "threads.extensions.register": ["sessionCallable[].parameters.*"],
-}
-
-function copyFields(
-  value: object,
-  path: string,
-  shape: InputShape,
-  ancestors: Set<object>,
-  depth: number,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {}
-  const pattern = `${path}.*`
-  for (const key of Object.getOwnPropertyNames(value)) {
-    const at =
-      shape.described.has(pattern) && !shape.described.has(childPath(path, key)) ? pattern : childPath(path, key)
-    // Defined, never assigned, so a field named __proto__ stays a field.
-    Object.defineProperty(out, key, {
-      value: copyValue((value as Record<string, unknown>)[key], at, shape, ancestors, depth + 1),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    })
-  }
-  return out
-}
-
-// A non-plain value is kept as it is where the schema accepts any value, and where the schema describes nothing (an
-// unknown key, which the schema or the call refuses by name, or a shipped convention such as deviceService.status's
-// first-argument signal); where the schema describes an object or array it must be plain or an array.
-function copyValue(value: unknown, path: string, shape: InputShape, ancestors: Set<object>, depth: number): unknown {
-  if (shape.cloned.has(path)) return structuredClone(value)
-  if (shape.anyValue.has(path)) return copyFree(value, ancestors, depth)
-  if (typeof value !== "object" || value === null) return value
-  const array = Array.isArray(value)
-  if (!array && !isPlainInput(value)) {
-    if (shape.described.has(path)) throw new Error("input_shape")
-    return value
-  }
-  if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
-  ancestors.add(value)
-  let copied: unknown
-  if (array) {
-    const items: unknown[] = []
-    const length = (value as unknown[]).length
-    for (let index = 0; index < length; index += 1)
-      items.push(copyValue((value as unknown[])[index], `${path}[]`, shape, ancestors, depth + 1))
-    copied = items
-  } else copied = copyFields(value, path, shape, ancestors, depth)
-  ancestors.delete(value)
-  return copied
-}
-
-// Free data under a field that accepts any value (an extension's args, its tools' parameters): plain objects and arrays
-// are copied all the way down, each field read once, so the member never reads the caller's object; any other value (a
-// function, an AbortSignal, attachment bytes) is kept by identity, at any depth. The same cycle and depth refusal.
-function copyFree(value: unknown, ancestors: Set<object>, depth: number): unknown {
-  if (typeof value !== "object" || value === null) return value
-  const array = Array.isArray(value)
-  if (!array && !isPlainInput(value)) return value
-  if (ancestors.has(value) || depth > MAX_INPUT_DEPTH) throw new Error("input_shape")
-  ancestors.add(value)
-  let copied: unknown
-  if (array) {
-    const items: unknown[] = []
-    const length = (value as unknown[]).length
-    for (let index = 0; index < length; index += 1)
-      items.push(copyFree((value as unknown[])[index], ancestors, depth + 1))
-    copied = items
-  } else {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.getOwnPropertyNames(value))
-      Object.defineProperty(out, key, {
-        value: copyFree((value as Record<string, unknown>)[key], ancestors, depth + 1),
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      })
-    copied = out
-  }
-  ancestors.delete(value)
-  return copied
-}
-
-// A field path of the call's input schema that accepts any value: no type, union, constant or structure of its own. The
-// list is closed and generated from the schemas (pinned by nested-input.test.ts), so a new one shows up in review.
-const isAnyValue = (schema: Record<string, unknown>): boolean =>
-  ["type", "anyOf", "oneOf", "allOf", "const", "enum", "properties", "items", "$ref", "not"].every(
-    (field) => schema[field] === undefined,
-  )
-
-function collectShape(schema: unknown, path: string, described: Set<string>, anyValue: Set<string>): void {
-  if (typeof schema !== "object" || schema === null) return
-  const node = schema as Record<string, unknown>
-  if (path !== "") described.add(path)
-  if (path !== "" && isAnyValue(node)) {
-    anyValue.add(path)
-    return
-  }
-  for (const [key, child] of Object.entries((node["properties"] ?? {}) as object))
-    collectShape(child, childPath(path, key), described, anyValue)
-  for (const child of Object.values((node["patternProperties"] ?? {}) as object))
-    collectShape(child, `${path}.*`, described, anyValue)
-  if (typeof node["additionalProperties"] === "object")
-    collectShape(node["additionalProperties"], `${path}.*`, described, anyValue)
-  if (node["items"] !== undefined) collectShape(node["items"], `${path}[]`, described, anyValue)
-  for (const branch of [node["anyOf"], node["oneOf"], node["allOf"]])
-    if (Array.isArray(branch)) for (const child of branch) collectShape(child, path, described, anyValue)
-}
-
-const shapes = new Map<RootCallKey, InputShape>()
-/** The input shape of a root call, from its schema: the paths it describes and those that accept any value. */
-export async function inputShape(key: RootCallKey): Promise<InputShape> {
-  const known = shapes.get(key)
-  if (known !== undefined) return known
-  const { ROOT_CALLS } = await import("../contract/calls")
-  const described = new Set<string>()
-  const anyValue = new Set<string>()
-  collectShape(ROOT_CALLS[key].input, "", described, anyValue)
-  const shape = { described, anyValue, cloned: new Set(CLONED_AT[key] ?? []) }
-  shapes.set(key, shape)
-  return shape
-}
-
-// The call table's schemas load on the first checked call, not when the root is built (design lane ruling on the
-// runtime's cold import); contract/eager-tables.test.ts builds them all so a bad schema still fails in CI.
-/** The copy a member receives, or undefined when the input is refused. */
-export async function admitted(key: RootCallKey, input: unknown): Promise<Record<string, unknown> | undefined> {
-  const own = ownCopy(input, await inputShape(key))
-  if (own === undefined) return undefined
-  const { inputAccepts } = await import("../contract/validate")
-  // The schema reads only the copy: what it describes is copied plain data, and it reads nothing inside a value it
-  // accepts as any, so no caller code runs here (the security read's M7).
-  return inputAccepts(key, await checkedInput(key, own)) ? own : undefined
-}
+const validation = () => import("../contract/validate")
+export const inputShape = async (key: RootCallKey) => (await validation()).inputShape(key)
+export const admitted = async (key: RootCallKey, input: unknown) => (await validation()).admitted(key, input)
+export const copiedInput = async (key: RootCallKey, input: unknown) => (await validation()).copiedInput(key, input)
 
 // An omitted input is the empty input and stays omitted for the member; any other value, null included, is checked as
 // given and replaced by its copy.
-async function admittedArgs(key: RootCallKey, args: readonly unknown[]): Promise<readonly unknown[] | undefined> {
-  const own = await admitted(key, args[0] === undefined ? {} : args[0])
+async function admittedArgs(
+  key: RootCallKey,
+  args: readonly unknown[],
+  conflict: (error: OmoFailure["error"]) => void,
+): Promise<readonly unknown[] | undefined> {
+  const own = await (await validation()).admitted(key, args[0] === undefined ? {} : args[0], conflict)
   if (own === undefined) return undefined
+  if (
+    (key === "threads.create" || key === "threads.read" || key === "threads.send" || key === "threads.handoff") &&
+    typeof own.deadline_ms === "number"
+  ) {
+    const opts = args[1] as { signal?: AbortSignal; deadline_ms?: number } | undefined
+    const { deadline_ms, ...input } = own
+    if (opts?.deadline_ms !== undefined && opts.deadline_ms !== deadline_ms) {
+      conflict({
+        code: "invalid_arguments",
+        message: "deadline_ms in the input and call options must agree.",
+        next_action: "Pass a single deadline in milliseconds.",
+      })
+      return undefined
+    }
+    return [input, { ...opts, deadline_ms }]
+  }
   return args[0] === undefined ? args : [own, ...args.slice(1)]
 }
 
@@ -308,11 +131,26 @@ async function admittedArgs(key: RootCallKey, args: readonly unknown[]): Promise
 // meanwhile answers the disposed refusal here too, before the member runs.
 function legacyChecked(key: RootCallKey, member: Call, lifecycle: Lifecycle): Call {
   const disposed = refusing(key, ROOT_DISPOSED, [])
+  const unavailable = refusing(key, ROOT_PART_UNAVAILABLE, [])
   return async (...args) => {
     const admission = inputShape(key)
     lifecycle.admitting(admission)
-    await admission
+    if (!(await admissionLoaded(admission))) return unavailable()
     return lifecycle.isDisposed() ? disposed() : member(...args)
+  }
+}
+
+/**
+ * Whether an admission's lazily loaded part of the root (the call table and its schemas, a chunk of the same build since
+ * #15857) loaded. A chunk that is absent, or present only under another build's name, fails the import; the call then
+ * answers ROOT_PART_UNAVAILABLE, and the next call imports again.
+ */
+async function admissionLoaded(admission: Promise<unknown>): Promise<boolean> {
+  try {
+    await admission
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -325,13 +163,22 @@ type Lifecycle = {
 function checked(key: RootCallKey, member: Call, servings: readonly NamespaceServing[], lifecycle: Lifecycle): Call {
   const refuse = refusing(key, invalidInput(key), servings)
   const disposed = refusing(key, ROOT_DISPOSED, [])
+  const unavailable = refusing(key, ROOT_PART_UNAVAILABLE, [])
   const run = async (args: readonly unknown[]) => {
-    const admission = admittedArgs(key, args)
+    let conflict: OmoFailure["error"] | undefined
+    const admission = admittedArgs(key, args, (error) => {
+      conflict = error
+    })
     lifecycle.admitting(admission)
+    if (!(await admissionLoaded(admission))) return unavailable()
     const given = await admission
     // dispose() may have begun while the input was checked: the call then builds and reaches nothing.
     if (lifecycle.isDisposed()) return disposed()
-    return given === undefined ? refuse() : member(...given)
+    return given === undefined
+      ? conflict === undefined
+        ? refuse()
+        : refusing(key, conflict, servings)()
+      : member(...given)
   }
   if (ROOT_CALL_ANSWERS[key] === "stream")
     return (...args) => lazyStream(async () => (await run(args)) as OmoStream<unknown, unknown>)
@@ -351,6 +198,45 @@ function loaded(key: RootCallKey, loads: ReadonlyMap<string, Load>): Call | unde
   if (ROOT_CALL_ANSWERS[key] === "stream")
     return (...args) => lazyStream(async () => (await target())(...args) as OmoStream<unknown, unknown>)
   return async (...args) => (await target())(...args)
+}
+
+// The agent-session gate reads the input the member then gets: the caller's own enumerable data fields, copied once, so a
+// getter or a proxy cannot show the gate one value and the member another. A refused call reaches no member and no port.
+function gated(key: RootCallKey, gate: CallGate, call: Call, servings: readonly NamespaceServing[]): Call {
+  return (...args) => {
+    const input = ownData(args[0])
+    const answer = (refusal: OmoFailure["error"] | undefined) =>
+      refusal !== undefined
+        ? refusing(key, refusal, servings)()
+        : input === undefined
+          ? call(...args)
+          : call(input, ...args.slice(1))
+    const checked = gate(input ?? {})
+    if (!(checked instanceof Promise)) return answer(checked)
+    // A stream answers its stream synchronously, so a gate that decides later is awaited inside it (design 4.4).
+    if (ROOT_CALL_ANSWERS[key] === "stream")
+      return lazyStream(async () => (await checked.then(answer)) as OmoStream<unknown, unknown>)
+    return checked.then(answer)
+  }
+}
+
+function ownData(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+  const copy: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    const field = Object.getOwnPropertyDescriptor(value, key)
+    if (field !== undefined && "value" in field) copy[key] = field.value
+  }
+  return copy
+}
+
+/** A lazily loaded part of the root's own build that could not be imported (admissionLoaded), fixed text. */
+const ROOT_PART_UNAVAILABLE: OmoFailure["error"] = {
+  code: "internal_error",
+  message:
+    "A part of the omo SDK runtime could not be loaded. Reinstall or update the omo package, then retry; if it still fails, restart this process.",
+  next_action: OMO_CODE_REGISTRY.internal_error.next_action,
+  details: { reason: RUNTIME_FILE_UNAVAILABLE, file: "root" },
 }
 
 /** Design ruling on the disposed root: one answer for every call after close() or dispose(), fixed text. */
@@ -379,6 +265,7 @@ export function assembleRoot(
   loaders: CoreLoaders,
   context: CoreContext,
   refusals: ReadonlyMap<RootCallKey, OmoFailure["error"]>,
+  gates: ReadonlyMap<RootCallKey, CallGate> = new Map(),
 ): OmoSdkRoot {
   const tree: Node = {}
   const loads = namespaceLoads(loaders, context)
@@ -393,22 +280,26 @@ export function assembleRoot(
   }
   for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[]) {
     const refused = refusals.get(key)
+    const first = refused === undefined ? undefined : inputFirstRefusal(context.principal, key)
     const serving = servings.find((candidate) => candidate.members[key] !== undefined)
     const member = serving?.members[key] ?? loaded(key, loads)
     // The order of answers (design 4.4): a disposed root first, then the principal's line, then the input, then
     // availability, then the port; an unbuilt call checks its input before it answers not_implemented.
     const call =
       refused !== undefined
-        ? refusing(key, refused, servings)
+        ? first === undefined
+          ? refusing(key, refused, servings)
+          : gated(key, first, refusing(key, refused, servings), servings)
         : member === undefined
           ? checked(key, notImplemented(key), servings, lifecycle)
           : serving?.legacy?.includes(key) === true
             ? legacyChecked(key, member as Call, lifecycle)
             : checked(key, member as Call, servings, lifecycle)
+    const gate = refused === undefined ? gates.get(key) : undefined
     place(
       tree,
       key,
-      openOnly(key, call, () => disposed),
+      openOnly(key, gate === undefined ? call : gated(key, gate, call, servings), () => disposed),
     )
   }
   // close() keeps the shipped surface's behavior (its account calls answer closed, its local reads still answer); a

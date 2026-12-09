@@ -8,11 +8,15 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./src/index.ts"
+    },
+    "./report-kinds": {
+      "types": "./src/loader/report-kinds.ts",
+      "import": "./src/loader/report-kinds.ts"
     }
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {

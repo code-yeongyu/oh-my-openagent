@@ -1,14 +1,22 @@
 import { Type } from "typebox"
 
 export const THREAD_MESSAGE_MAX_BYTES = 32768
-const THREAD_SUMMARY_MAX_LENGTH = 200
+export const THREAD_SUMMARY_MAX_LENGTH = 200
 export const THREAD_READ_DEFAULT_BYTES = 131072
 export const THREAD_READ_MAX_BYTES = 1048576
+/** The newest messages a read without a cursor takes as its window (#15146). */
+export const THREAD_TAIL_DEFAULT_ITEMS = 60
+export { THREAD_TAIL_MAX_ITEMS } from "../../../../../omo-native/bin/lib/thread-read-cursor.js"
 
 export const ThreadAddress = Type.String({
   description:
-    "Recipient thread: the thread value of a thread_list row (tool.thread_list() in an eval cell) or of any thread tool result, an alias, a unique name, or the first 8+ characters of a thread value when only one thread starts with them. A name or prefix shared by several threads returns ambiguous_target with candidates. self addresses the caller's own session.",
+    "Recipient thread: the thread value of a thread_list row (tool.thread_list() in an eval cell) or of any thread tool result, an alias, or a unique name. A name shared by several threads returns ambiguous_target with candidates. self addresses the caller's own session.",
 })
+
+/** A call budget, in milliseconds, never a request to wait for a reply. */
+export const DeadlineMs = Type.Optional(
+  Type.Integer({ minimum: 1, maximum: 2147483647, description: "Milliseconds before the call times out." }),
+)
 
 export const AllScope = Type.Optional(
   Type.Boolean({
@@ -80,7 +88,7 @@ export const DEFAULT_THREAD_DELIVERY = "auto" as const
 export const ThreadDeliveryMode = Type.Union([Type.Literal("auto"), Type.Literal("steer"), Type.Literal("follow_up")], {
   default: DEFAULT_THREAD_DELIVERY,
   description:
-    "Omitted: auto. auto steers the running turn when one is active and starts a new turn otherwise; steer requires expected_turn_id and becomes turn_conflict when the active turn changed; follow_up queues the message behind the running turn (pass it only when the message must wait for that turn to end).",
+    "Omitted: auto. auto steers the running turn when one is active and starts a new turn otherwise; steer requires expected_turn_id and becomes turn_conflict when the active turn changed; follow_up queues the message behind the running turn (pass it only when the message must wait for that turn to end). Also accepted as mode.",
 })
 
 /**
@@ -89,3 +97,18 @@ export const ThreadDeliveryMode = Type.Union([Type.Literal("auto"), Type.Literal
  * wait and end as an untyped lost reply while the holder still drains (omo#14324 review M1).
  */
 export const REMOTE_GRACEFUL_MAX_WAIT_MS = 35_000
+
+export const ThreadSetReasoningParams = Type.Object({
+  thread: ThreadAddress,
+  reasoning: thinkingLevel(
+    "Thinking level to apply; a level the thread's active model cannot run returns thinking_level_unsupported with the supported list and leaves the thread unchanged.",
+  ),
+  scope: Type.Optional(
+    Type.Union([Type.Literal("session"), Type.Literal("turn")], {
+      description:
+        "session (default) or turn; either changes only this thread's level and never the level the device remembers for the model.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})

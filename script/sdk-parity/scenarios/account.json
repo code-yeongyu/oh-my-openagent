@@ -99,6 +99,37 @@
       ]
     },
     {
+      "id": "account.whoami/account-not-found",
+      "row": "account.whoami",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {},
+      "expect": [
+        {
+          "port": "credentialStore",
+          "op": "read",
+          "count": 1,
+          "result": {
+            "device": {
+              "id": "dev-1",
+              "name": "laptop"
+            }
+          }
+        },
+        {
+          "port": "session",
+          "op": "me",
+          "count": 1,
+          "result": {
+            "error": {
+              "status": 404,
+              "code": "not_found"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "account.whoami/desktop-launch",
       "row": "account.whoami",
       "kind": "refusal",

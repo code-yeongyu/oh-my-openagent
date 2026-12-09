@@ -261,9 +261,9 @@ describe("thread tools across host endpoints", () => {
     // then
     const threads = (listed as Extract<ThreadToolResult, { kind: "ok"; threads: unknown }>).threads as ReadonlyArray<{ thread: string; status: string; surface?: string; error_note?: string }>
     const desktop = threads.find((thread) => thread.thread === "dur-desktop")
-    expect(desktop).toMatchObject({ status: "resumable", surface: "desktop", error_note: `host_unavailable:${shard}` })
+    expect(desktop).toMatchObject({ status: "resumable", surface: "desktop", error_note: "dead" })
     expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "live", surface: "daemon" })
-    expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", source_incomplete: true, error_note: `host_unavailable:${shard}` })
+    expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", source_incomplete: true, error_note: "dead" })
     expect((read as { items: ReadonlyArray<{ seq: number; role: string; content: string }> }).items).toEqual([
       { seq: 1, role: "user", content: JSON.stringify("hello from disk") },
       { seq: 2, role: "assistant", content: JSON.stringify([{ type: "toolCall", id: "c1", name: "read", arguments: {} }]) },
@@ -322,7 +322,7 @@ describe("thread tools across host endpoints", () => {
 
     // then
     const threads = (listed as Extract<ThreadToolResult, { kind: "ok"; threads: unknown }>).threads as ReadonlyArray<{ thread: string; status: string; surface?: string; error_note?: string }>
-    expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "resumable", surface: "daemon", error_note: `host_unavailable:${legacy}` })
+    expect(threads.find((thread) => thread.thread === "dur-terminal")).toMatchObject({ status: "resumable", surface: "daemon", error_note: "dead" })
     expect(threads.find((thread) => thread.thread === "dur-desktop")).toMatchObject({ status: "live", surface: "desktop" })
     expect(read).toMatchObject({ kind: "ok", source: "session_jsonl", items: [{ seq: 1, role: "user", content: JSON.stringify("hello from the legacy host") }, expect.anything(), expect.anything()] })
   })
@@ -349,6 +349,37 @@ describe("thread tools across host endpoints", () => {
     expect(listings.every((frame) => frame.observe === true)).toBe(true)
     expect(acting.map((frame) => frame.type)).toEqual(expect.arrayContaining(["wake", "open_session", "set_session_name"]))
     expect(acting.some((frame) => "observe" in frame)).toBe(false)
+  })
+
+  test("#given a p-* shard that lists its task child only to a list_sessions asking include_workers #when the tools address the child by id and by name #then it is listed as a live child thread, read from its host and sent to, never not_found (#16026)", async () => {
+    // given
+    const dir = tempDir("thr-ep-")
+    const legacy = join(dir, "rpc.sock")
+    const shard = join(dir, "p-0123456789abcdef.sock")
+    await endpoint(legacy, hostWith("dur-terminal", "terminal", join(dir, "terminal.jsonl")))
+    // The engine hides worker rows (every task child) unless a listing asks for them.
+    const child = { sessionId: "rpc-2", durableSessionId: "dur-child", sessionPath: join(dir, "child.jsonl"), cwd: process.cwd(), name: "task-child", kind: "worker", status: "open" }
+    const parent = hostWith("dur-parent", "parent", join(dir, "parent.jsonl"))
+    const shardHost = await endpoint(shard, (frame) => {
+      if (frame.type !== "list_sessions") return frame.type === "get_messages" && frame.sessionId === "rpc-2" ? { data: { messages: [{ role: "assistant", content: "from dur-child" }] } } : parent(frame)
+      const listed = parent(frame) as { data: { sessions: unknown[] } }
+      return { data: { sessions: frame.include_workers === true ? [...listed.data.sessions, child] : listed.data.sessions } }
+    })
+    const w = world({ legacy, shard, reports: () => [report(legacy, true), report(shard, true)] })
+
+    // when
+    const listed = await w.run("thread_list", { all_scope: true })
+    const read = await w.run("thread_read", { thread: "dur-child" })
+    const byId = await w.run("thread_send", { thread: "dur-child", message: "to the child by id" })
+    const byName = await w.run("thread_send", { thread: "task-child", message: "to the child by name" })
+
+    // then
+    const threads = (listed as Extract<ThreadToolResult, { kind: "ok"; threads: unknown }>).threads as ReadonlyArray<{ thread: string; surface?: string; status: string }>
+    expect(threads.find((thread) => thread.thread === "dur-child")).toMatchObject({ surface: "child", status: "live" })
+    expect(read).toMatchObject({ kind: "ok", source: "live_host", items: [{ role: "assistant", content: JSON.stringify("from dur-child") }] })
+    expect(byId).toMatchObject({ kind: "ok", thread: "dur-child" })
+    expect(byName).toMatchObject({ kind: "ok", thread: "dur-child" })
+    expect(shardHost.frames.filter((frame) => frame.type === "wake").every((frame) => frame.sessionId === "rpc-2")).toBe(true)
   })
 
   test("#given an engine that cannot enumerate and no legacy socket #when any tool runs #then it answers host_unavailable as data, except a send, for which nothing live is the offline case and an unknown target is not_found", async () => {

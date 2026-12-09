@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import { sharedSkillsRootPath } from "@oh-my-opencode/shared-skills"
@@ -21,7 +21,7 @@ function describeResult(result: Awaited<ReturnType<RunAstGrepSkillInstall>>): st
 
 export async function installAstGrepForOpenCode(options: OpenCodeAstGrepInstallOptions = {}): Promise<void> {
   const platform = options.platform ?? process.platform
-  const baseDir = join(options.homeDir ?? homedir(), ".omo")
+  const baseDir = join(options.homeDir ?? userHomeDir(), ".omo")
   const targetDir = astGrepRuntimeDir(baseDir, platform, options.arch ?? process.arch)
   const skillDir = join(options.sharedSkillsRoot ?? sharedSkillsRootPath(), "ast-grep")
   const installer = options.installer ?? runAstGrepSkillInstall

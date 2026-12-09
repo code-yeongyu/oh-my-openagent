@@ -1,4 +1,5 @@
-import { mergeRows, rowKey, type DeviceListing } from "@oh-my-opencode/thread-address-core"
+import { callMutation } from "../../call-budget/call-deadline"
+import { mergeRows, rowKey, type DeviceListing, type ListingCause } from "@oh-my-opencode/thread-address-core"
 import type { ThreadDevice, ThreadState, ThreadToolResult } from "../contracts"
 import { threadToolFailure } from "../errors"
 import { displayedThread } from "../control/relay-session-host"
@@ -6,7 +7,7 @@ import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
 import { hostCountsFor } from "./listing-liveness"
 import { type AliasRegistry, type RemoteDevice, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
-import { remoteNotSetUp } from "./address-book"
+import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
 import type { WorktreeRequest } from "../worktree/thread-worktree"
 import { placeFolder } from "./create-folder"
@@ -103,7 +104,7 @@ export async function claimCreatedAlias(
   let claimed: Awaited<ReturnType<AliasRegistry["claim"]>>
   try {
     const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
-    claimed = await remote.aliases.claim({
+    claimed = await callMutation(remote.aliases.claim, {
       alias,
       holder: { session_id: result.thread, device: holderDevice },
       idempotency_key: `create:${result.thread}`,
@@ -148,15 +149,31 @@ export async function renameAlias(
   const holderDevice = device ?? (await accountDevices(remote.client)).here ?? ""
   const changed =
     from === undefined
-      ? await remote.aliases.claim({
+      ? await callMutation(remote.aliases.claim, {
           alias,
           holder: { session_id: threadId, device: holderDevice },
           idempotency_key: key,
         })
-      : await remote.aliases.rename({ session_id: threadId, from, to: alias, idempotency_key: key })
+      : await callMutation(remote.aliases.rename, { session_id: threadId, from, to: alias, idempotency_key: key })
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
+}
+
+// What a caller does about a device whose listing did not finish, per cause (#15258): retry shortly, wait for the device,
+// or address its threads directly when retrying cannot help.
+const LISTING_NEXT_ACTIONS: Readonly<Record<ListingCause, string>> = {
+  slow: "The device was still sending its threads when this listing round ended; call thread_list again shortly (tool.thread_list({ all_scope: true }) in an eval cell).",
+  no_answer:
+    "The device sent nothing this listing round; call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell), and if it stays silent check the device service on that device (omo remote status there).",
+  row_cap:
+    "The device holds more threads than one listing round carries (the relay's page limit), so retrying lists the same part; address its other threads directly as <device>/<thread id>.",
+  listing_loop:
+    "The device repeated a listing page, so the relay stopped asking it; update omo on that device, then call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell).",
+  undelivered:
+    "The listing request never reached the device; call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell), and if it repeats check this device's relay connection (omo remote status).",
+  skipped:
+    "The relay did not ask the device this round (it is away); any rows shown are the relay's last snapshot. Once it is back, call thread_list again (tool.thread_list({ all_scope: true }) in an eval cell).",
 }
 
 // `threads` counts the threads THIS result lists on the device, so it reads the same for every row: this device's are
@@ -166,6 +183,7 @@ function deviceRows(
   roster: readonly RemoteDevice[],
   self: { readonly id: string | null; readonly name: string | null },
   listingOf: (device: string) => DeviceListing,
+  listingCauseOf: (device: string) => ListingCause | undefined,
   threads: readonly { readonly device?: string }[],
   local: {
     readonly dropped?: number
@@ -190,6 +208,7 @@ function deviceRows(
         ]
   return devices.map((row) => {
     const thisDevice = row.device === self.id
+    const cause = thisDevice ? undefined : listingCauseOf(row.device)
     return {
       device: row.device,
       name: row.label,
@@ -201,6 +220,7 @@ function deviceRows(
       this_device: thisDevice,
       // This device's threads come from its own endpoints, whose answers say whether it listed them in full.
       listing: thisDevice ? (local.incomplete ? "incomplete" : "listed") : listingOf(row.device),
+      ...(cause === undefined ? {} : { listing_cause: cause, listing_next_action: LISTING_NEXT_ACTIONS[cause] }),
       host_counts: thisDevice ? (local.host_counts ?? null) : hostCountsFor(remoteCounts, row.device),
       threads: threads.filter((thread) => (thread.device ?? self.id) === row.device).length,
       ...(thisDevice && local.dropped !== undefined ? { dropped: local.dropped } : {}),
@@ -227,7 +247,7 @@ export async function listAcross(
   const status = remoteReady(remote)
   const ready = await status
   if ("kind" in ready) {
-    const notSetUp = ready.error.code === "host_unavailable" && remoteNotSetUp(ready.error.details?.["state"])
+    const notSetUp = relayNotSetUp(ready.error)
     const listed = !allScope && notSetUp ? local : { ...local, remote_unavailable: ready.error.code }
     // The registry is asked only while the account's other devices can be reached (#12833): not while the device service is
     // not connected, nor on a plan without a relay (plan_required). A row's missing alias is then unknown, never "holds none" (#13923).
@@ -279,6 +299,7 @@ export async function listAcross(
             roster.devices,
             { id: here, name: hereName },
             account.listingOf,
+            account.listingCauseOf,
             threads,
             {
               dropped: local.inactive_dropped,

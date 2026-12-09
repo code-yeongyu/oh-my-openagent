@@ -1,33 +1,14 @@
-import { LocalApiError, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
-import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { LocalApiError, readBackgroundSetup, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
+import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
 import { ok, type OmoResult, refused } from "../result"
+import type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort } from "./types"
 
-type ServiceStatus = Exclude<Awaited<ReturnType<typeof readDeviceServiceStatus>>, "not_running" | "no_answer">
-
-export type DeviceServiceStatusPort = (options: {
-  readonly stateDir: string
-  readonly signal?: AbortSignal
-}) => Promise<Pick<ServiceStatus, "state" | "device"> | "not_running" | "no_answer">
-
-export type DeviceServiceStatus = {
-  /**
-   * `not_running` when no device service listens on this machine, `no_answer` when one is there but did not answer in
-   * time (unknown, not offline); otherwise the service's own state.
-   */
-  readonly state: ServiceStatus["state"] | "not_running" | "no_answer"
-  readonly connected: boolean
-  readonly device: { readonly id: string; readonly name: string } | null
-}
-
-export type DeviceServiceApi = {
-  /** `signal` stops the wait: the answer is then `no_answer`. */
-  readonly status: (options?: { readonly signal?: AbortSignal }) => Promise<OmoResult<DeviceServiceStatus>>
-}
+export type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort }
 
 const readStatus: DeviceServiceStatusPort = ({ stateDir, signal }) =>
   readDeviceServiceStatus({
     stateDir,
-    version: createOmoNativeProductConfig().packageVersion,
+    version: OMO_SENPI_VERSION,
     ...(signal === undefined ? {} : { signal }),
   })
 
@@ -46,7 +27,7 @@ export const noDeviceServiceHome = (): OmoResult<never> =>
 export function createDeviceServiceApi(options: {
   readonly stateDir: () => string | undefined
   readonly status?: DeviceServiceStatusPort
-}): DeviceServiceApi {
+}): Pick<DeviceServiceApi, "status"> {
   const status = options.status ?? readStatus
   return {
     async status(callOptions = {}) {
@@ -57,6 +38,10 @@ export function createDeviceServiceApi(options: {
           stateDir,
           ...(callOptions.signal === undefined ? {} : { signal: callOptions.signal }),
         })
+        if (answer === "not_running") {
+          const setup = readBackgroundSetup(stateDir)
+          if (setup?.state === "setup_failed") return ok({ state: setup.state, connected: false, device: null, setup })
+        }
         if (answer === "not_running" || answer === "no_answer")
           return ok({ state: answer, connected: false, device: null })
         return ok({
