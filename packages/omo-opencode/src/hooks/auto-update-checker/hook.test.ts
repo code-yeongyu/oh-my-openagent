@@ -251,6 +251,46 @@ describe("auto-update-checker hook", () => {
     }
   })
 
+  test("keeps toasts that start between frames on the shared frame boundaries", async () => {
+    // given: two toasts whose operations start off the 90 ms grid, each answered at once
+    const titles = { first: [] as string[], second: [] as string[] }
+    const contextFor = (key: keyof typeof titles): PluginInput => {
+      const ctx = createPluginInput()
+      ctx.client.tui = {
+        ...ctx.client.tui,
+        showToast: mock(async ({ body }: { body: { title: string } }) => {
+          titles[key].push(body.title)
+        }),
+      } as PluginInput["client"]["tui"]
+      return ctx
+    }
+    const advanceBy = async (ms: number): Promise<void> => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 1) {
+        jest.advanceTimersByTime(1)
+        await flushMicrotasks(8)
+      }
+    }
+
+    jest.useFakeTimers()
+    jest.setSystemTime(20)
+    try {
+      // when: the first starts at 20 ms, the second at 100 ms, and the clock reaches 195 ms
+      void showVersionToast(contextFor("first"), "3.0.0", "First")
+      await flushMicrotasks(8)
+      await advanceBy(80)
+      void showVersionToast(contextFor("second"), "3.0.0", "Second")
+      await flushMicrotasks(8)
+      await advanceBy(95)
+
+      // then: both repainted at the shared 90 and 180 ms boundaries, so they show the same frame
+      expect(titles.first).toEqual(["⠋ OhMyOpenCode 3.0.0", "⠙ OhMyOpenCode 3.0.0", "⠹ OhMyOpenCode 3.0.0"])
+      expect(titles.second).toEqual(["⠙ OhMyOpenCode 3.0.0", "⠹ OhMyOpenCode 3.0.0"])
+    } finally {
+      jest.clearAllTimers()
+      jest.useRealTimers()
+    }
+  })
+
   test.each([
     { direction: "backward", step: -9_180, glyph: "⠏" },
     { direction: "forward", step: 9_180, glyph: "⠸" },

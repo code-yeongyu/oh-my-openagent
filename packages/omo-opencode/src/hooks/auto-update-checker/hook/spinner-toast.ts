@@ -1,5 +1,9 @@
 import type { PluginInput } from "@opencode-ai/plugin"
-import { LOADING_SPINNER_FRAME_MS, loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
+import {
+  delayToNextLoadingSpinnerFrame,
+  LOADING_SPINNER_FRAME_MS,
+  loadingSpinnerFrame,
+} from "@oh-my-opencode/utils/loading-spinner"
 import { ignoreToastError } from "./ignore-toast-error"
 
 export async function showSpinnerToast(ctx: PluginInput, version: string, message: string): Promise<void> {
@@ -18,9 +22,12 @@ export async function showSpinnerToast(ctx: PluginInput, version: string, messag
       })
       .catch(ignoreToastError)
 
-    // Budget the request into the frame interval without letting toast requests overlap.
-    const nextFrame = Math.min(elapsedClock + LOADING_SPINNER_FRAME_MS, deadline)
-    const delay = Math.max(0, Math.ceil(nextFrame - performance.now()))
+    // Repaint on the shared epoch frame boundary like every other spinner surface (#12901), never past the
+    // monotonic five-second window, and never overlapping a toast request still in flight.
+    const delay = Math.max(
+      0,
+      Math.min(delayToNextLoadingSpinnerFrame(Date.now()), Math.ceil(deadline - performance.now())),
+    )
     await Promise.all([toast, new Promise<void>((resolve) => setTimeout(resolve, delay))])
     elapsedClock = performance.now()
   }
