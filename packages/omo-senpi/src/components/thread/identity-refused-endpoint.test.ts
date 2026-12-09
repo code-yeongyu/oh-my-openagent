@@ -18,15 +18,28 @@ const CONTROL_CALLS = [
   ["thread_close", { thread: TARGET, all_scope: true }],
 ] as const
 
-describe.skipIf(process.platform === "win32")(
-  "a thread on an endpoint refused for its identity, beside one that answers",
-  () => {
-    test("#given a challenge under a launch with no key record #when an agent session lists, controls and sends to that thread #then it is told host_identity_unproven with the fixed sentence, never not-live or offline, and no path", async () => {
+// omo#15357: with only the refused host registered (no terminal, nothing serving the legacy socket), the refusal is still
+// the answer; the legacy socket's absence never stands in for it as host_unavailable.
+const BESIDE = [
+  [
+    "beside one that answers",
+    (body: (legacy: string | undefined) => Promise<void>) =>
+      withContractHost({}, (answering) => body(answering.socket)),
+  ],
+  [
+    "alone, with nothing serving the legacy socket",
+    (body: (legacy: string | undefined) => Promise<void>) => body(undefined),
+  ],
+] as const
+
+describe.skipIf(process.platform === "win32")("a thread on an endpoint refused for its identity", () => {
+  for (const [setting, around] of BESIDE)
+    test(`#given a challenge under a launch with no key record, ${setting} #when an agent session lists, controls and sends to that thread #then it is told host_identity_unproven with the fixed sentence, never not-live or offline, and no path`, async () => {
       if (SCENE === undefined || SCENE.session === undefined) throw new Error("dial scene missing")
       const session = SCENE.session
       await withContractHost(SCENE.options, async (refused) => {
         const recordPath = SCENE.arrange(refused)
-        await withContractHost({}, async (answering) => {
+        await around(async (answeringSocket) => {
           const dir = mkdtempSync(join(tmpdir(), "identity-refused-"))
           const sessions = join(dir, "sessions")
           mkdirSync(join(sessions, "--workspace--"), { recursive: true })
@@ -40,12 +53,14 @@ describe.skipIf(process.platform === "win32")(
             const surface = createLiveThreadSurface(undefined, {
               env: {
                 OMO_CODING_AGENT_DIR: refused.root,
-                SENPI_RPC_SOCKET: answering.socket,
+                SENPI_RPC_SOCKET: answeringSocket ?? join(dir, "rpc", "rpc.sock"),
                 SENPI_RPC_KEY_ROOT: refused.root,
               },
               statusAll: async () => [
                 { socket: refused.socket, reachable: true, session_paths: [file] },
-                { socket: answering.socket, reachable: true, session_paths: [] },
+                ...(answeringSocket === undefined
+                  ? []
+                  : [{ socket: answeringSocket, reachable: true, session_paths: [] }]),
               ],
               registry: async () => [],
             })
@@ -69,8 +84,17 @@ describe.skipIf(process.platform === "win32")(
 
             const listed = await run("thread_list", { all_scope: true })
             rendered.push(listed.rendered)
-            const threads = (listed.result["threads"] ?? []) as readonly Record<string, unknown>[]
-            expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: session })
+            // Beside a host that answers, the refused host's thread is a row with its note; alone, nothing answered, and the
+            // listing is refused as a sole refused host's is (rpc-host-dial-refusal.test.ts), never as host_unavailable.
+            if (answeringSocket === undefined)
+              expect(listed.result).toMatchObject({
+                kind: "error",
+                error: { message: `Thread operation failed: ${session}` },
+              })
+            else {
+              const threads = (listed.result["threads"] ?? []) as readonly Record<string, unknown>[]
+              expect(threads.find((row) => row["thread"] === TARGET)).toMatchObject({ error_note: "identity_unproven" })
+            }
 
             for (const [name, args] of CONTROL_CALLS) {
               const answer = await run(name, args)
@@ -114,5 +138,4 @@ describe.skipIf(process.platform === "win32")(
         })
       })
     })
-  },
-)
+})

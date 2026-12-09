@@ -1,9 +1,10 @@
 import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 
 // Section 4.1 of the security design (#14945): threads.
-const READS = ["threads.list", "threads.read", "threads.entries", "threads.get", "threads.wait", "threads.follow"]
 const CONTROL = [
+  "threads.resume",
   "threads.interrupt",
+  "threads.retract",
   "threads.close",
   "threads.setModel",
   "threads.setReasoning",
@@ -11,33 +12,24 @@ const CONTROL = [
   "threads.archive",
   "threads.handoff",
 ]
-const SEND = ["threads.send", "threads.sendAndFollow"]
+const SEND = ["threads.send"]
 const AUTHOR = { platform_user_id: "u1", display: "Ada" }
 const UNSUPPORTED_CONNECTOR = refuse("unsupported", { note: "connector_send: a connector client cannot send yet" })
 
 export const THREAD_LINES: readonly MatrixLine[] = [
   {
-    section: "4.1",
-    capability: "List, read, entries, get, wait, follow",
-    slug: "read",
-    rows: READS,
+    section: "4.6",
+    capability:
+      "`threads.resolve`, `threads.locate`, `devices.resolve`: turning an address, an alias or a device name into the row it names",
+    slug: "resolve",
+    rows: ["threads.resolve", "threads.locate", "devices.resolve"],
     cells: columns({
       people: allow(),
-      session: allow("the workspace is the default scope and not a boundary"),
-      connector: refuse("sender_not_allowed", { change: "B5" }),
-      service: refuse("sender_not_allowed", { note: "unreachable today" }),
-    }),
-  },
-  {
-    section: "4.1",
-    capability: "Read a delivery receipt",
-    slug: "receipt",
-    rows: ["threads.receipt"],
-    cells: columns({
-      people: allow("own deliveries only"),
-      session: allow("own deliveries only"),
-      connector: allow("own deliveries only"),
-      service: NA,
+      session: allow(
+        "the owner's decision on revision 22: under the scope rules of the reads of 4.1, resolve, devices.resolve and aliases.resolve answer identifiers only (the thread id, the device id, the alias's target id and display name; never an endpoint, a path or another principal's identity), and locate answers the thread tools' result shape with no endpoint and no session file path",
+      ),
+      connector: refuse("sender_not_allowed", { note: "new in revision 22, as for the reads of 4.1 and devices.list" }),
+      service: refuse("sender_not_allowed", { note: "new in revision 22" }),
     }),
   },
   {
@@ -60,8 +52,8 @@ export const THREAD_LINES: readonly MatrixLine[] = [
     capability:
       "A steer's turn guard (`expected_turn_id`): the id is a concurrency guard, not a permission, and who must supply it is decided once in the core, before any transport, the same on every leg",
     slug: "steer-turn-guard",
-    rows: [],
-    noRow: "a concurrency guard, not a permission: decided in the core send operation; slices T1a and T1b prove it",
+    rows: ["threads.send"],
+    input: { delivery: "steer" },
     cells: columns({
       people: allow("may omit it: the core steers the running turn"),
       session: allow("must name the turn: a session that omits it is refused as the steer tool refuses today"),
@@ -191,6 +183,21 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       connector: refuse("sender_not_allowed", { change: "B5" }),
       service: refuse("sender_not_allowed", { note: "unreachable today" }),
     }),
+  },
+  {
+    section: "4.1",
+    capability: "List the agent harnesses this device can start a thread on (FAP `harnesses`)",
+    slug: "harnesses",
+    rows: ["threads.harnesses"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.1",
+    capability:
+      "List the account's devices a thread can be created on (FAP `devices`): each by name, its state and whether it is this machine; no device id, address or host name",
+    slug: "devices",
+    rows: ["threads.devices"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },
   {
     section: "4.1",

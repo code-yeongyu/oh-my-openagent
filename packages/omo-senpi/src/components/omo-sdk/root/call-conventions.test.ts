@@ -1,8 +1,15 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { createOmoSdk, type DeviceServiceStatusPort, type OmoSdk } from ".."
+import { untilStopped } from "../../thread/control/resume"
+import { createGatewayStore } from "../../thread/gateway/store"
+import type { RemoteThreadSurface } from "../../thread/remote/ports"
+import type { ThreadHost } from "../../thread/tools/ports"
+
+import { type DeviceServiceStatusPort, type OmoSdk } from ".."
+import { testOmoSdk } from "../sdk-root.test-support"
 import type { CallOptions } from "../contract"
 import { ROOT_RACED_CALLS } from "../contract/cancellation"
 import { ROOT_DISPOSED } from "./assemble"
@@ -27,7 +34,7 @@ function signalledPort() {
 describe("deviceService.status keeps both call conventions", () => {
   test("#given the shipped one-argument call with a signal #when it is aborted #then the port got that signal and the answer is no_answer", async () => {
     const { port, handed } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     const stop = new AbortController()
     const answer = sdk.deviceService.status({ signal: stop.signal })
     stop.abort()
@@ -37,7 +44,7 @@ describe("deviceService.status keeps both call conventions", () => {
 
   test("#given the root call with its signal in the call options #when it is aborted #then the port's wait stops and the answer is no_answer", async () => {
     const { port, handed } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     const stop = new AbortController()
     const answer = sdk.deviceService.status({}, { signal: stop.signal })
     stop.abort()
@@ -47,7 +54,7 @@ describe("deviceService.status keeps both call conventions", () => {
 
   test("#given the root call with a deadline in the call options #when the deadline passes #then the port's wait stops and the answer is no_answer", async () => {
     const { port } = signalledPort()
-    const sdk = createOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
+    const sdk = testOmoSdk({ env, cwd: tmpdir(), ports: { deviceServiceStatus: port } })
     expect(await sdk.deviceService.status({}, { deadline_ms: 1 })).toMatchObject({
       kind: "ok",
       value: { state: "no_answer" },
@@ -59,38 +66,109 @@ describe("deviceService.status keeps both call conventions", () => {
 // their core is not handed the signal, so a late result and a late rejection must never surface. The harness map is keyed
 // by that list, so a call added to it without its cases does not compile.
 type RacedCall = (typeof ROOT_RACED_CALLS)[number]
-const signedIn = { device: { id: "dev-1", name: "laptop" }, accessToken: "t" }
-const RACED: Readonly<
-  Record<RacedCall, { readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>; readonly late: unknown }>
-> = {
-  "account.devices": { call: (sdk, options) => sdk.account.devices({}, options), late: { devices: [] } },
+type Held = {
+  readonly sdk: OmoSdk
+  readonly inRead: Promise<void>
+  readonly uses: readonly string[]
+  readonly settle: (outcome: { ok: unknown } | { fail: unknown }) => void
 }
-const heldRead = () => {
+// One read the test holds open: it records its use, says when it was entered and settles when the test says so.
+const heldPort = () => {
   let settle: ((outcome: { ok: unknown } | { fail: unknown }) => void) | undefined
   let entered: (() => void) | undefined
   const inRead = new Promise<void>((resolve) => {
     entered = resolve
   })
   const uses: string[] = []
-  const sdk = createOmoSdk({
+  const read = (use: string): Promise<never> => {
+    uses.push(use)
+    entered?.()
+    return new Promise((resolve, reject) => {
+      settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok as never) : reject(outcome.fail))
+    })
+  }
+  return { inRead, uses, read, settle: (outcome: { ok: unknown } | { fail: unknown }) => settle?.(outcome) }
+}
+const signedIn = { device: { id: "dev-1", name: "laptop" }, accessToken: "t" }
+const heldAccountRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const sdk = testOmoSdk({
     env,
     cwd: tmpdir(),
     ports: {
       desktopLaunch: () => false,
       credentialStore: { read: async () => signedIn as never },
-      session: {
-        accessToken: async () => "t",
-        request: (async (path: string) => {
-          uses.push(path)
-          entered?.()
-          return new Promise((resolve, reject) => {
-            settle = (outcome) => ("ok" in outcome ? resolve(outcome.ok) : reject(outcome.fail))
-          })
-        }) as never,
-      },
+      session: { accessToken: async () => "t", request: (async (path: string) => await read(path)) as never },
     },
   })
-  return { sdk, inRead, uses, settle: (outcome: { ok: unknown } | { fail: unknown }) => settle?.(outcome) }
+  return { sdk, ...held }
+}
+const heldRoots: { readonly sdk: OmoSdk; readonly agentDir: string }[] = []
+afterEach(async () => {
+  for (const { sdk, agentDir } of heldRoots.splice(0)) {
+    await sdk.dispose()
+    rmSync(agentDir, { recursive: true, force: true })
+  }
+})
+// threads.harnesses reads the host's protocol capabilities (tools/harnesses.ts), which take no signal.
+const heldCapabilitiesRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-harnesses-"))
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [],
+    capabilities: async () => await read("get_protocol_info"),
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
+// threads.devices reads the account roster through the remote port (tools/devices.ts), which takes no signal.
+const heldRosterRead = (): Held => {
+  const { read, ...held } = heldPort()
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-raced-devices-"))
+  const host = { socket: join(agentDir, "rpc.sock"), listSessions: async () => [] } as unknown as ThreadHost
+  const remote = {
+    client: {
+      service: { status: async () => ({ kind: "ok", value: { state: "connected", device: { id: "here" } } }) },
+    },
+    sessions: { devices: async () => await read("devices.list"), thisDeviceName: async () => "this mac" },
+    chain: {},
+  } as unknown as RemoteThreadSurface
+  const sdk = testOmoSdk({
+    env,
+    cwd: agentDir,
+    agentDir,
+    ports: { host, remote, store: createGatewayStore({ agentDir }) },
+  })
+  heldRoots.push({ sdk, agentDir })
+  return { sdk, ...held }
+}
+const RACED: Readonly<
+  Record<
+    RacedCall,
+    {
+      readonly call: (sdk: OmoSdk, options?: CallOptions) => Promise<unknown>
+      readonly late: unknown
+      readonly held: () => Held
+    }
+  >
+> = {
+  "account.devices": {
+    call: (sdk, options) => sdk.account.devices({}, options),
+    late: { devices: [] },
+    held: heldAccountRead,
+  },
+  "threads.harnesses": {
+    call: (sdk, options) => sdk.threads.harnesses({}, options),
+    late: ["open_session_fork"],
+    held: heldCapabilitiesRead,
+  },
+  "threads.devices": {
+    call: (sdk, options) => sdk.threads.devices({}, options),
+    late: [],
+    held: heldRosterRead,
+  },
 }
 const unhandled: unknown[] = []
 const onUnhandled = (reason: unknown) => unhandled.push(reason)
@@ -103,7 +181,7 @@ test("#given the contract's raced-call list #then it holds account.devices and t
 })
 
 for (const key of ROOT_RACED_CALLS) {
-  const { call, late } = RACED[key]
+  const { call, late, held: heldRead } = RACED[key]
   describe(`${key} honours signal and deadline_ms on its answer`, () => {
     // An already-aborted signal answers cancelled without starting the read (security review 6083883051, L1).
     test("#given a signal aborted before the call #then the answer is cancelled and the read never starts", async () => {
@@ -162,3 +240,65 @@ for (const key of ROOT_RACED_CALLS) {
     })
   })
 }
+
+// threads.resume's core takes the signal and deadline itself (contract/cancellation.ts): the host's guarded resume is
+// handed the stop and, like the socket path, gives up once it fires before resume_session is written.
+async function heldResume(run: (sdk: OmoSdk, held: { entered: Promise<void>; stops: AbortSignal[] }) => Promise<void>) {
+  const agentDir = mkdtempSync(join(tmpdir(), "omo-sdk-resume-stop-"))
+  const stops: AbortSignal[] = []
+  let enter = () => {}
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve
+  })
+  const session = { sessionId: "rpc-t-1", durableSessionId: "t-1", cwd: agentDir, name: "lane", status: "open" }
+  const host = {
+    socket: join(agentDir, "rpc.sock"),
+    listSessions: async () => [session],
+    resumeGuarded: (_routing: string, _durable: string, stop?: AbortSignal) => {
+      if (stop !== undefined) stops.push(stop)
+      enter()
+      return untilStopped(stop, () => new Promise<never>(() => {}))
+    },
+  } as unknown as ThreadHost
+  const sdk = testOmoSdk({ env, cwd: agentDir, agentDir, ports: { host, store: createGatewayStore({ agentDir }) } })
+  try {
+    await run(sdk, { entered, stops })
+  } finally {
+    await sdk.dispose()
+    rmSync(agentDir, { recursive: true, force: true })
+  }
+}
+
+describe("threads.resume honours signal and deadline_ms in its core", () => {
+  test("#given a signal aborted before the call #then the answer is cancelled and no resume reaches the host", async () => {
+    await heldResume(async (sdk, { stops }) => {
+      const stop = new AbortController()
+      stop.abort()
+      expect(await sdk.threads.resume({ thread: "t-1" }, { signal: stop.signal })).toMatchObject({
+        kind: "error",
+        error: { code: "cancelled" },
+      })
+      expect(stops).toEqual([])
+    })
+  })
+
+  test("#given a resume in flight #when the caller's signal aborts #then the answer is cancelled and the host was handed that stop", async () => {
+    await heldResume(async (sdk, { entered, stops }) => {
+      const stop = new AbortController()
+      const answer = sdk.threads.resume({ thread: "t-1" }, { signal: stop.signal })
+      await entered
+      stop.abort()
+      expect(await answer).toMatchObject({ kind: "error", error: { code: "cancelled" } })
+      expect(stops.map((handed) => handed.aborted)).toEqual([true])
+    })
+  })
+
+  test("#given a resume in flight #when its deadline passes #then the answer is timeout", async () => {
+    await heldResume(async (sdk) => {
+      expect(await sdk.threads.resume({ thread: "t-1" }, { deadline_ms: 1 })).toMatchObject({
+        kind: "error",
+        error: { code: "timeout" },
+      })
+    })
+  })
+})

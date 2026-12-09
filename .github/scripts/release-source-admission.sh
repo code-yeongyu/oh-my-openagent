@@ -3,10 +3,9 @@
 # Admission of a pinned release source (source_sha). publish.yml runs it read-only before anything is written or
 # dispatched for that source (pin-ci) and again in gate-reuse, from the dispatch commit's checkout (full history), so
 # both judge the same canonical SHA. Exits the step on refusal; on success SOURCE_SHA holds the canonical lowercase SHA.
-# env: SOURCE_SHA, LAZYCODEX_ONLY, CI_BASIS_RECEIPT, PREPARED_RELEASE_SHA, GITHUB_SHA
+# env: SOURCE_SHA, LAZYCODEX_ONLY, PREPARED_RELEASE_SHA, GITHUB_SHA
 admit_release_source() {
-  if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] ||
-    [ "$LAZYCODEX_ONLY" = true ] || [ -n "$CI_BASIS_RECEIPT" ]; then
+  if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || [ "$LAZYCODEX_ONLY" = true ]; then
     echo "::error::source_sha requires a full commit SHA, a version stamp, and hosted push CI."
     exit 1
   fi

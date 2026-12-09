@@ -27,11 +27,14 @@ const ACCOUNT_READ = (call: RootCallKey) =>
     message: `${call} is not served to a session until the non-disclosure run for a session shows its output holds no credential.`,
     next_action: "Ask the person on this device for the account details; a session cannot read them yet.",
   }) as const
-const CONFIG_READ = (principal: "session" | "service") =>
+const CONFIG_READ = (call: RootCallKey, principal: "session" | "service") =>
   ({
-    message: `config.status is not served to a ${principal} until its output is shown to carry nothing from the files it reads.`,
-    next_action: `Ask the person on this device for the configuration status; a ${principal} cannot read it yet.`,
+    message: `${call} is not served to a ${principal} until its output is shown to carry nothing from the files it reads.`,
+    next_action: `Ask the person on this device for the configuration ${call === "config.status" ? "status" : "read"}; a ${principal} cannot read it yet.`,
   }) as const
+
+// The config reads take exactly config.status's cells (#15298): held for a session and for a service.
+const CONFIG_READS = ["config.status", "config.explain", "config.check", "config.modelSwaps"] as const
 
 export const HELD_ALLOWS: readonly HeldAllow[] = [
   {
@@ -48,6 +51,13 @@ export const HELD_ALLOWS: readonly HeldAllow[] = [
     owner: "A1b",
     ...ACCOUNT_READ("account.signInCheck"),
   },
-  { call: "config.status", principal: "session", condition: CONFIG_FILES, owner: "C1b", ...CONFIG_READ("session") },
-  { call: "config.status", principal: "service", condition: CONFIG_FILES, owner: "C1b", ...CONFIG_READ("service") },
+  ...CONFIG_READS.flatMap((call) =>
+    (["session", "service"] as const).map((principal) => ({
+      call,
+      principal,
+      condition: CONFIG_FILES,
+      owner: "C1b",
+      ...CONFIG_READ(call, principal),
+    })),
+  ),
 ]
