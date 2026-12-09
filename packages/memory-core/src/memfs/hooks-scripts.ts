@@ -25,7 +25,8 @@ import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
  * (token=$FOO,api_key=hunter2 refuses on api_key) and is never read as part of the value. A balanced
  * reference that itself holds a closing delimiter (${X}, {{x}}, [FILTERED]) is taken whole, with any literal
  * glued after it, so ${X}hunter2 is still one value. The exclusion is anchored to the match's OWN keyword and
- * separator, allows one opening quote, and must consume the whole value; the token list mirrors
+ * separator, allows a closing quote on the key (a quoted JSON or YAML key) and one opening quote on the value,
+ * and must consume the whole value; the token list mirrors
  * REFERENCE_TOKEN in sync/redact.ts. A value opening with a quote or a delimiter is still screened.
  */
 const VALUE_TAIL = `[^]"'<>,})[:space:]]`
@@ -57,8 +58,8 @@ export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
   { class: "aws_access_key", ere: "(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)" },
   {
     class: "credential_assignment",
-    ere: `(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[[:space:]]*[=:][[:space:]]*${VALUE}`,
-    exclude: `${MATCH_START}[A-Za-z_-]+[[:space:]]*[=:][[:space:]]*${QUOTED_REFERENCE}`,
+    ere: `(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])["']?[[:space:]]*[=:][[:space:]]*${VALUE}`,
+    exclude: `${MATCH_START}[A-Za-z_-]+["']?[[:space:]]*[=:][[:space:]]*${QUOTED_REFERENCE}`,
   },
   {
     class: "authorization_header",
