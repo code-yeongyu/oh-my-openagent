@@ -76,6 +76,17 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state staging of the committed Sen
     }
   })
 
+  // Release contract (#16464): the traced bundle-inputs map names the omo-sdk chunks a bump renames, so the stamp must
+  // retrace it after every bundle build it reads and stage it, or the release-state PR fails bundle-inputs:check.
+  test("retraces the bundle-inputs map after the bundle builds and stages it", () => {
+    const at = (pattern: RegExp) => stampProcedure.findIndex((line) => pattern.test(line))
+    const trace = at(/^node packages\/omo-senpi\/plugin\/scripts\/bundle-inputs\.mjs$/)
+    expect(trace).toBeGreaterThan(at(/^node packages\/omo-senpi\/plugin\/scripts\/build-extension\.mjs$/))
+    expect(trace).toBeGreaterThan(at(/^bun run build:codex-install$/))
+    expect(trace).toBeGreaterThan(at(/^bun script\/build-remote-sdk\.ts$/))
+    expect(at(/^git add packages\/omo-senpi\/bundle-inputs\.json$/)).toBeGreaterThan(trace)
+  })
+
   // Release contract (#12046): the service-auth bundle inlines packages/omo-native/package.json's
   // version, so the release commit must rebuild it after the bump and stage it, or the release-state
   // PR fails build-service-auth.test.ts as stale.
