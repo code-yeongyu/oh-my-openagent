@@ -109,10 +109,14 @@ describe("createChatParamsHandler", () => {
   })
 
   test("drops gpt-5.4 temperature and clamps maxOutputTokens from bundled model capabilities", async () => {
-    //#given
+    //#given: the cap comes from the bundled catalog, so a models.dev refresh that moves it keeps this test true (#10283)
+    const requestedMaxOutputTokens = 200_000
+    const bundled = sharedModule.getModelCapabilities({ providerID: "openai", modelID: "gpt-5.4" })
+    expect(bundled.supportsTemperature).toBe(false)
+    expect(bundled.maxOutputTokens).toBeLessThan(requestedMaxOutputTokens)
     setSessionPromptParams("ses_chat_params_temperature", {
       temperature: 0.7,
-      maxOutputTokens: 200_000,
+      maxOutputTokens: requestedMaxOutputTokens,
     })
 
     const handler = createChatParamsHandler()
@@ -139,7 +143,7 @@ describe("createChatParamsHandler", () => {
     expect(output).toEqual({
       topP: 1,
       topK: 1,
-      maxOutputTokens: 128_000,
+      maxOutputTokens: bundled.maxOutputTokens,
       options: {},
     })
   })
@@ -212,9 +216,7 @@ describe("createChatParamsHandler", () => {
 
     //#then
     expect(output.maxOutputTokens).toBe(4096)
-    expect(logSpy).toHaveBeenCalledWith(
-      "[plugin] maxOutputTokens=0 is non-positive; using safe fallback 4096",
-    )
+    expect(logSpy).toHaveBeenCalledWith("[plugin] maxOutputTokens=0 is non-positive; using safe fallback 4096")
 
     logSpy.mockRestore()
   })
@@ -292,13 +294,15 @@ describe("createChatParamsHandler", () => {
     sharedModule.writeProviderModelsCache({
       connected: ["custom-provider"],
       models: {
-        "custom-provider": [{
-          id: "live-capability-model",
-          temperature: false,
-          reasoning: false,
-          variants: { low: {} },
-          limit: { output: 2048 },
-        }],
+        "custom-provider": [
+          {
+            id: "live-capability-model",
+            temperature: false,
+            reasoning: false,
+            variants: { low: {} },
+            limit: { output: 2048 },
+          },
+        ],
       },
     })
     const input = {

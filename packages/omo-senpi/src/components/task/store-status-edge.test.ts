@@ -3,7 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { createTaskRecord, createTaskRecordStore, type TaskRecord, type TaskRecordStore } from "@oh-my-opencode/senpi-task"
+import {
+  createTaskRecord,
+  createTaskRecordStore,
+  type TaskRecord,
+  type TaskRecordStore,
+} from "@oh-my-opencode/senpi-task"
 
 import { createMutationNotifyingStore } from "./store-mutation-observer"
 import { createTaskTerminalObservers, type TaskTerminalEdge } from "./terminal-observers"
@@ -50,6 +55,22 @@ function harness(): {
 }
 
 describe("store status-edge observation", () => {
+  test("#given a pending record #when spawn failure is atomically marked twice #then one terminal edge and a disposed mutation reach observers", () => {
+    // given
+    const { store, edges, mutations, seed } = harness()
+    const pending = seed("pending")
+    // when
+    store.markSpawnFailed(pending, "EPERM errno=-4048 file=held.json")
+    store.markSpawnFailed(pending)
+    // then
+    expect(edges).toHaveLength(1)
+    expect(edges[0]?.previousStatus).toBe("pending")
+    expect(edges[0]?.record.status).toBe("error")
+    expect(edges[0]?.record.residency_state).toBe("disposed")
+    expect(edges[0]?.record.error_message).toBe("EPERM errno=-4048 file=held.json")
+    expect(mutations).toHaveLength(2)
+  })
+
   test("#given a running record #when a reconciliation writes lost through replace #then exactly one terminal edge fires", () => {
     // given
     const { store, edges, seed } = harness()
@@ -147,9 +168,13 @@ describe("store status-edge observation", () => {
       throw new Error("observer exploded")
     })
     let mutations = 0
-    const store = createMutationNotifyingStore(backing, () => {
-      mutations += 1
-    }, observers)
+    const store = createMutationNotifyingStore(
+      backing,
+      () => {
+        mutations += 1
+      },
+      observers,
+    )
     const draft = createTaskRecord({
       parent_session_id: "parent-1",
       root_session_id: "parent-1",

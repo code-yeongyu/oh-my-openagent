@@ -27,9 +27,10 @@ export function validateSenpiTeamMembers(spec: TeamSpec, ports: SenpiTeamMemberP
   for (const member of spec.members) {
     if (member.kind === "category") {
       if (!ports.isCategoryResolvable(member.category)) {
-        const available = ports.categoryNames !== undefined && ports.categoryNames.length > 0
-          ? ` Available categories: ${[...ports.categoryNames].sort().join(", ")}.`
-          : ""
+        const available =
+          ports.categoryNames !== undefined && ports.categoryNames.length > 0
+            ? ` Available categories: ${[...ports.categoryNames].sort().join(", ")}.`
+            : ""
         throw new SenpiTeamSpecError(
           `Team '${spec.name}' member '${member.name}' references unknown category '${member.category}'.${available} ${ALLOWED_KINDS_HINT}.`,
           "UNRESOLVABLE_CATEGORY",
@@ -52,16 +53,17 @@ export function validateSenpiTeamMembers(spec: TeamSpec, ports: SenpiTeamMemberP
 
     if (ULW_REVIEWER_AGENT_NAMES.has(canonicalSubagentType)) {
       throw new SenpiTeamSpecError(
-        `ulw reviewer agent "${subagentType}" cannot be a team member; process-mode members drop reviewer instructions and tool allowlists, so delegate via the task tool instead`,
+        `ulw reviewer agent "${subagentType}" cannot be a team member; delegate via the task tool instead`,
         "UNKNOWN_SUBAGENT_TYPE",
         spec.name,
       )
     }
 
     if (!ports.isKnownAgent(canonicalSubagentType)) {
-      const available = ports.agentNames !== undefined && ports.agentNames.length > 0
-        ? ` Available agents: ${[...ports.agentNames].sort().join(", ")}.`
-        : ""
+      const available =
+        ports.agentNames !== undefined && ports.agentNames.length > 0
+          ? ` Available agents: ${[...ports.agentNames].sort().join(", ")}.`
+          : ""
       throw new SenpiTeamSpecError(
         `Team '${spec.name}' member '${member.name}' references unknown subagent_type '${subagentType}'.${available} ${ALLOWED_KINDS_HINT}.`,
         "UNKNOWN_SUBAGENT_TYPE",

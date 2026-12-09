@@ -1,6 +1,6 @@
 {
 	"name": "@oh-my-opencode/omo-codex",
-	"version": "5.1.54",
+	"version": "5.1.102",
 	"type": "module",
 	"private": true,
 	"description": "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -25,13 +25,13 @@
 	},
 	"types": "./index.d.ts",
 	"scripts": {
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "bun test src/**/*.test.ts",
 		"build:plugin": "bun run --cwd plugin build",
 		"sync:skills": "node plugin/scripts/sync-skills.mjs"
 	},
 	"dependencies": {
-		"@oh-my-opencode/model-core": "workspace:*",
+		"@oh-my-opencode/omo-config-core": "workspace:*",
 		"@oh-my-opencode/shared-skills": "workspace:*",
 		"@oh-my-opencode/utils": "workspace:*"
 	},

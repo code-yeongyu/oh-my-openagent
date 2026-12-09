@@ -1,4 +1,9 @@
-import { recoveryPresentation } from "@oh-my-opencode/senpi-task"
+import {
+  formatTaskModel,
+  recoveryPresentation,
+  type EffectiveModelRecord,
+  type ResolvedModelRecord,
+} from "@oh-my-opencode/senpi-task"
 import type { PanelChildStatus, PanelChildUpdate } from "../store"
 
 /**
@@ -19,6 +24,10 @@ export interface PanelTaskRecord {
   readonly name?: string
   readonly category?: string
   readonly agent_type?: string
+  /** The planned model string, the resolved plan, and the model the child actually runs on. */
+  readonly model?: string
+  readonly resolved_model?: ResolvedModelRecord
+  readonly effective_model?: EffectiveModelRecord
   /** Set while the engine is holding a child rather than running it; absent means it is not parked. */
   readonly failure_kind?: string
   readonly error_message?: string
@@ -78,14 +87,19 @@ function childHost(record: PanelTaskRecord): string | undefined {
 /** Map one persisted record onto a panel row update. */
 export function panelChildFromRecord(record: PanelTaskRecord): PanelChildUpdate {
   const stats = record.run_stats
+  // The model the child actually runs on, so a fallback hop shows the fallback, not the plan.
+  const model = formatTaskModel({
+    effectiveModel: record.effective_model,
+    resolvedModel: record.resolved_model,
+    model: record.model,
+  })
   return {
     id: record.task_id,
     name: label(record),
     ...(record.category === undefined ? {} : { category: record.category }),
+    ...(model === undefined ? {} : { model }),
     status: childStatus(record),
-    ...(recoveryPresentation(record) !== undefined
-      ? { parkedReason: recoveryPresentation(record)?.cause }
-      : {}),
+    ...(recoveryPresentation(record) !== undefined ? { parkedReason: recoveryPresentation(record)?.cause } : {}),
     ...(childHost(record) === undefined ? {} : { host: childHost(record) }),
     startedAt: timestamp(record.started_at) ?? timestamp(record.created_at) ?? 0,
     ...(timestamp(record.terminal_at) === undefined ? {} : { finishedAt: timestamp(record.terminal_at) }),

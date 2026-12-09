@@ -24,7 +24,9 @@ function registry(models: readonly FakeModel[]) {
   }
 }
 
-function expectResolved(result: ReturnType<typeof resolveAgent>): Extract<typeof result, { readonly kind: "resolved" }> {
+function expectResolved(
+  result: ReturnType<typeof resolveAgent>,
+): Extract<typeof result, { readonly kind: "resolved" }> {
   if (result.kind !== "resolved") throw new Error(`Expected resolved agent, got ${result.kind}`)
   return result
 }
@@ -32,10 +34,32 @@ function expectResolved(result: ReturnType<typeof resolveAgent>): Extract<typeof
 const CURATED_GPT_CASES = [
   { agent: "explore", modelId: "gpt-6-luna-fast" },
   { agent: "librarian", modelId: "gpt-6-luna-fast" },
-  { agent: "plan-reviewer", modelId: "gpt-6-astra" },
+  { agent: "plan-reviewer", modelId: "gpt-6.2-astra" },
 ] as const
 
 describe("resolveAgent openai lane policy", () => {
+  test("#given only GPT-6 Astra on the openai and Copilot lanes #when plan-reviewer resolves #then it does not pick GPT-6 Astra (#14155)", () => {
+    // given
+    const models = registry([model("openai", "gpt-6-astra"), model("github-copilot", "gpt-6-astra")])
+
+    // when
+    const result = resolveAgent("plan-reviewer", BUILTIN_AGENTS, models)
+
+    // then
+    expect(result.kind === "resolved" ? result.model : result.kind).toBe("model_unavailable")
+  })
+
+  test("#given a Copilot-only setup #when plan-reviewer resolves #then it reaches the Copilot Claude Opus rung (#14155)", () => {
+    // given
+    const models = registry([model("github-copilot", "gpt-6-astra"), model("github-copilot", "claude-opus-5-5")])
+
+    // when
+    const result = expectResolved(resolveAgent("plan-reviewer", BUILTIN_AGENTS, models))
+
+    // then
+    expect(result.model).toBe("github-copilot/claude-opus-5-5")
+  })
+
   test("#given the kimi head plus an openai-only luna lane #when explore resolves #then the runtime fallback list tries openai/gpt-6-luna-fast before claude-haiku-5-5 medium", () => {
     // given
     const models = registry([

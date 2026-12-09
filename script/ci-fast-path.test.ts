@@ -9,7 +9,6 @@ import { load } from "js-yaml"
 const classifierPath = new URL("./ci-fast-path.mjs", import.meta.url)
 const ciWorkflowPath = new URL("../.github/workflows/ci.yml", import.meta.url)
 const webWorkflowPath = new URL("../.github/workflows/web-ci.yml", import.meta.url)
-const reviewWorkflowPath = new URL("../.github/workflows/review-claims.yml", import.meta.url)
 
 interface CiMode {
   readonly generatedReleasePush: boolean
@@ -62,11 +61,7 @@ function classify(
   const generatedReleasePush = parsed["generatedReleasePush"]
   const webOnly = parsed["webOnly"]
   const runHeavy = parsed["runHeavy"]
-  if (
-    typeof generatedReleasePush !== "boolean" ||
-    typeof webOnly !== "boolean" ||
-    typeof runHeavy !== "boolean"
-  ) {
+  if (typeof generatedReleasePush !== "boolean" || typeof webOnly !== "boolean" || typeof runHeavy !== "boolean") {
     throw new Error("classifier output must contain boolean CI mode fields")
   }
   return { generatedReleasePush, webOnly, runHeavy }
@@ -97,7 +92,7 @@ describe("CI fast-path classifier", () => {
       event: "push",
       message: "Merge pull request #6955 from code-yeongyu/release/v5.0.0-beta.8-source-state",
       paths: ["package.json", "bun.lock"],
-      expected: { generatedReleasePush: true, webOnly: false, runHeavy: false },
+      expected: { generatedReleasePush: true, webOnly: false, runHeavy: true },
     },
     {
       name: "direct release commit",
@@ -151,24 +146,26 @@ describe("CI fast-path classifier", () => {
 })
 
 describe("CI fast-path workflow wiring", () => {
-  test("merge groups request the same required check identities without review write access", () => {
-    // GitHub ruleset status contexts are a machine-consumed contract.
-    for (const path of [ciWorkflowPath, reviewWorkflowPath]) {
-      const triggers = parseWorkflow(path)["on"]
-      if (!isRecord(triggers)) throw new Error("workflow must define triggers")
-      expect(triggers["merge_group"]).toEqual({ types: ["checks_requested"] })
-    }
+  // The ruleset's required contexts are a machine-consumed contract: the light pull-request set must keep these names.
+  test("pull requests report the light required check identities", () => {
+    const triggers = parseWorkflow(ciWorkflowPath)["on"]
+    if (!isRecord(triggers)) throw new Error("workflow must define triggers")
+    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_dispatch"])
 
     const jobs = workflowJobs(ciWorkflowPath)
     const contexts: string[] = []
     for (const id of [
-      "test", "typecheck", "build", "codex-compatibility", "senpi-compatibility",
-      "macos-test-1-status", "macos-test-2-status", "macos-codex-status", "macos-senpi-status",
+      "lint-ratchet",
+      "typecheck",
+      "build",
+      "codex-compatibility",
+      "linux-test-status",
+      "linux-senpi-status",
     ]) {
       const job = jobs[id]
       if (!isRecord(job)) throw new Error(`CI must define ${id}`)
       const name = String(job["name"] ?? id)
-      if (id.startsWith("macos-")) {
+      if (id.endsWith("-status")) {
         expect(job["if"]).toBe("${{ always() && !cancelled() }}")
       } else {
         expect(job["if"]).toBeUndefined()
@@ -189,21 +186,14 @@ describe("CI fast-path workflow wiring", () => {
         contexts.push(...matrix["os"].map((os) => `${name} (${os})`))
       }
     }
-    const reviewJobs = workflowJobs(reviewWorkflowPath)
-    const gate = reviewJobs["gate"]
-    if (!isRecord(gate)) throw new Error("review workflow must define gate")
-    expect(gate["if"]).toBe("github.event_name == 'merge_group'")
-    expect(gate["permissions"]).toEqual({ contents: "read", "pull-requests": "read" })
-    contexts.push(String(gate["name"]))
     for (const required of [
-      "test (windows-latest, 1/2)", "test (windows-latest, 2/2)",
-      "test (ubuntu-latest, 1/2)", "test (ubuntu-latest, 2/2)",
-      "test (macos-latest, 1/2)", "test (macos-latest, 2/2)",
-      "typecheck", "build",
+      "Lint ratchet",
+      "typecheck",
+      "build",
+      "test (ubuntu-latest, 1/2)",
+      "test (ubuntu-latest, 2/2)",
       "codex-compatibility (ubuntu-latest, full)",
-      "codex-compatibility (macos-latest, platform)",
-      "codex-compatibility (windows-latest, platform)",
-      "senpi-compatibility (ubuntu-latest)", "senpi-compatibility (macos-latest)", "Review claim gate",
+      "senpi-compatibility (ubuntu-latest)",
     ]) {
       expect(contexts).toContain(required)
     }
@@ -215,10 +205,11 @@ describe("CI fast-path workflow wiring", () => {
     if (!isRecord(mode)) throw new Error("CI must define ci-mode")
 
     for (const jobName of [
-      "test",
       "typecheck",
       "codex-compatibility",
-      "senpi-compatibility",
+      "test-windows-1",
+      "test-windows-2",
+      "senpi-tests-windows",
       "lazycodex-published-smoke",
       "build",
       "omo-ai-payload-check",
@@ -227,6 +218,61 @@ describe("CI fast-path workflow wiring", () => {
       if (!isRecord(job)) throw new Error(`CI must define ${jobName}`)
       expect(job["needs"]).toContain("ci-mode")
     }
+  })
+
+  test("pins one timing snapshot across Linux shards and only publishes verified timings from dev pushes", () => {
+    const jobs = workflowJobs(ciWorkflowPath)
+    const mode = jobs["ci-mode"]
+    if (!isRecord(mode) || !Array.isArray(mode["steps"])) throw new Error("CI must define ci-mode steps")
+    expect(mode["outputs"]).toHaveProperty("shard_timings_key", "${{ steps.shard-timings.outputs.cache-matched-key }}")
+    const selector = mode["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
+    expect(selector).toMatchObject({
+      uses: "actions/cache/restore@v6",
+      with: { "restore-keys": "ci-test-timings-" },
+    })
+    for (const [jobId, group] of [
+      ["test-linux", "root"],
+      ["senpi-tests-linux", "senpi"],
+    ] as const) {
+      const job = jobs[jobId]
+      const status = jobs[group === "root" ? "linux-test-status" : "linux-senpi-status"]
+      if (!isRecord(job) || !Array.isArray(job["steps"])) throw new Error(`${jobId} must define steps`)
+      if (!isRecord(status) || !Array.isArray(status["steps"])) throw new Error(`${group} status must define steps`)
+      const restore = job["steps"].filter(isRecord).find((step) => step["id"] === "shard-timings")
+      expect(restore).toMatchObject({
+        uses: "actions/cache/restore@v6",
+        with: {
+          path: "${{ runner.temp }}/ci-test-timings.json",
+          key: "${{ needs.ci-mode.outputs.shard_timings_key }}",
+          "fail-on-cache-miss": true,
+        },
+      })
+      expect(restore?.["with"]).not.toHaveProperty("restore-keys")
+      const steps = status["steps"].filter(isRecord)
+      expect(steps.find((step) => step["id"] === "coverage")).toMatchObject({
+        if: `needs.${jobId}.result == 'success'`,
+        run: `bun script/ci-shard-coverage.ts ${group} "$RUNNER_TEMP/ci-shard-records"`,
+      })
+      const guard = steps.find((step) => String(step["run"]).includes("ci-macos-status.sh"))
+      expect(guard?.["if"]).toBe("always()")
+      const env = guard?.["env"]
+      if (!isRecord(env)) throw new Error(`${group} status guard must receive step outcomes`)
+      expect(env["TEST_OUTCOMES"]).toContain("${{ steps.coverage.outcome || 'missing' }}")
+    }
+
+    const save = jobs["save-shard-timings"]
+    if (!isRecord(save) || !Array.isArray(save["steps"])) throw new Error("CI must define shard timing save steps")
+    expect(save["needs"]).toEqual(["test-linux", "senpi-tests-linux"])
+    expect(save["if"]).toBe("github.event_name == 'push' && github.ref == 'refs/heads/dev'")
+    const steps = save["steps"].filter(isRecord)
+    const merge = steps.findIndex((step) => String(step["run"]).startsWith("bun script/ci-shard-coverage.ts merge "))
+    const publish = steps.findIndex((step) => step["uses"] === "actions/cache/save@v6")
+    expect(merge).toBeGreaterThanOrEqual(0)
+    expect(publish).toBeGreaterThan(merge)
+    expect(steps[publish]?.["with"]).toEqual({
+      path: "${{ runner.temp }}/ci-test-timings.json",
+      key: "ci-test-timings-${{ github.run_id }}",
+    })
   })
 
   test("keeps schema generation on master and skips duplicate draft generation", () => {
@@ -244,14 +290,8 @@ describe("CI fast-path workflow wiring", () => {
     expect(String(schema["if"])).toContain("refs/heads/master")
     expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
-  })
-
-  test("retains the typecheck ratchet during the required-check transition", () => {
-    const typecheck = workflowJobs(ciWorkflowPath)["typecheck"]
-    if (!isRecord(typecheck) || !Array.isArray(typecheck["steps"])) throw new Error("typecheck must define steps")
-    const ratchet = typecheck["steps"].filter(isRecord).find((step) => step["run"] === "bun run lint:ratchet")
-    expect(ratchet).toBeDefined()
-    expect(ratchet?.["if"]).toBe("needs.ci-mode.outputs.run_heavy == 'true'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.generated_release_push == 'false'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.web_only == 'false'")
   })
 
   test("keeps the Web CI path contract aligned with classifier inputs", () => {
@@ -261,10 +301,6 @@ describe("CI fast-path workflow wiring", () => {
     const pullRequest = triggers["pull_request"]
     if (!isRecord(pullRequest)) throw new Error("Web CI must define pull_request")
 
-    expect(pullRequest["paths"]).toEqual([
-      "packages/web/**",
-      "docs/**",
-      ".github/workflows/web-ci.yml",
-    ])
+    expect(pullRequest["paths"]).toEqual(["packages/web/**", "docs/**", ".github/workflows/web-ci.yml"])
   })
 })

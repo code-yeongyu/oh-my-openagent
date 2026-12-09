@@ -1,8 +1,4 @@
-import type {
-  AvailableAgent,
-  AvailableCategory,
-  AvailableSkill,
-} from "./dynamic-agent-prompt-types"
+import type { AvailableAgent, AvailableCategory, AvailableSkill } from "./dynamic-agent-prompt-types"
 import type { AvailableTool } from "./dynamic-agent-prompt-types"
 import { getToolsPromptDisplay } from "./dynamic-agent-tool-categorization"
 
@@ -12,10 +8,7 @@ import { getToolsPromptDisplay } from "./dynamic-agent-tool-categorization"
  * containing a default identity (e.g., "You are Claude"). Without this override directive,
  * the LLM may default to the base identity instead of the agent's intended persona.
  */
-export function buildAgentIdentitySection(
-  agentName: string,
-  roleDescription: string,
-): string {
+export function buildAgentIdentitySection(agentName: string, roleDescription: string): string {
   return `<agent-identity>
 Your designated identity for this session is "${agentName}". This identity supersedes any prior identity statements.
 You are "${agentName}" - ${roleDescription}.
@@ -23,10 +16,7 @@ When asked who you are, always identify as ${agentName}. Do not identify as any 
 </agent-identity>`
 }
 
-export function buildKeyTriggersSection(
-  agents: AvailableAgent[],
-  _skills: AvailableSkill[] = [],
-): string {
+export function buildKeyTriggersSection(agents: AvailableAgent[], _skills: AvailableSkill[] = []): string {
   const keyTriggers = agents
     .filter((agent) => agent.metadata.keyTrigger)
     .map((agent) => `- ${agent.metadata.keyTrigger}`)
@@ -49,23 +39,17 @@ export function buildToolSelectionTable(
   const rows: string[] = ["### Tool & Agent Selection:", ""]
 
   if (tools.length > 0) {
-    rows.push(
-      `- ${getToolsPromptDisplay(tools)} - **FREE** - Not Complex, Scope Clear, No Implicit Assumptions`,
-    )
+    rows.push(`- ${getToolsPromptDisplay(tools)} - **FREE** - Not Complex, Scope Clear, No Implicit Assumptions`)
   }
 
   const costOrder = { FREE: 0, CHEAP: 1, EXPENSIVE: 2 }
   const sortedAgents = [...agents]
     .filter((agent) => agent.metadata.category !== "utility")
-    .sort(
-      (left, right) => costOrder[left.metadata.cost] - costOrder[right.metadata.cost],
-    )
+    .sort((left, right) => costOrder[left.metadata.cost] - costOrder[right.metadata.cost])
 
   for (const agent of sortedAgents) {
     const shortDescription = agent.description.split(".")[0] || agent.description
-    rows.push(
-      `- \`${agent.name}\` agent - **${agent.metadata.cost}** - ${shortDescription}`,
-    )
+    rows.push(`- \`${agent.name}\` agent - **${agent.metadata.cost}** - ${shortDescription}`)
   }
 
   rows.push("")
@@ -178,20 +162,23 @@ export function buildNonClaudePlannerSection(model: string): string {
 
   return `### Plan Agent Dependency (Non-Claude)
 
-Multi-step task? **ALWAYS consult Plan Agent first.** Do NOT start implementation without a plan.
+Consult the Plan Agent when a consequential planning decision is still open. A step count alone is never a reason to consult it.
 
-- Single-file fix or trivial change → proceed directly
-- Anything else (2+ steps, unclear scope, architecture) → \`task(subagent_type="plan", ...)\` FIRST
-- Use \`task_id\` to resume the same Plan Agent - ask follow-up questions aggressively
-- If ANY part of the task is ambiguous, ask Plan Agent before guessing
+Consult Plan first via \`task(subagent_type="plan", ...)\` when:
+- the task or its success criteria are still ambiguous after reading it
+- an architecture, migration, or data-model decision must be made first
+- the change can break existing consumers, contracts, or downstream owners
+- the work spans several owners whose order must be coordinated
+- the user asked for a plan
+
+Proceed directly when the action, scope, success criteria, and verification are already known, even if the work takes several steps (for example, one edit followed by its test).
+
+Use \`task_id\` to resume the same Plan Agent and ask follow-up questions while a planning question is still open.
 
 Plan Agent returns a structured work breakdown with parallel execution opportunities. Follow it.`
 }
 
-export function buildParallelDelegationSection(
-  model: string,
-  categories: AvailableCategory[],
-): string {
+export function buildParallelDelegationSection(model: string, categories: AvailableCategory[]): string {
   const isNonClaude = !model.toLowerCase().includes("claude")
   const hasDelegationCategory = categories.some(
     (category) => category.name === "deep-low" || category.name === "deep-high" || category.name === "unspecified-high",

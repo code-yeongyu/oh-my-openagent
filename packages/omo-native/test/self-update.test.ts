@@ -6,12 +6,7 @@ import { channelPackageSpec, releaseChannel, updateTarget } from "../bin/lib/pac
 // updateTarget reads the version of the install it is pointed at and falls back to this package's own
 // manifest, so the expected spelling follows the package channel (`omo-ai` stable, `omo-ai@beta` prerelease).
 const SPEC = channelPackageSpec()
-import {
-  formatUpdateCommand,
-  formatVersionChange,
-  isPrintOnlyUpdate,
-  runSelfUpdate,
-} from "../bin/lib/self-update.js"
+import { formatUpdateCommand, formatVersionChange, isPrintOnlyUpdate, runSelfUpdate } from "../bin/lib/self-update.js"
 
 // These cases cover the spawn mechanics on the registry-unreachable path, which keeps the unpinned
 // channel spec; the pinned path lives in self-update-pinned-target.test.ts.
@@ -30,8 +25,8 @@ describe("updateTarget", () => {
       const root = bunRoot("/tmp/custom-bun/install/global/node_modules/omo-ai")
       expect(updateTarget(root)).toEqual({
         manager: "bun",
-        command: `bun add -g ${SPEC}`,
-        argv: ["bun", "add", "-g", SPEC],
+        command: `bun add -g --trust ${SPEC}`,
+        argv: ["bun", "add", "-g", "--trust", SPEC],
         env: { BUN_INSTALL: "/tmp/custom-bun" },
       })
     })
@@ -40,8 +35,8 @@ describe("updateTarget", () => {
       const root = String.raw`C:\Users\omo user\.bun\install\global\node_modules\omo-ai`
       expect(updateTarget(root, "win32")).toEqual({
         manager: "bun",
-        command: `bun add -g ${SPEC}`,
-        argv: ["bun", "add", "-g", SPEC],
+        command: `bun add -g --trust ${SPEC}`,
+        argv: ["bun", "add", "-g", "--trust", SPEC],
         env: { BUN_INSTALL: "C:/Users/omo user/.bun" },
       })
     })
@@ -49,7 +44,7 @@ describe("updateTarget", () => {
     test("#then a path with shell metacharacters is carried in BUN_INSTALL, not quoted into the command", () => {
       const root = "/tmp/custom $HOME's bun/install/global/node_modules/omo-ai"
       const target = updateTarget(root)
-      expect(target.command).toBe(`bun add -g ${SPEC}`)
+      expect(target.command).toBe(`bun add -g --trust ${SPEC}`)
       expect(target.env).toEqual({ BUN_INSTALL: "/tmp/custom $HOME's bun" })
     })
   })
@@ -62,7 +57,6 @@ describe("updateTarget", () => {
         argv: ["npm", "i", "-g", SPEC],
       })
     })
-
   })
 })
 
@@ -70,7 +64,7 @@ describe("omo self-update", () => {
   describe("#given a resolved update target", () => {
     const bunUpdate = {
       manager: "bun",
-      command: `bun add -g ${SPEC}`,
+      command: `bun add -g --trust ${SPEC}`,
       argv: ["bun", "add", "-g", SPEC],
       env: { BUN_INSTALL: "/tmp/custom-bun" },
     }
@@ -81,7 +75,11 @@ describe("omo self-update", () => {
     }
 
     describe("#when --dry-run or --print is requested", () => {
-      for (const args of [["update", "--dry-run"], ["update", "--print"], ["update", "--self", "--dry-run"]]) {
+      for (const args of [
+        ["update", "--dry-run"],
+        ["update", "--print"],
+        ["update", "--self", "--dry-run"],
+      ]) {
         test(`#then ${args.join(" ")} prints the command and does not spawn`, async () => {
           const spawned: unknown[] = []
           const lines: string[] = []
@@ -111,7 +109,7 @@ describe("omo self-update", () => {
         let reads = 0
         const code = await runSelfUpdate(["update"], {
           resolveUpdate: () => bunUpdate,
-            ...offline,
+          ...offline,
           env: { PATH: "/usr/bin", BUN_INSTALL: "/wrong" },
           readInstalled: () => {
             reads += 1
@@ -127,27 +125,31 @@ describe("omo self-update", () => {
           error: (line) => lines.push(`err:${line}`),
         })
         expect(code).toBe(0)
-        expect(spawned).toEqual([{
-          command: "bun",
-          args: ["add", "-g", SPEC],
-          env: { PATH: "/usr/bin", BUN_INSTALL: "/tmp/custom-bun" },
-        }])
+        expect(spawned).toEqual([
+          {
+            command: "bun",
+            args: ["add", "-g", SPEC],
+            env: { PATH: "/usr/bin", BUN_INSTALL: "/tmp/custom-bun" },
+          },
+        ])
         expect(lines).toEqual([
           unconfirmedNotice("5.0.0-0.beta.88"),
-          `omo is updated via bun: bun add -g ${SPEC}`,
+          `omo is updated via bun: bun add -g --trust ${SPEC}`,
           "omo 5.0.0-0.beta.88 -> 5.0.0-0.beta.89 (engine: senpi 2026.9.24)",
         ])
-        expect(formatVersionChange(
-          { omo: "5.0.0-0.beta.88", engine: "2026.9.1" },
-          { omo: "5.0.0-0.beta.89", engine: "2026.9.24" },
-        )).toBe("omo 5.0.0-0.beta.88 -> 5.0.0-0.beta.89 (engine: senpi 2026.9.24)")
+        expect(
+          formatVersionChange(
+            { omo: "5.0.0-0.beta.88", engine: "2026.9.1" },
+            { omo: "5.0.0-0.beta.89", engine: "2026.9.24" },
+          ),
+        ).toBe("omo 5.0.0-0.beta.88 -> 5.0.0-0.beta.89 (engine: senpi 2026.9.24)")
       })
 
       test("#then an npm-managed install spawns npm i -g without a BUN_INSTALL overlay", async () => {
         const spawned: Array<{ command: string; args: string[]; env: NodeJS.ProcessEnv }> = []
         const code = await runSelfUpdate(["update"], {
           resolveUpdate: () => npmUpdate,
-            ...offline,
+          ...offline,
           env: { PATH: "/usr/bin" },
           readInstalled: () => ({ omo: "1.0.0", engine: "1" }),
           run: async (command, args, options = {}) => {
@@ -172,22 +174,25 @@ describe("omo self-update", () => {
         const errors: string[] = []
         const code = await runSelfUpdate(["update"], {
           resolveUpdate: () => bunUpdate,
-            ...offline,
+          ...offline,
           readInstalled: () => ({ omo: "5.0.0-0.beta.88", engine: "x" }),
           run: async () => ({ status: 7, signal: null }),
           log: (line) => lines.push(line),
           error: (line) => errors.push(line),
         })
         expect(code).toBe(7)
-        expect(lines).toEqual([unconfirmedNotice("5.0.0-0.beta.88"), `omo is updated via bun: bun add -g ${SPEC}`])
-        expect(errors).toEqual([`omo: update failed; retry with: bun add -g ${SPEC}`])
+        expect(lines).toEqual([
+          unconfirmedNotice("5.0.0-0.beta.88"),
+          `omo is updated via bun: bun add -g --trust ${SPEC}`,
+        ])
+        expect(errors).toEqual([`omo: update failed; retry with: bun add -g --trust ${SPEC}`])
       })
 
       test("#then a spawn error exits 1 with the same retry command", async () => {
         const errors: string[] = []
         const code = await runSelfUpdate(["update"], {
           resolveUpdate: () => npmUpdate,
-            ...offline,
+          ...offline,
           readInstalled: () => ({ omo: "1.0.0", engine: "1" }),
           run: async () => {
             throw new Error("ENOENT")

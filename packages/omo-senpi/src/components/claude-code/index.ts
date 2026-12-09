@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import { acquireClaudeCode, cachedExecutablePath, type ClaudeCodeDownloadProgress, type ClaudeCodePin } from "./acquire"
+import type { ClaudeCodeAcquired, ClaudeCodeDownloadProgress } from "./acquire"
+import { cachedExecutablePath, type ClaudeCodePin } from "./executable-path"
 import { findOnPath } from "./find-on-path"
 
 export const CLAUDE_CODE_PROVIDER = "anthropic-subscription"
@@ -22,6 +23,8 @@ export type ClaudeCodeComponentOptions = {
   readonly fetch?: typeof globalThis.fetch
   readonly platform?: NodeJS.Platform
   readonly which?: (command: string) => string | null
+  /** Loads the download path; the #omo-claude-code-runtime sidecar by default. Test seam. */
+  readonly loadAcquire?: () => Promise<Pick<typeof import("./acquire"), "acquireClaudeCode">>
 }
 
 // A standalone binary carries the pin beside its provisioned runtime; an npm install has none and
@@ -59,9 +62,10 @@ export function applyCachedClaudeCode(
 const megabytes = (bytes: number): string => `${Math.round(bytes / 1_048_576)} MB`
 
 export function claudeCodeProgressLine(pin: ClaudeCodePin, progress: ClaudeCodeDownloadProgress): string {
-  const amount = progress.totalBytes === undefined
-    ? megabytes(progress.receivedBytes)
-    : `${Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}% of ${megabytes(progress.totalBytes)}`
+  const amount =
+    progress.totalBytes === undefined
+      ? megabytes(progress.receivedBytes)
+      : `${Math.floor((progress.receivedBytes / progress.totalBytes) * 100)}% of ${megabytes(progress.totalBytes)}`
   return `Downloading Claude Code ${pin.claudeCodeVersion ?? pin.version}: ${amount}`
 }
 
@@ -79,30 +83,47 @@ export function createClaudeCodeComponent(options: ClaudeCodeComponentOptions = 
       if (pin === undefined) return
       let settled: Promise<void> | undefined
       const ensure = (turn: TurnContext | undefined): Promise<void> => {
-        if (env.CLAUDE_CODE_EXECUTABLE || (options.which ?? ((command: string) => findOnPath(command, env)))("claude") !== null) return Promise.resolve()
+        if (
+          env.CLAUDE_CODE_EXECUTABLE ||
+          (options.which ?? ((command: string) => findOnPath(command, env)))("claude") !== null
+        )
+          return Promise.resolve()
         let shownStep = -1
-        settled ??= acquireClaudeCode({
-          pin,
-          cacheRoot: join(runtimeDir, "claude-code"),
-          platform: options.platform,
-          fetch: options.fetch,
-          onDownloadStart: (message) => turn?.ui?.notify?.(message, "info"),
-          onProgress: (progress) => {
-            const step = progress.totalBytes === undefined ? Math.floor(progress.receivedBytes / 10_485_760) : Math.floor((progress.receivedBytes / progress.totalBytes) * 10)
-            if (step === shownStep) return
-            shownStep = step
-            turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, claudeCodeProgressLine(pin, progress))
-          },
-        }).then((acquired) => {
-          turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, undefined)
-          if (acquired.path === null) {
-            settled = undefined
-            turn?.ui?.notify?.(acquired.error, "error")
-            ctx.logger.warn(acquired.error)
-            return
-          }
-          env.CLAUDE_CODE_EXECUTABLE = acquired.path
-        })
+        const loadAcquire = options.loadAcquire ?? (() => import("#omo-claude-code-runtime"))
+        settled ??= loadAcquire()
+          .then(({ acquireClaudeCode }) =>
+            acquireClaudeCode({
+              pin,
+              cacheRoot: join(runtimeDir, "claude-code"),
+              platform: options.platform,
+              fetch: options.fetch,
+              onDownloadStart: (message) => turn?.ui?.notify?.(message, "info"),
+              onProgress: (progress) => {
+                const step =
+                  progress.totalBytes === undefined
+                    ? Math.floor(progress.receivedBytes / 10_485_760)
+                    : Math.floor((progress.receivedBytes / progress.totalBytes) * 10)
+                if (step === shownStep) return
+                shownStep = step
+                turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, claudeCodeProgressLine(pin, progress))
+              },
+            }),
+          )
+          // A sidecar that fails to load reports like a failed download, so the next turn retries.
+          .catch((error: unknown): ClaudeCodeAcquired => ({
+            path: null,
+            error: `Could not load the Claude Code download runtime: ${error instanceof Error ? error.message : String(error)}`,
+          }))
+          .then((acquired) => {
+            turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, undefined)
+            if (acquired.path === null) {
+              settled = undefined
+              turn?.ui?.notify?.(acquired.error, "error")
+              ctx.logger.warn(acquired.error)
+              return
+            }
+            env.CLAUDE_CODE_EXECUTABLE = acquired.path
+          })
         return settled
       }
       const onTurn = async (payload: unknown, eventCtx: unknown): Promise<undefined> => {

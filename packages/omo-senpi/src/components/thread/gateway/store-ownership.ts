@@ -11,16 +11,40 @@ export type RegisterIncarnationRequest = {
   readonly endpoint?: { readonly socket: string; readonly kind: GatewayEndpointKind }
 }
 export type ClearEndpointRequest = Pick<RegisterIncarnationRequest, "durable_id" | "incarnation">
+export type PublishedSession = { readonly durable_id: string; readonly socket: string }
+
+/** The same ownership records a send reads, selected by their published sockets for a listing. */
+export function sessionsPublishedOn(ctx: StoreContext, sockets: readonly string[]): readonly PublishedSession[] {
+  if (sockets.length === 0) return []
+  return ctx.sql
+    .all(
+      ["durable_id", "endpoint_socket"],
+      `SELECT durable_id, endpoint_socket FROM session_meta WHERE incarnation IS NOT NULL AND endpoint_socket IN (${sockets.map(() => "?").join(", ")})`,
+      [...sockets],
+    )
+    .flatMap((row) =>
+      typeof row.durable_id === "string" && typeof row.endpoint_socket === "string"
+        ? [{ durable_id: row.durable_id, socket: row.endpoint_socket }]
+        : [],
+    )
+}
 
 /** The endpoint and its fencing token become visible in the same transaction. */
 export async function registerIncarnation(ctx: StoreContext, request: RegisterIncarnationRequest): Promise<void> {
   await transaction(ctx, "register_incarnation", () => {
-    write(ctx,
+    write(
+      ctx,
       `INSERT INTO session_meta (durable_id, next_seq, incarnation, endpoint_socket, endpoint_kind)
        VALUES (?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM deliveries WHERE target_durable_id = ?), ?, ?, ?)
        ON CONFLICT(durable_id) DO UPDATE SET incarnation = excluded.incarnation,
        endpoint_socket = excluded.endpoint_socket, endpoint_kind = excluded.endpoint_kind`,
-      [request.durable_id, request.durable_id, request.incarnation, request.endpoint?.socket ?? null, request.endpoint?.kind ?? null],
+      [
+        request.durable_id,
+        request.durable_id,
+        request.incarnation,
+        request.endpoint?.socket ?? null,
+        request.endpoint?.kind ?? null,
+      ],
     )
   })
 }
@@ -28,7 +52,11 @@ export async function registerIncarnation(ctx: StoreContext, request: RegisterIn
 /** A late exit owns only its incarnation, never its successor's endpoint. */
 export async function clearEndpoint(ctx: StoreContext, request: ClearEndpointRequest): Promise<void> {
   await transaction(ctx, "clear_endpoint", () => {
-    write(ctx, "UPDATE session_meta SET endpoint_socket = NULL, endpoint_kind = NULL WHERE durable_id = ? AND incarnation = ?", [request.durable_id, request.incarnation])
+    write(
+      ctx,
+      "UPDATE session_meta SET endpoint_socket = NULL, endpoint_kind = NULL WHERE durable_id = ? AND incarnation = ?",
+      [request.durable_id, request.incarnation],
+    )
   })
 }
 
@@ -38,12 +66,17 @@ export async function clearEndpoint(ctx: StoreContext, request: ClearEndpointReq
  * incarnation, so only a row a registration wrote counts as published.
  */
 export function sessionOwner(ctx: StoreContext, durableId: string): SessionOwner | null {
-  const row = ctx.sql.one(["incarnation", "endpoint_socket", "endpoint_kind"], "SELECT incarnation, endpoint_socket, endpoint_kind FROM session_meta WHERE durable_id = ?", [durableId])
+  const row = ctx.sql.one(
+    ["incarnation", "endpoint_socket", "endpoint_kind"],
+    "SELECT incarnation, endpoint_socket, endpoint_kind FROM session_meta WHERE durable_id = ?",
+    [durableId],
+  )
   if (row === undefined || typeof row.incarnation !== "string") return null
   return {
     incarnation: row.incarnation,
-    endpoint: typeof row.endpoint_socket === "string" && (row.endpoint_kind === "tui" || row.endpoint_kind === "rpc_host")
-      ? { socket: row.endpoint_socket, kind: row.endpoint_kind }
-      : null,
+    endpoint:
+      typeof row.endpoint_socket === "string" && (row.endpoint_kind === "tui" || row.endpoint_kind === "rpc_host")
+        ? { socket: row.endpoint_socket, kind: row.endpoint_kind }
+        : null,
   }
 }
