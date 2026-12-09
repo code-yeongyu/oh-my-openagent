@@ -19,13 +19,39 @@ afterEach(() => {
 
 describe("telemetry capture server temp-dir hygiene", () => {
   test("#given a started capture server #when it is closed #then the mkdtemp capture root no longer exists", async () => {
-    const capture = await startCaptureServer()
-    tempRoots.push(capture.root)
+    const capture = await startCaptureServer({ onRoot: (root) => tempRoots.push(root) })
+    expect(tempRoots).toContain(capture.root)
     expect(existsSync(capture.root)).toBe(true)
     const receipt = await closeCaptureServer(capture)
     expect(receipt.killZeroFails).toBe(true)
     expect(receipt.portFree).toBe(true)
     expect(existsSync(capture.root)).toBe(false)
+  })
+
+  test("#given a capture server still starting #when the startup has not answered yet #then its root is already registered for cleanup", async () => {
+    const fakeBin = mkdtempSync(join(tmpdir(), "telemetry-capture-fakebun-"))
+    tempRoots.push(fakeBin)
+    const previousPath = process.env.PATH
+    const registered = []
+    try {
+      const fakeBun = join(fakeBin, process.platform === "win32" ? "bun.cmd" : "bun")
+      writeFileSync(fakeBun, process.platform === "win32" ? "@exit /b 42\r\n" : "#!/bin/sh\nexit 42\n")
+      chmodSync(fakeBun, 0o755)
+      process.env.PATH = `${fakeBin}${delimiter}${previousPath ?? ""}`
+      const starting = startCaptureServer({
+        onRoot: (root) => {
+          registered.push(root)
+          tempRoots.push(root)
+        },
+      })
+      // Startup is still pending here: a test timeout firing now must find the root registered (#11564).
+      expect(registered).toHaveLength(1)
+      expect(existsSync(registered[0])).toBe(true)
+      await expect(starting).rejects.toThrow()
+    } finally {
+      process.env.PATH = previousPath
+    }
+    expect(existsSync(registered[0])).toBe(false)
   })
 
   test("#given a capture server whose child exits before startup #when startup rejects #then the capture root is removed", async () => {
