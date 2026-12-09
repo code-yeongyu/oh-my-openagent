@@ -1,4 +1,4 @@
-import { describe, expect, jest, test } from "bun:test"
+import { describe, expect, jest, setSystemTime, test } from "bun:test"
 import {
   connectDeviceService,
   LocalApiError,
@@ -10,7 +10,8 @@ import {
 import { withContractHost } from "../../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { withCallDeadline } from "../../call-budget/call-deadline"
 import type { ThreadReadInput } from "../contracts"
-import { answered, closeThread, interruptThread, setModelOn } from "../control/operations"
+import { answered, closeThread, interruptThread } from "../control/operations"
+import { setModelOn } from "../control/set-model"
 import { createRelayControl } from "../control/relay-control"
 import { createLiveThreadSurface } from "../live-surface"
 import { liveReadResult } from "../tools/read-ops"
@@ -24,6 +25,7 @@ import { join } from "node:path"
 import { createGatewayStore } from "../gateway/store"
 import type { OutboundDelivery } from "../gateway/transport"
 import { createRelayTransport } from "./relay-transport"
+import { reconcileRemoteReceipt } from "./receipt"
 import { fakeRemoteClient } from "../thread-remote-fixture"
 
 // The account these adapter rows run in: this device and b, online, read through the remote client.
@@ -270,6 +272,15 @@ describe("device-service adapter of the thread tools' account surface", () => {
         { state: "engine_applied" },
         { type: "response", command: "set_model", success: true, data: { provider: "a", id: "m1" } },
       ),
+      state(
+        { state: "engine_applied" },
+        {
+          type: "response",
+          command: "get_state",
+          success: true,
+          data: { model: { provider: "a", id: "m1" }, thinkingLevel: "off", pendingModelSwitch: null },
+        },
+      ),
     ]
     const attach = {
       command: async () => {
@@ -320,7 +331,15 @@ describe("device-service adapter of the thread tools' account surface", () => {
         { device: "b", session_id: "s1", title: "t", project: "/p", path: "/p/s1.jsonl", state: "idle", updated_ms: 2 },
         { model: "a/m1" },
       ),
-    ).toEqual({ kind: "ok", thread: "", device: "b", model: { provider: "a", id: "m1" } })
+      // A row whose device publishes no thread id is addressed as <device id>/<listing key> (#14305 U6), never "".
+    ).toEqual({
+      kind: "ok",
+      thread: "b/s1",
+      device: "b",
+      model: { provider: "a", id: "m1" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "a", id: "m1" }, thinking_level: "off" },
+    })
     expect(closed).toBe(false)
   })
 
@@ -733,6 +752,8 @@ describe("device-service adapter: relay round trips per thread op", () => {
           return {
             isStreaming: engine.streaming,
             model: engine.model,
+            thinkingLevel: "off",
+            pendingModelSwitch: null,
             pendingMessageCount: 0,
             ...(engine.currentTurnId === undefined ? {} : { currentTurnId: engine.currentTurnId }),
           }
@@ -939,8 +960,11 @@ describe("device-service adapter: relay round trips per thread op", () => {
         history_truncated: false,
         oldest_entry_id: null,
       })
+    // The clock the port ages held reads by (#14252); a test moves it, nothing waits.
+    let clock = 1_000_000
     const port = sessionsPort({
       version: "0.0.0-test",
+      now: () => clock,
       connect: () =>
         connectDeviceService({ version: "0.0.0-test", stateDir: "/unused", connect: async () => dial() as never }).then(
           (conn) => ({ conn, owned: true }),
@@ -967,6 +991,9 @@ describe("device-service adapter: relay round trips per thread op", () => {
     return {
       port,
       surface,
+      advance: (ms: number) => {
+        clock += ms
+      },
       take,
       snapshot,
       removeModel,
@@ -1245,12 +1272,48 @@ describe("device-service adapter: relay round trips per thread op", () => {
       ["view", ["session.command"]],
       ["send", ["session.command"]],
       ["status after send", ["session.command"]],
-      ["model (cold catalog)", ["session.command", "session.command"]],
-      ["model (exact provider/id)", ["session.command"]],
-      ["model (by id)", ["session.command", "session.command"]],
+      // #14939: every switch ends with one fresh get_state, which tells an applied switch from one held for compaction.
+      ["model (cold catalog)", ["session.command", "session.command", "session.command"]],
+      ["model (exact provider/id)", ["session.command", "session.command"]],
+      ["model (by id)", ["session.command", "session.command", "session.command"]],
       ["interrupt", ["session.command"]],
       ["close", ["session.command"]],
     ])
+  })
+
+  test("#given one remote session #when a close reads its engine's capabilities twice, and again after the host re-establishes the attach #then the attach holds the first answer and the third read goes to the device (#14234)", async () => {
+    const w = relayWorld()
+    const read = () =>
+      w.port.sessionCommand("b", row.session_id, {
+        type: "get_protocol_info",
+        sessionId: row.session_id,
+        observe: true,
+      })
+    w.take()
+    expect((await read()).kind).toBe("ok")
+    expect((await read()).kind).toBe("ok")
+    expect(w.take()).toEqual(["session.attach", "session.command"])
+    w.snapshot()
+    expect((await read()).kind).toBe("ok")
+    expect(w.take()).toEqual(["session.command"])
+  })
+
+  test("#given a held engine capability read #when the clock passes the 10-minute bound #then the next read goes to the device, and one inside the bound is answered locally (#14252)", async () => {
+    const w = relayWorld()
+    const read = () =>
+      w.port.sessionCommand("b", row.session_id, {
+        type: "get_protocol_info",
+        sessionId: row.session_id,
+        observe: true,
+      })
+    expect((await read()).kind).toBe("ok")
+    w.take()
+    w.advance(600_000)
+    expect(await read()).toMatchObject({ kind: "ok", local: true })
+    expect(w.take()).toEqual([])
+    w.advance(1)
+    expect((await read()).kind).toBe("ok")
+    expect(w.take()).toEqual(["session.command"])
   })
 
   test("#given a held catalog #when the host re-establishes the attach, or does so while the catalog is being read #then the next exact model switch reads the catalog again", async () => {
@@ -1259,12 +1322,13 @@ describe("device-service adapter: relay round trips per thread op", () => {
     w.snapshot()
     w.take()
     w.inFlight(w.snapshot)
+    // Each switch ends with its #14939 state read: catalog + set_model + get_state, or set_model + get_state when held.
     await setModelRemote(w.surface, row, { model: "a/m1" })
-    expect(w.take()).toEqual(["session.command", "session.command"])
+    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
     await setModelRemote(w.surface, row, { model: "a/m2" })
-    expect(w.take()).toEqual(["session.command", "session.command"])
+    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
     await setModelRemote(w.surface, row, { model: "a/m1" })
-    expect(w.take()).toEqual(["session.command"])
+    expect(w.take()).toEqual(["session.command", "session.command"])
   })
 
   test("#given a held catalog #when the exact set may have run (its reply lost) and the channel then refuses the catalog read #then the answer is idempotency_uncertain, as on dev, and nothing is re-read", async () => {
@@ -1285,7 +1349,8 @@ describe("device-service adapter: relay round trips per thread op", () => {
     w.addModel({ provider: "x", id: "a/m1-v2" })
     const result = await setModelRemote(w.surface, row, { model: "a/m1" })
     expect(result.kind === "ok" && "model" in result ? result.model : result).toEqual({ provider: "x", id: "a/m1-v2" })
-    expect(w.take()).toEqual(["session.command", "session.command", "session.command"])
+    // The refused set, the fresh catalog, the rematched set, and the #14939 state read after it.
+    expect(w.take()).toEqual(["session.command", "session.command", "session.command", "session.command"])
   })
 
   test.each([
@@ -1538,6 +1603,58 @@ describe("device-service adapter: lost replies and connection lifecycle", () => 
     expect(waits).toEqual([])
   })
 
+  // #14623 review M2: the real port's typed transport refusals for a receipt query (the peer cannot be reached) leave a
+  // retained confirmed outcome standing; an authorization denial from the peer still wins over it.
+  const receiptService = (fail: () => CommandResult | Promise<CommandResult>) => () =>
+    ({
+      status: async () => ({ state: "connected" }),
+      carriesWakeMark: true,
+      wakeCommand: async () => await fail(),
+      closed: new Promise<void>(() => {}),
+      close: () => {},
+    }) as unknown as DeviceService
+  const confirmed = {
+    kind: "ok" as const,
+    device: "b",
+    thread_id: "dur-1",
+    delivery_id: "d-1",
+    outcome: { kind: "applied" as const },
+  } as unknown as Parameters<typeof reconcileRemoteReceipt>[4]
+  const retainedStore = { now: () => 0, reconcileRemoteReceipt: async () => ({ kind: "applied" as const }) }
+  test.each([
+    [
+      "the service cannot find the peer (peer_not_found)",
+      () => {
+        throw new LocalApiError("peer_not_found", "no such device")
+      },
+      undefined,
+    ],
+    ["the call's budget is spent (request_timeout)", () => state({ state: "engine_applied" }, {}), -1],
+  ] as const)(
+    "#given a confirmed retained receipt #when %s #then the retained outcome is answered, not an error",
+    async (_label, fail, left) => {
+      const port = sessionsPort({
+        version: "0.0.0-test",
+        connect: async () => ({ conn: receiptService(fail)(), owned: true }),
+      })
+      const run = () => reconcileRemoteReceipt(retainedStore, { sessions: port } as never, "caller", "k", confirmed)
+      const answer = await (left === undefined ? run() : withCallDeadline(Date.now() + left, run))
+      expect(answer).toMatchObject({ outcome: { kind: "applied" } })
+    },
+  )
+
+  test("#given a confirmed retained receipt #when the peer refuses this device (remote_control_off) #then the denial is answered", async () => {
+    const port = sessionsPort({
+      version: "0.0.0-test",
+      connect: async () => ({
+        conn: receiptService(() => state({ state: "engine_refused", reason: "remote_control_off" }))(),
+        owned: true,
+      }),
+    })
+    const answer = await reconcileRemoteReceipt(retainedStore, { sessions: port } as never, "caller", "k", confirmed)
+    expect(answer).toMatchObject({ kind: "error" })
+  })
+
   // omo#14130 review L1: an attach that never settles cannot hold the call past its budget either.
   test("#given an attach that never settles #when a command is sent inside a 50 ms budget #then it is refused request_timeout at the budget", async () => {
     const service = () =>
@@ -1617,12 +1734,19 @@ describe("device-service adapter: lost replies and connection lifecycle", () => 
     const port = sessionsPort({
       version: "0.0.0-test",
       connect: async () => ({ conn: service(), owned: true }),
+      // The dial spends 60 ms of the budget on a controlled clock (the deadline and commandWaitMs read
+      // Date.now()); a real sleep let a loaded runner overrun the whole budget before the open was sent.
       dialEndpoint: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        setSystemTime(new Date(Date.now() + 60))
         return { conn: service(), owned: true }
       },
     })
-    await withCallDeadline(Date.now() + 100, () => port.endpointCommand("b", { type: "open_session" }))
+    setSystemTime(new Date(Date.now()))
+    try {
+      await withCallDeadline(Date.now() + 100, () => port.endpointCommand("b", { type: "open_session" }))
+    } finally {
+      setSystemTime()
+    }
     expect(waits).toHaveLength(1)
     expect(waits[0]).toBeLessThanOrEqual(45)
   })

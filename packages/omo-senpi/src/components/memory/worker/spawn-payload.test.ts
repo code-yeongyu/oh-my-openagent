@@ -65,8 +65,28 @@ test("#given a worktree-only legacy target #when dream starts #then its audit is
   expect(existsSync(join(parentRepo, "reference/only-worktree.md"))).toBe(false)
 })
 
+test("#given a reflection or dream run #when it starts #then the child gets the file tools the persona needs and nothing else (#15772)", async () => {
+  for (const dream of [false, true]) {
+    const { prepared } = await payload(dream)
+    const tools = prepared.args[prepared.args.indexOf("--tools") + 1]
+    expect(tools?.split(",").sort()).toEqual(["bash", "edit", "find", "grep", "ls", "read", "write"])
+  }
+})
+
 test("#given a reflection run #when it starts #then audit input is absent", async () => {
   const { prepared } = await payload(false)
   expect(prepared.env.AUDIT_PATH).toBeUndefined()
   expect(existsSync(join(prepared.paths.sessionDir, "audit.json"))).toBe(false)
+})
+
+test("#given a reflection run #when it starts #then it carries the system token estimate, budget and target the finalization checks (#15054)", async () => {
+  const { prepared } = await payload(false)
+  const path = prepared.env.SYSTEM_TOKENS_PATH
+  if (!path) throw new Error("reflection system token input missing")
+  const estimate = JSON.parse(await readFile(path, "utf8"))
+  expect(estimate.files.map((file: { path: string }) => file.path)).toEqual(["system/persona.md"])
+  expect(estimate.totalTokens).toBeGreaterThan(0)
+  expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("30000")
+  expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("24000")
+  expect(prepared).toMatchObject({ kind: "reflection", systemTokenBudget: 30000, systemTokenTarget: 24000 })
 })

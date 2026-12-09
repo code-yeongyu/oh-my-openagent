@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { describe, expect, test } from "bun:test"
@@ -20,6 +21,9 @@ import {
 import * as senpiTask from "./index"
 import { createMinimalSenpiResourceLoader } from "./index"
 import type { AgentResolutionResult, ResolveAgentOptions } from "./index"
+import { useOwnedAgentDir } from "./store/__fixtures__/owned-agent-dir"
+
+useOwnedAgentDir()
 
 function acceptRpcTypes(command: RpcCommand, response: RpcResponse, event: AgentSessionEvent): readonly string[] {
   return [typeof command, typeof response, event.type]
@@ -104,6 +108,7 @@ describe("pinned Senpi API surface", () => {
     })
 
     // when
+    let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined
     try {
       const result = await createAgentSession({
         agentDir,
@@ -117,18 +122,23 @@ describe("pinned Senpi API surface", () => {
         favoriteModels: [],
       })
 
+      session = result.session
+
       // then
       expect(existsSync(markerInvokedPath)).toBe(false)
       expect(result.extensionsResult.extensions).toHaveLength(0)
       expect(result.extensionsResult.errors).toEqual([])
     } finally {
+      // The fallback logger's cleanup settles only after dispose(); the agent dir goes once it has (#13122).
+      session?.dispose()
+      await session?.whenToolChildClosed()
       rmSync(rootDir, { recursive: true, force: true })
     }
   })
 
   test("#given pinned artifact #when package metadata and rpc entry are checked #then expected public contract exists", async () => {
     // given
-    const packageRoot = dirname(dirname(Bun.resolveSync("@code-yeongyu/senpi", import.meta.dir)))
+    const packageRoot = dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json"))
     const packageJson = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"))
     const command: RpcCommand = { type: "get_commands" }
     const response: RpcResponse = {

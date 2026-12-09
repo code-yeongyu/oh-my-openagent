@@ -165,7 +165,7 @@ function renderPattern(rendered) {
 
 const pairIndex = (ch, side) => [...side].findIndex((open) => open === folded(ch))
 /** [start, end) of `rendered` in `text` from `from` under the bracket grammar, not followed by another original (`follows`); or null. */
-export function findRender(text, rendered, from = 0, follows = () => false) {
+function findRender(text, rendered, from = 0, follows = () => false) {
   const pattern = renderPattern(rendered)
   pattern.lastIndex = from
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {

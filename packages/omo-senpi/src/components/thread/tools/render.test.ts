@@ -37,6 +37,23 @@ function result(
   )
 }
 
+/** The tone of each drawn line: a theme that writes the color name instead of an escape. */
+function tones(name: ThreadToolName, value: ThreadToolResult, args: Record<string, unknown> = {}): string[] {
+  const named = { fg: (color: ThemeColor, text: string) => `<${color}>${text}`, bold: (text: string) => text }
+  const output = { content: [{ type: "text" as const, text: JSON.stringify(value) }], details: { result: value } }
+  return renderThreadResult(name)(
+    output,
+    { expanded: false, isPartial: false },
+    named as unknown as Theme,
+    {
+      args,
+      isError: false,
+    } as never,
+  )
+    .render(WIDE)
+    .map((line) => /^<(\w+)>/.exec(line)?.[1] ?? "")
+}
+
 const failed = (code: string, message: string, next: string): ThreadToolResult =>
   ({ kind: "error", error: { code, message, next_action: next } }) as ThreadToolResult
 
@@ -70,10 +87,6 @@ describe("thread tool call lines", () => {
       "thread_set_reasoning planner -> high (this turn)",
     ],
     ["thread_close", {}, "thread_close this thread"],
-    ["thread_report", { kind: "question", text: "ship it?\nmore" }, 'thread_report question "ship it?"'],
-    ["thread_outbox", { binding_id: "bnd-7" }, "thread_outbox bnd-7"],
-    ["thread_outbox_ack", { binding_id: "bnd-7", cursor: 12 }, "thread_outbox_ack bnd-7 through #12"],
-    ["thread_answer", { binding_id: "bnd-7", reply_token: "tok", answer: "yes" }, 'thread_answer "yes"'],
   ] as const)(
     "#given %s args #when the call renders #then it is one line: verb, target, message head",
     (name, args, expected) => {
@@ -102,16 +115,40 @@ describe("thread_send / thread_handoff results", () => {
     }) as ThreadToolResult
 
   test("#given a delivery that started a turn #when it renders #then one outcome line names the thread and the turn only", () => {
-    expect(result("thread_send", sent({ kind: "started", turn_id: "306" }), sendArgs)).toEqual([
-      "-> planner  follow-up delivered (turn 306)",
+    expect(
+      result("thread_send", sent({ kind: "started", turn_id: "306" }, { effective_mode: "start" }), sendArgs),
+    ).toEqual(["-> planner  delivered (turn 306)"])
+  })
+
+  test("#given a follow-up that started the turn after the one it waited behind #when it renders #then it is labelled a follow-up", () => {
+    expect(result("thread_send", sent({ kind: "started", turn_id: "307" }), sendArgs)).toEqual([
+      "-> planner  follow-up delivered (turn 307)",
     ])
   })
 
-  test("#given a steered delivery #when it renders #then it says it joined the running turn", () => {
-    expect(
-      result("thread_send", sent({ kind: "steered", turn_id: "12" }, { effective_mode: "steer" }), sendArgs),
-    ).toEqual(["-> planner  steered into the running turn (turn 12)"])
+  // Q 2026-11-27: a steer waits in the target's steering queue until its next tool boundary (the real case was read 24 s
+  // after the send answered), so the row says it waits and is not drawn in the tone of an arrival.
+  test("#given a steered delivery #when it renders #then it says the steer waits for the running turn's next tool boundary, in the warning tone", () => {
+    const steered = sent({ kind: "steered", turn_id: "12" }, { effective_mode: "steer" })
+    expect(result("thread_send", steered, sendArgs)).toEqual([
+      "-> planner  steer queued for turn 12: delivers at its next tool boundary",
+    ])
+    expect(tones("thread_send", steered, sendArgs)).toEqual(["warning"])
   })
+
+  test.each([
+    ["absent", undefined],
+    ["unknown", { kind: "held_draft" }],
+  ])(
+    "#given a delivery whose kind is %s #when it renders #then it never claims the message was sent",
+    (_case, delivery) => {
+      const value = sent({}, { delivery }) as ThreadToolResult
+      const lines = result("thread_send", value, sendArgs)
+      expect(lines.join("\n")).not.toContain("sent")
+      expect(lines[0]).toStartWith("-> planner  delivery state unknown")
+      expect(tones("thread_send", value, sendArgs)).toEqual(["warning"])
+    },
+  )
 
   test("#given a queued delivery #when it renders #then it says where it waits", () => {
     expect(result("thread_send", sent({ kind: "queued", queue_position: 2 }), sendArgs)).toEqual([
@@ -151,6 +188,34 @@ describe("thread_send / thread_handoff results", () => {
     ).toEqual(["-> planner  queued #3: no engine is running the thread; it starts to take the message"])
   })
 
+  test("#given a queued delivery the engine-turn cap holds (senpi#7138) #when it renders #then it names the cap and the device, and says what lifts it", () => {
+    expect(
+      result(
+        "thread_send",
+        sent({
+          kind: "queued",
+          queue_position: 1,
+          waiting_on: { kind: "engine_turn_cap", reason: "cap-per-message", count: 3, device: "b" },
+        }),
+        sendArgs,
+      ),
+    ).toEqual([
+      "-> planner  queued #1: automatic turns paused (cap-per-message at 3) on b; runs when a person sends a message or resumes the thread",
+    ])
+  })
+
+  test("#given a queued delivery whose host this caller could not prove #when it renders #then it names that refusal, never the running turn or offline", () => {
+    const [line] = result(
+      "thread_send",
+      sent({ kind: "queued", queue_position: 2, waiting_on: { kind: "host_identity_unproven" } }),
+      sendArgs,
+    )
+    expect(line).toContain("queued #2")
+    expect(line).toContain("host_identity_unproven")
+    expect(line).not.toContain("running turn")
+    expect(line).not.toContain("offline")
+  })
+
   test("#given an offline target #when it renders #then it says the message waits for the thread to start", () => {
     const offline = {
       kind: "ok",
@@ -164,8 +229,28 @@ describe("thread_send / thread_handoff results", () => {
     } as ThreadToolResult
     expect(result("thread_send", offline, { thread: "reviewer", message: "hi" })).toEqual([
       "-> reviewer  queued #1: thread is offline, delivers when it starts",
-      "  already sent under this key; not delivered twice",
+      "  already accepted under this key; not delivered twice",
     ])
+  })
+
+  test("#given an offline target whose answer names the reopen #when it renders #then the next action says how the queue drains", () => {
+    const offline = {
+      kind: "ok",
+      thread: PEER,
+      link: threadLink(PEER, undefined),
+      delivery: {
+        kind: "queued_offline",
+        queue_position: 1,
+        next_action: { resume: "reopen", tool: "thread_create", thread: PEER },
+      },
+      message_seq: 3,
+      deduplicated: true,
+      delivery_id: DELIVERY,
+      effective_mode: "auto",
+    } as ThreadToolResult
+    expect(result("thread_send", offline, { thread: "reviewer", message: "hi" })[0]).toBe(
+      `-> reviewer  queued #1: thread is offline, delivers when it starts; nothing wakes it on its own - reopen with tool.thread_create({ thread: "${PEER}" })`,
+    )
   })
 
   test("#given a send to another device #when it renders #then the device is a detail line", () => {
@@ -421,89 +506,8 @@ describe("control and relay results", () => {
       { thread: "self", level: "high" },
       ["this thread reasoning: high for this turn"],
     ],
-    [
-      "thread_report",
-      {
-        kind: "ok",
-        binding_id: "bnd-7",
-        revision: 1,
-        event: "question",
-        cursor: 5,
-        reply_token: "tok",
-        armed: false,
-        deduplicated: false,
-      },
-      { kind: "question", text: "?" },
-      ["question sent; waiting for a reply"],
-    ],
-    [
-      "thread_report",
-      {
-        kind: "ok",
-        binding_id: "bnd-7",
-        revision: 1,
-        event: "completion",
-        cursor: null,
-        reply_token: null,
-        armed: true,
-        deduplicated: false,
-      },
-      { kind: "completion", text: "done" },
-      ["completion armed; sent when this run settles"],
-    ],
-    [
-      "thread_outbox_ack",
-      { kind: "ok", binding_id: "bnd-7", acked_cursor: 12, changed: true },
-      { binding_id: "bnd-7", cursor: 12 },
-      ["acked through #12"],
-    ],
-    [
-      "thread_outbox_ack",
-      { kind: "ok", binding_id: "bnd-7", acked_cursor: 12, changed: false },
-      { binding_id: "bnd-7", cursor: 9 },
-      ["already acked through #12"],
-    ],
-    [
-      "thread_answer",
-      { kind: "ok", binding_id: "bnd-7", cursor: 5, session_durable_id: PEER },
-      { binding_id: "bnd-7", reply_token: "tok", answer: "yes" },
-      ["answer delivered to the waiting question"],
-    ],
   ] as const)("#given a %s result #when it renders #then one outcome line", (name, value, args, expected) => {
     expect(result(name, value as ThreadToolResult, args)).toEqual([...expected])
-  })
-
-  test("#given outbox rows #when thread_outbox renders #then it counts pending rows and shows the newest heads", () => {
-    const row = (cursor: number, event: string, text: string, state: string) => ({
-      cursor,
-      binding_id: "bnd-7",
-      revision: 2,
-      event,
-      text,
-      state,
-      created_at: "t",
-      edit_message_id: null,
-      provider_message_id: null,
-      reply_token: null,
-      question_state: null,
-      outcome: null,
-      answered_by: null,
-      answer_state: null,
-    })
-    const outbox = {
-      kind: "ok",
-      binding_id: "bnd-7",
-      revision: 2,
-      status: "active",
-      rows: [row(3, "milestone", "50% done\nmore", "acked"), row(4, "question", "ship it?", "pending")],
-      next_cursor: 4,
-      acked_cursor: 3,
-    } as ThreadToolResult
-    expect(result("thread_outbox", outbox, { binding_id: "bnd-7" })).toEqual([
-      "2 outbox rows, 1 pending",
-      "  #3 milestone: 50% done",
-      "  #4 question: ship it?",
-    ])
   })
 
   test("#given fields carrying terminal escape codes #when the call and the result render #then no escape reaches the terminal", () => {

@@ -4,8 +4,9 @@ import { installLinux, uninstallLinux } from "./linux.ts"
 import type { SessionHostLaunch } from "./session-host-unit.ts"
 
 export type { ColdWakeHost, ColdWakeOutcome } from "./host.ts"
+export { LEGACY_PRIMARY_HOST_LABEL, type LegacyAgentOutcome, retireLegacyPrimaryHost } from "./legacy-primary-host.ts"
 export { type ColdWakeStatus, readColdWake, type UnitState } from "./readback.ts"
-export { refreshColdWake } from "./refresh.ts"
+export { installedSessionHostRuntimeVersion, refreshColdWake } from "./refresh.ts"
 export { ColdWakeUnitError, SessionHostLaunch } from "./session-host-unit.ts"
 
 export const installColdWake = (host: ColdWakeHost, launch: SessionHostLaunch): Promise<ColdWakeOutcome> =>

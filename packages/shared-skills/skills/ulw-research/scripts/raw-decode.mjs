@@ -33,7 +33,7 @@ function bomOf(raw) {
 }
 
 /** BOM, then the declared charset, then (for markup) a <meta> charset in the first 1 KiB, then UTF-8. */
-export function detectEncoding(raw, declared = null, markup = false) {
+function detectEncoding(raw, declared = null, markup = false) {
   const bom = bomOf(raw)
   if (bom) return bom.encoding
   const given = encodingOf(declared)

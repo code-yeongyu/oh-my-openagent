@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createRemoteClient } from "../../remote/client"
-import { anchorMatches, followRemote, holderTarget, remoteReady } from "./remote-ops"
+import { followRemote } from "./follow-remote"
+import { anchorMatches, remoteReady } from "./remote-ops"
 import type { JsonObject, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { fakeRemoteClient } from "../thread-remote-fixture"
 
@@ -727,25 +728,6 @@ describe("#13481 review: a started send prints its own turn, never an earlier id
   })
 })
 
-describe("holderTarget: an alias holder this device cannot locate because its own relay sign-in lapsed", () => {
-  test("#given the locate answers sign_in_required #when the holder is resolved #then host_unavailable names the sign-in, not a re-claim", async () => {
-    const remote = {
-      client: fakeRemoteClient({
-        state: () => "connected",
-        here: "a",
-        devices: () => [{ device: "b", label: "b", online: true }],
-      }),
-      sessions: {
-        locate: async () => ({ kind: "refused" as const, reason: "sign_in_required" }),
-      },
-    } as unknown as RemoteThreadSurface
-    expect(await holderTarget(remote, { device: "b", session_id: "dur-1" }, "a", [], undefined)).toMatchObject({
-      kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "sign_in_required" } },
-    })
-  })
-})
-
 describe("remoteReady: no device service is not set up, a failing one is an outage (#13758 review L1)", () => {
   test("#given a real client on a device with no device service #when the relay state is read #then the failure carries no state, so a local miss stays silent", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "omo-no-device-service-"))
@@ -756,7 +738,7 @@ describe("remoteReady: no device service is not set up, a failing one is an outa
         client,
         chain: { stamp: (record) => record },
       })
-      expect("kind" in ready && ready.error.code).toBe("host_unavailable")
+      expect("kind" in ready && ready.error.code).toBe("device_service_unavailable")
       expect("kind" in ready ? ready.error.details?.["state"] : "ready").toBeUndefined()
     } finally {
       client.close()

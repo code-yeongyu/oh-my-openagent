@@ -27,21 +27,23 @@
  *      send never targets its own caller, whose UUIDv7 id shares the first 8 hex
  *      characters with every thread created within about a minute of it).
  *
- * Workspace scope: two paths share one workspace when they sit inside the
- * same git work tree (canonical `git rev-parse --show-toplevel` equality;
- * linked work trees of one repository count as separate workspaces), and
- * when neither side is in git, when their realpath'd directories are equal.
+ * Workspace scope: workspace-root.ts (same git work tree, else the same realpath'd directory).
  * `all_scope: true` widens visibility to every entry the daemon knows.
  */
 
-import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
-import { execFileSync } from "node:child_process"
+import { matchThread, rowKey, rowName, type LadderView } from "@oh-my-opencode/thread-address-core"
+import { escapeForDisplay, hasControlCharacter } from "@oh-my-opencode/utils/escape-for-display"
+import {
+  normalizeName,
+  SESSION_ID_SHAPE,
+  THREAD_ID_SHAPE as DURABLE_ID_SHAPE,
+} from "@oh-my-opencode/thread-address-core"
 import type { RemoteSessionRow } from "./remote/ports"
-import { realpathSync } from "node:fs"
 import { basename } from "node:path"
 
 import type { ThreadStatus, ThreadSummary } from "./contracts"
 import { threadToolFailure, type ThreadErrorCode } from "./errors"
+import { canonicalPath, gitWorktreeRoot } from "./workspace-root"
 
 // A thread as the addressing layer sees it: the shared summary plus the
 // optional last-message preview the discovery layer may already have loaded.
@@ -71,6 +73,8 @@ export type ThreadCandidate = {
   readonly state: ThreadStatus
   /** The account device that holds it, when the candidates span devices (a name matched across the account). */
   readonly device?: string
+  /** `name` is a fallback (thread-address-core `rowName`): the thread has no name of its own. */
+  readonly unnamed?: true
 }
 
 /** How a resolveTarget hit was found. */
@@ -115,7 +119,7 @@ export type ThreadFuzzyResult =
 
 export type ThreadNameConflictResult = { readonly kind: "ok" } | ThreadAddressError
 
-export const AMBIGUOUS_CANDIDATE_LIMIT = 10
+const AMBIGUOUS_CANDIDATE_LIMIT = 10
 const FUZZY_MIN_QUERY_LENGTH = 3
 const FUZZY_MAX_CANDIDATES = 500
 const FUZZY_PREVIEW_WEIGHT = 0.85
@@ -123,19 +127,8 @@ const FUZZY_CWD_WEIGHT = 0.7
 const FUZZY_ACCEPT_SCORE = 0.72
 const FUZZY_ACCEPT_MARGIN = 0.08
 
-// C0 control characters that normalization cannot fold away: whitespace
-// controls (\t \n \v \f \r) are collapsed by the whitespace pass, the rest is
-// garbage an address must never silently match.
-const UNFOLDABLE_CONTROLS = /[\u0000-\u0008\u000e-\u001f\u007f]/
-
-/**
- * NFKC-normalize, trim, lowercase, and collapse internal whitespace. The
- * single canonical name form used by every comparison in this module, so a
- * composed and a decomposed spelling of the same name are one name.
- */
-export function normalizeThreadName(value: string): string {
-  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ")
-}
+/** The one name comparison of threads and devices (thread-address-core `normalizeName`). */
+export const normalizeThreadName = normalizeName
 
 type Guarded =
   { readonly ok: true; readonly normalized: string } | { readonly ok: false; readonly error: ThreadAddressError }
@@ -151,7 +144,9 @@ function guardInput(value: string, what: string): Guarded {
       ),
     }
   }
-  if (UNFOLDABLE_CONTROLS.test(value)) {
+  // The whitespace controls (tab, line feed, vertical tab, form feed, carriage return) fold into a space as before (the
+  // whitespace pass); every other control character, C1 included, is refused.
+  if (hasControlCharacter(value.replace(/[\t\n\v\f\r]/g, " "))) {
     return {
       ok: false,
       error: addressError(
@@ -188,12 +183,25 @@ function addressError(
   return candidates === undefined ? { kind: "error", ...failure } : { kind: "error", ...failure, candidates }
 }
 
+/** What a candidate is passed back as: its thread id, or for a listed row that publishes none, its row key. */
+const candidateThread = (entry: ThreadAddressEntry): string =>
+  entry.thread_id === "" && entry.transport !== undefined ? rowKey(entry.transport.row) : entry.thread_id
+
+const ladderView = (entry: ThreadAddressEntry): LadderView => ({
+  id: entry.thread_id,
+  ...(entry.session_ids === undefined ? {} : { keys: entry.session_ids }),
+  ...(entry.aliases === undefined ? {} : { aliases: entry.aliases }),
+  name: entry.name,
+})
+
 function toCandidate(entry: ThreadAddressEntry): ThreadCandidate {
   // #13304: a candidate from another device prints its title and project escaped; the entry itself stays as received.
   const shown = entry.transport?.kind === "relay" ? escapeForDisplay : (text: string) => text
+  const named = rowName({ name: entry.name, first_message: entry.preview, folder: entry.cwd })
   return {
-    thread: entry.thread_id,
-    name: shown(entry.name),
+    thread: candidateThread(entry),
+    name: shown(named.name),
+    ...(named.unnamed ? { unnamed: true } : {}),
     cwd: shown(entry.cwd),
     preview: entry.preview ?? "",
     updatedAt: entry.updated_at,
@@ -232,41 +240,9 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
-function gitWorktreeRoot(dir: string): string | null {
-  try {
-    const output = execFileSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
-      // git.exe is console-subsystem: without this each root lookup flashes a console window that
-      // Windows foregrounds, stealing the user's focus (#8501).
-      windowsHide: true,
-    })
-    const trimmed = output.trim()
-    return trimmed.length === 0 ? null : trimmed
-  } catch {
-    return null
-  }
-}
-
-// One memoized root lookup per resolution call: a 500-entry scope check
-// triggers at most one git invocation per distinct cwd.
+// One root resolver per call: the git root of each directory comes from workspace-root.ts's process-wide cache (#16107).
 function makeRootResolver(): (dir: string) => string | null {
-  const cache = new Map<string, string | null>()
-  return (dir: string) => {
-    if (cache.has(dir)) return cache.get(dir) ?? null
-    const root = gitWorktreeRoot(dir)
-    cache.set(dir, root)
-    return root
-  }
+  return (dir: string) => gitWorktreeRoot(dir)
 }
 
 function sameWorkspace(entryCwd: string, callerRoot: string, rootOf: (dir: string) => string | null): boolean {
@@ -330,13 +306,6 @@ function scopedIdHit(
   )
 }
 
-const SESSION_ID_SHAPE = /^(?:rpc-\d+|[A-Za-z0-9_-]{16,})$/
-/** A durable session id is the thread_id itself: a miss on one is never a routing key passed by mistake (#14049). */
-const DURABLE_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/** The shortest address that may name a thread by a prefix of its durable id: 8 hex characters, hyphens allowed after. */
-const ID_PREFIX_SHAPE = /^[0-9a-f]{8}[0-9a-f-]*$/i
-
 function notFound(target: string, scope: string, visible: readonly ThreadAddressEntry[]): ThreadAddressError {
   const base = `No visible thread matches "${target}" in ${scope}.`
   if (DURABLE_ID_SHAPE.test(target))
@@ -381,101 +350,87 @@ export function resolveTarget(
   const hasCallerRoot = callerRoot.length > 0
   const rootResolver = makeRootResolver()
 
-  // Ladder step 1: the exact durable id wins immediately, across every entry.
-  const idHit = entries.find((entry) => entry.thread_id === target)
-  if (idHit !== undefined) return scopedIdHit(idHit, opts, callerRoot, hasCallerRoot, rootResolver)
+  // The steps are thread-address-core's ladder (matchThread), shared with the remote client's sessions.resolve; this
+  // function adds this device's workspace scope and words the outcome.
+  // A thread on another device belongs to the account, not to a workspace of this device: it stays visible (decision 0027).
+  const inScope = (entry: ThreadAddressEntry): boolean =>
+    opts.all_scope === true ||
+    entry.transport !== undefined ||
+    (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot, rootResolver))
+  const hit = matchThread(entries, target, { view: ladderView, named: inScope, idPrefix: opts.id_prefix ?? true })
 
-  // Ladder step 1b: a sessionId (`rpc-N`, a short engine session id, another device's listing key) is an alias of
-  // the durable thread_id. One live match resolves to that id; two are ambiguous and name the durable ids.
-  const sessionHits = entries.filter((entry) => entry.session_ids?.includes(target) === true)
-  if (sessionHits.length === 1) {
-    const hit = scopedIdHit(sessionHits[0], opts, callerRoot, hasCallerRoot, rootResolver)
-    if (hit.kind === "error" && hit.code === "scope_denied") {
+  // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so the ladder
+  // answers its copy of an id another device also lists. address/bare.ts then lets the account decide when that copy is
+  // only a session file (#15246).
+  if (hit.kind !== "none" && hit.step === "id") {
+    const first = hit.kind === "one" ? hit.entry : hit.entries[0]
+    if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot, rootResolver)
+  }
+
+  // Step 1b: a sessionId (`rpc-N`, a short engine session id, another device's listing key) is an alias of the
+  // durable thread_id. One live match resolves to that id; two are ambiguous and name the durable ids.
+  if (hit.kind === "one" && hit.step === "session_id") {
+    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    if (scoped.kind === "error" && scoped.code === "scope_denied") {
       return addressError(
         "scope_denied",
-        `Thread ${sessionHits[0].thread_id} (session id "${target}") exists outside this workspace.`,
-        `Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) and pass thread ${sessionHits[0].thread_id}, or target a thread in this workspace.`,
+        `Thread ${hit.entry.thread_id} (session id "${target}") exists outside this workspace.`,
+        `Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) and pass thread ${hit.entry.thread_id}, or target a thread in this workspace.`,
       )
     }
-    return hit
+    return scoped
   }
-  if (sessionHits.length >= 2) {
-    const ids = sessionHits.map((entry) => entry.thread_id).filter((id) => id.length > 0)
+  if (hit.kind === "many" && hit.step === "session_id") {
+    const ids = hit.entries.map(candidateThread).filter((id) => id.length > 0)
     return addressError(
       "ambiguous_target",
-      `${sessionHits.length} visible threads share the session id "${target}". Pass one thread: ${ids.join(", ")}.`,
+      `${hit.entries.length} visible threads share the session id "${target}". Pass one thread: ${ids.join(", ")}.`,
       "Call thread_list (tool.thread_list() in an eval cell) and pass the exact thread value of the intended thread.",
-      toCandidates(sessionHits),
+      toCandidates(hit.entries),
     )
   }
 
-  // Ladder step 1c (decision 0027): an account alias names one thread account-wide, on any device, never workspace-scoped.
-  const wantedAlias = normalizeThreadName(target)
-  const aliasHit =
-    wantedAlias === ""
-      ? undefined
-      : entries.find((entry) => entry.aliases?.some((alias) => normalizeThreadName(alias) === wantedAlias))
-  if (aliasHit !== undefined) return { kind: "ok", entry: aliasHit, resolution: "alias" }
+  // Step 1c (decision 0027): an account alias names one thread account-wide, on any device, never workspace-scoped.
+  if (hit.kind === "one" && hit.step === "alias") return { kind: "ok", entry: hit.entry, resolution: "alias" }
 
-  // Ladder step 2: normalized name match over the visible entries only.
-  let visible: readonly ThreadAddressEntry[]
-  if (opts.all_scope === true) {
-    visible = entries
-  } else {
-    if (!hasCallerRoot) {
-      return addressError(
-        "caller_context_missing",
-        "Scoped address resolution needs the caller's workspace root, which this call did not provide.",
-        "Set all_scope to address every workspace, or call thread_list (tool.thread_list() in an eval cell) from a session that knows its workspace.",
-      )
-    }
-    // A thread on another device belongs to the account, not to a workspace of this device: it stays visible (decision 0027).
-    visible = entries.filter(
-      (entry) => entry.transport !== undefined || sameWorkspace(entry.cwd, callerRoot, rootResolver),
+  // Steps 2 and 3 read names over the visible entries only, so a scoped call needs the caller's workspace root.
+  if (opts.all_scope !== true && !hasCallerRoot) {
+    return addressError(
+      "caller_context_missing",
+      "Scoped address resolution needs the caller's workspace root, which this call did not provide.",
+      "Set all_scope to address every workspace, or call thread_list (tool.thread_list() in an eval cell) from a session that knows its workspace.",
     )
   }
 
-  const matches = visible.filter((entry) => normalizeThreadName(entry.name) === guard.normalized)
-  if (matches.length === 1) return { kind: "ok", entry: matches[0], resolution: "name" }
-  if (matches.length >= 2) {
+  // Step 2: normalized name match over the visible entries.
+  if (hit.kind === "one" && hit.step === "name") return { kind: "ok", entry: hit.entry, resolution: "name" }
+  if (hit.kind === "many" && hit.step === "name") {
     return addressError(
       "ambiguous_target",
-      `${matches.length} visible threads share the name "${target}".`,
+      `${hit.entries.length} visible threads share the name "${target}".`,
       "Call thread_list (tool.thread_list() in an eval cell) and pass the exact thread value of the intended thread.",
-      toCandidates(matches),
+      toCandidates(hit.entries),
     )
   }
 
-  // Ladder step 3: a durable-id prefix, over every entry the id step sees, one entry per thread.
-  if (opts.id_prefix !== false && ID_PREFIX_SHAPE.test(target)) {
-    const prefix = target.toLowerCase()
-    const excluded = typeof opts.id_prefix === "object" ? opts.id_prefix.exclude : undefined
-    const byThread = new Map<string, ThreadAddressEntry>()
-    for (const entry of entries)
-      if (
-        entry.thread_id !== excluded &&
-        entry.thread_id.toLowerCase().startsWith(prefix) &&
-        !byThread.has(entry.thread_id)
-      )
-        byThread.set(entry.thread_id, entry)
-    const prefixed = [...byThread.values()]
-    if (prefixed.length === 1) {
-      const hit = scopedIdHit(prefixed[0], opts, callerRoot, hasCallerRoot, rootResolver)
-      return hit.kind === "ok" ? { ...hit, resolution: "id_prefix" } : hit
-    }
-    if (prefixed.length >= 2) {
-      return addressError(
-        "ambiguous_target",
-        `${prefixed.length} threads have an id starting with "${target}".`,
-        "Pass a longer prefix or the exact thread value from the candidates.",
-        toCandidates(prefixed),
-      )
-    }
+  // Step 3: a durable-id prefix, over every entry the id step sees, one entry per thread.
+  if (hit.kind === "one" && hit.step === "id_prefix") {
+    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver)
+    return scoped.kind === "ok" ? { ...scoped, resolution: "id_prefix" } : scoped
   }
-  // Ladder step 2b (after the prefix, which an 8-hex name can also satisfy): the name matched nothing visible,
-  // but same-device threads outside the caller's workspace carry it. The id ladder answers `scope_denied` for the
-  // same fact; a name must not read as absent while the thread sits on this device.
-  if (opts.all_scope !== true && hasCallerRoot && matches.length === 0) {
+  if (hit.kind === "many" && hit.step === "id_prefix") {
+    return addressError(
+      "ambiguous_target",
+      `${hit.entries.length} threads have an id starting with "${target}".`,
+      "Pass the exact thread value from the candidates.",
+      toCandidates(hit.entries),
+    )
+  }
+  const visible = entries.filter(inScope)
+  // Step 2b (after the prefix, which an 8-hex name can also satisfy): the name matched nothing visible, but
+  // same-device threads outside the caller's workspace carry it. The id ladder answers `scope_denied` for the same
+  // fact; a name must not read as absent while the thread sits on this device.
+  if (opts.all_scope !== true && hasCallerRoot) {
     const outOfScope = entries.filter(
       (entry) =>
         entry.transport === undefined &&
@@ -634,4 +589,21 @@ export function checkNameConflict(entries: readonly ThreadSummary[], name: strin
     "Call thread_list (tool.thread_list() in an eval cell) to reuse that thread by id, or pass a different name for the new thread.",
     [toCandidate(conflict)],
   )
+}
+
+/**
+ * Whether `address` names one of `entries` by more than its exact durable id (a name, an alias or a prefix match, or an
+ * ambiguity among them): the send book asks this before it reads session files from disk, so a name nothing lists is
+ * looked up by name there and anything else by id only. The ladder answers it here; the send book does not run it.
+ */
+export function namesAnEntry(
+  entries: readonly ThreadAddressEntry[],
+  address: string,
+  opts: { readonly all_scope?: boolean; readonly callerWorkspaceRoot: string | null | undefined },
+): boolean {
+  const resolved = resolveTarget([...entries], address, {
+    all_scope: opts.all_scope,
+    callerWorkspaceRoot: opts.callerWorkspaceRoot ?? undefined,
+  })
+  return resolved.kind !== "error" || resolved.code !== "not_found"
 }
