@@ -63,9 +63,13 @@ export async function resolveCategoryExecution(
   const requestedConfig = userCategories?.[categoryName]
   const requestedModels = requestedConfig?.disable
     ? []
-    : requestedConfig?.models?.map(getConfiguredModel) ?? [requestedConfig?.model ?? sisyphusJuniorModel]
+    : (requestedConfig?.models?.map(getConfiguredModel) ?? [requestedConfig?.model ?? sisyphusJuniorModel])
   // Confirm before resolveCategoryConfig filters/rejects configured chains, and reuse this one live read.
-  const availableModels = await confirmRequestedModels(client, await getAvailableModelsForDelegateTask(client), requestedModels)
+  const availableModels = await confirmRequestedModels(
+    client,
+    await getAvailableModelsForDelegateTask(client),
+    requestedModels,
+  )
 
   const resolved = resolveCategoryConfig(categoryName, {
     userCategories,
