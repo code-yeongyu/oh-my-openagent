@@ -142,7 +142,12 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
       locateds.delete(commandId)
     },
     onFrame: (listener) => {
-      for (const frame of held.splice(0)) listener(frame)
+      // A held frame leaves the hold only once delivered: a listener that throws leaves the rest held for the next one,
+      // and a frame accepted during the replay is held (no listener yet) and replayed here in order.
+      for (let frame = held[0]; frame !== undefined; frame = held[0]) {
+        listener(frame)
+        held.shift()
+      }
       frames.add(listener)
       return () => frames.delete(listener)
     },

@@ -71,6 +71,45 @@ describe("delegated channel frames with no listener (#12356)", () => {
     expect(seen).toEqual(Array.from({ length: HELD_FRAMES_MAX }, (_, index) => index))
   })
 
+  test("#given held frames #when a listener throws during the replay #then the undelivered frames stay held for the next listener", () => {
+    // given
+    const channel = followDelegatedChannel(DEVICE)
+    for (const id of ["a", "b", "c"]) channel.accept(frameEvent({ id }))
+    const failing: unknown[] = []
+
+    // when
+    expect(() =>
+      channel.onFrame((frame) => {
+        if (frame["id"] === "b") throw new Error("listener failed")
+        failing.push(frame["id"])
+      }),
+    ).toThrow("listener failed")
+    const next: unknown[] = []
+    channel.onFrame((frame) => next.push(frame["id"]))
+
+    // then
+    expect(failing).toEqual(["a"])
+    expect(next).toEqual(["b", "c"])
+  })
+
+  test("#given held frames #when a frame is accepted during the replay #then the same listener receives it in order", () => {
+    // given
+    const channel = followDelegatedChannel(DEVICE)
+    channel.accept(frameEvent({ id: "held-1" }))
+    channel.accept(frameEvent({ id: "held-2" }))
+    const seen: unknown[] = []
+
+    // when
+    channel.onFrame((frame) => {
+      seen.push(frame["id"])
+      if (frame["id"] === "held-1") channel.accept(frameEvent({ id: "during-replay" }))
+    })
+    channel.accept(frameEvent({ id: "after" }))
+
+    // then
+    expect(seen).toEqual(["held-1", "held-2", "during-replay", "after"])
+  })
+
   test("#given held frames #when the channel stops #then nothing is replayed to a later listener", () => {
     // given
     const channel = followDelegatedChannel(DEVICE)
