@@ -3,7 +3,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { channelPackageSpec } from "../bin/lib/package-paths.js"
-import { classifyAllowScriptsNotice, formatAllowScriptsGuidance, parseAllowScriptsNotice, runSelfUpdate } from "../bin/lib/self-update.js"
+import {
+  classifyAllowScriptsNotice,
+  formatAllowScriptsGuidance,
+  parseAllowScriptsNotice,
+  runSelfUpdate,
+} from "../bin/lib/self-update.js"
 
 const SPEC = channelPackageSpec()
 const offline = { fetchDistTags: () => null }
@@ -85,7 +90,8 @@ async function updateWithRun(run: (options: RecordedRunOptions) => Promise<unkno
     resolveUpdate: () => npmUpdate(),
     ...offline,
     readInstalled: () => ({ omo: "1.0.0", engine: "1" }),
-    run: async (_command, _args, options = {}) => run(options as RecordedRunOptions) as Promise<{ status: number | null; signal: string | null }>,
+    run: async (_command, _args, options = {}) =>
+      run(options as RecordedRunOptions) as Promise<{ status: number | null; signal: string | null }>,
     log: (line) => lines.push(line),
     error: () => {},
   })
@@ -100,7 +106,11 @@ describe("omo update allowScripts notice", () => {
   describe("#given the packages npm reported", () => {
     test("#then omo-ai and the three build-tool packages are known, on both npm versions", () => {
       for (const npm of ["11", "12"]) {
-        expect(decide(npm, KNOWN)).toEqual({ blocked: npm === "12", known: ["@google/genai", "esbuild", "protobufjs", "omo-ai"], other: [] })
+        expect(decide(npm, KNOWN)).toEqual({
+          blocked: npm === "12",
+          known: ["@google/genai", "esbuild", "protobufjs", "omo-ai"],
+          other: [],
+        })
       }
     })
 
@@ -117,17 +127,20 @@ describe("omo update allowScripts notice", () => {
     })
 
     test("#then the parser reads the stderr form of the lines and ignores a log without the notice", () => {
-      const notice = parseAllowScriptsNotice([
-        "npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:",
-        "npm warn install-scripts   esbuild@0.28.2 (postinstall: node install.js)",
-        "npm warn install-scripts   @google/genai@2.25.0 (preinstall: echo 'x')",
-      ].join("\n"))
+      const notice = parseAllowScriptsNotice(
+        [
+          "npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:",
+          "npm warn install-scripts   esbuild@0.28.2 (postinstall: node install.js)",
+          "npm warn install-scripts   @google/genai@2.25.0 (preinstall: echo 'x')",
+        ].join("\n"),
+      )
       expect(notice).toEqual({ blocked: false, packages: ["esbuild", "@google/genai"] })
       expect(parseAllowScriptsNotice("0 verbose cli\n41 info ok")).toBeNull()
     })
 
     test("#then a header with no package lines prints nothing", () => {
-      const header = "40 warn install-scripts 2 packages had install scripts blocked because they are not covered by allowScripts:"
+      const header =
+        "40 warn install-scripts 2 packages had install scripts blocked because they are not covered by allowScripts:"
       const notice = parseAllowScriptsNotice(header)
       expect(notice).toEqual({ blocked: true, packages: [] })
       if (notice) expect(formatAllowScriptsGuidance(npmUpdate(), notice)).toEqual([])
@@ -160,11 +173,14 @@ describe("omo update allowScripts notice", () => {
       expect(lines.some((line) => line.startsWith("omo: npm") || line.includes("reinstall use"))).toBe(false)
     })
 
-    posixOnly("#then the npm log directory is a fresh temp dir that is removed after a successful install", async () => {
-      const { logsDir, logsDirKept } = await updateWithFakeNpm()
-      expect(logsDir.startsWith(join(tmpdir(), "omo-npm-logs-"))).toBe(true)
-      expect(logsDirKept).toBe(false)
-    })
+    posixOnly(
+      "#then the npm log directory is a fresh temp dir that is removed after a successful install",
+      async () => {
+        const { logsDir, logsDirKept } = await updateWithFakeNpm()
+        expect(logsDir.startsWith(join(tmpdir(), "omo-npm-logs-"))).toBe(true)
+        expect(logsDirKept).toBe(false)
+      },
+    )
 
     posixOnly("#then a failed install keeps the log directory npm pointed the user to", async () => {
       const { code, errors, logsDir, logsDirKept, keptLogs } = await updateWithFakeNpm({ fail: true })
@@ -195,19 +211,22 @@ describe("omo update allowScripts notice", () => {
       }
     })
 
-    test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("#then a cleanup failure does not change a successful exit", async () => {
-      let logsDir = ""
-      const { code } = await updateWithRun(async (options) => {
-        logsDir = options.env.npm_config_logs_dir
-        mkdirSync(join(logsDir, "sub"))
-        writeFileSync(join(logsDir, "sub", "file"), "x")
-        chmodSync(join(logsDir, "sub"), 0o500) // rmSync cannot unlink inside a read-only directory
-        return { status: 0, signal: null }
-      })
-      chmodSync(join(logsDir, "sub"), 0o700)
-      rmSync(logsDir, { recursive: true, force: true })
-      expect(code).toBe(0)
-    })
+    test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+      "#then a cleanup failure does not change a successful exit",
+      async () => {
+        let logsDir = ""
+        const { code } = await updateWithRun(async (options) => {
+          logsDir = options.env.npm_config_logs_dir
+          mkdirSync(join(logsDir, "sub"))
+          writeFileSync(join(logsDir, "sub", "file"), "x")
+          chmodSync(join(logsDir, "sub"), 0o500) // rmSync cannot unlink inside a read-only directory
+          return { status: 0, signal: null }
+        })
+        chmodSync(join(logsDir, "sub"), 0o700)
+        rmSync(logsDir, { recursive: true, force: true })
+        expect(code).toBe(0)
+      },
+    )
 
     test("#then a signal-killed npm leaves no log directory behind", async () => {
       let logsDir = ""
