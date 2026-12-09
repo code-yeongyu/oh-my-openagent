@@ -32,7 +32,7 @@ The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-st
 
 ## Platform validation
 
-Pull requests run Linux only; every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. An unpinned release takes green CI at the prepared SHA (its release-state pull request) and proves macOS and Windows through the full-matrix push run of the `dev` head the stamp sits on, only when `release-state-paths.mjs --check-stamp` verifies the delta is the release stamp. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.
+Pull requests run Linux only unless they touch platform-sensitive code (#16456); every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. An unpinned release takes green CI at the prepared SHA (its release-state pull request) and proves macOS and Windows through the full-matrix push run of the `dev` head the stamp sits on, only when `release-state-paths.mjs --check-stamp` verifies the delta is the release stamp. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.
 
 ## Emergency release
 
