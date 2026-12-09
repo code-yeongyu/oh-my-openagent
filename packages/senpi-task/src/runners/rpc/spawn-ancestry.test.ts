@@ -130,9 +130,33 @@ test("a Windows npm shim launch names the Senpi CLI whose engine version dropped
   expect(dropped[0]).not.toContain("node.exe")
 })
 
+/**
+ * An older engine as this host installs it, for SENPI_BIN: on Windows the npm `senpi.cmd` shim (a bare `.js` path is
+ * not a launcher there), elsewhere the CLI itself. `engine` is the CLI the launch runs and a drop must name.
+ */
+function olderInstalledEngine(): { readonly bin: string; readonly engine: string } {
+  if (process.platform !== "win32") {
+    const bin = senpiBin(OLDER)
+    return { bin, engine: bin }
+  }
+  const npmDir = mkdtempSync(join(scratch, "npm-"))
+  const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
+  mkdirSync(join(pkg, "dist", "bundle"), { recursive: true })
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ name: "@code-yeongyu/senpi", version: OLDER, bin: { senpi: "dist/bundle/cli.js" } }),
+  )
+  writeFileSync(join(pkg, "dist", "bundle", "cli.js"), "")
+  writeFileSync(join(npmDir, "senpi.cmd"), "@echo off\n")
+  return {
+    bin: realpathSync.native(join(npmDir, "senpi.cmd")),
+    engine: realpathSync.native(join(pkg, "dist", "bundle", "cli.js")),
+  }
+}
+
 test("the process runner's default spawn reports a dropped ancestry to the runner's own warning sink", async () => {
   // given a runner built as the adapter builds it (no spawn override) and an older engine as SENPI_BIN
-  const bin = senpiBin(OLDER)
+  const { bin, engine } = olderInstalledEngine()
   const warnings: string[] = []
   let launched: readonly string[] | undefined
   const runner = new RpcProcessRunner({
@@ -155,9 +179,9 @@ test("the process runner's default spawn reports a dropped ancestry to the runne
     else process.env.SENPI_BIN = previous
   }
   // then the drop reaches the runner's sink, naming the engine it launched: the command itself, or on Windows the
-  // script the current runtime runs as its first argument
-  expect(launched?.slice(0, 2)).toContain(bin)
-  expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(bin)])
+  // CLI the runtime runs as its first argument
+  expect(launched?.slice(0, 2)).toContain(engine)
+  expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(engine)])
 })
 
 test.each(rows)("host open_session on $engine sends spawnedBy only when the host engine accepts it", async (row) => {
