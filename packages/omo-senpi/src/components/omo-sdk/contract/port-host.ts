@@ -17,6 +17,7 @@ export const HOST_OPERATIONS = [
   "get_state",
   "get_entries",
   "get_messages",
+  "get_protocol_info",
   "wait_idle",
   "subscribe",
   "warm",

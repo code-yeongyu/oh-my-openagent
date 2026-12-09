@@ -5,6 +5,7 @@ import {
   type ThreadCloseInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
   type ThreadArchiveInput,
@@ -13,14 +14,20 @@ import {
 import { archiveThread } from "../archive"
 import { closeLocated, holderPort } from "../../remote/lazy-ops"
 import { locateControl } from "../../control/locate"
-import { interruptThread, setModelOn, setThinkingLevelOn } from "../../control/operations"
+import { interruptThread, modelSwitchEffectId, setThinkingLevelOn } from "../../control/operations"
+import { setModelOn } from "../../control/set-model-lazy"
 import { renameThread } from "../../control/rename"
+import { retractThread } from "../../control/retract"
 import { resolveCallerDurableId } from "../resolution"
-import { type ThreadHostView, type ThreadToolSurfaceOptions } from "../../tools/ports"
+import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../../tools/ports"
 import type { SessionExecution } from "./execution"
-import type { SessionInvocation } from "./operations"
-export function sessionControls({ execute, options }: SessionExecution, forOperator: boolean) {
+import type { Operator, SessionInvocation } from "./operations"
+export function sessionControls({ execute, options }: SessionExecution, operator?: Operator) {
   const { store } = options
+  const forOperator = operator !== undefined
+  // The principal a caller's own sends record as their sender (gateway/envelope.ts): only it may withdraw its follow-up.
+  const senderOf = (callerId: string): string | undefined =>
+    operator !== undefined ? `cli:${operator.uid}` : callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`
   return {
     interrupt: (args: ThreadInterruptInput, call: SessionInvocation) =>
       execute(
@@ -34,6 +41,17 @@ export function sessionControls({ execute, options }: SessionExecution, forOpera
           if (located.kind === "not_live") return notLiveAnswer("control", located)
           return await interruptThread(located.control, value.turn_id)
         },
+        call.signal,
+      ),
+    // FAP thread_retract (#15871): withdraws a queued follow-up, by the turn id its send was promised, before it starts.
+    retract: (args: ThreadRetractInput, call: SessionInvocation) =>
+      execute(
+        "thread_retract",
+        call.id,
+        args,
+        call.callerId,
+        async (current, value, _operationId, callerId) =>
+          retractThread(options, current, value, callerId, senderOf(callerId), call.signal),
         call.signal,
       ),
     close: (args: ThreadCloseInput, call: SessionInvocation) =>
@@ -83,11 +101,14 @@ export function sessionControls({ execute, options }: SessionExecution, forOpera
         call.id,
         args,
         call.callerId,
-        async (current, value, _operationId, callerId) => {
+        async (current, value, operationId, callerId) => {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
           if (located.kind === "not_live") return notLiveAnswer("control", located)
-          return await setModelOn(located.control, value.model, value.provider, value.reasoning)
+          // #14939: the call's operation id is the switch's effect id, so a retried call is answered from the holder's ledger.
+          return await setModelOn(located.control, value.model, value.provider, value.reasoning, {
+            effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
+          })
         },
         call.signal,
       ),
