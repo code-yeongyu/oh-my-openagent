@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { readReflectionHealth } from "./health"
+import { REFLECTION_HEALTH_STALE_MS, readReflectionHealth } from "./health"
 
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
@@ -222,10 +222,54 @@ async function snapshotDir(root: string): Promise<Record<string, string>> {
   return snapshot
 }
 
+describe("#given the newest completions of an integration outcome (#12330)", () => {
+  const now = Date.parse("2026-08-12T05:00:00.000Z")
+  const before = (ms: number) => new Date(now - ms).toISOString()
+  const HOUR = 60 * 60_000
+
+  test.each([
+    ["a consumed parent_dirty run", [completion("dirty", before(HOUR), "parent_dirty")], { outcome: "parent_dirty" }],
+    [
+      "a consumed dirty_uncommitted run",
+      [completion("uncommitted", before(HOUR), "dirty_uncommitted")],
+      { outcome: "dirty_uncommitted" },
+    ],
+    [
+      "a conflict exactly at the stale window",
+      [completion("edge", before(REFLECTION_HEALTH_STALE_MS), "merge_conflict")],
+      { outcome: "merge_conflict" },
+    ],
+    [
+      "a conflict just beyond the stale window",
+      [completion("old", before(REFLECTION_HEALTH_STALE_MS + 1), "merge_conflict")],
+      undefined,
+    ],
+    [
+      "a conflict followed by a newer no_changes run",
+      [completion("conflict", before(2 * HOUR), "merge_conflict"), completion("quiet", before(HOUR), "no_changes")],
+      undefined,
+    ],
+  ] as const)(
+    "#when health is derived for %s #then integrationFailure is reported only while it is the newest and fresh",
+    async (_case, records, expected) => {
+      // given
+      const root = await mkdtemp(join(tmpdir(), "reflection-health-"))
+      roots.push(root)
+      for (const record of records) await writeFile(join(root, `${record.runId}.json`), JSON.stringify(record))
+
+      // when
+      const health = await readReflectionHealth(root, { now })
+
+      // then
+      expect(health.integrationFailure).toEqual(expected)
+    },
+  )
+})
+
 function completion(
   runId: string,
   finishedAt: string,
-  outcome: "merged" | "failed" | "timed_out",
+  outcome: "merged" | "no_changes" | "failed" | "timed_out" | "merge_conflict" | "parent_dirty" | "dirty_uncommitted",
   reason?: string,
   detail?: string,
   pending = false,
