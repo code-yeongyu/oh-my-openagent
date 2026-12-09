@@ -69,9 +69,7 @@ function projectConfigPath(cwd: string): string {
   return existsSync(json) ? json : jsonc
 }
 
-export function readProjectModelProfile(
-  cwd: string,
-): ProjectModelProfileState & { readonly profileIds: ReadonlySet<string> } {
+function readProjectModelProfile(cwd: string): ProjectModelProfileState & { readonly profileIds: ReadonlySet<string> } {
   const path = projectConfigPath(cwd)
   const loaded = loadOmoConfig({ cwd })
   const layer = loaded.layers.find(
