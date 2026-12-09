@@ -13,7 +13,13 @@ import { removeTree } from "../../../../test-support/remove-tree"
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => removeTree(root, { maxRetries: 10, retryDelay: 200 }))))
 
-async function fixture(stepCount = 2, createRunId?: () => string | Promise<string>) {
+const FIXTURE_MACHINE = "c".repeat(64)
+
+async function fixture(
+  stepCount = 2,
+  createRunId?: () => string | Promise<string>,
+  machineId: string | null = FIXTURE_MACHINE,
+) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "reflection-reservation-")))
   roots.push(root)
   const identity: MemoryIdentity = {
@@ -33,7 +39,7 @@ async function fixture(stepCount = 2, createRunId?: () => string | Promise<strin
     identity,
     config: { stepCount, onCompaction: true },
     now: () => new Date("2026-08-10T00:00:00.000Z"),
-    launcherIdentity: async () => ({ pid: 4242, hostname: "fixture-host", processStart: "fixture-start" }),
+    launcherIdentity: async () => ({ pid: 4242, hostname: "fixture-host", machineId, processStart: "fixture-start" }),
     getJournal: async (id) => {
       const found = journals.get(id)
       if (!found) throw new Error(`missing journal: ${id}`)
@@ -204,10 +210,24 @@ describe("persisted reflection reservation", () => {
     expect(runOf(result)).toMatchObject({
       reservedAt: "2026-08-10T00:00:00.000Z",
       launcherPid: 4242,
+      launcherMachineId: FIXTURE_MACHINE,
       launcherHostname: "fixture-host",
       launcherProcessStart: "fixture-start",
     })
     expect(persisted).toMatchObject(runOf(result))
+    // A torn active.lock with a complete hostname must also hold the complete machine id (stale-lock-reaper torn rules).
+    const keys = Object.keys(persisted)
+    expect(keys.indexOf("launcherMachineId")).toBeLessThan(keys.indexOf("launcherHostname"))
+  })
+
+  it("#given a platform with no machine id #when a reservation is published #then it records no machine id and readers fall back to the hostname", async () => {
+    const { identity, journal, store } = await fixture(2, undefined, null)
+
+    const result = await store.tryReserve(await captured(journal, "step-count"))
+    const persisted = JSON.parse(await readFile(join(identity.paths.reflection, "active.lock"), "utf8"))
+
+    expect(runOf(result)).toMatchObject({ launcherPid: 4242, launcherHostname: "fixture-host" })
+    expect(persisted).not.toHaveProperty("launcherMachineId")
   })
 
   it("#given simultaneous trigger requests #when reserved #then one becomes active and all others collapse into one atomic pending record", async () => {
