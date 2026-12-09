@@ -18,6 +18,7 @@ Before the first edit, name the references the request routes to and one reason 
 | A new screen or flow, a redesign ("this looks bad", "make it better"), or design-system creation or rework | ALSO `references/design/grounding.md` (step 0 below). |
 | Greenfield with no concrete reference | `references/design/README.md` in full: the gate, the greenfield research lanes (`_INDEX.md` shortlist, `lazyweb.md`, `stylegallery.md`, imagen drafts), and the style routing. One Layer A + one Layer B, read in full. |
 | A concrete visual reference: screenshot, mockup, Figma export, Stitch or imagen output | `references/design/image-to-code-skill.md`; a live site or URL to clone: `references/design/clone-from-url.md`. The reference is the contract and `/visual-qa` runs in reference-fidelity mode. |
+| A familiar product surface: chat thread, message bubble, composer, message edit, settings list or file picker | Pick a named shipped product that has the surface, even when the brief supplies no URL. Follow `references/design/clone-from-url.md` for that surface. |
 | Any layout or structure change: a new or reshaped region, shell, panel, split, list or grid, sticky bar, or scroll container; "what goes where"; "this layout breaks at X" | `references/design/layout-skill.md` for the mechanics, then `references/design/stylegallery.md` for the pattern contract. Write the `Layout:` line (Brief, below) before the code; `/visual-qa` A12 checks the build against it. |
 | Any state or flow change: a screen that loads, saves, signs in, or runs a multi-step flow; a request, a precondition, or saved and restored state | `references/perfection/state-and-flow.md`. Write the state table (Brief, below) before the code; `/visual-qa` H12-H19 check the build against it. |
 | Paged output: a PDF report, print stylesheet, headless-Chrome print pipeline, a deck printed to paper, "why is this page half empty" | `references/design/print-paged-media.md`: page box, fragmentation properties, the atomic-block set, the keep-together side effect that strands a block. |
@@ -29,7 +30,7 @@ Before the first edit, name the references the request routes to and one reason 
 | Creating or updating `DESIGN.md`; personas, critique, debt, handoff, synthetic user testing | `references/designpowers/README.md` + `lane-c-review.md` (lane-c is the Phase Final critique reviewer and fills the accessibility-constraint and accepted-debt sections). |
 | Any code change in a React project | `references/design/README.md` Phase 0.5: the react-grab / react-scan / react-doctor check (a grep), the install when one is missing, and the dev-only gate; `react-dev-tooling-skill.md` for per-framework snippets. |
 | "What do shipped apps in this space look like?"; design-direction research for an existing product | `references/design/lazyweb.md` (run its recipe verbatim) + the `references/design/_INDEX.md` shortlist. |
-| Image only, no code: a mockup, app-screen concepts, a brand board | `references/design/imagegen-frontend-web.md` / `imagegen-frontend-mobile.md` / `imagegen-brandkit.md` (+ a Layer B brand if named). These never write code. |
+| Image only: a product promo, poster or introduction; a mockup, app-screen concept or brand board | For the user's own product, build promos, posters and introductions from real app captures with copy set in HTML. Generate art only for scenes with no product shot. For concepts and brand boards use `references/design/imagegen-frontend-web.md` / `imagegen-frontend-mobile.md` / `imagegen-brandkit.md` (+ a Layer B brand if named). |
 
 ## 0. Ground: know the product and the bar before designing
 
@@ -40,6 +41,7 @@ For a new screen or flow, a redesign, or design-system work, run `references/des
 Write this for every screen you build or change, into `DESIGN.md` section 5 beside the screen's components (the `Layout:` line goes under section 4, as `references/design/stylegallery.md` says), or into the change description when the project has no `DESIGN.md`. The build follows it; `/visual-qa` checks the rendered screen against it.
 
 - **Primary action.** Exactly one. It gets the prominent style; its peers differ by style, never by size.
+- **Reference product:** For a familiar surface, name the shipped product and the screen or interaction you are matching.
 - **Information priorities 1-3.** In reading order. Priority 1 is the first thing the eye lands on.
 - **Left out on purpose.** What a generated version of this screen would add and this one will not: the decorative badge, the stat tile nobody acts on, the subtitle under every heading, the callout that repeats the banner.
 - **Required content.** Every input, datum, label, and piece of copy the request, the reference, or the existing screen requires, listed by name. Subtraction is checked against this list; nothing on it may disappear or merge.

@@ -14,6 +14,13 @@ afterEach(async () => {
   for (const d of devices.splice(0)) await d.dispose()
 }, GIT_TEST_TIMEOUT)
 
+/** A device that teardown disposes from the moment it exists, so a failure while the next one is made never strands it (#15626). */
+const tracked = async (...args: Parameters<typeof makeDevice>): Promise<Device> => {
+  const device = await makeDevice(...args)
+  devices.push(device)
+  return device
+}
+
 const crashAt = (point: string) => (at: string) => {
   if (at === point) throw new CrashInjected(point)
 }
@@ -25,16 +32,14 @@ for (const realStore of [false, true]) {
     `${store}: a fresh device receiving a create and a delete of a file it never had keeps syncing`,
     async () => {
       const server = new FakeSyncServer()
-      const a = await makeDevice(server, "a", undefined, { realStore })
-      devices.push(a)
+      const a = await tracked(server, "a", undefined, { realStore })
       await a.write("gone.md", "short-lived\n")
       await a.engine.runCycle()
       await a.write("gone.md", null)
       await a.engine.runCycle()
       await a.write("kept.md", "kept\n")
       await a.engine.runCycle()
-      const b = await makeDevice(server, "b", undefined, { realStore })
-      devices.push(b)
+      const b = await tracked(server, "b", undefined, { realStore })
       await b.engine.runCycle()
       expect(await b.read("gone.md")).toBeNull()
       expect(await b.read("kept.md")).toBe("kept\n")
@@ -52,9 +57,8 @@ for (const realStore of [false, true]) {
     `${store}: an edit made between a cycle interrupted at merged and its resume reaches both devices`,
     async () => {
       const server = new FakeSyncServer()
-      const a = await makeDevice(server, "a", undefined, { realStore })
-      const b = await makeDevice(server, "b", undefined, { realStore })
-      devices.push(a, b)
+      const a = await tracked(server, "a", undefined, { realStore })
+      const b = await tracked(server, "b", undefined, { realStore })
       await a.write("x.md", "one\n")
       await a.engine.runCycle()
       await b.engine.runCycle()
@@ -82,9 +86,8 @@ test(
   "Loro store: an edit to a file rendered before a mid-render crash is kept once, with no duplicated remote line",
   async () => {
     const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a", undefined, { realStore: true })
-    const b = await makeDevice(server, "b", undefined, { realStore: true })
-    devices.push(a, b)
+    const a = await tracked(server, "a", undefined, { realStore: true })
+    const b = await tracked(server, "b", undefined, { realStore: true })
     await a.write("x.md", "one\n")
     await a.write("y.md", "uno\n")
     await a.engine.runCycle()
@@ -112,9 +115,8 @@ test(
   "Loro store: an edit made after a crash between a render's record and its landing is captured against the old text, once",
   async () => {
     const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a", undefined, { realStore: true })
-    const b = await makeDevice(server, "b", undefined, { realStore: true })
-    devices.push(a, b)
+    const a = await tracked(server, "a", undefined, { realStore: true })
+    const b = await tracked(server, "b", undefined, { realStore: true })
     await a.write("x.md", "one\n")
     await a.engine.runCycle()
     await b.engine.runCycle()
@@ -139,9 +141,8 @@ for (const realStore of [false, true]) {
     `${realStore ? "Loro" : "fake"} store: an edit made after a crash at %s, to a file the cycle rendered, keeps the remote line and the edit`,
     async (point) => {
       const server = new FakeSyncServer()
-      const a = await makeDevice(server, "a", undefined, { realStore })
-      const b = await makeDevice(server, "b", undefined, { realStore })
-      devices.push(a, b)
+      const a = await tracked(server, "a", undefined, { realStore })
+      const b = await tracked(server, "b", undefined, { realStore })
       await b.write("a.md", "remote\n")
       await b.engine.runCycle()
       await a.restart(crashAt(point))
@@ -181,9 +182,8 @@ test(
   "Loro store: a crash during the resumed render keeps the first run's render records; a later edit is kept once",
   async () => {
     const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a", undefined, { realStore: true })
-    const b = await makeDevice(server, "b", undefined, { realStore: true })
-    devices.push(a, b)
+    const a = await tracked(server, "a", undefined, { realStore: true })
+    const b = await tracked(server, "b", undefined, { realStore: true })
     await a.write("x.md", "one\n")
     await a.write("y.md", "uno\n")
     await a.engine.runCycle()
@@ -214,9 +214,8 @@ test(
   "Loro store: crashes at record, then after the edit is captured and persisted, still converge exactly once",
   async () => {
     const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a", undefined, { realStore: true })
-    const b = await makeDevice(server, "b", undefined, { realStore: true })
-    devices.push(a, b)
+    const a = await tracked(server, "a", undefined, { realStore: true })
+    const b = await tracked(server, "b", undefined, { realStore: true })
     await a.write("x.md", "one\n")
     await a.engine.runCycle()
     await b.engine.runCycle()
@@ -248,9 +247,8 @@ for (const content of ["again\n", "one\n"]) {
     `Loro store: a file re-created after a local delete syncs (${content === "one\n" ? "same" : "new"} content)`,
     async () => {
       const server = new FakeSyncServer()
-      const a = await makeDevice(server, "a", undefined, { realStore: true })
-      const b = await makeDevice(server, "b", undefined, { realStore: true })
-      devices.push(a, b)
+      const a = await tracked(server, "a", undefined, { realStore: true })
+      const b = await tracked(server, "b", undefined, { realStore: true })
       await a.write("x.md", "one\n")
       await a.engine.runCycle()
       await b.engine.runCycle()
@@ -271,9 +269,8 @@ for (const content of ["again\n", "one\n"]) {
     `Loro store: a file re-created after a remote delete syncs (${content === "one\n" ? "same" : "new"} content)`,
     async () => {
       const server = new FakeSyncServer()
-      const a = await makeDevice(server, "a", undefined, { realStore: true })
-      const b = await makeDevice(server, "b", undefined, { realStore: true })
-      devices.push(a, b)
+      const a = await tracked(server, "a", undefined, { realStore: true })
+      const b = await tracked(server, "b", undefined, { realStore: true })
       await a.write("x.md", "one\n")
       await a.engine.runCycle()
       await b.engine.runCycle()
@@ -296,9 +293,8 @@ test(
   "Loro store: a leftover staged file from a crashed step does not make a later delete look landed",
   async () => {
     const server = new FakeSyncServer()
-    const a = await makeDevice(server, "a", undefined, { realStore: true })
-    const b = await makeDevice(server, "b", undefined, { realStore: true })
-    devices.push(a, b)
+    const a = await tracked(server, "a", undefined, { realStore: true })
+    const b = await tracked(server, "b", undefined, { realStore: true })
     await a.write("x.md", "one\n")
     await a.engine.runCycle()
     await b.engine.runCycle()

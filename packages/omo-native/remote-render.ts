@@ -3,6 +3,7 @@ import type {
   DeviceRow,
   InterruptResult,
   RemoteClient,
+  RemoteModelSet,
   SendReceipt,
   ServiceStatus,
   SessionsList,
@@ -202,9 +203,18 @@ export function sessionLines(listing: SessionsList, now: number): string[] {
  */
 const queuedLine = (label: string, receipt: Extract<SendReceipt, { readonly queue_position: number }>): string => {
   const waitingOn = "waiting_on" in receipt ? receipt.waiting_on : undefined
-  if (waitingOn?.kind === "approval")
-    return `Queued on ${label} at position ${receipt.queue_position}, waiting for an approval on ${waitingOn.device ?? "that device"}.`
-  return `Queued on ${label} at position ${receipt.queue_position}.`
+  const at = `Queued on ${label} at position ${receipt.queue_position}`
+  const where = waitingOn?.device ?? "that device"
+  switch (waitingOn?.kind) {
+    case "approval":
+      return `${at}, waiting for an approval on ${where}.`
+    case "hold":
+      return `${at}: the session is paused or stopped on ${where}; it runs when the session resumes.`
+    case "engine_turn_cap":
+      return `${at}: automatic turns are paused on ${where} (${waitingOn.reason} at ${waitingOn.count}); it runs when a person sends a message or resumes the session.`
+    default:
+      return `${at}.`
+  }
 }
 
 /** The human answer of a send that did not wait; `label` is the session as its address names it. */
@@ -250,8 +260,16 @@ export function closeLines(
   ].map((line) => escapeForDisplay(line))
 }
 
-/** The human answer of a model change: the model the session now uses. */
-export const modelLines = (label: string, model: string): string[] => [escapeForDisplay(`${label} now uses ${model}.`)]
+/** The human answer of a model change: the model the session now uses, or the one it switches to at its next compaction (#14939). */
+export function modelLines(label: string, set: RemoteModelSet): string[] {
+  if (set.model_switch !== "after_compaction" || set.in_effect === undefined)
+    return [escapeForDisplay(`${label} now uses ${set.model}.`)]
+  const level = set.pending?.thinking_level
+  return [
+    `${label} switches to ${set.model} at its next compaction; it stays on ${set.in_effect.model} (${set.in_effect.thinking_level}) until then.`,
+    ...(level === undefined ? [] : [`Thinking level ${level} was not sent; set it once the switch lands.`]),
+  ].map((line) => escapeForDisplay(line))
+}
 
 /** The human answer of an open: the new session's address. */
 export const openedLines = (address: string): string[] => [escapeForDisplay(address)]

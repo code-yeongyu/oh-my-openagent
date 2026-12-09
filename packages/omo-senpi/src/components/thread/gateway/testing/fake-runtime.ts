@@ -2,7 +2,8 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 
 import type {
   AdmitExternalMessageInput,
-  ExternalAdmissionKind,
+  AdmitExternalMessageResult,
+  EngineTurnCap,
   RuntimePhase,
   SessionAdmissionGate,
   SessionRuntimePort,
@@ -22,11 +23,21 @@ type Lane = "start" | "steer" | "followUp"
 export class FakeSessionRuntime implements SessionRuntimePort {
   phaseValue: RuntimePhase = "idle"
   epoch = 0
+  private restoredThrough = 0
+  private readonly begunAt = new Set<number>()
+  private readonly turnListeners = new Set<() => void>()
   editorHold: "draft" | undefined = undefined
+  /** Answer every admission `busy` (senpi#7890), as the engine does for a delivery that cannot open its turn now. */
+  answersBusy = false
   /** senpi#7014: an idle session under these holds keeps a delivery as a held notice and answers `held`. */
   sessionHolds: readonly string[] = []
+  /** senpi#7138: the engine-turn cap a new turn would meet; an idle session keeps a delivery behind it and answers `held`. */
+  engineTurnCap: EngineTurnCap | undefined = undefined
   editorRevision = 0
   closedReason: string | undefined
+  /** Reserved turn ids (#15871), as senpi's `TurnEpochs`: ordinary turns skip them, a reserved follow-up starts at its own. */
+  reservedThrough = 0
+  private highWater = 0
   readonly enqueueCalls: { readonly lane: Lane; readonly delivery_id: string }[] = []
   private readonly pending = new Map<string, Lane>()
   private readonly emitted = new Set<string>()
@@ -56,21 +67,38 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     turn_epoch: this.epoch,
   })
 
-  admitExternalMessage = (
-    input: AdmitExternalMessageInput,
-  ): { readonly kind: ExternalAdmissionKind; readonly turn_epoch: number } => {
+  admitExternalMessage = (input: AdmitExternalMessageInput): AdmitExternalMessageResult => {
     if (this.closedReason !== undefined) throw new Error(this.closedReason)
     const turnEpoch = this.epoch
     const id = input.delivery_id
     if (this.pending.has(id) || this.emitted.has(id)) return { kind: "already_admitted", turn_epoch: turnEpoch }
     if (this.editorHold !== undefined) return { kind: "held_draft", turn_epoch: turnEpoch }
+    if (this.answersBusy) return { kind: "busy", turn_epoch: turnEpoch }
     if (input.expected_turn_id !== undefined && input.expected_turn_id !== turnEpoch)
       return { kind: "turn_conflict", turn_epoch: turnEpoch }
+    if (input.start_turn_epoch !== undefined) {
+      // As the engine: a number a run already took is refused, so no turn id is issued twice.
+      if (input.start_turn_epoch <= this.restoredThrough || this.begunAt.has(input.start_turn_epoch))
+        return { kind: "turn_conflict", turn_epoch: turnEpoch }
+      if (this.isBusy() || this.sessionHolds.length > 0 || this.engineTurnCap !== undefined)
+        return { kind: "busy", turn_epoch: turnEpoch }
+      this.texts.set(id, input.text)
+      this.inputs.set(id, input)
+      this.pending.set(id, "start")
+      this.enqueueCalls.push({ lane: "start", delivery_id: id })
+      this.beginTurn(input.start_turn_epoch)
+      queueMicrotask(() => this.persist(id))
+      return { kind: "started", turn_epoch: input.start_turn_epoch }
+    }
     this.texts.set(id, input.text)
     this.inputs.set(id, input)
     if (!this.isBusy() && this.sessionHolds.length > 0) {
       this.pending.set(id, "followUp")
       return { kind: "held", turn_epoch: turnEpoch }
+    }
+    if (!this.isBusy() && input.whenIdle !== "queue" && this.engineTurnCap !== undefined) {
+      this.pending.set(id, "followUp")
+      return { kind: "held", turn_epoch: turnEpoch, engine_turn_cap: this.engineTurnCap }
     }
     if (!this.isBusy() && input.whenIdle !== "queue") {
       this.pending.set(id, "start")
@@ -99,6 +127,16 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     return { kind: "queued", turn_epoch: turnEpoch }
   }
 
+  reserveTurnsThrough = (epoch: number): void => {
+    this.reservedThrough = Math.max(this.reservedThrough, epoch)
+  }
+
+  restoreTurnEpoch = (epoch: number): void => {
+    this.restoredThrough = Math.max(this.restoredThrough, epoch)
+    this.highWater = Math.max(this.highWater, epoch)
+    this.epoch = Math.max(this.epoch, epoch)
+  }
+
   listAdmittedDeliveries = (): { readonly pending: readonly string[]; readonly emitted: readonly string[] } => ({
     pending: [...this.pending.keys()],
     emitted: [...this.emitted],
@@ -107,6 +145,12 @@ export class FakeSessionRuntime implements SessionRuntimePort {
   onEmitted(listener: (deliveryId: string) => void): () => void {
     this.emittedListeners.add(listener)
     return () => this.emittedListeners.delete(listener)
+  }
+
+  /** Called as each run begins, where the thread component records the turn (`noteTurnStarted` at `agent_start`). */
+  onTurnBegan(listener: () => void): () => void {
+    this.turnListeners.add(listener)
+    return () => this.turnListeners.delete(listener)
   }
 
   onIdle(listener: () => void): () => void {
@@ -212,9 +256,12 @@ export class FakeSessionRuntime implements SessionRuntimePort {
     return false
   }
 
-  private beginTurn(): void {
-    this.epoch++
+  private beginTurn(at?: number): void {
+    this.epoch = at ?? Math.max(this.highWater, this.epoch, this.reservedThrough) + 1
+    this.highWater = Math.max(this.highWater, this.epoch)
+    this.begunAt.add(this.epoch)
     this.phaseValue = "mid_turn"
+    for (const listener of this.turnListeners) listener()
   }
 
   private persist(id: string): void {

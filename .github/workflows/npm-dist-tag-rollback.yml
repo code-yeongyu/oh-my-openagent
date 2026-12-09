@@ -1,79 +1,146 @@
 name: npm-dist-tag-rollback
-run-name: "dist-tag ${{ inputs.dist_tag }} -> ${{ inputs.version }}"
+run-name: "dist-tag ${{ inputs.dist_tag }} -> ${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}"
 
+# Points one npm dist-tag of every omo package at an already published version, then reads it back. It is the
+# rollback for a broken stable release (dist_tag=latest) and the routine "beta follows a stable release" move
+# (dist_tag=beta). Moving latest needs confirm=<version>, a reason, a dispatch on dev and an admin or maintain role;
+# the installer channel on get.omo.dev then follows the npm tags it mirrors. .github/scripts/npm-dist-tag-move.sh does
+# the work, and every refusal names the input to change.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Existing published version to point the dist-tag at (e.g., 5.0.0-beta.36)"
+        description: "Existing published version to point the dist-tag at (e.g., 5.1.87)"
         required: true
         type: string
       dist_tag:
-        description: "npm dist-tag to move"
+        description: "npm dist-tag to move (latest rolls back a stable release)"
         required: true
         type: string
         default: beta
+      confirm:
+        description: "latest only: repeat the version exactly to confirm the move"
+        required: false
+        type: string
+        default: ""
+      reason:
+        description: "latest only (required there): what is broken in the current latest, or whose order this is"
+        required: false
+        type: string
+        default: ""
+      incident:
+        description: "Optional incident issue or PR link, recorded in the summary"
+        required: false
+        type: string
+        default: ""
+      move_beta:
+        description: "latest only: also move omo-ai beta when it points at the same version as latest"
+        required: false
+        type: boolean
+        default: true
+      installer_channel:
+        description: "Also move the get.omo.dev installer channel (latest/beta) to the version"
+        required: false
+        type: boolean
+        default: true
+      dry_run:
+        description: "Validate and print the plan without moving anything"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: npm-dist-tag-rollback
+  cancel-in-progress: false
 
 jobs:
   retag:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9949.
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      installer_channels: ${{ steps.move.outputs.installer_channels }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
-      - name: Validate inputs
+      - name: Move and read back dist-tags
+        id: move
         env:
           VERSION: ${{ inputs.version }}
           DIST_TAG: ${{ inputs.dist_tag }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] || { echo "::error::Invalid version: $VERSION"; exit 1; }
-          [[ "$DIST_TAG" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "::error::Invalid dist_tag: $DIST_TAG"; exit 1; }
-          if [ "$DIST_TAG" = "latest" ]; then echo "::error::latest is never moved by this workflow"; exit 1; fi
-
-      - name: Move dist-tags
-        env:
-          VERSION: ${{ inputs.version }}
-          DIST_TAG: ${{ inputs.dist_tag }}
-          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
-        run: |
-          set -euo pipefail
-          OMO_AI_VERSION="${VERSION/-/-0.}"
-          PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
-          retag() {
-            local pkg="$1" ver="$2"
-            if [ "$(npm view "$pkg@$ver" version 2>/dev/null || true)" != "$ver" ]; then
-              echo "::error::$pkg@$ver is not published"; exit 1
-            fi
-            npm dist-tag add "$pkg@$ver" "$DIST_TAG"
-            echo "$pkg $DIST_TAG -> $(npm view "$pkg" "dist-tags.$DIST_TAG")"
-          }
-          retag oh-my-opencode "$VERSION"
-          retag oh-my-openagent "$VERSION"
-          retag lazycodex-ai "$VERSION"
-          retag omo-ai "$OMO_AI_VERSION"
-          for plat in "${PLATFORMS[@]}"; do
-            retag "oh-my-opencode-$plat" "$VERSION"
-            retag "oh-my-openagent-$plat" "$VERSION"
-          done
+          CONFIRM: ${{ inputs.confirm }}
+          REASON: ${{ inputs.reason }}
+          INCIDENT: ${{ inputs.incident }}
+          MOVE_BETA: ${{ inputs.move_beta }}
+          INSTALLER_CHANNEL: ${{ inputs.installer_channel }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ !inputs.dry_run && secrets.NODE_AUTH_TOKEN || '' }}
+        run: bash .github/scripts/npm-dist-tag-move.sh
 
       - name: Write job summary
         if: always()
-        run: |
-          {
-            echo "## npm dist-tag rollback"
-            echo
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Result | \`${{ job.status }}\` |"
-            echo "| Version | \`${{ inputs.version }}\` |"
-            echo "| Dist tag | \`${{ inputs.dist_tag }}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: npm dist-tag ${{ inputs.dist_tag }} -> ${{ inputs.version }}
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - The table above lists every package with its tag before the run, the target and its state (planned, unchanged, moved, ok).
+            - Nothing moves until every check passed; every moved tag is read back from the registry.
+          JOB_SUMMARY_NEXT: The Next line above says what to do; a failed run names the input to change, or says to dispatch the same inputs again.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  installer-channel:
+    needs: retag
+    if: needs.retag.outputs.installer_channels != '' && needs.retag.outputs.installer_channels != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.retag.outputs.installer_channels) }}
+    # Same group installer-mirror.yml uses for every run that writes channels/<channel>, so the two never interleave.
+    concurrency:
+      group: installer-channel-${{ matrix.channel }}
+      cancel-in-progress: false
+    environment: omo-releases-sl
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Recreate channels/${{ matrix.channel }} at ${{ inputs.version }}
+        env:
+          R2_ACCOUNT_ID: 6511ce566bfe27228f536a8fb9448be5
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
+          CHANNEL: ${{ matrix.channel }}
+          VERSION: ${{ inputs.version }}
+        run: bun script/installer/channel-maintenance.ts --op recreate --channel "$CHANNEL" --version "$VERSION"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Installer channel ${{ matrix.channel }} -> ${{ inputs.version }}
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Recreates channels/${{ matrix.channel }} on get.omo.dev at the version npm now serves, then reads it back.
+            - Refuses a version that is not fully mirrored or (for latest) is a prerelease.
+          JOB_SUMMARY_NEXT: "npm already serves the version; get.omo.dev falls back to the npm dist-tag until this succeeds. Re-run this job, or dispatch installer-mirror.yml with op=recreate, channel=${{ matrix.channel }}, version=${{ inputs.version }}."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

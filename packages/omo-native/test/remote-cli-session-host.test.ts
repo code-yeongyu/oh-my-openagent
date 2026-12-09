@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { connectDeviceService } from "../../device-service-core/src/index.ts"
 import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
-import type { Credentials } from "../../omo-opencode/src/cli/service-auth/protocol"
+import type { Credentials } from "../../account-core/src/protocol"
 import { cliDeviceServiceHandoff } from "../device-service-handoff"
 import { REMOTE_EXIT } from "../remote-cli"
 import type { ColdWake, LocalStatus } from "../remote-cold-wake"
@@ -52,6 +52,7 @@ describe("omo remote and the cold-wake unit", () => {
       install: async () => ({ kind: "failed", step: "service_restart", detail: "Failed to restart" }),
       uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     }
     const { code, out, err } = await run(["enable", "--json"], undefined, SIGNED_IN, testBootstrap(), {
       coldWake: failing,
@@ -109,6 +110,7 @@ describe("omo remote enable: the one command after sign-in", () => {
       install: async () => ({ kind: "installed", serviceRestarted: false }),
       uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
       status: async () => local,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     }
     const json = await run(["status", "--json"], undefined, SIGNED_IN, testBootstrap(), { coldWake })
     expect(JSON.parse(json.out.join(""))).toEqual({ ...defaultWorld().status, service_version: "1.4.0", local })

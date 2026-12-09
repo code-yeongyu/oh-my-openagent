@@ -9,14 +9,17 @@ import {
   readRunJson,
   readRunTextTail,
   runOutcomeMatchesLedger,
+  unlinkRunArtifact,
   updateRunLedger,
   writeRunJsonAtomic,
   type RunChildExit,
   type RunOutcome,
 } from "./run-artifacts"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
 import { cleanupAndRecord, resolveFinalizationDecision } from "./run-finalization-git"
 import { settleReservationRun } from "./run-finalization-settlement"
+import { heldRunResult } from "./run-integration-hold"
 import { withRunTerminalGate } from "./run-terminal-gate"
 import { checkRunAbandonmentPrecedence } from "./run-terminal-precedence"
 import type {
@@ -35,7 +38,8 @@ export async function finalizeRecordedOutcome(
   options: { readonly recovered?: boolean } = {},
 ): Promise<ReservationRunResult | undefined> {
   const claimed = await withRunFinalizationClaim(context.identity, runDir, ledger.runId, async () => {
-    if (options.recovered === true) await emitRecovered(context, ledger)
+    // A run a dirty parent held open is retried by design (#15414); it was never lost, so it is not "recovered".
+    if (options.recovered === true && ledger.integrationDeferredAt === undefined) await emitRecovered(context, ledger)
     return finalizeClaimedOutcome(context, runDir, ledger.runId)
   })
   return claimedValue(claimed)
@@ -123,6 +127,16 @@ export async function failReservationRun(
         return finalizeClaimedOutcome(context, runDir, ledger.runId)
       }
       const current = await readLedger(runDir, ledger.runId)
+      if (current.finalizeReason === REFLECTION_HOST_STOPPING) {
+        const decision: DurableFinalizationDecision = {
+          outcome: "failed",
+          reason: REFLECTION_HOST_STOPPING,
+          ...(current.finalizeDetail === undefined ? {} : { detail: current.finalizeDetail }),
+        }
+        await unlinkRunArtifact(join(runDir, "launch.json"))
+        await cleanupAndRecord(context, current, runDir)
+        return settleReservationRun(context, runDir, current, decision)
+      }
       if (options.recoverWorktreeTip === true && (await recoverUnpublishedWorktreeTip(context, runDir, current))) {
         return finalizeClaimedOutcome(context, runDir, current.runId)
       }
@@ -231,6 +245,7 @@ async function finalizeClaimedOutcome(
     throw new Error(`Run outcome attempt ${outcome.attempt ?? "legacy"} does not match ${ledger.attempt ?? "legacy"}`)
   }
   const decision = await resolveFinalizationDecision(context, runDir, ledger, outcome)
+  if ("kind" in decision) return heldRunResult(context, runDir, ledger, decision)
   return settleReservationRun(
     context,
     runDir,

@@ -2,7 +2,7 @@ import { z } from "zod"
 import { TMUX_ISOLATION_VALUES, TMUX_LAYOUT_VALUES } from "@oh-my-opencode/tmux-core"
 import type { TmuxConfig, TmuxIsolation, TmuxLayout } from "@oh-my-opencode/tmux-core"
 
-export const TmuxLayoutSchema = z.enum(TMUX_LAYOUT_VALUES)
+const TmuxLayoutSchema = z.enum(TMUX_LAYOUT_VALUES)
 
 export const TmuxIsolationSchema = z.enum(TMUX_ISOLATION_VALUES)
 

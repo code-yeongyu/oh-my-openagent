@@ -1,5 +1,11 @@
-import type { ApproveOutcome, PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
-import type { SyncEnableMethod, SyncEnableResponse, SyncRpcProblem, SyncUnavailableCode } from "./sync-rpc-contract"
+import type { PhraseVoidNotice } from "@oh-my-opencode/memory-core/sync-engine"
+import type {
+  SyncApproveOutcome,
+  SyncEnableMethod,
+  SyncEnableResponse,
+  SyncRpcProblem,
+  SyncUnavailableCode,
+} from "./sync-rpc-contract"
 import type {
   SyncRpcAccount,
   SyncRpcAuthority,
@@ -35,17 +41,18 @@ export const LOGGABLE_CODE = /^[A-Z0-9_]{1,32}$/i
 
 /**
  * Log fields for the error behind an unavailable problem; a RetiredSyncOperation says all it knows in its code.
- * Only an AccountHttpError's message is logged (service code and HTTP status). Other messages can quote memory
- * content (an invalid canonical source, an outbox item), so they log as the error name plus a `code` shaped like an identifier.
+ * No message is logged: a message can quote memory content (an invalid canonical source, an outbox item), and an
+ * AccountHttpError's carries the code the service chose. Each logs as the error name plus a `code` shaped like an
+ * identifier, and an AccountHttpError adds its HTTP status.
  */
 export function syncErrorFields(error: unknown): { readonly error?: string } {
   if (error instanceof RetiredSyncOperation) return {}
   if (!(error instanceof Error)) return { error: typeof error }
-  if (error.name === "AccountHttpError") return { error: `${error.name}: ${error.message}` }
-  // Only an identifier-shaped code is logged (Node errno, memory-core codes); a free-text code could quote memory content.
+  // Only an identifier-shaped code is logged (Node errno, memory-core and service codes); free text could quote anything.
   const code =
     "code" in error && typeof error.code === "string" && LOGGABLE_CODE.test(error.code) ? ` (${error.code})` : ""
-  return { error: `${error.name}${code}` }
+  const status = error.name === "AccountHttpError" && "status" in error ? ` ${String(error.status)}` : ""
+  return { error: `${error.name}${code}${status}` }
 }
 
 export class RetiredSyncOperation extends Error {
@@ -75,7 +82,7 @@ export interface Operation {
   code: string | null
   confirmed: boolean
   enable: SyncEnableResponse | null
-  approval: ApproveOutcome | null
+  approval: SyncApproveOutcome | null
   problem: SyncRpcProblem | undefined
   timer: ReturnType<typeof setTimeout> | undefined
   done: Promise<void>
@@ -298,15 +305,14 @@ export async function runSyncRpcOperation(
         code: record.problem.code,
         ...syncErrorFields(error),
       })
+    // A service refusal is the same typed problem on every verb (#13659, #13678): its allowlisted code and our copy.
     record.approval = record.expired
       ? { kind: "expired" }
-      : {
-          kind: "refused",
-          reason:
-            error instanceof RetiredSyncOperation
-              ? "The sync operation ended."
-              : "The sync service could not complete this operation.",
-        }
+      : error instanceof RetiredSyncOperation
+        ? { kind: "refused", reason: "The sync operation ended." }
+        : record.problem.kind === "refused"
+          ? record.problem
+          : { kind: "refused", reason: "The sync service could not complete this operation." }
   } finally {
     record.code = null
     if (record.enable?.kind === "join_required")
