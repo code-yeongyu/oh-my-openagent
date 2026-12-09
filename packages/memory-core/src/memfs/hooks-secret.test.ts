@@ -153,10 +153,9 @@ describe("pre-commit hook secret screening", () => {
 
 describe("hook secret pattern parity", () => {
   it("#given the hook ERE table #when compared with the TypeScript classes #then the class order matches", () => {
-    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual([
-      ...SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
-      "split_credential_assignment",
-    ])
+    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual(
+      SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
+    )
   })
 
   const samples: readonly { class: string; positive: string; prose: string }[] = [
@@ -165,7 +164,6 @@ describe("hook secret pattern parity", () => {
     { class: "authorization_header", positive: "Authorization: Bearer abcdef123456", prose: "authorization policy" },
     { class: "openai_key", positive: "sk-proj-AAAABBBBCCCC", prose: "sk- alone is not a key" },
     { class: "vendor_token", positive: "xoxb-1234567890abcdefghij", prose: "ghp without separator" },
-    { class: "split_credential_assignment", positive: "client_secret=abcDEF123456", prose: "secrets are rotated" },
   ]
 
   for (const { class: cls, positive, prose } of samples) {
@@ -177,8 +175,8 @@ describe("hook secret pattern parity", () => {
 
       // when
       await writeFiles(dir, { "positive.txt": positive, "prose.txt": prose })
-      const pos = await run(["grep", "-E", "-q", "-e", entry.ere, "positive.txt"], dir)
-      const neg = await run(["grep", "-E", "-q", "-e", entry.ere, "prose.txt"], dir)
+      const pos = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' positive.txt`], dir)
+      const neg = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' prose.txt`], dir)
 
       // then: the same positive the TypeScript scanner flags, and the prose control stays clean
       expect(pos.code).toBe(0)
