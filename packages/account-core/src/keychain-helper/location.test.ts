@@ -32,6 +32,21 @@ describe("keychain helper location (#11262 design 1, addendum rows 9-10)", () =>
     expect(listed.every((path) => path.startsWith("/"))).toBe(true)
   })
 
+  test("#given standalone release runtimes #when other copies are listed #then each runtime's own helper follows the app and npm copies, newest release first (#13749)", () => {
+    const listed = machineCandidates("/Users/someone", "arm64", [
+      "5.1.80",
+      ".prune-5.1.70-12",
+      "5.1.83",
+      "notes",
+      "5.1.83-beta.1",
+    ])
+    expect(listed.slice(3)).toEqual([
+      "/Users/someone/.omo/binary-runtime/5.1.83/omo-keychain",
+      "/Users/someone/.omo/binary-runtime/5.1.83-beta.1/omo-keychain",
+      "/Users/someone/.omo/binary-runtime/5.1.80/omo-keychain",
+    ])
+  })
+
   test("#given a missing first candidate #when locating #then the next valid copy is used", async () => {
     expect(await locateHelper(["/a", "/b"], verdicts({ "/b": "valid" }))).toEqual({ kind: "found", path: "/b" })
   })
