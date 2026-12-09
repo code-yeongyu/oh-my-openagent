@@ -12,7 +12,7 @@ import {
   recordBackgroundSetup,
 } from "../device-service-core/src/index.ts"
 import packageJson from "./package.json" with { type: "json" }
-import { applyColdWake, type ColdWake } from "./remote-cold-wake"
+import { applyColdWake, type ColdWake, retireLegacyAgent } from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT } from "./remote-exit"
 import { statusLines } from "./remote-render"
@@ -320,13 +320,15 @@ export type BootstrapReport =
 /**
  * One bootstrap and what follows it on a connected service: a recorded opt-out turns the switch off, an enabled service
  * with no device is linked, and the session host unit is set to match. The body of `omo remote bootstrap` and of the
- * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing.
+ * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing. First, signed in
+ * or not, it retires the legacy `ai.omo.primary-host` agent an older omo installed (omo#13114).
  */
 export async function bootstrapOnce(
   io: Pick<BootstrapIo, "accountShow" | "stateDir" | "connect" | "error">,
   setup: BootstrapSetup,
   remote: RemoteSetup,
 ): Promise<BootstrapReport> {
+  await retireLegacyAgent(remote.coldWake, io.error)
   const outcome = await bootstrapDeviceService({
     accountShow: io.accountShow,
     stateDir: io.stateDir,
