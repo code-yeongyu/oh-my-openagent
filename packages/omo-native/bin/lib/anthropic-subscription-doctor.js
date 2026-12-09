@@ -21,6 +21,8 @@ const ENV_SLOTS = [
   ...Array.from({ length: 15 }, (_, index) => [`env-${index + 2}`, `CLAUDE_CODE_OAUTH_TOKEN_${index + 2}`]),
 ]
 const LOGIN = "run omo, then /login anthropic-subscription"
+/** The engine's claude-cli account dir id (claude-cli-account-dir.ts `isValidAccountDirId`). */
+const ACCOUNT_DIR_ID = /^[0-9a-f]{32}$/
 
 /** @param {unknown} value @returns {value is Slot} */
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value)
@@ -66,12 +68,19 @@ function isForeignAuthBlock(slot) {
   return verdict?.dirId !== slot.dirId || verdict?.at !== slot.blockedAt
 }
 
-/** @param {Slot} slot @param {number} now @returns {"sign_in" | "blocked" | "ready"} */
+/**
+ * The engine's reading of one slot. `isServableAccountSlot` refuses a claude-cli slot that must sign in again or whose
+ * `dirId` names no account dir, and `clearExpiredBlocks` drops every block with no deadline or a passed one (never
+ * `signInRequired`) before selection, so such a block leaves the slot selectable.
+ * @param {Slot} slot @param {number} now @returns {"sign_in" | "blocked" | "ready"}
+ */
 function slotState(slot, now) {
   if (slot.signInRequired !== undefined) return "sign_in"
-  if (isForeignAuthBlock(slot)) return "ready"
-  if (slot.blockReason === "auth_error") return "sign_in"
-  return typeof slot.blockedUntil === "number" && slot.blockedUntil > now ? "blocked" : "ready"
+  if (slot.store === "claude-cli" && !(typeof slot.dirId === "string" && ACCOUNT_DIR_ID.test(slot.dirId)))
+    return "sign_in"
+  const live = typeof slot.blockedUntil === "number" && slot.blockedUntil > now
+  if (!live || isForeignAuthBlock(slot)) return "ready"
+  return slot.blockReason === "auth_error" ? "sign_in" : "blocked"
 }
 
 /**
@@ -181,10 +190,11 @@ export function anthropicSubscriptionFindings(options = {}) {
       }),
     )
   else if (ready === 0) {
+    // Only a blocked account recovers by waiting; a sign-in-required one's re-probe deadline is not a reset.
     const until = new Date(
       Math.min(
-        ...accounts.map((slot) =>
-          typeof slot.blockedUntil === "number" && slot.blockedUntil > now ? slot.blockedUntil : Infinity,
+        ...accounts.map((slot, index) =>
+          states[index] === "blocked" && typeof slot.blockedUntil === "number" ? slot.blockedUntil : Infinity,
         ),
       ),
     ).toISOString()

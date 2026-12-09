@@ -29,7 +29,9 @@ function writeSettings(dir: string, settings: Record<string, unknown>): void {
 }
 
 function cliSlot(name: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { name, source: "login", store: "claude-cli", dirId: `${name.padEnd(32, "0").slice(0, 32)}`, ...extra }
+  // The engine serves a claude-cli slot only when its dirId is 32 lowercase hex characters (isServableAccountSlot).
+  const dirId = Buffer.from(name).toString("hex").padEnd(32, "0").slice(0, 32)
+  return { name, source: "login", store: "claude-cli", dirId, ...extra }
 }
 
 function check(dir: string, env: Record<string, string> = {}) {
@@ -186,6 +188,117 @@ describe("anthropicSubscriptionFindings", () => {
     // then
     expect(findings.map((entry) => [entry.level, entry.details])).toEqual([
       ["ok", { state: "ready", lane: "oauth-slots", accounts: 4, ready: 2, signInRequired: 1, blocked: 1 }],
+    ])
+  })
+
+  test("#given stored accounts whose dirId is missing or malformed #when doctor runs #then they need a new sign-in, as the engine refuses them", () => {
+    // given: neither slot names an account dir the engine can prepare (omo#12228), so it never serves them
+    const dir = agentDir()
+    writeAuth(dir, {
+      "anthropic-subscription": {
+        type: "oauth",
+        accounts: [
+          { name: "missing", source: "login", store: "claude-cli" },
+          cliSlot("malformed", { dirId: "ABCDEF0123456789ABCDEF0123456789" }),
+        ],
+      },
+    })
+
+    // when
+    const findings = check(dir)
+
+    // then
+    expect(findings.map((entry) => [entry.level, entry.details?.state, entry.details?.signInRequired])).toEqual([
+      ["fail", "sign_in_required", 2],
+    ])
+  })
+
+  test("#given a mixed pool with an unusable dirId #when doctor runs #then that slot does not count as ready", () => {
+    // given
+    const dir = agentDir()
+    writeAuth(dir, {
+      "anthropic-subscription": {
+        type: "oauth",
+        accounts: [cliSlot("a"), cliSlot("short", { dirId: "abc" }), { name: "none", store: "claude-cli" }],
+      },
+    })
+
+    // when
+    const findings = check(dir)
+
+    // then
+    expect(findings.map((entry) => [entry.level, entry.details])).toEqual([
+      ["ok", { state: "ready", lane: "oauth-slots", accounts: 3, ready: 1, signInRequired: 2, blocked: 0 }],
+    ])
+  })
+
+  const envAuthBlocks: [string, Record<string, number>, [string, string]][] = [
+    ["a future deadline", { blockedUntil: NOW + 60_000 }, ["fail", "sign_in_required"]],
+    ["an elapsed deadline", { blockedUntil: NOW - 1 }, ["ok", "ready"]],
+    ["no deadline", {}, ["ok", "ready"]],
+  ]
+  for (const [label, block, expected] of envAuthBlocks) {
+    test(`#given an environment token whose auth block has ${label} #when doctor runs #then it reads the slot as the engine's clearExpiredBlocks does`, () => {
+      // given: the engine clears an auth block with no deadline or a passed one and re-probes the token
+      const dir = agentDir()
+      writeAuth(dir, {
+        "anthropic-subscription": {
+          type: "oauth",
+          accounts: [],
+          slotState: { env: { blockReason: "auth_error", blockedAt: NOW - 120_000, ...block } },
+        },
+      })
+
+      // when
+      const findings = check(dir, { CLAUDE_CODE_OAUTH_TOKEN: CANARY })
+
+      // then
+      expect(findings.map((entry) => [entry.level, entry.details?.state])).toEqual([expected])
+    })
+  }
+
+  test("#given a stored sign-in-required account whose block has elapsed #when doctor runs #then it still needs a new sign-in", () => {
+    // given: clearExpiredBlocks drops the block but never signInRequired
+    const dir = agentDir()
+    writeAuth(dir, {
+      "anthropic-subscription": {
+        type: "oauth",
+        accounts: [
+          cliSlot("work", { signInRequired: "login_expired", blockReason: "auth_error", blockedUntil: NOW - 1 }),
+        ],
+      },
+    })
+
+    // when
+    const findings = check(dir)
+
+    // then
+    expect(findings.map((entry) => [entry.level, entry.details?.state])).toEqual([["fail", "sign_in_required"]])
+  })
+
+  test("#given a sign-in-required account with an earlier re-probe than a rate limit #when doctor runs #then it names the rate limit's reset", () => {
+    // given
+    const dir = agentDir()
+    writeAuth(dir, {
+      "anthropic-subscription": {
+        type: "oauth",
+        accounts: [
+          cliSlot("expired", {
+            signInRequired: "login_expired",
+            blockReason: "auth_error",
+            blockedUntil: NOW + 60_000,
+          }),
+          cliSlot("limited", { blockReason: "rate_limit", blockedUntil: NOW + 3_600_000 }),
+        ],
+      },
+    })
+
+    // when
+    const findings = check(dir)
+
+    // then
+    expect(findings.map((entry) => [entry.level, entry.details?.state, entry.details?.until])).toEqual([
+      ["warn", "all_blocked", new Date(NOW + 3_600_000).toISOString()],
     ])
   })
 
