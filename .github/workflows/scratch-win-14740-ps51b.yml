@@ -1,0 +1,39 @@
+name: scratch-win-14740-ps51b
+on:
+  push:
+    branches: [scratch-win-14740-ps51b]
+permissions:
+  contents: read
+jobs:
+  ps51:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [head, without-handle-read]
+    defaults:
+      run:
+        shell: powershell
+        working-directory: packages/get-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Shells
+        run: |
+          Write-Output "powershell $($PSVersionTable.PSVersion) $((Get-Command powershell).Source)"
+          pwsh -NoProfile -Command 'Write-Output "pwsh $($PSVersionTable.PSVersion)"'
+      - name: Remove the handle read (control)
+        if: matrix.variant == 'without-handle-read'
+        shell: pwsh
+        run: |
+          $lines = Get-Content -LiteralPath scripts/install.ps1 | Where-Object { $_ -notmatch '^\s*\$null = \$proc\.Handle$' }
+          Set-Content -LiteralPath scripts/install.ps1 -Value $lines -Encoding utf8NoBOM
+          git diff --stat
+      - name: install.ps1 PowerShell tests
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun test test/install-ps1-version-check.test.ts test/install-ps1-downloader-pwsh.test.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
