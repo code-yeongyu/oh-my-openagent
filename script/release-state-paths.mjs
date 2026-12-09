@@ -51,6 +51,9 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   // the new ones: the name's exact form is admitted, nothing else; build-extension --check compares each listed chunk.
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
+  // The traced bundle-inputs map names those chunks, so a stamp rewrites it; senpi-compatibility (ubuntu-latest)
+  // "bun run bundle-inputs:check" retraces it and compares.
+  /^packages\/omo-senpi\/bundle-inputs\.json$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
   /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
