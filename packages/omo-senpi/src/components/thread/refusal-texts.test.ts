@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { ADDRESS_TEXTS } from "./address/refusal-texts"
 import { CONTROL_TEXTS } from "./control/refusal-texts"
-import { REFUSAL_TEXTS } from "./refusal-texts"
+import { REFUSAL_TEXTS } from "./refusal-texts-table"
 import { RELAY_TEXTS } from "./remote/refusal-texts"
 
 describe("the refusal-texts registry", () => {

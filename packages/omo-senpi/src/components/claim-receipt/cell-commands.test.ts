@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { tmpdir } from "node:os"
 import { cellInvokedKinds } from "./cell-commands"
 import { evalRun } from "./entries.test-support"
 import { evaluateAnswer } from "./runtime"
@@ -27,7 +28,7 @@ describe("claim-receipt runner argv and nested command pairs", () => {
     "#given %s and pass-shaped output #when matching a test claim #then it has no test receipt",
     (code) => {
       const branch = evalRun("echo-argv", { code, output: " 1 pass\n 0 fail" })
-      const result = evaluateAnswer(branch, branch.length, "All tests pass.")
+      const result = evaluateAnswer(branch, branch.length, "All tests pass.", tmpdir())
       expect(
         result?.verdicts.map((verdict) => ({
           kind: verdict.claim.kind,
@@ -50,7 +51,7 @@ describe("claim-receipt runner argv and nested command pairs", () => {
     "#given %s and passing output #when matching a test claim #then the test receipt remains supported",
     (code) => {
       const branch = evalRun("test-command", { code, output: " 1 pass\n 0 fail" })
-      const result = evaluateAnswer(branch, branch.length, "All tests pass.")
+      const result = evaluateAnswer(branch, branch.length, "All tests pass.", tmpdir())
       expect(
         result?.verdicts.map((verdict) => ({
           status: verdict.status,
