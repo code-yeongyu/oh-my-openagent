@@ -57,6 +57,20 @@ function parseArgs(args: readonly string[]): Parsed {
   return parsed
 }
 
+/**
+ * The goldens were captured on Linux with the store root replaced by ROOT_PLACEHOLDER. A path under the store is
+ * native on each platform (backslashes on Windows, as the Python finder printed it there), so the root is replaced
+ * inside each string and the rest of that string is written with `/`.
+ */
+function underPlaceholder(value: Json): Json {
+  if (typeof value === "string")
+    return value.includes(store.root) ? value.split(store.root).join(ROOT_PLACEHOLDER).replaceAll("\\", "/") : value
+  if (Array.isArray(value)) return value.map(underPlaceholder)
+  const map = asMap(value)
+  if (map === undefined) return value
+  return Object.fromEntries(Object.entries(map).map(([key, item]) => [key, underPlaceholder(item)]))
+}
+
 async function replay(scenario: LegacyScenario): Promise<Json> {
   const args = parseArgs(scenario.args)
   const narrowing = {
@@ -78,8 +92,7 @@ async function replay(scenario: LegacyScenario): Promise<Json> {
             runtime,
           )
         : await sessionsGet({ source: args.source, root: args.root, session: args.positional }, runtime)
-  const text = JSON.stringify(result).split(store.root).join(ROOT_PLACEHOLDER)
-  return parseJson(text) ?? null
+  return underPlaceholder(parseJson(JSON.stringify(result)) ?? null)
 }
 
 function withoutHints(value: Json): Json {

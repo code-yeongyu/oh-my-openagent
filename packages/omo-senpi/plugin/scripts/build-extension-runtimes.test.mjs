@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawn } from "node:child_process"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { createGatewayStore, gatewayStoreWorkerUrl } from "../../src/components/thread/gateway/store.ts"
@@ -18,20 +18,26 @@ import {
 } from "./build-extension-core.mjs"
 import { checkExtensionCurrent } from "./build-extension.mjs"
 import { sdkRuntimeFilesCurrent } from "./check-extension-current.mjs"
-import { runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import {
+  runtimeArtifactPaths,
+  SDK_RUNTIME_CHUNKS,
+  SDK_RUNTIME_FILES,
+  sdkRuntimeChunkPaths,
+  sdkRuntimeOutputPaths,
+} from "./runtime-files.mjs"
 import {
   difference,
   normalizeModulePath,
+  sharedChunkModuleSet,
+  sharedChunkSetDefinition,
   STATIC_SET_PATH,
-  STATIC_SINCE_TRAIN_14,
-  STATIC_SINCE_TRAIN_14_CHAIN,
   staticModuleSet,
   staticSetDefinition,
   staticSetPath,
-  TRAIN_14_LISTING,
 } from "./omo-sdk-static-set.mjs"
 import { createBuildFixture, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
-import { THREAD_CLIENT_UNAVAILABLE, thrown } from "../../src/components/thread/sdk-core/failures.ts"
+import { THREAD_CLIENT_UNAVAILABLE } from "../../src/components/thread/errors.ts"
+import { thrown } from "../../src/components/thread/sdk-core/failures.ts"
 
 // The runtimes the built extension ships beside omo.js: the gateway store worker sidecar and the
 // thread SDK that runs on it. One build is shared by the whole file.
@@ -99,10 +105,16 @@ const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
   }
   return { exitCode: outcome, stderr: unexpectedStderr(stderr), stdout: stdout.trim() }
 }
+const fileRoots = []
 // #13965: the cold builds run once as setup, bounded by their progress and CPU use, not this hook's outer bound.
 beforeAll(() => fixture.warmBuilds({ reproduction: false }), BUILD_HOOK_OUTER_BOUND_MS)
 afterEach(fixture.cleanupTest)
-afterAll(fixture.cleanupFile)
+afterAll(async () => {
+  await Promise.all([
+    fixture.cleanupFile(),
+    ...fileRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  ])
+})
 
 describe("gateway store worker sidecar", () => {
   test("#given the built extension #when the store facade resolves its worker from the built omo.js location #then it starts the emitted sidecar and round-trips store operations", async () => {
@@ -212,6 +224,9 @@ const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "
 // slice that changes a set edits the list in the same commit, where its reviewer sees it.
 const { modules: STATIC_SET } = JSON.parse(readFileSync(STATIC_SET_PATH, "utf8"))
 
+let cachedRootStaticSet
+const rootStaticSet = () => (cachedRootStaticSet ??= staticModuleSet())
+
 /**
  * What a row's pins say of one built file: over its ceiling or not, how its kept modules differ from its list, and the
  * packages it inlines against the row's set (review 6076881626: every SDK runtime file has its own package pin).
@@ -219,7 +234,10 @@ const { modules: STATIC_SET } = JSON.parse(readFileSync(STATIC_SET_PATH, "utf8")
 async function pinFindings(row, outputPath, inputs, table = SDK_RUNTIME_FILES) {
   const bytes = Bun.file(outputPath).size
   const { definition, modules } = JSON.parse(readFileSync(staticSetPath(row), "utf8"))
-  const { set } = await staticModuleSet(undefined, { row, table })
+  const { set } =
+    row === SDK_RUNTIME_FILES[0] && table === SDK_RUNTIME_FILES
+      ? await rootStaticSet()
+      : await staticModuleSet(undefined, { row, table })
   return {
     file: row.name,
     overCeiling: bytes > row.ceiling ? `${bytes} bytes, over its ceiling of ${row.ceiling}` : null,
@@ -238,7 +256,55 @@ const pinned = (row) => ({
   packages: [...row.packages],
 })
 
+// #15857: the SDK runtime files import the chunks they share; a layout that copies them copies stamp.json and every
+// chunk it lists into the same runtime/omo-sdk directory.
+async function copySdkChunks(outputs, runtimeDir) {
+  const dir = dirname(sdkFile(outputs, "root"))
+  const stamp = join(dir, "stamp.json")
+  await cp(stamp, join(runtimeDir, "stamp.json"))
+  for (const chunk of sdkRuntimeChunkPaths(readFileSync(stamp, "utf8")).map((path) => basename(path)))
+    await cp(join(dir, chunk), join(runtimeDir, chunk))
+}
+
 describe("every SDK runtime file within its row's ceiling, shipping exactly its committed list", () => {
+  // #15857: the chunks the files share, together, against their own row: their bytes, and the modules they keep.
+  test("#given the built shared chunks #then they are within their row's ceiling and keep exactly its list", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const chunks = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) =>
+      join(dir, basename(path)),
+    )
+    const bytes = chunks.reduce((total, path) => total + Bun.file(path).size, 0)
+    const { definition, modules } = JSON.parse(readFileSync(staticSetPath(SDK_RUNTIME_CHUNKS), "utf8"))
+    const set = sharedChunkModuleSet(outputs.sdkRuntimeInputs[SDK_RUNTIME_CHUNKS.name])
+    expect({
+      chunks: chunks.length > 0,
+      overCeiling: bytes > SDK_RUNTIME_CHUNKS.ceiling ? `${bytes} bytes, over ${SDK_RUNTIME_CHUNKS.ceiling}` : null,
+      definition: definition === sharedChunkSetDefinition,
+      ...difference(set, modules),
+    }).toEqual({ chunks: true, overCeiling: null, definition: true, added: [], removed: [] })
+  })
+
+  // #15857, Windows: a built file reaches its chunks only by './' specifiers naming chunks its stamp.json lists, never a
+  // backslashed, absolute or file URL path that would not hold on another platform.
+  test("#given the built runtime files #then every relative import names a listed chunk by a './' specifier", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const listed = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) => basename(path))
+    const files = [
+      ...SDK_RUNTIME_FILES.map((row) => sdkFile(outputs, row.name)),
+      ...listed.map((name) => join(dir, name)),
+    ]
+    const offending = files.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']*)["']/g)]
+        .map(([, specifier]) => specifier)
+        .filter((specifier) => /^[./\\]|^file:|^[A-Za-z]:/.test(specifier))
+        .filter((specifier) => !(specifier.startsWith("./") && listed.includes(specifier.slice(2))))
+        .map((specifier) => `${basename(file)}: ${specifier}`),
+    )
+    expect(offending).toEqual([])
+  })
+
   for (const row of SDK_RUNTIME_FILES)
     test(`#given the built ${row.name} runtime file #then it is within its row's ceiling and ships exactly its row's kept list`, async () => {
       const outputs = await sharedOutputs()
@@ -263,81 +329,121 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   })
 
   test("#given the runtime entry #then the deferred modules are on no static import path", async () => {
-    const { reached } = await staticModuleSet()
-    expect(
-      reached.filter((path) => DEFERRED.some((part) => path.includes(part)) && !STATIC_SINCE_TRAIN_14.includes(path)),
-    ).toEqual([])
+    const { reached } = await rootStaticSet()
+    expect(reached.filter((path) => DEFERRED.some((part) => path.includes(part)))).toEqual([])
   })
 
-  // Two-way pin (design lane ruling): deferred by P1b's design, static on dev since train 14. Red when the remote-client
-  // runtime-file slice (omo#15190) defers them again, so this list is emptied and deleted, and red when any of them
-  // reaches the entry by another path than train 14's devices.list.
-  test("#given the runtime entry #then the listed thread-contract modules are static by train 14's devices.list and by no other path", async () => {
-    const { reached, entry, staticEdges } = await staticModuleSet()
-    expect(STATIC_SINCE_TRAIN_14.filter((path) => !reached.includes(path))).toEqual([])
-    // Every module the entry reaches by static edges when one module is taken out of the walk.
-    const reachedWithout = (skip) => {
-      const seen = new Set([entry])
-      const queue = [entry]
-      while (queue.length > 0)
-        for (const next of staticEdges[queue.shift()] ?? [])
-          if (next !== skip && !seen.has(next)) {
-            seen.add(next)
-            queue.push(next)
-          }
-      return seen
-    }
-    const chainTo = (target) => {
-      const parent = new Map([[entry, undefined]])
-      const queue = [entry]
-      while (queue.length > 0) {
-        const from = queue.shift()
-        for (const next of staticEdges[from] ?? [])
-          if (!parent.has(next)) {
-            parent.set(next, from)
-            queue.push(next)
-          }
-      }
-      const chain = []
-      for (let at = target; at !== undefined; at = parent.get(at)) chain.unshift(at)
-      return chain
-    }
-    expect(chainTo(STATIC_SINCE_TRAIN_14_CHAIN.at(-1))).toEqual(STATIC_SINCE_TRAIN_14_CHAIN)
-    const withoutListing = reachedWithout(TRAIN_14_LISTING)
-    expect(STATIC_SINCE_TRAIN_14.filter((path) => withoutListing.has(path))).toEqual([])
+  // #15576: no root call needs the cross-device send path at import (a thread call loads threads.js first, and delivery
+  // runs only from a thread call), so devices.list reaches the remote client's connection alone. This replaces the
+  // train-14 record (STATIC_SINCE_TRAIN_14) and the two named exceptions on its devices.list -> remote send edge, which
+  // leave the root with it: #15242's gateway adapter decode (518 B) and #15216's relay-transport target_retired refusal
+  // (966 B); measured per input at dev 92dd135163, both leave whole: 518 B and 966 B.
+  // The remote barrel reached the send path by three branches; each one is named with the far-end modules it brought, so a
+  // re-added edge fails with its own branch.
+  const REMOTE_BRANCHES = [
+    [
+      "(a) factories/client/sessions -> thread/control, relay-transport",
+      ["packages/omo-senpi/src/components/thread/remote/relay-transport.ts"],
+    ],
+    [
+      "(b) person-surface -> port/sessions-port -> port/device-service -> call-budget/call-deadline",
+      ["packages/omo-senpi/src/components/call-budget/call-deadline.ts"],
+    ],
+    [
+      "(c) relay-availability -> thread/remote/remote-ops -> outcome",
+      [
+        "packages/omo-senpi/src/components/thread/remote/remote-ops.ts",
+        "packages/omo-senpi/src/components/thread/remote/outcome.ts",
+      ],
+    ],
+  ]
+  test("#given the runtime entry #then no branch of the remote graph is on a static import path", async () => {
+    const { reached, set } = await rootStaticSet()
+    expect(
+      REMOTE_BRANCHES.flatMap(([branch, modules]) =>
+        modules
+          .filter((path) => reached.includes(path) || set.includes(path))
+          .map((path) => `${branch}: ${path} is on the root's static import path`),
+      ),
+    ).toEqual([])
+    const sendPath = (path) =>
+      path.includes("components/thread/remote/") ||
+      path.includes("components/thread/control/") ||
+      path.includes("components/call-budget/") ||
+      /components\/remote\/(index|sessions|person-surface|relay-availability|port\/[^/]+)\.ts$/.test(path)
+    expect(reached.filter(sendPath)).toEqual([])
+    expect(set).toContain("packages/omo-senpi/src/components/remote/device-connection.ts")
+  })
+})
+
+// Design amendment 36 (A1b #14996): the account calls' bodies are the account runtime file, so the root gains no account
+// body and no new keychain code; no runtime file ships a test helper (a test-support module or a test file).
+describe("the SDK's account runtime file and what every runtime file ships (A1b, amendment 36)", () => {
+  test("#given every runtime file's build #then none ships a test-support module or a test file", async () => {
+    const inputs = (await sharedOutputs()).sdkRuntimeInputs
+    const testModule = (path) => /(^|\/)test-support\/|\.test-support\.[cm]?[jt]sx?$|\.test\.[cm]?[jt]sx?$/.test(path)
+    expect(Object.fromEntries(Object.entries(inputs).map(([row, paths]) => [row, paths.filter(testModule)]))).toEqual(
+      Object.fromEntries(Object.keys(inputs).map((row) => [row, []])),
+    )
+  })
+
+  // The root's credential store (keystore -> darwin-backend) carried these 19 keychain-helper modules before A1b (t17
+  // 589691637f); A1b adds only test-preload.ts, the guard that refuses the real keychain under a test run, beside them.
+  // Any other keychain-helper module in the root is new keychain code there and fails (architecture contract, A1b review).
+  const ROOT_KEYCHAIN_HELPER = [
+    "access.ts",
+    "approval-cache.ts",
+    "client.ts",
+    "creator-handoff.ts",
+    "darwin-backend.ts",
+    "darwin-read.ts",
+    "darwin-store.ts",
+    "dedicated-store.ts",
+    "location.ts",
+    "migration.ts",
+    "owner-marker.ts",
+    "pin.ts",
+    "process-state.ts",
+    "prompt-lock.ts",
+    "recovery.ts",
+    "runtime-capabilities.ts",
+    "secrets-gate.ts",
+    "signature.ts",
+    "store-binding.ts",
+    "test-preload.ts",
+  ]
+
+  test("#given the root's build #then its keychain-helper modules are exactly the credential store's and the guard beside them", async () => {
+    const { root } = (await sharedOutputs()).sdkRuntimeInputs
+    const helper = root
+      .filter((path) => path.includes("account-core/src/keychain-helper/"))
+      .map((path) => path.split("account-core/src/keychain-helper/")[1])
+      .toSorted()
+    expect(helper).toEqual(ROOT_KEYCHAIN_HELPER)
+  })
+
+  // The root's CLI session already reaches memory-core (t17), so memfs is judged in enroll alone, which A1b once grew with it.
+  test("#given the root's and enroll's builds #then neither carries an account call's body or the custody log, enroll no memfs; the account file carries the bodies", async () => {
+    const { root, enroll, account } = (await sharedOutputs()).sdkRuntimeInputs
+    const body = (path) =>
+      /account-core\/src\/calls\/(custody-|forget|show|sign-in|sign-out|store)|omo-sdk\/root\/account-members/.test(
+        path,
+      )
+    const memfs = (path) => path.includes("memory-core/src/memfs/")
+    expect({ root: root.filter(body), enroll: enroll.filter((path) => body(path) || memfs(path)) }).toEqual({
+      root: [],
+      enroll: [],
+    })
+    expect(account.some((path) => path.includes("omo-sdk/root/account-members"))).toBe(true)
   })
 })
 
 describe("the SDK root's thread runtime file (P1c, #15031)", () => {
-  // Static on dev since train 14 and matched by the text predicate below only through its basename ('context' holds
-  // 'text'): a thread module the device list's static import of the remote client brings, not a thread text module.
-  // Owner: omo#15190, which defers it again and empties and deletes this list; the predicates themselves are unchanged.
-  const THREAD_TEXT_STATIC_SINCE_TRAIN_14 = ["packages/omo-senpi/src/components/thread/remote/context-tail.ts"]
-
   test("#given the root's build #then no module of the thread core is among its inputs, and its logger-port helper is", async () => {
     const { root } = (await sharedOutputs()).sdkRuntimeInputs
     expect(root.filter((path) => path.includes("components/thread/sdk-core/"))).toEqual([])
-    expect(
-      root
-        .filter((path) => /components\/thread\/.*text[^/]*\.ts$/.test(path))
-        .filter((path) => !THREAD_TEXT_STATIC_SINCE_TRAIN_14.includes(path)),
-    ).toEqual([])
+    expect(root.filter((path) => /components\/thread\/.*text[^/]*\.ts$/.test(path))).toEqual([])
     expect(root.some((path) => path.endsWith("components/omo-sdk/unexpected-port.ts"))).toBe(true)
-  })
-
-  test("#given the root's runtime entry #then the named thread module is static by train 14's devices.list and by no other path", async () => {
-    const { root } = (await sharedOutputs()).sdkRuntimeInputs
-    expect(THREAD_TEXT_STATIC_SINCE_TRAIN_14.filter((path) => !root.includes(path))).toEqual([])
-    const { entry, staticEdges } = await staticModuleSet()
-    const seen = new Set([entry])
-    const queue = [entry]
-    while (queue.length > 0)
-      for (const next of staticEdges[queue.shift()] ?? [])
-        if (next !== TRAIN_14_LISTING && !seen.has(next)) {
-          seen.add(next)
-          queue.push(next)
-        }
-    expect(THREAD_TEXT_STATIC_SINCE_TRAIN_14.filter((path) => seen.has(path))).toEqual([])
   })
 
   test("#given the thread file's build #then the thread core is among its inputs and the root's entry is not", async () => {
@@ -620,16 +726,22 @@ describe("thread SDK runtime", () => {
     ).toEqual([])
     const refused = Object.entries(answers).filter(([, outcome]) => outcome.code === "internal_error")
     expect(refused.filter(([, outcome]) => outcome.message !== threadClientRefusal)).toEqual([])
-    // Every member that reaches a host; the store-only members (extensions, warmDaemon) and release answer their own way.
+    // Every member that reaches a host, and handOver and setMetadata, whose refusal of their missing arguments renders a
+    // template that ships only in the thread client (#15812); the store-only members (extensions, warmDaemon) and release
+    // answer their own way. backlog (#15187) reads the session listing through the host before it touches the store.
     expect(refused.map(([key]) => key).sort()).toEqual([
+      "backlog",
       "close",
       "create",
+      "handOver",
       "interrupt",
       "list",
       "locate",
       "read",
       "rename",
+      "resume",
       "send",
+      "setMetadata",
       "set_model",
     ])
   }
@@ -704,16 +816,18 @@ describe("thread SDK runtime", () => {
 
 describe("omo SDK runtime", () => {
   test("#given the built omo SDK #when plain node imports it #then it exports createOmoSdk and answers typed reads with no engine", async () => {
-    // given: a signed-out store port and a state dir no device service listens on
+    // given: a home and a state dir no device service listens on; no call here reads a credential store
     const outputs = await sharedOutputs()
     expect(outputs.sdkRuntimeInputs.root.some((input) => input.endsWith("src/extension/omo-sdk.ts"))).toBe(true)
     const home = await mkdtemp(join(tmpdir(), "omo-sdk-built-"))
     perTestRoots.push(home)
+    // The config reads load their runtime file through the plugin manifest's import map, so the root runs in its layout.
+    const plugin = await pluginLayout(outputs)
     const probe = [
-      `const sdk = await import(${JSON.stringify(pathToFileURL(sdkFile(outputs, "root")).href)})`,
-      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
-      "const [devices, status, config] = [await omo.devices.list(), await omo.deviceService.status(), await omo.config.status()]",
-      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), devices: devices.kind === 'error' ? devices.error.code : devices.kind, status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
+      `const sdk = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
+      `const omo = sdk.createOmoSdk({ env: { HOME: ${JSON.stringify(home)}, OMO_DEVICE_SERVICE_STATE_DIR: ${JSON.stringify(join(home, "state"))} }, cwd: ${JSON.stringify(home)}, home: ${JSON.stringify(home)} })`,
+      "const [status, config] = [await omo.deviceService.status(), await omo.config.status()]",
+      "console.log(JSON.stringify({ exports: Object.keys(sdk).sort(), status: status.kind === 'ok' ? status.value.state : status.error.code, config: config.kind }))",
     ].join("\n")
 
     // when
@@ -731,8 +845,7 @@ describe("omo SDK runtime", () => {
     // then
     expect({ exitCode, stderr: unexpectedStderr(stderr) }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(stdout.trim())).toEqual({
-      exports: ["SDK_VERSION", "createOmoSdk"],
-      devices: "signed_out",
+      exports: ["SDK_VERSION", "createOmoSdk", "sshTarget"],
       status: "not_running",
       config: "ok",
     })
@@ -750,6 +863,7 @@ describe("omo SDK runtime", () => {
     await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
     await cp(outputs.gatewayStoreWorkerOutputPath, join(plugin, "extensions", "gateway-store-worker.mjs"))
     await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     const probe = [
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
@@ -785,8 +899,8 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(plugin)
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -902,8 +1016,12 @@ describe("omo SDK runtime", () => {
     perTestRoots.push(parent)
     const plugin = join(parent, "plugin")
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
-    await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
-    await cp(threadsFile, join(plugin, "runtime", "omo-sdk", "threads.js"))
+    for (const row of SDK_RUNTIME_FILES)
+      await cp(
+        row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
+        join(plugin, ...row.output.split("/")),
+      )
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
@@ -925,7 +1043,7 @@ describe("omo SDK runtime", () => {
     const probe = [
       `import { rename, writeFile, copyFile } from "node:fs/promises"`,
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
-      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))}, ports: { desktopLaunch: () => false, credentialStore: { read: async () => null } } })`,
+      `const root = createOmoSdk({ env: { HOME: ${JSON.stringify(plugin)} }, cwd: ${JSON.stringify(plugin)}, home: ${JSON.stringify(plugin)}, agentDir: ${JSON.stringify(join(plugin, "agent"))} })`,
       `const threads = ${JSON.stringify(threads)}`,
       "const answers = []",
       // A non-thread call, run where a step puts it (with the thread file absent, in the retry test: review 6076881626).
@@ -955,6 +1073,22 @@ describe("omo SDK runtime", () => {
   // No engine runs here, so a thread core that loaded reports the host unavailable.
   const LOADED = { code: "host_unavailable", reason: null, restart: null }
   const UNAVAILABLE = { code: "internal_error", reason: "runtime_file_unavailable", restart: true }
+
+  // Build the mismatched-stamp threads runtime once and share it across node and bun (read-only input to pluginLayout).
+  let mismatchedThreadsPromise
+  const mismatchedThreadsFile = () => {
+    mismatchedThreadsPromise ??= (async () => {
+      const other = await mkdtemp(join(tmpdir(), "omo-sdk-other-build-"))
+      fileRoots.push(other)
+      const file = join(other, "threads.js")
+      await buildRuntimeFile(rowNamed("threads"), file, {
+        ...omoSenpiBuildDefines(packageVersion),
+        OMO_SDK_RUNTIME_STAMP: "another-build",
+      })
+      return file
+    })()
+    return mismatchedThreadsPromise
+  }
 
   for (const runtime of ["node", "bun"]) {
     test(`#given the two built SDK files in a plugin layout #when ${runtime} runs a script #then an account call needs no thread file and a thread call loads it, never through the manifest above the package`, async () => {
@@ -997,13 +1131,7 @@ describe("omo SDK runtime", () => {
     // another (an in-place update while the process ran) is refused typed, and the refusal says to restart.
     test(`#given a root of one build and a thread file of another #when ${runtime} makes a thread call #then it answers runtime_file_mismatch and says to restart`, async () => {
       const outputs = await sharedOutputs()
-      const other = await mkdtemp(join(tmpdir(), "omo-sdk-other-build-"))
-      perTestRoots.push(other)
-      await buildRuntimeFile(rowNamed("threads"), join(other, "threads.js"), {
-        ...omoSenpiBuildDefines(packageVersion),
-        OMO_SDK_RUNTIME_STAMP: "another-build",
-      })
-      const plugin = await pluginLayout(outputs, join(other, "threads.js"))
+      const plugin = await pluginLayout(outputs, await mismatchedThreadsFile())
       expect(await runSteps(runtime, plugin, ["await ask()"])).toEqual({
         configs: [],
         answers: [{ code: "internal_error", reason: "runtime_file_mismatch", restart: true }],

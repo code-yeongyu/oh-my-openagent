@@ -114,7 +114,8 @@ describe("a delivery the engine-turn cap holds (senpi#7138)", () => {
     const output = await send("first prompt")
     expect(await awaitPromptStart(h.store(), output.details.result.delivery_id, 0)).toEqual({
       kind: "queued",
-      waiting_on: { kind: "engine_turn_cap", ...CAP },
+      // The cap's next_action is the answer's recovery field (contract row 30); its wording is prose, so only its presence is asserted.
+      waiting_on: { kind: "engine_turn_cap", ...CAP, next_action: expect.any(String) },
     })
   })
 

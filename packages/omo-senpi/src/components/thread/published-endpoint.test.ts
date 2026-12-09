@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { ENDPOINT_LIST_TIMEOUT_MS } from "./live-surface"
 import { publishedWorld } from "./published-endpoint-fixture"
+import { createThreadSdk } from "./sdk"
 import { useTestTimeout } from "../../../../../test-support/test-deadline"
 
 /** A listener process killed with SIGKILL never unlinks its socket file: connects to it are refused. */
@@ -30,6 +31,77 @@ async function world() {
   worlds.push(w)
   return w
 }
+
+test("all_scope lists a published holder with no claim file as unknown when it stops answering (#16025)", async () => {
+  const w = await world()
+  const target = await w.owner("a", "/another-workspace", "target", true)
+  await w.owner("spectator", undefined, "spectator")
+  w.setVerdict(target.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const list = await w.sdk.list({ all_scope: true })
+  expect(list).toMatchObject({ kind: "ok" })
+  if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+  expect(list.threads.find((row) => row.thread === "target")).toMatchObject({
+    state: "unknown",
+    liveness: { kind: "unknown", reason: "host_not_answering" },
+  })
+  expect(await w.send("target", { all_scope: true })).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_not_answering" } },
+  })
+  expect(await w.store.list()).toHaveLength(0)
+  expect(target.runtime.enqueueCalls).toHaveLength(0)
+})
+
+test("a stale dead host path never hides the current silent published holder (#16025)", async () => {
+  const w = await world()
+  const old = await w.owner("old", "/another-workspace", "target", true)
+  const current = await w.owner("current", "/another-workspace", "target", true)
+  await w.owner("spectator", undefined, "spectator")
+  w.setVerdict(old.socketPath, { alive: false, reason: "dead", paths: [old.sessionPath] })
+  w.setVerdict(current.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const list = await w.sdk.list({ all_scope: true })
+  expect(list).toMatchObject({ kind: "ok" })
+  if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+  expect(list.threads.find((row) => row.thread === "target")).toMatchObject({
+    state: "unknown",
+    liveness: { kind: "unknown", reason: "host_not_answering" },
+  })
+  expect(await w.send("target", { all_scope: true })).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_not_answering" } },
+  })
+  expect(await w.store.list()).toHaveLength(0)
+})
+
+test("a failed published-ownership query preserves the responsive hosts in an incomplete list (#16025)", async () => {
+  const w = await world()
+  await w.owner("live", "/another-workspace", "live", true)
+  const silent = await w.owner("silent", "/another-workspace", "silent", true)
+  w.setVerdict(silent.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const sdk = createThreadSdk({
+    agentDir: w.dir,
+    cwd: w.dir,
+    uid: 123,
+    user: "test",
+    host: w.surface,
+    store: {
+      ...w.store,
+      dispose: async () => undefined,
+      sessionsPublishedOn: async () => {
+        throw new Error("ownership query unreadable")
+      },
+    },
+  })
+  try {
+    const list = await sdk.list({ all_scope: true })
+    expect(list).toMatchObject({ kind: "ok", listing: "incomplete" })
+    if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+    expect(list.threads.some((row) => row.thread === "live")).toBe(true)
+    expect(list.threads.some((row) => row.thread === "silent")).toBe(false)
+  } finally {
+    await sdk.dispose()
+  }
+})
 
 test("registered exact-id tool send delivers without global discovery", async () => {
   useTestTimeout(15000)

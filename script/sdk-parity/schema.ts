@@ -52,6 +52,7 @@ export type FieldSchema = {
 }
 
 export type InputSchema = {
+  readonly formRequired?: readonly string[]
   readonly properties: Readonly<Record<string, FieldSchema>>
   readonly required: readonly string[]
 }
@@ -255,7 +256,8 @@ export function rowProblems(row: Row): string[] {
   }
   for (const tool of row.tool)
     for (const field of tool.reads)
-      if (!inputs.has(field)) problems.push(`${at}: tool ${tool.name} reads "${field}", which ${row.sdk} does not take`)
+      if (!inputs.has(field) && !inputs.has(row.projection[field] ?? ""))
+        problems.push(`${at}: tool ${tool.name} reads "${field}", which ${row.sdk} does not take`)
   return problems
 }
 

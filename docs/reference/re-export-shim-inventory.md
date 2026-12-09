@@ -10,7 +10,7 @@ Generated command:
 git ls-files packages/omo-opencode/src packages/omo-codex/src | grep '\.ts$' | sort | xargs awk 'FNR==1 && /^export (\*|\{).*from ["'"'"']@oh-my-opencode\// { print FILENAME }'
 ```
 
-Snapshot date: 2026-08-31. Total shim exports found: 230.
+Snapshot date: 2026-08-31. Total shim exports found: 228.
 
 ## Aggregate By Target Package
 
@@ -21,7 +21,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 230.
 | `@oh-my-opencode/claude-code-compat-core` | 14 |
 | `@oh-my-opencode/delegate-core` | 1 |
 | `@oh-my-opencode/hashline-core` | 10 |
-| `@oh-my-opencode/mcp-client-core` | 21 |
+| `@oh-my-opencode/mcp-client-core` | 20 |
 | `@oh-my-opencode/model-core` | 6 |
 | `@oh-my-opencode/omo-codex` | 41 |
 | `@oh-my-opencode/openclaw-core` | 22 |
@@ -107,7 +107,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 230.
 | `packages/omo-opencode/src/features/mcp-oauth/step-up.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/mcp-oauth/storage.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/index.ts` | `@oh-my-opencode/skills-loader-core` |
-| `packages/omo-opencode/src/features/opencode-runtime-skills/runtime-skill-config.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/skill-markdown.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/source-server.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/allowed-tools-parser.ts` | `@oh-my-opencode/skills-loader-core` |
@@ -137,7 +136,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 230.
 | `packages/omo-opencode/src/features/skill-mcp-manager/http-client.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/skill-mcp-manager/index.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/skill-mcp-manager/manager.ts` | `@oh-my-opencode/mcp-client-core` |
-| `packages/omo-opencode/src/features/skill-mcp-manager/oauth-handler.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/skill-mcp-manager/stdio-client.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/skill-mcp-manager/types.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/team-mode/member-parser.ts` | `@oh-my-opencode/team-core` |

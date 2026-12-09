@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolve } from "node:path"
 
 import {
@@ -85,7 +85,7 @@ export async function runOnboardingScan(
   const startedAt = performance.now()
   const send = (body: EventBody): void =>
     emit({ scanId: options.scanId, ...body, elapsedMs: Math.round(performance.now() - startedAt) })
-  const home = environment.home ?? homedir()
+  const home = environment.home ?? userHomeDir()
   const env = environment.env ?? process.env
   const agentDir = environment.agentDir ?? canonicalAgentDir(env, home)
   const results: SetupStageResult[] = []
@@ -164,7 +164,7 @@ export async function onboardingHistorySummary(
   budgetMs: number = ONBOARDING_HISTORY_BUDGET_MS,
 ): Promise<string | undefined> {
   const options: SessionHistoryOptions = {
-    homeDir: environment.home ?? homedir(),
+    homeDir: environment.home ?? userHomeDir(),
     env: environment.env ?? process.env,
     ...environment.sessionHistory,
   }

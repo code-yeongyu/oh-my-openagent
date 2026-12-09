@@ -12,16 +12,12 @@ import type { SyncOperationAuthority } from "../memory-core/src/sync/operation-a
 import { syncRequestHeaders } from "../memory-core/src/sync/contract-version"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 
-import { signInHint } from "../omo-opencode/src/cli/service-auth/accounts-gate"
-import {
-  type CredentialStore,
-  createCredentialStore,
-  INTERACTIVE_READ_WAIT,
-} from "../omo-opencode/src/cli/service-auth/keystore"
-import { type LiveDevice, listLiveDevices } from "../omo-opencode/src/cli/service-auth/devices"
-import { ApiRefusal, type Credentials, serviceOrigin, SignInError } from "../omo-opencode/src/cli/service-auth/protocol"
-import { createSession } from "../omo-opencode/src/cli/service-auth/session"
-import { retireSyncPinOnDiscard } from "../omo-opencode/src/cli/service-auth/sync-pin-retire"
+import { signInHint } from "../account-core/src/accounts-gate"
+import { type CredentialStore, createCredentialStore, INTERACTIVE_READ_WAIT } from "../account-core/src/keystore"
+import { type LiveDevice, listLiveDevices } from "../account-core/src/devices"
+import { ApiRefusal, type Credentials, serviceOrigin, SignInError } from "../account-core/src/protocol"
+import { createSession } from "../account-core/src/session"
+import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
 
 export interface SyncContext {
   readonly account: string
@@ -38,6 +34,8 @@ export interface SyncContext {
   readonly authority: SyncOperationAuthority
   /** The account's live devices, through the same read `omo account devices` uses. */
   readonly listDevices?: () => Promise<readonly LiveDevice[]>
+  /** The signed-in account's email (#13265), or undefined when the service does not say. */
+  readonly accountEmail?: () => Promise<string | undefined>
   /** The pin directory's files; this device's own files under `pinDir` unless given. */
   readonly files?: SyncPinFiles
 }
@@ -166,5 +164,6 @@ export async function signedInSyncContext(options: SyncContextOptions): Promise<
     pairing: createPairingHttp(http),
     authority,
     listDevices: () => listLiveDevices({ accessToken: token, request: session.request }),
+    accountEmail: () => session.accountEmail(),
   }
 }

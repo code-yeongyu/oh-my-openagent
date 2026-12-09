@@ -159,8 +159,6 @@
     "packages/memory-core/src/sync/crypto/vendor/sync-format/object.ts": ["OBJECT_MAGIC"],
     // pre-existing at origin dev 4686e425b5: unused export(s) verifySnapshot
     "packages/memory-core/src/sync/crypto/vendor/sync-format/snapshot.ts": ["verifySnapshot"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) PLAINTEXT_LIMIT
-    "packages/memory-core/src/sync/crypto/vendor/sync-format/stream.ts": ["PLAINTEXT_LIMIT"],
     // pre-existing at origin dev 4686e425b5: unused export(s) createHttpTransport, SyncHttpError, SyncEngine
     // A3 recovery-phrase stack (#13335): readServiceFloor, SYNC_CAPABILITIES and SYNC_CONTRACT_VERSION are re-exported here with no importer yet (the host wires readServiceFloor in #13646)
     "packages/memory-core/src/sync/engine/index.ts": ["createHttpTransport", "SyncHttpError", "SyncEngine", "readServiceFloor", "SYNC_CAPABILITIES", "SYNC_CONTRACT_VERSION"],

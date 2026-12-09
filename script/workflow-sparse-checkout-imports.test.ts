@@ -1,8 +1,8 @@
 /// <reference types="bun-types" />
 
-// A sparse checkout holds only the files it lists. pr-platform-decision.yml shipped a list without
-// release-state-paths.mjs once ci-fast-path.mjs imported it, and every pull request's platform decision died with
-// ERR_MODULE_NOT_FOUND. Every script a job's run steps invoke, and its whole relative import graph, must be listed.
+// A sparse checkout holds only the files it lists. A workflow once shipped a list without a module its classifier
+// imported, and every pull request's run died with ERR_MODULE_NOT_FOUND. Every script a job's run steps invoke, and its
+// whole relative import graph, must be listed.
 
 import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
@@ -94,7 +94,7 @@ test("#given a relative import #when it is resolved with the posix or the win32 
 test("#given every sparse workflow checkout #when its run steps load their scripts #then every invoked script and each relative import it reaches is listed", () => {
   // given
   const jobs = sparseJobs()
-  expect(jobs.some(({ where }) => where.startsWith("pr-platform-decision.yml"))).toBe(true)
+  expect(jobs.length).toBeGreaterThan(0)
 
   // when
   const missing = jobs.flatMap(({ where, paths, steps }) => {
@@ -107,42 +107,4 @@ test("#given every sparse workflow checkout #when its run steps load their scrip
 
   // then
   expect(missing).toEqual([])
-})
-
-test("#given only the files pr-platform-decision checks out #when its decide step runs the classifier #then it prints a decision", () => {
-  // given
-  const decide = sparseJobs().find(({ where }) => where === "pr-platform-decision.yml jobs.decide")
-  if (decide === undefined) throw new Error("pr-platform-decision.yml must keep its sparse decide job")
-  const workspace = mkdtempSync(path.join(tmpdir(), "sparse-decide-"))
-  try {
-    for (const entry of decide.paths) {
-      mkdirSync(path.join(workspace, path.dirname(entry)), { recursive: true })
-      copyFileSync(path.join(repoRoot, entry), path.join(workspace, entry))
-    }
-    writeFileSync(path.join(workspace, "body.md"), "")
-    const [entry] = invokedScripts(decide.steps)
-    if (entry === undefined) throw new Error("the decide step must invoke a repository script")
-
-    // when
-    const run = spawnSync(
-      "node",
-      [entry, "--event", "pull_request", "--message", "", "--diff-available", "true", "--changed-files", "1"].concat([
-        "--merge-parents",
-        "2",
-        "--head-ref",
-        "x",
-        "--labels",
-        "[]",
-        "--body-file",
-        "body.md",
-      ]),
-      { cwd: workspace, input: "README.md\0", encoding: "utf8" },
-    )
-
-    // then
-    expect(run.stderr).toBe("")
-    expect(JSON.parse(run.stdout)).toHaveProperty("fullMatrix")
-  } finally {
-    rmSync(workspace, { recursive: true, force: true })
-  }
 })

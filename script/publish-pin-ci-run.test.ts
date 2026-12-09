@@ -2,11 +2,13 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { removeTreeSync } from "../test-support/remove-tree"
 import { CI_YML_PATH, YQ_TO_JSON } from "./fixtures/publish-ci-validation"
 import { createGitOrigin, type GitOrigin } from "./fixtures/publish-gate-reuse-origin"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Release contract (#15094): a pinned release owns the CI run its gate waits on. ci.yml keeps only the newest pending
@@ -75,17 +77,9 @@ const GH_STUB = [
   "",
 ].join("\n")
 
-const fixtureRoot = mkdtempSync(join(tmpdir(), "publish-pin-ci-origin-"))
+let fixtureRoot: string | undefined
 let fixture: GitOrigin
-beforeAll(() => {
-  fixture = createGitOrigin(fixtureRoot)
-}, 4 * TEST_TIMEOUT_MS)
-afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }))
-
 const scratch: string[] = []
-afterEach(() => {
-  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
-})
 
 interface Pin {
   readonly pin: string
@@ -165,7 +159,6 @@ function pinCi(input: Pin): Outcome {
     SOURCE_SHA: input.pin,
     SOURCE_SHA_LOWER: input.pin.toLowerCase(),
     LAZYCODEX_ONLY: "false",
-    CI_BASIS_RECEIPT: "",
     PREPARED_RELEASE_SHA: "",
     CI_YML: join(root, "ci.yml"),
     GITHUB_RUN_ID: "900",
@@ -212,7 +205,7 @@ function unpinCi(after: Outcome, input: Cleanup) {
   }
 }
 
-describe("publish.yml pin-ci (#15094)", () => {
+describe("publish.yml pin-ci wiring (#15094)", () => {
   test("#given ci.yml #then its concurrency group is keyed by the ref and it accepts a dispatch", () => {
     expect(ci.concurrency?.group).toContain("github.ref")
     expect(Object.keys(ci.on)).toContain("workflow_dispatch")
@@ -223,6 +216,24 @@ describe("publish.yml pin-ci (#15094)", () => {
     expect(publish.jobs["unpin-ci"]?.needs).toEqual(expect.arrayContaining(["pin-ci", "gate-reuse"]))
     expect(publish.jobs["unpin-ci"]?.if).toContain("always()")
     expect(publish.jobs["unpin-ci"]?.if).toContain("needs.pin-ci.outputs.ref_owned == 'true'")
+  })
+})
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
+  beforeAll(() => {
+    fixtureRoot = mkdtempSync(join(tmpdir(), "publish-pin-ci-origin-"))
+    fixture = createGitOrigin(fixtureRoot)
+  }, 4 * TEST_TIMEOUT_MS)
+
+  afterAll(() => {
+    if (fixtureRoot !== undefined) {
+      removeTreeSync(fixtureRoot, { maxRetries: 10, retryDelay: 200 })
+      fixtureRoot = undefined
+    }
+  })
+
+  afterEach(() => {
+    for (const dir of scratch.splice(0)) removeTreeSync(dir, { maxRetries: 10, retryDelay: 200 })
   })
 
   test("#when the pin is admitted #then this attempt's own ref is created, CI is dispatched there and the returned run recorded", () => {

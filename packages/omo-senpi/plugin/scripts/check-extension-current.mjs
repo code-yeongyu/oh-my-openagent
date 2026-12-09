@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import { artifactsMatch } from "./build-artifact.mjs"
 import {
@@ -14,9 +14,11 @@ import {
   GATEWAY_STORE_WORKER_NAME,
   memorySyncAssetSources,
   resolveOutputs,
+  sdkRuntimeStampPath,
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-core.mjs"
 import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
  * Compares the current outputs against an independent reproduction of the build. By default the
@@ -46,6 +48,7 @@ export async function checkExtensionCurrent(options = {}) {
     sessionHistoryOutput,
     recallStoreOutput,
     deviceServiceOutput,
+    claudeCodeOutput,
     telemetryPosthogOutput,
     telemetryOtlpOutput,
     memorySyncOutput,
@@ -91,6 +94,7 @@ export async function checkExtensionCurrent(options = {}) {
   const currentSessionHistory = await readBuiltEntry(sessionHistoryOutput)
   const currentRecallStore = await readBuiltEntry(recallStoreOutput)
   const currentDeviceService = await readBuiltEntry(deviceServiceOutput)
+  const currentClaudeCode = await readBuiltEntry(claudeCodeOutput)
   const currentTelemetryPosthog = await readBuiltEntry(telemetryPosthogOutput)
   const currentTelemetryOtlp = await readBuiltEntry(telemetryOtlpOutput)
   const currentThreadClient = await readBuiltEntry(threadClientOutput)
@@ -118,6 +122,7 @@ export async function checkExtensionCurrent(options = {}) {
   if (currentSessionHistory === undefined) return { ok: false, reason: "missing-output", output: sessionHistoryOutput }
   if (currentRecallStore === undefined) return { ok: false, reason: "missing-output", output: recallStoreOutput }
   if (currentDeviceService === undefined) return { ok: false, reason: "missing-output", output: deviceServiceOutput }
+  if (currentClaudeCode === undefined) return { ok: false, reason: "missing-output", output: claudeCodeOutput }
   if (currentTelemetryPosthog === undefined)
     return { ok: false, reason: "missing-output", output: telemetryPosthogOutput }
   if (currentTelemetryOtlp === undefined) return { ok: false, reason: "missing-output", output: telemetryOtlpOutput }
@@ -174,6 +179,7 @@ export async function checkExtensionCurrent(options = {}) {
     sessionHistoryOutputPath: join(tempRoot, "omo-session-history.js"),
     recallStoreOutputPath: join(tempRoot, "omo-recall-store.js"),
     deviceServiceOutputPath: join(tempRoot, "omo-device-service.js"),
+    claudeCodeOutputPath: join(tempRoot, "omo-claude-code.js"),
     telemetryPosthogOutputPath: join(tempRoot, "omo-telemetry-posthog.js"),
     telemetryOtlpOutputPath: join(tempRoot, "omo-telemetry-otlp.js"),
     memorySyncOutputPath: join(tempRoot, "omo-memory-sync.js"),
@@ -211,6 +217,7 @@ export async function checkExtensionCurrent(options = {}) {
       [currentSessionHistory, expected.sessionHistoryOutputPath, sessionHistoryOutput],
       [currentRecallStore, expected.recallStoreOutputPath, recallStoreOutput],
       [currentDeviceService, expected.deviceServiceOutputPath, deviceServiceOutput],
+      [currentClaudeCode, expected.claudeCodeOutputPath, claudeCodeOutput],
       [currentTelemetryPosthog, expected.telemetryPosthogOutputPath, telemetryPosthogOutput],
       [currentTelemetryOtlp, expected.telemetryOtlpOutputPath, telemetryOtlpOutput],
       [currentMemorySync, expected.memorySyncOutputPath, memorySyncOutput],
@@ -271,6 +278,23 @@ export async function sdkRuntimeFilesCurrent(current, expected) {
     if (!artifactsMatch(text, await readFile(expected[name], "utf8")))
       return { ok: false, reason: "stale-output", output: path }
   }
+  const stamp = sdkRuntimeStampPath(current)
+  const stampText = await readBuiltEntry(stamp)
+  if (stampText === undefined) return { ok: false, reason: "missing-output", output: stamp }
+  const expectedStamp = await readFile(sdkRuntimeStampPath(expected), "utf8")
+  if (stampText !== expectedStamp) return { ok: false, reason: "stale-output", output: stamp }
+  // The chunks the files share (#15857): each one the reproduction's stamp.json lists, and no other chunk file.
+  const currentDir = dirname(stamp)
+  const expectedDir = dirname(sdkRuntimeStampPath(expected))
+  const chunks = sdkRuntimeChunkPaths(expectedStamp).map((path) => basename(path))
+  for (const name of chunks) {
+    const text = await readBuiltEntry(join(currentDir, name))
+    if (text === undefined) return { ok: false, reason: "missing-output", output: join(currentDir, name) }
+    if (!artifactsMatch(text, await readFile(join(expectedDir, name), "utf8")))
+      return { ok: false, reason: "stale-output", output: join(currentDir, name) }
+  }
+  const stray = (await readdir(currentDir)).find((name) => SDK_RUNTIME_CHUNK_FILE.test(name) && !chunks.includes(name))
+  if (stray !== undefined) return { ok: false, reason: "stale-output", output: join(currentDir, stray) }
   return { ok: true }
 }
 

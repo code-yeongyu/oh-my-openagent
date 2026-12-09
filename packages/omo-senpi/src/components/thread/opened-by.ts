@@ -15,13 +15,25 @@ export const METADATA_CONTEXT_KEY = "metadata"
 
 export type OpenedBy = { readonly thread: string; readonly device: string }
 
-/** The `open_session` context a create sends on either leg: its initial skills, opener and metadata, each when present. */
+/**
+ * The `open_session.context` label that tells the engine nobody answers this session's prompts (#14649): a tool call the
+ * session's permission preset would ask about is refused with a reason the model reads, instead of waiting on a dialog
+ * no client shows. thread_create sets it on every session it opens, on this device and on another one.
+ */
+const REFUSE_APPROVALS_CONTEXT = { approvals: "refuse" } as const
+
+/**
+ * The `open_session` context a create sends on either leg: its initial skills, opener, metadata and the refuse-approvals
+ * label, each when present.
+ */
 export function openContext(
   initialSkills: readonly string[] | undefined,
   openedBy: OpenedBy | undefined,
   metadata?: unknown,
+  refuseApprovals?: boolean,
 ): { readonly context: Record<string, string> } | Record<string, never> {
   const context: Record<string, string> = {}
+  if (refuseApprovals === true) Object.assign(context, REFUSE_APPROVALS_CONTEXT)
   if (initialSkills !== undefined && initialSkills.length > 0)
     context[INITIAL_SKILLS_CONTEXT_KEY] = JSON.stringify(initialSkills)
   if (openedBy !== undefined)
@@ -54,11 +66,15 @@ function openedByFrom(value: unknown): OpenedBy | undefined {
 }
 
 type SessionView = {
-  readonly sessionManager?: { readonly getEntries?: () => readonly unknown[]; readonly getSessionId?: () => string }
+  readonly sessionManager?: {
+    readonly getEntries?: () => Promise<readonly unknown[]>
+    readonly getSessionId?: () => string
+  }
 }
 
-function persisted(eventCtx: SessionView | undefined): OpenedBy | undefined {
-  const entries = eventCtx?.sessionManager?.getEntries?.() ?? []
+/** senpi 2026.12.1-2 (#7942) refuses a synchronous read: session bodies stay on disk, so the entries are awaited. */
+async function persisted(eventCtx: SessionView | undefined): Promise<OpenedBy | undefined> {
+  const entries = (await eventCtx?.sessionManager?.getEntries?.()) ?? []
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index] as { readonly type?: unknown; readonly customType?: unknown; readonly data?: unknown }
     if (entry?.type === "custom" && entry.customType === OPENED_BY_ENTRY) return openedByFrom(entry.data)
@@ -89,7 +105,7 @@ export function registerOpenedBy(pi: SenpiExtensionAPI, deps: OpenedByDeps): voi
   pi.on("session_start", async (_event, eventCtx) => {
     const view = eventCtx as SessionView | undefined
     const own = view?.sessionManager?.getSessionId?.()
-    const kept = persisted(view)
+    const kept = await persisted(view)
     const context = pi.sessionContext as Readonly<Record<string, unknown>> | undefined
     const opener = kept ?? openedByFrom(context?.[OPENED_BY_CONTEXT_KEY])
     if (own !== undefined) await keepMetadata(deps, own, context?.[METADATA_CONTEXT_KEY], opener?.thread)

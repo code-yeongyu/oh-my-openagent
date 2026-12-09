@@ -5,6 +5,7 @@ export type AdoptionResult = { adopted: boolean; copied: string[]; backfilled: s
 export const AGENT_DIR_ENV_NAMES: string[]
 export const ADOPTION_MARKER: string
 export const ADOPTED_STATE_FILES: string[]
+export function userHomeDir(env?: Env, platform?: NodeJS.Platform): string
 export function runtimeHome(env?: Env): string
 export function canonicalAgentDir(env?: Env, home?: string): string
 export function defaultAgentDir(home: string): string

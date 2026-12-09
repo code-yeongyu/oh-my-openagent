@@ -1,5 +1,4 @@
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 
 import { OMO_BRAND_LOGO } from "../../../omo-native/bin/lib/brand-logo.generated.js"
@@ -15,19 +14,20 @@ import { LAUNCHER_CMD_SHIM, LAUNCHER_HEADER, launcherCmdOwnership, launcherOwner
 
 export interface LocalLauncherOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
-  readonly homeDir?: string
   readonly pluginPath: string
   readonly senpiCliPath: string
   readonly version?: string
   readonly platform?: NodeJS.Platform
 }
 
-export function localLauncherPath(homeDir: string = homedir()): string {
+// Every launcher path takes the home from its caller: the installer resolved it once, and a default here would let a
+// caller that forgot it write or delete the real home's launcher (#13253).
+export function localLauncherPath(homeDir: string): string {
   return join(homeDir, ".local", "bin", "omo")
 }
 
 /** Windows cannot execute an extensionless shebang script, so it gets a resolvable wrapper. */
-export function localLauncherCmdPath(homeDir: string = homedir()): string {
+export function localLauncherCmdPath(homeDir: string): string {
   return join(homeDir, ".local", "bin", "omo.cmd")
 }
 
@@ -38,7 +38,7 @@ function releaseChannel(version: string | undefined): "beta" | "latest" {
 
 export function renderLocalLauncher(options: LocalLauncherOptions): string {
   const channel = releaseChannel(options.version)
-  const updateCommand = channel === "beta" ? "bun add -g omo-ai@beta" : "bun add -g omo-ai"
+  const updateCommand = channel === "beta" ? "bun add -g --trust omo-ai@beta" : "bun add -g --trust omo-ai"
   const brand = {
     name: "OmO",
     logo: OMO_BRAND_LOGO,
@@ -113,7 +113,7 @@ child.on("close", (code, signal) => {
  * compiled omo, another install's launcher or a symlink there is left alone and `undefined` is returned. On Windows
  * the `omo.cmd` wrapper is written beside it, never over a wrapper the installer did not write.
  */
-export function installLocalLauncher(options: LocalLauncherOptions): string | undefined {
+export function installLocalLauncher(options: LocalLauncherOptions & { readonly homeDir: string }): string | undefined {
   const path = localLauncherPath(options.homeDir)
   if (launcherOwnership(path).kind === "foreign") return undefined
 
@@ -128,7 +128,7 @@ export function installLocalLauncher(options: LocalLauncherOptions): string | un
 }
 
 /** Removes the launcher and its `omo.cmd` wrapper, but only files this installer wrote. */
-export function uninstallLocalLauncher(homeDir: string = homedir()): boolean {
+export function uninstallLocalLauncher(homeDir: string): boolean {
   const path = resolve(localLauncherPath(homeDir))
   if (launcherOwnership(path).kind !== "owned") return false
 
