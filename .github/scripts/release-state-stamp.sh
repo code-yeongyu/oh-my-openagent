@@ -59,7 +59,8 @@ apply_release_stamp() {
   # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
   bun script/build-remote-sdk.ts
   # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
-  # writer, so pull requests never regenerate them. A landing on a newer base rebuilds them there (--select-regenerated).
+  # writer, so pull requests never regenerate them. A landing on a newer base restores the published stamp's bytes
+  # afterwards (publish.yml), so they never describe unreleased config from that base.
   bun script/build-schema.ts assets
   # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
   # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464).

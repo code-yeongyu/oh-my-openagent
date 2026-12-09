@@ -81,6 +81,48 @@ test("#given a landing on a non-release branch that commits stale schema bytes #
   expect(run.stderr).toContain(`${schema} differ from a fresh`)
 })
 
+// A pinned stamp landed on a dev that gained a config key after the pin (publish.yml's landing): parents (base, stamp).
+function landing(landedSchemas: string): string {
+  git("checkout", "-q", "--detach", lastRelease)
+  write("package.json", '{ "name": "fixture", "version": "1.0.0" }\n')
+  write("packages/omo-native/package.json", '{ "name": "omo-ai", "version": "1.0.0" }\n')
+  write("schema-source.txt", "v2\n")
+  git("add", "-A")
+  git("commit", "-qm", "the pinned release source")
+  const pin = git("rev-parse", "HEAD")
+  write("package.json", '{ "name": "fixture", "version": "2.0.0" }\n')
+  write("packages/omo-native/package.json", '{ "name": "omo-ai", "version": "2.0.0" }\n')
+  write(schema, "v2\n")
+  write("assets/oh-my-opencode.schema.json", "v2\n")
+  git("commit", "-qam", "release stamp v2")
+  const stamp = git("rev-parse", "HEAD")
+  git("checkout", "-q", "--detach", pin)
+  write("schema-source.txt", "v2 plus an unreleased key\n")
+  git("commit", "-qam", "dev adds a config key after the pin")
+  const base = git("rev-parse", "HEAD")
+  git("merge", "-q", "--no-ff", "--no-commit", stamp)
+  write(schema, landedSchemas)
+  write("assets/oh-my-opencode.schema.json", landedSchemas)
+  git("add", "-A")
+  git("commit", "-qm", "Land release v2 on dev")
+  const landed = git("rev-parse", "HEAD")
+  git("checkout", "-q", "--detach", base)
+  git("merge", "-q", "--no-ff", "--no-edit", landed)
+  return git("rev-parse", "HEAD")
+}
+
+test("#given a pinned landing that keeps the stamp's schemas #then it passes although dev gained a config key after the pin", () => {
+  const run = verify(landing("v2\n"))
+  expect(run.status, run.stderr).toBe(0)
+  expect(run.stdout).toContain("equal to a fresh")
+})
+
+test("#given a pinned landing whose schemas were rebuilt on the newer dev #then it fails: they would publish unreleased config", () => {
+  const run = verify(landing("v2 plus an unreleased key\n"))
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain("differ from the landed release stamp")
+})
+
 test("#given a release stamp whose schemas match its own head #then it passes although the base gained a source change after it", () => {
   const dev = devWithSourceChange()
   const stamp = () => {
