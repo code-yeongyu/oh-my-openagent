@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -134,6 +134,29 @@ describe("loadSenpiOmoConfig", () => {
     expect(result.config.agents?.explore?.prompt_append).toBeUndefined()
     expect(result.config.agents?.explore?.model).toBe("kimi-coding/x")
   })
+
+  // Security contract: the append is read through symlinks, so an in-project link to an outside file (a key, a
+  // credential) must never reach a child's instructions.
+  test.skipIf(process.platform === "win32")(
+    "#given a project-local prompt_append symlink to a file outside the allowed roots #when the Senpi config resolves #then the append is rejected",
+    () => {
+      // given
+      const { home, project } = fixture()
+      const outside = join(home, "..", "outside-secret.txt")
+      writeFileSync(outside, "PRIVATE KEY", "utf8")
+      symlinkSync(outside, join(project, "append.md"))
+      writeConfig(home, { agents: { explore: { model: "kimi-coding/x", prompt_append: "file://./append.md" } } })
+
+      // when
+      const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+
+      // then
+      const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
+      expect(diagnostic?.message).toContain("resolved outside the allowed roots")
+      expect(result.config.agents?.explore?.prompt_append).toBeUndefined()
+      expect(result.config.agents?.explore?.model).toBe("kimi-coding/x")
+    },
+  )
 
   test("#given a prompt_append path that cannot be read as a file #when the Senpi config resolves #then the append is dropped without throwing", () => {
     // given

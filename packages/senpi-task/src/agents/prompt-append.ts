@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
 import { isAbsolute, join, relative, resolve } from "node:path"
+import { isPathInside } from "@oh-my-opencode/utils/path-containment"
 
 type PromptAppendRoots = {
   readonly projectDir: string
@@ -40,6 +41,12 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
 
   if (!existsSync(filePath)) {
     return { ok: false, reason: "missing_file", targetPath: filePath }
+  }
+
+  // The read follows symlinks, so the file must be inside an allowed root after resolving them too: a
+  // project-local link to an outside file passes the lexical check above.
+  if (!isCanonicallyWithinAllowedPaths(filePath, roots)) {
+    return { ok: false, reason: "path_rejected", targetPath: filePath }
   }
 
   try {
@@ -110,6 +117,17 @@ function isWithinAllowedPaths(filePath: string, roots: PromptAppendRoots): boole
     isWithin(join(roots.homeDir, ".omo"), filePath) ||
     isWithin(join(roots.homeDir, ".senpi"), filePath)
   )
+}
+
+function isCanonicallyWithinAllowedPaths(filePath: string, roots: PromptAppendRoots): boolean {
+  return [roots.projectDir, join(roots.homeDir, ".omo"), join(roots.homeDir, ".senpi")].some((root) => {
+    try {
+      return isPathInside(filePath, root)
+    } catch {
+      // isPathInside realpaths both sides; a root that does not exist contains nothing.
+      return false
+    }
+  })
 }
 
 function isWithin(directory: string, target: string): boolean {
