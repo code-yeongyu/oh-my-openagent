@@ -1,3 +1,20 @@
+## 2026-11-25 - set_model outcomes: applied, after compaction, not applied (#14997)
+
+`control/operations.ts` `setModelOn` decides the outcome from the holder's `get_state` read after `set_model` settles (`settleModelSwitch`): the selected model in effect is `applied` (a thinking suffix is then applied and confirmed in a second read); `pendingModelSwitch` naming the selected model is `after_compaction`, and no level is sent while the old model runs (the engine's held switch carries none, senpi#7468); a state naming neither is `not_applied` with a closed `details.reason`: `unchanged` or `changed_elsewhere` with a suffix, whose state is read before the switch for the rollback, `not_compared` for a plain switch, which reads none (new code in `THREAD_ERROR_CODES`, `REMOTE_CODES` and the omo SDK code registry); an unreadable state is `idempotency_uncertain` with the new optional `uncertain: true` on `ThreadToolFailure`. `partial_commit` comes only from a refused level after the model was read in effect, with `details.partial`. `SessionModelState` gains `pendingModel`. Every switch carries an effect id derived from the caller and key (`modelSwitchEffectId`), which the engine's effect ledger replays; `thread_set_model` joins `thread_create` in `RETRIES_UNCERTAIN`, so an uncertain answer under a key runs again instead of replaying.
+
+## 2026-12-05 - thread_archive answers a not-live thread like every control (#16338)
+
+`thread_archive` for a thread no engine holds now returns the shared not-live
+refusal, so the answer no longer depends on which device holds the thread.
+
+## 2026-10-25 - Observe terminal task record failures (#11274)
+
+The task adapter forwards atomic spawn-failure persistence through its completion and mutation-observation layers, delivering one terminal edge and preserving notification bookkeeping away from the held target.
+
+## 2026-10-21 - Cancelled facts extraction releases its queue claim (#10813)
+
+The cancellation branch in `components/memory/facts-runner.ts` now releases the run's own batch claim after abandonment, just as normal finalization does. A newly bound session can retry the retained input on its first eligible settle instead of waiting for stale-claim expiry. The queued input and failure ledger remain untouched by cancellation; crash recovery still requires expiry before taking another owner's claim.
+
 ## 2026-12-05 - Independent application-topic replay (#16229)
 
 Stopping a subscriber closes only its own watcher. No registration file is created or taken over; the existing principal checks and service proof remain in force.
