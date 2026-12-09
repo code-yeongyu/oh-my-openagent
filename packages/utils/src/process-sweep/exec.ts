@@ -64,7 +64,9 @@ function createWindowsKiller(): ProcessKiller {
 
 function taskkillTree(pid: number, force: boolean): Promise<void> {
   const args = windowsTaskkillArgs(pid, force)
-  return args.length === 0 ? Promise.resolve() : execFileVoid("taskkill.exe", args)
+  if (args.length > 0) return execFileVoid("taskkill.exe", args)
+  if (!defaultIsProcessAlive(pid)) return Promise.resolve()
+  return Promise.reject(new Error(`pid ${pid} was not signalled: its process tree could not be listed or is protected`))
 }
 
 function execFileText(command: string, args: readonly string[]): Promise<string> {
