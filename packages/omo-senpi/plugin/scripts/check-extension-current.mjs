@@ -48,6 +48,7 @@ export async function checkExtensionCurrent(options = {}) {
     sessionHistoryOutput,
     recallStoreOutput,
     deviceServiceOutput,
+    claudeCodeOutput,
     telemetryPosthogOutput,
     telemetryOtlpOutput,
     memorySyncOutput,
@@ -93,6 +94,7 @@ export async function checkExtensionCurrent(options = {}) {
   const currentSessionHistory = await readBuiltEntry(sessionHistoryOutput)
   const currentRecallStore = await readBuiltEntry(recallStoreOutput)
   const currentDeviceService = await readBuiltEntry(deviceServiceOutput)
+  const currentClaudeCode = await readBuiltEntry(claudeCodeOutput)
   const currentTelemetryPosthog = await readBuiltEntry(telemetryPosthogOutput)
   const currentTelemetryOtlp = await readBuiltEntry(telemetryOtlpOutput)
   const currentThreadClient = await readBuiltEntry(threadClientOutput)
@@ -120,6 +122,7 @@ export async function checkExtensionCurrent(options = {}) {
   if (currentSessionHistory === undefined) return { ok: false, reason: "missing-output", output: sessionHistoryOutput }
   if (currentRecallStore === undefined) return { ok: false, reason: "missing-output", output: recallStoreOutput }
   if (currentDeviceService === undefined) return { ok: false, reason: "missing-output", output: deviceServiceOutput }
+  if (currentClaudeCode === undefined) return { ok: false, reason: "missing-output", output: claudeCodeOutput }
   if (currentTelemetryPosthog === undefined)
     return { ok: false, reason: "missing-output", output: telemetryPosthogOutput }
   if (currentTelemetryOtlp === undefined) return { ok: false, reason: "missing-output", output: telemetryOtlpOutput }
@@ -176,6 +179,7 @@ export async function checkExtensionCurrent(options = {}) {
     sessionHistoryOutputPath: join(tempRoot, "omo-session-history.js"),
     recallStoreOutputPath: join(tempRoot, "omo-recall-store.js"),
     deviceServiceOutputPath: join(tempRoot, "omo-device-service.js"),
+    claudeCodeOutputPath: join(tempRoot, "omo-claude-code.js"),
     telemetryPosthogOutputPath: join(tempRoot, "omo-telemetry-posthog.js"),
     telemetryOtlpOutputPath: join(tempRoot, "omo-telemetry-otlp.js"),
     memorySyncOutputPath: join(tempRoot, "omo-memory-sync.js"),
@@ -213,6 +217,7 @@ export async function checkExtensionCurrent(options = {}) {
       [currentSessionHistory, expected.sessionHistoryOutputPath, sessionHistoryOutput],
       [currentRecallStore, expected.recallStoreOutputPath, recallStoreOutput],
       [currentDeviceService, expected.deviceServiceOutputPath, deviceServiceOutput],
+      [currentClaudeCode, expected.claudeCodeOutputPath, claudeCodeOutput],
       [currentTelemetryPosthog, expected.telemetryPosthogOutputPath, telemetryPosthogOutput],
       [currentTelemetryOtlp, expected.telemetryOtlpOutputPath, telemetryOtlpOutput],
       [currentMemorySync, expected.memorySyncOutputPath, memorySyncOutput],
