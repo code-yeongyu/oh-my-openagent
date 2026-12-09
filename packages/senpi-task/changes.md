@@ -1,3 +1,9 @@
+## 2026-10-25 - Bound Windows record retries and persist failed spawns (#11274)
+
+Record replacement, mutation and status writes share a 1,270 ms Windows-only exponential backoff for EPERM, EBUSY and EACCES. The record mutex permits that bounded operation to finish. A fenced terminal sidecar prevents permanent prelaunch write failures from remaining pending, including when target deletion is also refused.
+
+Terminal sidecars retain the error code, errno and sanitized file path; live records rejected by the sidecar fence retain their name and waiters. Temporary cleanup retries without masking the original write error. Cached reads validate the selected sidecar directly, and transition audits follow the successful record write.
+
 ## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
 
 senpi 2026.11.30-2 retired `qwen3.8-max-preview` for the GA `qwen3.8-max`, so the rung stopped resolving. The Qwen token plan accepts only low, medium and xhigh for the GA model, so the rung is split per lane: `qwen-token-plan|qwen-token-plan-cn` at `xhigh`, then `alibaba-token-plan|alibaba-token-plan-cn` at `high`. model-core keeps the preview id that models.dev still lists.
