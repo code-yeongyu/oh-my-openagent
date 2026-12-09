@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { BUILD_STAMP_FILE, readCheckoutHead, staleBuildWarning, writeBuildStamp } from "./build-stamp.mjs"
 
@@ -83,9 +83,17 @@ describe("build stamp", () => {
     write(root, `${PLUGIN}/scripts/build-stamp.mjs`, readFileSync(new URL("./build-stamp.mjs", import.meta.url)))
     const env = { ...process.env }
     delete env.OMO_SENPI_PLUGIN_OUTPUT
+    // Reached through a directory link, as a checkout under macOS's /var -> /private/var is: node runs the real path.
+    const linked = `${root}-link`
+    symlinkSync(root, linked, "junction")
+    roots.push(linked)
 
     // when
-    const run = spawnSync("node", [join(plugin, "scripts", "build-stamp.mjs")], { cwd: root, encoding: "utf8", env })
+    const run = spawnSync("node", [join(linked, PLUGIN, "scripts", "build-stamp.mjs")], {
+      cwd: root,
+      encoding: "utf8",
+      env,
+    })
 
     // then
     expect(run.status).toBe(0)
@@ -272,7 +280,7 @@ describe("build stamp", () => {
     write(root, "docs/notes.md", "other\n")
     const other = commitAll(root, "other")
     git(root, "branch", "side", "HEAD~1")
-    const worktree = join(root, "..", `${root.split("/").at(-1)}-wt`)
+    const worktree = join(root, "..", `${basename(root)}-wt`)
     roots.push(worktree)
     git(root, "worktree", "add", "-q", worktree, "side")
 

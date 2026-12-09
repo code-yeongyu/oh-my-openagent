@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 
 /**
  * The commit a checkout's plugin build was made from (#13232).
@@ -183,6 +183,17 @@ export function staleBuildWarning(pluginRoot) {
   return `omo: the plugin build at ${pluginRoot} predates this checkout's plugin sources (built from ${stamped.slice(0, 12)}, checkout at ${head.slice(0, 12)}); run \`${BUILD_COMMAND}\` in that checkout`
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node runs the entry from its real path, so a checkout under a symlinked directory (macOS /var -> /private/var) only
+// matches once argv[1] is resolved the same way.
+function isEntryScript(entry) {
+  if (entry === undefined) return false
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isEntryScript(process.argv[1])) {
   writeBuildStamp(join(dirname(fileURLToPath(import.meta.url)), ".."))
 }
