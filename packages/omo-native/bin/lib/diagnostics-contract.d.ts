@@ -30,6 +30,7 @@ export type DiagnosticCheck =
   | "engine.trust"
   | "computer-use"
   | "claude-code"
+  | "anthropic-subscription"
   | "task-categories"
   | "setup.credentials"
 
