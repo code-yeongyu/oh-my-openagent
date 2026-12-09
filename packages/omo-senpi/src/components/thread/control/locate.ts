@@ -4,7 +4,8 @@ import { principalOf } from "../address/principal"
 import { resolve } from "../address/lazy"
 import { createRelayControl } from "../remote/lazy-ops"
 import type { RemoteSessionRow } from "../remote/ports"
-import { addressBook, failure, sendBookFor, targetSession } from "../tools/internals"
+import { refusal } from "../refusal-texts"
+import { addressBook, failureResult, sendBookFor, targetSession } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createLocalControl } from "./local-control"
 import { notLiveRow, type NotLive } from "./not-live"
@@ -65,11 +66,12 @@ export async function locateControl(
     return {
       kind: "error",
       result: unacted(
-        failure(
-          "host_unavailable",
-          `Thread ${resolved.id} is opening on its host and cannot accept controls yet.`,
-          "Retry once the thread is open.",
-          { thread: resolved.id, reason: "session_opening" },
+        failureResult(
+          refusal(
+            "control.thread_opening",
+            { thread: resolved.id },
+            { thread: resolved.id, reason: "session_opening" },
+          ),
         ),
       ),
     }
