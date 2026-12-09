@@ -41,6 +41,16 @@ function readChangedPaths(input) {
     .filter((path) => path.length > 0)
 }
 
+// A deleted path has no content to probe; the path list still applies to it.
+function readWorkingTreeFile(path) {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "EISDIR") return undefined
+    throw error
+  }
+}
+
 function isWebPath(path) {
   return path.startsWith("packages/web/") || path.startsWith("docs/") || path === ".github/workflows/web-ci.yml"
 }
@@ -75,10 +85,74 @@ export function isRuntimePath(path) {
   return !repositoryMetadata.some((pattern) => pattern.test(path))
 }
 
+// Paths whose behavior is known to diverge on Windows or macOS (#16456). A pull request touching one runs the full
+// OS matrix before merge; #16435 changed memfs hook scripts, passed the Linux-only PR run and broke Windows on dev.
+const platformSensitivePaths = [
+  // MemFS: git hook script generators, hook/secret-scanner parity and the hooks-path contract (#16435).
+  /^packages\/memory-core\/src\/memfs\//,
+  // Memory git boundary: git spawning, exec environment, win32 executable lookup, repo lock sweeps.
+  /^packages\/memory-core\/src\/git\//,
+  // Memory resilient fs: rename contention and remove-tree retries on EBUSY/EPERM.
+  /^packages\/memory-core\/src\/fs\//,
+  // Lock helpers anywhere (locks/, lock.ts, config-lock.ts, lock-scans.ts, lock/dacl.rs): O_EXCL, rename and ACLs differ.
+  /(?:^|\/)(?:(?:[^/]*-)?locks?(?:-[^/]*)?\.(?:[cm]?[jt]s|rs)$|locks?\/)/,
+  // Platform-split tests and their bunfig (*.windows.test.ts, *.posix.test.ts, *.platform.test.ts, *.windows.toml).
+  /\.(?:windows|posix|platform|win32|darwin)\.[^/]+$/,
+  // Shell and hook payloads: POSIX shell, PowerShell and cmd scripts.
+  /\.(?:sh|bash|ps1|cmd|bat)$/,
+  // Codex hook manifests: each entry carries a POSIX `command` and a `commandWindows` PowerShell line.
+  /^packages\/omo-codex\/plugin\/hooks\//,
+  // Shared process boundary: spawn, Git Bash discovery, which, shell/hook command execution, process sweep.
+  /^packages\/utils\/src\/(?:runtime|command-executor|process-sweep)\//,
+  // The OpenCode copies of the shell/hook command executor and the windowsHide spawn wrapper.
+  /^packages\/omo-opencode\/src\/shared\/(?:command-executor\/|spawn-with-windows-hide\.ts$)/,
+  // The senpi-task RPC child-process runner (spawn, stdio framing, process-tree kill).
+  /^packages\/senpi-task\/src\/runners\/rpc(?:-host)?\//,
+  // The memory worker process supervisor.
+  /^packages\/omo-senpi\/src\/components\/memory\/worker\//,
+]
+
+export function isPlatformSensitivePath(path) {
+  return platformSensitivePaths.some((pattern) => pattern.test(path))
+}
+
+// Fail-safe for a path the list does not name: a hand-written source file that spawns a process, branches on the
+// platform or calls an fs operation whose semantics differ on Windows (rename/rm/unlink over open handles, symlink
+// privileges, chmod) selects the full matrix too. Test files are not probed (their temp-fixture fs calls would send
+// most pull requests to the full matrix); generated bundles mirror sources that are classified on their own path.
+const probedSource = /\.(?:[cm]?[jt]s|tsx)$/
+const unprobedPath =
+  /\.test\.|\.test-support\.|(?:^|\/)(?:test|tests|__tests__|__fixtures__|fixtures|dist)\/|\.generated\.|^packages\/omo-senpi\/plugin\//
+const spawnSignal =
+  /\bfrom\s+["'](?:node:)?child_process["']|\b(?:require|import)\(\s*["'](?:node:)?child_process["']\s*\)|\bBun\.(?:spawn|spawnSync|\$)\b/
+const platformSignal = /\bprocess\.platform\b/
+const fsImportSignal =
+  /\bfrom\s+["'](?:node:)?fs(?:\/promises)?["']|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\)/
+const divergentFsCall = /\b(?:rename|rm|rmdir|unlink|symlink|link|chmod)(?:Sync)?\s*\(/
+
+function touchesPlatformBoundary(path, readChangedFile) {
+  if (!probedSource.test(path) || unprobedPath.test(path)) return false
+  const content = readChangedFile(path)
+  if (content === undefined) return false
+  return (
+    spawnSignal.test(content) ||
+    platformSignal.test(content) ||
+    (fsImportSignal.test(content) && divergentFsCall.test(content))
+  )
+}
+
 // One rule for every event (#16077): a pull request runs the Linux legs; a push (dev, master) and a dispatched run
-// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. No label, path or branch
-// name changes the matrix. A red push run on dev is answered by auto-revert.yml, not by a gate before merge.
-export function classifyCiMode({ eventName, headCommitMessage, changedPaths, diffAvailable, mergeParentCount }) {
+// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
+// pull request whose diff touches a platform-sensitive path, or whose diff is unavailable, runs the full matrix too.
+// No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
+export function classifyCiMode({
+  eventName,
+  headCommitMessage,
+  changedPaths,
+  diffAvailable,
+  mergeParentCount,
+  readChangedFile = () => undefined,
+}) {
   const classificationEvent = eventName === "workflow_dispatch" ? "push" : eventName
   const subject = headCommitMessage.split("\n", 1)[0] ?? ""
   // Provenance is machine-derived, never prose alone: an actual merge commit
@@ -93,7 +167,10 @@ export function classifyCiMode({ eventName, headCommitMessage, changedPaths, dif
     generatedReleasePush,
     webOnly,
     runHeavy: classificationEvent === "push" || !webOnly,
-    fullMatrix: classificationEvent === "push",
+    fullMatrix:
+      classificationEvent === "push" ||
+      !diffAvailable ||
+      changedPaths.some((path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile)),
     runtimeTouching,
   }
 }
@@ -119,6 +196,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     changedPaths: readChangedPaths(readFileSync(0)),
     diffAvailable: parseBoolean(diffAvailable),
     mergeParentCount: parseMergeParents(mergeParents),
+    readChangedFile: readWorkingTreeFile,
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
