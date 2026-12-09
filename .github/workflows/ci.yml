@@ -1559,7 +1559,7 @@ jobs:
         shell: bash
         timeout-minutes: 10
         env:
-          SENPI_EQ_HARNESS_SHA: 5ab795e3392325c961596d7944a1740f4d0a9e20
+          SENPI_EQ_HARNESS_SHA: 9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f
         run: |
           set -euo pipefail
           cargo build --release -p senpi-desktop-engine --locked
