@@ -162,7 +162,7 @@ High-yield combinations: official docs (`site:<docs domain>`), GitHub implementa
 | Failure | Correction |
 |---|---|
 | Standing up the team before the Phase 0 brief exists | Scope solo first; the brief defines the roster — never improvise a team and invent axes afterwards |
-| Skipping the team for a solo research pass | The team is the DEFAULT composition; fall back to plain `task` lanes only when team creation itself fails, and say why in the journal |
+| Skipping the team for a solo research pass | The team is the DEFAULT composition; fall back to plain `task` lanes only after a `team_create` call returns an error, and quote that error in the journal |
 | Naming a curated agent (`explore`, `librarian`, ...) as a team member | Curated agents are read-only and runtime-rejected as members — they run as `task` lanes; members own axes via their briefs |
 | Sequential spawning, or trimming the first wave | All first-wave members and lanes in one turn, scaling floor respected |
 | A member hoards leads for one final dump | Raise law — every lead, finding, and dead end broadcast to `to: "lead"` the moment it surfaces |
