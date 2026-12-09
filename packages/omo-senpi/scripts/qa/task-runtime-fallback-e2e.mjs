@@ -435,6 +435,7 @@ async function runScenario(scenario, runner, outDir, onProgress) {
         maxBuffer: 64 * 1024 * 1024,
       },
     )
+    onProgress({ process: processReceipt(runResult) })
     settingsAfter = settingsDigest(sandbox)
     artifacts = { ...readTaskArtifacts(sandboxStateDir(sandbox)), settingsBefore, settingsAfter }
   } finally {

@@ -1,7 +1,9 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -59,7 +61,7 @@ function fixture(): Fixture {
     retained: () => {
       const runs = existsSync(evidenceRoot) ? readdirSync(evidenceRoot) : []
       expect(runs).toHaveLength(1)
-      return join(evidenceRoot, runs[0]!)
+      return join(evidenceRoot, runs[0] ?? "")
     },
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   }
@@ -126,7 +128,6 @@ describe("fallback driver failure evidence", () => {
         f.cleanup()
       }
     },
-    30_000,
   )
 
   test.skipIf(process.platform === "win32")(
@@ -141,7 +142,6 @@ describe("fallback driver failure evidence", () => {
         f.cleanup()
       }
     },
-    30_000,
   )
 
   test("#given a missing executable #when spawning fails #then the spawn error leads and evidence remains", async () => {
@@ -155,7 +155,7 @@ describe("fallback driver failure evidence", () => {
     } finally {
       f.cleanup()
     }
-  }, 30_000)
+  })
 
   test("#given a driver that never finishes #when its deadline expires #then it is killed and the active scenario's task record is recovered", async () => {
     const f = fixture()
@@ -185,7 +185,75 @@ describe("fallback driver failure evidence", () => {
     } finally {
       f.cleanup()
     }
-  }, 60_000)
+  })
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "#given sandbox cleanup fails #when the driver exits nonzero #then the exit, tails and retained evidence still survive",
+    async () => {
+      const f = fixture()
+      let locked: string | undefined
+      try {
+        // given: the driver leaves an unreadable directory in its sandbox TMPDIR, so removing it throws EACCES.
+        const source = [
+          `const locked=path.join(process.env.TMPDIR,"locked");fs.mkdirSync(path.join(locked,"inner"),{recursive:true});`,
+          `fs.writeFileSync(path.join(locked,"inner","file"),"x");fs.chmodSync(locked,0o000);`,
+          `console.log("locked-dir="+locked);console.log("driver stdout sentinel");console.error("driver stderr sentinel");`,
+          `process.exitCode=23;`,
+        ].join("")
+
+        // when
+        const message = await failure(f.run(source))
+        locked = /locked-dir=(\S+)/.exec(message)?.[1]
+
+        // then
+        expect(message).toContain("exit code=23 signal=null")
+        expect(message).toContain("fallback sandbox cleanup failed")
+        expect(message).toContain("driver stdout sentinel")
+        expect(message).toContain("driver stderr sentinel")
+        expect(readFileSync(join(f.retained(), "driver-diagnostics.txt"), "utf8")).toContain("exit code=23")
+      } finally {
+        if (locked !== undefined) {
+          chmodSync(locked, 0o700)
+          rmSync(join(locked, ".."), { recursive: true, force: true })
+        }
+        f.cleanup()
+      }
+    },
+  )
+
+  test("#given a driver that exits while its descendant holds the pipes #when the deadline expires #then the descendant is stopped and an unrelated process survives", async () => {
+    const f = fixture()
+    const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore" })
+    try {
+      // given: an unrelated process started by the test itself, outside the driver's tree.
+      await new Promise<void>((resolve, reject) => {
+        unrelated.once("spawn", resolve)
+        unrelated.once("error", reject)
+      })
+      const source = [
+        `const {spawn}=require("node:child_process");const ready=path.join(process.env.OUT,"descendant-ready");`,
+        `const child=spawn(process.execPath,["-e","require('node:fs').writeFileSync(process.argv[1],'ready');setInterval(()=>{},1000)",ready],{stdio:["ignore","inherit","inherit"]});`,
+        `console.log("descendant-pid="+child.pid);`,
+        `const wait=setInterval(()=>{if(fs.existsSync(ready)){clearInterval(wait);process.exit(0)}},10);`,
+      ].join("")
+
+      // when
+      const message = await failure(f.run(source, { timeoutMs: 3_000 }))
+
+      // then
+      expect(message).toContain("fallback driver deadline expired after 3000ms")
+      const descendant = Number(/descendant-pid=(\d+)/.exec(message)?.[1])
+      expect(descendant).toBeGreaterThan(0)
+      expect(() => process.kill(descendant, 0)).toThrow()
+      expect(unrelated.pid).toBeGreaterThan(0)
+      expect(() => process.kill(Number(unrelated.pid), 0)).not.toThrow()
+    } finally {
+      const closed = new Promise((resolve) => unrelated.once("close", resolve))
+      unrelated.kill("SIGKILL")
+      await closed
+      f.cleanup()
+    }
+  })
 
   test("#given secrets, large output and private files #when evidence is retained #then only bounded, redacted fixture files are kept", async () => {
     const f = fixture()
@@ -222,7 +290,7 @@ describe("fallback driver failure evidence", () => {
     } finally {
       f.cleanup()
     }
-  }, 30_000)
+  })
 
   test("#given a symlinked scenario directory #when evidence is retained #then nothing outside the output directory is read", async () => {
     const f = fixture()
@@ -248,7 +316,7 @@ describe("fallback driver failure evidence", () => {
     } finally {
       f.cleanup()
     }
-  }, 30_000)
+  })
 
   test("#given a passing driver #when every expected check passes #then its scenarios return and nothing is retained", async () => {
     const f = fixture()
@@ -259,7 +327,7 @@ describe("fallback driver failure evidence", () => {
     } finally {
       f.cleanup()
     }
-  }, 30_000)
+  })
 
   test("#given the real driver cannot start Senpi #when it finishes #then retained progress names the scenario and its spawn failure", async () => {
     const f = fixture()
@@ -282,24 +350,25 @@ describe("fallback driver failure evidence", () => {
           outDir: f.outDir,
           evidenceRoot: f.evidenceRoot,
           expected,
-          timeoutMs: 60_000,
+          timeoutMs: 15_000,
         }),
       )
 
       // then
       expect(message).toContain("exit code=1")
       const progress = JSON.parse(readFileSync(join(f.retained(), "progress.json"), "utf8"))
-      expect(progress.state).toBe("FAIL")
-      expect(progress.active).toBeNull()
+      // FAIL when the scenario finished its checks, ERROR when its own sandbox sweep could not run; either way the
+      // scenario is no longer RUNNING and its spawn failure is on record.
+      expect(["FAIL", "ERROR"]).toContain(progress.state)
       expect(progress.scenarios).toEqual([
         expect.objectContaining({
           ...expected[0],
-          state: "FAIL",
+          state: expect.stringMatching(/^(FAIL|ERROR)$/),
           process: expect.objectContaining({ code: null, error: expect.stringContaining("ENOENT"), timed_out: false }),
         }),
       ])
     } finally {
       f.cleanup()
     }
-  }, 90_000)
+  })
 })

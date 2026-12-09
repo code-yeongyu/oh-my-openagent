@@ -39,5 +39,5 @@ test.skipIf(!isWin32)(
       timeoutMs: DRIVER_TIMEOUT_MS,
     })
   },
-  DRIVER_TIMEOUT_MS + 60_000,
+  DRIVER_TIMEOUT_MS + 30_000,
 )

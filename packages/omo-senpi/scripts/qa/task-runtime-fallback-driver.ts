@@ -44,7 +44,7 @@ type DriverExit = {
 const OUTPUT_TAIL_CHARS = 8_000
 const SECTION_TAIL_CHARS = 1_500
 const MAX_EVIDENCE_BYTES = 1024 * 1024
-const CLOSE_AFTER_KILL_MS = 30_000
+const CLOSE_AFTER_KILL_MS = 10_000
 const SECRET_ENV_KEY = /TOKEN|SECRET|PASSWORD|COOKIE|CREDENTIAL|API_KEY|AUTHORIZATION/i
 const SECRET_FIELD = /credential_digest|token|password|secret|api[_-]?key|authorization|cookie/i
 // Only the driver's own fixture outputs are evidence. Sandbox trees, auth files and env dumps never are.
@@ -119,10 +119,15 @@ function evidenceOrReason(root: string, file: string): string {
   }
 }
 
-function killTree(child: ChildProcess): void {
+// UTC FILETIME (100 ns ticks since 1601-01-01) of a wall-clock instant, the unit windowsTreeKillArgs compares.
+const FILETIME_EPOCH_OFFSET_MS = 11_644_473_600_000n
+const toFileTime = (ms: number) => (BigInt(ms) + FILETIME_EPOCH_OFFSET_MS) * 10_000n
+
+// Once the driver has exited, only its spawn-time lower bound lets Windows find the descendants it left behind.
+function killTree(child: ChildProcess, startedAt: bigint): void {
   if (child.pid === undefined) return
   if (process.platform === "win32") {
-    const args = windowsTreeKillArgs(child.pid)
+    const args = windowsTreeKillArgs(child.pid, spawnSync, process.pid, startedAt)
     if (args.length > 0) spawnSync("taskkill.exe", args, { stdio: "ignore", windowsHide: true, timeout: 10_000 })
     return
   }
@@ -140,6 +145,7 @@ async function runDriver(
 ) {
   const exit: DriverExit = { code: null, signal: null, deadline: false, unclosed: false }
   let child: ChildProcess
+  const startedAt = toFileTime(Date.now())
   try {
     // A POSIX process group lets the deadline reap descendants that still hold the driver's pipes.
     child = spawn(options.command, [...options.args], {
@@ -176,7 +182,7 @@ async function runDriver(
   try {
     if (!(await Promise.race([closed, after(options.timeoutMs)]))) {
       exit.deadline = true
-      killTree(child)
+      killTree(child, startedAt)
       if (!(await Promise.race([closed, after(CLOSE_AFTER_KILL_MS)]))) {
         exit.unclosed = true
         child.stdout?.destroy()
@@ -187,7 +193,7 @@ async function runDriver(
   } finally {
     for (const timer of timers) clearTimeout(timer)
     try {
-      killTree(child)
+      killTree(child, startedAt)
     } catch (error) {
       exit.error = [exit.error, `process tree cleanup failed: ${String(error)}`].filter(Boolean).join("; ")
     }
@@ -327,13 +333,18 @@ export async function runFallbackDriver(options: FallbackDriverOptions): Promise
   Object.assign(env, { TMPDIR: sandboxRoot, TEMP: sandboxRoot, TMP: sandboxRoot })
   const output = { stdout: "", stderr: "" }
   const exit = await runDriver(options, env, output)
+  const failures: string[] = []
+  // Neither recovery nor sandbox removal may replace the driver's own failure or skip retention.
   try {
     recoverTaskRecords(outDir, sandboxRoot, options.expected)
-  } finally {
-    rmSync(sandboxRoot, { recursive: true, force: true, maxRetries: 5 })
+  } catch (error) {
+    failures.push(`fallback task record recovery failed: ${String(error)}`)
   }
-
-  const failures: string[] = []
+  try {
+    rmSync(sandboxRoot, { recursive: true, force: true, maxRetries: 5 })
+  } catch (error) {
+    failures.push(`fallback sandbox cleanup failed: ${String(error)}`)
+  }
   if (exit.error !== undefined) failures.push(`fallback driver spawn error: ${exit.error}`)
   if (exit.deadline) failures.push(`fallback driver deadline expired after ${options.timeoutMs}ms`)
   if (exit.unclosed) failures.push(`fallback driver did not close ${CLOSE_AFTER_KILL_MS}ms after it was killed`)
