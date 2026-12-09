@@ -2,7 +2,7 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
-import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { COMMAND_SHIM_MARKER } from "./codex-cache-command-shim"
@@ -13,6 +13,36 @@ import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../s
 afterEach(disposeCodexInstallSandboxes)
 
 describe("codex cleanup", () => {
+  test("#given a sandbox inside a parent with its own legacy Codex config #when cleanup runs for another project directory of the sandbox #then the parent config is untouched", async () => {
+    // given
+    const parent = await mkdtemp(join(tmpdir(), "omo-codex-sandbox-parent-"))
+    try {
+      await mkdir(join(parent, ".git"))
+      await mkdir(join(parent, ".codex"))
+      const parentConfigPath = join(parent, ".codex", "config.toml")
+      const legacy = [
+        "[features.multi_agent_v2]",
+        "enabled = true",
+        "",
+        "[agents]",
+        "max_threads = 8",
+        "max_depth = 3",
+        "",
+      ].join("\n")
+      await writeFile(parentConfigPath, legacy)
+      const sandbox = createCodexInstallSandbox("ancestor", parent)
+
+      // when
+      await cleanupCodexLight(sandbox.options({ projectDirectory: sandbox.dir("other-project") }))
+
+      // then
+      expect(await readFile(parentConfigPath, "utf8")).toBe(legacy)
+    } finally {
+      disposeCodexInstallSandboxes()
+      await rm(parent, { recursive: true, force: true })
+    }
+  })
+
   test("#given managed Codex Light state and project-local Codex leftovers #when cleanup runs #then removes only managed global state and repairs local config", async () => {
     // given
     const sandbox = createCodexInstallSandbox("cleanup")

@@ -51,6 +51,23 @@ describe("install telemetry follows the env it is given", () => {
     expect(existsSync(processDataHome) ? readdirSync(processDataHome) : []).toEqual([])
   })
 
+  test("#given an env without an opt-out and a failing transport #when install telemetry runs #then its diagnostics land in that env's data home, not the process's", async () => {
+    // given
+    const sandbox = createCodexInstallSandbox("telemetry")
+    const { DO_NOT_TRACK: _optOut, ...env } = sandbox.env
+    process.env.XDG_DATA_HOME = processDataHome
+    codexPostHog.__setTransportFactoryForTesting(() => {
+      throw new Error("transport unavailable")
+    })
+
+    // when
+    await trackCodexInstallTelemetry(env)
+
+    // then
+    expect(existsSync(join(env.XDG_DATA_HOME, "omo-codex", "telemetry-diagnostics.jsonl"))).toBe(true)
+    expect(existsSync(processDataHome) ? readdirSync(processDataHome) : []).toEqual([])
+  })
+
   test("#given the sandbox env #when install telemetry runs #then nothing is captured and nothing is written", async () => {
     const sandbox = createCodexInstallSandbox("telemetry")
     process.env.XDG_DATA_HOME = processDataHome

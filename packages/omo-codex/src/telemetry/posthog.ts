@@ -6,6 +6,7 @@ import {
 } from "@oh-my-opencode/telemetry-core"
 import type {
   PostHogActivityCaptureState,
+  TelemetryDiagnosticInput,
   TelemetryOsProvider,
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
@@ -71,8 +72,15 @@ function createPostHogClient(source: PostHogSource, options: CreatePostHogClient
     return NO_OP_POSTHOG
   }
 
+  // An explicit state directory owns the diagnostics too: a failing transport must not write under the process's
+  // data home for an installer given another env (#13253).
+  const { stateDir } = options
+  const diagnostics =
+    stateDir === undefined
+      ? writeTelemetryDiagnostic
+      : (input: TelemetryDiagnosticInput) => writeTelemetryDiagnostic(input, new Date(), stateDir)
   const client = createTelemetryClient({
-    diagnostics: writeTelemetryDiagnostic,
+    diagnostics,
     env: options.env ?? process.env,
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
@@ -92,7 +100,7 @@ function createPostHogClient(source: PostHogSource, options: CreatePostHogClient
         options.stateDir === undefined
           ? activityStateProvider()
           : getDailyActiveCaptureState({
-              diagnostics: writeTelemetryDiagnostic,
+              diagnostics,
               now: options.now,
               stateDir: options.stateDir,
             })

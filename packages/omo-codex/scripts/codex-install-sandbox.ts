@@ -83,8 +83,9 @@ export function createCodexInstallSandbox(name = "sandbox", parentDir = tmpdir()
   const binDir = join(root, "bin")
   const projectDirectory = join(root, "project")
   const tmp = join(root, "tmp")
-  // The project-local cleanup walks up to the first .git, so the project directory carries one and the walk ends here.
-  for (const directory of [codexHome, binDir, join(projectDirectory, ".git"), tmp])
+  // The project-local cleanup walks up to the first .git: the project directory carries one, and the root carries one
+  // too, so a walk from any other directory of the sandbox (an overridden project, codexHome) still ends inside it.
+  for (const directory of [codexHome, binDir, join(projectDirectory, ".git"), join(root, ".git"), tmp])
     mkdirSync(directory, { recursive: true })
   const env: Readonly<Record<string, string>> = Object.freeze({
     HOME: home,
