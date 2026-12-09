@@ -36,6 +36,8 @@ omo thread read <target> [--limit <items>] [--max-bytes <n>] [--cursor <c>] [--j
 
 `list` and `read` can return a `liveness` value from the holder. A paused session reports `kind: "held"` with `hold: { kind, key, since?, queue_depth }`. The engine calls the count `queueDepth`; omo and the relay call it `queue_depth`. A host that did not answer reports `kind: "unknown"`, its opaque host identifier and the reason, rather than claiming that its sessions stopped. A cached or older row that cannot establish liveness retains its legacy state with `verification: "unverified"`. It is not proof that a session is running or stopped. Per-device `host_counts` reports `answered` and `unanswered`, or `null` if the device did not supply counts. A host whose socket is gone has exited: it holds nothing, so its sessions are `inactive` and it is in neither count.
 
+`omo thread resume <thread> [--json]`, `threads.resume({ thread })` and `thread_create({ thread, resume: true })` resume an interrupted run on the holding device. A successful answer says the hold was lifted, whether a turn started, and how many distinct peer deliveries the pre-resume listing saw (`held_deliveries`, or `null` if unknown). It does **not** confirm delivery: [senpi #7588](https://github.com/code-yeongyu/senpi/issues/7588) tracks earlier held messages missing from the resumed turn. A person's Stop must be released by that person; a parent hold must be released by its owning run. An `unattended` hold beside the interrupted run (nobody was attached when it stopped) is lifted with it: the engine's resume lifts every hold except a parent's. A resume asks under its own permission, `thread_resume`: neither a `thread_send` rule nor the reply allowance a consumed delivery grants covers it. A remote resume is refused with `guard_support_unproven`: the relay does not yet require capabilities on the receiving host at dispatch ([#15274](https://github.com/code-yeongyu/oh-my-openagent/issues/15274)). The omo SDK root's `threads.resume` honours `signal` and `deadline_ms`: a stop before the resume request reaches the holder answers `cancelled` or `timeout` and changes nothing; a stop after it answers `idempotency_uncertain`, because the resume may have landed.
+
 `omo thread list` lists this device's threads (in this directory's workspace, or every workspace with `--all-scope`)
 together with the threads on the account's other devices, each with its `device`. With `--json` it prints the whole
 result as one object: `threads`, `devices` (each device's name, platform, kind, `online`, `last_seen`, `this_device`,
@@ -333,7 +335,7 @@ The failures the CLI answers itself use the same shape: a usage error is `invali
 | 0 | done |
 | 1 | the gateway refused (read `error.code`: `not_found`, `scope_denied`, `unsupported` with `details.reason` `sender_not_allowed`, `turn_conflict`, `loop_detected`, ...) |
 | 2 | usage: unknown subcommand or option, a wrong number of arguments, a non-integer where a number goes, a `--mode` other than `auto`/`steer`/`follow_up`, an empty or whitespace-only `send` text (the SDK is not loaded) |
-| 3 | `host_unavailable`: no endpoint answered where one was needed: `list`, `read` of a live session; or, with the account's devices, an address this device does not hold that a device which did not answer may hold (`details.reason` `listing_incomplete` or `device_unanswered`). A `send` to a session this device holds, or knows from its session file, never answers it (it queues offline) |
+| 3 | `host_unavailable`: no endpoint answered where one was needed: `list`, `read` of a live session; or, with the account's devices, an address this device does not hold that a device which did not answer may hold (`details.reason` `listing_incomplete` or `device_unanswered`). A `send` to a session this device holds, or knows from its session file, never answers it (it queues offline). Also `device_service_unavailable` (no device service answers, to reach another device through) and `signed_out` (this device is not signed in) |
 | 4 | the CLI cannot run here: win32 (no unix sockets), or a runtime without `node:sqlite`. A gateway answer with code `unsupported` exits 1 |
 | 5 | `internal_error`, also when the plugin's thread SDK cannot be loaded (a broken install; with `--json` still one JSON error) |
 
@@ -376,8 +378,18 @@ error code. A script acts as itself, never as a session: `self` (and a `close` o
 answers `caller_context_missing`, a thread it creates records no creator session, and a `create` `prompt` is
 sent as the script's own command-line message with the creator's authority. `create` makes a new thread on this
 device under an id derived from `idempotency_key`, so a repeat under the same key reopens that thread instead of
-making another, and `rename` passes the key to the alias registry; the SDK keeps no tool receipt, so any other
-repeated call runs again.
+making another, `rename` passes the key to the alias registry, and `set_model` sends its switch under an effect id
+derived from the key, so the session answers a repeat from its own record of that switch and switches nothing
+again; the SDK keeps no tool receipt, so any other repeated call runs again.
+
+`set_model` answers `model_switch: "applied"` when the model is in effect, or `"after_compaction"` when the session
+holds the switch until its next compaction: `in_effect` names the model and level it still runs on, `pending` the
+model it will switch to, and a thinking level asked with it (`provider/id:high`) is listed there with
+`thinking_level_sent: false`. The switch has landed when `list` (or `omo thread list --json`) shows the thread's
+`model` as the asked one; set the level then with the agent tool `thread_set_reasoning` (the SDK has no reasoning call
+yet). A session that answered and
+shows the switch not in effect is `not_applied` (safe to repeat); one whose state cannot be read back is
+`idempotency_uncertain` with `uncertain: true`.
 
 ```js
 const created = await sdk.create({ name: "nightly-build" })

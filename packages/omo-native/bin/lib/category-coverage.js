@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { packageRoot } from "./package-paths.js"
+import { finding } from "./diagnostics-findings.js"
 
 export const COVERAGE_RUNTIME = join("plugin", "runtime", "category-coverage", "index.js")
 
@@ -124,7 +125,7 @@ function total(coverage) {
 }
 
 // The category-unavailable notice's wording (omo-senpi components/task/category-unavailable-warning.ts).
-function gapLine(gap) {
+export function gapLine(gap) {
   if (gap.unlistedProviderModel !== undefined) {
     const gateway = gap.unlistedProviderModel.slice(0, gap.unlistedProviderModel.indexOf("/"))
     return `Category "${gap.name}" is unavailable: only ${gateway}, which its chain does not list, serves its models, and omo never bills a builtin category to an unlisted provider. Connect one of its providers (${gap.providers.join(", ")}) with /login <provider>, or opt in with categories.${gap.name}.model = "${gap.unlistedProviderModel}" in omo.json.`
@@ -136,23 +137,56 @@ function gapLine(gap) {
 }
 
 /** @param {CategoryCoverage} coverage */
-export function formatDoctorCoverageLines(coverage) {
+export function coverageFindings(coverage) {
+  const counts = { usable: coverage.usable, total: total(coverage) }
   if (coverage.unusable.length === 0)
-    return [`PASS task categories: all ${total(coverage)} usable with your connected providers`]
+    return [
+      finding(
+        "task-categories",
+        "ok",
+        `task categories: all ${total(coverage)} usable with your connected providers`,
+        counts,
+      ),
+    ]
   const usable = coverage.usable.length > 0 ? ` (${coverage.usable.join(", ")})` : ""
   return [
-    `WARN task categories: ${coverage.usable.length} of ${total(coverage)} usable with your connected providers${usable}`,
-    ...coverage.unusable.map((gap) => `WARN ${gapLine(gap)}`),
+    finding(
+      "task-categories",
+      "warn",
+      `task categories: ${coverage.usable.length} of ${total(coverage)} usable with your connected providers${usable}`,
+      counts,
+    ),
+    ...coverage.unusable.map((gap) => finding("task-categories", "warn", gapLine(gap), { gap })),
   ]
 }
 
 /** The setup summary's `categories` row parts. @param {CategoryCoverage} coverage */
-export function coverageSummaryParts(coverage) {
-  if (coverage.unusable.length === 0) return [`all ${total(coverage)} usable with these providers`]
-  const usable = coverage.usable.length > 0 ? ` (${coverage.usable.join(", ")})` : ""
+/**
+ * The setup summary's categories row as typed items: how many builtin categories these providers serve, then one item
+ * per category none of them serves.
+ * @param {CategoryCoverage} coverage
+ */
+export function coverageSummaryItems(coverage) {
+  const kind = "category"
+  if (coverage.unusable.length === 0)
+    return [{ class: "categories", kind, state: "all_usable", count: total(coverage) }]
   return [
-    `${coverage.usable.length} of ${total(coverage)} usable with these providers${usable}`,
-    ...coverage.unusable.map(gapLine),
+    {
+      class: "categories",
+      kind,
+      state: "usable",
+      count: coverage.usable.length,
+      total: total(coverage),
+      ids: coverage.usable,
+    },
+    ...coverage.unusable.map((gap) => ({
+      class: "categories",
+      kind,
+      state: "unavailable",
+      id: gap.name,
+      providers: gap.providers,
+      ...(gap.unlistedProviderModel === undefined ? {} : { unlisted_provider_model: gap.unlistedProviderModel }),
+    })),
   ]
 }
 
@@ -165,9 +199,9 @@ export function coverageSummaryParts(coverage) {
  *   loadRuntime?: () => Promise<any>,
  * }} DoctorCoverageOptions
  * @param {DoctorCoverageOptions} options
- * @returns {Promise<string[]>}
+ * @returns {Promise<import("./diagnostics-contract").DiagnosticFinding[]>}
  */
-export async function doctorCoverageLines(options) {
+export async function doctorCoverageFindings(options) {
   try {
     // The runtime first: a payload without it fails fast, before the engine import.
     const runtime = await (options.loadRuntime ?? loadRuntime)()
@@ -179,7 +213,7 @@ export async function doctorCoverageLines(options) {
       env: options.env ?? process.env,
       loadRuntime: async () => runtime,
     })
-    return formatDoctorCoverageLines(coverage)
+    return coverageFindings(coverage)
   } catch {
     return []
   }

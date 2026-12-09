@@ -109,7 +109,15 @@ async function tuiEndpoint(
         case "get_messages":
           return reply({ success: true, data: { messages: [{ role: "assistant", content: "from the terminal" }] } })
         case "get_state":
-          return reply({ success: true, data: { isStreaming: false, turn_epoch: 3 } })
+          // senpi rpc-session-state.ts: a terminal with session controls reports its model and thinking level.
+          return reply({
+            success: true,
+            data: {
+              isStreaming: false,
+              turn_epoch: 3,
+              ...(controls === undefined ? {} : { model: controls.model, thinkingLevel: controls.level }),
+            },
+          })
         case "set_session_name":
           return reply({ success: true })
         case "wake":
@@ -423,6 +431,7 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       "set_model",
       "set_reasoning",
       "interrupt",
+      "close",
     ])
     expect(reasoning).toMatchObject({ kind: "ok", level: "high", scope: "turn" })
     expect(interrupted).toMatchObject({ kind: "ok", thread: "dur-new", interrupted: true, turn_id: "3" })

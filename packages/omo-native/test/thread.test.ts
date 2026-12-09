@@ -73,6 +73,29 @@ describe("omo thread: argv to SDK calls", () => {
     expect(result.exitCode).toBe(THREAD_EXIT.ok)
   })
 
+  test("CLI read rejects a malformed cursor before loading the session gateway", async () => {
+    let sqliteProbes = 0
+    const result = await run(
+      ["read", "missing", "--cursor", Buffer.from("t1t:1.bad:0:201").toString("base64url"), "--json"],
+      fakeSdk(),
+      {
+        loadSqlite: async () => {
+          sqliteProbes++
+        },
+      },
+    )
+    expect(sqliteProbes).toBe(0)
+    expect(result.loaded).toBe(0)
+    expect(result.exitCode).toBe(THREAD_EXIT.refused)
+    expect(JSON.parse(result.stdout)).toMatchObject({ kind: "error", error: { code: "cursor_invalid" } })
+  })
+
+  test("CLI read passes a well-formed cursor unchanged to the SDK", async () => {
+    const cursor = Buffer.from("t3\nrev\nbefore\nfloor").toString("base64url")
+    const result = await run(["read", "peer", "--cursor", cursor, "--json"])
+    expect(result.calls).toEqual([{ method: "read", request: { thread: "peer", cursor, max_bytes: undefined } }])
+  })
+
   test("#given list --json #when run #then the SDK lists in the workspace scope and stdout is its whole result: threads, devices and remote_unavailable", async () => {
     const list = {
       kind: "ok",
@@ -238,21 +261,16 @@ describe("omo thread: argv to SDK calls", () => {
     expect(result.stdout.startsWith("sent: ")).toBe(true)
   })
 
-  test("#given read --limit #when the transcript has more items #then only the newest ones are printed", async () => {
+  // #15146: the window is the reader's, so --limit widens it past 60 and --from-start reads from the first message.
+  test.each([
+    [["--limit", "150"], { limit: 150 }],
+    [["--from-start"], { from_start: true }],
+  ] as const)("#given read %j #when run #then the SDK read carries %j", async (flags, expected) => {
     const fake = fakeSdk({
-      read: {
-        kind: "ok",
-        thread: "t",
-        items: [
-          { seq: 1, role: "user", content: "a" },
-          { seq: 2, role: "assistant", content: "b" },
-        ],
-        truncated: false,
-        source: "live_host",
-      },
+      read: { kind: "ok", thread: "t", items: [], truncated: false, source: "live_host" },
     })
-    const result = await run(["read", "t", "--limit", "1", "--json"], fake)
-    expect(JSON.parse(result.stdout).items).toEqual([{ seq: 2, role: "assistant", content: "b" }])
+    const result = await run(["read", "t", ...flags, "--json"], fake)
+    expect(result.calls[0]?.request).toMatchObject({ thread: "t", ...expected })
   })
 })
 
@@ -300,9 +318,9 @@ describe("omo thread: exit codes", () => {
     },
   )
 
-  test("#given --help #when run #then the usage names exactly list, send, read and close", async () => {
+  test("#given --help #when run #then the usage names exactly list, send, read, close and resume", async () => {
     const result = await run(["--help"])
-    expect(result.stdout.split("\n")[0]).toBe("usage: omo thread <list|send|read|close> [options] [--json]")
+    expect(result.stdout.split("\n")[0]).toBe("usage: omo thread <list|send|read|close|resume> [options] [--json]")
     expect(result.stdout).not.toMatch(/\b(bind|unbind|rebind|bindings|report|answer|outbox|ack)\b|--binding/)
   })
 

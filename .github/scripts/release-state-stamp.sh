@@ -13,6 +13,9 @@ install_release_dependencies() {
 # bundle that embeds a version, and stages exactly those files. The release notes are not written here: only the stamp
 # on the release source assembles them.
 apply_release_stamp() {
+  local previous_root previous_native lock_helper
+  previous_root="$(jq -r .version package.json)"
+  previous_native="$(jq -r .version packages/omo-native/package.json)"
   jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
   jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
 
@@ -32,7 +35,15 @@ apply_release_stamp() {
   node packages/omo-senpi/plugin/scripts/sync-version.mjs
   node packages/omo-codex/plugin/scripts/sync-hook-status-messages.mjs
   npm --prefix packages/omo-codex/plugin install --package-lock-only --ignore-scripts --no-audit --fund=false
-  bun install --lockfile-only
+  # bun.lock moves by text only (release-state-paths.mjs stampedLock, the dispatch commit's): `bun install --lockfile-only`
+  # re-resolves, and a lock refreshed after the previous release was on npm then loses that release's own platform
+  # entries in a way the stamp check cannot tell from any other change (5.1.91). --check-stamp accepts exactly this text.
+  lock_helper="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/release-stamp-lock.XXXXXXXXXX")"
+  lock_helper="$(cd "$lock_helper" && pwd -P)/release-state-paths.mjs"
+  git show "${GITHUB_SHA:-HEAD}:script/release-state-paths.mjs" > "$lock_helper"
+  node "$lock_helper" --stamp-lock "$previous_root" "$VERSION" "$previous_native" "$OMO_AI_VERSION" < bun.lock > bun.lock.stamped
+  mv bun.lock.stamped bun.lock
+  rm -rf "$(dirname "$lock_helper")"
 
   # The version bump restamps OMO_SENPI_PACKAGE_VERSION inside the committed Senpi
   # bundles; rebuild them so the release commit passes bundle-freshness CI.
@@ -47,6 +58,10 @@ apply_release_stamp() {
   # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
   # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
   bun script/build-remote-sdk.ts
+  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
+  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464).
+  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
+  git add packages/omo-senpi/bundle-inputs.json
 
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
   # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
@@ -55,6 +70,9 @@ apply_release_stamp() {
   # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
   git add -f packages/omo-senpi/plugin/extensions
   git add -u packages/omo-senpi/plugin/runtime
+  # The omo-sdk runtime chunks are named for the build stamp (#15857), so a version bump renames every chunk: `-u`
+  # stages the old ones' deletion, this stages the new ones (#16465). A plain add still skips gitignored files.
+  git add packages/omo-senpi/plugin/runtime/omo-sdk
   git add packages/omo-codex/scripts/install-dist/install-local.mjs
   git add -u packages/omo-native/bin/lib
 }

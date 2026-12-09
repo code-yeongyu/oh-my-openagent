@@ -1,3 +1,7 @@
+import type { SessionOps } from "../../omo-sdk/contract/results/authority"
+import { lazyThreadSession } from "../../omo-sdk/session-entry"
+import type { OmoSdkRoot } from "../../omo-sdk/contract"
+import { storeRefusal } from "../../omo-sdk/root/extension-codes"
 /**
  * The session tools of store extensions: one tool per session-callable op
  * declared in the store (`extension_registrations`), named `ext_<extension>_<toolName>`. A tool resolves the
@@ -5,67 +9,25 @@
  * and calls the op through the store's session channel, which stamps that caller into the op's args
  * inside the op's transaction. There is never an argument fallback for the caller.
  */
+
 import type { AgentToolResult } from "@code-yeongyu/senpi"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
-import type { ThreadToolResult } from "../contracts"
-import type { DeclaredSessionOp, StoreExtensionResult } from "../gateway/store"
+import type { StoreExtensionResult } from "../gateway/store"
 import type { OutsideSend } from "../subsession-notice"
-import { addressBook, hostView, type AnyTool } from "./internals"
-import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "./ports"
+import type { AnyTool } from "./internals"
+import type { ThreadToolSurfaceOptions } from "./ports"
 
 type ExtensionCallResult = StoreExtensionResult<unknown>
 type ExtensionToolOutput = AgentToolResult<{ readonly result: ExtensionCallResult }>
 /** Tells an outbound op's committed send up the caller's openers; injected so this adapter does not reach the gateway. */
 type OriginateNotice = (outside: OutsideSend) => Promise<void>
 
-/**
- * The durable id of the engine's caller, the lookup `self` uses: the engine's `getSessionId()` IS the
- * session's durable id, so it resolves only to the address book entry with exactly that durable id.
- * A routing id (`rpc-<n>`, a per-process counter that repeats across hosts) never resolves, nor does
- * an absent or unknown identity: the caller fails closed as `caller_context_missing`.
- */
-export function resolveCallerDurableId(
-  options: Omit<ThreadToolSurfaceOptions, "store">,
-  view: ThreadHostView,
-  runtimeId: string,
-): string | undefined {
-  if (runtimeId.length === 0 || runtimeId === UNKNOWN_CALLER) return undefined
-  return addressBook(options, view).find((entry) => entry.durable_id === runtimeId)?.durable_id
-}
-
 function runtimeIdOf(options: ThreadToolSurfaceOptions, ectx: unknown): string {
   return (
     (ectx as { sessionManager?: { getSessionId?: () => string } } | undefined)?.sessionManager?.getSessionId?.() ??
     options.callerSessionId()
   )
-}
-
-/**
- * thread_create records its creator (the engine-resolved caller) once the host opened the session; a session op's
- * `caller_created_target` reads it. The answer says who opened the thread, `created_by: null` when no session made the
- * call (a script or the CLI), never leaving it out (#15221 row 25).
- */
-export async function recordThreadCreator(
-  options: ThreadToolSurfaceOptions,
-  view: ThreadHostView,
-  runtimeId: string,
-  created: ThreadToolResult,
-  metadata?: unknown,
-): Promise<ThreadToolResult> {
-  if (created.kind !== "ok" || !("thread" in created) || typeof created.thread !== "string") return created
-  const createdId = created.thread
-  const creator = resolveCallerDurableId(options, view, runtimeId)
-  // The size was checked before the open; the hosting device stores the same value from the open's context.
-  if (metadata !== undefined)
-    await options.store.setThreadMetadata({
-      durable_id: createdId,
-      value: metadata,
-      ...(creator === undefined ? {} : { updated_by: creator }),
-    })
-  if (creator === undefined || creator === createdId) return { ...created, created_by: null }
-  await options.store.recordThreadCreation({ creator_durable_id: creator, created_durable_id: createdId })
-  return { ...created, created_by: { thread: creator } }
 }
 
 function output(result: ExtensionCallResult): ExtensionToolOutput {
@@ -85,52 +47,44 @@ function outsideSendOf(result: ExtensionCallResult, child: string): OutsideSend 
   return { delivery_id: value.delivery_id, child, destination: value.destination }
 }
 
-function extensionTool(
-  options: ThreadToolSurfaceOptions,
-  op: DeclaredSessionOp,
-  originate: OriginateNotice | undefined,
-  log: (line: string) => void,
-): AnyTool {
+type ExtensionSdk = OmoSdkRoot["threads"]["extensions"]
+type ListedOp = SessionOps["extensions"][number]["ops"][number]
+
+function extensionTool(name: string, op: ListedOp, bind: (ectx?: unknown) => Promise<ExtensionSdk>): AnyTool {
   return {
-    name: op.registeredName,
-    label: op.registeredName,
+    name: op.tool,
+    label: op.tool,
     description: op.description,
     parameters: op.parameters,
     runs: "brain",
-    execute: async (_toolCallId: string, args: unknown, _signal: unknown, _onUpdate: unknown, ectx: unknown) => {
-      await options.ensureHost?.()
-      const view = await hostView(options, { offline: true })
-      const caller = resolveCallerDurableId(options, view, runtimeIdOf(options, ectx))
-      if (caller === undefined) {
-        return output({
-          kind: "refused",
-          code: "caller_context_missing",
-          message: "The calling session's durable id is not in the thread address book; the op was not run.",
-        })
-      }
-      const result = await options.store.extensionSessionAwait(op.extension, op.op, args, { callerDurableId: caller })
-      // #15221 row 25: an outbound op's committed send is told up the caller's openers. A notice that cannot go is
-      // logged and never turns the committed op into a failure.
-      const outside = op.outbound === true ? outsideSendOf(result, caller) : undefined
+    execute: async (_id: string, args: unknown, signal: AbortSignal | undefined, _update: unknown, ectx: unknown) => {
+      const answer = await (
+        await bind(ectx)
+      ).sessionCall({ name, op: op.op, args }, signal === undefined ? {} : { signal })
+      return output(answer.kind === "ok" ? answer : storeRefusal(answer))
+    },
+  }
+}
+
+export async function buildExtensionTools(
+  options: ThreadToolSurfaceOptions,
+  originate?: OriginateNotice,
+  log: (line: string) => void = () => undefined,
+): Promise<AnyTool[]> {
+  const session = lazyThreadSession(options)
+  const bind = async (ectx?: unknown) =>
+    (await session.get()).forTool({ callerId: runtimeIdOf(options, ectx) }, async (result, caller) => {
+      const outside = outsideSendOf(result, caller)
       if (outside !== undefined && originate !== undefined)
         await originate(outside).catch((error: unknown) =>
           log(
             `thread gateway: the sub-session notice of delivery ${escapeForDisplay(outside.delivery_id)} stopped: ${error instanceof Error ? error.message : String(error)}`,
           ),
         )
-      return output(result)
-    },
-  }
-}
-
-/** One tool per declared session op; reads the store's declarations and imports no extension module. */
-export async function buildExtensionTools(
-  options: ThreadToolSurfaceOptions,
-  originate?: OriginateNotice,
-  log: (line: string) => void = () => undefined,
-): Promise<AnyTool[]> {
-  const ops = await options.store.sessionCallableOps()
-  return ops.map((op) => extensionTool(options, op, originate, log))
+    }).extensions
+  const answer = await (await bind()).sessionOps({})
+  if (answer.kind === "error") throw new Error(answer.error.message)
+  return answer.value.extensions.flatMap((ext) => ext.ops.map((op) => extensionTool(ext.name, op, bind)))
 }
 
 export type ExtensionToolHost = {
@@ -168,8 +122,9 @@ export function registerExtensionTools(
     log(`thread gateway: extension session tool ${escapeForDisplay(name)} was not registered: ${why}`)
   }
   pi.on("session_start", () => {
-    void buildExtensionTools(options, originate, log).then(
+    return buildExtensionTools(options, originate, log).then(
       (tools) => {
+        if (tools.length === 0) return
         const present = new Set((pi.getAllTools?.() ?? []).map((tool) => tool.name))
         const counts = new Map<string, number>()
         for (const tool of tools) counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1)

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
 
-import { type CoreContext, createOmoSdk } from ".."
+import { type CoreContext } from ".."
+import { createOmoSdk } from ".."
+import { rootPrincipalKind, smuggledOptions } from "../smuggled-options.test-support"
 import { assembleOmoSdk } from "../assembly"
 
 const env = { OMO_SERVICE_API_URL: "https://accounts.example.test" }
@@ -16,7 +18,7 @@ describe("the root's launcher-side cores", () => {
         cores: {
           diagnostics: async (context) => {
             contexts.push(context)
-            return { run: async () => ({ kind: "ok", value: { findings: [] } }) }
+            return { run: async () => ({ kind: "ok", value: { findings: [], failed: false } }) }
           },
         },
       },
@@ -36,8 +38,16 @@ describe("the root's launcher-side cores", () => {
           diagnostics: async () => {
             loads += 1
             return {
-              run: async () => ({ kind: "ok", value: { findings: [] } }),
-              models: async () => ({ kind: "ok", value: { findings: [] } }),
+              run: async () => ({ kind: "ok", value: { findings: [], failed: false } }),
+              models: async () => ({
+                kind: "ok",
+                value: {
+                  excludeModels: [],
+                  categories: [],
+                  agents: [],
+                  modelProfile: { profile: "default", selection: "default", rungs: [] },
+                },
+              }),
             }
           },
         },
@@ -57,7 +67,7 @@ describe("the root's launcher-side cores", () => {
           diagnostics: async () => {
             loads += 1
             if (loads === 1) throw new Error("loader-secret-detail")
-            return { run: async () => ({ kind: "ok", value: { findings: [] } }) }
+            return { run: async () => ({ kind: "ok", value: { findings: [], failed: false } }) }
           },
         },
       },
@@ -78,7 +88,9 @@ describe("the root's launcher-side cores", () => {
           diagnostics: (() => {
             loads += 1
             if (loads === 1) throw new Error("sync-loader-detail")
-            return Promise.resolve({ run: async () => ({ kind: "ok" as const, value: { findings: [] } }) })
+            return Promise.resolve({
+              run: async () => ({ kind: "ok" as const, value: { findings: [], failed: false } }),
+            })
           }) as never,
         },
       },
@@ -95,7 +107,9 @@ describe("the root's launcher-side cores", () => {
       { env, cwd: tmpdir() },
       {
         cores: {
-          diagnostics: (() => ({ run: async () => ({ kind: "ok" as const, value: { findings: [] } }) })) as never,
+          diagnostics: (() => ({
+            run: async () => ({ kind: "ok" as const, value: { findings: [], failed: false } }),
+          })) as never,
         },
       },
     )
@@ -121,7 +135,7 @@ describe("the root's launcher-side cores", () => {
   })
 })
 
-// Public API contract (design 4.1): the cores are the shipping entry's; the public options never carry them.
+// Public API contract (design 3, 4.1, 4.2): the cores, the ports and the principal are never a caller's to set.
 describe("the public SDK entry", () => {
   test("#given a caller that passes cores to createOmoSdk #when the root is built #then the type rejects it and construction refuses it", () => {
     const build = () =>
@@ -138,6 +152,31 @@ describe("the public SDK entry", () => {
 
   test("#given the entry a session's provisioned SDK root is built from #when its exports are read #then it offers createOmoSdk and no assembly function", async () => {
     const entry = await import("../../../extension/omo-sdk")
-    expect(Object.keys(entry).toSorted()).toEqual(["SDK_VERSION", "createOmoSdk"])
+    expect(Object.keys(entry).toSorted()).toEqual(["SDK_VERSION", "createOmoSdk", "sshTarget"])
   })
+
+  test.each([
+    [
+      "ports",
+      { ports: { credentialStore: { read: async () => null } } },
+      "createOmoSdk: ports are this package's own, not a caller's",
+    ],
+    [
+      "a principal",
+      { principal: { kind: "person", uid: 0 } },
+      "createOmoSdk: the principal is the root's default, not a caller's",
+    ],
+  ])(
+    "#given a caller that passes %s to createOmoSdk #when the root is built #then construction refuses it",
+    (_name, given, message) => {
+      expect(() => createOmoSdk({ env, cwd: tmpdir(), ...given } as never)).toThrow(new TypeError(message))
+    },
+  )
+
+  test.each(smuggledOptions({ env, cwd: tmpdir() }))(
+    "#given options whose ports and principal are %s #when the entry builds a root #then neither reaches it and the root acts as the script",
+    async (_shape, options) => {
+      expect(await rootPrincipalKind(createOmoSdk(options as never))).toBe("script")
+    },
+  )
 })

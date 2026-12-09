@@ -465,7 +465,7 @@ Each harness ships its own hardcoded chain per category. A rung reads `providers
 | `deep-high` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` |
 | `artistry` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `quick` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
-| `unspecified-low` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
+| `unspecified-low` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | `unspecified-high` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `writing` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
@@ -475,7 +475,7 @@ The Senpi chains differ from the OpenCode ones in these ways:
 - Every GPT rung lists `chatgpt-subscription` before `openai`. OpenCode lists `openai` first, its single OpenAI provider id.
 - Kimi rungs also list `kimi-coding`, and there is no trailing `opencode/kimi-k3` rung.
 - GLM rungs use `zai` and `zai-coding-cn` where OpenCode uses `zai-coding-plan`.
-- Five rungs run at a lower level: `minimax-m3` and `minimax-m2.7` carry none, and `mimo-v2.6-pro`, `qwen3.8-max-preview` and `mimo-v2.5-pro` stop at `high`.
+- Five rungs run at a lower level: `minimax-m3` and `minimax-m2.7` carry none, and `mimo-v2.6-pro`, Alibaba-plan `qwen3.8-max` and `mimo-v2.5-pro` stop at `high`, and Qwen-plan `qwen3.8-max`, which takes no `high`, runs at `xhigh`.
 - `architect` exists only here.
 
 Run `bunx oh-my-openagent doctor --verbose` to see effective model resolution for your config.
@@ -870,12 +870,13 @@ example `dream merged 2d ago (run 1a2b3c4d); reflection failed 1h ago
 runtime directory, an append-only record outside the memory repository. Each
 line is one lifecycle event: `launched`, `recovered`, `merged`, `no_changes`,
 `failed`, `abandoned` and `quarantined` for reflection and dream runs, and
-`committed`, `no_facts`, `failed` and `parked` for facts batches. A receipt is
+`launched`, `committed`, `no_facts`, `failed`, `abandoned` and `parked` for facts
+batches. A receipt is
 written after the run's own terminal file, and a lost reflection or dream
 receipt is rebuilt from that file at the next startup, so each run outcome is
 recorded exactly once. A lost facts receipt is rebuilt from the batch's
-`final.json` or `abandoned.json` with its event and sha only; a lost `parked`
-receipt is not rebuilt. The check warns when the file ends in a partial line.
+`final.json` with its event (and sha when committed) or from its `abandoned.json`
+as `abandoned` with its reason; a lost `parked` receipt is not rebuilt. The check warns when the file ends in a partial line.
 
 `quarantined-runs` lists unfinished runs that startup reconciliation could
 neither finish nor release: an unreadable ledger, a run directory that never

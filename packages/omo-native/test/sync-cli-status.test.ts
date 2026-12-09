@@ -7,9 +7,9 @@ import { trustAnchorDir } from "../../memory-core/src/sync/device-retire.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { Command } from "commander"
 
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { ApiRefusal } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { ApiRefusal } from "../../account-core/src/protocol"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
@@ -24,8 +24,22 @@ const unused = (): never => {
 }
 
 const DEVICES: LiveDevice[] = [
-  { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-  { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
+  {
+    id: "dev_svc",
+    name: "laptop",
+    syncing: true,
+    syncPrincipal: "p_svc",
+    lastSeenAt: "2026-11-20T01:00:00.000Z",
+    current: true,
+  },
+  {
+    id: "dev_b",
+    name: "desk",
+    syncing: false,
+    syncPrincipal: "p_b",
+    lastSeenAt: "2026-11-19T01:00:00.000Z",
+    current: false,
+  },
   { id: "dev_old", name: "old", current: false },
 ]
 
@@ -85,6 +99,7 @@ async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) 
     env: {},
     terminalAvailable: () => false,
     engineStatus: async () => engine,
+    members: async () => new Set(["p_svc", "p_b"]),
   })
   await program.parseAsync(["sync", "status", ...args], { from: "user" })
   return { out, err, exit: process.exitCode }
@@ -107,9 +122,23 @@ describe("omo sync status", () => {
       devices: {
         ok: true,
         list: [
-          { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-          { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
-          { id: "dev_old", name: "old", current: false },
+          {
+            id: "dev_svc",
+            name: "laptop",
+            sync: "syncing",
+            syncing: true,
+            lastSeenAt: "2026-11-20T01:00:00.000Z",
+            current: true,
+          },
+          {
+            id: "dev_b",
+            name: "desk",
+            sync: "off",
+            syncing: false,
+            lastSeenAt: "2026-11-19T01:00:00.000Z",
+            current: false,
+          },
+          { id: "dev_old", name: "old", sync: "unknown", current: false },
         ],
       },
       pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },

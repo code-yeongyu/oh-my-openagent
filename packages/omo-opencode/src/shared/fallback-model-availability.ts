@@ -1,3 +1,4 @@
+import { newestFamilyModelOnProvider } from "@oh-my-opencode/model-core"
 import { readConnectedProvidersCache } from "./connected-providers-cache"
 import { log } from "./logger"
 import { fuzzyMatchModel } from "./model-availability"
@@ -15,7 +16,9 @@ export function resolveFirstAvailableFallback(
 ): ResolvedFallbackModel | null {
   for (const entry of fallbackChain) {
     for (const provider of entry.providers) {
-      const matchedModel = fuzzyMatchModel(entry.model, availableModels, [provider])
+      const matchedModel =
+        newestFamilyModelOnProvider(entry.model, provider, availableModels) ??
+        fuzzyMatchModel(entry.model, availableModels, [provider])
       log("[resolveFirstAvailableFallback] attempt", {
         provider,
         requestedModel: entry.model,

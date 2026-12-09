@@ -1,6 +1,6 @@
-import { CredentialStoreError, type CredentialStore } from "../omo-opencode/src/cli/service-auth/keystore"
-import { RecoveryExhausted, RecoveryPending } from "../omo-opencode/src/cli/service-auth/owned-refresh"
-import { type Session, SessionEnded } from "../omo-opencode/src/cli/service-auth/session"
+import { CredentialStoreError, type CredentialStore } from "../account-core/src/keystore"
+import { RecoveryExhausted, RecoveryPending } from "../account-core/src/owned-refresh"
+import { type Session, SessionEnded } from "../account-core/src/session"
 import { ACCOUNT_EXIT } from "./account-show"
 
 export interface SessionOutcomeDependencies {
@@ -46,7 +46,18 @@ export async function sessionFailure(
   // The refusal code tells the desktop why the sign-in ended (desktop#3522); the message never leaves stderr.
   // Any other error with the item gone means another process signed out (forget/logout) meanwhile.
   if (after === null) return signedOut(dependencies, session)
+  // A stored renewal journal is not a verdict: this call may only have waited for the lock while another process is
+  // still inside that renewal. Only a recovery verdict above reports `ended`; the next call that evaluates the journal
+  // gives it (desktop#8613).
   if (after.refreshState === "uncertain")
-    return reply(dependencies, { ended: { code: "refresh_recovery_expired" } }, ACCOUNT_EXIT.ended)
+    return reply(dependencies, { uncertain: pendingDeadline(after.refreshAttempt) }, ACCOUNT_EXIT.uncertain)
   return ACCOUNT_EXIT.failed
+}
+
+const pendingDeadline = (attempt: unknown): { readonly deadline?: string } => {
+  const deadline =
+    typeof attempt === "object" && attempt !== null && "deadline" in attempt ? attempt.deadline : undefined
+  return typeof deadline === "number" && Number.isSafeInteger(deadline)
+    ? { deadline: new Date(deadline).toISOString() }
+    : {}
 }

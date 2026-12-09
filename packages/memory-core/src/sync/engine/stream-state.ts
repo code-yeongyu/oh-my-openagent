@@ -21,7 +21,11 @@ export class StreamState {
     const shown = connected ? "connected" : `down (${cause ?? "dropped"}), polling every ${this.pollMs / 1000} s`
     if (shown !== this.shown) {
       this.shown = shown
-      this.log?.(`sync event stream ${shown}`, connected ? "info" : "warn")
+      try {
+        this.log?.(`sync event stream ${shown}`, connected ? "info" : "warn")
+      } catch {
+        // A logger that throws has no channel left to report on, and must not escape start() or the stream's callback.
+      }
     }
     if (connected) this.timers.cancel("poll")
     else if (!this.timers.armed("poll")) this.poll()

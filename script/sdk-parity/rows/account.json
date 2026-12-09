@@ -419,7 +419,7 @@
       "id": "account.signInCheck",
       "kind": "capability",
       "sdk": "account.signInCheck",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "A1b"
       ],
@@ -449,8 +449,13 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "account.signInCheck/touches-nothing"
+        ],
+        "refusal": [
+          "account.signInCheck/identity-read-refuses-connector",
+          "account.signInCheck/identity-read-refuses-service"
+        ]
       },
       "modules": [],
       "pure": true,
@@ -772,7 +777,7 @@
         "`account.signInCheck()` answering `{ ready: true }`: a probe that the sign-in call exists; it touches nothing",
         "`omo account sign-in --check`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: a driver's probe",
         "A1b"
       ]

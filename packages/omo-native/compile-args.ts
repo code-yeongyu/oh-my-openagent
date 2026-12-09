@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { isEngineCommand } from "./bin/lib/engine-commands.js"
 import { withProductLaunchSpec } from "./bin/lib/host-launch.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
-import { serviceAccountsOpen } from "../omo-opencode/src/cli/service-auth/accounts-gate"
+import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
 import {
   parsesAsBareClosedLogin,
   parsesAsClosedDeviceLogin,
@@ -27,6 +27,8 @@ export function trustLaunchKind(
   args: readonly string[],
 ): "static" | "long-lived" | "short-host-cli" | "one-shot-network" | "local-only" {
   if (args.length === 1 && ["--version", "-v", "--help"].includes(args[0] ?? "")) return "static"
+  // `omo telemetry` only reads and writes the user's omo.jsonc.
+  if (args[0] === "telemetry") return "static"
   if (isSelfUpdate(args) && updateUsageAnswer(args) !== undefined) return "static"
   // While accounts are closed, a login argv that is neither the device form nor the bare form (#13265) refuses from
   // the build switch alone and opens no connection: a static answer, the way update usage is static beside the network

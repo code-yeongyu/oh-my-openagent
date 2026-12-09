@@ -92,14 +92,23 @@ describe("nested input at the root's boundary", async () => {
       (ROOT_CALLS[key].input as { readonly properties?: Record<string, Schema> }).properties ?? {},
     )) {
       const kind = structured(schema)
-      if (kind !== undefined) fields.push({ key, name, kind })
+      // A field the boundary keeps by identity (assemble.ts KEPT_AT) is the caller's live object: pinned on its own below.
+      if (kind !== undefined && !(await inputShape(key)).kept.has(name)) fields.push({ key, name, kind })
     }
   const nest = (kind: "object" | "array", inner: unknown) => (kind === "array" ? [inner] : inner)
   const readsBeforeInput = async (sdk: ReturnType<typeof root>, key: RootCallKey) =>
     BEFORE_INPUT.includes((await failureOf(callOf(sdk, key)({})))?.code ?? "")
 
-  test("#given the call table #then 66 input fields are objects or arrays", () => {
-    expect(fields.length).toBe(66)
+  // account.adopt's credential is the stream the caller opened (security design 5.3): the boundary passes that very object
+  // and never reads into it, while text, which would put the secret in the caller's arguments, is refused by the schema.
+  test("#given account.adopt's credential #then a stream passes by identity and text is refused", async () => {
+    const stream = new Response("{}").body
+    expect((await admitted("account.adopt", { credential: stream }))?.["credential"]).toBe(stream)
+    expect(await admitted("account.adopt", { credential: '{"accessToken":"secret"}' })).toBeUndefined()
+  })
+
+  test("#given the call table #then every reviewed copied field retains its path and container kind", async () => {
+    expect(new Set((await import("./nested-input-fields.fixture.json")).default)).toEqual(new Set(fields))
   })
 
   test("#given a nested counting getter in each object or array field #when the call runs #then the field is read once", async () => {
@@ -244,11 +253,12 @@ describe("nested input at the root's boundary", async () => {
     })
 
   // Security review 6080461306, L1 and L2: one case per any-value field that holds free data (not a callback, a signal or
-  // bytes). "clone" fields get the store's structured clone; "copy" fields the plain copy with the cycle and depth refusal.
+  // bytes). "clone" fields get the store's structured clone; "copy" fields the plain copy with the cycle and depth refusal;
+  // "keep" fields (a live object) reach the member as the same object, never read into.
   const FREE_PATHS: readonly {
     key: RootCallKey
     path: string
-    mode: "clone" | "copy"
+    mode: "clone" | "copy" | "keep"
     input: (value: unknown) => Record<string, unknown>
     at: (own: Record<string, unknown>) => unknown
   }[] = [
@@ -267,6 +277,15 @@ describe("nested input at the root's boundary", async () => {
       input: (value) => ({ name: "probe.ext", op: "ping", args: value }),
       at: (own) => own["args"],
     },
+    // The target is a live object kept by identity, whatever its shape: a unibox box is a plain object whose accessors
+    // throw by design, so the boundary never reads into it (contract/inputs/account.ts, root/assemble.ts KEPT_AT).
+    {
+      key: "devices.enroll",
+      path: "target",
+      mode: "keep",
+      input: (value) => ({ target: value, onUserCode: () => undefined }),
+      at: (own) => own["target"],
+    },
     {
       key: "threads.create",
       path: "metadata",
@@ -275,11 +294,63 @@ describe("nested input at the root's boundary", async () => {
       at: (own) => own["metadata"],
     },
     {
+      key: "config.check",
+      path: "edits[].value",
+      mode: "copy",
+      input: (value) => ({ edits: [{ path: "categories.quick.model", value }] }),
+      at: (own) => (own["edits"] as readonly Record<string, unknown>[])[0]?.["value"],
+    },
+    {
+      key: "config.edit",
+      path: "edits[].value",
+      mode: "copy",
+      input: (value) => ({ file: "omo_user", edits: [{ path: "categories.quick.model", value }] }),
+      at: (own) => (own["edits"] as readonly Record<string, unknown>[])[0]?.["value"],
+    },
+    {
+      key: "config.revert",
+      path: "receipt.findings[].details.*",
+      mode: "copy",
+      input: (value) => ({
+        receipt: {
+          id: "0".repeat(32),
+          file: "omo_user",
+          before_sha256: "0".repeat(64),
+          after_sha256: "1".repeat(64),
+          changed_paths: [],
+          findings: [
+            {
+              rule: "deep_family",
+              severity: "warn",
+              path: "p",
+              message: "m",
+              next_action: "n",
+              details: { field: value },
+            },
+          ],
+          created: true,
+        },
+      }),
+      at: (own) =>
+        (
+          ((own["receipt"] as Record<string, unknown>)["findings"] as readonly Record<string, unknown>[])[0]?.[
+            "details"
+          ] as Record<string, unknown>
+        )["field"],
+    },
+    {
       key: "daemon.warm",
       path: "context.*",
       mode: "copy",
       input: (value) => ({ context: { field: value } }),
       at: (own) => (own["context"] as Record<string, unknown>)["field"],
+    },
+    {
+      key: "deviceService.topics.send",
+      path: "body",
+      mode: "copy",
+      input: (value) => ({ device: "dev-1", topic: "chat", body: value }),
+      at: (own) => own["body"],
     },
     {
       key: "toolkit.steer",
@@ -291,7 +362,7 @@ describe("nested input at the root's boundary", async () => {
   ]
 
   test("#given the call table #then every any-value field holding free data has a case", async () => {
-    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|on[A-Z]\w*|bytes)$/
+    const callbacksSignalsBytes = /(?:^|\.)(?:signal|confirm|decide|on[A-Z]\w*|bytes)$/
     const found: string[] = []
     for (const key of Object.keys(ROOT_CALL_ANSWERS) as RootCallKey[])
       for (const path of (await inputShape(key)).anyValue)
@@ -300,6 +371,22 @@ describe("nested input at the root's boundary", async () => {
   })
 
   for (const { key, path, mode, input, at } of FREE_PATHS) {
+    if (mode === "keep") {
+      test(`#given a plain object with a throwing accessor under ${key}:${path} #when the boundary admits it #then the member receives that same object and nothing in it is read`, async () => {
+        let reads = 0
+        const value = {
+          get files(): never {
+            reads += 1
+            throw new Error("not readable")
+          },
+          nested: { list: [1] },
+        }
+        const received = at((await admitted(key, input(value))) ?? {})
+        expect(received).toBe(value)
+        expect(reads).toBe(0)
+      })
+      continue
+    }
     test(`#given nested plain data under ${key}:${path} #when the boundary admits it #then every object and array level is a copy`, async () => {
       // given
       const value = { outer: { list: [{ leaf: 1 }] } }
@@ -393,8 +480,15 @@ describe("nested input at the root's boundary", async () => {
         "account.signIn:onOpenUrl",
         "account.signIn:onUserCode",
         "account.signIn:signal",
+        "config.check:edits[].value",
+        "config.edit:edits[].value",
+        "config.revert:receipt.findings[].details.*",
         "daemon.warm:context.*",
+        "deviceService.topics.send:body",
+        "devices.enroll:onUserCode",
+        "devices.enroll:target",
         "engine.schedule.run:signal",
+        "install.setup.apply:decide",
         "sync.enable:confirm",
         "sync.enable:onCode",
         "sync.enable:signal",
@@ -407,7 +501,6 @@ describe("nested input at the root's boundary", async () => {
         "threads.extensions.sessionCall:args",
         "threads.runToCompletion:signal",
         "threads.send:attachments[].bytes",
-        "threads.sendAndFollow:attachments[].bytes",
         "toolkit.steer:proposals",
       ].toSorted(),
     )

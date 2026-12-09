@@ -294,6 +294,16 @@ never fewer) and the old process exits. Two builds whose ordinals cannot be
 compared — different launch profiles, or an ordinal the host does not report —
 never hand off; the newer side reuses or refuses, and says why.
 
+The `<calver>` is always the senpi engine's CalVer: the npm install, a release binary
+and an `omob` source build all report the engine they embed in `engineVersion` and
+`engineOrdinal`, while `serverVersion` keeps the omo release version. A source build orders
+against a release by that CalVer, and two builds of one CalVer by their build epoch.
+A host started by a binary built before this rule (a release binary or an `omob`)
+reports its omo release version instead, which names no engine, so a handoff from it
+is refused `older_engine` with exit 3. Move such a host once with
+`omo host handoff --allow-downgrade`: it is still a generation handoff, so its
+sessions stay open on the successor, and every later move is ordered normally.
+
 `omo daemon handoff` applies that same gate independently. The operator endpoint
 uses `host handoff`; every other discovered endpoint uses
 `host ensure --policy <policy> --socket <socket>`, where `<policy>` is
