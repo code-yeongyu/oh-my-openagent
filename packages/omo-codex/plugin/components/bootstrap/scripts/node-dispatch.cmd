@@ -7,6 +7,8 @@ rem and breaks it, and wrapping the line for cmd /s /c breaks hosts that run com
 rem cmd.exe starts in milliseconds; a Windows PowerShell hop cost about a second per hook and pushed
 rem concurrent 5 s hooks past their timeout. Resolution order matches the former node-dispatch.ps1.
 rem No labels or goto, so the file runs the same with LF or CRLF line endings.
+rem findstr and where run from System32 by full path, and where searches PATH only ($PATH:): a hook runs in the
+rem project's directory, so neither a workspace-local helper nor a workspace-local node.exe may be picked up.
 setlocal DisableDelayedExpansion
 set "OMO_TARGET="
 set "OMO_ARGS="
@@ -22,11 +24,11 @@ for %%R in ("%~dp0..\..\..") do set "OMO_PLUGIN_ROOT=%%~fR"
 if defined CODEX_HOME (set "OMO_CODEX_HOME=%CODEX_HOME%") else (set "OMO_CODEX_HOME=%USERPROFILE%\.codex")
 set "OMO_NODE="
 if defined NODE_REPL_NODE_PATH if exist "%NODE_REPL_NODE_PATH%" set "OMO_NODE=%NODE_REPL_NODE_PATH%"
-if not defined OMO_NODE if exist "%OMO_CODEX_HOME%\config.toml" for /f "usebackq tokens=1,* delims== " %%A in (`findstr /r /c:"^[ 	]*NODE_REPL_NODE_PATH[ 	]*=" "%OMO_CODEX_HOME%\config.toml"`) do if not defined OMO_NODE if exist "%%~B" set "OMO_NODE=%%~B"
+if not defined OMO_NODE if exist "%OMO_CODEX_HOME%\config.toml" for /f "usebackq tokens=1,* delims== " %%A in (`""%SystemRoot%\System32\findstr.exe" /r /c:"^[ 	]*NODE_REPL_NODE_PATH[ 	]*=" "%OMO_CODEX_HOME%\config.toml""`) do if not defined OMO_NODE if exist "%%~B" set "OMO_NODE=%%~B"
 if not defined OMO_NODE if exist "%OMO_CODEX_HOME%\runtime\node" for /r "%OMO_CODEX_HOME%\runtime\node" %%F in (node.exe) do if not defined OMO_NODE if exist "%%F" set "OMO_NODE=%%F"
 if not defined OMO_NODE if defined ProgramFiles if exist "%ProgramFiles%\nodejs\node.exe" set "OMO_NODE=%ProgramFiles%\nodejs\node.exe"
 if not defined OMO_NODE if defined LOCALAPPDATA if exist "%LOCALAPPDATA%\Programs\nodejs\node.exe" set "OMO_NODE=%LOCALAPPDATA%\Programs\nodejs\node.exe"
-if not defined OMO_NODE for /f "delims=" %%N in ('where node.exe 2^>nul') do if not defined OMO_NODE set "OMO_NODE=%%N"
+if not defined OMO_NODE for /f "delims=" %%N in ('""%SystemRoot%\System32\where.exe" $PATH:node.exe 2^>nul"') do if not defined OMO_NODE set "OMO_NODE=%%N"
 if not defined OMO_NODE (
   echo LazyCodex hook could not find Node. Rerun LazyCodex install from Codex Desktop or set NODE_REPL_NODE_PATH in Codex config. 1>&2
   exit /b 127
