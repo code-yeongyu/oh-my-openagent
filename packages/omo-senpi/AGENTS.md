@@ -86,7 +86,7 @@ Build outputs under `plugin/extensions/` and `plugin/skills/` are generated and 
 For adapter code changes, run the narrowest relevant unit tests plus the Senpi package gate; the full driver map, shared hubs, and anti-patterns live in `scripts/qa/AGENTS.md`:
 
 ```sh
-tsgo --noEmit -p packages/omo-senpi/tsconfig.json
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json
 bun run test:senpi
 SENPI_BIN="$(command -v senpi)" node packages/omo-senpi/scripts/qa/task-e2e.mjs
 SENPI_BIN="$(command -v senpi)" node packages/omo-senpi/scripts/qa/team-e2e.mjs
