@@ -143,4 +143,6 @@ export interface ResumeInput {
   parentModel?: { providerID: string; modelID: string }
   parentAgent?: string
   parentTools?: Record<string, boolean>
+  /** omo.json `task.allowedProviders` read at continuation time (omo#10378); unset means unrestricted. */
+  allowedProviders?: readonly string[]
 }

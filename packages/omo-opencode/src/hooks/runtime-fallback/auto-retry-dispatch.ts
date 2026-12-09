@@ -20,6 +20,9 @@ import { isAmbiguousPostDispatchPromptFailure } from "../../shared/prompt-failur
 import { resolveOriginalUserRetryMetadata } from "./auto-retry-metadata"
 import { stringifyRuntimeModelWithVariant } from "./fallback-state"
 import { resolveRuntimeModelSettings } from "./runtime-model-settings"
+import { allowedProvidersInForce } from "./fallback-models"
+import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
+import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 
 export function createAutoRetryDispatcher(
   deps: HookDeps,
@@ -44,6 +47,26 @@ export function createAutoRetryDispatcher(
     if (sessionRetryInFlight.has(sessionID)) {
       log(`[${HOOK_NAME}] Retry already in flight, skipping (${source})`, { sessionID })
       return { accepted: false, status: "superseded", reason: "retry already in flight" }
+    }
+
+    // omo#10378: the last check before a delegated child's retry leaves. The allowlist is read now, so an edit made
+    // after this fallback was chosen, or while its retry was deferred, still binds.
+    const allowedProviders = allowedProvidersInForce(deps)
+    if (
+      allowedProviders !== undefined &&
+      getDelegatedChildSessionBootstrap(sessionID) !== undefined &&
+      allowedFallbackModels([newModel], allowedProviders).length === 0
+    ) {
+      log(`[${HOOK_NAME}] Retry refused: provider not in task.allowedProviders (${source})`, {
+        sessionID,
+        model: newModel,
+      })
+      const state = sessionStates.get(sessionID)
+      if (state) {
+        state.pendingFallbackModel = undefined
+        state.pendingFallbackPromptMayHaveBeenAccepted = false
+      }
+      return { accepted: false, status: "invalid-model", reason: "provider not in task.allowedProviders" }
     }
 
     const retryModelPayload = buildRetryModelPayload(

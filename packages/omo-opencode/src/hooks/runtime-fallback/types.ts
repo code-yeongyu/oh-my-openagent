@@ -70,6 +70,8 @@ export interface RuntimeFallbackOptions {
   config?: RuntimeFallbackConfig
   pluginConfig?: OhMyOpenCodeConfig
   session_timeout_ms?: number
+  /** Reads omo.json `task.allowedProviders` at use time (omo#10378), so an allowlist edit binds without a restart. */
+  loadAllowedProviders?: () => readonly string[] | undefined
 }
 
 export interface RuntimeFallbackHook {
@@ -111,4 +113,6 @@ export interface HookDeps {
   deferredSessionErrors?: Map<string, object[]>
   /** Called by the retry dispatcher once a dispatch it started has finished, accepted or not. */
   onRetryDispatchSettled?: (sessionID: string, accepted: boolean) => void
+  /** The `task.allowedProviders` in force now; absent means the `pluginConfig` snapshot's. */
+  currentAllowedProviders?: () => readonly string[] | undefined
 }

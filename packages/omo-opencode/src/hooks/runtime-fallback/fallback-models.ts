@@ -8,6 +8,14 @@ import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../sh
 import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { allowedFallbackModels } from "../../shared/delegation-allowed-providers"
+import type { HookDeps } from "./types"
+
+/** omo.json `task.allowedProviders` in force now: the live reader when the hook has one, else the startup snapshot. */
+export function allowedProvidersInForce(
+  deps: Pick<HookDeps, "currentAllowedProviders" | "pluginConfig">,
+): readonly string[] | undefined {
+  return deps.currentAllowedProviders ? deps.currentAllowedProviders() : deps.pluginConfig?.task?.allowedProviders
+}
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -18,10 +26,11 @@ export function getFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig | undefined,
+  allowedProviders: readonly string[] | undefined = pluginConfig?.task?.allowedProviders,
 ): string[] {
   if (!pluginConfig) return []
 
-  const raw = getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
+  const raw = getRawFallbackModelsForSession(sessionID, agent, pluginConfig, allowedProviders)
   return flattenToFallbackModelStrings(raw) ?? []
 }
 
@@ -34,9 +43,10 @@ export function getRawFallbackModels(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig | undefined,
+  allowedProviders: readonly string[] | undefined = pluginConfig?.task?.allowedProviders,
 ): (string | FallbackModelObject)[] | undefined {
   if (!pluginConfig) return undefined
-  return getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
+  return getRawFallbackModelsForSession(sessionID, agent, pluginConfig, allowedProviders)
 }
 
 // omo#10378: a delegated child's runtime fallback is held to task.allowedProviders like its first route, so a
@@ -45,9 +55,9 @@ function getRawFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig,
+  allowed: readonly string[] | undefined,
 ): (string | FallbackModelObject)[] | undefined {
   const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
-  const allowed = pluginConfig.task?.allowedProviders
   if (models === undefined || allowed === undefined || getDelegatedChildSessionBootstrap(sessionID) === undefined)
     return models
   return allowedFallbackModels(models, allowed)

@@ -32,6 +32,7 @@ export async function executeBackgroundContinuation(
       parentModel: parentContext.model,
       parentAgent: parentContext.agent,
       parentTools: getSessionTools(parentContext.sessionID),
+      ...(executorCtx.allowedProviders === undefined ? {} : { allowedProviders: executorCtx.allowedProviders }),
     })
     const sessionId = task.sessionId
     const backgroundTaskId = task.id

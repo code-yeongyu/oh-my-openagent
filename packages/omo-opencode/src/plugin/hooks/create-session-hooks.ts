@@ -35,6 +35,7 @@ import { safeCreateHook } from "../../shared/safe-create-hook"
 import { sessionExists } from "../../tools"
 import { isTmuxIntegrationEnabled } from "../../create-runtime-tmux-config"
 import { createModelFallbackTitleUpdater } from "./model-fallback-title-updater"
+import { loadPluginConfig } from "../../plugin-config"
 
 export type SessionHooks = {
   preemptiveCompaction: ReturnType<typeof createPreemptiveCompactionHook> | null
@@ -225,6 +226,7 @@ export function createSessionHooks(args: {
         createRuntimeFallbackHook(ctx, {
           config: runtimeFallbackConfig,
           pluginConfig,
+          loadAllowedProviders: () => loadPluginConfig(ctx.directory, process.env).task?.allowedProviders,
         }),
       )
     : null

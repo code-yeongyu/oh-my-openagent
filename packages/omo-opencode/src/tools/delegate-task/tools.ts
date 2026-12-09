@@ -135,14 +135,26 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
 
       const parentContext = await resolveParentContext(ctx, options.client)
 
+      const currentModelConfig = options.loadCurrentModelConfig?.()
+      // omo#10378: task.allowedProviders, read live like the model config, gates every route below, continuations included.
+      const allowedProviders =
+        currentModelConfig === undefined ? options.allowedProviders : currentModelConfig.task?.allowedProviders
+
       if (delegateTaskArgs.task_id) {
+        const continuationOptions = { ...options, allowedProviders }
         if (runInBackground) {
-          return executeBackgroundContinuation(delegateTaskArgs, ctx, options, parentContext, continuationSystemContent)
+          return executeBackgroundContinuation(
+            delegateTaskArgs,
+            ctx,
+            continuationOptions,
+            parentContext,
+            continuationSystemContent,
+          )
         }
         return executeSyncContinuation(
           delegateTaskArgs,
           ctx,
-          options,
+          continuationOptions,
           parentContext,
           undefined,
           continuationSystemContent,
@@ -166,14 +178,10 @@ export function createDelegateTask(options: DelegateTaskToolOptions): ToolDefini
         ? `${parentContext.model.providerID}/${parentContext.model.modelID}`
         : undefined
 
-      const currentModelConfig = options.loadCurrentModelConfig?.()
       const modelOptions =
         currentModelConfig === undefined
           ? options
           : { ...options, userCategories: currentModelConfig.categories, agentOverrides: currentModelConfig.agents }
-      // omo#10378: task.allowedProviders, read live like the model config, gates every route below.
-      const allowedProviders =
-        currentModelConfig === undefined ? options.allowedProviders : currentModelConfig.task?.allowedProviders
 
       let agentToUse: string
       let categoryModel: DelegatedModelConfig | undefined

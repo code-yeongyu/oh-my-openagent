@@ -5,6 +5,7 @@ import type { ModelFallbackControllerAccessor } from "../../hooks/model-fallback
 import { dispatchInternalPrompt, type PromptAsyncGateResult } from "../../hooks/shared/prompt-async-gate"
 import { isSessionActive as isOpenCodeSessionActive } from "../../hooks/shared/session-idle-settle"
 import { resolveDispatchClient } from "../../shared/live-server-route"
+import { gateDelegatedRoute } from "../../shared/delegation-allowed-providers"
 import {
   createInternalAgentTextPart,
   getAgentToolRestrictions,
@@ -1402,6 +1403,12 @@ The fallback retry session is now created and can be inspected directly.
           "Wait for it to complete before resuming it with task_id.",
       )
     }
+
+    // omo#10378: a continuation is held to the caller's current task.allowedProviders, so a child started before the
+    // allowlist narrowed cannot be resumed on (or later fall back to) a provider the allowlist now excludes.
+    const routeGate = gateDelegatedRoute(existingTask.model, existingTask.fallbackChain, input.allowedProviders)
+    if (!routeGate.ok) throw new Error(routeGate.error)
+    existingTask.fallbackChain = routeGate.fallbackChain
 
     const resumeSnapshot = this.captureResumeTaskSnapshot(existingTask, input.parentSessionId)
     const completionTimer = this.completionTimers.get(existingTask.id)

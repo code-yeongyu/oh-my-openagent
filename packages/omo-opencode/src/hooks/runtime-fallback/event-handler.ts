@@ -4,7 +4,7 @@ import { HOOK_NAME } from "./constants"
 import { log } from "../../shared/logger"
 import { extractStatusCode, extractErrorName, classifyErrorType, isRetryableError } from "./error-classifier"
 import { areRuntimeModelsEquivalent, createFallbackState, stringifyRuntimeModelWithVariant } from "./fallback-state"
-import { getFallbackModelsForSession } from "./fallback-models"
+import { allowedProvidersInForce, getFallbackModelsForSession } from "./fallback-models"
 import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { isAbortError } from "../../shared/is-abort-error"
 import { resolveFallbackBootstrapModel } from "./fallback-bootstrap-model"
@@ -100,12 +100,14 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
       const runtimeModelSettings = resolveRuntimeModelSettings(sessionID, agent, pluginConfig)
       const fallbackIndex =
         preferredModel && preferredModel !== model
-          ? getFallbackModelsForSession(sessionID, agent, pluginConfig).findIndex((fallbackModel) => {
-              const payload = buildRetryModelPayload(fallbackModel, runtimeModelSettings)
-              return payload
-                ? areRuntimeModelsEquivalent(stringifyRuntimeModelWithVariant(payload.model, payload.variant), model)
-                : false
-            })
+          ? getFallbackModelsForSession(sessionID, agent, pluginConfig, allowedProvidersInForce(deps)).findIndex(
+              (fallbackModel) => {
+                const payload = buildRetryModelPayload(fallbackModel, runtimeModelSettings)
+                return payload
+                  ? areRuntimeModelsEquivalent(stringifyRuntimeModelWithVariant(payload.model, payload.variant), model)
+                  : false
+              },
+            )
           : -1
       const state = createFallbackState(fallbackIndex >= 0 && preferredModel ? preferredModel : model)
       if (fallbackIndex >= 0) {
@@ -293,7 +295,12 @@ export function createEventHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
     }
 
     let state = sessionStates.get(sessionID)
-    const fallbackModels = getFallbackModelsForSession(sessionID, resolvedAgent, pluginConfig)
+    const fallbackModels = getFallbackModelsForSession(
+      sessionID,
+      resolvedAgent,
+      pluginConfig,
+      allowedProvidersInForce(deps),
+    )
 
     if (fallbackModels.length === 0) {
       log(`[${HOOK_NAME}] No fallback models configured`, { sessionID, agent })
