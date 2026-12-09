@@ -5,12 +5,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { buildIdentityPaths, GitMemoryRepo, InFlightReads } from "@oh-my-opencode/memory-core"
+import type { SettleObserver } from "../../extension/types"
 import type { MemoryIdentityRuntime } from "./identity-runtime"
 import { createMemoryIdentityContext } from "./context"
 import { MemoryFakeExtensionAPI, componentContext, loadedMemoryConfig, memorySettings } from "./memory.test-support"
 import { rmWhenReleased } from "./teardown.test-support"
 import { createMemoryWiring } from "./wiring"
-import { remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
+import { awaitWithinTestBudget, remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
 
 const roots: string[] = []
 afterEach(async () => {
@@ -199,5 +200,83 @@ describe("memory pressure dream wiring", () => {
       await work.settled()
     }
     expect(reservationAttempts).toEqual([{ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] }])
+  })
+
+  test("#given system memory above pressure #when the settle's reflection reconcile stalls past the settle budget #then the pressure dream is still requested (#15915)", async () => {
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-pressure-dream-stall-")))
+    roots.push(root)
+    const identityName = "pressure-stall-agent"
+    const paths = buildIdentityPaths(root, identityName)
+    const repo = new GitMemoryRepo({ dir: paths.repo, agentId: identityName })
+    await repo.init({ seedFiles: [{ relativePath: "system/persona.md", content: "P".repeat(320) }] })
+    const identity = createMemoryIdentityContext({
+      identity: identityName,
+      identityPaths: paths,
+      binding: { identity: identityName, repoPathHash: "hash", boundAt: 1 },
+    })
+    const sessionId = "session-pressure-stall"
+    const reconcileEntered = Promise.withResolvers<void>()
+    // Never settles on its own and ignores the abort: the worst stall the settle budget must survive.
+    const reconcileParked = Promise.withResolvers<void>()
+    const reservation = Promise.withResolvers<unknown>()
+    const runtime = {
+      reconcile: () => {
+        reconcileEntered.resolve()
+        return reconcileParked.promise
+      },
+      store: {
+        readState: async () => ({}),
+        tryReserve: async (request: unknown) => {
+          reservation.resolve(request)
+          return { status: "pending", run: { runId: "run-pressure-stall", request } }
+        },
+      },
+      launch: () => {},
+    } as unknown as MemoryIdentityRuntime
+    const work = new InFlightReads()
+    const wiring = createMemoryWiring({
+      sessions: new Map([[sessionId, { context: identity }]]),
+      loadConfig: () => loadedMemoryConfig(memorySettings({ compile_warn_tokens: 50 })),
+      cwd: () => root,
+      env: {},
+      createRuntime: () => runtime,
+      work,
+    })
+    const pi = new MemoryFakeExtensionAPI()
+    wiring.registerStatic(pi, componentContext())
+    const eventCtx = {
+      sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+      ui: { setStatus: () => {}, notify: () => {} },
+    }
+    // The host hands its settle observer to the handler; the fake's dispatch passes none, so call it directly.
+    const settle = pi.handlers.find(
+      (registration) =>
+        registration.event === "agent_settled" &&
+        (registration.options as { readonly hookLabel?: string } | undefined)?.hookLabel === "onSettled",
+    )?.handler as ((payload: unknown, ctx: unknown, observer: SettleObserver) => unknown) | undefined
+    if (settle === undefined) throw new Error("the memory onSettled handler is not registered")
+    const budget = new AbortController()
+    const observer = { signal: budget.signal, phase: () => budget.signal.throwIfAborted() }
+
+    try {
+      await wiring.afterBind(pi, sessionId, identity, eventCtx)
+      await pi.dispatch("input", { source: "rpc", inputId: "stall-input", text: "Continue." }, eventCtx)
+      await pi.dispatch("input_disposition", { inputId: "stall-input", disposition: "started" }, eventCtx)
+      const settled = Promise.resolve(settle({}, eventCtx, observer)).catch((error: unknown) => error)
+      await awaitWithinTestBudget(reconcileEntered.promise, "the settle's reflection reconcile to start")
+      budget.abort(new DOMException("Settle observer budget exhausted", "TimeoutError"))
+
+      expect(await awaitWithinTestBudget(reservation.promise, "a pressure dream request after the stall")).toEqual({
+        trigger: "dream",
+        origin: "pressure",
+        conversationIds: [],
+        snapshots: [],
+      })
+      expect(await awaitWithinTestBudget(settled, "the stalled settle to give up")).toBe(budget.signal.reason)
+    } finally {
+      reconcileParked.resolve()
+      await wiring.onSessionShutdown({ reason: "reload", sessionId, deadlineAt: Date.now() + 10_000 })
+      await work.settled()
+    }
   })
 })

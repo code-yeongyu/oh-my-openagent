@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { existsSync, rmSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 
@@ -129,6 +130,28 @@ export async function runHandoff({ engine, pluginRoot, agentDir, env, policy, co
     stdout.write(`${endpoint.socket}: ${answer.parsed?.action ?? "refuse"}${pluginNote(answer.parsed)}\n`)
   }
   return refused ? 3 : 0
+}
+
+/**
+ * #14375: an ensure that reused a host serving another runtime build than this install (the same engine with other plugin
+ * bytes, which the engine's ensure reuses) asks the engine's conditional idle handover for the installed build. The host
+ * keeps serving until none of its sessions is busy and then hands over; while it waits, its status carries the pending
+ * handover. The `never` policy touches no running host. Answers the engine's handover reply, or undefined when no
+ * handover was due.
+ */
+export function handOverStaleHost({ engine, ensured, pluginRoot, policy, agentDir, env }) {
+  if (policy === "never" || ensured?.action !== "reuse") return undefined
+  const { runtimeBuildId, clientRuntimeBuildId, instanceId, generation, socket } = ensured
+  if (typeof runtimeBuildId !== "string" || typeof clientRuntimeBuildId !== "string") return undefined
+  if (runtimeBuildId === clientRuntimeBuildId) return undefined
+  if (typeof instanceId !== "string" || !Number.isInteger(generation) || typeof socket !== "string") return undefined
+  const args = [
+    ...["host", "handoff", "--json", "--when", "idle", "--operation", randomUUID()],
+    ...["--if-instance", instanceId, "--if-generation", String(generation), "--target-build", clientRuntimeBuildId],
+    ...["--socket", socket, "--launch-spec", join(pluginRoot, "daemon-launch-spec.json"), "--policy", policy],
+  ]
+  const { result, parsed } = endpointCall(engine, args, agentDir, env)
+  return { exitCode: result.exitCode, stderr: result.stderr, parsed, from: runtimeBuildId, to: clientRuntimeBuildId }
 }
 
 function buildEnsureArgs(command, socket, pluginRoot, policy) {
