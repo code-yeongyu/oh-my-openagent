@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:4c5eacd23faa06ece1935c61d4f1134cb73b851f8a00c87685ba30728fd35d46:dc9246509a7008a2dbd561e45b0cc184b86cf43a9c232a11b2a282eff9b0cfd5
+// omo-codex-install:198075d9d4d320af1113592ae8ae8492f3cd2c28668b1ef4bf07fd584dd9b38e:2f1cee76a3cfd40d210b9ff7ae279540e9860e5acf0daad3eb1c71ad3aa1c5c2
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -20224,16 +20224,10 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     'set "OMO_EDITION=codex"',
     ...windowsNodeDiscoveryLines(),
     `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" "${ulwLoopBin}" %*`,
-    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `  "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "  exit /b !ERRORLEVEL!",
-    ")",
+    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     'if not defined BUN_BINARY where bun >nul 2>nul && set "BUN_BINARY=bun"',
     'if not defined BUN_BINARY if exist "%USERPROFILE%\\.bun\\bin\\bun.exe" set "BUN_BINARY=%USERPROFILE%\\.bun\\bin\\bun.exe"',
-    `if not defined BUN_BINARY if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `  "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "  exit /b !ERRORLEVEL!",
-    ")",
+    `if not defined BUN_BINARY if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     "if not defined BUN_BINARY (",
     `  echo ${binName}: bun runtime not found, no Node runtime was discovered from NODE_REPL_NODE_PATH or PATH, or the node fallback CLI is missing at ${nodeCliPath}; install bun from https://bun.sh or rerun LazyCodex install from Codex Desktop 1>&2`,
     "  exit /b 127",
@@ -20243,6 +20237,10 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     "  exit /b 1",
     ")",
     `"%BUN_BINARY%" "${cliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
+    ":omo_run_node_cli",
+    `"%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
     ""
   ].join(`\r
 `);
