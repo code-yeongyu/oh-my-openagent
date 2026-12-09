@@ -1,6 +1,5 @@
-import { Buffer } from "node:buffer"
 import { randomUUID } from "node:crypto"
-import { appendFile, mkdir, open, readFile, rename, rm, stat, writeFile, type FileHandle } from "../fs/resilient"
+import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "../fs/resilient"
 import { join } from "node:path"
 
 import {
@@ -17,6 +16,7 @@ import {
 import { projectTranscriptEntries, type TranscriptEntry, type TranscriptProjection } from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
+import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -36,34 +36,6 @@ export type AppendResult = { readonly appended: number; readonly skipped: number
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
   return typeof error.code === "string" ? error.code : undefined
-}
-
-function isTranscriptEntry(value: unknown): value is TranscriptEntry {
-  if (!value || typeof value !== "object") return false
-  const row = value as Record<string, unknown>
-  if (
-    typeof row.kind !== "string" ||
-    typeof row.captured_at !== "string" ||
-    typeof row.source_line_id !== "string" ||
-    typeof row.source_message_id !== "string"
-  )
-    return false
-  if (row.kind === "tool_call") return true
-  return (
-    (row.kind === "user" || row.kind === "assistant" || row.kind === "reasoning" || row.kind === "error") &&
-    typeof row.text === "string"
-  )
-}
-
-function parseTranscriptRows(raw: string): TranscriptEntry[] {
-  return raw
-    .split("\n")
-    .filter((line) => line.trim().length > 0)
-    .map((line) => {
-      const parsed: unknown = JSON.parse(line)
-      if (!isTranscriptEntry(parsed)) throw new Error("Invalid transcript journal row")
-      return parsed
-    })
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -118,7 +90,7 @@ export class TranscriptJournal {
   private readonly now: () => Date
   private readonly lock: JournalLock
   private readonly snapshotMaxBytes: number
-  private transcriptTail?: { byteOffset: number; mtimeMs: number; entries: TranscriptEntry[] }
+  private readonly transcript: TranscriptTailCache
   /** state.json as last read or written by this store; a settle whose derived state equals it writes nothing. */
   private persistedStateJson?: string
 
@@ -129,6 +101,12 @@ export class TranscriptJournal {
     this.lockPath = join(options.journalDir, "state.lock")
     this.now = options.now ?? (() => new Date())
     this.lock = options.lock ?? withLocalJournalLock
+    this.transcript = new TranscriptTailCache(this.transcriptPath)
+  }
+
+  /** Drops the in-memory rows; the journal on disk is untouched and the next read reloads it. */
+  releaseCache(): void {
+    this.transcript.release()
   }
 
   async reconcile(messages: readonly TranscriptProjection[], signal?: AbortSignal): Promise<AppendResult> {
@@ -312,9 +290,9 @@ export class TranscriptJournal {
     let allEntries: readonly TranscriptEntry[]
     if (fresh.length > 0) {
       await appendFile(this.transcriptPath, `${fresh.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8")
-      allEntries = [...existing, ...fresh]
-      const appended = await stat(this.transcriptPath)
-      this.transcriptTail = { byteOffset: appended.size, mtimeMs: appended.mtimeMs, entries: [...allEntries] }
+      const grown = [...existing, ...fresh]
+      await this.transcript.record(grown)
+      allEntries = grown
     } else {
       allEntries = existing
     }
@@ -351,61 +329,8 @@ export class TranscriptJournal {
     return { ...unanchored, reflected_completed_steps: 0 }
   }
 
-  private async readEntriesUnlocked(): Promise<TranscriptEntry[]> {
-    let size: number
-    let mtimeMs: number
-    try {
-      const stats = await stat(this.transcriptPath)
-      size = stats.size
-      mtimeMs = stats.mtimeMs
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error
-      this.transcriptTail = undefined
-      return []
-    }
-    // Steady-state settles (the mass-wake hot path, omo#14351) append nothing: the cached rows
-    // are the journal, and only a size change pays a read. Growth reads the appended tail alone;
-    // a shrink (prune, rewrite, foreign writer) falls back to the full load.
-    const cached = this.transcriptTail
-    // Same size is only "unchanged" with the same mtime: a prune that regrows to the old size is a new file.
-    if (cached !== undefined && size === cached.byteOffset && mtimeMs === cached.mtimeMs) return cached.entries
-    if (cached !== undefined && size > cached.byteOffset) {
-      const tail = await this.readTailEntriesUnlocked(size, cached.byteOffset)
-      if (tail !== undefined) {
-        const entries = [...cached.entries, ...tail]
-        this.transcriptTail = { byteOffset: size, mtimeMs, entries }
-        return entries
-      }
-    }
-    let raw: string
-    try {
-      raw = await readFile(this.transcriptPath, "utf8")
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error
-      this.transcriptTail = undefined
-      return []
-    }
-    const entries = parseTranscriptRows(raw)
-    this.transcriptTail = { byteOffset: size, mtimeMs, entries }
-    return entries
-  }
-
-  private async readTailEntriesUnlocked(
-    size: number,
-    byteOffset: number,
-  ): Promise<readonly TranscriptEntry[] | undefined> {
-    let handle: FileHandle | undefined
-    try {
-      handle = await open(this.transcriptPath, "r")
-      const length = size - byteOffset
-      const buffer = Buffer.alloc(length)
-      const { bytesRead } = await handle.read(buffer, 0, length, byteOffset)
-      return parseTranscriptRows(buffer.subarray(0, bytesRead).toString("utf8"))
-    } catch {
-      return undefined
-    } finally {
-      await handle?.close().catch(() => {})
-    }
+  private readEntriesUnlocked(): Promise<TranscriptEntry[]> {
+    return this.transcript.read()
   }
 
   private async readStateUnlocked(): Promise<ReflectionTranscriptState> {
