@@ -47,6 +47,6 @@ export function createExternalProjectionRendererLoader(
   }
 }
 
-export const loadExternalProjectionRenderer = createExternalProjectionRendererLoader(
+export const loadExternalProjectionRenderer = /* @__PURE__ */ createExternalProjectionRendererLoader(
   () => import("#memory-external-projection"),
 )
