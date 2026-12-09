@@ -3,6 +3,7 @@ import { log } from "../../shared/logger"
 import { isRecord } from "../../shared/record-type-guard"
 import { parseModelString } from "../../shared/model-string-parser"
 import * as connectedProvidersCache from "../../shared/connected-providers-cache"
+import { fuzzyMatchModel } from "../../shared/model-availability"
 
 type ModelListClient = OpencodeClient & {
   model: { list: () => Promise<unknown> }
@@ -64,46 +65,90 @@ function rememberConfirmedModels(confirmed: readonly string[]): void {
   if (changed) connectedProvidersCache.writeProviderModelsCache({ models, connected: cached.connected })
 }
 
+/** A live catalog read that has not answered by then is abandoned; delegate resolution falls back as before. */
+const LIVE_CATALOG_DEADLINE_MS = 5_000
+/** How long a model the live catalog was confirmed to lack is not asked for again. */
+const CONFIRMED_MISS_TTL_MS = 5 * 60_000
+
+type ProviderListClient = OpencodeClient & {
+  provider: { list: (options?: { signal?: AbortSignal }) => Promise<unknown> }
+}
+
+function hasProviderList(client: OpencodeClient): client is ProviderListClient {
+  return "provider" in client && isRecord(client.provider) && typeof client.provider.list === "function"
+}
+
+/** `provider.list` answers `{ data: { all: [{ id, models: { <modelID>: metadata } }] } }` (the v1 SDK client). */
+function liveProviderModels(result: unknown): Array<{ provider: string; id: string }> {
+  const all = isRecord(result) && isRecord(result.data) && Array.isArray(result.data.all) ? result.data.all : []
+  return all.flatMap((provider) => {
+    if (!isRecord(provider) || typeof provider.id !== "string" || !isRecord(provider.models)) return []
+    const providerID = provider.id
+    return Object.entries(provider.models).map(([modelID, metadata]) => ({
+      provider: providerID,
+      id: isRecord(metadata) && typeof metadata.id === "string" ? metadata.id : modelID,
+    }))
+  })
+}
+
+/** A miss stays remembered until it expires or that provider's cached catalog changes size. */
+const confirmedMisses = new Map<string, { readonly expiresAt: number; readonly catalogSize: number }>()
+
+const providerOf = (fullModel: string): string => fullModel.slice(0, fullModel.indexOf("/"))
+const catalogSize = (available: Set<string>, provider: string): number =>
+  [...available].filter((model) => providerOf(model) === provider).length
+
+function isRememberedMiss(fullModel: string, available: Set<string>, now: number): boolean {
+  const miss = confirmedMisses.get(fullModel.toLowerCase())
+  if (miss === undefined) return false
+  if (miss.expiresAt > now && miss.catalogSize === catalogSize(available, providerOf(fullModel))) return true
+  confirmedMisses.delete(fullModel.toLowerCase())
+  return false
+}
+
+async function readLiveCatalog(client: ProviderListClient, deadlineMs: number): Promise<unknown> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), deadlineMs)
+  const deadline = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener(
+      "abort",
+      () => reject(new Error(`live catalog read did not answer within ${deadlineMs}ms`)),
+      { once: true },
+    )
+  })
+  try {
+    return await Promise.race([client.provider.list({ signal: controller.signal }), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * A cached catalog can be partial: it was written before a model was registered. Before an explicitly requested
  * model on a provider the catalog already serves is treated as unreachable (and silently replaced by a
- * fallback), confirm it once against Core's live model list. A model the live list lacks stays missing.
+ * fallback), confirm it once against Core's live provider catalog, matched the way delegate resolution matches
+ * (`fuzzyMatchModel`). A model the live catalog lacks stays missing and is not asked for again for a while; a
+ * read that fails or misses the deadline changes nothing.
  */
 export async function confirmRequestedModels(
   client: OpencodeClient,
   available: Set<string>,
   requested: ReadonlyArray<string | undefined>,
+  options: { readonly deadlineMs?: number; readonly now?: () => number } = {},
 ): Promise<Set<string>> {
-  const providers = new Set([...available].map((model) => model.split("/")[0]))
-  const known = new Set([...available].map((model) => model.toLowerCase()))
+  const now = options.now ?? Date.now
+  const providers = new Set([...available].map(providerOf))
   const missing = requested.flatMap((model) => {
     const parsed = model ? parseModelString(model) : null
     if (!parsed || !providers.has(parsed.providerID)) return []
     const fullModel = `${parsed.providerID}/${parsed.modelID}`
-    return known.has(fullModel.toLowerCase()) ? [] : [fullModel]
+    if (fuzzyMatchModel(fullModel, available, [parsed.providerID]) !== null) return []
+    return isRememberedMiss(fullModel, available, now()) ? [] : [fullModel]
   })
-  if (missing.length === 0 || !hasModelList(client)) return available
+  if (missing.length === 0 || !hasProviderList(client)) return available
+  let result: unknown
   try {
-    const rows = extractModelRows(await client.model.list())
-    const out = new Set(available)
-    for (const row of rows) if (providers.has(row.provider)) out.add(`${row.provider}/${row.id}`)
-    const live = new Map([...out].map((model) => [model.toLowerCase(), model]))
-    const confirmed = missing
-      .map((model) => live.get(model.toLowerCase()))
-      .filter((model): model is string => model !== undefined)
-    try {
-      rememberConfirmedModels(confirmed)
-    } catch (err) {
-      // A cache I/O failure must not discard the model Core just confirmed live.
-      log("[delegate-task] confirmed model cache refresh failed", {
-        error: err instanceof Error ? err.message : String(err),
-      })
-    }
-    log("[delegate-task] requested model missing from the cached catalog; checked the live catalog", {
-      missing,
-      confirmed,
-    })
-    return out
+    result = await readLiveCatalog(client, options.deadlineMs ?? LIVE_CATALOG_DEADLINE_MS)
   } catch (err) {
     log("[delegate-task] live catalog check failed; keeping the cached catalog", {
       missing,
@@ -111,6 +156,41 @@ export async function confirmRequestedModels(
     })
     return available
   }
+  // The SDK answers an HTTP failure with `{ error }` instead of throwing; that is a failed read, never a confirmed miss.
+  if (!isRecord(result) || !isRecord(result.data) || !Array.isArray(result.data.all)) {
+    log("[delegate-task] live catalog check returned no catalog; keeping the cached catalog", { missing })
+    return available
+  }
+  const out = new Set(available)
+  for (const row of liveProviderModels(result)) if (providers.has(row.provider)) out.add(`${row.provider}/${row.id}`)
+  const confirmed: string[] = []
+  for (const fullModel of missing) {
+    const match = fuzzyMatchModel(fullModel, out, [providerOf(fullModel)])
+    if (match !== null) confirmed.push(match)
+    else
+      confirmedMisses.set(fullModel.toLowerCase(), {
+        expiresAt: now() + CONFIRMED_MISS_TTL_MS,
+        catalogSize: catalogSize(available, providerOf(fullModel)),
+      })
+  }
+  try {
+    rememberConfirmedModels(confirmed)
+  } catch (err) {
+    // A cache I/O failure must not discard the model Core just confirmed live.
+    log("[delegate-task] confirmed model cache refresh failed", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+  log("[delegate-task] requested model missing from the cached catalog; checked the live catalog", {
+    missing,
+    confirmed,
+  })
+  return out
+}
+
+/** Test-only reset for the remembered live-catalog misses, which live for the process. */
+export function _resetConfirmedMissesForTesting(): void {
+  confirmedMisses.clear()
 }
 
 export async function getAvailableModelsForDelegateTask(client: OpencodeClient): Promise<Set<string>> {
