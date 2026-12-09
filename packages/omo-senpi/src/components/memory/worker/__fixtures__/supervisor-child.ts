@@ -72,6 +72,13 @@ if (mode === "model-not-found") {
   })
 } else if (mode === "stubborn-grandchild") {
   process.on("SIGTERM", () => undefined)
+} else if (mode === "release-exit") {
+  // Exits 23 on its own, before any deadline, once the test writes `release-exit`.
+  const exitWhenReleased = () => {
+    if (existsSync(join(runDir, "release-exit"))) process.exit(23)
+  }
+  watch(runDir, exitWhenReleased)
+  exitWhenReleased()
 }
 
 const exitPort = Number(process.env.OMO_MEMORY_SUPERVISOR_EXIT_PORT)

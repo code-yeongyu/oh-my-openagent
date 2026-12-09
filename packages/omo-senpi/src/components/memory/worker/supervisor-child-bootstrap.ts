@@ -77,16 +77,19 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
   process.on("SIGTERM", cascadeGraceful)
   process.on("SIGINT", cascadeGraceful)
   let deadlineFired = false
-  let cancelKill = () => {}
-  const cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
-    deadlineFired = true
-    // The grace runs on a monotonic timer from the moment the deadline fired, so a clock that
-    // steps back during termination cannot postpone the forced kill.
-    const graceKill = setTimeout(() => {
+  let graceKill: ReturnType<typeof setTimeout> | undefined
+  // The grace runs on a monotonic timer from the moment the deadline fired, so a clock that
+  // steps back during termination cannot postpone the forced kill.
+  const armGraceKill = () => {
+    graceKill ??= setTimeout(() => {
       if (platform === "win32") taskkillTree(process.pid)
       else signalOwnSupervisorGroup(process.pid, "SIGKILL")
     }, manifest.terminationGraceMs)
-    cancelKill = () => clearTimeout(graceKill)
+  }
+  const cancelKill = () => clearTimeout(graceKill)
+  const cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
+    deadlineFired = true
+    armGraceKill()
     if (platform === "win32") {
       // A bare child.kill() only terminates the model CLI; its agent/tool descendants survive and
       // keep writing after the supervisor publishes timed_out. taskkill /T /F on the model kills
@@ -131,19 +134,55 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
   } satisfies RunChildExit)
   writeBootstrapStatus(status)
   if (platform === "posix" && timedOut) {
-    // The POSIX model can exit on SIGTERM while descendants in our group are still running.
-    // Its exit is durable, so contain the rest of the group now instead of outliving the model.
-    cancelKill()
-    signalOwnSupervisorGroup(process.pid, "SIGKILL")
+    // The POSIX model can exit on SIGTERM while descendants in our group are still running: they keep
+    // the rest of the grace, and this group leader stays to enforce it without the supervisor. It ends
+    // the group as soon as nothing else is left in it, since the supervisor waits for the group.
+    armGraceKill()
+    if (process.platform !== "win32") {
+      await waitUntilOnlyOwnChildrenRemain()
+      cancelKill()
+      signalOwnSupervisorGroup(process.pid, "SIGKILL")
+    }
     return
   }
-  if (finishGuard && !timedOut && !reachedDeadline(readSupervisorClockNow(), manifest.hardDeadlineAt)) {
+  // The model closed in time and its exit is durable, so contain the group now, whatever the clock
+  // reads by this point: the deadline may cross while the exit is being published.
+  if (finishGuard) {
     cancelKill()
     // Our IPC closes on exit. The guard contains any remaining group members before
     // its own witness descriptor disappears. The model's exit is already durable.
     if (process.platform !== "win32") process.exit(0)
     finishGuard()
   }
+}
+
+/** Resolves once every other member of this group is the bootstrap's own child (the guard, or this probe). */
+async function waitUntilOnlyOwnChildrenRemain(): Promise<void> {
+  while (await ownGroupHasForeignMembers()) await new Promise((resolve) => setTimeout(resolve, GROUP_PROBE_INTERVAL_MS))
+}
+
+const GROUP_PROBE_INTERVAL_MS = 100
+
+/** An unreadable process table counts as occupied: the grace kill still ends the group. */
+async function ownGroupHasForeignMembers(): Promise<boolean> {
+  const probe = spawn("ps", ["-A", "-o", "pid=,ppid=,pgid="], {
+    stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
+  })
+  let table = ""
+  probe.stdout.setEncoding("utf8")
+  probe.stdout.on("data", (chunk: string) => {
+    table += chunk
+  })
+  const code = await new Promise<number | null>((resolve) => {
+    probe.once("error", () => resolve(null))
+    probe.once("close", resolve)
+  })
+  if (code !== 0) return true
+  return table.split("\n").some((line) => {
+    const [pid, ppid, pgid] = line.trim().split(/\s+/).map(Number)
+    return pgid === process.pid && pid !== process.pid && ppid !== process.pid
+  })
 }
 
 /** A clock the bootstrap cannot read counts as past the deadline, so recovery stays closed. */

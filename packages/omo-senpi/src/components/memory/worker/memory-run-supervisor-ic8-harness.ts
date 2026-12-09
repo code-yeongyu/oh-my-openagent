@@ -31,7 +31,7 @@ export function createMemoryRunSupervisorIc8Harness() {
   }
 
   const makeRun = async (
-    mode: "inspect" | "graceful" | "stubborn" | "with-grandchild" | "with-stubborn-grandchild",
+    mode: "inspect" | "graceful" | "stubborn" | "with-grandchild" | "with-stubborn-grandchild" | "release-exit",
   ) => {
     const runDir = realpathSync.native(await mkdtemp(join(tmpdir(), "memory-run-supervisor-ic8-")))
     roots.push(runDir)
@@ -72,6 +72,7 @@ export function createMemoryRunSupervisorIc8Harness() {
     clockPath: string,
     platform: (typeof IC8_PLATFORMS)[number],
     entry = supervisorPath,
+    extraEnv: NodeJS.ProcessEnv = {},
   ): ChildProcess => {
     const child = spawn(process.execPath, [entry, runDir], {
       detached: true,
@@ -89,6 +90,7 @@ export function createMemoryRunSupervisorIc8Harness() {
               OMO_MEMORY_SUPERVISOR_POSIX_SIGNAL_COMMAND: JSON.stringify([process.execPath, taskkillFixture]),
             }
           : {}),
+        ...extraEnv,
       },
     })
     if (child.pid !== undefined) liveProcesses.add(child.pid)

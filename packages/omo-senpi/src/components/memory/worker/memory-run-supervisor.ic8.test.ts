@@ -338,6 +338,50 @@ describe("memory run supervisor IC-8 containment", () => {
     expect((await stat(invocationPath)).mtimeMs).toBe(invocationMtimeBeforeGrace)
   }, 60_000)
 
+  test("#given no supervisor #when the deadline crosses while the model's exit is published #then the bootstrap ends its group and frees the slot", async () => {
+    if (process.platform === "win32") return
+    // given: a model that exits on its own before the deadline, and a bootstrap whose clock reaches the
+    // deadline right after it reports that exit.
+    const { runDir, clockPath } = await makeRun("release-exit")
+    const supervisor = launchSupervisor(runDir, clockPath, "posix", undefined, {
+      BUN_OPTIONS: `--preload ${join(import.meta.dir, "__fixtures__", "supervisor-cross-deadline-on-status.cjs")}`,
+      OMO_MEMORY_SUPERVISOR_TEST_CROSS_DEADLINE_AT: "2000",
+    })
+    const exit = waitForExit(supervisor)
+    await waitForPath(join(runDir, "child-started.json"))
+    const { childPid } = JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8")) as {
+      readonly childPid: number
+    }
+    trackProcessGroup(childPid)
+    supervisor.kill("SIGKILL")
+    await exit
+
+    // when
+    await writeFile(join(runDir, "release-exit"), "")
+    const childExitPath = join(runDir, "child-exit.json")
+    await waitForPath(childExitPath)
+
+    // then: the in-time exit is recorded, and the bootstrap does not outlive it holding the group and the slot.
+    expect(JSON.parse(await readFile(childExitPath, "utf8"))).toMatchObject({ code: 23, timedOut: false })
+    // A process group's end has no event to subscribe to, so its liveness is re-read under a bounded wait.
+    let interval: ReturnType<typeof setInterval> | undefined
+    try {
+      await waitBounded(
+        new Promise<void>((resolve) => {
+          interval = setInterval(() => {
+            if (!processGroupIsAlive(childPid)) resolve()
+          }, 25)
+        }),
+        5_000,
+        "bootstrap process group exit after the deadline crossed during publication",
+      )
+    } finally {
+      clearInterval(interval)
+    }
+    untrackProcessGroup(childPid)
+    expect(await slotAdmitsContender(runDir, 3_000)).toBe(true)
+  })
+
   for (const enforcer of ["bootstrap", "supervisor"] as const) {
     test(`#given a POSIX grandchild ignoring TERM #when ${enforcer} acts alone #then the socket closes`, async () => {
       if (process.platform === "win32") return
