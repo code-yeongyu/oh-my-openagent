@@ -37,6 +37,7 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
   let probeMissed = false
   let closeFailures = 0
   let closeEscalated = false
+  let closeInFlight = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   let closeTimer: ReturnType<typeof setTimeout> | undefined
@@ -95,6 +96,10 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
     // Old probes cannot undo this stop intent or authorize its completion.
     closeTimer = setTimeout(close, MAX_BACKOFF_MS)
     closeTimer.unref?.()
+    // A retry tick during an attempt only joins it (unresponsive-close.ts): observing it once per tick
+    // would count one slow failed attempt several times toward escalation (#11347).
+    if (closeInFlight) return
+    closeInFlight = true
     void Promise.resolve()
       .then(input.close)
       .then(
@@ -109,6 +114,9 @@ export function startHostHeartbeat(input: HostHeartbeatInput) {
           }
         },
       )
+      .finally(() => {
+        closeInFlight = false
+      })
   }
   const tick = (): void => {
     if (!active() || status.state === "terminal-pending") return
