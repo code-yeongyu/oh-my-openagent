@@ -153,9 +153,10 @@ describe("pre-commit hook secret screening", () => {
 
 describe("hook secret pattern parity", () => {
   it("#given the hook ERE table #when compared with the TypeScript classes #then the class order matches", () => {
-    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual(
-      SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
-    )
+    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual([
+      ...SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
+      "split_credential_assignment",
+    ])
   })
 
   const samples: readonly { class: string; positive: string; prose: string }[] = [
@@ -164,6 +165,7 @@ describe("hook secret pattern parity", () => {
     { class: "authorization_header", positive: "Authorization: Bearer abcdef123456", prose: "authorization policy" },
     { class: "openai_key", positive: "sk-proj-AAAABBBBCCCC", prose: "sk- alone is not a key" },
     { class: "vendor_token", positive: "xoxb-1234567890abcdefghij", prose: "ghp without separator" },
+    { class: "split_credential_assignment", positive: "client_secret=abcDEF123456", prose: "secrets are rotated" },
   ]
 
   for (const { class: cls, positive, prose } of samples) {
