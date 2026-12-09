@@ -38,19 +38,19 @@ function script(name: string): string {
   return readFileSync(new URL(`../.github/scripts/${name}`, import.meta.url), "utf8")
 }
 
-// The two parallel macOS jobs (#14849) and the parts each runs, in order, with the output each part exports.
+// The three parallel macOS jobs (#14849, #16367) and the parts each runs, in order, with the output each part exports.
 const macosJobs = {
   "macos-combined-1": [
     ["lsp", "lsp-daemon-tests"],
     ["shard1a", "root-tests-posix-1a"],
-    ["shard1b", "root-tests-posix-1b"],
     ["shard2b", "root-tests-posix-2b"],
     ["codex", "codex-platform-tests"],
   ],
   "macos-combined-2": [
+    ["shard1b", "root-tests-posix-1b"],
     ["shard2a", "root-tests-posix-2a"],
-    ["senpi", "senpi-tests-posix"],
   ],
+  "macos-combined-3": [["senpi", "senpi-tests-posix"]],
 } as const
 type MacosJob = keyof typeof macosJobs
 const macosJobIds = Object.keys(macosJobs) as MacosJob[]
@@ -96,7 +96,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
     },
   )
 
-  test("#given the two macOS jobs #when their parts are listed #then every part, the LSP tests included, runs exactly once", () => {
+  test("#given the macOS jobs #when their parts are listed #then every part, the LSP tests included, runs exactly once", () => {
     const partIds = macosJobIds.flatMap((id) =>
       job(id).steps.flatMap((step) => (step.id === undefined ? [] : [step.id])),
     )

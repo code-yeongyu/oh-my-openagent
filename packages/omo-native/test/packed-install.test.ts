@@ -57,6 +57,16 @@ function runRootProgress(rootDir: string): () => string {
 
 type Step = { readonly exitCode: number; readonly stdout: string; readonly stderr: string }
 
+/** Fails with the command, its exit code and the tail of its output, so a red names its cause (#10075). */
+function expectSuccess(command: string, result: Step) {
+  const message = [
+    `${command} exited ${result.exitCode}`,
+    `stdout:\n${result.stdout.slice(-8192)}`,
+    `stderr:\n${result.stderr.slice(-8192)}`,
+  ].join("\n")
+  expect(result.exitCode, message).toBe(0)
+}
+
 /**
  * Runs one command and awaits its exit. Without a probe it fails at the absolute cap. With one, it
  * also fails - sooner - once the probe shows no progress for STEP_STALL_MS, and every failure names
@@ -181,7 +191,7 @@ describe("omo-ai packed install", () => {
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "omo-ai-packed-install-"))
     const pack = await step(["bun", "pm", "pack", "--ignore-scripts", "--destination", root], { cwd: packageRoot })
-    expect(pack.exitCode).toBe(0)
+    expectSuccess("bun pm pack --ignore-scripts", pack)
     const packed = [...new Bun.Glob("*.tgz").scanSync(root)][0]
     expect(packed).toBeDefined()
     tarball = join(root, packed!)
@@ -195,7 +205,7 @@ describe("omo-ai packed install", () => {
   // The trusted install is the global one `omo update` and the documented install line run (`bun add -g --trust`).
   test("ships the Senpi patch installer and installs its Senpi", async () => {
     const listing = await step(["tar", "-tzf", tarball], { cwd: root })
-    expect(listing.exitCode).toBe(0)
+    expectSuccess("tar -tzf", listing)
     const entries = listing.stdout
       .split(/\r?\n/)
       .filter(Boolean)
@@ -206,7 +216,7 @@ describe("omo-ai packed install", () => {
     const install = await bunAddInIsolatedCache(newConsumer("consumer-trusted"), ["-g", "--trust"], {
       BUN_INSTALL: bunInstall,
     })
-    expect(install.exitCode).toBe(0)
+    expectSuccess("bun add -g --backend copyfile --trust", install)
     const globalModules = join(bunInstall, "install", "global", "node_modules")
     const installedPackageRoot = join(globalModules, "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
@@ -252,7 +262,7 @@ describe("omo-ai packed install", () => {
     const home = join(root, "home")
     mkdirSync(home, { recursive: true })
     const install = await bunAddInIsolatedCache(consumer, ["--ignore-scripts"])
-    expect(install.exitCode).toBe(0)
+    expectSuccess("bun add --backend copyfile --ignore-scripts", install)
     const installedPackageRoot = join(consumer, "node_modules", "omo-ai")
     const senpiRoot = installedSenpiRoot(installedPackageRoot)
     expect(senpiRoot).toBeDefined()
@@ -272,7 +282,7 @@ describe("omo-ai packed install", () => {
       progress: runRootProgress(root),
     })
     expect(launch.stderr).not.toContain("could not prepare the installed engine")
-    expect(launch.exitCode).toBe(0)
+    expectSuccess("node omo.js --help", launch)
     const omoVersion = JSON.parse(readFileSync(join(installedPackageRoot, "package.json"), "utf8")).version
     expect(readFileSync(stamp, "utf8").trim()).toBe(omoVersion)
   }, 240_000)

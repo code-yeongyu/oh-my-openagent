@@ -61,6 +61,10 @@ apply_release_stamp() {
   # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
   # writer, so pull requests never regenerate them. A landing on a newer base rebuilds them there (--select-regenerated).
   bun script/build-schema.ts assets
+  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
+  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464).
+  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
+  git add packages/omo-senpi/bundle-inputs.json
 
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
   # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
@@ -69,6 +73,9 @@ apply_release_stamp() {
   # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
   git add -f packages/omo-senpi/plugin/extensions
   git add -u packages/omo-senpi/plugin/runtime
+  # The omo-sdk runtime chunks are named for the build stamp (#15857), so a version bump renames every chunk: `-u`
+  # stages the old ones' deletion, this stages the new ones (#16465). A plain add still skips gitignored files.
+  git add packages/omo-senpi/plugin/runtime/omo-sdk
   git add packages/omo-codex/scripts/install-dist/install-local.mjs
   git add -u packages/omo-native/bin/lib
   git add assets/omo.schema.json assets/oh-my-opencode.schema.json

@@ -183,17 +183,22 @@ function dedicatedOptions<O extends Parameters<typeof createDarwinBackend>[0]>(o
 
 /**
  * Without a verified helper, the read is today's, except for an item the helper owns (row 9b): today's read could
- * only reach it through a dialog, so by default this answers with the reinstall notice instead.
+ * only reach it through a dialog, so by default this answers with a notice instead. `found` is why no helper was
+ * verified: a copy that failed the signature check (a dev build carries an unsigned one, #13749) is not fixed by a
+ * reinstall of a healthy omo, so it gets its own notice.
  */
 export async function guardHelperlessRead(
   service: string,
   account: string,
   choice: Row9bChoice = ROW_9B_DEFAULT,
   probe: MarkerProbe = probeOwnerMarker,
+  found: HelperAccess["kind"] = "missing",
 ): Promise<void> {
   if (choice === "dialog") return
-  if ((await probe(service, account)) === "helper-owned")
-    throw new HelperMissingForOwnedItem(
-      "OmO's keychain helper is missing or damaged on this Mac. Reinstall omo, then try again.",
-    )
+  if ((await probe(service, account)) !== "helper-owned") return
+  throw new HelperMissingForOwnedItem(
+    found === "invalid"
+      ? "This omo's keychain helper is not signed by OmO (a dev build carries an unsigned one), and no signed copy was found on this Mac. Install omo or the OmO app on this Mac, then try again."
+      : "OmO's keychain helper is missing or damaged on this Mac. Reinstall omo, then try again.",
+  )
 }

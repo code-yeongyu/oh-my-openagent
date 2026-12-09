@@ -1,34 +1,57 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { removeTreeSync } from "../test-support/remove-tree"
 
-const roots: string[] = []
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
 const changelog = "# Changelog\n\n## [Unreleased]\n\n## [5.1.44] - 2026-10-23\n\nPublished.\n"
 
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
+// #16022: on a loaded Windows runner one fixture git call ran into the 30 s test deadline, Bun killed it, and the
+// killed git still held the scratch repository, so a bare rmSync failed with EBUSY and the dir leaked (#9766).
+// - The repository is removed when the test finishes, pass, fail or timeout, with the bounded retry for a
+//   handle a just-exited process still holds (removeTreeSync).
+// - Git runs without the runner's system config (Git for Windows turns on autocrlf, fscache and the credential
+//   manager there), with the identity in the environment instead of two `git config` spawns, and no stdin.
+// - Each call has its own deadline under the test's, so a stuck call fails as that command with git's stderr
+//   instead of an anonymous test timeout.
+const GIT_CALL_TIMEOUT_MS = 15_000
+const gitEnv = {
+  ...process.env,
+  GIT_MASTER: "1",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_AUTHOR_NAME: "Changelog test",
+  GIT_AUTHOR_EMAIL: "changelog@example.invalid",
+  GIT_COMMITTER_NAME: "Changelog test",
+  GIT_COMMITTER_EMAIL: "changelog@example.invalid",
+}
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "changelog-cli-"))
-  roots.push(root)
-  const git = (...args: string[]) =>
-    execFileSync("git", args, {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, GIT_MASTER: "1" },
-    }).trim()
+  onTestFinished(() => removeTreeSync(root))
+  const git = (...args: string[]) => {
+    try {
+      return execFileSync("git", args, {
+        cwd: root,
+        encoding: "utf8",
+        env: gitEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: GIT_CALL_TIMEOUT_MS,
+        windowsHide: true,
+      }).trim()
+    } catch (error) {
+      const stderr = error instanceof Error && "stderr" in error ? String(error.stderr).trim() : ""
+      throw new Error(`git ${args.join(" ")} failed: ${stderr || String(error)}`, { cause: error })
+    }
+  }
   const write = (path: string, content: string) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), content)
   }
   git("init", "-q")
-  git("config", "user.name", "Changelog test")
-  git("config", "user.email", "changelog@example.invalid")
   write("package.json", JSON.stringify({ files: ["packages/fixture/src", "launcher.mjs"] }))
   write("launcher.mjs", "export {}\n")
   write("packages/fixture/src/index.ts", "export const value = 1\n")
@@ -113,8 +136,7 @@ describe("changelog gate CLI", () => {
       encoding: "utf8",
       timeout: 10_000,
       env: {
-        ...process.env,
-        GIT_MASTER: "1",
+        ...gitEnv,
         CHANGELOG_GATE_BASE: base,
         CHANGELOG_GATE_BASE_REF: "",
         CHANGELOG_GATE_PR: "7",
@@ -362,6 +384,6 @@ function runGate(cwd: string, env: Record<string, string>) {
     cwd,
     encoding: "utf8",
     timeout: 10_000,
-    env: { ...process.env, GIT_MASTER: "1", CHANGELOG_GATE_BASE_REF: "", CHANGELOG_GATE_LABELS: "[]", ...env },
+    env: { ...gitEnv, CHANGELOG_GATE_BASE_REF: "", CHANGELOG_GATE_LABELS: "[]", ...env },
   })
 }
