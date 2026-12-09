@@ -35,6 +35,10 @@ function virtualClock() {
   return { now: () => now, sleep, run }
 }
 
+/** Time that never moves, for tests that assert on waitedMs without waiting: the real Date.now() can tick a
+ * millisecond across concurrent probes under load and turn an expected 0 ms wait into 1 ms (#16443). */
+const frozenClock = { now: () => 0, sleep: async () => {} }
+
 const second = 1000
 const hangingPlatforms = Array.from({ length: 12 }, (_, i) => `oh-my-opencode-platform-${i}@5.1.38`)
 
@@ -54,6 +58,7 @@ describe("wait-registry-versions", () => {
       budgetMs: 0,
       delayMs: 0,
       fetchImpl: registry({ "omo-ai": "5.1.38", "oh-my-openagent-linux-x64": "5.1.38" }),
+      ...frozenClock,
       log: () => {},
     })
     expect(result).toEqual({
@@ -68,6 +73,7 @@ describe("wait-registry-versions", () => {
       budgetMs: 0,
       delayMs: 0,
       fetchImpl: registry({ "omo-ai": "5.2.0-0.beta.1", "oh-my-openagent": "5.2.0-beta.1" }),
+      ...frozenClock,
       log: () => {},
     })
     expect(result.ok).toBe(true)
@@ -84,6 +90,7 @@ describe("wait-registry-versions", () => {
       budgetMs: 60_000,
       delayMs: 0,
       fetchImpl: late,
+      ...frozenClock,
       log: () => {},
     })
     expect(result.ok).toBe(true)
