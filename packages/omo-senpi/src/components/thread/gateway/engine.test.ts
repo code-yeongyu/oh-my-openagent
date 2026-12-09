@@ -90,12 +90,15 @@ describe("all_fifteen_delivery_state_cases", () => {
     target.runtime.phaseValue = "mid_turn"
     const retry = () => send(h, "A", "B", "one", { mode: "follow_up", idempotency_key: "one" })
     const id = okId(await retry())
-    h.clock.now += 86_400_000
+    // A live receiver holds its follow-up in order (#15871): each pass it runs keeps the row from expiring.
+    h.clock.now += 43_200_000
+    await target.drain.drain({ reason: "command" })
+    h.clock.now += 43_200_000
     expect(target.runtime.transcriptEntries(id)).toBe(0)
     expect(await retry()).toMatchObject({
       delivery_id: id,
       delivery: { kind: "queued" },
-      outcome: { kind: "admitted" },
+      outcome: { kind: "pending" },
     })
     target.runtime.endTurn()
     await h.quiesce()
@@ -118,13 +121,14 @@ describe("all_fifteen_delivery_state_cases", () => {
       "idle/follow_up": ["started", "applied"],
       "mid_turn/auto": ["steered", "admitted"],
       "mid_turn/steer": ["steered", "admitted"],
-      "mid_turn/follow_up": ["queued", "admitted"],
+      // A follow-up waits in the store for its own turn (#15871), so a busy target keeps it queued.
+      "mid_turn/follow_up": ["queued", "queued"],
       "waiting_question/auto": ["queued", "admitted"],
       "waiting_question/steer": ["error:not_steerable", "refused"],
-      "waiting_question/follow_up": ["queued", "admitted"],
+      "waiting_question/follow_up": ["queued", "queued"],
       "compacting/auto": ["queued", "admitted"],
       "compacting/steer": ["error:not_steerable", "refused"],
-      "compacting/follow_up": ["queued", "admitted"],
+      "compacting/follow_up": ["queued", "queued"],
       "offline/auto": ["queued_offline", "queued"],
       "offline/steer": ["error:turn_conflict", null],
       "offline/follow_up": ["queued_offline", "queued"],
@@ -175,10 +179,12 @@ describe("#13014: a local send to a session parked on a question names the wait,
       const b = h.session("B")
       b.runtime.beginUserTurn()
       b.runtime.phaseValue = "waiting_question"
+      // The pass at the run's start recorded turn 1, so the follow-up is promised turn 2.
+      await h.quiesce()
       const result = await send(h, "A", "B", "after your question", { mode: "follow_up", idempotency_key: "k-wait" })
       if (result.kind !== "ok" || result.delivery.kind !== "queued")
         throw new Error(`expected queued, got ${JSON.stringify(result)}`)
-      expect(result.delivery).toEqual({ kind: "queued", queue_position: 1, waiting_on: waiting })
+      expect(result.delivery).toEqual({ kind: "queued", queue_position: 1, waiting_on: waiting, turn_id: "2" })
       // A retry under the same idempotency key replays the completed receipt's stored answer, which names the same wait.
       const replay = await send(h, "A", "B", "after your question", { mode: "follow_up", idempotency_key: "k-wait" })
       expect(replay).toMatchObject({ kind: "ok", deduplicated: true, delivery: { waiting_on: waiting } })
@@ -290,8 +296,9 @@ describe("repeated_wake_during_streaming", () => {
     expect(summary(result)).toBe("queued")
     const m1 = okId(result)
     for (let wake = 0; wake < 3; wake++) await b.drain.drain({ reason: "command" })
-    expect(await stateOf(h, m1)).toBe("admitted")
-    expect(b.runtime.enqueueCount(m1)).toBe(1)
+    // It waits in the store for its own turn (#15871): nothing reaches the running turn.
+    expect(await stateOf(h, m1)).toBe("queued")
+    expect(b.runtime.enqueueCount(m1)).toBe(0)
     b.runtime.endTurn()
     await h.quiesce()
     expect({
@@ -355,9 +362,9 @@ describe("lost_ack_and_durable_recovery", () => {
     const first = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
     const id = okId(first)
     await b.drain.drain({ reason: "command" })
-    expect(await stateOf(h, id)).toBe("admitted")
+    expect(await stateOf(h, id)).toBe("queued")
     const held = await send(h, "A", "B", "hello", { idempotency_key: "k2", mode: "follow_up" })
-    expect(held).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "admitted" } })
+    expect(held).toMatchObject({ kind: "ok", deduplicated: true, outcome: { kind: "pending" } })
     b.runtime.endTurn()
     await h.quiesce()
     expect(await stateOf(h, id)).toBe("applied")

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "02aae66518cf095117d6a9b15b0c6ff0cf94305c4bfd65c4a5f0402cecc944ec",
+  "workflowSha256": "775302c461149a9886e902e8e498d45ff4dd4bb7a842e84993afee8ef34e7640",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -159,7 +159,6 @@
       "Install dependencies",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
-      "Run root test shard 1 rest",
       "Run root test shard 2 light",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
@@ -171,7 +170,17 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
+      "Upload macOS JUnit reports",
+      "Write job summary"
+    ],
+    "macos-combined-3": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
@@ -639,12 +648,14 @@
       ],
       "macos-combined-1": [
         "Run root test shard 1 memory-core sync",
-        "Run root test shard 1 rest",
         "Run root test shard 2 light"
       ],
       "macos-combined-2": [
-        "Run Senpi compatibility tests",
+        "Run root test shard 1 rest",
         "Run root test shard 2 heavy"
+      ],
+      "macos-combined-3": [
+        "Run Senpi compatibility tests"
       ],
       "senpi-tests-windows (one)": [
         "Run Senpi compatibility tests with Windows telemetry"
