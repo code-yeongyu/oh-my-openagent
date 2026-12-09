@@ -225,6 +225,8 @@ describe("Senpi compatibility test script", () => {
       const result = await runSenpiInstaller({
         repoRoot: tempRoot,
         agentDir,
+        // The launcher lands under this home; without it the install would write the real one (#13253).
+        homeDir: join(tempRoot, "home"),
         pluginPath: pluginRoot,
         runCommand: async (command, args) => {
           commands.push([command, ...args].join(" "))
