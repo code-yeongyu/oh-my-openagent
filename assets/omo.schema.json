@@ -1085,10 +1085,11 @@
           "maximum": 9007199254740991
         },
         "host_shard_prewarm": {
-          "default": "first-turn",
+          "default": "intent",
           "type": "string",
           "enum": [
             "off",
+            "intent",
             "first-turn",
             "session-start"
           ]
@@ -2748,6 +2749,12 @@
         "type": "string"
       }
     },
+    "enabled_skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "keyword_detector": {
       "type": "object",
       "properties": {
@@ -2774,6 +2781,15 @@
               "hyperplan-ultrawork"
             ]
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "github_cli_reminder": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -3849,6 +3865,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -5297,6 +5314,12 @@
             "type": "string"
           }
         },
+        "enabled_skills": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "keyword_detector": {
           "type": "object",
           "properties": {
@@ -5323,6 +5346,15 @@
                   "hyperplan-ultrawork"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "github_cli_reminder": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -6398,6 +6430,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -7846,6 +7879,12 @@
             "type": "string"
           }
         },
+        "enabled_skills": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "keyword_detector": {
           "type": "object",
           "properties": {
@@ -7872,6 +7911,15 @@
                   "hyperplan-ultrawork"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "github_cli_reminder": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -8947,6 +8995,7 @@
               "type": "string",
               "enum": [
                 "off",
+                "intent",
                 "first-turn",
                 "session-start"
               ]
@@ -10395,6 +10444,12 @@
             "type": "string"
           }
         },
+        "enabled_skills": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "keyword_detector": {
           "type": "object",
           "properties": {
@@ -10421,6 +10476,15 @@
                   "hyperplan-ultrawork"
                 ]
               }
+            }
+          },
+          "additionalProperties": false
+        },
+        "github_cli_reminder": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
             }
           },
           "additionalProperties": false
@@ -11502,6 +11566,7 @@
                 "type": "string",
                 "enum": [
                   "off",
+                  "intent",
                   "first-turn",
                   "session-start"
                 ]
@@ -12950,6 +13015,12 @@
               "type": "string"
             }
           },
+          "enabled_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "keyword_detector": {
             "type": "object",
             "properties": {
@@ -12976,6 +13047,15 @@
                     "hyperplan-ultrawork"
                   ]
                 }
+              }
+            },
+            "additionalProperties": false
+          },
+          "github_cli_reminder": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -14051,6 +14131,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]
@@ -15499,6 +15580,12 @@
                   "type": "string"
                 }
               },
+              "enabled_skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "keyword_detector": {
                 "type": "object",
                 "properties": {
@@ -15525,6 +15612,15 @@
                         "hyperplan-ultrawork"
                       ]
                     }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "github_cli_reminder": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -16600,6 +16696,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]
@@ -18048,6 +18145,12 @@
                   "type": "string"
                 }
               },
+              "enabled_skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "keyword_detector": {
                 "type": "object",
                 "properties": {
@@ -18074,6 +18177,15 @@
                         "hyperplan-ultrawork"
                       ]
                     }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "github_cli_reminder": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -19149,6 +19261,7 @@
                     "type": "string",
                     "enum": [
                       "off",
+                      "intent",
                       "first-turn",
                       "session-start"
                     ]
@@ -20597,6 +20710,12 @@
                   "type": "string"
                 }
               },
+              "enabled_skills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "keyword_detector": {
                 "type": "object",
                 "properties": {
@@ -20623,6 +20742,15 @@
                         "hyperplan-ultrawork"
                       ]
                     }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "github_cli_reminder": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false

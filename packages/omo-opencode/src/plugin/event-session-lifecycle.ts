@@ -36,7 +36,7 @@ export const TMUX_ACTIVITY_EVENT_TYPES: ReadonlySet<string> = new Set([
   "message.removed",
 ])
 
-export function isCompactionAgent(agent: string): boolean {
+function isCompactionAgent(agent: string): boolean {
   return agent.trim().toLowerCase() === "compaction"
 }
 

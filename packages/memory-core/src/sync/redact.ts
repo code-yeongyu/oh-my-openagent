@@ -60,7 +60,7 @@ const REFERENCE_TOKEN = [
 
 const REFERENCE_VALUE = `(?!(?:${REFERENCE_TOKEN})${VALUE_END})`
 
-export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [SecretPatternClass, string, string]> = [
+export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [ScannedPatternClass, string, string]> = [
   ["aws_access_key", "\\bAKIA[0-9A-Z]{16}\\b", ""],
   [
     "credential_assignment",
@@ -71,6 +71,23 @@ export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [SecretPatternClass,
   ["openai_key", "\\bsk-(?:proj-)?[-_A-Za-z0-9]+\\b", ""],
   ["vendor_token", "\\b(?:ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+\\b", ""],
 ]
+
+type ScannedPatternClass = Exclude<SecretPatternClass, "pem_block" | "split_credential_assignment">
+
+/**
+ * Whether the seam pass may skip a start that lies inside the previous accepted match of the same pattern.
+ * That is safe only when the match's end does not depend on where it starts: the pattern ends in one
+ * unbounded run, so any later start inside the accepted match reaches the same run end. A bounded tail (a
+ * fixed length, or a value capped at 256 characters) can end past the accepted match from a later start,
+ * so its starts must all be tried. A new pattern class fails to typecheck until it is given a value here.
+ */
+export const SEAM_SKIPS_STARTS_INSIDE_MATCH: Readonly<Record<ScannedPatternClass, boolean>> = {
+  aws_access_key: false,
+  credential_assignment: false,
+  authorization_header: false,
+  openai_key: true,
+  vendor_token: true,
+}
 
 /**
  * Credential keys written with whitespace between the letters (`t o k e n`),
@@ -176,11 +193,11 @@ const boundaryOrSeam = (scan: Shadow, end: number): boolean =>
  * Boundary-anchored patterns retried around the seams of the joined shadow. A dropped character that glued a
  * word to a token hides the token's boundary, and the separated scan only sees the token up to its next inner
  * character, so neither pass alone masks the whole token. A match may start at a seam (its leading `\b` is the
- * seam) or, for patterns that also end in `\b`, at a real boundary. Its end is the furthest position that is a
- * boundary or a seam and where the whole pattern still matches, the way the regex itself would backtrack.
- * For a pattern ending in an unbounded run (`]+`), a start inside the previous accepted match reaches the same
- * run end, so it is skipped; that keeps the pass linear on long runs. A bounded tail (a fixed length, or a value
- * capped at 256 characters) can end past the accepted match from a later start, so those starts are still tried.
+ * seam) or, for patterns that also end in `\b`, at a real boundary. For a pattern that ends in `\b`, the end is
+ * found by walking back from the sticky match's end to the nearest position that is a boundary or a seam; that one
+ * position is kept only if the whole pattern matches the span up to it, otherwise the start is dropped.
+ * Starts inside the previous accepted match are skipped only for the classes marked in
+ * SEAM_SKIPS_STARTS_INSIDE_MATCH; that keeps the pass linear on long runs.
  */
 function seamMatches(scan: Shadow): SecretMatch[] {
   if (scan.seams.size === 0) return []
@@ -193,10 +210,10 @@ function seamMatches(scan: Shadow): SecretMatch[] {
     const sticky = new RegExp(body, `${flags}y`)
     const whole = new RegExp(`^(?:${body})$`, flags)
     const starts = trailing ? mergeSorted(seams, boundaryStarts(scan, `${LEADING_BOUNDARY}${body}`, flags)) : seams
-    const unboundedTail = body.endsWith("]+")
+    const skipsStartsInsideMatch = SEAM_SKIPS_STARTS_INSIDE_MATCH[patternClass]
     let acceptedEnd = -1
     for (const start of starts) {
-      if (unboundedTail && start < acceptedEnd) continue
+      if (skipsStartsInsideMatch && start < acceptedEnd) continue
       sticky.lastIndex = start
       const match = sticky.exec(scan.shadow)
       if (match === null) continue
@@ -317,8 +334,39 @@ function findPemBlock(value: string, from = 0): { readonly start: number; readon
  *
  * The userinfo character class deliberately excludes `/` and `@` so the match
  * cannot run past an authority boundary and swallow a path segment.
+ *
+ * The scheme is matched backwards from each "://" instead of by a leading
+ * `[a-z][a-z0-9+.-]*` (#14864): a regex scheme can start at every letter of a
+ * long run and rescan the run each time, quadratic in the run's length. The
+ * walk back stops at the previous match's end, as the global regex's resume
+ * point did, and the scheme starts at the first letter of the run, which is the
+ * leftmost start the regex would have tried, so the matches are the same.
  */
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]{1,256})(?::([^/@\s]{0,256}))?@/gi
+const URL_SCHEME_CHARACTER = /[a-z0-9+.-]/i
+const URL_SCHEME_FIRST = /[a-z]/i
+const URL_USERINFO_AFTER_SCHEME = /([^/@\s:]{1,256})(?::([^/@\s]{0,256}))?@/y
+
+export function maskUrlUserinfo(value: string): string {
+  let redacted = ""
+  let cursor = 0
+  let from = 0
+  for (let separator = value.indexOf("://", from); separator >= 0; separator = value.indexOf("://", from)) {
+    let start = separator
+    while (start > cursor && URL_SCHEME_CHARACTER.test(value.charAt(start - 1))) start--
+    while (start < separator && !URL_SCHEME_FIRST.test(value.charAt(start))) start++
+    URL_USERINFO_AFTER_SCHEME.lastIndex = separator + 3
+    const userinfo = start < separator ? URL_USERINFO_AFTER_SCHEME.exec(value) : null
+    if (userinfo === null) {
+      from = separator + 1
+      continue
+    }
+    const scheme = value.slice(start, separator + 3)
+    redacted += `${value.slice(cursor, start)}${scheme}${userinfo[2] === undefined ? MASK : `${MASK}:${MASK}`}@`
+    cursor = URL_USERINFO_AFTER_SCHEME.lastIndex
+    from = cursor
+  }
+  return `${redacted}${value.slice(cursor)}`
+}
 
 /**
  * scp-style `user@host:path` (no scheme), anchored on a word boundary so a
@@ -337,11 +385,7 @@ const SCP_USERINFO = /(^|[\s'"(<])([^\s:/@]{1,256})@([^\s:/@]{1,256}):/g
  */
 export function redactUrl(value: string): string {
   if (!value) return ""
-  const withUrlCredentials = value.includes("://")
-    ? value.replace(URL_USERINFO, (_match, scheme: string, _user: string, password?: string) =>
-        password === undefined ? `${scheme}${MASK}@` : `${scheme}${MASK}:${MASK}@`,
-      )
-    : value
+  const withUrlCredentials = value.includes("://") ? maskUrlUserinfo(value) : value
   const withScpCredentials = withUrlCredentials.includes("@")
     ? withUrlCredentials.replace(
         SCP_USERINFO,

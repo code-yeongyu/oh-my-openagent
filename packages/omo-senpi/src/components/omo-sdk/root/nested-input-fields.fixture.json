@@ -1,0 +1,327 @@
+[
+  {
+    "key": "account.credentials.handOver",
+    "name": "destination",
+    "kind": "object"
+  },
+  {
+    "key": "config.check",
+    "name": "edits",
+    "kind": "array"
+  },
+  {
+    "key": "config.edit",
+    "name": "acknowledge",
+    "kind": "array"
+  },
+  {
+    "key": "config.edit",
+    "name": "edits",
+    "kind": "array"
+  },
+  {
+    "key": "config.revert",
+    "name": "receipt",
+    "kind": "object"
+  },
+  {
+    "key": "daemon.handoff",
+    "name": "when",
+    "kind": "object"
+  },
+  {
+    "key": "daemon.rollbackPrepare",
+    "name": "stores",
+    "kind": "array"
+  },
+  {
+    "key": "daemon.stop",
+    "name": "expected_generation",
+    "kind": "object"
+  },
+  {
+    "key": "daemon.warm",
+    "name": "context",
+    "kind": "object"
+  },
+  {
+    "key": "deviceService.bootstrap",
+    "name": "account",
+    "kind": "object"
+  },
+  {
+    "key": "diagnostics.reapStaleEngines",
+    "name": "pids",
+    "kind": "array"
+  },
+  {
+    "key": "engine.auth.apiKey",
+    "name": "destination",
+    "kind": "object"
+  },
+  {
+    "key": "engine.auth.bearerToken",
+    "name": "destination",
+    "kind": "object"
+  },
+  {
+    "key": "engine.auth.credentials",
+    "name": "destination",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "api_key",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "gated",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "input",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "presenter",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "session",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.hand",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "api_key",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "gated",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "input",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "presenter",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "session",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.headless",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "api_key",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "attach",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "gated",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "input",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "presenter",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "session",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.interactive",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "api_key",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "gated",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "input",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "presenter",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "session",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.print",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "api_key",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "gated",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "input",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "presenter",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "session",
+    "kind": "object"
+  },
+  {
+    "key": "engine.launch.rpc",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.models.list",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "engine.promptSizes",
+    "name": "setup",
+    "kind": "object"
+  },
+  {
+    "key": "mcp.oauth.login",
+    "name": "scopes",
+    "kind": "array"
+  },
+  {
+    "key": "threads.create",
+    "name": "prompt",
+    "kind": "object"
+  },
+  {
+    "key": "threads.create",
+    "name": "skills",
+    "kind": "array"
+  },
+  {
+    "key": "threads.create",
+    "name": "worktree",
+    "kind": "object"
+  },
+  {
+    "key": "threads.extensions.register",
+    "name": "migrations",
+    "kind": "array"
+  },
+  {
+    "key": "threads.extensions.register",
+    "name": "sessionCallable",
+    "kind": "array"
+  },
+  {
+    "key": "threads.list",
+    "name": "state",
+    "kind": "array"
+  },
+  {
+    "key": "threads.release",
+    "name": "move",
+    "kind": "object"
+  },
+  {
+    "key": "threads.runToCompletion",
+    "name": "endpoint",
+    "kind": "object"
+  },
+  {
+    "key": "threads.runToCompletion",
+    "name": "on_complete",
+    "kind": "object"
+  },
+  {
+    "key": "threads.send",
+    "name": "attachments",
+    "kind": "array"
+  },
+  {
+    "key": "threads.send",
+    "name": "author",
+    "kind": "object"
+  },
+  {
+    "key": "threads.wait",
+    "name": "from",
+    "kind": "object"
+  },
+  {
+    "key": "toolkit.addGoal",
+    "name": "successCriteria",
+    "kind": "array"
+  },
+  {
+    "key": "toolkit.recordEvidence",
+    "name": "artifacts",
+    "kind": "array"
+  },
+  {
+    "key": "toolkit.steer",
+    "name": "childGoals",
+    "kind": "array"
+  },
+  {
+    "key": "toolkit.steer",
+    "name": "pendingOrder",
+    "kind": "array"
+  },
+  {
+    "key": "worktrees.sweep",
+    "name": "repos",
+    "kind": "array"
+  }
+]

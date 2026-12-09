@@ -8,7 +8,7 @@ import {
   type RemoteSessionRow,
   type RemoteThreadSurface,
 } from "../remote/ports"
-import { failed, type Failed } from "./refusals"
+import { failed, type Failed } from "../errors"
 
 /**
  * Where a session address points once the account is consulted (A3): another device's session, or this device. With

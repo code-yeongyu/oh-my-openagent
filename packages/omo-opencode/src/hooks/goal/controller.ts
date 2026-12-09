@@ -110,6 +110,6 @@ export function createGoalController(options: GoalControllerOptions) {
   }
 }
 
-export function goalStatusForTui(status: GoalStatus): "in_progress" | "complete" {
+function goalStatusForTui(status: GoalStatus): "in_progress" | "complete" {
   return status === "complete" ? "complete" : "in_progress"
 }

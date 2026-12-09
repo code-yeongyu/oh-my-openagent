@@ -50,6 +50,8 @@ export function abandonedStartsOf(registry: Map<string, AbandonedStarts>, repo: 
 export interface HeldStart<T> {
   users: number
   readonly ready: Promise<T | null>
+  /** True when this pass ended waiting for its own retry (a deferral, a failure, a stuck start): that retry relaunches it. */
+  readonly retryPending: () => boolean
 }
 
 export interface StartLaunch<T> {
@@ -169,7 +171,7 @@ export function launchStart<T>(
       })
     return null
   })
-  const held: HeldStart<T> = { users, ready }
+  const held: HeldStart<T> = { users, ready, retryPending: () => retrying }
   const relaunch = (): void => {
     if (!launch.current(held)) return
     // A start that never settles must not pile up passes: past the limit the next one waits for a replaced one to end.
