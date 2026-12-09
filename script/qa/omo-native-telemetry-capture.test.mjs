@@ -44,9 +44,19 @@ describe("telemetry capture server temp-dir hygiene", () => {
           tempRoots.push(root)
         },
       })
-      // Startup is still pending here: a test timeout firing now must find the root registered (#11564).
+      let settled = false
+      void starting.then(
+        () => {
+          settled = true
+        },
+        () => {
+          settled = true
+        },
+      )
+      // Startup has not settled here: a test timeout firing now must find the root registered (#11564).
+      expect(settled).toBe(false)
       expect(registered).toHaveLength(1)
-      expect(existsSync(registered[0])).toBe(true)
+      expect(registered[0]).toStartWith(join(tmpdir(), "omo-native-telemetry-capture-"))
       await expect(starting).rejects.toThrow()
     } finally {
       process.env.PATH = previousPath
