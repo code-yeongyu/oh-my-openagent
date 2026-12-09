@@ -2862,6 +2862,7 @@
     "packages/senpi-task/src/store/input-effects-parse.ts",
     "packages/senpi-task/src/store/lock-owner.ts",
     "packages/senpi-task/src/store/model-refusals-parse.ts",
+    "packages/senpi-task/src/store/private-directory.ts",
     "packages/senpi-task/src/store/project-state-directory.ts",
     "packages/senpi-task/src/store/provisional-exit-parse.ts",
     "packages/senpi-task/src/store/record-blocks-parse.ts",
