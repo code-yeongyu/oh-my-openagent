@@ -121,13 +121,15 @@ async function runSupervisor(runDir: string): Promise<void> {
   if (!bootstrapExited) {
     cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
       timedOut = true
+      // Monotonic grace from the moment the deadline fired: a clock step cannot postpone the kill.
+      const graceKill = setTimeout(() => {
+        if (platform === "win32") taskkillTree(modelPid ?? bootstrapPid)
+        else requestGroupSignal?.("SIGKILL")
+        finishHardKill(undefined)
+      }, manifest.terminationGraceMs)
+      cancelKill = () => clearTimeout(graceKill)
       if (platform === "win32") recordSupervisorGracefulDeadline(bootstrapPid)
       else requestGroupSignal?.("SIGTERM")
-    })
-    cancelKill = scheduleSupervisorDeadline(manifest.hardDeadlineAt + manifest.terminationGraceMs, () => {
-      if (platform === "win32") taskkillTree(modelPid ?? bootstrapPid)
-      else requestGroupSignal?.("SIGKILL")
-      finishHardKill(undefined)
     })
   }
   const wrapperExit = await closed

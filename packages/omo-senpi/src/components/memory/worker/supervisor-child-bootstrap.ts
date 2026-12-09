@@ -77,8 +77,16 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
   process.on("SIGTERM", cascadeGraceful)
   process.on("SIGINT", cascadeGraceful)
   let deadlineFired = false
+  let cancelKill = () => {}
   const cancelTerm = scheduleSupervisorDeadline(manifest.hardDeadlineAt, () => {
     deadlineFired = true
+    // The grace runs on a monotonic timer from the moment the deadline fired, so a clock that
+    // steps back during termination cannot postpone the forced kill.
+    const graceKill = setTimeout(() => {
+      if (platform === "win32") taskkillTree(process.pid)
+      else signalOwnSupervisorGroup(process.pid, "SIGKILL")
+    }, manifest.terminationGraceMs)
+    cancelKill = () => clearTimeout(graceKill)
     if (platform === "win32") {
       // A bare child.kill() only terminates the model CLI; its agent/tool descendants survive and
       // keep writing after the supervisor publishes timed_out. taskkill /T /F on the model kills
@@ -86,11 +94,6 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
       recordSupervisorGracefulDeadline(child.pid)
       killModelTree()
     } else signalOwnSupervisorGroup(process.pid, "SIGTERM")
-  })
-  const cancelKill = scheduleSupervisorDeadline(manifest.hardDeadlineAt + manifest.terminationGraceMs, () => {
-    deadlineFired = true
-    if (platform === "win32") taskkillTree(process.pid)
-    else signalOwnSupervisorGroup(process.pid, "SIGKILL")
   })
   const status = await new Promise<SupervisorChildExit>((resolve) => {
     let settled = false
@@ -114,8 +117,6 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
     return
   }
   const timedOut = deadlineFired || reachedDeadline(readSupervisorClockNow(), manifest.hardDeadlineAt)
-  // The POSIX model can exit on SIGTERM while descendants in our group are still running.
-  // Keep the timer (and this group leader) alive so containment works without the supervisor.
   if (platform === "win32") cancelKill()
   // Durable before it is reported: a supervisor that dies after this point loses the pipe message,
   // and recovery may only trust a tip whose child is recorded as having finished cleanly in time.
@@ -129,6 +130,13 @@ export async function runChildBootstrap(runDir: string, entry: string): Promise<
     timedOut,
   } satisfies RunChildExit)
   writeBootstrapStatus(status)
+  if (platform === "posix" && timedOut) {
+    // The POSIX model can exit on SIGTERM while descendants in our group are still running.
+    // Its exit is durable, so contain the rest of the group now instead of outliving the model.
+    cancelKill()
+    signalOwnSupervisorGroup(process.pid, "SIGKILL")
+    return
+  }
   if (finishGuard && !timedOut && !reachedDeadline(readSupervisorClockNow(), manifest.hardDeadlineAt)) {
     cancelKill()
     // Our IPC closes on exit. The guard contains any remaining group members before
