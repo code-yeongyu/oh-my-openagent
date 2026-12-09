@@ -7,7 +7,7 @@
 // and the converted-half display check. Pure; no imports.
 
 /** Separators a thousands group may use: comma, period, space, NBSP, narrow NBSP, thin space, figure space. */
-export const GROUP_SEPARATORS = Object.freeze([",", ".", " ", "\u00A0", "\u202F", "\u2009", "\u2007"])
+const GROUP_SEPARATORS = Object.freeze([",", ".", " ", "\u00A0", "\u202F", "\u2009", "\u2007"])
 
 const literal = (sep) =>
   sep === "." ? "\\." : sep === " " ? " " : sep === "," ? "," : `\\u${sep.charCodeAt(0).toString(16).padStart(4, "0")}`

@@ -142,6 +142,26 @@ test("#given an unresolved local phrase read and a verified-chain reader #when s
   expect(seen.length).toBe(1)
 })
 
+test("#given a status poll whose phrase-verify read stays unavailable, alternating with device reads that succeed #when the desktop keeps polling #then the cause warns once, under the status verify path, never as a generic read (#13617)", async () => {
+  const warnings: { message: string; fields: Record<string, unknown> }[] = []
+  const f = await setup({ warn: (message, fields) => warnings.push({ message, fields }) })
+  f.runtime.phraseNoticeStatus = async () => ({ phraseUnresolved: true })
+  f.runtime.verifiedPhraseNoticeStatus = async () => {
+    throw new Error("chain read failed")
+  }
+  const a = owner("a")
+  for (let poll = 0; poll < 3; poll += 1) {
+    expect(await f.call("status", a.context)).toMatchObject({ phraseUnresolved: true })
+    expect(await f.call("devices", a.context)).not.toHaveProperty("kind", "unavailable")
+  }
+  expect(warnings).toEqual([
+    {
+      message: "memory sync phrase_verify unavailable",
+      fields: { path: "phrase_verify", code: "operation_failed", error: "Error" },
+    },
+  ])
+})
+
 test("#given the engine refuses phrase creation naming devices to update #when enable answers over RPC #then the device labels reach the wire (per-account phrase gate)", async () => {
   const f = await setup()
   const devices = [{ label: "Work MacBook", kind: "desktop", platform: "macos", lastSyncAt: "2026-11-19T10:00:00Z" }]

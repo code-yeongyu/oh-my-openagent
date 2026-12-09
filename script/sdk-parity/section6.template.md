@@ -38,8 +38,6 @@ The `state` filter, as a fixed table. The thread vocabulary is `opening`, `runni
 |---|---|---|---|---|---|
 {{rows 6.3}}
 
-`devices.enroll` (#14365) is outside this program; the name is reserved.
-
 ### 6.4 Account
 
 Both editions register `login`, `logout` and `whoami` over the same core (`C/cli-program.ts:236-238`, `C/service-auth/commands.ts:234-315`), each with its own hooks. Each edition has its own descriptor rows over the calls below and keeps its present admission, help and refusal outcomes, including the hidden routes that exist while accounts are closed.

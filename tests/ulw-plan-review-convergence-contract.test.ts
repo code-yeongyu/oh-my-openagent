@@ -13,7 +13,9 @@ const repoRoot = join(import.meta.dir, "..")
 // named user, is blocker-eligible in every edition. #10378 replaced the fixed 5-round cap, which stopped
 // reviews that were still making progress: another round runs while the previous one raised a new
 // blocker-eligible finding or closed at least one ledger blocker, and a round with neither stops the review
-// (the non-convergence guard; it terminates because the ledger is frozen after round 1).
+// (the non-convergence guard). #16428: new eligible findings may join the ledger after round 1, so convergence
+// alone never bounds an adversarial review (one ran 61 rounds overnight); a hard ceiling now stops the loop and hands
+// the ledger to the user, and the review never continues past it unattended.
 const surfaces = [
   {
     name: "shared (OpenCode Ultimate)",
@@ -64,7 +66,9 @@ describe("#given the ulw-plan high-accuracy review protocol across all three edi
 
       test("#then rounds continue on new eligible findings or closed ledger blockers and stop with a user-facing action otherwise", () => {
         const contract = readJsonContract(workflow, "ulw-plan-review-convergence-contract")
-        expect(contract.max_rounds).toBeNull()
+        expect(contract.max_rounds).toBe(5)
+        expect(contract.on_max_rounds).toBe("stop_report_ledger_ask_user_to_continue_accept_or_narrow")
+        expect(contract.continue_past_max_rounds_requires).toBe("explicit_user_reply")
         expect(contract.continue_while).toBe(
           "previous_round_raised_new_blocker_eligible_finding_or_closed_ledger_blocker",
         )

@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test"
 import type { AccountHttp } from "../account/http.ts"
-import { boundedServiceFloor, type PhraseGate, phraseKeyBlockersOf } from "./phrase-gate.ts"
+import type { SyncOperationOptions } from "../operation-authority.ts"
+import {
+  boundedServiceFloor,
+  type PhraseGate,
+  phraseCreationRefusal,
+  phraseKeyBlockersOf,
+  readServiceFloor,
+} from "./phrase-gate.ts"
 
 const chain = {} as AccountHttp
 
@@ -59,4 +66,39 @@ test("#given a floor port answering a malformed shape #when the bounded floor is
       chain,
     ),
   ).toBe("on")
+})
+
+test("#given a state read that never answers #when the gate refuses at the floor timeout #then the read's signal is aborted, so nothing outlives the refusal (#13692)", async () => {
+  const reads: AbortSignal[] = []
+  const hanging = {
+    state: (operation?: SyncOperationOptions) => {
+      if (operation?.signal !== undefined) reads.push(operation.signal)
+      return new Promise<never>(() => {})
+    },
+  } as unknown as AccountHttp
+  const refused: string[] = []
+  const gate: PhraseGate = {
+    enabled: true,
+    serviceFloor: readServiceFloor,
+    floorTimeoutMs: 5,
+    refused: (reason) => refused.push(reason),
+  }
+  expect(await phraseCreationRefusal(gate, "acct", hanging)).toEqual({ reason: "service-floor-off" })
+  expect(refused).toEqual(["service-floor-off"])
+  expect(reads).toHaveLength(1)
+  expect(reads[0]?.aborted).toBe(true)
+})
+
+test("#given a floor port that answers in time #when the bounded floor is read #then its signal is released once the answer is settled (#13692)", async () => {
+  let seen: AbortSignal | undefined
+  const answer = await boundedServiceFloor(
+    gateWith(async (_chain, signal) => {
+      seen = signal
+      expect(signal.aborted).toBe(false)
+      return "on"
+    }),
+    chain,
+  )
+  expect(answer).toBe("on")
+  expect(seen?.aborted).toBe(true)
 })

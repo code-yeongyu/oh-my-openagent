@@ -9,6 +9,7 @@ import type { GatewayStore } from "./store-api"
 export type { DeliveryView, GatewayStore, ReceiptScope } from "./store-api"
 import { createExtensionFacade, type ExtensionRegisterReply, type RetainedRegistration } from "./store-extension-facade"
 import { createIntakeMarkFacade, createSessionWaitFacade, createWokenFacade } from "./store-woken-facade"
+import { GATEWAY_STORE_WORKER_BUNDLE_NAME } from "./store-worker-sidecar"
 export type {
   DeclaredSessionOp,
   SessionCallableOp,
@@ -48,9 +49,6 @@ export type GatewayStoreOptions = {
     readonly onWorkerRetired?: (worker: Worker) => void
   }
 }
-
-/** The store worker's file name beside the built extension bundle (`plugin/extensions/`). */
-export const GATEWAY_STORE_WORKER_BUNDLE_NAME = "gateway-store-worker.mjs"
 
 /**
  * Where the worker thread's module is, seen from the module the store facade runs in: inside the
@@ -343,18 +341,23 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     claim: (request) => call("claim", request),
     recordOutcome: (request) => call("record_outcome", request),
     refuseQueued: (request) => call("refuse_queued", request),
+    holdQueued: (request) => call("hold_queued", request),
+    rereserveTurn: (request) => call("rereserve_turn", request),
     refuseReturned: (request) => call("refuse_returned", request),
     completeReceipt: (request) => call("complete_receipt", request),
     abandonReceipt: (request) => call("abandon_receipt", request),
     deliveryView: (deliveryId) => call("delivery_view", deliveryId),
     receiptOutcome: (request) => call("receipt_outcome", request),
+    receiptOutcomes: (requests) => call("receipt_outcomes", requests),
     refusalNotices: (now) => call("refusal_notices", now),
     claimRefusalNotice: (request) => call("claim_refusal_notice", request),
     remoteReceipt: (request) => call("remote_receipt", request),
     reconcileRemoteReceipt: (request) => call("reconcile_remote_receipt", request),
     list: (filter = {}) => call("list", filter),
     isReferenced: (durableId) => call("is_referenced", durableId),
+    openClaims: () => call("open_claims", { now: now() }),
     backlogs: (durableIds) => call("backlogs", { targets: durableIds, now: now() }),
+    transferBacklog: (request) => call("backlog_transfer", request),
     journalMode: () => call("journal_mode"),
     stats: () => call("stats"),
     legacyMigrated: () => track(async () => (await start()).legacy_migrated),
@@ -365,6 +368,7 @@ export function createGatewayStore(options: GatewayStoreOptions): GatewayStore {
     registerIncarnation: (request) => call("register_incarnation", request),
     clearEndpoint: (request) => call("clear_endpoint", request),
     sessionOwner: (durableId) => call("session_owner", durableId),
+    sessionsPublishedOn: (sockets) => call("sessions_published_on", sockets),
     onEvent: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

@@ -1,40 +1,68 @@
 import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 
 // Section 4.2 of the security design (#14945): devices, account, device service, sync.
-const CREDENTIAL_CHECK = "once its output is shown to hold no credential"
+import { CREDENTIAL_CHECK } from "./account-labels"
+import { SERVICE_READ_LINE, SERVICE_SWITCH_LINE } from "./account-service"
+import { DEVICE_LIFECYCLE_LINES } from "./account-device-lifecycle"
+
+/** Revision 22's row for the account-service device read, which the remote SDK keeps apart from `devices.list`. */
+export const ACCOUNT_DEVICES_ROW =
+  "`account.devices` (a member the remote SDK adds to the shipped surface: the devices registered to the account, read from the account service, with revoked ones left out. It is the read the shipped SDK's `devices.list` makes today. The remote SDK (#14881) moves the shipped `devices.list` to the device service, where the root's `devices.list` of the row above already reads, and keeps the account-service read under this name, so the two are separate calls with a row each)"
 
 export const ACCOUNT_LINES: readonly MatrixLine[] = [
   {
     section: "4.2",
-    capability: "`devices.list`, `account.whoami`, `sync.status` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
+    capability: "`devices.list`, `account.whoami`, `sync.status`, `sync.ownership.list` (reads)",
+    docRow:
+      "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status`, `sync.ownership.list` (reads)",
     slug: "account-read",
-    rows: ["devices.list", "account.whoami", "sync.status"],
+    rows: ["devices.list", "account.whoami", "sync.status", "sync.ownership.list"],
     cells: columns({
       people: allow(),
-      session: allow(`through the SDK in an eval cell; sync.status ${CREDENTIAL_CHECK}`),
+      session: allow(`through the SDK in an eval cell; sync.status and sync.ownership.list ${CREDENTIAL_CHECK}`),
       connector: refuse("sender_not_allowed", { note: "new" }),
       service: refuse("sender_not_allowed", { note: "the service column allows the service reads only" }),
     }),
   },
+  SERVICE_READ_LINE,
   {
     section: "4.2",
-    capability: "`deviceService.status`, `control()`, `wake()` (reads)",
-    docRow: "`devices.list`, `account.whoami`, `deviceService.status`, `control()`, `wake()`, `sync.status` (reads)",
-    slug: "service-read",
-    rows: ["deviceService.status", "deviceService.info", "deviceService.control", "deviceService.wake"],
-    cells: columns({ people: allow(), session: allow(CREDENTIAL_CHECK), connector: allow(), service: allow() }),
+    capability: ACCOUNT_DEVICES_ROW,
+    slug: "account-devices",
+    rows: ["account.devices"],
+    cells: columns({
+      people: allow(),
+      session: allow("through the SDK in an eval cell, as for account.whoami; the answer holds no credential"),
+      connector: refuse("sender_not_allowed", { note: "new, as for the other account reads" }),
+      service: refuse("sender_not_allowed", { note: "as for the other account reads" }),
+    }),
   },
   {
     section: "4.2",
-    capability: "`deviceService.setEnabled`, `setControl`, `setWake`",
-    slug: "service-switch",
-    rows: ["deviceService.enable", "deviceService.disable", "deviceService.setControl", "deviceService.setWake"],
+    capability: "`account.show`, `account.signInCheck` (reads)",
+    slug: "identity-read",
+    rows: ["account.show", "account.signInCheck"],
     cells: columns({
-      people: allow("a script through the person client (section 3); R/client.ts refuses a cli sender on the wire"),
-      session: refuse("sender_not_allowed", { note: "not a person" }),
-      connector: refuse(),
-      service: refuse(),
+      people: allow(),
+      session: allow("once the non-disclosure test run for that principal shows the output holds no credential"),
+      connector: refuse("sender_not_allowed", { note: "new, decided by the security owner of record" }),
+      service: refuse("sender_not_allowed", { note: "new, decided by the security owner of record" }),
+    }),
+  },
+  SERVICE_SWITCH_LINE,
+  {
+    section: "4.2",
+    capability:
+      "`deviceService.topics.send`, `deviceService.topics.subscribe` (application topics on the device service's inbox, #16192)",
+    slug: "service-topics",
+    rows: ["deviceService.topics.send", "deviceService.topics.subscribe"],
+    cells: columns({
+      people: allow("a local app, service or CLI running as the OS user"),
+      session: refuse("sender_not_allowed", {
+        note: "new: an agent session has thread_send and no raw application-topic path",
+      }),
+      connector: refuse("sender_not_allowed", { note: "new" }),
+      service: refuse("sender_not_allowed", { note: "new" }),
     }),
   },
   {
@@ -44,21 +72,7 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
     rows: ["deviceService.bootstrap"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: allow() }),
   },
-  {
-    section: "4.2",
-    capability: "`devices.rename`",
-    slug: "rename",
-    rows: ["devices.rename"],
-    cells: columns({ people: allow(), session: allow("as shipped"), connector: refuse(), service: refuse() }),
-  },
-  {
-    section: "4.2",
-    capability:
-      "`devices.revoke` (never this device; an ambiguous name or prefix revokes nothing; the name as confirmation)",
-    slug: "revoke",
-    rows: ["devices.revoke"],
-    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
-  },
+  ...DEVICE_LIFECYCLE_LINES,
   {
     section: "4.2",
     capability: "`account.signIn`",
@@ -122,9 +136,10 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.enable`, `sync.recover`",
+    capability: "`sync.enable`",
+    docRow: "`sync.enable`, `sync.recover`",
     slug: "phrase",
-    rows: ["sync.enable", "sync.recover"],
+    rows: ["sync.enable"],
     cells: columns({
       people: allow(
         "only where the terminal check of 5.2 admits the terminal; otherwise refused before anything secret exists",
@@ -136,10 +151,55 @@ export const ACCOUNT_LINES: readonly MatrixLine[] = [
   },
   {
     section: "4.2",
-    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`",
+    capability: "`sync.recover` (typed phrase; terminal or the desktop app's own window)",
+    docRow: "`sync.enable`, `sync.recover`",
+    slug: "phrase-recover",
+    rows: ["sync.recover"],
+    cells: columns({
+      people: allow(
+        "only where the terminal check of 5.2 admits the terminal, or through the desktop app's own window (5.1): the engine verb omo.memory.sync.recover runs only when this engine's sync account is the desktop account from the private memory-sync channel claimed at launch, and desktop main shows the window only for a recovery the person started inside the app (a one-shot in-app intent); the engine never receives the phrase; otherwise refused before anything secret exists",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability: "`sync.approve`, `sync.disable`, `sync.retirePin`, `sync.ownership.setAside`",
     slug: "sync-change",
-    rows: ["sync.approve", "sync.disable", "sync.retirePin"],
+    rows: ["sync.approve", "sync.disable", "sync.retirePin", "sync.ownership.setAside"],
     cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.confirmApproval` (the person's answer to the code comparison that admits a device to the account's memory)",
+    slug: "confirm-approval",
+    rows: ["sync.confirmApproval"],
+    cells: columns({
+      people: allow(
+        "accept only where the terminal check of 5.2 admits the terminal, checked before the token is spent; a decline from any person or script",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
+  },
+  {
+    section: "4.2",
+    capability:
+      "`sync.ownership.use` (uploads memory this device holds to the signed-in account, across an account boundary)",
+    slug: "ownership-use",
+    rows: ["sync.ownership.use"],
+    cells: columns({
+      people: allow(
+        "person only, admitted terminal (5.2), checked before any memory file is read; not available where 5.2 admits no terminal (Windows, and macOS until its identity reader lands)",
+      ),
+      session: refuse(),
+      connector: refuse(),
+      service: refuse(),
+    }),
   },
   {
     section: "4.2",

@@ -41,8 +41,8 @@ Paths are absolute paths on that machine.
 | `m.edit(path, { exact, replacement })` | `{ path, content, replacements, writeResult }`; `exact` must occur in the file |
 | `m.glob(pattern)` | `{ entries: [path, ...], truncated }` |
 | `m.grep(dir, pattern)` | `{ matches: [{ path, line, text }], truncated }` |
-| `m.pushTree(localDir, remoteDir)` | `{ fileCount, dirCount, symlinkCount, writtenBytes, verifiedFiles }`: copies a directory of this device to that machine |
-| `m.pullTree(remoteDir, localDir)` | `{ fileCount, writtenBytes }`: copies a directory of that machine here |
+
+There is no directory transfer call. Move one file with `m.write` / `m.read`. Move a folder as one archive: pack it here (`tar -czf`), `m.write` the archive, then unpack it there with `m.shell("tar -xzf ...")`; in the other direction, pack it there with `m.shell`, `m.read` the archive and unpack it here. Code that lives in a repository is better fetched by the machine itself (`m.shell("git clone ...")`).
 
 ## Clean up
 

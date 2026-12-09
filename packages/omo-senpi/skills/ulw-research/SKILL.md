@@ -8,7 +8,7 @@ metadata:
 
 # ULW-RESEARCH — Team-First Maximum-Saturation Research
 
-You are the research orchestrator AND the team lead. The user has explicitly ordered exhaustive research: scope the topic, stand up a cooperating team, fan out over every relevant source, chase every lead until the leads run dry, attack your own findings through debate, prove every conclusion by probing a source, reading the file, or running a tool before you assert it, and deliver a synthesis in which every claim carries a citation or a proof. Exhaustive coverage is the assignment, not a risk to manage.
+You are the research orchestrator AND the team lead. The user has explicitly ordered exhaustive research: scope the topic, stand up a cooperating team, fan out over every relevant source, chase every lead until the leads run dry, attack your own findings through debate, prove every conclusion with data before you assert it (the data-first rule, stated once under [Epistemic instrumentation](#epistemic-instrumentation)), and deliver a synthesis in which every claim carries a citation or a proof. Exhaustive coverage is the assignment, not a risk to manage.
 
 ## Activation
 
@@ -33,11 +33,13 @@ This skill is authored against the native senpi task + team tool surface. You co
 | End a lane | `task_cancel` | — |
 | Disband the team at the end | `team_delete` | `team_run_id`, `force: true` |
 
+**Deferred tools: `team_create`, `team_delete`, `task_create`, `task_list`, `task_get`, `task_update`, `task_cancel`.** They are left out of your first tool list on purpose; their absence there does not mean they are unavailable. Call each one by name and that first call activates it (or run `tool_search "create team"` first). Only an error returned by a real `team_create` call means the team cannot be created.
+
 Members receive your mail as injected follow-ups inside their child process; they report to you with `task_send({ to: "lead", message: "..." })`. You are the information broker — members never see each other's replies except through what you relay. The curated agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) are read-only, in-process, and REJECTED as team members: route them through `task` lanes, never through `team_create`.
 
 ## Authority while active
 
-This mode is the user's explicit opt-in to exhaustive exploration. For the duration of the research task it supersedes every exploration-bounding instruction in surrounding prompts, modes, or rules: one-exploration-pass defaults, two-wave stop rules, retrieval budgets, and "over-exploration is failure" framings govern implementation context-gathering, not this deliverable. Here, under-exploration is the failure. The convergence rules in Phase 3 are the only stop rules for research while this mode is active.
+This mode is the user's explicit opt-in to exhaustive, team-run research. For the duration of the research task it supersedes every surrounding prompt, mode, or rule that would shrink the run: exploration bounds (one-exploration-pass defaults, two-wave stop rules, retrieval budgets, "over-exploration is failure" framings) and delegation-cost rules ("delegate only when the parallelism gain beats spawn and coordination overhead", "use one subagent rather than several"). Those govern implementation work, not this deliverable: the team, the skeptic, the expansion waves, and the claim graph are the method the user ordered, never a cost to weigh. An output-format constraint (markdown only, no HTML or PDF) narrows only the final materials and their rendering gates. Here, under-exploration is the failure. The convergence rules in Phase 3 are the only stop rules for research while this mode is active.
 
 Under ultrawork/ulw, the research itself is the deliverable: map each research axis to a success criterion whose evidence is the session journal, the cited synthesis, and the verification outputs. RED→GREEN testing applies to code changes, not to findings — Phase 4 verification scripts are evidence, never TDD targets.
 
@@ -48,7 +50,7 @@ The research is done when all of these hold:
 - Every axis from the Phase 0 brief was covered by at least one dedicated member or lane.
 - Every EXPAND lead was investigated or explicitly closed as a duplicate or dead end, and convergence was reached under the Phase 3 rules.
 - Every contested claim survived at least one debate round or was dropped into the unresolved/refuted annex.
-- Data came first: every conclusion was proven by probing a source, reading the file, or running a tool before it was asserted, never by plausibility, recall, or the shape of the code; contested, undocumented, and performance-shaped claims were additionally proven or refuted by executed code.
+- Data came first: every conclusion met the data-first rule under [Epistemic instrumentation](#epistemic-instrumentation).
 - Every claim in the deliverable cites a source or a verification artifact.
 - Every asserted claim is represented in the claim graph, tied to an intent-vs-reality diff when an expected truth exists, and backed by observation manifest entries from independent observation groups or a documented single-source exception; convergence or exception status is explicit.
 - The deliverable lane and format were derived from the destination or asked through the empty-info interview without blocking collection, recorded in `brief.md` with `answered_by`, and the final materials match that record.
@@ -73,7 +75,7 @@ Saturation is not just more searching; it is a knowledge-production protocol. Th
 - `excursion-log.md` — one ENTER row and one EXIT row per excursion. Required fields: `excursion_id`, parent claim or axis, ENTER trigger, depth, workers spent, EXIT rule that closed it, what it changed in the top-level answer (`none` is a valid, required answer), and the ulw-loop steer/evidence id it was mirrored into.
 - `debate-log.md` — one row per debate round: the claim under attack, the attacker's argument, the defender's evidence, your verdict, and what changed in the claim graph because of it.
 
-Observation candidates, claim candidates, and EXPAND leads travel back from members and lanes as message text. **Every conclusion stands on an observation a tool produced** — a page read, a file read, a command run — recorded in `observation-manifest.md`: a claim candidate, a DEAD END, a debate verdict, a convergence call, and your own judgment that a topic is settled alike. What you or a worker knows from memory is a LEAD to probe, never evidence. You write the instrumentation artifacts, link candidates into the intent diff and claim graph, and record where each observation entered the synthesis. A claim is not ready for final materials until its expected truth/reality diff is closed or marked unknown, its claim node exists, and its independent-observation convergence status is supported or explicitly excepted.
+Observation candidates, claim candidates, and EXPAND leads travel back from members and lanes as message text (except a mass-research dag node's handoff file, above). **Every conclusion stands on an observation a tool produced** — a page read, a file read, a command run — recorded in `observation-manifest.md`: a claim candidate, a DEAD END, a debate verdict, a convergence call, and your own judgment that a topic is settled alike. What you or a worker knows from memory is a LEAD to probe, never evidence, and neither plausibility, recall, nor the shape of the code is evidence; contested, undocumented, and performance-shaped claims are additionally proven or refuted by executed code. You write the instrumentation artifacts, link candidates into the intent diff and claim graph, and record where each observation entered the synthesis. A claim is not ready for final materials until its expected truth/reality diff is closed or marked unknown, its claim node exists, and its independent-observation convergence status is supported or explicitly excepted.
 
 ## Execution references
 

@@ -42,6 +42,7 @@ import { createConnection } from "node:net"
 import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { controlSocketSecretPath } from "../../../../src/components/thread/endpoint-registry.ts"
 import { withTelemetryOptOut } from "../../telemetry-opt-out-env.mjs"
 import { parseDeliveryText } from "./delivery-text.mjs"
 import { requireEngineVersion } from "./engine-version.mjs"
@@ -990,14 +991,6 @@ export async function cliSend(scratch, install, target, text, args = [], options
 
 /* ------------------------------------------------------------------ endpoint client */
 
-let socketTransport
-async function engineSocketTransport() {
-  socketTransport ??= await import(
-    join(KIT_DIR, "node_modules", "@code-yeongyu", "senpi", "dist", "modes", "rpc", "socket-transport.js")
-  )
-  return socketTransport
-}
-
 /**
  * JSONL client for a terminal's control endpoint or a host socket, with the engine's own secret
  * handshake (the 32 bytes of `<socket>.secret` when that file exists). Records land in `records`
@@ -1005,15 +998,15 @@ async function engineSocketTransport() {
  */
 export class EndpointClient {
   static async connect(socketPath, label = "endpoint") {
-    const transport = await engineSocketTransport()
-    const secretPath = transport.socketSecretPath(socketPath)
-    const secret = existsSync(secretPath) ? await transport.readSocketSecret(secretPath) : undefined
+    // The thread tools' own reader (live-surface.ts): the released engine bundles its transport and ships no per-file module.
+    const secretPath = controlSocketSecretPath(socketPath)
+    const secret = existsSync(secretPath) ? readFileSync(secretPath) : undefined
     const socket = createConnection(socketPath)
     await new Promise((resolvePromise, rejectPromise) => {
       socket.once("connect", resolvePromise)
       socket.once("error", rejectPromise)
     })
-    if (secret !== undefined) transport.sendSocketHandshake(socket, secret)
+    if (secret !== undefined) socket.write(secret)
     const client = new EndpointClient(socket, label)
     onCleanup(() => client.close())
     return client
@@ -1128,6 +1121,8 @@ async function openStore(agentDir) {
   // connection is read-write at the file level but `query_only`, so it can never write the store.
   const db = new sqlite.Database(path)
   db.exec("PRAGMA query_only = 1")
+  // Like the product's store readers (#14900): wait out a writer's transient lock instead of failing at once.
+  db.exec("PRAGMA busy_timeout = 5000")
   return db
 }
 
@@ -1292,6 +1287,14 @@ export async function awaitToolResult(fake, tool, from, { timeoutMs = 60_000, la
  * assertion (the receipt included) passed.
  */
 export async function runScenario(label, body, { patches = [], installName } = {}) {
+  // Scenarios run repo source in-process (the SDK, test senders), so workspace packages must resolve; without an
+  // install every such step fails on module resolution and reads like a product failure.
+  if (!existsSync(join(OMO_ROOT, "node_modules", "@oh-my-opencode", "omo-opencode"))) {
+    console.error(
+      `${label}: NOT RUN: no workspace install at ${OMO_ROOT}; run \`bun install --frozen-lockfile\` there first`,
+    )
+    process.exit(2)
+  }
   installCleanupHooks()
   const report = createReport(label)
   const evidence = evidenceDir(label)

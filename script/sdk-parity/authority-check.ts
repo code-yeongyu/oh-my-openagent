@@ -1,15 +1,10 @@
 import {
-  assertedExpectation,
-  type BehaviourChange,
   type Cell,
-  isPrincipal,
   type MatrixLine,
   PRINCIPAL_KINDS,
   type Refusal,
 } from "../../packages/omo-senpi/src/components/omo-sdk/contract"
 import type { Row } from "./schema"
-import type { ScenarioTableFile, TableScenario } from "./scenario-table"
-
 // Slice P1a-s (#14949): the principal matrix of the security design's section 4, its refusal scenarios and the approved
 // behaviour changes of its section 10, against the registry and the scenario table. Each check returns the problems it
 // finds; the tests assert the real tree has none and that each check fails on a fixture that breaks it.
@@ -44,22 +39,104 @@ export function matrixProblems(
   return problems
 }
 
-type DocumentRow = { readonly section: string; readonly capability: string; readonly columns: readonly string[] }
+// Two lines on one registry row must not disagree, allow against refuse, for any principal, unless an input or a root
+// option tells them apart: a later reader of the matrix by row would otherwise find both answers.
+export function overlapProblems(lines: readonly MatrixLine[]): string[] {
+  const problems: string[] = []
+  const plain = lines.filter((line) => line.input === undefined && line.root === undefined)
+  for (const [index, first] of plain.entries())
+    for (const second of plain.slice(index + 1))
+      for (const row of first.rows.filter((id) => second.rows.includes(id)))
+        for (const kind of PRINCIPAL_KINDS) {
+          const outcomes = new Set([first.cells[kind].outcome, second.cells[kind].outcome])
+          if (outcomes.has("allow") && outcomes.has("refuse"))
+            problems.push(
+              `row ${row}: lines ${first.section} ${first.slug} and ${second.section} ${second.slug} disagree for ${kind}, and no input or root option tells them apart`,
+            )
+        }
+  return problems
+}
 
-/** The rows of the security design's section 4 tables (4.1 to 4.4): first column, then the four principal columns. */
+type DocumentRow = {
+  readonly section: string
+  readonly capability: string
+  readonly columns: readonly string[]
+  /** The row's Owner-slice column, where its table has one (section 4.6). */
+  readonly owner?: string
+}
+
+/**
+ * The rows of the security design's section 4 capability tables: every `### 4.n` subsection whose table's header starts
+ * with "Capability" (4.5 has none), first column, the four principal columns and, where the table has it, the Owner
+ * slice column. The subsections are read from the document, not listed here: before revision 22 merges, the document
+ * has no 4.6 and so no 4.6 rows, which is not a failure.
+ */
 export function sectionFourRows(document: string): DocumentRow[] {
   const rows: DocumentRow[] = []
   let section = ""
+  let header: readonly string[] | undefined
   for (const line of document.split("\n")) {
-    const heading = /^### (4\.[1-5]) /.exec(line)
-    if (heading !== null) section = heading[1] ?? ""
+    const heading = /^### (4\.\d+) /.exec(line)
+    if (heading !== null) {
+      section = heading[1] ?? ""
+      header = undefined
+    }
     if (line.startsWith("## 5")) break
-    if (section === "" || section === "4.5" || !line.startsWith("| ") || line.startsWith("| Capability")) continue
+    if (section === "" || !line.startsWith("| ")) continue
     const cells = line.slice(2, -2).split(" | ")
-    rows.push({ section, capability: cells[0] ?? "", columns: cells.slice(1, 5) })
+    if (line.startsWith("| Capability")) {
+      header = cells
+      continue
+    }
+    if (header === undefined || cells[0]?.startsWith("---") === true) continue
+    const ownerAt = header.indexOf("Owner slice")
+    rows.push({
+      section,
+      capability: cells[0] ?? "",
+      columns: cells.slice(1, 5),
+      ...(ownerAt < 0 ? {} : { owner: cells[ownerAt] ?? "" }),
+    })
   }
   return rows
 }
+
+/**
+ * A row of section 4 with no line yet, waiting for its owner slice (closed, self-retiring list). `row` is the row's first
+ * backticked call or the start of its first column; `slice` equals the row's Owner slice column where its table has one.
+ */
+export type AwaitingOwnerRow = { readonly section: string; readonly row: string; readonly slice: string }
+
+const awaits = (entry: AwaitingOwnerRow, row: DocumentRow): boolean =>
+  entry.section === row.section && (rowKey(row.capability) === entry.row || row.capability.startsWith(entry.row))
+
+/**
+ * Every call an awaiting row names stays without a line, so each of its (call, principal) pairs is either in the
+ * boundary's pending record (served today) or refused by default: awaiting never opens a pair (design lane ruling).
+ */
+export function awaitingPairProblems(
+  awaiting: readonly AwaitingOwnerRow[],
+  document: string,
+  calls: ReadonlySet<string>,
+  lined: ReadonlySet<string>,
+): string[] {
+  const rows = sectionFourRows(document).filter((row) => row.owner !== undefined)
+  return awaiting.flatMap((entry) => {
+    const row = rows.find((candidate) => awaits(entry, candidate))
+    if (row === undefined) return []
+    const named = [...row.capability.matchAll(/`([^`]+)`/g)]
+      .map((match) => match[1] ?? "")
+      .filter((name) => calls.has(name))
+    return named
+      .filter((call) => lined.has(call))
+      .map(
+        (call) =>
+          `awaiting row ${entry.row}: ${call} has a matrix line, so its pairs are not held by the pending record`,
+      )
+  })
+}
+
+/** The first backticked call a row names: how an awaiting entry names its row. */
+const rowKey = (capability: string): string => /`([^`]+)`/.exec(capability)?.[1] ?? capability
 
 const tokenOf = (column: string): Cell["outcome"] | "as session" =>
   column.startsWith("n/a")
@@ -72,13 +149,36 @@ const tokenOf = (column: string): Cell["outcome"] | "as session" =>
 
 // Completeness against the document itself: every row of section 4 has a line, every line comes from a row, and a line
 // that is the row (no `docRow`) has, in each column, the outcome the document's cell starts with.
-export function documentRowProblems(lines: readonly MatrixLine[], document: string): string[] {
+export function documentRowProblems(
+  lines: readonly MatrixLine[],
+  document: string,
+  awaiting: readonly AwaitingOwnerRow[] = [],
+  exact = false,
+): string[] {
   const problems: string[] = []
   const rows = sectionFourRows(document)
   const source = (line: MatrixLine): string => line.docRow ?? line.capability
   for (const row of rows)
-    if (!lines.some((line) => source(line) === row.capability && line.section === row.section))
+    if (
+      !lines.some((line) => source(line) === row.capability && line.section === row.section) &&
+      !awaiting.some((entry) => awaits(entry, row))
+    )
       problems.push(`section ${row.section} row "${row.capability}": no line of the matrix`)
+  // The awaiting list (design lane ruling): each entry names a row of the document, with the slice its Owner slice column
+  // names where its table has one, and goes stale once a line covers the row. An entry whose row the document does not
+  // have is inert (a document older than the revision that adds it); with `exact`, it fails, so the revision's own text
+  // validates every entry.
+  for (const entry of awaiting) {
+    const row = rows.find((candidate) => awaits(entry, candidate))
+    if (row === undefined) {
+      if (exact) problems.push(`awaiting row ${entry.section} ${entry.row}: not a row of the document`)
+      continue
+    }
+    if (row.owner !== undefined && row.owner !== entry.slice)
+      problems.push(`awaiting row ${entry.row}: slice "${entry.slice}" is not the document's "${row.owner}"`)
+    if (lines.some((line) => source(line) === row.capability && line.section === row.section))
+      problems.push(`awaiting row ${entry.row}: stale, a line now covers it; delete the entry`)
+  }
   for (const line of lines) {
     const row = rows.find((candidate) => candidate.capability === source(line) && candidate.section === line.section)
     if (row === undefined) {
@@ -151,11 +251,14 @@ export function inventoryProblems(
   document: string,
   ids: ReadonlySet<string>,
   aliases: readonly CallAlias[],
+  awaiting: readonly AwaitingOwnerRow[] = [],
 ): string[] {
   const problems: string[] = []
   const rows = sectionFourRows(document)
   const source = (line: MatrixLine): string => line.docRow ?? line.capability
   for (const row of rows) {
+    // A row awaiting its owner slice has no line yet; documentRowProblems holds it to the awaiting record.
+    if (awaiting.some((entry) => awaits(entry, row))) continue
     const traced = lines.filter((line) => source(line) === row.capability && line.section === row.section)
     const covered = new Set(traced.flatMap((line) => line.rows))
     for (const call of documentCalls(row.capability, ids, aliases))
@@ -190,77 +293,7 @@ export function inventoryProblems(
   return problems
 }
 
-export function refusalScenarioProblems(
-  refusals: readonly Refusal[],
-  changes: readonly BehaviourChange[],
-  files: readonly ScenarioTableFile[],
-): string[] {
-  const problems: string[] = []
-  const byId = new Map(files.flatMap((file) => file.scenarios).map((scenario) => [scenario.id, scenario]))
-  const byChange = new Map(changes.map((change) => [change.id, change]))
-  const expected = new Set(refusals.map((refusal) => refusal.scenario))
-  for (const refusal of refusals) {
-    const scenario = byId.get(refusal.scenario)
-    const at = `refusal ${refusal.scenario}`
-    if (scenario === undefined) {
-      problems.push(`${at}: no scenario in the scenario table`)
-      continue
-    }
-    if (scenario.row !== refusal.row) problems.push(`${at}: the scenario is on row ${scenario.row}`)
-    if (scenario.principal?.kind !== refusal.principal || !isPrincipal(scenario.principal))
-      problems.push(`${at}: the scenario's root is not built for a ${refusal.principal} principal`)
-    if (scenario.change !== refusal.change)
-      problems.push(`${at}: the scenario is not tied to ${refusal.change ?? "no change"}`)
-    const change = refusal.change === undefined ? undefined : byChange.get(refusal.change)
-    if (change !== undefined && assertedExpectation(change).outcome === "allow") continue
-    if (scenario.kind !== "refusal" || scenario.refusal !== refusal.code)
-      problems.push(`${at}: the scenario must answer ${refusal.code}`)
-    if (scenario.expect.length === 0 || scenario.expect.some((expectation) => expectation.count !== 0))
-      problems.push(`${at}: a refusal is answered before any side effect; every expectation counts 0 calls`)
-  }
-  for (const scenario of files.flatMap((file) => file.scenarios))
-    if (scenario.principal !== undefined && scenario.change === undefined && !expected.has(scenario.id))
-      problems.push(`scenario ${scenario.id}: builds its root for a principal, but no cell of the matrix refuses it`)
-  return problems
-}
-
-const assertsChange = (scenario: TableScenario, change: BehaviourChange): boolean => {
-  const asserted = assertedExpectation(change)
-  if (asserted.outcome === "allow") return scenario.kind === "effect"
-  return scenario.kind === "refusal" && scenario.refusal === asserted.code
-}
-
-export function behaviourChangeProblems(
-  changes: readonly BehaviourChange[],
-  files: readonly ScenarioTableFile[],
-): string[] {
-  const problems: string[] = []
-  const ids = changes.map((change) => change.id)
-  if (canonical(ids) !== canonical(["B1", "B2", "B3", "B4", "B5", "B6", "B7"]))
-    problems.push(`behaviour changes: the owner approved exactly B1 to B7, the table has ${ids.join(", ")}`)
-  const byId = new Map(changes.map((change) => [change.id, change]))
-  for (const change of changes) {
-    if (change.exists === "today" && change.today.says.trim() === "")
-      problems.push(`${change.id}: exists today, so it carries today's expectation`)
-    if (change.exists === "new" && "today" in change) problems.push(`${change.id}: a new operation has no today`)
-    if (change.evidence_present) problems.push(`${change.id}: no change's evidence exists at this head`)
-  }
-  for (const scenario of files.flatMap((file) => file.scenarios)) {
-    if (scenario.change === undefined) continue
-    const change = byId.get(scenario.change as BehaviourChange["id"])
-    if (change === undefined) {
-      problems.push(`scenario ${scenario.id}: names ${scenario.change}, not an approved change`)
-      continue
-    }
-    if (!change.rows.includes(scenario.row))
-      problems.push(`scenario ${scenario.id}: ${change.id} does not cover ${scenario.row}`)
-    if (!assertsChange(scenario, change))
-      problems.push(
-        `scenario ${scenario.id}: asserts other than ${change.id}'s ${change.evidence_present || change.exists === "new" ? "approved" : "today"} expectation`,
-      )
-  }
-  return problems
-}
+export { refusalScenarioProblems, behaviourChangeProblems } from "./authority-scenarios"
 
 /** A disagreement with the document that a named revision of it settles; it must still occur, or it is stale. */
 export type AwaitingRevision = { readonly problem: string; readonly why: string }

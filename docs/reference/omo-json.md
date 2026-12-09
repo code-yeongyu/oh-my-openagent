@@ -110,8 +110,10 @@ No default profiles ship. A profile exists only when you write one under `profil
   "device_service": { "enabled": true }, // the device service start-up bootstrap (Native harness), enabled by default
   "operator_alerts": {}, // alerts when a session keeps ending its runs with an error (Native harness)
   "disabled_skills": [], // skill names hidden on every harness, unioned across layers
+  "enabled_skills": [],  // the only skills a run lists, whatever their source; layers narrow (Native harness)
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
+  "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -125,7 +127,7 @@ Source: `packages/omo-config-core/src/schema/config.ts`.
 
 ### Harness blocks
 
-`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `exclude_models`, `keyword_detector`), so a harness-specific override stays schema-checked.
+`[opencode]` is a freeform record: it carries the full OpenCode plugin configuration documented in [`docs/reference/configuration.md`](./configuration.md) (background tasks, tmux, hooks, skills, and every other plugin key), and the strict schema does not validate its contents. `[native]` and `[codex]` are typed blocks accepting the shared base keys (`categories`, `agents`, `git_master`, `task`, `teams`, `models`, `model_profiles`, `model_profile`, `memory`, `telemetry`, `disabled_skills`, `enabled_skills`, `exclude_models`, `keyword_detector`), so a harness-specific override stays schema-checked.
 
 `[senpi]` is the legacy spelling of `[native]`, kept working for one release line. It is canonicalized to `[native]` when the config is read, so a config that cannot be rewritten still applies every value it sets, and the startup migration rewrites the key in the file once, naming it in a notice. When a file carries both blocks, `[native]` wins and the ignored `[senpi]` block is reported as a deprecation diagnostic.
 
@@ -139,6 +141,21 @@ The one supported way to turn a skill off. A name listed here is absent from the
   "disabled_skills": ["frontend", "visual-qa"]
 }
 ```
+
+### `enabled_skills` (Native harness)
+
+An allow-list: when any layer sets it, a run lists only the skills it names, whatever contributes them. That covers OmO's bundled skills, the skills a feature contributes (`computer-use`, `x-search`), skills from the user's or project's skill directories, and skills another extension contributes (senpi's `bun`). OmO hands the list to senpi, which applies it to the final skill set. A skill a later release adds therefore stays hidden until it is named. Every layer and block that sets the list narrows it (their intersection), so a project cannot widen what the user file allows. `disabled_skills` still removes names from it. Names go through the same aliases as `disabled_skills` (`git-master` is `git`).
+
+An assistant embedded with its own agent directory (`contextFiles.agentDirOnly`) seeds it in that directory's `omo.jsonc`, which is its user layer:
+
+```jsonc
+// <agent dir>/omo.jsonc
+{
+  "enabled_skills": ["sending-messages", "when-to-ask-the-owner", "your-computer"]
+}
+```
+
+The list takes effect with a senpi that applies it (senpi#7777); an older senpi ignores it, and OmO then still contributes only the bundled skills the list names.
 
 ### `exclude_models` (Native harness)
 
@@ -169,6 +186,17 @@ Turns prompt keywords off. `disabled_keywords` lists the keyword types that must
 // <project>/.omo/omo.jsonc
 {
   "keyword_detector": { "disabled_keywords": ["ultrawork"] }
+}
+```
+
+### `github_cli_reminder` (Native harness)
+
+When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string whose segment runs `gh`, such as `gh pr view`, `cd repo && gh api ...`, or `... | gh api --input -`), OmO Native appends one short reminder to that tool result: use the built-in `github` skill instead, and report anything the skill lacks or gets wrong to omo. The command itself still runs. The reminder appears at most once per agent run, and never for a line that runs the `github` skill's own scripts. Set `enabled` to `false` to turn it off; the `--omo-senpi-github-cli-reminder-disabled` launch flag turns it off for one launch.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "github_cli_reminder": { "enabled": false }
 }
 ```
 

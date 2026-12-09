@@ -1,18 +1,21 @@
 import { describe, expect, test } from "bun:test"
 
 import { conformanceProblems } from "./conformance"
-import { built, builtRows, CONTEXT, open, pair, run, scenario } from "./conformance-fixture"
+import { built, builtRows, CONTEXT, open, pair, run, scenario, headScenarios } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { rows } from "./gate-fixture"
 import { tableProblems } from "./scenario-rules"
 import { rowProblems, type Row } from "./schema"
+import { PORT_EFFECTS } from "../../packages/omo-senpi/src/components/omo-sdk/contract/ports"
+import { allRows, loadDomainFiles } from "./registry"
+import { runs as deviceRuns } from "./runs/devices"
 
 // Negative controls for review 6061874518 H1, H2, M3 and the design lane's rulings on the scenario table: a complete
 // trace of effect operations, the effect/refusal split, an answer that never replaces an effect, a refusal read where
 // the scenario says, the stream terminal, the virtual-clock abort, and a table valid apart from a row being built.
 
-const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = builtRows) =>
+const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = [built]) =>
   conformanceProblems(target, open, await runEffectScenarios(target, runs), CONTEXT)
 const withLocate = (change: Partial<Row>): Row[] =>
   rows.map((row) => (row.id === "threads.locate" ? { ...built, ...change } : row))
@@ -112,7 +115,7 @@ describe("conformance: the row's split and the answer (H2)", () => {
       refusal_from: "value",
       expect: [{ port: "host", op: "kill", count: 0 }],
     }
-    const target = withLocate(release)
+    const target = [release]
     const rooted = await problems(
       [...pair, run(fromValue, { kind: "error", error: { code: "release_unsupported" } })],
       target,
@@ -192,6 +195,53 @@ describe("conformance: streams and the caller's signal (M3)", () => {
   })
 })
 
+// The account fakes end a request only on the request's own signal (SDK contract owner, #15560): a core that drops the
+// caller's signal must fail both of devices.rename's cancellation scenarios, never pass on a cancellation it ignored.
+describe("the account fakes abort only on a signal the core passed on (devices.rename)", () => {
+  const CANCELLING = ["devices.rename/caller-cancels", "devices.rename/deadline-passes"]
+  const realRows = allRows(loadDomainFiles())
+  const renameRow = realRows.filter((row) => row.id === "devices.rename")
+  const cancelling = deviceRuns.filter((entry) => CANCELLING.includes(entry.scenario.id))
+  // The same root with a devices.rename that calls through with its input alone, so no signal reaches the core.
+  const signalDropped = (entry: ScenarioRun): ScenarioRun => ({
+    scenario: entry.scenario,
+    setup: () => {
+      const setup = entry.setup()
+      const root = setup.root as { readonly devices: Record<string, unknown> }
+      const rename = root.devices["rename"] as (input: unknown) => unknown
+      const devices = new Proxy(root.devices, {
+        get: (target, key) => (key === "rename" ? (input: unknown) => rename(input) : Reflect.get(target, key)),
+      })
+      return {
+        ...setup,
+        root: new Proxy(root, { get: (target, key) => (key === "devices" ? devices : Reflect.get(target, key)) }),
+      }
+    },
+  })
+  const cancellingProblems = async (runs: readonly ScenarioRun[]) =>
+    conformanceProblems(renameRow, new Set(), await runEffectScenarios(realRows, runs), {
+      effects: PORT_EFFECTS,
+    }).filter((problem) => CANCELLING.some((id) => problem.includes(id)))
+
+  test("#given the real root #then both cancellation scenarios pass", async () => {
+    expect(await cancellingProblems(cancelling)).toEqual([])
+  })
+
+  test("#given a core that drops the caller's signal #then both cancellation scenarios fail and the rename was sent", async () => {
+    const evidence = await runEffectScenarios(realRows, cancelling.map(signalDropped))
+    expect(evidence.map((record) => [record.scenario, record.code ?? "ok"])).toEqual([
+      // With the signal dropped the rename goes through, and the read-back finds dev-2 in the fake roster.
+      ["devices.rename/caller-cancels", "ok"],
+      ["devices.rename/deadline-passes", "internal_error"],
+    ])
+    expect(evidence[0]?.observed.some((call) => call.op === "devices.rename")).toBe(true)
+    expect(await cancellingProblems(cancelling.map(signalDropped))).toEqual([
+      "row devices.rename: scenario devices.rename/caller-cancels answered success, not the refusal cancelled",
+      "row devices.rename: scenario devices.rename/deadline-passes answered internal_error, not the refusal timeout",
+    ])
+  })
+})
+
 describe("the scenario table, valid apart from a row being built (design lane ruling on 7.3)", () => {
   const table = (extra: Partial<TableScenario>[] = []): TableScenario[] => [
     scenario("by-id", undefined),
@@ -205,13 +255,13 @@ describe("the scenario table, valid apart from a row being built (design lane ru
     const target = withLocate({
       scenarios: { effect: ["threads.locate/by-id", "threads.locate/all-scope"], refusal: [] },
     })
-    expect(tableProblems(target, missing)).toEqual([
+    expect(tableProblems(target, [...missing, ...headScenarios])).toEqual([
       "row threads.locate: the table has no effect scenario on other_device; write the target contract, even before it can pass",
     ])
   })
 
   test("#given the other-device effect scenario present but failing #then the table is valid and the row is not built", async () => {
-    expect(tableProblems(builtRows, table())).toEqual([])
+    expect(tableProblems(builtRows, [...table(), ...headScenarios])).toEqual([])
     const failing = custom(scenario("other-device", undefined, "other_device"), () => ({
       kind: "error",
       error: { code: "local_only" },
@@ -222,14 +272,14 @@ describe("the scenario table, valid apart from a row being built (design lane ru
   })
 
   test("#given an aborting scenario that states no effect that must not happen #then the table names it", () => {
-    expect(tableProblems(builtRows, table([{ abort: { after_ms: 10 } }]))).toContainEqual(
+    expect(tableProblems(builtRows, [...table([{ abort: { after_ms: 10 } }]), ...headScenarios])).toContainEqual(
       "scenario threads.locate/extra: an aborting scenario states with count 0 the effect that must not have happened",
     )
   })
 
   test("#given addressScope on a row outside the closed host-local list #then the schema refuses it", () => {
     expect(rowProblems({ ...built, addressScope: "this_device", addressReason: "x" })).toContainEqual(
-      "row threads.locate: only threads.adopt, threads.release, threads.unload may declare addressScope; this row addresses threads on every device",
+      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.retract, threads.unload may declare addressScope; this row addresses threads on every device",
     )
   })
 })

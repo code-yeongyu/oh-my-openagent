@@ -1,9 +1,10 @@
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process"
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, cpSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { hermeticGitEnv, runWorkflowBash, writeHermeticGitConfig } from "./workflow-shell"
 
-// A real git origin for publish-gate-reuse-ci-basis-waiver.test.ts: the gate-reuse waiver fetches,
-// checks ancestry and diffs real commits, so its delta rule is exercised against git, not a stub.
+// A real git origin for the gate-reuse tests: the release-source admission and stamp checks fetch, check
+// ancestry and diff real commits, so their rules are exercised against git, not a stub.
 
 function file(path: string, body: string): string {
   return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
@@ -33,7 +34,7 @@ const COMMITS = [
   [
     "A", "main", "O",
     file("script/release-state-paths.mjs", readFileSync(new URL("../release-state-paths.mjs", import.meta.url), "utf8")) +
-      ["release-push-proof.sh", "release-push-proof.mjs", "release-proof-contract.json"]
+      ["release-push-proof.sh", "release-push-proof.mjs", "release-platform-advisory.mjs", "release-proof-contract.json"]
         .map((name) => file(`.github/scripts/${name}`, readFileSync(new URL(`../../.github/scripts/${name}`, import.meta.url), "utf8")))
         .join(""),
   ],
@@ -57,20 +58,7 @@ const COMMITS = [
 
 export type CommitName = (typeof COMMITS)[number][0]
 
-// Git Bash's mktemp and native children must agree on a directory owned by
-// this case, even when the hermetic subprocess env has no Windows TEMP.
-export function runReleaseBash(root: string, script: string, options: SpawnSyncOptionsWithStringEncoding) {
-  const temp = mkdtempSync(join(root, "runner-temp-"))
-  try {
-    const command = process.platform === "win32" ? 'RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; source "$(cygpath -u "$1")"' : 'source "$1"'
-    return spawnSync("bash", ["-eo", "pipefail", "-c", command, "bash", script], {
-      ...options,
-      env: { ...options.env, RUNNER_TEMP: temp, TMPDIR: temp, TEMP: temp, TMP: temp },
-    })
-  } finally {
-    rmSync(temp, { recursive: true, force: true })
-  }
-}
+export { runWorkflowBash as runReleaseBash } from "./workflow-shell"
 
 export interface GitOrigin {
   readonly origin: string
@@ -83,8 +71,8 @@ export interface GitOrigin {
 
 export function createGitOrigin(root: string, seed?: GitOrigin): GitOrigin {
   const gitConfig = join(root, "gitconfig")
-  writeFileSync(gitConfig, "")
-  const gitEnv = { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }
+  writeHermeticGitConfig(gitConfig)
+  const gitEnv = hermeticGitEnv({ home: root, gitConfig, tempDir: join(root, "tmp") })
   const git = (cwd: string, args: readonly string[], input?: string): void => {
     const result = spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8", input })
     if (result.status !== 0) {

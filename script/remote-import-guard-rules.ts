@@ -1,3 +1,4 @@
+import { ACCOUNT_CORE } from "./remote-import-guard-account-rules"
 import type { AdapterRules } from "./remote-import-guard-adapter"
 import type { GuardRules } from "./remote-import-guard-check"
 import adapterOffenders from "./remote-import-guard-adapter-offenders.json"
@@ -99,7 +100,14 @@ export const ADAPTER_RULES: AdapterRules = {
     LOOP_ADAPTER.test(file) ||
     TOOL_ADAPTER.test(file),
   testFile: isTestFile,
-  sdkEntries: [`${THREAD}sdk.ts`, "packages/omo-senpi/src/components/omo-sdk/index.ts", `${REMOTE}index.ts`],
+  sdkEntries: [
+    "packages/omo-native/sdk.ts",
+    "packages/omo-native/bin/lib/omo-sdk.generated.js",
+    "packages/omo-senpi/src/components/omo-sdk/session-entry.ts",
+    `${THREAD}sdk.ts`,
+    "packages/omo-senpi/src/components/omo-sdk/index.ts",
+    `${REMOTE}index.ts`,
+  ],
   forbidden: [
     `${THREAD}address/`,
     "packages/thread-address-core/",
@@ -111,6 +119,7 @@ export const ADAPTER_RULES: AdapterRules = {
     BUNSHIN_TS_RELAY,
     `${OPENCODE_CLI}service-auth/`,
     `${OPENCODE_CLI}account-keys/`,
+    ACCOUNT_CORE,
     `${NATIVE}device-service-handoff.ts`,
   ],
   forbiddenBuiltins: ["net", "tls", "http", "https", "http2", "dgram", "ws"],
@@ -159,10 +168,10 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-codex/plugin/scripts/materialize-shared-upstreams.mjs": 2,
   "packages/omo-codex/scripts/install-generated-bundle.test.mjs": 1,
   "packages/omo-codex/scripts/install-local.mjs": 1,
-  "packages/omo-native/bin/lib/category-coverage.js": 2,
+  "packages/omo-native/bin/lib/category-coverage.js": 1,
   "packages/omo-native/bin/lib/computer-use-doctor.js": 1,
   "packages/omo-native/bin/lib/config-doctor.js": 1,
-  "packages/omo-native/bin/lib/engine-boot.js": 5,
+  "packages/omo-native/bin/lib/engine-boot.js": 2,
   "packages/omo-native/bin/lib/engine-models.js": 1,
   "packages/omo-native/bin/lib/host-status.js": 1,
   "packages/omo-native/bin/lib/launcher.js": 1,
@@ -170,6 +179,12 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   // omo PR 4c-3 removes these three.
   "packages/omo-native/bin/lib/thread.js": 3,
   "packages/omo-native/compiled-diagnostic-runtime.ts": 1,
+  // omo-ai/sdk loads the config core (#15737), the account calls (A1b), the in-process sign-in and the credential hand-over
+  // (A1d) from the plugin/ it ships: one loader imports the import-map aliases #omo-sdk-config-runtime,
+  // #omo-sdk-account-runtime, #omo-sdk-sign-in-runtime and #omo-sdk-custody-runtime from a fixed row table, runtime files
+  // of the installed plugin kept external by the script bundle, so the type checker cannot resolve them as literals; the
+  // loader takes a file only under the plugin build's own stamp.
+  "packages/omo-native/sdk-config-runtime.ts": 1,
   "packages/omo-opencode/src/hooks/compaction-todo-preserver/hook.ts": 1,
   "packages/omo-opencode/src/tools/task/todo-sync.ts": 1,
   "packages/omo-senpi/plugin/scripts/build-extension-runtimes.test.mjs": 1,
@@ -188,21 +203,20 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/scripts/qa/task-rpc-e2e.mjs": 3,
   "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": 1,
   "packages/omo-senpi/scripts/qa/task-terminal-provider-error-qa.mjs": 4,
-  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 2,
+  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 1,
   "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": 7,
   "packages/omo-senpi/scripts/qa/todo-fanout-reminder-e2e.mjs": 1,
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,
   "packages/omo-senpi/src/components/init-deep-advisor/component.ts": 1,
   "packages/omo-senpi/src/components/lsp/daemon-tool-client.ts": 1,
-  "packages/omo-senpi/src/components/onboarding/scan-component.ts": 1,
+  "packages/omo-senpi/src/components/onboarding/scan-runtime-loader.ts": 1,
   "packages/omo-senpi/src/components/side-panel/index.ts": 1,
   "packages/omo-senpi/src/components/thread/gateway/extension-registrations.ts": 1,
+  // The refusal and guidance templates load from the thread client sidecar each package ships (#15812), named by its
+  // import-map alias like omo-ai/sdk's config runtime above, so no bundle or module graph walks the sidecar through it.
+  "packages/omo-senpi/src/components/thread/refusal-texts.ts": 1,
   // A test fixture for the paged thread_read tests (#14053); it loads senpi's projector by a computed specifier.
-  "packages/omo-senpi/src/components/thread/thread-remote-entries-fixture.ts": 1,
   // A child-process test fixture for hand-browser-placement.test.ts; it imports the engine entry by path like permission-registry.test-fixture.ts.
-  "packages/omo-senpi/src/extension/hand-browser-placement.test-fixture.ts": 1,
-  "packages/omo-senpi/src/senpi-test-runtime.ts": 12,
-  "packages/omo-senpi/test-support/split-local-session.ts": 1,
   "packages/shared-skills/skills/browser/scripts/omowright.mjs": 1,
   "packages/shared-skills/skills/lsp-setup/scripts/verify-lsp.ts": 1,
   "packages/web/app/_components/localized-page-shell.tsx": 1,
