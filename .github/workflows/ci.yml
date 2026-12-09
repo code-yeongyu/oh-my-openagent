@@ -148,7 +148,7 @@ jobs:
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for every push and dispatch; a pull request runs the Linux legs, #16077).
+            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for every push and dispatch; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
           JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
