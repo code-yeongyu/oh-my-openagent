@@ -1,12 +1,20 @@
-## 2026-10-05 - `omo doctor` reports an unresolvable agent prompt_append value (#9560)
+## 2026-11-25 - omo remote model says when a switch waits for compaction (#14997)
 
-`configDoctorLines` (`config-doctor-runtime.ts`) read only `omo-config-core`'s loader view, which never runs the
-omo-senpi `agents.<name>.prompt_append` resolution, so a `file://` value that cannot be read stayed invisible:
-the loader accepted it, the extension dropped the append and reported a diagnostic, and `omo doctor` printed
-nothing. Doctor now emits those diagnostics as
-`WARN config: <file>: agents.<name>.prompt_append could not be resolved (<reason>): <value>` through the same
-`loadSenpiOmoConfig` resolution the extension runs (exposed as the `@oh-my-opencode/omo-senpi/config-resolution`
-subpath), and a resolvable value adds no line.
+`omo remote model` prints that the session switches at its next compaction, names the model it stays on until then, and says when an asked thinking level was not sent. The `--json` answer carries `model_switch`, `in_effect` and `pending`; a held switch exits 0, `not_applied` and `idempotency_uncertain` exit 1.
+
+## 2026-12-04 - `omo remote topic` (#16192)
+
+`remote-topic.ts` parses `send` and `watch`, reads a `-` body from stdin, and reaches the topic core through the remote module's `admin` entry. Both launchers route `omo remote topic` before the general `remote` handler, so the code shared with the sign-in runtime carries no topic code.
+
+## 2026-11-25 - The install namespace as typed calls (#14985)
+
+`bin/lib/install-calls.js` holds one body per install operation; each takes its input, then its ports as one argument with real defaults, and answers a typed value or failure without printing, exiting or reading a terminal. `self-update.js` (`runSelfUpdate`), `setup-import.js` (`runSetup`), the launcher's `--version` and the compiled entry render those answers byte for byte; `compiled-update.ts` keeps `compiledUpdate` as the renderer of the compiled edition's update. `install.setup.apply` with `consent: "each"` asks `decide` once per pending stage before that stage writes. The setup plan carries a typed summary whose phrases `summaryPhrase` builds from the same fields, and typed `{ key, value }` entries for the dry-run and count lines (`setupEntryText`); it never holds the stage plans, file bytes or keys. The launcher's unreachable `setup` branch and `updateVersionedInstall` are removed.
+
+## 2026-12-04 - Adapt endpoint inventory and withdrawal in the native CLI (#16194)
+
+The remote command lists endpoints and forgets one through the published SDK
+root, loaded only when that command runs. It reads no account and carries no
+additional relay client.
 
 ## 2026-11-29 - the device service client lists and withdraws registered agent dirs (#15666)
 

@@ -1,8 +1,12 @@
-## 2026-10-04 - `agents.<name>.prompt_append` now applies on the Native edition (#9560)
+## 2026-12-09 - The record lock creates its directories 0700 whatever the umask (#12194)
 
-`omo.json` `agents.<name>.prompt_append` was accepted by the strict schema but dropped on the way to a child spawn: the omo-senpi bridge mapped `prompt`, `model`, `tools` and the other fields onto the agent definition but never `prompt_append`, so the agent's instructions always stayed the base persona. It now follows the OpenCode edition's `mergeAgentConfig`: the value is composed onto the agent's prompt (only when a prompt exists, joined with a newline), and a `file://` value is expanded at config load - `~` expansion, paths relative to the project directory, allowed roots being the project directory, `~/.omo`, and `~/.senpi`.
+`store/record-lock.ts` creates the lock's directory through `ensurePrivateDirectory` (`store/private-directory.ts`) instead of a plain `mkdirSync(..., { recursive: true })`. The task store index lock (`<agentDir>/rpc/task-stores.json.lock`, taken by `admitChildStore` before any host is ensured) was the first writer of `<agentDir>/rpc` on a fresh agent dir, so under umask 0002 it left `rpc/` 0775 and senpi's RPC host refused it as part of its key root (`unsafe_key_record`); the task daemon never started and every child ran in process (`host_unavailable:ensure_failed`). The helper creates each missing directory non-recursively with mode 0700 and `chmod`s only the ones it created; an existing directory, or one another process created first, keeps its mode, so a loose `rpc/` is still refused by the key check with its `chmod go-w` hint. The missing parents come from an `lstat` walk that ends at the filesystem root, never from matching the path a recursive `mkdir` reports (senpi#7787 reverted a helper that looped forever on Windows that way). `runners/rpc-host/store-index.test.ts` covers the first admission under umask 0002 (fails without the fix: `rpc/` 0775) and the untouched pre-existing 0775 `rpc/`.
 
-Anyone carrying an existing `agents.<name>.prompt_append` in `omo.json` will start seeing that text in the agent's instructions after upgrading, which is the intended parity behaviour. An unresolvable `file://` value (malformed URI, rejected path, missing file, unreadable file) is reported as a config diagnostic naming the agent, the value, and the reason, and the append is dropped so the agent spawns with its unmodified base persona; one broken agent never stops the others from loading.
+## 2026-10-25 - Bound Windows record retries and persist failed spawns (#11274)
+
+Record replacement, mutation and status writes share a 1,270 ms Windows-only exponential backoff for EPERM, EBUSY and EACCES. The record mutex permits that bounded operation to finish. A fenced terminal sidecar prevents permanent prelaunch write failures from remaining pending, including when target deletion is also refused.
+
+Terminal sidecars retain the error code, errno and sanitized file path; live records rejected by the sidecar fence retain their name and waiters. Temporary cleanup retries without masking the original write error. Cached reads validate the selected sidecar directly, and transition audits follow the successful record write.
 
 ## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
 
@@ -818,8 +822,10 @@ rung at once: sonnet-5-5 wins, then mimo-v2.6-pro once it is removed, then grok-
   or cannot warm (`state: "unsupported"`) gets the previous warm-up session (`warm_up_session`). A known refusal or no
   answer rejects with `HostWarmRefusedError`. The temp directory is removed on every path. `warmHostSession` is no
   longer exported.
-- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs)`, the one-connection request
-  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers.
+- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs, options)`, the one-connection request
+  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers. `options` carries an
+  optional `keyRoot` and `agentDir`. It resolves `undefined` when the host cannot be reached or does not answer within
+  `timeoutMs`, and throws `RpcIdentityError` when the host cannot prove its identity (`auth_required` included).
 - Barrel: `registerStoreIndex`, `StoreIndexUnavailableError`, `warmTaskHost`, `HostWarmRefusedError`, `TaskHostWarmth`.
 - `__fixtures__/fake-host*.ts`: a `warm` answer option and a fixed `socketPath` option.
 
