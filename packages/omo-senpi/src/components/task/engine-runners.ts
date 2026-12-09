@@ -54,8 +54,8 @@ export interface RunnerBuildContext {
   // records. The engine always passes it; the host runner cannot be built without it.
   readonly hostRouting?: TaskHostRouting
   // omo.json exclude_models: an in-process child respawned or resumed on an excluded model fails
-  // model_unavailable instead of running it.
-  readonly excludeModels?: readonly string[]
+  // model_unavailable instead of running it. Read at every launch, so a mid-session edit applies.
+  readonly excludeModels?: () => readonly string[] | undefined
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
@@ -86,7 +86,7 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
     () => build.runtime.projectTrusted(),
-    () => build.excludeModels,
+    () => build.excludeModels?.(),
   )
   return withoutExcludedFallbacks(createInProcessManagedRunner(inProcess, context), build.excludeModels)
 }
@@ -130,10 +130,14 @@ export function createInheritedExtensionsResolver(build: RunnerBuildContext): ()
     const { DefaultPackageManager, SettingsManager } = await loadSenpiBarrel()
     const cwd = build.runtime.cwd()
     const agentDir = build.agentDir ?? resolveAgentHome({ env: build.env ?? process.env })
+    // The parent's own trust decision decides whether project packages reach a child; an unknown decision is untrusted,
+    // as for in-process children (senpi#8334).
     return new DefaultPackageManager({
       cwd,
       agentDir,
-      settingsManager: SettingsManager.create(cwd, agentDir),
+      settingsManager: SettingsManager.create(cwd, agentDir, {
+        projectTrusted: build.runtime.projectTrusted() ?? false,
+      }),
     })
       .listConfiguredPackages()
       .flatMap(({ installedPath }) => (installedPath === undefined ? [] : [installedPath]))
@@ -162,7 +166,7 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels)
+      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
       if (filtered.extensions !== undefined) return runner.start(filtered)
       return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
     },
@@ -189,7 +193,7 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels)
+      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
       return runner.start(
         filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered,
       )

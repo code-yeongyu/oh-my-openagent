@@ -16,6 +16,7 @@ import {
   type AgentDefinition,
   type ChildPlanner,
   type CompletionNotifier,
+  type OwnerResumeFence,
   type PersistedTaskEvent,
   type ResolveAncestry,
   type SessionAncestry,
@@ -37,6 +38,7 @@ import {
   type CategoryConfigGenerations,
 } from "./category-config-generation"
 import { createCategoryUnavailableWarningPlanner } from "./category-unavailable-warning"
+import { createCmuxCompletionNotice } from "./cmux-notify"
 import { createTaskStoreChain } from "./engine-store-chain"
 import type { StoreMutation } from "./store-mutation-observer"
 import { createEngineKernelTools } from "./engine-kernel-tools"
@@ -102,6 +104,8 @@ export interface TaskEngine {
   // Subscribe to every store mutation (spawn/transition/replace/remove). The UI status sync attaches
   // here so the footer/widget refresh on background task activity. Returns an unsubscribe.
   onStoreMutation(listener: (change: StoreMutation) => void): () => void
+  /** The DAG runtime registers its self-resume fence here once it is built over this manager (#11381). */
+  registerOwnerResumeFence(fence: OwnerResumeFence): () => void
 }
 
 export interface ComposeTaskEngineDeps {
@@ -110,6 +114,9 @@ export interface ComposeTaskEngineDeps {
   readonly childCreationPort?: ChildCreationPort
   readonly pi: SenpiExtensionAPI
   readonly omoConfig: OmoConfig
+  // Live user-config source for the planner seam. Defaults to the composition-time snapshot;
+  // the task component passes a re-loader so mid-session omo.json(c) edits apply to new plans.
+  readonly getOmoConfig?: () => OmoConfig
   readonly cwd: string
   readonly sharedParentTools: () => readonly ToolDefinition[]
   readonly coordinator?: IdleInjectionCoordinator
@@ -168,6 +175,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     () => runtime.parentState().kind === "streaming",
     (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
     () => runtime.parentModel(),
+    createCmuxCompletionNotice(),
   )
   const notifier = createCompletionNotifier({
     notifier: parentNotifier,
@@ -215,9 +223,10 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
   // with it, and the lifecycle salvages and sweeps a crashed host's clones through the same object.
   // Without it every `isolated: true` spawn is refused as `isolation_unavailable`.
   const isolation = createIsolationRuntime()
+  const getOmoConfig = deps.getOmoConfig ?? (() => deps.omoConfig)
   const { host, lifecycle, resolveInheritedExtensions, runnerContext } = composeEngineHostWiring({
     pi: deps.pi,
-    omoConfig: deps.omoConfig,
+    getOmoConfig,
     settings,
     runtime,
     sharedParentTools: deps.sharedParentTools,
@@ -245,13 +254,13 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     })
   const basePlanner = createGenerationObservingPlanner({
     planner: createTaskChildPlanner(
-      deps.omoConfig,
+      getOmoConfig,
       agents,
       resolveRegistry,
       () => runtime.parentServiceTier(),
       resolveDefaultRoute,
     ),
-    omoConfig: deps.omoConfig,
+    omoConfig: getOmoConfig,
     resolveRegistry,
     generations: categoryConfigGenerations,
   })
@@ -260,9 +269,12 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     pi: deps.pi,
     runtime,
     omoConfig: deps.omoConfig,
+    getOmoConfig,
     settings,
   })
+  let ownerResumeFence: OwnerResumeFence | undefined
   const manager = createTaskManager({
+    ownerResumeFence: (record) => ownerResumeFence?.(record) ?? { kind: "allow" },
     onChildLiveness: (record, status) => {
       if (record.parent_session_id === runtime.sessionId())
         notifyHostLiveness(deps.pi, deps.coordinator, record, status, () => runtime.parentState().kind === "streaming")
@@ -356,5 +368,11 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     }),
     appendTaskEvent,
     onStoreMutation: storeChain.onMutation,
+    registerOwnerResumeFence: (fence) => {
+      ownerResumeFence = fence
+      return () => {
+        if (ownerResumeFence === fence) ownerResumeFence = undefined
+      }
+    },
   }
 }

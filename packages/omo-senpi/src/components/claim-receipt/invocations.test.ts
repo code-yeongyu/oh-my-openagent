@@ -1,8 +1,14 @@
 /// <reference types="bun-types" />
 
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, onTestFinished } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
+import { editResult, toolCall, toolResult, userInput } from "./entries.test-support"
 import { type InvokedKind, invokedKinds } from "./invocations"
+import type { ClaimVerdict } from "./match"
+import { evaluateAnswer } from "./runtime"
 
 const PREVIOUSLY_RECOGNISED: ReadonlyArray<readonly [string, InvokedKind]> = [
   ["bun test", "test"],
@@ -60,17 +66,28 @@ describe("claim-receipt invocations", () => {
       expect(invokedKinds("vp check")).toEqual(["typecheck", "lint"])
     })
 
-    it("#then bun check is a typecheck and bun run check stays a script lookup", () => {
-      expect(invokedKinds("bun check")).toEqual(["typecheck"])
-      expect(invokedKinds("bun check --no-script --all -p tsconfig.json")).toEqual(["typecheck"])
-      expect(invokedKinds("cd w && bun check -p a && bun check -p b")).toContain("typecheck")
+    it("#then bun check --no-script is a typecheck whatever the project's scripts", () => {
+      for (const project of [{ hasCheckScript: true }, { hasCheckScript: false }]) {
+        expect(invokedKinds("bun check --no-script --all -p tsconfig.json", project)).toEqual(["typecheck"])
+        expect(invokedKinds("cd w && bun check --no-script -p a", project)).toContain("typecheck")
+      }
+    })
+
+    it("#then plain bun check is a typecheck only in a project without a check script (#11782)", () => {
+      expect(invokedKinds("bun check", { hasCheckScript: false })).toEqual(["typecheck"])
+      expect(invokedKinds("bun check -p a", { hasCheckScript: false })).toEqual(["typecheck"])
+      // Bun 1.4 runs the project's `check` script for a plain `bun check`, so it reads as `bun run check`.
+      expect(invokedKinds("bun check", { hasCheckScript: true })).toEqual(
+        invokedKinds("bun run check", { hasCheckScript: true }),
+      )
+      expect(invokedKinds("bun check", { hasCheckScript: true })).not.toContain("typecheck")
       expect(invokedKinds("bun run check")).toEqual(invokedKinds("npm run check"))
     })
   })
 
   describe("#given checks run remotely, in a loop or through CI readouts", () => {
     it("#then the remote command of ssh is parsed", () => {
-      expect(invokedKinds("ssh -o BatchMode=yes -p 22 mengmota 'cd w && bun test x'")).toEqual(["test"])
+      expect(invokedKinds("ssh -o BatchMode=yes -p 22 studio-mac 'cd w && bun test x'")).toEqual(["test"])
       expect(invokedKinds("ssh host cd w '&&' tsgo --noEmit")).toEqual(["typecheck"])
       expect(invokedKinds("ssh host uptime")).toEqual([])
     })
@@ -99,6 +116,27 @@ describe("claim-receipt invocations", () => {
       expect(invokedKinds("gh run watch 123")).toEqual(["test"])
       expect(invokedKinds("gh pr view 9 --json statusCheckRollup")).toEqual(["test"])
       expect(invokedKinds("gh pr view 9 --json state")).toEqual([])
+    })
+  })
+
+  describe("#given a passing plain bun check before a typecheck claim (#11782)", () => {
+    const verdictIn = (packageJson: unknown): ClaimVerdict | undefined => {
+      const cwd = mkdtempSync(join(tmpdir(), "claim-receipt-project-"))
+      onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
+      if (packageJson !== undefined) writeFileSync(join(cwd, "package.json"), JSON.stringify(packageJson))
+      const branch = [
+        userInput("fix"),
+        ...editResult("e1", "src/a.ts"),
+        toolCall("c1", "bash", { command: "bun check" }),
+        toolResult("c1", "bash", { text: "ok" }),
+      ]
+      return evaluateAnswer(branch, branch.length, "No type errors.", cwd)?.verdicts[0]
+    }
+
+    it("#then the session project's check script decides whether it is a typecheck receipt", () => {
+      expect(verdictIn({ scripts: { check: "bun run lint && bun test" } })?.receipt).toBeUndefined()
+      expect(verdictIn({ scripts: { test: "bun test" } })?.receipt?.kind).toBe("typecheck")
+      expect(verdictIn(undefined)?.receipt?.kind).toBe("typecheck")
     })
   })
 })

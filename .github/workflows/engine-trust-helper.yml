@@ -39,6 +39,8 @@ concurrency:
 jobs:
   windows-helper:
     name: windows trust helper (${{ matrix.os }})
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:

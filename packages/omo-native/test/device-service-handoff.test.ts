@@ -12,10 +12,10 @@ import {
 } from "../../device-service-core/src/index.ts"
 import { startFakeOwner, type FakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
 import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
-import { credentialId, type CredentialStore } from "../../omo-opencode/src/cli/service-auth/keystore"
-import type { Credentials } from "../../omo-opencode/src/cli/service-auth/protocol"
-import { createSession, type DeviceServiceHandoff } from "../../omo-opencode/src/cli/service-auth/session"
-import { signedOutMarkerPath, writeSignedOutMarker } from "../../omo-opencode/src/cli/service-auth/signed-out-marker"
+import { credentialId, type CredentialStore } from "../../account-core/src/keystore"
+import type { Credentials } from "../../account-core/src/protocol"
+import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
+import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 import { cliDeviceServiceHandoff } from "../device-service-handoff"
 
@@ -175,7 +175,10 @@ describe("the omo CLI device service hand-off", () => {
     const state = await handoff.machineDevice?.()
     expect(state?.kind).toBe("unknown")
     expect(state && state.kind === "unknown" ? state.reason : "").toContain("dead_endpoint")
-    expect(lines.some((line) => line.includes("dead_endpoint"))).toBe(true)
+    // #13096 review LOW: the sign-in refusal names the leftover file to remove, and nothing on stderr claims the opposite
+    // ("treated as not running") just before it.
+    expect(state && state.kind === "unknown" ? state.endpoint : "").toBe(deviceServiceEndpointPath(stateDir))
+    expect(lines.filter((line) => line.includes("treated as not running"))).toEqual([])
   })
 
   test("a failure is reported on the log and never fails the sign-in or sign-out", async () => {

@@ -5,6 +5,12 @@ import { dirname, join } from "node:path"
 
 import { PERSONA_ASSET_FILES } from "@oh-my-opencode/memory-core/personas"
 
+import {
+  RUNTIME_IMPORT_MAP,
+  runtimeArtifactPaths,
+  SDK_RUNTIME_STAMP,
+  sdkRuntimeChunkPaths,
+} from "../../plugin/scripts/runtime-files.mjs"
 import { isRecord } from "./senpi-settings"
 
 export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
@@ -19,13 +25,17 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-session-history.js"),
   join("extensions", "omo-recall-store.js"),
   join("extensions", "omo-device-service.js"),
+  join("extensions", "omo-claude-code.js"),
   join("extensions", "omo-telemetry-posthog.js"),
   join("extensions", "omo-telemetry-otlp.js"),
   // The sync engine sidecar and the Loro wasm it loads from beside itself.
   join("extensions", "omo-memory-sync.js"),
+  join("extensions", "omo-memory-sync-rpc.js"),
   join("extensions", "loro_wasm_bg.wasm"),
   join("extensions", "CaseFolding.txt"),
   join("extensions", "omo-thread-client.js"),
+  // The wake runtime sidecar: the thread component's wake shells load it lazily (#13511).
+  join("extensions", "omo-wake.js"),
   join("extensions", "omo-telemetry-recovery.js"),
   join("extensions", "omo-feedback.js"),
   join("extensions", "omo-desktop-toolkit.js"),
@@ -51,7 +61,8 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("skills", "coding-agent-sessions", "SKILL.md"),
   join("skills", "debugging", "SKILL.md"),
   join("skills", "frontend", "SKILL.md"),
-  join("skills", "git-master", "SKILL.md"),
+  join("skills", "git", "SKILL.md"),
+  join("skills", "github", "SKILL.md"),
   join("skills", "init-deep", "SKILL.md"),
   join("skills", "lsp-setup", "SKILL.md"),
   join("skills", "programming", "SKILL.md"),
@@ -68,6 +79,9 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("skills-conditional", "x-search", "SKILL.md"),
   join("runtime", "agent-toolkit-sdk", "sdk.js"),
   join("runtime", "bunshin-ts", "sdk.js"),
+  ...runtimeArtifactPaths(),
+  SDK_RUNTIME_STAMP,
+  RUNTIME_IMPORT_MAP,
   join("runtime", "thread-sdk", "sdk.js"),
   join("runtime", "ast-grep-mcp", "cli.js"),
   join("runtime", "lsp-daemon", "dist", "cli.js"),
@@ -126,6 +140,15 @@ async function hasMissingPluginArtifact(pluginPath: string): Promise<boolean> {
   for (const artifact of REQUIRED_PLUGIN_ARTIFACTS) {
     if (!(await fileExists(join(pluginPath, artifact)))) return true
   }
+  // The chunks the SDK runtime files share (#15857) are named by their build, so the build's stamp.json lists them; a
+  // listed chunk that is absent, or a list that does not read, is a missing artifact like any other.
+  let chunks: string[]
+  try {
+    chunks = sdkRuntimeChunkPaths(await readFile(join(pluginPath, SDK_RUNTIME_STAMP), "utf8"))
+  } catch {
+    return true
+  }
+  for (const chunk of chunks) if (!(await fileExists(join(pluginPath, chunk)))) return true
   return false
 }
 

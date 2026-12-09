@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
-import { runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
+import { desktopEngineLegs, runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
 
 const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8").replace(
   /\r\n/g,
@@ -23,8 +24,13 @@ describe("embedded macOS capture helper release workflow", () => {
     const helper = sliceWorkflowSection(engine, helperMarker, engineMarker)
     const run = runBlock(engine, helperMarker, engineMarker)
 
-    expect(engine).toMatch(/host: darwin-arm64,[^\n]*rust_target: aarch64-apple-darwin, clang_arch: arm64/)
-    expect(engine).toMatch(/host: darwin-x64,[^\n]*rust_target: x86_64-apple-darwin, clang_arch: x86_64/)
+    const legs = desktopEngineLegs(workflow)
+    expect(legs).toContainEqual(
+      expect.objectContaining({ host: "darwin-arm64", rust_target: "aarch64-apple-darwin", clang_arch: "arm64" }),
+    )
+    expect(legs).toContainEqual(
+      expect.objectContaining({ host: "darwin-x64", rust_target: "x86_64-apple-darwin", clang_arch: "x86_64" }),
+    )
     expect(helper).toContain("if: startsWith(matrix.host, 'darwin-')")
     expect(helper).toContain("CLANG_ARCH: ${{ matrix.clang_arch }}")
     expect(run).toContain('/usr/bin/clang -arch "$CLANG_ARCH"')
@@ -91,7 +97,7 @@ describe("embedded macOS capture helper release workflow", () => {
   })
 
   for (const missing of material) {
-    test(`refuses helper signing when ${missing} is missing`, () => {
+    test.skipIf(POSIX_WORKFLOW_ONLY)(`refuses helper signing when ${missing} is missing`, () => {
       const root = mkdtempSync(join(tmpdir(), "omo-helper-signing-"))
       const binary = join(root, "senpi-desktop-capture-helper")
       const env: NodeJS.ProcessEnv = { ...process.env, MACOS_SIGNING_REQUIRED: "true" }

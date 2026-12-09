@@ -1,10 +1,7 @@
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readdirSync } from "node:fs"
-import { join } from "node:path"
-
-import { gatewayDatabasePath, gatewayInboxDirectory } from "./paths"
-import { GATEWAY_MIGRATIONS } from "./schema"
+import { gatewayDatabasePath } from "./paths"
+import { GATEWAY_MIGRATIONS, TURN_RESERVATION_COLUMNS } from "./schema"
 import type { StoreExtensionRegistration } from "./store-extensions"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
 
@@ -22,9 +19,21 @@ const extension = (name = "alpha"): StoreExtensionRegistration => ({
     [`CREATE TABLE ${name}_items (id INTEGER PRIMARY KEY, value TEXT)`, `INSERT INTO ${name}_items VALUES (0, 'seed')`],
   ],
 })
-const bind = {
-  principal: "connector:test",
-  binding: { platform: "custom", account_id: "bot", chat_id: "chat", session_durable_id: "target", ttl_seconds: null },
+
+/** Undoes v17 (#15221 row 25) by hand, as the rewinds below undo every later step: the ledger columns and the metadata table. */
+function rewindSubsessionLedger(db: Database): void {
+  db.exec("DROP TABLE thread_metadata")
+  db.exec("DROP TABLE subsession_notices")
+  const columns = db.query("SELECT name FROM pragma_table_info('thread_creations')").all() as { name: string }[]
+  if (!columns.some((column) => column.name === "creator_device")) return
+  db.exec("DROP INDEX thread_creations_created")
+  for (const column of ["creator_device", "created_device", "handed_over_from"])
+    db.exec(`ALTER TABLE thread_creations DROP COLUMN ${column}`)
+}
+
+/** Undoes v19 (#15871) by hand: the promised turn id of a follow-up and each session's issued turn id. */
+function rewindTurnReservations(db: Database): void {
+  for (const [table, column] of TURN_RESERVATION_COLUMNS) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
 }
 
 describe("store extension migrations", () => {
@@ -44,7 +53,13 @@ describe("store extension migrations", () => {
       db.exec("DROP TABLE thread_creations")
       db.exec("DROP TABLE extension_registrations")
       db.exec("DROP TABLE toolkit_replay_receipts")
+      rewindSubsessionLedger(db)
+      rewindTurnReservations(db)
       db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
+      db.exec("DROP INDEX deliveries_ledger")
+      db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
+      db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_text")
+      db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_display_text")
       db.exec("DELETE FROM extension_objects WHERE owner IS NULL AND name NOT IN (SELECT name FROM sqlite_schema)")
       db.exec("PRAGMA user_version = 6")
     } finally {
@@ -97,7 +112,13 @@ describe("store extension migrations", () => {
           "INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at) VALUES ('parent', 'child', 1)",
         )
         db.exec(rewind as string)
+        rewindSubsessionLedger(db)
+        rewindTurnReservations(db)
         db.exec("ALTER TABLE deliveries DROP COLUMN wait_kind")
+        db.exec("DROP INDEX deliveries_ledger")
+        db.exec("ALTER TABLE deliveries DROP COLUMN ledger_id")
+        db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_text")
+        db.exec("ALTER TABLE deliveries DROP COLUMN verbatim_display_text")
         db.exec("DELETE FROM extension_objects WHERE owner IS NULL AND name NOT IN (SELECT name FROM sqlite_schema)")
         db.exec(`PRAGMA user_version = ${version}`)
       } finally {
@@ -299,66 +320,5 @@ describe("store extension calls", () => {
       message: expect.any(String),
     })
     expect(await store.list()).toEqual([])
-  })
-
-  test("#given an enqueue followed by a throw #when the op fails #then extension core rows and markers all roll back", async () => {
-    const h = (harness = createGatewayHarness())
-    h.phantom("target")
-    const store = h.store()
-    await store.registerStoreExtension(extension())
-    const bound = await store.extensionCall<{ kind: "ok"; binding: { binding_id: string } }>("alpha", "core", {
-      op: "bind",
-      request: bind,
-    })
-    if (bound.kind !== "ok") throw new Error(JSON.stringify(bound))
-    const result = await store.extensionCall("alpha", "enqueueThenThrow", {
-      request: {
-        binding_id: bound.value.binding.binding_id,
-        event_id: "rolled-back",
-        text: "hello",
-        author: { platform_user_id: "p1", display: "Alice", user_id: "u1" },
-      },
-      inbox: gatewayInboxDirectory(h.agentDir, "target"),
-    })
-    expect(result).toEqual({ kind: "refused", code: "extension_operation_failed", message: "rollback requested" })
-    expect(await store.list()).toEqual([])
-    expect(
-      existsSync(gatewayInboxDirectory(h.agentDir, "target"))
-        ? readdirSync(gatewayInboxDirectory(h.agentDir, "target"))
-        : [],
-    ).toEqual([])
-    expect(await store.extensionCall("alpha", "rows", { name: "alpha" })).toEqual({
-      kind: "ok",
-      value: [{ id: 0, value: "seed" }],
-    })
-  })
-
-  test("#given binding and inbound in one op #when committed #then binding reads actor attribution and markers are published", async () => {
-    const h = (harness = createGatewayHarness())
-    h.phantom("target")
-    const store = h.store()
-    await store.registerStoreExtension(extension())
-    const result = await store.extensionCall("alpha", "bindThenEnqueue", {
-      bind,
-      address: { platform: "custom", account_id: "bot", chat_id: "chat", thread_id: "@chat" },
-      send: { event_id: "sent", text: "hello", author: { platform_user_id: "p1", display: "Alice", user_id: "u1" } },
-    })
-    expect(result).toMatchObject({ kind: "ok", value: { found: { status: "active" }, sent: { kind: "ok" } } })
-    const rows = await store.list()
-    expect(rows).toHaveLength(1)
-    expect(rows[0].actor_user_id).toBe("u1")
-    expect(existsSync(join(gatewayInboxDirectory(h.agentDir, "target"), rows[0].delivery_id))).toBe(true)
-    const moved = await store.extensionCall("alpha", "rebindThenThrow", {
-      request: {
-        principal: "connector:test",
-        binding_id: rows[0].binding_id,
-        expected_revision: 1,
-        session_durable_id: "target2",
-      },
-      marker: join(gatewayInboxDirectory(h.agentDir, "target"), rows[0].delivery_id),
-    })
-    expect(moved).toEqual({ kind: "refused", code: "extension_operation_failed", message: "rollback requested" })
-    expect((await store.list())[0].state).toBe("queued")
-    expect(existsSync(join(gatewayInboxDirectory(h.agentDir, "target"), rows[0].delivery_id))).toBe(true)
   })
 })

@@ -98,6 +98,144 @@ test(
 )
 
 test(
+  "a cycle stopped by a full disk while applying names the disk, its errno code and the stage, and logs the whole error (#13635)",
+  async () => {
+    const server = new FakeSyncServer()
+    const lines: { readonly line: string; readonly level: string }[] = []
+    const a = await makeDevice(server, "a")
+    const b = await makeDevice(server, "b", undefined, {
+      log: (line, level = "info") => lines.push({ line, level }),
+    })
+    devices.push(a, b)
+    await b.engine.runCycle()
+    await a.write("one.md", "one\n")
+    await a.engine.runCycle()
+    const full = new Error("commit failed", {
+      cause: Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }),
+    })
+    const commit = spyOn(b.repo, "commit").mockImplementation(async () => {
+      throw full
+    })
+
+    expect(await failedCycle(b)).toBe(full)
+
+    expect(await b.engine.status()).toMatchObject({
+      kind: "failing",
+      failure: { kind: "disk_full", cause: { errorClass: "Error", code: "ENOSPC", stage: "apply" } },
+    })
+    const logged = lines.filter(({ line }) => line.startsWith("sync cycle failed"))
+    expect(logged).toEqual([{ line: expect.stringContaining("during apply"), level: "warn" }])
+    expect(logged[0]?.line).toContain(String(full.stack))
+    expect(logged[0]?.line).toContain("ENOSPC: no space left on device")
+    commit.mockRestore()
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test(
+  "a cycle that keeps failing warns once when its failure is shown and once when it changes, every other attempt at info (#13635)",
+  async () => {
+    const lines: { readonly line: string; readonly level: string }[] = []
+    const b = await makeDevice(new FakeSyncServer(), "b", undefined, {
+      log: (line, level = "info") => lines.push({ line, level }),
+    })
+    devices.push(b)
+    let error: Error = new SyncNetworkError(new TypeError("fetch failed"))
+    const load = spyOn(b.store, "load").mockImplementation(async () => {
+      throw error
+    })
+    const failures = () => lines.filter(({ line }) => line.startsWith("sync cycle failed"))
+    const warnings = () => failures().filter(({ level }) => level === "warn")
+
+    for (let poll = 0; poll < 6; poll += 1) expect(await failedCycle(b)).toBe(error)
+
+    expect(warnings()).toHaveLength(1)
+    expect(failures()).toHaveLength(6)
+
+    error = new SyncHttpError("payload_too_large", 413, false)
+    expect(await failedCycle(b)).toBe(error)
+    expect(await failedCycle(b)).toBe(error)
+
+    expect(warnings()).toHaveLength(2)
+    expect(warnings()[1]?.line).toContain("SyncHttpError")
+    load.mockRestore()
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test(
+  "a failed cycle whose logger throws, on a thrown value with no string form, still settles: it is shown, stop returns and the next cycle runs (#13635)",
+  async () => {
+    const b = await makeDevice(new FakeSyncServer(), "b", undefined, {
+      log: () => {
+        throw new Error("log sink gone")
+      },
+    })
+    devices.push(b)
+    const unprintable: unknown = Object.create(null)
+    const load = spyOn(b.store, "load").mockImplementation(async () => {
+      throw unprintable
+    })
+
+    expect(await failedCycle(b)).toBe(unprintable)
+
+    expect(await b.engine.status()).toMatchObject({
+      kind: "failing",
+      failure: { kind: "unknown", cause: { errorClass: "NonError", stage: "load" } },
+    })
+    await b.engine.stop()
+    load.mockRestore()
+    // A stopped engine refuses cycles (#15752); started again (its stream logs through the same throwing logger), its startup cycle runs.
+    b.engine.start()
+    await b.engine.nextCycle()
+    expect(await b.engine.status()).toMatchObject({ kind: "synced" })
+  },
+  GIT_TEST_TIMEOUT,
+)
+
+test("a stranded lock that moves to another path is a new failure with its own action: fresh since, attempts 1 (#11759)", async () => {
+  const { b } = await pair()
+  let lockPath = "/memory/.git/index.lock"
+  const load = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new StrandedGitLockError([{ path: lockPath, reason: "owner-not-proven-dead" }])
+  })
+  const firstAt = b.clock.now()
+  await failedCycle(b)
+  b.clock.advance(10_000)
+  await failedCycle(b)
+  expect(await b.engine.status()).toMatchObject({ kind: "failing", since: firstAt, attempts: 2 })
+  lockPath = "/memory/.git/HEAD.lock"
+  b.clock.advance(10_000)
+  const movedAt = b.clock.now()
+  await failedCycle(b)
+  expect(await b.engine.status()).toMatchObject({
+    kind: "failing",
+    since: movedAt,
+    attempts: 1,
+    failure: { kind: "stranded_lock", paths: [lockPath] },
+  })
+  b.clock.advance(10_000)
+  await failedCycle(b)
+  expect(await b.engine.status()).toMatchObject({ kind: "failing", since: movedAt, attempts: 2 })
+  load.mockRestore()
+})
+
+test("a caller that changes a returned failing status does not change the engine's next status", async () => {
+  const { b } = await pair()
+  const load = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new StrandedGitLockError([{ path: "/memory/.git/index.lock", reason: "owner-not-proven-dead" }])
+  })
+  await failedCycle(b)
+  const first = await b.engine.status()
+  if (first.kind !== "failing" || first.failure.kind !== "stranded_lock") throw new Error("expected a stranded lock")
+  const expected = structuredClone(first)
+  Reflect.set(first.failure, "action", "tampered")
+  Reflect.set(first.failure.paths, 0, "/elsewhere.lock")
+  expect(await b.engine.status()).toEqual(expected)
+  load.mockRestore()
+})
+
+test(
   "an unexpected cycle error reports failing with a generic reason, never the raw error text",
   async () => {
     const { b } = await pair()
@@ -106,7 +244,11 @@ test(
     })
     expect(String(await failedCycle(b))).toContain("secret-value")
     const status = await b.engine.status()
-    expect(status).toMatchObject({ kind: "failing", attempts: 1, failure: { kind: "unknown" } })
+    expect(status).toMatchObject({
+      kind: "failing",
+      attempts: 1,
+      failure: { kind: "unknown", cause: { errorClass: "Error", stage: "load" } },
+    })
     expect(JSON.stringify(status)).not.toContain("secret-value")
     load.mockRestore()
     await b.engine.runCycle()
@@ -206,6 +348,32 @@ test(
   GIT_TEST_TIMEOUT,
 )
 
+test("every cycle the service refuses tells the owner, even when the shown failure stays the same and no status change is heard (#14150)", async () => {
+  const server = new FakeSyncServer()
+  let changes = 0
+  let refusals = 0
+  const b = await makeDevice(server, "b", undefined, {
+    onStatusChange: () => (changes += 1),
+    onServiceRefused: () => (refusals += 1),
+  })
+  devices.push(b)
+  // The service's answer to a device whose sync was turned off (omo-service: 403 entitlement_required).
+  const refused = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncHttpError("entitlement_required", 403, false)
+  })
+  await failedCycle(b)
+  await failedCycle(b)
+  expect(changes).toBe(1)
+  expect(refusals).toBe(2)
+  refused.mockRestore()
+  const offline = spyOn(b.store, "load").mockImplementation(async () => {
+    throw new SyncNetworkError(new TypeError("fetch failed"))
+  })
+  await failedCycle(b)
+  expect(refusals).toBe(2)
+  offline.mockRestore()
+})
+
 test(
   "only a successful cycle clears a shown failure: an offline blip right after it keeps it shown and says nothing (omo #10637 review H1)",
   async () => {
@@ -283,7 +451,7 @@ test(
 )
 
 test(
-  "the status reports the last successful sync time and how many memories a catch-up updated",
+  "the status reports the last successful sync time, and no offline count for a device that was never away",
   async () => {
     const { a, b } = await pair()
     expect(await b.engine.status()).toEqual({ kind: "never_synced" })
@@ -293,10 +461,10 @@ test(
     }
     b.clock.advance(60_000)
     await b.engine.runCycle()
-    expect(await b.engine.status()).toEqual({ kind: "synced", at: b.clock.now(), updatedWhileOffline: 3 })
+    expect(await b.engine.status()).toEqual({ kind: "synced", at: b.clock.now() })
     b.clock.advance(1_000)
     await b.engine.runCycle()
-    expect(await b.engine.status()).toEqual({ kind: "synced", at: b.clock.now(), updatedWhileOffline: 0 })
+    expect(await b.engine.status()).toEqual({ kind: "synced", at: b.clock.now() })
   },
   GIT_TEST_TIMEOUT,
 )

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Runs the publish job's own helper step exactly as shipped against a fake npm and checks what it does.
 
@@ -88,64 +89,88 @@ esac
 }
 
 describe("platform publish helper", () => {
-  test("#given npm publishes #when the helper runs #then it publishes once with provenance and the dist tag", () => {
-    const { publish, calls } = setup(["ok"])
-    const result = publish("latest")
-    expect(result.status).toBe(0)
-    expect(calls()).toEqual(["publish --access public --loglevel verbose --tag latest --provenance | provenance=true"])
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given npm publishes #when the helper runs #then it publishes once with provenance and the dist tag",
+    () => {
+      const { publish, calls } = setup(["ok"])
+      const result = publish("latest")
+      expect(result.status).toBe(0)
+      expect(calls()).toEqual([
+        "publish --access public --loglevel verbose --tag latest --provenance | provenance=true",
+      ])
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given Sigstore refuses a re-sent entry (TLOG 409) once #when the helper runs #then it retries once WITH provenance (a fresh signature) and succeeds",
+    () => {
+      const { publish, calls } = setup(["tlog", "ok"])
+      const result = publish("")
+      expect(result.status).toBe(0)
+      expect(calls()).toEqual([
+        "publish --access public --loglevel verbose --provenance | provenance=true",
+        "publish --access public --loglevel verbose --provenance | provenance=true",
+      ])
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given the provenance retry also hits the TLOG 409 #when the helper runs #then the last resort publishes without provenance and warns",
+    () => {
+      const { publish, calls } = setup(["tlog", "tlog", "ok"])
+      const result = publish("")
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain("without provenance")
+      expect(calls()).toEqual([
+        "publish --access public --loglevel verbose --provenance | provenance=true",
+        "publish --access public --loglevel verbose --provenance | provenance=true",
+        "publish --access public --loglevel verbose --provenance=false | provenance=false",
+      ])
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given every attempt hits the TLOG 409 #when the helper runs #then it exits non-zero after exactly three attempts",
+    () => {
+      const { publish, calls } = setup(["tlog", "tlog", "tlog"])
+      expect(publish("").status).not.toBe(0)
+      expect(calls()).toHaveLength(3)
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a TLOG 409 but the version already reached the registry #when the helper runs #then it succeeds without a second publish",
+    () => {
+      const { publish, calls } = setup(["tlog"], true)
+      expect(publish("").status).toBe(0)
+      expect(calls()).toHaveLength(1)
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given any other npm failure #when the helper runs #then it fails without retrying",
+    () => {
+      const { publish, calls } = setup(["other", "ok"])
+      const result = publish("")
+      expect(result.status).not.toBe(0)
+      expect(calls()).toHaveLength(1)
+    },
+  )
+
+  test("#given the platform publish step #when the workflow is read #then it may not continue on error and uses the helper", () => {
+    const step = publishSteps().find((candidate) => candidate.name === "Publish oh-my-opencode-${{ matrix.platform }}")
+    expect(step?.["continue-on-error"]).toBeUndefined()
+    expect(step?.run).toContain('bash "$RUNNER_TEMP/npm-publish.sh" "$DIST_TAG"')
+    expect(step?.run).not.toContain("npm publish")
+    expect(isRecord(step) ? step.env : undefined).not.toHaveProperty("NPM_CONFIG_PROVENANCE")
   })
 
-  test("#given Sigstore refuses a re-sent entry (TLOG 409) once #when the helper runs #then it retries once WITH provenance (a fresh signature) and succeeds", () => {
-    const { publish, calls } = setup(["tlog", "ok"])
-    const result = publish("")
-    expect(result.status).toBe(0)
-    expect(calls()).toEqual([
-      "publish --access public --loglevel verbose --provenance | provenance=true",
-      "publish --access public --loglevel verbose --provenance | provenance=true",
-    ])
-  })
-
-  test("#given the provenance retry also hits the TLOG 409 #when the helper runs #then the last resort publishes without provenance and warns", () => {
-    const { publish, calls } = setup(["tlog", "tlog", "ok"])
-    const result = publish("")
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("without provenance")
-    expect(calls()).toEqual([
-      "publish --access public --loglevel verbose --provenance | provenance=true",
-      "publish --access public --loglevel verbose --provenance | provenance=true",
-      "publish --access public --loglevel verbose --provenance=false | provenance=false",
-    ])
-  })
-
-  test("#given every attempt hits the TLOG 409 #when the helper runs #then it exits non-zero after exactly three attempts", () => {
-    const { publish, calls } = setup(["tlog", "tlog", "tlog"])
-    expect(publish("").status).not.toBe(0)
-    expect(calls()).toHaveLength(3)
-  })
-
-  test("#given a TLOG 409 but the version already reached the registry #when the helper runs #then it succeeds without a second publish", () => {
-    const { publish, calls } = setup(["tlog"], true)
-    expect(publish("").status).toBe(0)
-    expect(calls()).toHaveLength(1)
-  })
-
-  test("#given any other npm failure #when the helper runs #then it fails without retrying", () => {
-    const { publish, calls } = setup(["other", "ok"])
-    const result = publish("")
-    expect(result.status).not.toBe(0)
-    expect(calls()).toHaveLength(1)
-  })
-
-  test("#given the two publish steps #when the workflow is read #then neither may continue on error and both use the helper", () => {
-    for (const name of [
+  // Release contract: the oh-my-openagent wrapper resolves its binary through the oh-my-opencode payload, so the
+  // oh-my-openagent-<platform> family gets no new versions (old versions stay published).
+  test("#given the publish job #when the workflow is read #then only the oh-my-opencode platform family is published", () => {
+    const names = publishSteps().map((step) => step.name)
+    expect(names.filter((name) => typeof name === "string" && name.startsWith("Publish "))).toEqual([
       "Publish oh-my-opencode-${{ matrix.platform }}",
-      "Publish oh-my-openagent-${{ matrix.platform }}",
-    ]) {
-      const step = publishSteps().find((candidate) => candidate.name === name)
-      expect(step?.["continue-on-error"]).toBeUndefined()
-      expect(step?.run).toContain('bash "$RUNNER_TEMP/npm-publish.sh" "$DIST_TAG"')
-      expect(step?.run).not.toContain("npm publish")
-      expect(isRecord(step) ? step.env : undefined).not.toHaveProperty("NPM_CONFIG_PROVENANCE")
-    }
+    ])
   })
 })

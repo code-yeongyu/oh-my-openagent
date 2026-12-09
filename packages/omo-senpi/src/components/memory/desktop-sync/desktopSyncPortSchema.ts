@@ -2,8 +2,10 @@
 // Chain parsing is not cryptographic verification; memory-core still verifies every record.
 import { z } from "zod"
 
-// listEntries is not paged and returns the whole chain, so the cap sits far above any real chain while still bounding
-// the memory an oversized reply can cost to validate (GHSA-mrhx-c7xc-m3w5: zod collects one issue per failing element).
+// Upper bound for every array in a sync-service reply (GHSA-mrhx-c7xc-m3w5: zod collects one issue per failing element, so an
+// uncapped array lets an oversized reply cost unbounded memory). listEntries is unpaged and returns the whole chain, one row per
+// push (pushes are debounced to one per 2 s), so a very long-lived busy account can eventually exceed this; paging listEntries is
+// tracked separately. Until then an over-cap chain fails validation instead of being read in full.
 export const SYNC_REPLY_MAX_ITEMS = 100_000
 
 export const SyncInteger = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
@@ -73,6 +75,10 @@ export const decodeSyncPending = (input: unknown) => {
 }
 export const SyncDescriptor = z.object({
   genesis: z.enum(["supported", "unsupported"]),
+  phraseGenesis: z.enum(["supported", "unsupported"]).optional(),
+  phraseRecover: z.enum(["supported", "unsupported"]).optional(),
+  // An unexpected value reads as absent: a garbled flag turns recovery off, never sync for this desktop.
+  ceremonyIntent: z.enum(["enforced"]).optional().catch(undefined),
   rpId: z.string().nullable(),
   userName: z.string().nullable(),
   serviceOrigin: z.string(),
@@ -112,19 +118,27 @@ export class DesktopSyncServiceError extends Error {
   override readonly name = "DesktopSyncServiceError"
   readonly code: string
   readonly status: number
-  constructor(code: string, status: number) {
+  /** The refusal's `error.detail`, untrusted; read only through a typed decoder. */
+  readonly detail: unknown
+  constructor(code: string, status: number, detail?: unknown) {
     super(`Desktop sync service refused the request (${status}).`)
     this.code = code
     this.status = status
+    this.detail = detail
   }
 }
-const errorCode = z.object({ error: z.object({ code: z.string() }) })
+const errorCode = z.object({ error: z.object({ code: z.string(), detail: z.unknown().optional() }) })
 export function requireSyncSuccess(input: unknown) {
   const response = reply.parse(input)
   if (response.status < 200 || response.status >= 300) {
     const parsed = response.kind === "json" ? errorCode.safeParse(response.body) : undefined
     const code = parsed?.success === true ? parsed.data.error.code : "unknown"
-    throw new DesktopSyncServiceError(response.status >= 500 ? "unavailable" : code, response.status)
+    if (response.status >= 500) throw new DesktopSyncServiceError("unavailable", response.status)
+    throw new DesktopSyncServiceError(
+      code,
+      response.status,
+      parsed?.success === true ? parsed.data.error.detail : undefined,
+    )
   }
   return response
 }
