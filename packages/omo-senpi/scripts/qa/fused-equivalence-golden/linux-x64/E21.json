@@ -5588,11 +5588,11 @@
      {
       "type": "message_update",
       "usage": {
-       "input": 1,
-       "output": 1,
+       "input": 0,
+       "output": 0,
        "cacheRead": 0,
        "cacheWrite": 0,
-       "totalTokens": 2,
+       "totalTokens": 0,
        "cost": {
         "input": 0,
         "output": 0,
@@ -6939,6 +6939,7 @@
     {
      "type": "session",
      "version": 3,
+     "engineVersion": "2026.12.8",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
