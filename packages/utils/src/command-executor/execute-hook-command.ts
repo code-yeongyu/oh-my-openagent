@@ -152,23 +152,18 @@ export async function executeHookCommand(
       settle({ exitCode: 1, stderr: err.message })
     })
 
-    const killWindowsProcessTree = (onComplete?: () => void) => {
-      if (!proc.pid) {
-        onComplete?.()
-        return
-      }
-      const args = windowsTaskkillArgs(proc.pid, true)
-      if (args.length === 0) {
-        onComplete?.()
-        return
-      }
-      const killer = spawn("taskkill", args, {
-        windowsHide: true,
-        stdio: "ignore",
+    // Runs after the caller has its result: listing the tree takes PowerShell about a second on Windows.
+    const killWindowsProcessTree = () => {
+      const pid = proc.pid
+      if (!pid) return
+      void windowsTaskkillArgs(pid, true).then((args) => {
+        if (args.length === 0) return
+        const killer = spawn("taskkill", args, {
+          windowsHide: true,
+          stdio: "ignore",
+        })
+        killer.on("error", () => {})
       })
-      const finish = () => onComplete?.()
-      killer.on("error", finish)
-      killer.on("close", finish)
     }
 
     const killProcessGroup = (signal: NodeJS.Signals) => {
@@ -206,12 +201,11 @@ export async function executeHookCommand(
       timedOut = true
       appendTimeoutNotice()
       if (isWin32) {
-        killWindowsProcessTree(() => {
-          settle({
-            exitCode: 124,
-            stdout: stdout.trim(),
-            stderr: stderr.trim(),
-          })
+        killWindowsProcessTree()
+        settle({
+          exitCode: 124,
+          stdout: stdout.trim(),
+          stderr: stderr.trim(),
         })
         return
       }
@@ -219,16 +213,6 @@ export async function executeHookCommand(
       killProcessGroup("SIGTERM")
       killTimer = setTimeout(() => {
         if (settled) return
-        if (isWin32) {
-          killWindowsProcessTree(() => {
-            settle({
-              exitCode: 124,
-              stdout: stdout.trim(),
-              stderr: stderr.trim(),
-            })
-          })
-          return
-        }
         killProcessGroup("SIGKILL")
         settle({
           exitCode: 124,

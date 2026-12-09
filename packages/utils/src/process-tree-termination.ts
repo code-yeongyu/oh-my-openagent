@@ -96,9 +96,9 @@ function attemptPosixSignal(
   }
 }
 
-function attemptWindowsTreeSignal(pid: number, signal: "SIGKILL" | "SIGTERM"): Promise<ProcessTreeSignalAttempt> {
-  const args = windowsTaskkillArgs(pid, signal === "SIGKILL")
-  if (args.length === 0) return Promise.resolve({ outcome: "missing", pid, signal, target: "process-tree" })
+async function attemptWindowsTreeSignal(pid: number, signal: "SIGKILL" | "SIGTERM"): Promise<ProcessTreeSignalAttempt> {
+  const args = await windowsTaskkillArgs(pid, signal === "SIGKILL")
+  if (args.length === 0) return { outcome: "missing", pid, signal, target: "process-tree" }
   return new Promise((resolvePromise) => {
     execFile("taskkill.exe", args, { timeout: 5_000, windowsHide: true }, (error) => {
       if (error === null) {
