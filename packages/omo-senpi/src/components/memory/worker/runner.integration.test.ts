@@ -188,6 +188,7 @@ describe("SenpiSubprocessRunner integration", () => {
       "--no-skills",
       "--no-prompt-templates",
       "--no-context-files",
+      "--no-model-fallback",
       "--session-dir",
       spawn?.paths.sessionDir,
       "--model",

@@ -422,7 +422,7 @@ export function resolveTarget(
     return addressError(
       "ambiguous_target",
       `${hit.entries.length} threads have an id starting with "${target}".`,
-      "Pass a longer prefix or the exact thread value from the candidates.",
+      "Pass the exact thread value from the candidates.",
       toCandidates(hit.entries),
     )
   }
