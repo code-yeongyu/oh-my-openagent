@@ -261,7 +261,12 @@ for (const frame of ["closed", "parked"] as const) {
     // When a late host frame releases the first client: the frame alone proves nothing.
     released = true
     if (frame === "closed") stalled.emitClosed({ sessionId: FAKE_SESSION.routingId, reason: "host_closed" })
-    else stalled.emitParked({ sessionId: FAKE_SESSION.routingId, sessionPath: FAKE_SESSION.sessionPath, reason: "handoff_parked" })
+    else
+      stalled.emitParked({
+        sessionId: FAKE_SESSION.routingId,
+        sessionPath: FAKE_SESSION.sessionPath,
+        reason: "handoff_parked",
+      })
     await clock.advance(0)
     expect(handle.hasExited()).toBe(false)
     expect(confirmed).toEqual([])
