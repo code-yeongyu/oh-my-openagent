@@ -9,15 +9,13 @@ import type { RemoteFailure } from "./types"
 export const REMOTE_CODES = [
   ...THREAD_ERROR_CODES,
   "timeout",
-  "cancelled",
   "session_ended",
   "sender_not_allowed",
   "local_only",
-  // #13414 W3, silent devices (relay-daemon#1137, omo#13406): the first three ran nothing; `undelivered` is safe to resend
+  // #13414 W3, silent devices (#13406): the first two ran nothing; `undelivered` is safe to resend
   // under a new op id; `transport_expired`, `unconfirmed` and `host_error` may have run (uncertain).
   "host_not_answering",
   "no_transport",
-  "device_offline",
   "undelivered",
   "transport_expired",
   "unconfirmed",
@@ -123,9 +121,25 @@ const NEXT_ACTION: Partial<Record<RemoteCode, string>> = {
   delivered_unconfirmed:
     "The relay accepted it for the device, so it may have run or may still run; read the session's current state before resending.",
   invalid_arguments: "Fix the arguments and call it again.",
+  not_applied: "Not in effect; safe to repeat.",
 }
 
 export const nextActionFor = (code: RemoteCode): string => NEXT_ACTION[code] ?? "Retry the call."
+
+/**
+ * This device's own engine cannot serve this client at its operator endpoint (local-attach.ts), so a session on this
+ * device cannot be followed or attached: `not_running`, nothing serves the endpoint (none there, or a stale one nobody
+ * listens on); `unreachable`, something answers but this client cannot use it (a connect error such as EACCES, the
+ * endpoint's identity or key check). The device service is not at fault: it is refused like any other unreachable local
+ * endpoint, and failureFromError names the engine (details.feature local_engine, details.reason the cause).
+ */
+export class LocalEngineUnavailable extends LocalApiError {
+  readonly engine: "not_running" | "unreachable"
+  constructor(engine: "not_running" | "unreachable", reason: string) {
+    super("refused", reason)
+    this.engine = engine
+  }
+}
 
 /**
  * A thrown error from L0/L1 as a typed failure. `mutating`: the call may have changed something on the service, so a
@@ -138,6 +152,15 @@ export const failureFromError = (error: unknown, mutating: boolean): RemoteFailu
       `The device service did not answer: ${error instanceof Error ? error.message : String(error)}.`,
       nextActionFor("host_unavailable"),
     )
+  if (error instanceof LocalEngineUnavailable) {
+    const running = error.engine === "unreachable"
+    return remoteFailure(
+      "host_unavailable",
+      `This device's engine ${running ? "did not accept this client" : "is not running"}, so its sessions cannot be followed or attached here (${error.reason}).`,
+      running ? "Restart omo on this device, then retry." : "Start omo on this device, then retry.",
+      { details: { feature: "local_engine", reason: error.engine, local_api_code: error.code } },
+    )
+  }
   const mapped = LOCAL_API_CODES[error.code]
   const uncertain = mapped.code === "timeout" && (mutating || error.command_id !== undefined)
   return remoteFailure(mapped.code, `${error.code}: ${error.reason}`, nextActionFor(mapped.code), {
@@ -165,13 +188,16 @@ export const readFailureFromError = (error: unknown): RemoteFailure => {
 
 /**
  * Exit codes (B1): 0 ok, 1 a typed refusal, 3 unavailable (host_unavailable, relay_requires_paid_plan, the
- * device service not installed, a device that does not answer or cannot be reached), 4 session_ended, 124 timeout, 130
+ * device service not installed or not reachable, this device signed out, a device that does not answer or cannot be
+ * reached), 4 session_ended, 124 timeout, 130
  * cancelled. 2 (usage) is the CLI's own, never a failure.
  */
 export const exitCodeOf = (failure: RemoteFailure | undefined): 0 | 1 | 3 | 4 | 124 | 130 => {
   if (failure === undefined) return 0
   switch (failure.code) {
     case "host_unavailable":
+    case "device_service_unavailable":
+    case "signed_out":
     case "relay_requires_paid_plan":
     case "host_not_answering":
     case "no_transport":

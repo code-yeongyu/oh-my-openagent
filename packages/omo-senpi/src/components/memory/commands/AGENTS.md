@@ -34,5 +34,5 @@ The fourteen memory slash commands, registered once by the memory component thro
 
 ```bash
 bun test packages/omo-senpi/src/components/memory/commands
-tsgo --noEmit -p packages/omo-senpi/tsconfig.json
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json
 ```

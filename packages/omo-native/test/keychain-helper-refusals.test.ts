@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { ACCOUNT, createHarness, type Harness, isDarwin } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+} from "./keychain-helper.test-support"
 
 const MAX_VALUE = 65_536
 const refused = (reason: string) => ({ error: "refused", reason })
@@ -12,14 +18,15 @@ const hexPlist = (partitions: readonly string[]): string =>
   ).toString("hex")
 
 describe.skipIf(!isDarwin)("omo-keychain helper refusals (#11262 design 1, Refusals)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
 
   beforeAll(async () => {
-    harness = await createHarness()
-  })
+    harness = await lifecycle.setup()
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   afterAll(async () => {
-    await harness.dispose()
+    await lifecycle.dispose()
   })
 
   const cases: ReadonlyArray<readonly [string, object | string, string]> = [

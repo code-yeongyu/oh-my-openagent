@@ -102,7 +102,8 @@ describe("#13037 the sender half reaches a session on another device that is not
       expect(wakes(a).map((entry) => [entry.device, entry.session])).toEqual([["c", GONE]])
     })
 
-    test("#given such an alias #when thread_read, thread_interrupt and thread_create name it #then no open is sent: only the create asks c which file carries the id (find_session, a read; #14170), which c's engine predates", async () => {
+    // omo#14799: the read asks c too, since it reopens a parked session; c's engine predates the lookup, so it refuses.
+    test("#given such an alias #when thread_read, thread_interrupt and thread_create name it #then no open is sent: the read and the create ask c which file carries the id (find_session, a read; #14170), which c's engine predates", async () => {
       const a = account({ rows: [B_ROW], aliases: aliases(), ended: { c: { [GONE]: GONE } }, sessionFiles: "none" })
       const { run } = fixture.surface(a.remote)
       for (const [tool, args] of [
@@ -113,9 +114,9 @@ describe("#13037 the sender half reaches a session on another device that is not
         const result = await run(tool, args)
         expect({ tool, kind: result.kind }).toEqual({ tool, kind: "error" })
       }
-      expect(a.sent.filter((entry) => entry.via !== "read")).toEqual([
-        { via: "endpoint", device: "c", rpc: { type: "find_session", durableSessionId: GONE } },
-      ])
+      const lookup = { via: "endpoint" as const, device: "c", rpc: { type: "find_session", durableSessionId: GONE } }
+      // The read asks twice (who holds it, then which file), the create once; nothing else reaches c.
+      expect(a.sent.filter((entry) => entry.via !== "read")).toEqual([lookup, lookup, lookup])
     })
   })
 
@@ -156,13 +157,17 @@ describe("#13037 the sender half reaches a session on another device that is not
       nothingSent(a)
     })
 
-    test("#given no device holds it and one online device that lists the feature did not answer #then it is host_unavailable naming that device", async () => {
+    // omo#14270: the answer also names the devices that answered "not held", this one included, so a miss on the device
+    // that really keeps the file is visible instead of reading as "wait for c".
+    test("#given no device holds it and one online device that lists the feature did not answer #then it is host_unavailable naming that device and the devices that answered", async () => {
       const a = account({ rows: [B_ROW, C_ROW], silent: ["c"] })
       const { run } = fixture.surface(a.remote)
-      expect(await run("thread_send", { thread: GONE, message: "hi" })).toMatchObject({
+      const result = await run("thread_send", { thread: GONE, message: "hi" })
+      expect(result).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { devices: ["c"] } },
+        error: { code: "host_unavailable", details: { thread: GONE, devices: ["c"], answered: ["here", "b"] } },
       })
+      expect((result as { error: { message: string } }).error.message).toContain("here, b")
       nothingSent(a)
     })
 
@@ -209,23 +214,29 @@ describe("#13037 the sender half reaches a session on another device that is not
       expect([...perDevice.values()].every((count) => count === 1)).toBe(true)
     })
 
-    test("#13215 (decides A4.4): #given that id #when thread_read and thread_interrupt name it #then each runs the lookup, finds the ended row on c and answers not_resumable, sending c nothing", async () => {
+    // omo#14799: the read reopens the parked session on c and answers its transcript; a control still refuses it.
+    test("#13215 (decides A4.4): #given that id #when thread_interrupt and then thread_read name it #then each runs the lookup and finds the ended row on c; the interrupt answers not_resumable sending c nothing, the read reopens it there and answers its transcript", async () => {
       const a = account({ rows: [B_ROW, C_ROW], ended: { c: { [GONE]: "rk-c-gone" } } })
       const { run } = fixture.surface(a.remote)
-      for (const tool of ["thread_read", "thread_interrupt"] as const)
-        expect(await run(tool, { thread: GONE })).toMatchObject({ kind: "error", error: { code: "not_resumable" } })
+      expect(await run("thread_interrupt", { thread: GONE })).toMatchObject({
+        kind: "error",
+        error: { code: "not_resumable" },
+      })
+      expect(a.sent.filter((entry) => entry.device === "c")).toEqual([])
+      expect(await run("thread_read", { thread: GONE })).toMatchObject({ kind: "ok", device: "c" })
       expect(a.lookups.filter((entry) => entry.device === "c")).toEqual([
         { device: "c", durable_id: GONE },
         { device: "c", durable_id: GONE },
       ])
-      expect(a.sent.filter((entry) => entry.device === "c")).toEqual([])
+      expect(a.sent.filter((entry) => entry.device === "c" && entry.rpc?.["type"] === "open_session")).toHaveLength(1)
     })
   })
 
   // #13238 review: one rule for every probe that may build an `ended` row - only while this device's service can carry
   // the wake. With the single probe on and the wake off, a probe-built row would go down the live path instead.
   describe("lookup on with wake off: no probe builds an ended row", () => {
-    test("#given a reply to a sender on b that b no longer lists #when the run replies by id #then it is not_found naming b, with no probe and nothing sent", async () => {
+    // #14280: with no probe, b cannot be asked whether it still holds the sender, so the answer says so, never not_found.
+    test("#given a reply to a sender on b that b no longer lists #when the run replies by id #then it is host_unavailable (wake_unavailable) naming b, with no probe and nothing sent", async () => {
       const a = account({ rows: [B_ROW], ended: { b: { [GONE]: "rk-gone" } }, noWake: true })
       const { run } = fixture.surface(a.remote, {
         callerReplyTargets: () => [GONE],
@@ -233,7 +244,7 @@ describe("#13037 the sender half reaches a session on another device that is not
       })
       expect(await run("thread_send", { thread: GONE, message: "reply" })).toMatchObject({
         kind: "error",
-        error: { code: "not_found", details: { device: "b" } },
+        error: { code: "host_unavailable", details: { device: "b", reason: "wake_unavailable" } },
       })
       expect({ lookups: a.lookups, sent: a.sent }).toEqual({ lookups: [], sent: [] })
     })
@@ -253,12 +264,12 @@ describe("#13037 the sender half reaches a session on another device that is not
     const endedOnC = (extra: Parameters<Fixture["account"]>[0] = {}) =>
       account({ rows: [B_ROW, C_ROW], ended: { c: { [GONE]: "rk-c-gone" } }, ...extra })
 
-    test("#given an ended row #when it is sent to with the default mode #then no get_state is sent and the record is a follow-up", async () => {
+    test("#given an ended row #when it is sent to with the default mode #then no get_state is sent and the result names the start the wake makes", async () => {
       const a = endedOnC()
       const { run } = fixture.surface(a.remote)
       expect(await run("thread_send", { thread: GONE, message: "hi" })).toMatchObject({
         kind: "ok",
-        effective_mode: "follow_up",
+        effective_mode: "start",
       })
       expect(a.sent.some((entry) => entry.rpc?.["type"] === "get_state")).toBe(false)
     })
@@ -304,6 +315,28 @@ describe("#13037 the sender half reaches a session on another device that is not
       },
     )
 
+    test("#given the woken engine answered held under a person's Stop (senpi#7014) #then the result is queued waiting on a hold on the receiving device, not uncertain", async () => {
+      expect(await answered(queuedEnvelope({ kind: "held", holds: ["session_hold"], turnId: "0" }))).toMatchObject({
+        kind: "ok",
+        delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "c" } },
+      })
+    })
+
+    test("#given the woken engine answered held behind its engine-turn cap (senpi#7138) #then the result is queued waiting on that cap on the receiving device, never started", async () => {
+      expect(
+        await answered(
+          queuedEnvelope({ kind: "held", turnId: "3", engineTurnCap: { reason: "cap-per-message", count: 3 } }),
+        ),
+      ).toMatchObject({
+        kind: "ok",
+        delivery: {
+          kind: "queued",
+          queue_position: 1,
+          waiting_on: { kind: "engine_turn_cap", reason: "cap-per-message", count: 3, device: "c" },
+        },
+      })
+    })
+
     test("#given the receiver answered an existing row #then the result is deduplicated", async () => {
       expect(
         await answered(
@@ -346,6 +379,32 @@ describe("#13037 the sender half reaches a session on another device that is not
             setting: "threads.chainCountLimit",
             chain_count: 4,
             limit: 3,
+          },
+        },
+      })
+    })
+
+    test("#given the receiving store refused it with its pair loop guard #then the tool answers pair_loop_guard with the burst and when the next send is accepted", async () => {
+      const result = await answered(
+        queuedEnvelope({
+          kind: "refused",
+          reason: "pair_loop_guard",
+          burst: 8,
+          window_ms: 40_000,
+          retry_after_ms: 4_000,
+        }),
+      )
+      expect(result).toMatchObject({
+        kind: "error",
+        error: {
+          code: "pair_loop_guard",
+          details: {
+            device: "c",
+            reason: "pair_loop_guard",
+            guard: "pair_loop",
+            burst: 8,
+            window_ms: 40_000,
+            retry_after_ms: 4_000,
           },
         },
       })
@@ -404,6 +463,18 @@ describe("#13037 the sender half reaches a session on another device that is not
       })
       const { run } = fixture.surface(a.remote)
       expect(await run("thread_send", { thread: "dur-on-b", message: "hi", delivery: "follow_up" })).toMatchObject({
+        kind: "ok",
+        delivery: { kind: "queued", waiting_on: { kind: "hold", device: "b" } },
+      })
+    })
+
+    test("#given an idle session on b under a hold a peer cannot release #when the engine answers held (senpi#7014) #then the result waits on a hold on b, not idempotency_uncertain", async () => {
+      const a = account({
+        rows: [B_ROW],
+        admitOutcome: queuedEnvelope({ kind: "held", holds: ["interrupted_run"], turnId: "0" }),
+      })
+      const { run } = fixture.surface(a.remote)
+      expect(await run("thread_send", { thread: "dur-on-b", message: "hi" })).toMatchObject({
         kind: "ok",
         delivery: { kind: "queued", waiting_on: { kind: "hold", device: "b" } },
       })
@@ -513,7 +584,9 @@ describe("#13037 the sender half reaches a session on another device that is not
         wakeOutcome: queuedEnvelope({ kind: "refused", reason }),
       })
       const result = await fixture.surface(a.remote).run("thread_send", { thread: GONE, message: "hi" })
-      return (result as { error: { code: string; message: string; details?: { reason?: string } } }).error
+      return (
+        result as { error: { code: string; message: string; next_action: string; details?: { reason?: string } } }
+      ).error
     }
 
     test.each([
@@ -528,6 +601,16 @@ describe("#13037 the sender half reaches a session on another device that is not
       "wake_unsupported",
     ])("#given the known code %s #then its reason is the code itself", async (code) => {
       expect((await refusalOf(code)).details?.reason).toBe(code)
+    })
+
+    test("#given the sender is not admitted #then the advice names the holder machine, not another thread (#15276)", async () => {
+      // A sender_not_admitted refusal is of this device, so another thread on it fails the same way; only
+      // not_wakeable is about the session, where addressing another thread can help.
+      const notAdmitted = await refusalOf("sender_not_admitted")
+      const notWakeable = await refusalOf("not_wakeable")
+      expect(notAdmitted.next_action).toContain("machine that holds the thread")
+      expect(notAdmitted.next_action).not.toContain("another thread")
+      expect(notWakeable.next_action).toBe("Address another thread.")
     })
 
     test.each(["some_new_code", "v2.busy-now"])(

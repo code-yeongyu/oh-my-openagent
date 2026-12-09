@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { resolveReleaseVersion } from "./release-version.mjs"
 
 const workflowPath = new URL("../.github/workflows/publish.yml", import.meta.url)
@@ -181,25 +182,28 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(namedStep("post-publish-verify", "Guard omo-ai dist-tags").if ?? "").not.toContain("already_published")
   })
 
-  test("the dist-tag guard fails a stale beta even when the release was already published (#13148)", () => {
-    const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
-    const result = runStep(guard, {
-      OMO_AI_VERSION: "5.1.66",
-      OMO_AI_DIST_TAG: "latest",
-      ALREADY_PUBLISHED: "true",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-    })
-    expect(result.status).toBe(1)
-    expect(result.stdout).toContain("older than latest 5.1.66")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "the dist-tag guard fails a stale beta even when the release was already published (#13148)",
+    () => {
+      const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
+      const result = runStep(guard, {
+        OMO_AI_VERSION: "5.1.66",
+        OMO_AI_DIST_TAG: "latest",
+        ALREADY_PUBLISHED: "true",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+      })
+      expect(result.status).toBe(1)
+      expect(result.stdout).toContain("older than latest 5.1.66")
+    },
+  )
 
   test("release runs are serialized by a workflow-wide concurrency group that never cancels a running release (#13149)", () => {
     expect(workflow.concurrency).toBe("${{ github.workflow }}-${{ github.ref }}")
     expect(workflowText).not.toContain("cancel-in-progress: true")
   })
 
-  test.each([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
     { beta: "5.1.0", moved: true },
     { beta: "", moved: true },
     { beta: "5.1.66", moved: false },
@@ -221,49 +225,58 @@ describe("beta follows latest on a stable release (#12987)", () => {
     }
   })
 
-  test("after a successful move the step waits until beta reads back the moved version", () => {
-    const result = runStep(betaMove.run ?? "", {
-      OMO_AI_VERSION: "5.1.66",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-      BETA_LAG: "2",
-      NODE_AUTH_TOKEN: "dummy",
-    })
-    expect(result.status).toBe(0)
-    // one dist-tags read before the write, then re-reads until the moved beta is visible
-    expect(result.calls.filter((call) => call.includes("--prefer-online --json omo-ai dist-tags"))).toHaveLength(4)
-    expect(result.stdout).toContain("omo-ai beta reads 5.1.66 (attempt 3/5)")
-    expect(result.stdout).not.toContain("::warning::")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "after a successful move the step waits until beta reads back the moved version",
+    () => {
+      const result = runStep(betaMove.run ?? "", {
+        OMO_AI_VERSION: "5.1.66",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+        BETA_LAG: "2",
+        NODE_AUTH_TOKEN: "dummy",
+      })
+      expect(result.status).toBe(0)
+      // one dist-tags read before the write, then re-reads until the moved beta is visible
+      expect(result.calls.filter((call) => call.includes("--prefer-online --json omo-ai dist-tags"))).toHaveLength(4)
+      expect(result.stdout).toContain("omo-ai beta reads 5.1.66 (attempt 3/5)")
+      expect(result.stdout).not.toContain("::warning::")
+    },
+  )
 
-  test("a beta read-back that never converges is bounded and fails with the exact repair command (#13149)", () => {
-    const result = runStep(betaMove.run ?? "", {
-      OMO_AI_VERSION: "5.1.66",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-      BETA_LAG: "99",
-      NODE_AUTH_TOKEN: "dummy",
-    })
-    expect(result.status).toBe(1)
-    expect(result.calls.filter((call) => call.includes("--prefer-online --json omo-ai dist-tags"))).toHaveLength(6)
-    expect(result.stdout).toContain("::error::")
-    expect(result.stdout).toContain("npm dist-tag add omo-ai@5.1.66 beta")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a beta read-back that never converges is bounded and fails with the exact repair command (#13149)",
+    () => {
+      const result = runStep(betaMove.run ?? "", {
+        OMO_AI_VERSION: "5.1.66",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+        BETA_LAG: "99",
+        NODE_AUTH_TOKEN: "dummy",
+      })
+      expect(result.status).toBe(1)
+      expect(result.calls.filter((call) => call.includes("--prefer-online --json omo-ai dist-tags"))).toHaveLength(6)
+      expect(result.stdout).toContain("::error::")
+      expect(result.stdout).toContain("npm dist-tag add omo-ai@5.1.66 beta")
+    },
+  )
 
-  test("a beta moved further forward by someone else after our write is logged and left alone (#13149)", () => {
-    const result = runStep(betaMove.run ?? "", {
-      OMO_AI_VERSION: "5.1.66",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-      AFTER_BETA: "5.2.0-0.beta.1",
-      NODE_AUTH_TOKEN: "dummy",
-    })
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain("moved forward")
-    expect(result.stdout).not.toContain("::error::")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a beta moved further forward by someone else after our write is logged and left alone (#13149)",
+    () => {
+      const result = runStep(betaMove.run ?? "", {
+        OMO_AI_VERSION: "5.1.66",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+        AFTER_BETA: "5.2.0-0.beta.1",
+        NODE_AUTH_TOKEN: "dummy",
+      })
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain("moved forward")
+      expect(result.stdout).not.toContain("::error::")
+    },
+  )
 
-  test.each<{ name: string; env: Record<string, string> }>([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each<{ name: string; env: Record<string, string> }>([
     { name: "success", env: { BETA: "5.1.0" } },
     { name: "write failure", env: { BETA: "5.1.0", ADD_FAIL: "1" } },
     { name: "lookup failure", env: { BETA: "", VIEW_FAIL: "1" } },
@@ -282,36 +295,42 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(result.stderr).not.toContain(token)
   })
 
-  test("a failed dist-tags lookup is retried, never read as a missing beta, and leaves beta untouched with a warning", () => {
-    const result = runStep(betaMove.run ?? "", {
-      OMO_AI_VERSION: "5.1.66",
-      LATEST: "5.1.66",
-      BETA: "",
-      VIEW_FAIL: "1",
-      NODE_AUTH_TOKEN: "dummy",
-    })
-    expect(result.status).toBe(0)
-    expect(result.calls.filter((call) => call.includes("dist-tags"))).toHaveLength(3)
-    expect(result.calls.filter((call) => call.startsWith("dist-tag"))).toEqual([])
-    expect(result.stdout).toContain("::warning::")
-    expect(result.stdout).not.toContain("::error::")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a failed dist-tags lookup is retried, never read as a missing beta, and leaves beta untouched with a warning",
+    () => {
+      const result = runStep(betaMove.run ?? "", {
+        OMO_AI_VERSION: "5.1.66",
+        LATEST: "5.1.66",
+        BETA: "",
+        VIEW_FAIL: "1",
+        NODE_AUTH_TOKEN: "dummy",
+      })
+      expect(result.status).toBe(0)
+      expect(result.calls.filter((call) => call.includes("dist-tags"))).toHaveLength(3)
+      expect(result.calls.filter((call) => call.startsWith("dist-tag"))).toEqual([])
+      expect(result.stdout).toContain("::warning::")
+      expect(result.stdout).not.toContain("::error::")
+    },
+  )
 
-  test("a failed beta move warns instead of failing, leaving the dist-tag guard as the hard check", () => {
-    const result = runStep(betaMove.run ?? "", {
-      OMO_AI_VERSION: "5.1.66",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-      ADD_FAIL: "1",
-      NODE_AUTH_TOKEN: "dummy",
-    })
-    expect(result.status).toBe(0)
-    expect(result.calls.filter((call) => call.startsWith("dist-tag add"))).toHaveLength(5)
-    expect(result.stdout).toContain("::warning::")
-    expect(result.stdout).not.toContain("::error::")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "a failed beta move warns instead of failing, leaving the dist-tag guard as the hard check",
+    () => {
+      const result = runStep(betaMove.run ?? "", {
+        OMO_AI_VERSION: "5.1.66",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+        ADD_FAIL: "1",
+        NODE_AUTH_TOKEN: "dummy",
+      })
+      expect(result.status).toBe(0)
+      expect(result.calls.filter((call) => call.startsWith("dist-tag add"))).toHaveLength(5)
+      expect(result.stdout).toContain("::warning::")
+      expect(result.stdout).not.toContain("::error::")
+    },
+  )
 
-  test.each([
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
     { distTag: "latest", beta: "5.1.0", passes: false },
     { distTag: "latest", beta: "", passes: false },
     { distTag: "latest", beta: "5.1.66", passes: true },
@@ -336,7 +355,7 @@ describe("beta follows latest on a stable release (#12987)", () => {
     },
   )
 
-  test("the dist-tag guard re-reads a lagging beta until it reaches latest", () => {
+  test.skipIf(POSIX_WORKFLOW_ONLY)("the dist-tag guard re-reads a lagging beta until it reaches latest", () => {
     const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
     const result = runStep(guard, {
       OMO_AI_VERSION: "5.1.66",
@@ -352,23 +371,26 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(result.stdout).not.toContain("::error::")
   })
 
-  test("the dist-tag guard fails after a bounded number of reads when beta never reaches latest", () => {
-    const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
-    const result = runStep(guard, {
-      OMO_AI_VERSION: "5.1.66",
-      OMO_AI_DIST_TAG: "latest",
-      ALREADY_PUBLISHED: "false",
-      LATEST: "5.1.66",
-      BETA: "5.1.0",
-      BETA_LAG: "99",
-      BETA_SETTLED: "5.1.66",
-    })
-    expect(result.status).toBe(1)
-    expect(result.calls.filter((call) => call.includes("--json omo-ai dist-tags"))).toHaveLength(5)
-    expect(result.stdout).toContain("::error::omo-ai beta points to 5.1.0, older than latest 5.1.66")
-  })
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "the dist-tag guard fails after a bounded number of reads when beta never reaches latest",
+    () => {
+      const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
+      const result = runStep(guard, {
+        OMO_AI_VERSION: "5.1.66",
+        OMO_AI_DIST_TAG: "latest",
+        ALREADY_PUBLISHED: "false",
+        LATEST: "5.1.66",
+        BETA: "5.1.0",
+        BETA_LAG: "99",
+        BETA_SETTLED: "5.1.66",
+      })
+      expect(result.status).toBe(1)
+      expect(result.calls.filter((call) => call.includes("--json omo-ai dist-tags"))).toHaveLength(5)
+      expect(result.stdout).toContain("::error::omo-ai beta points to 5.1.0, older than latest 5.1.66")
+    },
+  )
 
-  test("the dist-tag guard leaves a prerelease's older beta alone", () => {
+  test.skipIf(POSIX_WORKFLOW_ONLY)("the dist-tag guard leaves a prerelease's older beta alone", () => {
     const guard = namedStep("post-publish-verify", "Guard omo-ai dist-tags").run ?? ""
     const result = runStep(guard, {
       OMO_AI_VERSION: "5.2.0-0.beta.2",
@@ -380,7 +402,7 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(result.status).toBe(0)
   })
 
-  test("a second installer mirror moves get.omo.dev channels/beta after a stable mirror", () => {
+  test("a stable release moves get.omo.dev channels/beta beside channels/latest, once the assets are mirrored and npm is verified", () => {
     const mirrorBeta = job("installer-mirror-beta")
     expect(mirrorBeta.uses).toBe("./.github/workflows/installer-mirror.yml")
     expect(mirrorBeta.with).toEqual({
@@ -388,8 +410,41 @@ describe("beta follows latest on a stable release (#12987)", () => {
       channel: "beta",
       dry_run: false,
     })
-    expect(mirrorBeta.needs).toContain("installer-mirror")
-    expect(mirrorBeta.if).toContain("needs.installer-mirror.result == 'success'")
+    for (const channelJob of [mirrorBeta, job("installer-mirror")]) {
+      expect(channelJob.needs).toEqual(expect.arrayContaining(["installer-mirror-assets", "post-publish-verify"]))
+      expect(channelJob.if).toContain("needs.installer-mirror-assets.result == 'success'")
+      expect(channelJob.if).toContain("needs.post-publish-verify.result == 'success'")
+    }
+    expect(mirrorBeta.needs).not.toContain("installer-mirror")
     expect(mirrorBeta.if).toContain("needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'")
+  })
+
+  test("the assets are mirrored beside post-publish-verify and move no channel", () => {
+    const assets = job("installer-mirror-assets")
+    expect(assets.uses).toBe("./.github/workflows/installer-mirror.yml")
+    expect(assets.with).toEqual({
+      tag: `v${actionsExpression("needs.release-metadata.outputs.version")}`,
+      channel: "none",
+      dry_run: false,
+    })
+    expect(assets.needs).toContain("release")
+    expect(assets.needs).not.toContain("post-publish-verify")
+  })
+
+  test("the registry wait runs beside the release job and gates only the announcement, not verification or the installer channel", () => {
+    const wait = job("registry-wait")
+    expect(wait.needs).toContain("publish-main")
+    expect(wait.needs).not.toContain("release")
+    expect(steps("registry-wait").map((step) => step.name)).toContain(
+      "Wait for every published package on the registry",
+    )
+    // #15400: the wrapper packages alone hit npm's ~55-minute processing step; the installer channel follows
+    // post-publish-verify, which waits for omo-ai itself, so neither may wait on every package.
+    for (const name of ["post-publish-verify", "installer-mirror", "installer-mirror-beta"]) {
+      expect(job(name).needs).not.toContain("registry-wait")
+      expect(job(name).if).not.toContain("needs.registry-wait")
+    }
+    expect(job("release-announce").needs).toContain("registry-wait")
+    expect(job("release-announce").if).toContain("needs.registry-wait.result == 'success'")
   })
 })

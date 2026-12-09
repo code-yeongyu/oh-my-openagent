@@ -35,6 +35,31 @@ function flattenConfiguredModels(result: ReturnType<typeof generateModelConfig>)
   ])
 }
 describe("generateModelConfig", () => {
+  describe("exact GPT-6.2 lanes (#14155)", () => {
+    const EXACT_LANES = ["ultrabrain", "deep-high", "deep-low"]
+
+    test.each([
+      ["no provider", {}],
+      ["Copilot only", { hasCopilot: true }],
+      ["Claude only", { hasClaude: true }],
+    ] as const)(
+      "writes no entry for the three lanes with %s, so none becomes an explicit override",
+      (_label, overrides) => {
+        const result = generateModelConfig(createConfig(overrides))
+
+        for (const lane of EXACT_LANES) expect(result.categories?.[lane]).toBeUndefined()
+      },
+    )
+
+    test("writes the exact model alone on OpenAI, with no older, Fast or other-family fallback", () => {
+      const result = generateModelConfig(createConfig({ hasOpenAI: true }))
+
+      expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
+      expect(result.categories?.["deep-high"]).toEqual({ model: "openai/gpt-6.2-astra", variant: "high" })
+      expect(result.categories?.["deep-low"]).toEqual({ model: "openai/gpt-6.2-sol", variant: "medium" })
+    })
+  })
+
   describe("fallback providers", () => {
     test("downgrades unsupported GitHub Copilot GPT high-tier variants", () => {
       // #given only GitHub Copilot is available
@@ -50,24 +75,15 @@ describe("generateModelConfig", () => {
       )
       expect(unsupportedEntries).toEqual([])
       expect(result.agents?.momus).toEqual({
-        model: "github-copilot/gpt-6-astra",
-        variant: "high",
+        model: "github-copilot/claude-opus-5.5",
+        variant: "max",
         fallback_models: [
-          {
-            model: "github-copilot/claude-opus-5.5",
-            variant: "max",
-          },
           {
             model: "github-copilot/gemini-3.1-pro-preview",
             variant: "high",
           },
         ],
       })
-      // Astra max/high rungs land first; Copilot clamps the max tier to high like the Sol rungs.
-      expect(result.categories?.ultrabrain?.model).toBe("github-copilot/gpt-6-astra")
-      expect(result.categories?.ultrabrain?.variant).toBe("high")
-      expect(result.categories?.["deep-high"]?.model).toBe("github-copilot/gpt-6-astra")
-      expect(result.categories?.["deep-high"]?.variant).toBe("high")
       expect(result.categories?.["unspecified-low"]?.model).toBe("github-copilot/claude-sonnet-5.5")
       expect(result.categories?.["unspecified-low"]?.variant).toBe("medium")
     })
@@ -296,10 +312,7 @@ describe("generateModelConfig", () => {
       // #then
       expect(result.agents?.momus?.model).toBe("openai/gpt-6.2-astra")
       expect(result.agents?.momus?.variant).toBe("xhigh")
-      expect(result.agents?.momus?.fallback_models?.[0]).toEqual({
-        model: "openai/gpt-6-astra",
-        variant: "xhigh",
-      })
+      expect(result.agents?.momus?.fallback_models).toEqual([{ model: "openai/gpt-6.2-astra", variant: "high" }])
     })
   })
 })

@@ -16,6 +16,7 @@ import {
 import { projectTranscriptEntries, type TranscriptEntry, type TranscriptProjection } from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
+import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -35,23 +36,6 @@ export type AppendResult = { readonly appended: number; readonly skipped: number
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
   return typeof error.code === "string" ? error.code : undefined
-}
-
-function isTranscriptEntry(value: unknown): value is TranscriptEntry {
-  if (!value || typeof value !== "object") return false
-  const row = value as Record<string, unknown>
-  if (
-    typeof row.kind !== "string" ||
-    typeof row.captured_at !== "string" ||
-    typeof row.source_line_id !== "string" ||
-    typeof row.source_message_id !== "string"
-  )
-    return false
-  if (row.kind === "tool_call") return true
-  return (
-    (row.kind === "user" || row.kind === "assistant" || row.kind === "reasoning" || row.kind === "error") &&
-    typeof row.text === "string"
-  )
 }
 
 function optionalString(value: unknown): string | undefined {
@@ -106,6 +90,9 @@ export class TranscriptJournal {
   private readonly now: () => Date
   private readonly lock: JournalLock
   private readonly snapshotMaxBytes: number
+  private readonly transcript: TranscriptTailCache
+  /** state.json as last read or written by this store; a settle whose derived state equals it writes nothing. */
+  private persistedStateJson?: string
 
   constructor(readonly options: TranscriptJournalOptions) {
     this.snapshotMaxBytes = options.snapshotMaxBytes ?? REFLECTION_SNAPSHOT_MAX_BYTES
@@ -114,6 +101,12 @@ export class TranscriptJournal {
     this.lockPath = join(options.journalDir, "state.lock")
     this.now = options.now ?? (() => new Date())
     this.lock = options.lock ?? withLocalJournalLock
+    this.transcript = new TranscriptTailCache(this.transcriptPath)
+  }
+
+  /** Drops the in-memory rows; the journal on disk is untouched and the next read reloads it. */
+  releaseCache(): void {
+    this.transcript.release()
   }
 
   async reconcile(messages: readonly TranscriptProjection[], signal?: AbortSignal): Promise<AppendResult> {
@@ -294,10 +287,15 @@ export class TranscriptJournal {
         fresh.push(entry)
       }
     }
+    let allEntries: readonly TranscriptEntry[]
     if (fresh.length > 0) {
       await appendFile(this.transcriptPath, `${fresh.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8")
+      const grown = [...existing, ...fresh]
+      await this.transcript.record(grown)
+      allEntries = grown
+    } else {
+      allEntries = existing
     }
-    const allEntries = [...existing, ...fresh]
     const state = await this.readStateUnlocked()
     const rebuilt = existing.length === 0 && fresh.length > 0 && state.transcript_pruned_at !== undefined
     await this.writeStateUnlocked(rebuilt ? this.reanchorAfterPrune(state, allEntries) : state, allEntries)
@@ -331,29 +329,20 @@ export class TranscriptJournal {
     return { ...unanchored, reflected_completed_steps: 0 }
   }
 
-  private async readEntriesUnlocked(): Promise<TranscriptEntry[]> {
-    let raw: string
-    try {
-      raw = await readFile(this.transcriptPath, "utf8")
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error
-      return []
-    }
-    return raw
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .map((line) => {
-        const parsed: unknown = JSON.parse(line)
-        if (!isTranscriptEntry(parsed)) throw new Error("Invalid transcript journal row")
-        return parsed
-      })
+  private readEntriesUnlocked(): Promise<TranscriptEntry[]> {
+    return this.transcript.read()
   }
 
   private async readStateUnlocked(): Promise<ReflectionTranscriptState> {
     try {
-      return parseState(await readFile(this.statePath, "utf8"))
+      const persisted = parseState(await readFile(this.statePath, "utf8"))
+      this.persistedStateJson = JSON.stringify(persisted)
+      return persisted
     } catch (error) {
-      if (errorCode(error) === "ENOENT") return initialReflectionState()
+      if (errorCode(error) === "ENOENT") {
+        this.persistedStateJson = undefined
+        return initialReflectionState()
+      }
       throw error
     }
   }
@@ -371,10 +360,15 @@ export class TranscriptJournal {
       },
       entries,
     )
+    // A no-op settle (nothing appended, counters unchanged) must not rewrite state.json: the
+    // per-settle write was part of the omo#14351 mass-wake cost.
+    const derivedJson = JSON.stringify(derived)
+    if (derivedJson === this.persistedStateJson) return
     const temporaryPath = `${this.statePath}.tmp-${randomUUID()}`
     await writeFile(temporaryPath, `${JSON.stringify(derived, null, 2)}\n`, "utf8")
     try {
       await (this.options.renameFile ?? rename)(temporaryPath, this.statePath)
+      this.persistedStateJson = derivedJson
     } catch (error) {
       // A refused rename must not strand the temporary copy beside state.json.
       try {
