@@ -33,7 +33,7 @@ function readText(path) {
 }
 
 /** The nearest directory at or above `start` that holds `.git` (a directory, or a worktree's `gitdir:` file). */
-export function findCheckoutRoot(start) {
+function findCheckoutRoot(start) {
   let directory = resolve(start)
   for (;;) {
     if (existsSync(join(directory, ".git"))) return directory
