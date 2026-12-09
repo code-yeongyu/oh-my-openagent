@@ -273,16 +273,25 @@ function isUnderRoots(relativePath: string, roots: string[]): boolean {
 // deliberate exception: they are probed and scanned when present, and in
 // CI the probe also fails when a known runtime is missing or a staged
 // runtime file is unlisted (review B4).
-export function collectShippedSourceFiles(): string[] {
+// `builtRoots` scopes the built runtimes to the plugin trees one job built: a job that builds only omo-native
+// (omo-ai-payload-check, #12242) requires and scans only that tree's runtimes; the tracked-file scan is unchanged.
+export function collectShippedSourceFiles(builtRoots?: readonly string[]): string[] {
   const roots = shippedRootEntries()
   const files = listTrackedFiles().filter(
     (file) => isScannedSourceFile(file) && !THIRD_PARTY_EXCLUDED_BUNDLES.includes(file) && isUnderRoots(file, roots),
   )
+  const known =
+    builtRoots === undefined
+      ? KNOWN_BUILT_RUNTIMES
+      : KNOWN_BUILT_RUNTIMES.filter((runtime) => isUnderRoots(runtime, [...builtRoots]))
   const probe = evaluateBuiltRuntimeProbe({
-    known: KNOWN_BUILT_RUNTIMES,
+    known,
     present: (runtime) => readSourceFile(path.join(WORKSPACE_ROOT, runtime)) !== null,
     treeExists: (root) => existsSync(path.join(WORKSPACE_ROOT, root)),
-    discovered: discoverPluginBuiltRuntimes(),
+    discovered:
+      builtRoots === undefined
+        ? discoverPluginBuiltRuntimes()
+        : discoverPluginBuiltRuntimes().filter((runtime) => isUnderRoots(runtime, [...builtRoots])),
     ci: process.env.CI,
   })
   if (probe.failures.length > 0) {
