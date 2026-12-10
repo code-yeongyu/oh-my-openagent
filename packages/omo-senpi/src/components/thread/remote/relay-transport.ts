@@ -24,7 +24,7 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { BUSY_DEVICE, chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import { BUSY_DEVICE, chainCountLimitFailure, DEVICE_UPDATING, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -84,9 +84,9 @@ const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
 const ROUTE_UNLISTED = "route_unlisted"
 
 // #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
-// session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device. A busy device answers `overloaded` (#14938).
-const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
+// session, did not answer within its bound (local-api.md: `host_not_answering` may be sent again), or is updating
+// itself and takes no new command yet. None changed anything on that device. A busy device answers `overloaded` (#14938).
+const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering", DEVICE_UPDATING])
 
 const undispatched = (result: SendOutcome): boolean =>
   result.kind === "error" &&
