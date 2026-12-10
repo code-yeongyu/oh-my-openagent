@@ -59,8 +59,9 @@
     "packages/memory-core/src/concurrency/takeover-trace.test-support.ts": ["formatTakeoverTimeline"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TEARDOWN_GRACE_MS, FIXTURE_REMOVAL_BOUND_MS
     "packages/memory-core/src/concurrency/two-process-kit.test-support.ts": ["TEARDOWN_GRACE_MS", "FIXTURE_REMOVAL_BOUND_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) windowsTreeKillArgs
-    "packages/memory-core/src/concurrency/windows-process-tree.d.mts": ["windowsTreeKillArgs"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) windowsTreeKillArgs. windowsTreeKillArgsAsync (#14727) has the
+    // same cause: callers import the .mjs, so knip never credits the hand-written .d.mts declaration of either.
+    "packages/memory-core/src/concurrency/windows-process-tree.d.mts": ["windowsTreeKillArgs", "windowsTreeKillArgsAsync"],
     // pre-existing at origin dev 4686e425b5: unused export(s) factsBatchSize
     "packages/memory-core/src/facts/extraction.ts": ["factsBatchSize"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FACTS_FAILURE_REASONS
