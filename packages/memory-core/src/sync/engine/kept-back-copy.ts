@@ -41,5 +41,36 @@ const RULE_REASON: Readonly<Record<KeptBackRule, string>> = {
 export const keptBackReason = (rule: KeptBackRule): string => RULE_REASON[rule]
 
 /** Whether `rule` is one this build can name (a state file a newer engine wrote may carry one it cannot). */
-export const isKeptBackRule = (rule: unknown): rule is KeptBackRule =>
+const isKeptBackRule = (rule: unknown): rule is KeptBackRule =>
   typeof rule === "string" && Object.hasOwn(RULE_REASON, rule)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isKeptBackFile = (file: unknown): file is KeptBackFile =>
+  isRecord(file) && typeof file["path"] === "string" && file["path"] !== "" && isKeptBackRule(file["rule"])
+
+/**
+ * A recorded kept-back value read back from a state file: the files, null when the record says none are kept back, or
+ * "invalid" when it is not a record this build wrote or can name (no finite `since`, an empty or malformed file list,
+ * a rule from a newer build). The engine writes null, never an empty list, so an empty list is never read as clean.
+ */
+export function parseKeptBack(value: unknown): KeptBackFiles | null | "invalid" {
+  if (value === null) return null
+  if (!isRecord(value)) return "invalid"
+  const { files, since } = value
+  if (typeof since !== "number" || !Number.isFinite(since)) return "invalid"
+  if (!Array.isArray(files) || files.length === 0 || !files.every(isKeptBackFile)) return "invalid"
+  return { files: files.map(({ path, rule }) => ({ path, rule })), since }
+}
+
+// Control, format (bidi overrides, zero-width), line and paragraph separators, and the backslash that introduces an escape.
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\]/gu
+
+/**
+ * A kept-back path as a terminal or notice may show it: every character that could move the cursor, reorder or hide
+ * text becomes a visible `\u{...}` escape (a backslash doubles), so a name the key grammar refused for an invisible or
+ * control character is named, never interpreted.
+ */
+export const printablePath = (path: string): string =>
+  path.replace(UNPRINTABLE, (char) => (char === "\\" ? "\\\\" : `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`))

@@ -3,18 +3,28 @@
 // device, so the engine records them for its status, which names them until they are renamed or removed; the log line
 // stays the byte length and the rule (item-keys.ts). The rule sentences and recorded shapes live in kept-back-copy.ts.
 
-import { type KeptBackFile, type KeptBackFiles, keptBackReason } from "./kept-back-copy"
+import { type KeptBackFile, type KeptBackFiles, keptBackReason, printablePath } from "./kept-back-copy"
 import { nameKeys } from "./name-list"
 import type { ItemPaths, WorkingTree } from "./working-tree"
 
-/** The working files the capture keeps back, by path. */
-export const keptBackFiles = (
-  tree: Pick<WorkingTree, "symlinks">,
+/**
+ * The working files the capture keeps back, one per file on disk, by path. A normalization collision is one problem
+ * named by its key (item-paths), but every file whose name folds to that key stays here, so each is listed by its own
+ * spelling.
+ */
+export function keptBackFiles(
+  tree: Pick<WorkingTree, "symlinks" | "files">,
   paths: Pick<ItemPaths, "problems">,
-): KeptBackFile[] =>
-  [...tree.symlinks.map((path) => ({ path, rule: "symlink" as const })), ...paths.problems].sort((a, b) =>
+): KeptBackFile[] {
+  const ambiguous = new Set(paths.problems.filter((p) => p.rule === "ambiguous-normalization").map((p) => p.path))
+  const folded = tree.files
+    .filter((path) => ambiguous.has(path.normalize("NFC")))
+    .map((path) => ({ path, rule: "ambiguous-normalization" as const }))
+  const refused = paths.problems.filter((p) => p.rule !== "ambiguous-normalization")
+  return [...tree.symlinks.map((path) => ({ path, rule: "symlink" as const })), ...refused, ...folded].sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   )
+}
 
 /**
  * The state change a cycle that kept `files` back records: nothing when it is the same set as before (an idle cycle
@@ -36,13 +46,16 @@ export const keptBackKey = (kept: KeptBackFiles | null): string | null =>
 
 /** The reason and action a person reads for the files sync keeps back. */
 export function describeKeptBack(files: readonly KeptBackFile[]): { readonly reason: string; readonly action: string } {
-  const names = nameKeys(files.map((file) => file.path))
-  const [only] = files.length === 1 ? files : []
+  // Each name with its own rule; a rule sentence may carry commas, so entries are set apart by semicolons.
+  const named = nameKeys(
+    files.map((file) => `${printablePath(file.path)} (${keptBackReason(file.rule)})`),
+    "; ",
+  )
   return {
     reason:
-      only !== undefined
-        ? `One memory file is not synced because its name cannot be held on every device: ${names} (${keptBackReason(only.rule)}). Every other memory keeps syncing.`
-        : `${files.length} memory files are not synced because their names cannot be held on every device: ${names}. Every other memory keeps syncing.`,
+      files.length === 1
+        ? `One memory file is not synced because its name cannot be held on every device: ${named}. Every other memory keeps syncing.`
+        : `${files.length} memory files are not synced because their names cannot be held on every device: ${named}. Every other memory keeps syncing.`,
     action: `Rename ${files.length === 1 ? "it" : "each one"}, or replace a link with the file itself; ${files.length === 1 ? "it syncs" : "each syncs"} on its own once its name is allowed.`,
   }
 }

@@ -12,7 +12,7 @@ import { join } from "node:path"
 
 import { readJson, removeAtomic, TEMP_MARK, writeJson } from "./atomic"
 import { engineStateFile, journalDir } from "./journal-paths"
-import type { KeptBackFiles } from "./kept-back-copy"
+import { type KeptBackFiles, parseKeptBack } from "./kept-back-copy"
 import { Outbox, type PendingOps } from "./outbox"
 import type { PulledEntry, RefusalCode } from "./ports"
 
@@ -162,9 +162,13 @@ export class SyncJournal {
   async state(): Promise<EngineState> {
     // A state written by an older build lacks newer fields; they read as their empty value.
     const { offlineCountVersion, ...stored } = await readJson<StoredState>(engineStateFile(this.dir), EMPTY_STATE)
+    // A kept-back record this build cannot name (a newer build's rule, a damaged entry) reads as none: the next cycle
+    // records the set this build detects, so no surface ever turns an unknown rule into a sentence.
+    const keptBack = parseKeptBack((stored.keptBack as unknown) ?? null)
     return {
       ...EMPTY_STATE,
       ...stored,
+      keptBack: keptBack === "invalid" ? null : keptBack,
       ...(offlineCountVersion === OFFLINE_COUNT_VERSION ? {} : { updatedWhileOffline: null }),
     }
   }

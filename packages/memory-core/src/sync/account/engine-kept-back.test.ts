@@ -52,3 +52,21 @@ test.skipIf(process.platform === "win32")(
     ])
   },
 )
+
+// Windows and macOS file systems fold the two spellings to one file, so only a byte-preserving one can hold both.
+test.skipIf(process.platform === "win32" || process.platform === "darwin")(
+  "two files whose names normalize to one key are each listed by their own spelling, never as one entry",
+  async () => {
+    const [a] = await twoMembers("acct-kept-back-fold", cleanup)
+    const composed = "caf\u00e9.md"
+    const decomposed = "cafe\u0301.md"
+    await writeFile(join(a.repo, composed), MEMORY)
+    await writeFile(join(a.repo, decomposed), MEMORY)
+    await a.sync.engine.runCycle()
+
+    const status = await a.sync.status()
+    if (status.kind !== "kept_back") throw new Error(`device A shows ${status.kind}, not kept_back`)
+    expect(status.files.map(({ path }) => path).sort()).toEqual([composed, decomposed].sort())
+    expect(status.files.every(({ rule }) => rule === "ambiguous-normalization")).toBe(true)
+  },
+)
