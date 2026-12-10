@@ -132,8 +132,8 @@ export type ThreadResultSummary = {
 }
 
 export type ThreadDelivery =
-  | { readonly kind: "steered"; readonly turn_id: string }
-  | { readonly kind: "started"; readonly turn_id: string }
+  | { readonly kind: "steer"; readonly turn_id: string }
+  | { readonly kind: "new_turn"; readonly turn_id: string }
   /**
    * `waiting_on`: what the message waits on, on that device (`device`, absent when this install has no device identity):
    * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), the `wake` of a session no engine runs
@@ -143,7 +143,7 @@ export type ThreadDelivery =
    * Resume lifts it, a resend does not); the message runs after it.
    */
   | {
-      readonly kind: "queued"
+      readonly kind: "follow_up"
       readonly queue_position: number
       readonly waiting_on?:
         | {
