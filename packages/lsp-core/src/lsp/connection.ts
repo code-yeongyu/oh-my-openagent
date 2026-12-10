@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url"
 
+import { CLIENT_SETTINGS, workspaceFoldersFor } from "./server-requests.js"
 import { LspClientTransport } from "./transport.js"
 
 interface InitializeCapabilities {
@@ -34,7 +35,7 @@ export class LspClientConnection extends LspClientTransport {
         processId: process.pid,
         rootUri,
         rootPath: this.root,
-        workspaceFolders: [{ uri: rootUri, name: "workspace" }],
+        workspaceFolders: workspaceFoldersFor(this.root),
         capabilities: {
           textDocument: {
             hover: { contentFormat: ["markdown", "plaintext"] },
@@ -89,7 +90,7 @@ export class LspClientConnection extends LspClientTransport {
     this.setDocumentFormattingSupported(supportsDocumentFormatting(result?.capabilities))
     await this.sendNotification("initialized", {})
     await this.sendNotification("workspace/didChangeConfiguration", {
-      settings: { json: { validate: { enable: true } } },
+      settings: CLIENT_SETTINGS,
     })
   }
 }

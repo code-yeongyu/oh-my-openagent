@@ -52,6 +52,14 @@ function finishRename(context) {
 	}, delay);
 }
 
+function sendServerRequest(method, params) {
+	const id = nextServerRequestId;
+	nextServerRequestId += 1;
+	pendingServerRequests.set(String(id), { kind: "serverRequest", method });
+	record({ type: "serverRequest", method, id });
+	send({ jsonrpc: "2.0", id, method, params });
+}
+
 function sendPublishDeliveryBarrier() {
 	const id = nextServerRequestId;
 	nextServerRequestId += 1;
@@ -93,7 +101,7 @@ function handleClientResponse(message) {
 		result: message.result ?? null,
 		error: message.error ?? null,
 	});
-	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped") return;
+	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped" || context.kind === "serverRequest") return;
 	if (typeof context.pendingApplyResponses === "number") {
 		context.pendingApplyResponses -= 1;
 		if (context.pendingApplyResponses > 0) return;
@@ -179,6 +187,7 @@ function handleNotification(message) {
 	}
 	if (message.method === "initialized") {
 		applyPublishSteps("initialized", undefined, undefined);
+		for (const request of scenario.serverRequestsOnInitialized ?? []) sendServerRequest(request.method, request.params);
 	}
 	if (message.method === "textDocument/didOpen") {
 		applyPublishSteps("didOpen", message.params.textDocument.uri, message.params.textDocument.version);

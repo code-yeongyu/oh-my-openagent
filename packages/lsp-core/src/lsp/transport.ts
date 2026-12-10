@@ -5,7 +5,8 @@ import { INIT_TIMEOUT_MS, REQUEST_TIMEOUT_MS, STOP_HARD_KILL_TIMEOUT_MS, STOP_SI
 import { LspConnectionClosedError, LspProcessExitedError, LspRequestTimeoutError } from "./errors.js"
 import { JsonRpcConnection } from "./json-rpc-connection.js"
 import { type SpawnedProcess, spawnProcess } from "./process.js"
-import { createLspSpawnEnv, parseConfigurationItems, parseDiagnosticsParams } from "./transport-protocol.js"
+import { registerServerRequestHandlers } from "./server-requests.js"
+import { createLspSpawnEnv, parseDiagnosticsParams } from "./transport-protocol.js"
 import type { Diagnostic, ResolvedServer } from "./types.js"
 import type { WorkspaceApplyEditResponse } from "./workspace-mutation-controller.js"
 
@@ -119,16 +120,7 @@ export class LspClientTransport {
       }
     })
 
-    this.connection.onRequest("workspace/configuration", (params) => {
-      const items = parseConfigurationItems(params)
-      return items.map((item) => {
-        if (item.section === "json") return { validate: { enable: true } }
-        return {}
-      })
-    })
-
-    this.connection.onRequest("client/registerCapability", () => null)
-    this.connection.onRequest("window/workDoneProgress/create", () => null)
+    registerServerRequestHandlers(this.connection, this.root)
     if (this.workspaceApplyEditHandler) {
       this.connection.onRequest("workspace/applyEdit", this.workspaceApplyEditHandler)
     }
