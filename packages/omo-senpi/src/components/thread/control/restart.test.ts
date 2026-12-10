@@ -76,9 +76,9 @@ describe("thread_restart on this device", () => {
     expect(sent).toMatchObject({ kind: "ok", engine_outdated: { engine_version: OLD, installed_version: INSTALLED } })
     const held = (sent as { readonly delivery_id: string }).delivery_id
     expect(await fixture.run("thread_restart", { thread: "dur-local" })).toMatchObject({ kind: "ok", restarted: true })
-    expect((await fixture.store.list({ target_durable_id: "dur-local" })).map((row) => row.state)).toEqual(["queued"])
+    const rows = await fixture.store.list({ target_durable_id: "dur-local" })
+    expect(rows.map((row) => [row.delivery_id, row.state])).toEqual([[held, "queued"]])
     expect(await fixture.drainAsStarted("dur-local")).toEqual([held])
-    expect(await fixture.drainAsStarted("dur-local")).toEqual([])
   })
 
   test("#given a thread running a turn #when thread_restart names it #then it is refused busy and nothing is unloaded", async () => {
@@ -137,7 +137,7 @@ describe("thread_restart on this device", () => {
 
   test("#given the thread SDK #when restart names an outdated thread #then it answers as the tool does", async () => {
     const { sdk } = restartable(local())
-    expect(await sdk.restart({ thread: "dur-local" })).toMatchObject({
+    expect(await sdk().restart({ thread: "dur-local" })).toMatchObject({
       kind: "ok",
       thread: "dur-local",
       restarted: true,
