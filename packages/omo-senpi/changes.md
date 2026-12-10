@@ -1,3 +1,47 @@
+## 2026-11-12 - Read and set a folder's model_profile over RPC (#13193, fixes #13188)
+
+`model-profile/project-model-profile-rpc.ts` registers `omo.project.model_profile.get` / `.set` through `pi.rpc.handle`; a client reaches them as `extension_request`, which the engine classes `device_admin`. The model-profile component records the session's cwd and its `isProjectTrusted()` inside its existing `session_start` handler (the component keeps exactly one `session_start` handler). A set writes only `model_profile` through omo-config-core's `updateOmoConfig` (atomic, comment-preserving, refuses symlinks) and answers the file as read back; `null` removes the key. It refuses, writing nothing: an untrusted folder (`project_not_trusted`), a file that does not parse (`project_config_parse_error`), a value that is not a builtin or configured profile id or a literal `provider/model` pin (`invalid_model_profile`), and a call with no bound session (`no_session`). Must not break: no other omo.jsonc key is ever written by these verbs, and `settings.json` `defaultProvider`/`defaultModel` stay "last used" (`index.ts`), not a pin.
+
+## 2026-11-25 - set_model outcomes: applied, after compaction, not applied (#14997)
+
+`control/operations.ts` `setModelOn` decides the outcome from the holder's `get_state` read after `set_model` settles (`settleModelSwitch`): the selected model in effect is `applied` (a thinking suffix is then applied and confirmed in a second read); `pendingModelSwitch` naming the selected model is `after_compaction`, and no level is sent while the old model runs (the engine's held switch carries none, senpi#7468); a state naming neither is `not_applied` with a closed `details.reason`: `unchanged` or `changed_elsewhere` with a suffix, whose state is read before the switch for the rollback, `not_compared` for a plain switch, which reads none (new code in `THREAD_ERROR_CODES`, `REMOTE_CODES` and the omo SDK code registry); an unreadable state is `idempotency_uncertain` with the new optional `uncertain: true` on `ThreadToolFailure`. `partial_commit` comes only from a refused level after the model was read in effect, with `details.partial`. `SessionModelState` gains `pendingModel`. Every switch carries an effect id derived from the caller and key (`modelSwitchEffectId`), which the engine's effect ledger replays; `thread_set_model` joins `thread_create` in `RETRIES_UNCERTAIN`, so an uncertain answer under a key runs again instead of replaying.
+
+## 2026-12-05 - thread_archive answers a not-live thread like every control (#16338)
+
+`thread_archive` for a thread no engine holds now returns the shared not-live
+refusal, so the answer no longer depends on which device holds the thread.
+
+## 2026-10-25 - Observe terminal task record failures (#11274)
+
+The task adapter forwards atomic spawn-failure persistence through its completion and mutation-observation layers, delivering one terminal edge and preserving notification bookkeeping away from the held target.
+
+## 2026-10-21 - Cancelled facts extraction releases its queue claim (#10813)
+
+The cancellation branch in `components/memory/facts-runner.ts` now releases the run's own batch claim after abandonment, just as normal finalization does. A newly bound session can retry the retained input on its first eligible settle instead of waiting for stale-claim expiry. The queued input and failure ledger remain untouched by cancellation; crash recovery still requires expiry before taking another owner's claim.
+
+## 2026-12-05 - Independent application-topic replay (#16229)
+
+Stopping a subscriber closes only its own watcher. No registration file is created or taken over; the existing principal checks and service proof remain in force.
+
+## 2026-12-05 - Close memory worker admission during host teardown
+
+Dream admission and the final worker spawn check the current host generation's stop request. A refused launch releases its reservation and leaves pending work for the next healthy host.
+
+## 2026-12-04 - Application topics on the omo SDK (#16192)
+
+The topic core (`components/remote/topics.ts`) runs on a device-service connection of its own, the one `devices.list` reads through, and ships as the lazily loaded runtime file `runtime/omo-sdk/topics.js` (row `topics`), so the root, the sign-in file and the threads file carry none of it. A subscription first proves the device service with `device.info`, so a device with no service answers `host_unavailable` instead of a subscription that never receives anything. A stream call behind an asynchronous gate now answers its stream synchronously (`root/assemble.ts`).
+
+## 2026-12-04 - Expose registered endpoint inventory and withdrawal (#16194)
+
+The SDK reuses the device service's registered-directory operations, normalizes
+the requested path against the listing and sends its original spelling.
+Unlisted directories and unforced withdrawal of the current directory are
+refused. Existing service-read and service-switch authority groups apply.
+
+## 2026-12-05 - Unchanged memory edits stop retrying (#15303)
+
+An unchanged edit finishes successfully with no commit or memory write notice.
+
 ## 2026-11-30 - enroll under a person's enrollment grant (#15762)
 
 `src/components/omo-sdk/enroll/`: `EnrollWithInvite` takes `grant`, `session` and `provider`; the invite step spends the grant through the new `spendGrant` port (the mint's signing path, `withSigningKey` lending the key to the signature alone) and, with no device name, reads the grant's prefix through `grantNamePrefix`. `grant-revoke.ts` (`revokeUnderGrant`, in the enroll runtime file only) revokes a device enrolled under a grant in the same session; no root call serves it yet. The root gains the three input fields, six registry codes and the `enroll-grant` matrix line, which the agent-session gate exempts by the r3 LEAD's ruling. The wire code is service-auth's: `spendEnrollmentGrant` (`device-invite-mint.ts`) shares the mint's signed request and refusal reading, `device-invite.ts` adds the spend transcript (`omo-enrollment-grant-spend/v1`), and `enrollment-grant.ts` reads a grant's prefix and calls the scoped revoke `POST /v1/account/enrollment-grants/:id/devices/:deviceId/revoke` with the spend's session.

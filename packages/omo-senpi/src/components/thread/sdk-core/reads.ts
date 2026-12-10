@@ -180,9 +180,26 @@ async function readLive(
   const result =
     (await pagedReadResult(control, value)) ??
     liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
-  return result.kind === "ok"
-    ? { ...result, ...controlIdentity(control), ...(wait === undefined ? {} : { wait }) }
-    : result
+  if (result.kind !== "ok") return result
+  const preset = await presetInUse(control)
+  return {
+    ...result,
+    ...controlIdentity(control),
+    ...(preset === undefined ? {} : { permission_preset: preset }),
+    ...(wait === undefined ? {} : { wait }),
+  }
+}
+
+/**
+ * The approval mode the live session runs in (FAP: thread_read reports the preset in use). A read never fails for it:
+ * a leg that cannot say, or a state read that fails, leaves the field out.
+ */
+async function presetInUse(control: SessionControl): Promise<string | undefined> {
+  try {
+    return await control.getPermissionPreset?.()
+  } catch {
+    return undefined
+  }
 }
 
 /**

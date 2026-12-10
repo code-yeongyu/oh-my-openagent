@@ -723,6 +723,7 @@ describe("thread SDK: session controls (#13413)", () => {
 
   function controlled() {
     const calls: unknown[][] = []
+    let active = { provider: "openai", id: "gpt-6" }
     const opened: ThreadHostSession = {
       sessionId: "rpc-2",
       durableSessionId: "dur-new",
@@ -755,8 +756,10 @@ describe("thread SDK: session controls (#13413)", () => {
       ],
       setModel: async (...args) => {
         calls.push(["setModel", ...args])
-        return { provider: args[1], id: args[2] }
+        active = { provider: args[1], id: args[2] }
+        return active
       },
+      getState: async () => ({ isStreaming: false, model: active, thinkingLevel: "off", pendingModelSwitch: null }),
     }
     return { calls, controls, openSession }
   }
@@ -817,12 +820,17 @@ describe("thread SDK: session controls (#13413)", () => {
       kind: "ok",
       thread: "dur-host",
       model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "anthropic", id: "claude-opus" }, thinking_level: "off" },
     })
     expect(await sdk.set_model({ thread: "host lane", model: "no-such-model" })).toMatchObject({
       kind: "error",
       error: { code: "model_not_found" },
     })
-    expect(calls).toEqual([["setModel", "rpc-1", "anthropic", "claude-opus", "dur-host"]])
+    // #14939: the switch carries its effect id, so a repeat is answered from the holder's effect ledger.
+    expect(calls).toEqual([
+      ["setModel", "rpc-1", "anthropic", "claude-opus", "dur-host", expect.stringMatching(/^set_model:[0-9a-f]{40}$/)],
+    ])
   })
 
   test("#given this device's host #when a script creates a named thread, then another under a taken name #then the first opens in the script's cwd and the second is name_conflict with nothing opened", async () => {
@@ -925,6 +933,8 @@ describe("thread SDK: session controls (#13413)", () => {
       thread: "dur-on-b",
       device: "b",
       model: { provider: "openai", id: "gpt-6" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-6" }, thinking_level: "off" },
     })
     expect(await sdk.close({ thread: "lane-b2" })).toEqual({
       kind: "ok",

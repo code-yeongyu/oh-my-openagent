@@ -35,6 +35,10 @@ type DevAhead = { readonly commit: string; readonly why: string; readonly cells:
 const DEV_AHEAD: readonly DevAhead[] = []
 
 const SAFE_RENAMES = ["sdk rename | here live", "sdk rename | another live here"]
+/** Cells whose answer changes on purpose; each is declared with its exact before and after (fixture-transitions). */
+const DECLARED_ANSWERS = transitions
+  .filter((row) => row.inventory === "legacy" && !SAFE_RENAMES.includes(row.id))
+  .map((row) => row.id)
 const observed: Record<string, unknown> = {}
 
 const capture = process.env["SHIPPED_SURFACE_CAPTURE"]
@@ -99,7 +103,7 @@ describe("the shipped thread surface against dev", () => {
         return
       }
       observed[key] = SAFE_RENAMES.includes(key) ? { result: answer, ...effects } : answer
-      if (!SAFE_RENAMES.includes(key)) expect(answer).toEqual(dev[key])
+      if (!SAFE_RENAMES.includes(key) && !DECLARED_ANSWERS.includes(key)) expect(answer).toEqual(dev[key])
     },
   )
 
