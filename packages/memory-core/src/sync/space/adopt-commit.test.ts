@@ -7,6 +7,7 @@ import { activeRegisters, captureOnDevice, createDeviceItemDoc, itemFrontier } f
 import { renderDocContent } from "../item/render"
 import { renderForDisk } from "../item/render-for-disk"
 import { activeReg, readKeyState } from "../item/state"
+import { applyStyle, styleOf } from "../item/style"
 import { captureInto, newDoc, withDevices } from "../item/test-support"
 import { planAdoption, type Snapshot } from "./adopt"
 import { confirmRemovals } from "./confirm-removals"
@@ -35,7 +36,7 @@ function commitAdoption(
   working: string,
   values: Parameters<typeof withRegisterValues>[2],
 ) {
-  return withRegisterValues(doc, captureItem(doc, base, frontier, working), values)
+  return withRegisterValues(doc, captureItem(doc, base, frontier, working), values, styleOf(working))
 }
 
 const stateOf = (doc: LoroDoc, base: string) => ({
@@ -273,9 +274,16 @@ test("M2 end to end: a BOM main and a BOM side are adopted, and the main is writ
     ]
     const plan = planAdoption(files, stateOf(doc, base))
     if (plan.action !== "capture") throw new Error("expected capture")
-    const update = commitAdoption(doc, base, itemFrontier(doc), plan.workingText, plan.extraRegisterValues)
+    // As the device item store does: the adopted version is written in the main file's own style (#15913).
+    const working = applyStyle(plan.workingText, styleOf(main))
+    const update = commitAdoption(doc, base, itemFrontier(doc), working, plan.extraRegisterValues)
     if (update !== null) doc.import(update)
-    expect(renderForDisk(doc, main)).toBe('\uFEFF---\ntitle: "A / B"\n---\nbody\n')
+    const adopted = '\uFEFF---\ntitle: "A / B"\n---\nbody\n'
+    expect(renderForDisk(doc, main)).toBe(adopted)
+    // The BOM comes from the style recorded with the adoption, not from the copy being written over:
+    // a device with no file, or with a copy without a BOM, writes it too.
+    expect(renderForDisk(doc, null)).toBe(adopted)
+    expect(renderForDisk(doc, "---\ntitle: A\n---\nbody\n")).toBe(adopted)
   } finally {
     doc.free()
   }

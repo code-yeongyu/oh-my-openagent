@@ -33,6 +33,7 @@ import { isLive } from "./document"
 import { applyUserDelta } from "./field-delta"
 import { renderDocContent } from "./render"
 import { BODY_NAME } from "./state"
+import { canonicalText, recordStyle, styleOf } from "./style"
 
 export async function captureOnDevice(
   device: ItemDevice,
@@ -46,7 +47,7 @@ export async function captureOnDevice(
   assertDeviceDoc(device, doc)
   return serialized(`${device.stateDir}\0${itemKey}`, async () => {
     const receipts = await readReceipts(device.stateDir, itemKey)
-    const unchanged = isLive(doc) && workingText === renderDocContent(doc)
+    const unchanged = isLive(doc) && canonicalText(workingText) === canonicalText(renderDocContent(doc))
     if (unchanged && registerValuesWritten(doc, registerValues)) {
       await receipt(device, itemKey, receipts, {
         base: baseFrontier,
@@ -65,7 +66,7 @@ export async function captureOnDevice(
       : prior === undefined
         ? captureItem(doc, baseText, baseFrontier, workingText, message)
         : await captureDrift(doc, prior, workingText, message)
-    const update = withRegisterValues(doc, captured, registerValues, message)
+    const update = withRegisterValues(doc, captured, registerValues, styleOf(workingText), message)
     if (update === null) return null
     const seenBefore = unchanged
       ? mapTags(doc)
@@ -121,7 +122,9 @@ async function captureDrift(
     target.setRecordTimestamp(false)
     const seen = new Set(prior.seen)
     const unseen = new Set([...mapTags(target)].filter((tag) => !seen.has(tag)))
-    await applyUserDelta(target, prior.text, workingText, unseen)
+    const style = styleOf(workingText)
+    await applyUserDelta(target, canonicalText(prior.text), canonicalText(workingText), unseen, style.eol)
+    recordStyle(target, style)
     target.commit({ message })
     const from = doc.oplogVersion()
     if (target.oplogVersion().compare(from) === 0) return null

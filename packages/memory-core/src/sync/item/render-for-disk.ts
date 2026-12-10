@@ -13,6 +13,8 @@
 // - the patch is a style-preserving optimization only: any exception inside it falls back to the
 //   canonical render, which is always a correct write.
 // A comment attached to a changed or removed key is not kept (the model has no comments).
+// A recorded style (style.ts, #15913) then decides the line endings and the byte-order mark of the
+// whole written file; without one, the disk file's own style is kept as above.
 
 import type { LoroDoc } from "../../crdt/loro-runtime"
 import { isAlias, isCollection, isMap, isNode, isPair, isScalar, parseDocument } from "yaml"
@@ -21,6 +23,7 @@ import type { FmValue } from "./frontmatter"
 import { emitFrontmatter, splitHeader, splitItem, withoutBom } from "./frontmatter"
 import type { FrontmatterEntry } from "./render"
 import { bodyOf, frontmatterEntries, renderItem } from "./render"
+import { applyStyle, canonicalText, dominantEol, readStyle } from "./style"
 
 interface Model {
   readonly fields: ReadonlyMap<string, string>
@@ -29,16 +32,26 @@ interface Model {
 
 type Patcher = (doc: LoroDoc, diskText: string, want: Model) => string | null
 
-export function renderForDisk(doc: LoroDoc, diskText: string, patch: Patcher = patchDisk): string | null {
+/** The text to write for `doc` over `diskText` (null: the device has no file for it yet). */
+export function renderForDisk(doc: LoroDoc, diskText: string | null, patch: Patcher = patchDisk): string | null {
   const canonical = renderItem(doc)
   if (canonical === null) return null
+  const style = readStyle(doc)
+  if (diskText === null) return style === null ? canonical : applyStyle(canonical, style)
   const want = modelOf(canonical)
   if (sameModel(want, modelOf(diskText))) return diskText
+  const kept = keepDiskStyle(patch, doc, diskText, canonical, want)
+  if (style === null) return kept
+  const styled = applyStyle(kept, style)
+  return sameModel(modelOf(styled), want) ? styled : kept
+}
+
+function keepDiskStyle(patch: Patcher, doc: LoroDoc, diskText: string, canonical: string, want: Model): string {
   // A leading BOM is the file's own encoding marker: written back exactly when the disk had one,
   // and never from the doc, whose text never starts with one.
   const disk = withoutBom(diskText)
   const bom = diskText.slice(0, diskText.length - disk.length)
-  const eol = eolOf(disk)
+  const eol = dominantEol(disk)
   const patched = tryPatch(patch, doc, disk, want)
   if (patched !== null && sameModel(modelOf(patched), want)) return `${bom}${patched}`
   const bare = withoutBom(canonical)
@@ -46,17 +59,8 @@ export function renderForDisk(doc: LoroDoc, diskText: string, patch: Patcher = p
   return `${bom}${sameModel(modelOf(styled), want) ? styled : bare}`
 }
 
-// The file's dominant line ending (lead r6): the majority of its line breaks, ties to the first
-// break. Every line the client writes (re-emitted, added, and fences it creates) uses it; lines it
-// does not touch keep their own bytes, so a mixed file stays mixed only where it already was.
-function eolOf(text: string): string {
-  const crlf = text.split("\r\n").length - 1
-  const lf = text.split("\n").length - 1 - crlf
-  if (crlf !== lf) return crlf > lf ? "\r\n" : "\n"
-  const nl = text.indexOf("\n")
-  return nl > 0 && text[nl - 1] === "\r" ? "\r\n" : "\n"
-}
-
+// Without a recorded style, every line the client writes (re-emitted, added, and fences it
+// creates) uses the disk file's dominant line ending; lines it does not touch keep their own bytes.
 function withEol(canonical: string, eol: string): string {
   const parts = eol === "\n" ? null : splitHeader(canonical)
   if (parts === null) return canonical
@@ -82,7 +86,7 @@ function patchDisk(doc: LoroDoc, diskText: string, want: Model): string | null {
   if (sameFields(have, want.fields)) return `${diskText.slice(0, diskText.length - parts.body.length)}${bodyOf(doc)}`
   const changed = reEmitKeys(disk.contents.items, changedKeys(have, want.fields))
   if (changed === null) return null
-  const eol = eolOf(diskText)
+  const eol = dominantEol(diskText)
   const region = rawRegion(diskText, parts.body.length)
   if (region === null) return null
   const spans = pairSpans(region.items, region.source)
@@ -240,8 +244,9 @@ function childrenOf(node: unknown): unknown[] {
   return node.items.flatMap((item) => (isPair(item) ? [item.key, item.value] : [item]))
 }
 
+// Content is compared canonically (rule 1): line endings and the BOM are style, not content.
 function modelOf(text: string): Model {
-  const parsed = splitItem(text)
+  const parsed = splitItem(canonicalText(text))
   const fields = new Map<string, string>()
   for (const { key, value } of parsed.fm ?? []) fields.set(key, fieldKey(value))
   return { fields, body: parsed.body }

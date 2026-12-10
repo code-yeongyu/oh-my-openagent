@@ -17,6 +17,8 @@ import { analyzeHistory } from "./history"
 import { applyKey, assertNever, clearKey, editSet, writeNatural } from "./key-writers"
 import { updateBodyText } from "./line-update"
 import { BODY_NAME, cidRoot } from "./state"
+import type { FileStyle } from "./style"
+import { canonicalText, inStoredEndings } from "./style"
 import { mergeText } from "./three-way"
 
 export async function applyUserDelta(
@@ -24,6 +26,7 @@ export async function applyUserDelta(
   before: string,
   after: string,
   unseen: ReadonlySet<string>,
+  writerEol: FileStyle["eol"],
 ): Promise<void> {
   const b = splitItem(before)
   const a = splitItem(after)
@@ -32,11 +35,15 @@ export async function applyUserDelta(
   const history = analyzeHistory(target)
   const keys = [...afterFields.keys(), ...[...beforeFields.keys()].filter((key) => !afterFields.has(key))]
   for (const key of keys) editField(target, key, beforeFields.get(key), afterFields.get(key), history, unseen)
-  const bodyBefore = b.body
-  const bodyAfter = a.body
-  if (bodyBefore === bodyAfter) return
   const current = target.hasContainer(cidRoot(BODY_NAME, "Text")) ? target.getText(BODY_NAME).toString() : ""
-  const merged = await mergeText(bodyBefore, bodyAfter, current)
+  // All three sides are merged in the stored body's dominant line ending, so a line the user did not
+  // change equals its stored bytes and only changed lines are written (#15913). A mixed stored body
+  // (an older engine stored a mixed file) takes its dominant ending here too, as in capture: left
+  // mixed, an edited minority-ending line would differ from both files and be kept beside the edit.
+  const bodyBefore = inStoredEndings(current, b.body, writerEol)
+  const bodyAfter = inStoredEndings(current, a.body, writerEol)
+  if (bodyBefore === bodyAfter) return
+  const merged = await mergeText(bodyBefore, bodyAfter, inStoredEndings(current, canonicalText(current), writerEol))
   if (merged !== current) updateBodyText(target.getText(BODY_NAME), merged)
 }
 

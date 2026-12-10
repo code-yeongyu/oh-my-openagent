@@ -17,6 +17,8 @@ import { analyzeHistory } from "./history"
 import { applyKey, clearKey } from "./key-writers"
 import { updateBodyText } from "./line-update"
 import { renderDocContent } from "./render"
+import type { FileStyle } from "./style"
+import { canonicalText, inStoredEndings, recordStyle, styleOf } from "./style"
 import { transplantContent } from "./transplant"
 
 export class CaptureBaselineError extends Error {
@@ -30,8 +32,11 @@ export function captureItem(
   workingText: string,
   commitMessage?: string,
 ): Uint8Array | null {
+  // Content is compared canonically (LF, no BOM); the file's own style is recorded beside it (style.ts).
+  const working = canonicalText(workingText)
+  const style = styleOf(workingText)
   const current = isCurrentFrontier(doc, baseFrontier)
-  const merged = current ? null : mergeOntoCurrent(doc, baseText, baseFrontier, workingText)
+  const merged = current ? null : mergeOntoCurrent(doc, baseText, baseFrontier, working, style.eol)
   if (!current && merged === null) return null
   const target = doc.fork()
   try {
@@ -39,13 +44,14 @@ export function captureItem(
     target.setRecordTimestamp(false)
     if (merged === null) {
       // Baseline is the current state: the diff applies directly, no rebase needed.
-      if (renderDocContent(target) !== baseText) {
+      if (!isRenderOf(target, baseText)) {
         throw new CaptureBaselineError("captureItem: baseText is not the item's render at baseFrontier")
       }
-      applyWorkingText(target, workingText)
+      applyWorkingText(target, working, style.eol)
     } else {
       transplantContent(target, merged)
     }
+    recordStyle(target, style)
     target.commit(commitMessage === undefined ? undefined : { message: commitMessage })
     const from = doc.oplogVersion()
     if (target.oplogVersion().compare(from) === 0) return null
@@ -68,14 +74,15 @@ function mergeOntoCurrent(
   baseText: string,
   baseFrontier: ItemFrontier,
   workingText: string,
+  writerEol: FileStyle["eol"],
 ): LoroDoc | null {
   const scratch = doc.forkAt(baseFrontier)
   try {
     scratch.setRecordTimestamp(false)
-    if (renderDocContent(scratch) !== baseText) {
+    if (!isRenderOf(scratch, baseText)) {
       throw new CaptureBaselineError("captureItem: baseText is not the item's render at baseFrontier")
     }
-    applyWorkingText(scratch, workingText)
+    applyWorkingText(scratch, workingText, writerEol)
     scratch.commit()
     const from = scratch.frontiersToVV(baseFrontier)
     if (scratch.oplogVersion().compare(from) === 0) return null
@@ -88,10 +95,15 @@ function mergeOntoCurrent(
   }
 }
 
+// The baseline is usually the file this device wrote, in the recorded style: compared as content (rule 1).
+function isRenderOf(doc: LoroDoc, baseText: string): boolean {
+  return canonicalText(renderDocContent(doc)) === canonicalText(baseText)
+}
+
 const NONE: ReadonlySet<string> = new Set()
 
 // The fork is the user's own view (their baseline), so every tag in it is seen: nothing is unseen.
-function applyWorkingText(fork: LoroDoc, workingText: string): void {
+function applyWorkingText(fork: LoroDoc, workingText: string, writerEol: FileStyle["eol"]): void {
   const parsed = splitItem(workingText)
   const history = analyzeHistory(fork)
   const wanted = new Map<string, FmValue>()
@@ -106,7 +118,7 @@ function applyWorkingText(fork: LoroDoc, workingText: string): void {
     }
   }
   // The body never carries the BOM, frontmatter or not: it is an encoding marker (review d58391c9b3).
-  const bodyTarget = parsed.body
   const bodyCurrent = fork.hasContainer("cid:root-body:Text") ? fork.getText("body").toString() : ""
+  const bodyTarget = inStoredEndings(bodyCurrent, parsed.body, writerEol)
   if (bodyCurrent !== bodyTarget) updateBodyText(fork.getText("body"), bodyTarget)
 }

@@ -3,15 +3,19 @@ import { describe, expect, test } from "bun:test"
 import { itemFrontier, renderForDisk, renderItem, splitItem } from "./index"
 import { captureCurrent, captureInto, newDoc } from "./test-support"
 
-// Lead r6 property: a second device writes a file another device edited. Invariants, per case:
-// (1) a BOM appears at most once, and only if the source had one; (2) every line the client writes
-// uses the file's dominant line ending (majority of its line breaks, ties to the first break);
-// (3) untouched bytes stay byte-exact (the body, the fences, the lines of untouched keys);
-// (4) writing again is idempotent and a recapture is a no-op.
+// Lead r6 property, under the recorded style (#15913): device A captures a file and an edit of it,
+// device B writes the item over its own copy (the same bytes, a Mac's LF copy without a BOM, or no
+// file). Invariants, per case: (1) the written file starts with exactly one BOM when the edit had
+// one, and holds no other; (2) a written file is never mixed: every line break is the edit's
+// dominant ending (majority of its line breaks, ties to the first break), and a file whose content
+// already equals the item stays byte-for-byte; (3) the content is the edit's, and the untouched
+// lines of B's own copy keep their bytes up to the line ending; (4) writing again is idempotent and
+// a recapture is a no-op.
 
 type Style = "lf" | "crlf" | "mixed"
 type Front = "valid" | "none" | "malformed" | "unclosed"
 type Op = "change" | "add" | "delete" | "untouched"
+type Receiver = "same" | "mac" | "none"
 
 const SEEDS_PER_CELL = 12
 
@@ -102,8 +106,23 @@ function keyOf(line: string): string | null {
   return m?.[1] ?? null
 }
 
-async function check(bom: boolean, style: Style, front: Front, op: Op, seed: number): Promise<string | null> {
+function canonical(text: string): string {
+  return text.replace(/^\ufeff/, "").replaceAll("\r\n", "\n")
+}
+
+function fieldsOf(text: string): string {
+  const entries = splitItem(canonical(text)).fm ?? []
+  return JSON.stringify(entries.map((entry) => JSON.stringify(entry)).sort())
+}
+
+function receiverCopy(disk: string, receiver: Receiver): string | null {
+  if (receiver === "none") return null
+  return receiver === "mac" ? canonical(disk) : disk
+}
+
+async function check(bom: boolean, style: Style, front: Front, op: Op, receiver: Receiver, seed: number) {
   const c = build(bom, style, front, op, prng(seed))
+  const own = receiverCopy(c.disk, receiver)
   const a = await newDoc("1")
   const b = await newDoc("2")
   try {
@@ -111,24 +130,22 @@ async function check(bom: boolean, style: Style, front: Front, op: Op, seed: num
     b.import(a.export({ mode: "update" }))
     captureInto(a, renderItem(a) ?? "", itemFrontier(a), c.working)
     b.import(a.export({ mode: "update" }))
-    const written = renderForDisk(b, c.disk) ?? ""
+    const written = renderForDisk(b, own) ?? ""
     const fail = (why: string) =>
-      `${why}: disk=${JSON.stringify(c.disk)} working=${JSON.stringify(c.working)} written=${JSON.stringify(written)}`
-    const boms = written.split("\ufeff").length - 1
-    if (boms !== (bom ? 1 : 0) || (bom && !written.startsWith("\ufeff"))) return fail(`(1) ${boms} BOMs`)
-    if (splitItem(written).body !== splitItem(c.working).body) return fail("(3) body bytes differ")
-    if (op === "untouched" && written !== c.disk) return fail("(3) untouched file rewritten")
-    const eol = dominant(c.disk.replace(/^\ufeff/, ""))
-    const diskHeader = linesOf(headerRegion(c.disk))
-    const writtenHeader = linesOf(headerRegion(written))
-    for (const line of writtenHeader) {
-      if (!diskHeader.includes(line) && !line.endsWith(eol))
-        return fail(`(2) written line ${JSON.stringify(line)} not in the dominant style`)
-      if (line.endsWith("\r\n") === false && line.endsWith("\n") && eol === "\r\n" && !diskHeader.includes(line))
-        return fail("(2) mixed written line")
+      `${why}: own=${JSON.stringify(own)} working=${JSON.stringify(c.working)} written=${JSON.stringify(written)}`
+    if (written !== own) {
+      const boms = written.split("\ufeff").length - 1
+      if (boms !== (bom ? 1 : 0) || (bom && !written.startsWith("\ufeff"))) return fail(`(1) ${boms} BOMs`)
+      const eol = dominant(c.working.replace(/^\ufeff/, ""))
+      const crlf = (written.match(/\r\n/g) ?? []).length
+      const lf = (written.match(/\n/g) ?? []).length - crlf
+      if (eol === "\r\n" ? lf !== 0 : crlf !== 0) return fail("(2) a written file mixes line endings")
     }
-    if (splitItem(c.disk).fm !== null && splitItem(written).fm !== null) {
-      for (const line of diskHeader) {
+    if (splitItem(canonical(written)).body !== splitItem(canonical(c.working)).body) return fail("(3) body differs")
+    if (fieldsOf(written) !== fieldsOf(renderItem(b) ?? "")) return fail("(3) frontmatter differs from the item")
+    if (own !== null && splitItem(own).fm !== null && splitItem(written).fm !== null) {
+      const writtenHeader = linesOf(headerRegion(written)).map(canonical)
+      for (const line of linesOf(headerRegion(own)).map(canonical)) {
         const key = keyOf(line)
         const untouched = key === null ? line.startsWith("---") : !c.touchedKeys.has(key)
         if (untouched && !writtenHeader.includes(line)) return fail(`(3) untouched line ${JSON.stringify(line)} lost`)
@@ -143,20 +160,22 @@ async function check(bom: boolean, style: Style, front: Front, op: Op, seed: num
   }
 }
 
-describe("renderForDisk second-device property (lead r6 override)", () => {
-  test(`BOM x line ending x frontmatter shape x edit, ${SEEDS_PER_CELL} seeds per cell: invariants (1)-(4) hold`, async () => {
+describe("renderForDisk second-device property (lead r6 override, #15913 recorded style)", () => {
+  test(`BOM x line ending x frontmatter shape x edit x second device, ${SEEDS_PER_CELL} seeds per cell: invariants (1)-(4) hold`, async () => {
     const failures: string[] = []
     let cases = 0
     for (const bom of [false, true])
       for (const style of ["lf", "crlf", "mixed"] as const)
         for (const front of ["valid", "none", "malformed", "unclosed"] as const)
           for (const op of ["change", "add", "delete", "untouched"] as const)
-            for (let seed = 0; seed < SEEDS_PER_CELL; seed++) {
-              cases++
-              const failure = await check(bom, style, front, op, seed)
-              if (failure !== null) failures.push(`bom=${bom} ${style} ${front} ${op} seed=${seed}: ${failure}`)
-            }
-    expect(cases).toBe(2 * 3 * 4 * 4 * SEEDS_PER_CELL)
+            for (const receiver of ["same", "mac", "none"] as const)
+              for (let seed = 0; seed < SEEDS_PER_CELL; seed++) {
+                cases++
+                const failure = await check(bom, style, front, op, receiver, seed)
+                if (failure !== null)
+                  failures.push(`bom=${bom} ${style} ${front} ${op} ${receiver} seed=${seed}: ${failure}`)
+              }
+    expect(cases).toBe(2 * 3 * 4 * 4 * 3 * SEEDS_PER_CELL)
     expect(failures.slice(0, 12), `${failures.length} of ${cases} cases fail`).toEqual([])
   }, 120000)
 })
