@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { createInstalledEngineReader, installedEngineFromVersionText } from "./installed-engine"
 import { INSTALLED_LAUNCHER_ENV } from "./installed-launcher-env"
 
-const LAUNCHER = "/opt/omo/bin/omo"
+const LAUNCHER = "/opt/installed/omo-launcher"
 
 describe("installedEngineFromVersionText reads the engine an installed omo names in `omo --version`", () => {
   test.each([
