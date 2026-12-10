@@ -85,7 +85,9 @@ export class RpcProcessRunner {
     this.terminateChild = options.terminateChild
     this.spawnChild =
       options.spawnChild ?? ((descriptor) => defaultSpawnChild(descriptor, options.spawnProcess ?? spawn))
-    this.buildSpawn = options.buildSpawn ?? ((spec) => buildRpcSpawn(spec))
+    // Spawn diagnostics (a rejected launch candidate, a dropped --spawned-by, #11352) reach this runner's warning sink.
+    this.buildSpawn =
+      options.buildSpawn ?? ((spec) => buildRpcSpawn(spec, { onWarning: (message) => this.onWarning(message) }))
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.onMalformedLine = options.onMalformedLine
     this.now = options.now ?? Date.now
