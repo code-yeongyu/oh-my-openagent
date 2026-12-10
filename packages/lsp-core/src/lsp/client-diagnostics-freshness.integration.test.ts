@@ -73,7 +73,7 @@ describe("LspClient diagnostics freshness", () => {
     expect(result.items).toEqual([diagnostic("post-generation-versionless")])
   })
 
-  it("#given only a pre-generation versionless publish #when a newer local version asks for diagnostics #then the stale versionless publish is ignored and the request does not resolve clean", async () => {
+  it("#given only a pre-generation versionless publish #when a newer local version asks for diagnostics and the server stays silent #then the last publish is returned marked unconfirmed, never as clean or current", async () => {
     const clock = new ControlledClock()
     const context = await harness.makeClient(
       {
@@ -107,11 +107,14 @@ describe("LspClient diagnostics freshness", () => {
     clock.advanceBy(300)
     const result = await pending
 
-    expect(result.items).toEqual([])
-    expect(result.transientError?.kind).toBe("freshness_timeout")
+    // #9271: a push-only server may skip republishing an unchanged result after an edit, so its silence is not a
+    // failure. The answer is its last published diagnostics, flagged as unconfirmed for the current edit.
+    expect(result.items).toEqual([diagnostic("pre-generation-versionless")])
+    expect(result.unconfirmed?.kind).toBe("not_republished")
+    expect(result.transientError).toBeUndefined()
   })
 
-  it("#given stale and future publish versions #when diagnostics target the current version #then neither stale nor future diagnostics satisfy the request", async () => {
+  it("#given stale and future publish versions #when diagnostics target the current version #then a stale publish is returned only as unconfirmed and a future one never satisfies the request", async () => {
     const staleClock = new ControlledClock()
     const stale = await harness.makeClient(
       {
@@ -141,8 +144,9 @@ describe("LspClient diagnostics freshness", () => {
     staleClock.advanceBy(100)
     const staleResult = await stalePending
 
-    expect(staleResult.items).toEqual([])
-    expect(staleResult.transientError?.kind).toBe("freshness_timeout")
+    expect(staleResult.items).toEqual([diagnostic("stale")])
+    expect(staleResult.unconfirmed?.kind).toBe("not_republished")
+    expect(staleResult.transientError).toBeUndefined()
 
     await harness.cleanup()
 

@@ -50,6 +50,11 @@ export interface DocumentVersionFailure {
   readonly message: string
 }
 
+export interface PreviousPublishedDiagnostics {
+  readonly diagnostics: readonly Diagnostic[]
+  readonly version?: number
+}
+
 export interface DiagnosticSnapshot {
   readonly path: string
   readonly uri: string
@@ -231,6 +236,23 @@ export class WorkspaceDocumentState {
     const readyAt = publish.arrivedAt + this.versionlessPublishQuiescenceMs
     const waitMs = Math.max(0, readyAt - this.now())
     return waitMs === 0 ? { status: "ready", diagnostics: publish.diagnostics } : { status: "wait", waitMs }
+  }
+
+  /**
+   * What the server last published for an EARLIER state of this document (#9271). The LSP spec asks a push-only
+   * server to push when it recomputes, not to repeat an unchanged result, so after an edit that leaves its
+   * diagnostics as they were it may stay silent; once the freshness window closes this is its latest word on the
+   * file. A publish for a later version than the snapshot is never returned.
+   */
+  previousPublish(snapshot: DiagnosticSnapshot): PreviousPublishedDiagnostics | null {
+    const publish = this.openByUri.get(normalizeDocumentUri(snapshot.uri))?.lastPublish
+    if (!publish) return null
+    if (publish.version !== undefined) {
+      return publish.version < snapshot.version ? { diagnostics: publish.diagnostics, version: publish.version } : null
+    }
+    return publish.documentGenerationAtArrival < snapshot.documentGeneration
+      ? { diagnostics: publish.diagnostics }
+      : null
   }
 
   waitForDiagnosticsActivity(snapshot: DiagnosticSnapshot, timeoutMs: number): Promise<void> {
