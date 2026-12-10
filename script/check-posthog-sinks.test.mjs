@@ -112,6 +112,10 @@ test("scan scope excludes tests, vendored trees, and generated copies but includ
     "fixtures/sink.ts",
     "packages/account-core/src/account-home.fixture.ts",
     "test-support/posthog-test-guard.ts",
+    // Policy files describe the key shape; the secret scanner's rules name the public project token (#16167).
+    "script/check-posthog-sinks.mjs",
+    "script/posthog-sink-allowlist.mjs",
+    ".gitleaks.toml",
   ]) {
     assert.equal(isSource(file), false, file)
   }
