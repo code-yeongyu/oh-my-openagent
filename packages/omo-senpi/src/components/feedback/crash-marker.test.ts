@@ -33,7 +33,10 @@ async function untilListed(stdout: ReadableStream<Uint8Array>, pid: number): Pro
   const decoder = new TextDecoder()
   let text = ""
   const deadline = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error(`launch ${pid} never listed the markers in ${BARRIER_TIMEOUT_MS} ms`)), BARRIER_TIMEOUT_MS).unref(),
+    setTimeout(
+      () => reject(new Error(`launch ${pid} never listed the markers in ${BARRIER_TIMEOUT_MS} ms`)),
+      BARRIER_TIMEOUT_MS,
+    ).unref(),
   )
   while (!text.includes("listed\n")) {
     const chunk = await Promise.race([reader.read(), deadline])
@@ -61,7 +64,11 @@ describe("crash markers", () => {
 
     const launches = [5001, 5002].map((pid) => ({
       pid,
-      child: Bun.spawn([process.execPath, script, stateDir, String(pid)], { stdin: "pipe", stdout: "pipe", stderr: "pipe" }),
+      child: Bun.spawn([process.execPath, script, stateDir, String(pid)], {
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
     }))
     const rest = await Promise.all(launches.map(({ pid, child }) => untilListed(child.stdout, pid)))
     for (const { child } of launches) {
@@ -70,7 +77,10 @@ describe("crash markers", () => {
     }
     const outputs = await Promise.all(rest.map((read) => read()))
     const codes = await Promise.all(
-      launches.map(async ({ child }) => ({ code: await child.exited, stderr: await new Response(child.stderr).text() })),
+      launches.map(async ({ child }) => ({
+        code: await child.exited,
+        stderr: await new Response(child.stderr).text(),
+      })),
     )
 
     expect(codes).toEqual([
