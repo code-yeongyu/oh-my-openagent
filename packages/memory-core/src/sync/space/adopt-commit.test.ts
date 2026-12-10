@@ -278,7 +278,12 @@ test("M2 end to end: a BOM main and a BOM side are adopted, and the main is writ
     const working = applyStyle(plan.workingText, styleOf(main))
     const update = commitAdoption(doc, base, itemFrontier(doc), working, plan.extraRegisterValues)
     if (update !== null) doc.import(update)
-    expect(renderForDisk(doc, main)).toBe('\uFEFF---\ntitle: "A / B"\n---\nbody\n')
+    const adopted = '\uFEFF---\ntitle: "A / B"\n---\nbody\n'
+    expect(renderForDisk(doc, main)).toBe(adopted)
+    // The BOM comes from the style recorded with the adoption, not from the copy being written over:
+    // a device with no file, or with a copy without a BOM, writes it too.
+    expect(renderForDisk(doc, null)).toBe(adopted)
+    expect(renderForDisk(doc, "---\ntitle: A\n---\nbody\n")).toBe(adopted)
   } finally {
     doc.free()
   }

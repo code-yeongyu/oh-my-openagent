@@ -3,11 +3,12 @@
 // the raw file, keys through clearKey/applyKey, the body written through updateBodyText exactly as the
 // file holds it: no canonicalization and no style record), and its write is dev's renderForDisk for
 // files without comments or custom quoting (the only kind these tests use): a file whose typed model and
-// raw body equal the item's is kept byte-for-byte; otherwise the canonical frontmatter is written in the
+// raw body equal the item's (frontmatter compared as dev's field map, a set as a set) is kept byte-for-byte; otherwise the canonical frontmatter is written in the
 // disk file's dominant ending with its BOM, followed by the body as stored. It never reads `style`.
 
 import type { LoroDoc } from "../../crdt/loro-runtime"
 
+import type { FmValue } from "./frontmatter"
 import { splitHeader, splitItem, withoutBom } from "./frontmatter"
 import { analyzeHistory } from "./history"
 import { applyKey, clearKey } from "./key-writers"
@@ -58,8 +59,19 @@ export function legacyWrite(doc: LoroDoc, disk: string | null): string {
   return `${bom}---${eol}${parts.header.replaceAll("\n", eol)}${eol}---${eol}${parts.body}`
 }
 
+// dev's modelOf/sameModel: the raw body (no canonicalization), the frontmatter as a key -> value map.
 function sameRawModel(a: string, b: string): boolean {
   const pa = splitItem(a)
   const pb = splitItem(b)
-  return pa.body === pb.body && JSON.stringify(pa.fm) === JSON.stringify(pb.fm)
+  const fa = fieldMap(pa.fm)
+  const fb = fieldMap(pb.fm)
+  return pa.body === pb.body && fa.size === fb.size && [...fa].every(([key, value]) => fb.get(key) === value)
+}
+
+function fieldMap(entries: ReturnType<typeof splitItem>["fm"]): Map<string, string> {
+  return new Map((entries ?? []).map(({ key, value }) => [key, fieldKey(value)]))
+}
+
+function fieldKey(value: FmValue): string {
+  return value.kind === "set" ? JSON.stringify(["set", [...value.elements].sort()]) : JSON.stringify(value)
 }

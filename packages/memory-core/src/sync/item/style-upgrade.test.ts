@@ -71,6 +71,10 @@ class Upgraded {
     return update
   }
 
+  free(): void {
+    this.doc.free()
+  }
+
   async write(text?: string): Promise<void> {
     this.file = text ?? renderForDisk(this.doc, this.file)
     if (this.file === null) return
@@ -84,48 +88,54 @@ describe("upgrading devices that hold an item written by an older engine", () =>
     await withDevices(2, async ([da, db]) => {
       if (da === undefined || db === undefined) throw new Error("no devices")
       const older = await newDoc("9")
-      legacyCapture(older, FILE)
-      const [a, b] = [await Upgraded.open(da), await Upgraded.open(db)]
-      for (const device of [a, b]) device.doc.import(older.export({ mode: "update" }))
-      await a.write(FILE)
-      await b.write(legacyWrite(b.doc, null))
-      const files = [a.file, b.file]
+      const a = await Upgraded.open(da)
+      const b = await Upgraded.open(db)
+      try {
+        legacyCapture(older, FILE)
+        for (const device of [a, b]) device.doc.import(older.export({ mode: "update" }))
+        await a.write(FILE)
+        await b.write(legacyWrite(b.doc, null))
+        const files = [a.file, b.file]
 
-      for (const device of [a, b]) {
-        const frontier = itemFrontier(device.doc)
-        expect(await device.capture()).toBeNull()
-        const forced = await captureOnDevice(
-          device === a ? da : db,
-          KEY,
-          device.doc,
-          renderDocContent(device.doc),
-          itemFrontier(device.doc),
-          device.file ?? "",
-        )
-        expect(forced).toBeNull()
-        expect(itemFrontier(device.doc)).toEqual(frontier)
-        expect(renderForDisk(device.doc, device.file)).toBe(device.file)
+        for (const device of [a, b]) {
+          const frontier = itemFrontier(device.doc)
+          expect(await device.capture()).toBeNull()
+          const forced = await captureOnDevice(
+            device === a ? da : db,
+            KEY,
+            device.doc,
+            renderDocContent(device.doc),
+            itemFrontier(device.doc),
+            device.file ?? "",
+          )
+          expect(forced).toBeNull()
+          expect(itemFrontier(device.doc)).toEqual(frontier)
+          expect(renderForDisk(device.doc, device.file)).toBe(device.file)
+        }
+        expect([a.file, b.file]).toEqual(files)
+
+        a.file = FILE.replace("line 03 of the note", "line 03 edited on a")
+        const fromA = await a.capture()
+        if (fromA === null) throw new Error("the edit made no update")
+        expect(opsIn(b.doc, fromA)).toBeLessThan(80)
+        b.doc.import(fromA)
+        b.file = `${b.file ?? ""}a line b appended\r\n`
+        const fromB = await b.capture()
+        if (fromB === null) throw new Error("the append made no update")
+        expect(opsIn(a.doc, fromB)).toBeLessThan(80)
+        a.doc.import(fromB)
+        await a.write()
+        await b.write()
+        expect(a.file).toBe(b.file)
+        expectEachLineOnce(a.file ?? "")
+        expect(bodyLines(a.file ?? "")).toContain("line 03 edited on a")
+        expect(bodyLines(a.file ?? "")).toContain("a line b appended")
+        expect(bodyLines(a.file ?? "")).toHaveLength(LINES.length + 1)
+      } finally {
+        a.free()
+        b.free()
+        older.free()
       }
-      expect([a.file, b.file]).toEqual(files)
-
-      a.file = FILE.replace("line 03 of the note", "line 03 edited on a")
-      const fromA = await a.capture()
-      if (fromA === null) throw new Error("the edit made no update")
-      expect(opsIn(b.doc, fromA)).toBeLessThan(80)
-      b.doc.import(fromA)
-      b.file = `${b.file ?? ""}a line b appended\r\n`
-      const fromB = await b.capture()
-      if (fromB === null) throw new Error("the append made no update")
-      expect(opsIn(a.doc, fromB)).toBeLessThan(80)
-      a.doc.import(fromB)
-      await a.write()
-      await b.write()
-      expect(a.file).toBe(b.file)
-      expectEachLineOnce(a.file ?? "")
-      expect(bodyLines(a.file ?? "")).toContain("line 03 edited on a")
-      expect(bodyLines(a.file ?? "")).toContain("a line b appended")
-      expect(bodyLines(a.file ?? "")).toHaveLength(LINES.length + 1)
-      older.free()
     })
   })
 })
@@ -136,53 +146,57 @@ describe("one upgraded device and one device on the older build edit the same CR
       if (dn === undefined) throw new Error("no device")
       const upgraded = await Upgraded.open(dn)
       const older = await newDoc("9")
-      let olderFile = FILE
-      const send = (from: LoroDoc, to: LoroDoc) => to.import(from.export({ mode: "update" }))
+      try {
+        let olderFile = FILE
+        const send = (from: LoroDoc, to: LoroDoc) => to.import(from.export({ mode: "update" }))
 
-      const created = legacyCapture(older, olderFile)
-      expect(created).not.toBeNull()
-      send(older, upgraded.doc)
-      await upgraded.write()
+        const created = legacyCapture(older, olderFile)
+        expect(created).not.toBeNull()
+        send(older, upgraded.doc)
+        await upgraded.write()
 
-      // A cycle with no edit: neither side writes a version.
-      expect(await upgraded.capture()).toBeNull()
-      expect(legacyCapture(older, olderFile)).toBeNull()
+        // A cycle with no edit: neither side writes a version.
+        expect(await upgraded.capture()).toBeNull()
+        expect(legacyCapture(older, olderFile)).toBeNull()
 
-      upgraded.file = `${upgraded.file ?? ""}written on the upgraded device\r\n`
-      const fromNew = await upgraded.capture()
-      if (fromNew === null) throw new Error("the upgraded edit made no update")
-      expect(opsIn(older, fromNew)).toBeLessThan(80)
-      send(upgraded.doc, older)
-      olderFile = legacyWrite(older, olderFile)
-      expectEachLineOnce(olderFile)
+        upgraded.file = `${upgraded.file ?? ""}written on the upgraded device\r\n`
+        const fromNew = await upgraded.capture()
+        if (fromNew === null) throw new Error("the upgraded edit made no update")
+        expect(opsIn(older, fromNew)).toBeLessThan(80)
+        send(upgraded.doc, older)
+        olderFile = legacyWrite(older, olderFile)
+        expectEachLineOnce(olderFile)
 
-      // Concurrent edits: the older device changes line 01, the upgraded one line 15.
-      const fromOld = legacyCapture(
-        older,
-        olderFile.replace("line 01 of the note", "line 01 edited on the older build"),
-      )
-      upgraded.file = (upgraded.file ?? "").replace("line 15 of the note", "line 15 edited on the upgraded device")
-      const concurrent = await upgraded.capture()
-      if (fromOld === null || concurrent === null) throw new Error("an edit made no update")
-      expect(opsIn(upgraded.doc, fromOld)).toBeLessThan(80)
-      expect(opsIn(older, concurrent)).toBeLessThan(80)
-      send(older, upgraded.doc)
-      send(upgraded.doc, older)
-      await upgraded.write()
-      olderFile = legacyWrite(older, olderFile.replace("line 01 of the note", "line 01 edited on the older build"))
+        // Concurrent edits: the older device changes line 01, the upgraded one line 15.
+        const fromOld = legacyCapture(
+          older,
+          olderFile.replace("line 01 of the note", "line 01 edited on the older build"),
+        )
+        upgraded.file = (upgraded.file ?? "").replace("line 15 of the note", "line 15 edited on the upgraded device")
+        const concurrent = await upgraded.capture()
+        if (fromOld === null || concurrent === null) throw new Error("an edit made no update")
+        expect(opsIn(upgraded.doc, fromOld)).toBeLessThan(80)
+        expect(opsIn(older, concurrent)).toBeLessThan(80)
+        send(older, upgraded.doc)
+        send(upgraded.doc, older)
+        await upgraded.write()
+        olderFile = legacyWrite(older, olderFile.replace("line 01 of the note", "line 01 edited on the older build"))
 
-      for (const text of [upgraded.file ?? "", olderFile]) {
-        expectEachLineOnce(text)
-        expect(bodyLines(text)).toContain("line 01 edited on the older build")
-        expect(bodyLines(text)).toContain("line 15 edited on the upgraded device")
-        expect(bodyLines(text)).toHaveLength(LINES.length + 1)
+        for (const text of [upgraded.file ?? "", olderFile]) {
+          expectEachLineOnce(text)
+          expect(bodyLines(text)).toContain("line 01 edited on the older build")
+          expect(bodyLines(text)).toContain("line 15 edited on the upgraded device")
+          expect(bodyLines(text)).toHaveLength(LINES.length + 1)
+        }
+        expect(olderFile).toBe(upgraded.file)
+
+        // A further cycle with no edit: no ping-pong of versions in either direction.
+        expect(await upgraded.capture()).toBeNull()
+        expect(legacyCapture(older, olderFile)).toBeNull()
+      } finally {
+        upgraded.free()
+        older.free()
       }
-      expect(olderFile).toBe(upgraded.file)
-
-      // A further cycle with no edit: no ping-pong of versions in either direction.
-      expect(await upgraded.capture()).toBeNull()
-      expect(legacyCapture(older, olderFile)).toBeNull()
-      older.free()
     })
   })
 })

@@ -4,6 +4,7 @@ import { parse } from "yaml"
 
 import type { LoroDoc } from "../../crdt/loro-runtime"
 import { itemFrontier, renderItem } from "./index"
+import { applyStyle, styleOf as recordedStyleOf } from "./style"
 import { captureInto, newDoc } from "./test-support"
 
 export function headerOf(text: string): unknown {
@@ -16,10 +17,10 @@ export function styleOf(text: string): "crlf" | "lf" | "mixed" {
   return crlf > 0 && lf > 0 ? "mixed" : crlf > 0 ? "crlf" : "lf"
 }
 
-// The second device holds the file in its recorded style (#15913), so its user edits it in that style.
+// The second device holds the file in its recorded style (#15913), so its user edits it in that style:
+// the style capture records for `disk` (its dominant ending, its BOM).
 function inStyleOf(disk: string, text: string): string {
-  const lf = text.replace(/^\ufeff/, "").replaceAll("\r\n", "\n")
-  return `${disk.startsWith("\ufeff") ? "\ufeff" : ""}${disk.includes("\r\n") ? lf.replaceAll("\n", "\r\n") : lf}`
+  return applyStyle(text, recordedStyleOf(disk))
 }
 
 export async function syncedEdit(disk: string, edit: (rendered: string) => string): Promise<LoroDoc> {

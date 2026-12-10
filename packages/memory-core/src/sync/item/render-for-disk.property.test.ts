@@ -17,7 +17,7 @@ type Front = "valid" | "none" | "malformed" | "unclosed"
 type Op = "change" | "add" | "delete" | "untouched"
 type Receiver = "same" | "mac" | "none"
 
-const SEEDS_PER_CELL = 4
+const SEEDS_PER_CELL = 12
 
 function prng(seed: number): () => number {
   let state = seed * 2654435761 + 1
