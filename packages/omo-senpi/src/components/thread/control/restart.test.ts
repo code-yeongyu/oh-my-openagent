@@ -1,7 +1,7 @@
 // #15901: thread_restart moves a live thread onto the engine installed on its device, keeping its id, its transcript
 // and the messages its gateway holds; a running turn refuses it unless interrupt stops the turn first, and a thread an
 // interactive terminal holds is refused naming that terminal.
-import { writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
@@ -37,10 +37,12 @@ function restartable(session: ThreadHostSession, options: { readonly opened?: st
     installedEngineVersion: async () => INSTALLED,
     openedEngineVersion: options.opened ?? INSTALLED,
   })
-  writeFileSync(
-    join(fixture.agentDir, "dur-local.jsonl"),
-    `${JSON.stringify({ type: "session", version: 3, id: "dur-local", cwd: process.cwd() })}\n`,
-  )
+  const header = `${JSON.stringify({ type: "session", version: 3, id: "dur-local", cwd: process.cwd() })}\n`
+  writeFileSync(join(fixture.agentDir, "dur-local.jsonl"), header)
+  // Where the engine keeps it, `sessions/<workspace>/<timestamp>_<id>.jsonl`: the SDK finds a session file only there.
+  const workspace = join(fixture.agentDir, "sessions", "--work--")
+  mkdirSync(workspace, { recursive: true })
+  writeFileSync(join(workspace, "2026-12-10T00-00-00-000Z_dur-local.jsonl"), header)
   return fixture
 }
 
