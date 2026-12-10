@@ -1396,6 +1396,7 @@ jobs:
           path: |
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.json
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.junit.xml
+            ${{ runner.temp }}/omo-runtime-fallback-failures/**
           if-no-files-found: warn
           overwrite: false
 

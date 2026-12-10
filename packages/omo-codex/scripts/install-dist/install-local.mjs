@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:02630e7445a31b0a6311a47b53bbdd68e8bc5d2f6e7101ad2f5b8ae1288e4b1b:b4475764a0d5d231f7f33d5ec85e13901297f561f04dba033b74825e12099da4
+// omo-codex-install:198075d9d4d320af1113592ae8ae8492f3cd2c28668b1ef4bf07fd584dd9b38e:2f1cee76a3cfd40d210b9ff7ae279540e9860e5acf0daad3eb1c71ad3aa1c5c2
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19899,8 +19899,9 @@ function hasCommandShimHeader(content) {
 `, 2)[1]?.trimEnd() === COMMAND_SHIM_MARKER;
 }
 function windowsNodeDiscoveryLines() {
+  const skip = "if not defined OMO_NODE_BINARY goto omo_node_from_path";
   return [
-    "setlocal EnableExtensions EnableDelayedExpansion",
+    "setlocal EnableExtensions DisableDelayedExpansion",
     'set "OMO_NODE_BINARY="',
     'set "OMO_NODE_REPL_NODE_PATH=%NODE_REPL_NODE_PATH%"',
     'if exist "%CODEX_HOME%\\config.toml" (',
@@ -19908,14 +19909,17 @@ function windowsNodeDiscoveryLines() {
     '    set "OMO_NODE_REPL_NODE_PATH=%%B"',
     "  )",
     ")",
-    "if defined OMO_NODE_REPL_NODE_PATH (",
-    '  set "OMO_NODE_BINARY=!OMO_NODE_REPL_NODE_PATH!"',
-    '  for /f "tokens=* delims= " %%N in ("!OMO_NODE_BINARY!") do set "OMO_NODE_BINARY=%%N"',
-    `  if "!OMO_NODE_BINARY:~0,1!"=="'" set "OMO_NODE_BINARY=!OMO_NODE_BINARY:~1!"`,
-    `  if "!OMO_NODE_BINARY:~-1!"=="'" set "OMO_NODE_BINARY=!OMO_NODE_BINARY:~0,-1!"`,
-    '  set "OMO_NODE_BINARY=!OMO_NODE_BINARY:"=!"',
-    '  if defined OMO_NODE_BINARY if not exist "!OMO_NODE_BINARY!" set "OMO_NODE_BINARY="',
-    ")",
+    "if not defined OMO_NODE_REPL_NODE_PATH goto omo_node_from_path",
+    'set "OMO_NODE_BINARY=%OMO_NODE_REPL_NODE_PATH:"=%"',
+    skip,
+    'for /f "tokens=* delims= " %%N in ("%OMO_NODE_BINARY%") do set "OMO_NODE_BINARY=%%N"',
+    skip,
+    `if "%OMO_NODE_BINARY:~0,1%"=="'" set "OMO_NODE_BINARY=%OMO_NODE_BINARY:~1%"`,
+    skip,
+    `if "%OMO_NODE_BINARY:~-1%"=="'" set "OMO_NODE_BINARY=%OMO_NODE_BINARY:~0,-1%"`,
+    skip,
+    'if not exist "%OMO_NODE_BINARY%" set "OMO_NODE_BINARY="',
+    ":omo_node_from_path",
     'if not defined OMO_NODE_BINARY where node >nul 2>nul && set "OMO_NODE_BINARY=node"'
   ];
 }
@@ -20219,22 +20223,12 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     `set "OMO_INVOCATION_NAME=${binName}"`,
     'set "OMO_EDITION=codex"',
     ...windowsNodeDiscoveryLines(),
-    `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" (`,
-    "  shift /1",
-    `  "${ulwLoopBin}" ulw-loop %*`,
-    "  exit /b %ERRORLEVEL%",
-    ")",
-    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `  "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "  exit /b %ERRORLEVEL%",
-    ")",
+    `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" "${ulwLoopBin}" %*`,
+    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     'if not defined BUN_BINARY where bun >nul 2>nul && set "BUN_BINARY=bun"',
     'if not defined BUN_BINARY if exist "%USERPROFILE%\\.bun\\bin\\bun.exe" set "BUN_BINARY=%USERPROFILE%\\.bun\\bin\\bun.exe"',
+    `if not defined BUN_BINARY if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     "if not defined BUN_BINARY (",
-    `  if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `    "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "    exit /b %ERRORLEVEL%",
-    "  )",
     `  echo ${binName}: bun runtime not found, no Node runtime was discovered from NODE_REPL_NODE_PATH or PATH, or the node fallback CLI is missing at ${nodeCliPath}; install bun from https://bun.sh or rerun LazyCodex install from Codex Desktop 1>&2`,
     "  exit /b 127",
     ")",
@@ -20243,6 +20237,10 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     "  exit /b 1",
     ")",
     `"%BUN_BINARY%" "${cliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
+    ":omo_run_node_cli",
+    `"%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
     ""
   ].join(`\r
 `);
