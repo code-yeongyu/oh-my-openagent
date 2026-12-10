@@ -7,7 +7,8 @@ import { POSTHOG_SINK_ALLOWLIST, QUERY_ONLY_ALLOWLIST, GENERATED_FILES } from ".
 // Structural ratchet: a new sink fails; removing a sink requires removing its exemption.
 // Scan source, not bundles, tests/fixtures, declarations, or vendored/tool-state trees.
 export function isSource(path) {
-  if (!/\.(?:[cm]?[jt]sx?|rs|py|go)$/.test(path) || /\.d\.[cm]?ts$/.test(path)) return false
+  if (!/\.(?:[cm]?[jt]sx?|rs|py|go)$/.test(path) && !isConfig(path)) return false
+  if (/\.d\.[cm]?ts$/.test(path)) return false
   if (/\.(?:test|spec|test-support|fixture)\./.test(path)) return false
   if (
     path
@@ -36,14 +37,49 @@ export function isSource(path) {
   return !GENERATED_FILES.some((pattern) => pattern.test(path))
 }
 
-export function hasSink(source) {
+// Config files and env templates (JSON, YAML incl. workflows, TOML, .env, .dev.vars, shell, Dockerfile)
+// can carry a project key or ingest host but no client code.
+export function isConfig(path) {
   return (
+    /\.(?:json|jsonc|ya?ml|toml|tf|tfvars|ini|properties|sh|bash|zsh|ps1|cmd|bat)$/.test(path) ||
+    /(?:^|\/)(?:\.env(?:\.[\w.-]+)?|\.dev\.vars(?:\.[\w.-]+)?|(?:[\w.-]+\.)?(?:Dockerfile|Containerfile)[\w.-]*)$/.test(
+      path,
+    )
+  )
+}
+
+// Config may name any PostHog host: us., eu., app. and *.i. all accept captures.
+function configHasKeyOrHost(path, source) {
+  if (/\bphc_[a-zA-Z0-9_]+/.test(source) || /posthog\.com\b/i.test(source)) return true
+  if (!/\.jsonc?$/.test(path)) return hasKeyConfigName(source)
+  // In JSON a name is config only as an object key or a NAME=value (knip ignore lists name constants as values).
+  return [...source.matchAll(/"([^"\n]{1,200})"\s*:|(?<![\w-])([\w-]+)\s*=/g)].some(([, key, assigned]) =>
+    hasKeyConfigName(key ?? assigned ?? ""),
+  )
+}
+
+function hasKeyOrHost(source) {
+  return /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) || /\bphc_[a-zA-Z0-9_]+/.test(source)
+}
+
+// A name that sets a PostHog project key or ingest host (POSTHOG_KEY, POSTHOG_API_KEY, POSTHOG_HOST,
+// DEFAULT_POSTHOG_API_KEY, posthogHost, ...). Only the collector holds one. Read-only query
+// credentials (POSTHOG_PERSONAL_API_KEY, POSTHOG_API_HOST) are not capture config.
+export function hasKeyConfigName(source) {
+  return /(?:^|[^A-Za-z0-9])posthog[_-]?(?:(?:project|ingest|capture)[_-]?)?(?:(?:(?:api|write)[_-]?)?(?:key|token)|host(?:name)?|url)(?![A-Za-z0-9])/i.test(
+    source,
+  )
+}
+
+export function hasSink(source, path = "") {
+  if (isConfig(path)) return configHasKeyOrHost(path, source)
+  return (
+    hasKeyConfigName(source) ||
     /\b(?:from|import|require(?:\.resolve)?)\s*(?:\(\s*)?["'](?:posthog(?:-[\w-]+)?|@posthog\/[\w/-]+)(?:\/[^"']*)?["']/.test(
       source,
     ) ||
     /\bnew\s+PostHog\b/.test(source) ||
-    /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) ||
-    /\bphc_[a-zA-Z0-9_]+/.test(source) ||
+    hasKeyOrHost(source) ||
     /(?:["'`](?:https?:\/\/[^\s"'`]+)?|\})\/(?:batch|capture|i\/v0\/e|e)\/?(?=["'`?#])/.test(source) ||
     // Include the shared constructors so adapters cannot add a second native leg.
     /\bcreateTelemetryClient\s*\(|\bcreateDefaultPostHogTransport\b/.test(source)
@@ -59,7 +95,7 @@ export function evaluate(sources, allowlist = POSTHOG_SINK_ALLOWLIST, queries = 
   const sinks = new Set()
   const queryFiles = new Set()
   for (const { path, source } of sources) {
-    if (hasSink(source)) {
+    if (hasSink(source, path)) {
       sinks.add(path)
       if (!Object.hasOwn(allowlist, path)) failures.push("Unexpected PostHog sink: " + path)
     }
