@@ -4,6 +4,7 @@ import { allow, columns, type MatrixLine, NA, refuse } from "./types"
 const CONTROL = [
   "threads.resume",
   "threads.interrupt",
+  "threads.retract",
   "threads.close",
   "threads.setModel",
   "threads.setReasoning",
@@ -182,6 +183,21 @@ export const THREAD_LINES: readonly MatrixLine[] = [
       connector: refuse("sender_not_allowed", { change: "B5" }),
       service: refuse("sender_not_allowed", { note: "unreachable today" }),
     }),
+  },
+  {
+    section: "4.1",
+    capability: "List the agent harnesses this device can start a thread on (FAP `harnesses`)",
+    slug: "harnesses",
+    rows: ["threads.harnesses"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
+  },
+  {
+    section: "4.1",
+    capability:
+      "List the account's devices a thread can be created on (FAP `devices`): each by name, its state and whether it is this machine; no device id, address or host name",
+    slug: "devices",
+    rows: ["threads.devices"],
+    cells: columns({ people: allow(), session: refuse(), connector: refuse(), service: refuse() }),
   },
   {
     section: "4.1",

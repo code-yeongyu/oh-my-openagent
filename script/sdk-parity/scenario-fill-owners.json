@@ -33,14 +33,17 @@
     "sync.status": "A2b",
     "threads.archive": "T2",
     "threads.close": "T2",
+    "threads.devices": "FAP devices",
     "threads.extensions.sessionCall": "T1e",
     "threads.extensions.sessionOps": "T1e",
     "threads.handoff": "T2",
+    "threads.harnesses": "FAP harnesses",
     "threads.interrupt": "T2",
     "threads.list": "T2",
     "threads.read": "T2",
     "threads.rename": "T2",
     "threads.resume": "T1b",
+    "threads.retract": "T1b",
     "threads.setModel": "T2",
     "threads.setReasoning": "T2"
   }

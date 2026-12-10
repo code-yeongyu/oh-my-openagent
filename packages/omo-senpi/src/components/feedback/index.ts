@@ -4,7 +4,7 @@ import type { CredentialStore } from "@oh-my-opencode/account-core"
 import { deferUntilAfterFirstPaint } from "../../extension/startup-deferral"
 import type { OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import { createCrashMarker, isProcessAlive, type AbnormalExit, type CrashMarkerIo } from "./crash-marker"
 import type { FeedbackDraft, FeedbackKind, UploadRedactor } from "./draft"
 import {
@@ -82,7 +82,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
     register(pi, componentCtx) {
       const { logger } = componentCtx
       const env = options.env ?? process.env
-      const omoVersion = options.omoVersion ?? createOmoNativeProductConfig().packageVersion
+      const omoVersion = options.omoVersion ?? OMO_SENPI_VERSION
       const senpiVersion = options.senpiVersion ?? pi.hostVersion ?? "unknown"
       const stateDir = () => options.stateDir ?? join(resolveAgentHome({ env }), "omo-senpi")
       const crashMarker = createCrashMarker(stateDir, {

@@ -10,7 +10,7 @@ import { builtinModuleNames, digestSettingsFor, externalSpecifiers } from "./bui
 import { SDK_RUNTIME_FILES } from "./runtime-files.mjs"
 
 const { scriptDir, packageRoot, repoRoot } = extensionBuildPaths
-const buildScriptPath = fileURLToPath(new URL("./build-extension.mjs", import.meta.url))
+export const buildScriptPath = fileURLToPath(new URL("./build-extension.mjs", import.meta.url))
 
 export function resolveBunExecutable(platform = process.platform) {
   return platform === "win32" ? "bun.exe" : "bun"
@@ -29,6 +29,11 @@ const recipeFiles = [
   "runtime-files.mjs",
   "persona-artifacts.mjs",
 ]
+
+/** The build marker's settings for a file built with `externals`: the bundler settings and the recipe files' digest. */
+export async function buildSettingsFor(externals) {
+  return JSON.stringify([digestSettingsFor(externals, builtinModuleNames), await recipeDigest()])
+}
 
 async function recipeDigest() {
   const hash = createHash("sha256")
@@ -49,7 +54,7 @@ export async function buildEntry(
   output,
   buildDefines,
   externals = externalSpecifiers,
-  { assets = false, keepMetafile } = {},
+  { assets = false, keepMetafile, metafileOnly = false, minify = minifyBundle } = {},
 ) {
   await mkdir(dirname(output), { recursive: true })
   const metafile = `${output}.meta.json`
@@ -71,8 +76,13 @@ export async function buildEntry(
       ...Object.entries(buildDefines).flatMap(([name, value]) => ["--define", `${name}=${JSON.stringify(value)}`]),
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
+    if (metafileOnly) {
+      const metadata = JSON.parse(await readFile(metafile, "utf8"))
+      if (keepMetafile !== undefined) await copyFile(metafile, keepMetafile)
+      return Object.keys(metadata.inputs ?? {})
+    }
     await normalizeBuiltinImports(output, builtinModuleNames)
-    await minifyBundle(
+    await minify(
       output,
       entry === threadSdkEntryPath || SDK_RUNTIME_FILES.some((row) => resolve(packageRoot, row.entry) === entry),
     )
@@ -82,7 +92,7 @@ export async function buildEntry(
       metafile,
       buildDefines,
       repoRoot,
-      buildSettings: JSON.stringify([digestSettingsFor(externals, builtinModuleNames), await recipeDigest()]),
+      buildSettings: await buildSettingsFor(externals),
       buildScriptPath,
     })
     // Kept only for a build that succeeded, so a failed build's own error is what the caller sees.
