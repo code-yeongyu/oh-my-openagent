@@ -75,10 +75,11 @@ const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
 const packageVersion = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")).version
 
 // Runs a probe as a plain node script (`--input-type=module -e`) or as a bun process, the way an eval cell runs one.
-// A probe is a child process the test waits on: it gets its own bound inside the test's budget, so a probe that never exits
-// is killed and reported with the last thing it printed instead of leaving a running child behind a test timeout.
+// A probe is a child process the test waits on: it gets its own deadline inside the test's budget, so a probe that never
+// exits is killed and reported with the last thing it printed instead of leaving a running child behind a test timeout.
+// The deadline is a signal, so a test can fire it on what the probe printed (`onStdout`) rather than on a clock (#16479).
 const PROBE_BOUND_MS = TEST_BUDGET_MS - 15_000
-const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
+const runProbe = async (runtime, probe, { deadline = AbortSignal.timeout(PROBE_BOUND_MS), onStdout } = {}) => {
   const child = spawn(runtime, runtime === "node" ? ["--input-type=module", "-e", probe] : ["-e", probe], {
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -86,22 +87,25 @@ const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
   let stderr = ""
   child.stdout.on("data", (chunk) => {
     stdout += chunk
+    onStdout?.(stdout)
   })
   child.stderr.on("data", (chunk) => {
     stderr += chunk
   })
   const closed = new Promise((resolve) => child.once("close", resolve))
-  let timer
+  let onDeadline
   const exceeded = new Promise((resolve) => {
-    timer = setTimeout(() => resolve("exceeded"), boundMs)
+    onDeadline = () => resolve("exceeded")
+    if (deadline.aborted) onDeadline()
+    else deadline.addEventListener("abort", onDeadline, { once: true })
   })
   const outcome = await Promise.race([closed, exceeded])
-  clearTimeout(timer)
+  deadline.removeEventListener("abort", onDeadline)
   if (outcome === "exceeded") {
     child.kill("SIGKILL")
     await closed
     const step = stdout.trim().split("\n").at(-1) ?? ""
-    throw new Error(`probe exceeded ${boundMs} ms at step ${JSON.stringify(step)}`)
+    throw new Error(`probe passed its deadline at step ${JSON.stringify(step)}`)
   }
   return { exitCode: outcome, stderr: unexpectedStderr(stderr), stdout: stdout.trim() }
 }
@@ -1183,21 +1187,40 @@ describe("a probe that never exits", () => {
       }
     }
     let pid
-    // Time is the behaviour under test: the probe's own deadline is tiny, and the test waits at most a few times longer, so
-    // a probe that is never killed fails here by assertion, not by hanging until an outer timeout.
+    // #16479: a 200 ms clock started at spawn raced a cold node start on a loaded runner and fired before step one was
+    // printed. The deadline now fires on the event the test is about: the probe printed its first step and then hangs.
+    // Two clocks remain, both bounds on a failure rather than the event: a probe that never prints step one is stopped
+    // after STEP_ONE_BOUND_MS (and fails the step assertion), and a probe still running KILL_BOUND_MS after its deadline
+    // fails here by assertion instead of hanging until the test timeout.
+    const STEP_ONE_BOUND_MS = 30_000
+    const KILL_BOUND_MS = 5_000
+    const stepOne = `step one ${marker}`
+    const printedStepOne = new AbortController()
+    const deadline = AbortSignal.any([printedStepOne.signal, AbortSignal.timeout(STEP_ONE_BOUND_MS)])
     let stop
     const waited = new Promise((resolve) => {
-      stop = setTimeout(() => resolve("still running after 10x its bound"), 2_000)
+      deadline.addEventListener(
+        "abort",
+        () => {
+          stop = setTimeout(() => resolve(`still running ${KILL_BOUND_MS} ms after its deadline`), KILL_BOUND_MS)
+        },
+        { once: true },
+      )
     })
     try {
       const outcome = await Promise.race([
-        runProbe("node", probe, 200).then(
+        runProbe("node", probe, {
+          deadline,
+          onStdout: (stdout) => {
+            if (stdout.includes(stepOne)) printedStepOne.abort()
+          },
+        }).then(
           () => "returned",
           (error) => error.message,
         ),
         waited,
       ])
-      expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
+      expect(outcome).toBe(`probe passed its deadline at step "${stepOne}"`)
       if (!existsSync(pidFile))
         throw new Error(`the probe never recorded its pid in ${pidFile}, so no survivor check ran`)
       const recorded = readFileSync(pidFile, "utf8").trim()
