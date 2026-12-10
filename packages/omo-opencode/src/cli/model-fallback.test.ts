@@ -75,13 +75,9 @@ describe("generateModelConfig", () => {
       )
       expect(unsupportedEntries).toEqual([])
       expect(result.agents?.momus).toEqual({
-        model: "github-copilot/gpt-6-astra",
-        variant: "high",
+        model: "github-copilot/claude-opus-5.5",
+        variant: "max",
         fallback_models: [
-          {
-            model: "github-copilot/claude-opus-5.5",
-            variant: "max",
-          },
           {
             model: "github-copilot/gemini-3.1-pro-preview",
             variant: "high",
@@ -316,10 +312,7 @@ describe("generateModelConfig", () => {
       // #then
       expect(result.agents?.momus?.model).toBe("openai/gpt-6.2-astra")
       expect(result.agents?.momus?.variant).toBe("xhigh")
-      expect(result.agents?.momus?.fallback_models?.[0]).toEqual({
-        model: "openai/gpt-6-astra",
-        variant: "xhigh",
-      })
+      expect(result.agents?.momus?.fallback_models).toEqual([{ model: "openai/gpt-6.2-astra", variant: "high" }])
     })
   })
 })

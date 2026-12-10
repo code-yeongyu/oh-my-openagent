@@ -184,6 +184,8 @@ test("#given quit and reopening the same stopped native session #when the person
       closed = true
       await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" })
       session.dispose()
+      // The fallback logger's cleanup settles only after dispose(); the root goes once it has (#13122).
+      await session.whenToolChildClosed()
     }
     closers.push(close)
     return {
