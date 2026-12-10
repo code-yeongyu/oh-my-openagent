@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.105] - 2026-12-10
+
+### Fixed
+
+- A pinned release no longer stops before pushing with "packages/omo-senpi/bundle-inputs.json is not current (missing)": the stamp proof regenerates the traced bundle-inputs map, which every release rewrites because the omo-sdk chunks are renamed, and compares it with the stamp's copy ([#16527](https://github.com/code-yeongyu/oh-my-openagent/pull/16527))
+
 ## [5.1.104] - 2026-12-10
 
 **The memory tool refuses a quoted secret-like assignment up front instead of failing at the commit hook.** A value that opens with a quote (`password: 'hunter2…'`, `apiKey: "!op …"`) passed the in-process secret screen but was refused by the memory repo's pre-commit hook, so the write failed late with a hook error. The screen now reads one opening quote the way the hook does, and quoted references such as `token: "example"` stay allowed in both. ([#16516](https://github.com/code-yeongyu/oh-my-openagent/pull/16516), fixes [#9982](https://github.com/code-yeongyu/oh-my-openagent/issues/9982))
