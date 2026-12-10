@@ -30,7 +30,7 @@ export function engineOutdated(
   return {
     engine_version: engine,
     installed_version: installed,
-    next_action: `Thread ${thread} runs engine ${engine}, older than the ${installed} installed on its device; it moves to ${installed} only when it restarts: thread_close it and reopen it with thread_create({ thread: "${thread}", resume: true }), or quit and reopen it in its terminal.`,
+    next_action: `Thread ${thread} runs engine ${engine}, older than the ${installed} installed on its device; it moves to ${installed} only when it restarts: close it (tool.thread_close({ thread: "${thread}" }) in an eval cell) and reopen it (tool.thread_create({ thread: "${thread}" })), or quit and reopen it in its terminal.`,
   }
 }
 
