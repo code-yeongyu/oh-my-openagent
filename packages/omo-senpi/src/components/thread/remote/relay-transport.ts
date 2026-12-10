@@ -24,7 +24,14 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { BUSY_DEVICE, chainCountLimitFailure, DEVICE_UPDATING, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import {
+  BUSY_DEVICE,
+  chainCountLimitFailure,
+  DEVICE_UPDATING,
+  engineNotReady,
+  LOST_ANSWER,
+  outcomeFailure,
+} from "./outcome"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"

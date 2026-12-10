@@ -23,17 +23,16 @@ describe("a command refused by a device that is updating its device service", ()
     expect(failure.error.details).toEqual({ device: "b", ...WAIT })
   })
 
-  test.each([
-    undefined,
-    "not_carried",
-    "remote_commands_off",
-  ])("#given a grant refusal naming %s #when it is explained #then it stays scope_denied", (detail) => {
-    const refused: RemoteCommandOutcome =
-      detail === undefined
-        ? { kind: "refused", reason: "capability_missing" }
-        : { kind: "refused", reason: "capability_missing", detail }
-    expect(outcomeFailure(refused, "b").error.code).toBe("scope_denied")
-  })
+  test.each([undefined, "not_carried", "remote_commands_off"])(
+    "#given a grant refusal naming %s #when it is explained #then it stays scope_denied",
+    (detail) => {
+      const refused: RemoteCommandOutcome =
+        detail === undefined
+          ? { kind: "refused", reason: "capability_missing" }
+          : { kind: "refused", reason: "capability_missing", detail }
+      expect(outcomeFailure(refused, "b").error.code).toBe("scope_denied")
+    },
+  )
 
   test("#given b refused a send to a running thread while updating #when b serves again and the send is retried under the same key #then the retry delivers it once", async () => {
     const options: { admitOutcome?: RemoteCommandOutcome } = { admitOutcome: UPDATING }
