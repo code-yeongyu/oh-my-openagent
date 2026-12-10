@@ -32,8 +32,10 @@ export function isSource(path) {
       )
   )
     return false
-  // These files define signatures and policy, never send telemetry.
-  if (path === "script/check-posthog-sinks.mjs" || path === "script/posthog-sink-allowlist.mjs") return false
+  // These files define signatures and policy, never send telemetry: this checker, its allowlist, and the secret
+  // scanner's rules, which match the public project token shape (#16167).
+  if (["script/check-posthog-sinks.mjs", "script/posthog-sink-allowlist.mjs", ".gitleaks.toml"].includes(path))
+    return false
   return !GENERATED_FILES.some((pattern) => pattern.test(path))
 }
 
