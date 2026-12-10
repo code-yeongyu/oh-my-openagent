@@ -1,7 +1,14 @@
 import type { DeviceAccountSource } from "./device-session/account-source"
 import type { MemoryRpcSync } from "./memory-rpc-sync"
 import { phraseGateFrom } from "./sync-phrase-gate"
-import { handleSyncVerbs, syncRpcHandlerFailure, syncRpcUntrusted, type SyncRpcVerb } from "./sync-rpc-contract"
+import {
+  handleSyncVerbs,
+  SYNC_STATE_READ,
+  syncRpcHandlerFailure,
+  syncRpcUntrusted,
+  type SyncRpcVerb,
+} from "./sync-rpc-contract"
+import { type SyncStateReadResponse, syncStateRead } from "./sync-state-read"
 import type { SyncRpcAccount, SyncRpcContext, SyncRpcRegistration } from "./sync-rpc-ports"
 import type { createSyncRpcRuntime } from "./sync-rpc-runtime"
 
@@ -51,6 +58,11 @@ export function wireSyncRpc(options: SyncRpcWiringOptions) {
   }
   handleSyncVerbs(options.rpc, (verb, data, context) =>
     runtime === undefined ? dispatchCold(verb, data, context) : runtime.dispatch(verb, data, context),
+  )
+  options.rpc.handle(
+    SYNC_STATE_READ,
+    async (): Promise<SyncStateReadResponse> => syncStateRead(await options.syncStatus()),
+    { observe: "device" },
   )
   return {
     retireBinding() {
