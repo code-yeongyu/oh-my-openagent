@@ -1157,6 +1157,39 @@ jobs:
             fi
           fi
 
+      # The stamp's release bytes are reproduced BEFORE anything is pushed: the release-state PR below auto-merges into the
+      # base, so a stamp verify-exact-pinned-stamp later refuses would already declare an unpublished version there (5.1.103,
+      # #16497). This runs that job's own `verify` script from the dispatch commit (one copy) in a disposable worktree of the
+      # stamp; verify-exact-pinned-stamp still repeats it on the merged release SHA, the only proof a tagged child has.
+      # A stamp that only independent CI could prove (`--check-stamp` refuses) is refused here, never pushed. Generation
+      # only, no credential.
+      - name: Reproduce release bytes on the stamp before pushing (generation)
+        id: verify_stamp
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          PIN: ${{ inputs.source_sha }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          NATIVE_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/stamp-proof.XXXXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          trap 'git worktree remove --force "$work/tree" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["verify-exact-pinned-stamp"].steps[] | select(.id == "verify") | .run' > "$work/verify.sh"
+          if ! [ -s "$work/verify.sh" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no verify-exact-pinned-stamp verify step to run."
+            exit 1
+          fi
+          git worktree add -q --detach "$work/tree" "$STAMP"
+          : > "$work/output"
+          (cd "$work/tree" && GITHUB_OUTPUT="$work/output" bash "$work/verify.sh")
+          if grep -qx 'independent_ci_required=true' "$work/output"; then
+            echo "::error::Stamp ${STAMP} is not provable from pin ${PIN}; refusing to push it."
+            exit 1
+          fi
+
       # Pinned releases land their stamp on the CURRENT base (#15513, #14818). The stamp above stays the published source:
       # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
       # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
@@ -1193,7 +1226,11 @@ jobs:
 
           git checkout -q --force --detach "$base"
           # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
-          git merge --no-ff --no-commit "$stamp" > "$work/merge.log" 2>&1 || true
+          # Exact renames only (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
+          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
+          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
+          # Not -X no-renames: the ort strategy of git 2.43 (ubuntu-24.04) ignores it and still pairs similar files.
+          git merge --no-ff --no-commit -X find-renames=100% "$stamp" > "$work/merge.log" 2>&1 || true
           if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
             cat "$work/merge.log"
             echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
