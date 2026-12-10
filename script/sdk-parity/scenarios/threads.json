@@ -7905,6 +7905,36 @@
       "target": "other_device"
     },
     {
+      "id": "threads.restart/outside-workspace",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
       "id": "threads.setModel/exact",
       "row": "threads.setModel",
       "kind": "effect",
