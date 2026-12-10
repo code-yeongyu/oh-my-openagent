@@ -76,7 +76,9 @@ run("bun", ["script/build-service-auth.ts"])
 run("bun", ["script/build-remote-sdk.ts"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-extension.mjs", "--check"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-install.mjs", "--check"])
-run("bun", ["run", "bundle-inputs:check"])
+// The traced map names the renamed chunks, so the stamp changes it and the loop above removed it; only the writing
+// form puts it back. The stale-bytes check below then compares it with the stamp's copy.
+run("bun", ["run", "bundle-inputs"])
 run("bun", ["run", "brand-logo:check"])
 run("bun", ["test", "./script/codex-install-bundle-freshness.test.ts"])
 run("bun", ["script/build-service-auth.ts", "--check"])
