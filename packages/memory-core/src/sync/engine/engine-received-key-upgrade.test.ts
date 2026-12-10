@@ -53,7 +53,8 @@ test(
       keys: ["../x.md", ".git/hooks/post-commit"],
       treeId: null,
     }
-    const state: EngineState = {
+    // An older build's state predates the kept-back record (#15912), so it carries no keptBack field at all.
+    const state: Omit<EngineState, "keptBack"> = {
       applied: 0,
       eventHead: 0,
       refused: 0,

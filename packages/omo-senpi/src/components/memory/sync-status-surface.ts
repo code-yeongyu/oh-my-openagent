@@ -46,10 +46,13 @@ export function createSyncStatusNotifier(read: SyncStatusReader): SyncStatusNoti
       // A failed read says nothing about sync, so it changes no notice; the next change reads again.
       const status = await read(repo).catch(() => undefined)
       if (status === undefined) return
+      // A freeze's and a kept-back file's words exist only while the engine runs, so they ship in the sync sidecar.
       const shown =
         status?.kind === "frozen"
           ? { failure: (await import("#omo-memory-sync-runtime")).freezeFailure(status), held: false }
-          : shownSyncFailure(status)
+          : status?.kind === "kept_back"
+            ? { failure: (await import("#omo-memory-sync-runtime")).keptBackFailure(status), held: true }
+            : shownSyncFailure(status)
       const previous = announced.get(repo)
       if (shown === undefined) {
         announced.delete(repo)
@@ -58,7 +61,12 @@ export function createSyncStatusNotifier(read: SyncStatusReader): SyncStatusNoti
         return
       }
       const { failure } = shown
-      const key = `${failure.kind}\n${failure.action}`
+      // A kept-back notice is about which files and why, and its action only says "it" or "each one": a new set of the
+      // same size is a new notice, so it is keyed on the files and their rules.
+      const key =
+        status?.kind === "kept_back"
+          ? `kept_back\n${JSON.stringify(status.files)}`
+          : `${failure.kind}\n${failure.action}`
       // Background transitions must not consume a notice the person has never seen.
       if (previous === key || ui === undefined) return
       const prefix = shown.held ? SYNC_HELD_NOTICE_PREFIX : SYNC_BLOCKED_NOTICE_PREFIX

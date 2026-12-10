@@ -1,3 +1,4 @@
+import { printablePath } from "../memory-core/src/sync/engine/kept-back-copy.ts"
 import type { SyncStatusReport } from "./sdk-sync-core"
 import type { EngineSyncRead } from "./sync-engine-status"
 import type { RowSync } from "./sync-status-membership"
@@ -45,5 +46,22 @@ export function syncStatusLines(report: SyncStatusReport): string[] {
       lines.push(`  ${row.id}: expires ${row.expiresAt}${row.answered ? ", answered" : ", waiting"}`)
   }
   lines.push(engineLine(report.engine))
+  lines.push(...keptBackLines(report.keptBack))
+  return lines
+}
+
+function keptBackLines(keptBack: SyncStatusReport["keptBack"]): string[] {
+  if (!keptBack.ok) return [`Files not syncing: could not be read (${keptBack.reason}).`]
+  if (keptBack.list.length === 0) return ["Files not syncing: none"]
+  const lines = ["Files not syncing by their name (rename one and it syncs on its own):"]
+  for (const kept of keptBack.list) {
+    if (!kept.checked) {
+      lines.push(`  ${kept.repo}: not checked (${kept.reason})`)
+      continue
+    }
+    lines.push(`  ${kept.repo}:`)
+    // A kept-back name may hold control characters (one rule is exactly that), so it is printed escaped.
+    for (const file of kept.files) lines.push(`    ${printablePath(file.path)}: ${file.reason}`)
+  }
   return lines
 }
