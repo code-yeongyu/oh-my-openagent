@@ -39,20 +39,30 @@ interface TerminalSentinel {
   readonly integrationSha?: unknown
 }
 
+export interface RunReceiptBackfill {
+  /** False only when a receipt exists and its write failed; artifacts that yield no receipt never will. */
+  readonly written: boolean
+  /** The stamp of the generation this backfill read and appended, never a later reread. */
+  readonly stamp: string | undefined
+}
+
 export async function backfillRunReceipt(
   runtimeDir: string,
   runDir: string,
   port?: MemoryReceiptsPort,
   warn?: ReceiptWarn,
-): Promise<boolean> {
-  // False only when a receipt exists and its write failed; artifacts that yield no receipt never will.
+): Promise<RunReceiptBackfill> {
   const receipt = await terminalReceipt(runDir)
-  return receipt === undefined || (await emitMemoryReceipt(runtimeDir, receipt, port, warn))
+  const stamp = receiptStamp(receipt)
+  return { written: receipt === undefined || (await emitMemoryReceipt(runtimeDir, receipt, port, warn)), stamp }
 }
 
 /** Identity a later pass compares when a rewrite lands in the same timestamp as the reconciled marker. */
 export async function runReceiptStamp(runDir: string): Promise<string | undefined> {
-  const receipt = await terminalReceipt(runDir)
+  return receiptStamp(await terminalReceipt(runDir))
+}
+
+function receiptStamp(receipt: MemoryReceiptInput | undefined): string | undefined {
   if (receipt === undefined || receipt.kind === "facts") return undefined
   return `${receipt.event}\n${receipt.generation}`
 }

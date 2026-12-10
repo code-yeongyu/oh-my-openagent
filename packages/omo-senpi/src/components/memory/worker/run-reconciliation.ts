@@ -1,5 +1,5 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
-import { readdir, stat } from "@oh-my-opencode/memory-core/fs"
+import { readdir, rm, stat } from "@oh-my-opencode/memory-core/fs"
 import { hostname as readHostname } from "node:os"
 import { join } from "node:path"
 
@@ -53,7 +53,14 @@ export interface ReflectionRunReconciliationOptions {
   readonly receipts?: MemoryReceiptsPort
   readonly warn?: ReceiptWarn
   /** Called when a pass completes, with how many run directories it could not mark reconciled. */
-  readonly onPassComplete?: (state: { readonly unsettledRuns: number }) => void
+  /**
+   * Called once per finished pass: `unsettledRuns` run directories still need a pass, and `keptCompletionTemporaries`
+   * completion temporaries were too fresh (or their owner too alive) to remove yet.
+   */
+  readonly onPassComplete?: (state: {
+    readonly unsettledRuns: number
+    readonly keptCompletionTemporaries: number
+  }) => void
 }
 
 /**
@@ -84,7 +91,7 @@ export async function reconcileReflectionRuns(
     const prelaunch = await reconcilePrelaunch(context)
     context.signal?.throwIfAborted()
     if (prelaunch.result !== undefined) results.push(prelaunch.result)
-    await sweepStrandedRunTemporaries(
+    const keptCompletionTemporaries = await sweepStrandedRunTemporaries(
       join(options.identity.paths.reflection, "completions"),
       context.now(),
       context.getPidLiveness,
@@ -117,14 +124,9 @@ export async function reconcileReflectionRuns(
           options.receipts,
           options.warn,
         )
-        if (backfilled && keptTemporaries === 0) {
-          const receipt = await runReceiptStamp(runDir)
-          await writeRunJsonAtomic(join(runDir, RUN_RECONCILED_MARKER), {
-            version: 1,
-            runId: name,
-            ...(receipt === undefined ? {} : { receipt }),
-          })
-        } else unsettledRuns += 1
+        const marked =
+          backfilled.written && keptTemporaries === 0 && (await markReconciled(runDir, name, backfilled.stamp))
+        if (!marked) unsettledRuns += 1
         continue
       }
       unsettledRuns += 1
@@ -144,7 +146,7 @@ export async function reconcileReflectionRuns(
     }
     context.signal?.throwIfAborted()
     await sweepReflectionRunOrphans(context)
-    options.onPassComplete?.({ unsettledRuns })
+    options.onPassComplete?.({ unsettledRuns, keptCompletionTemporaries })
     return results
   } catch (error) {
     if (context.deferOnSchedulerContention && error instanceof LockContentionError) return []
@@ -170,6 +172,20 @@ async function settleStrandedRun(
     appendReceipt: (runtimeDir, input) => emitMemoryReceipt(runtimeDir, input, context.receipts, context.warn),
   })
   return settled ? { runId, outcome: "failed" } : undefined
+}
+
+/**
+ * Publishes the reconciled marker for the generation the pass appended (`appended`), and only while the run still holds
+ * that generation: checked before the write and again after it, removing the marker when a rewrite landed in between.
+ * A rewrite after the second check is newer than the marker, or ties it and differs in stamp, so a later pass rereads it.
+ */
+async function markReconciled(runDir: string, runId: string, appended: string | undefined): Promise<boolean> {
+  if ((await runReceiptStamp(runDir)) !== appended) return false
+  const marker = join(runDir, RUN_RECONCILED_MARKER)
+  await writeRunJsonAtomic(marker, { version: 1, runId, ...(appended === undefined ? {} : { receipt: appended }) })
+  if ((await runReceiptStamp(runDir)) === appended) return true
+  await rm(marker, { force: true })
+  return false
 }
 
 async function readLedgerOrUndefined(runDir: string): Promise<ReservationRunLedger | undefined> {

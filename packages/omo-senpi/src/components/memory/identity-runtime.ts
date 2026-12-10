@@ -200,7 +200,7 @@ export function createIdentityRuntime(
   const runsStamp = async (): Promise<string> =>
     (await Promise.all([runsDir, ...reservationPaths].map(modifiedAt))).join(":")
   const startReconciliation = (signal: AbortSignal | undefined): Promise<void> => {
-    let unsettledRuns: number | undefined
+    let pendingWork: number | undefined
     return runsStamp().then(async (stamp) => {
       settledRunsStamp = undefined
       await reconcileReflectionRuns({
@@ -208,13 +208,15 @@ export function createIdentityRuntime(
         reservation: store,
         launch,
         deferOnSchedulerContention: true,
+        // A kept completion temporary is cleanup a later pass owes once it ages, and nothing it waits for touches
+        // runs/ or the reservation files, so it keeps the latch off like an unsettled run does.
         onPassComplete: (state) => {
-          unsettledRuns = state.unsettledRuns
+          pendingWork = state.unsettledRuns + state.keptCompletionTemporaries
         },
         ...(signal === undefined ? {} : { signal }),
       })
       const reserved = (await Promise.all(reservationPaths.map(modifiedAt))).some((mtime) => mtime !== -1)
-      if (unsettledRuns === 0 && !reserved) settledRunsStamp = stamp
+      if (pendingWork === 0 && !reserved) settledRunsStamp = stamp
     })
   }
   const runtime: MemoryIdentityRuntime = {
