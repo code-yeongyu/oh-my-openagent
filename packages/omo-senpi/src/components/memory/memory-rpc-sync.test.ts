@@ -59,7 +59,12 @@ test("#given files kept back while a too-large file is also held #when the deskt
     }),
     "/repo",
   )
-  expect(snapshot).toMatchObject({ state: "failing", failure: { kind: "unknown" }, held: { keys: ["big.md"] } })
+  expect(snapshot).toMatchObject({
+    state: "failing",
+    failure: { kind: "unknown" },
+    held: { keys: ["big.md"] },
+    keptBack: { files: [{ path: "a:b.md", rule: "reserved-character" }] },
+  })
   expect("lastSyncedAtISO" in (snapshot ?? {})).toBe(false)
 })
 

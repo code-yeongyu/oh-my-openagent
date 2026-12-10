@@ -92,6 +92,25 @@ test("#given a stranded lock that moves to another path #when the notifier hears
   ])
 })
 
+test("#given one kept-back file replaced by another #when the notifier hears it #then the person gets a new notice naming the new file (#15912)", async () => {
+  const keptBack = (path: string): EngineStatus => ({
+    kind: "kept_back",
+    files: [{ path, rule: "reserved-device-name" }],
+    since: 0,
+    at: 1,
+  })
+  let status: EngineStatus = keptBack("CON.md")
+  const notices: string[] = []
+  const notifier = createSyncStatusNotifier(async () => status)
+  const ui = { notify: (message: string) => notices.push(message) }
+  await notifier.changed("/repo", ui)
+  status = keptBack("NUL.md")
+  await notifier.changed("/repo", ui)
+  await notifier.changed("/repo", ui)
+  expect(notices).toHaveLength(2)
+  expect(notices[1]).toContain("NUL.md")
+})
+
 test("#given a status read that rejects #when the notifier hears a change #then it settles without a notice and the next good read still announces (omo #10637 review of #10960, LOW 3)", async () => {
   let fail = true
   const notices: string[] = []
