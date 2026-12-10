@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+
+import { createCrashMarker } from "./crash-marker"
 
 const roots: string[] = []
 afterEach(() => {
@@ -89,6 +91,29 @@ describe("crash markers", () => {
     ])
     const exits = outputs.flatMap((output) => JSON.parse(output) as { startedAt: string }[])
     expect(exits).toEqual([{ startedAt: "2026-10-20T01:00:00.000Z" }])
+    expect(readdirSync(running)).toEqual([])
+  })
+
+  test("#given a launch that claimed a marker and died before removing it #when later launches start #then none reports it again, and a day later the marker is removed", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "omo-crash-marker-stale-claim-"))
+    roots.push(stateDir)
+    const running = join(stateDir, "feedback", "running")
+    mkdirSync(running, { recursive: true })
+    const marker = JSON.stringify({ pid: 4242, startedAt: "2026-10-20T01:00:00.000Z" })
+    writeFileSync(join(running, "4242.json"), marker)
+    const launch = (pid: number) =>
+      createCrashMarker(() => stateDir, { pid, isAlive: () => false, now: () => new Date() }).takeAbnormalExits()
+    expect(launch(5001)).toEqual([{ startedAt: "2026-10-20T01:00:00.000Z" }])
+    // The claimant died between its claim and the marker's removal: the same marker is back.
+    writeFileSync(join(running, "4242.json"), marker)
+
+    expect(launch(5002)).toEqual([])
+    expect(readdirSync(running)).toEqual(["4242.json"])
+
+    const claims = join(stateDir, "feedback", "claims")
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+    for (const claim of readdirSync(claims)) utimesSync(join(claims, claim), twoDaysAgo, twoDaysAgo)
+    expect(launch(5003)).toEqual([])
     expect(readdirSync(running)).toEqual([])
   })
 })
