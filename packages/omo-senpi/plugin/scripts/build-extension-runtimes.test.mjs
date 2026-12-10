@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { spawn } from "node:child_process"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { createGatewayStore, gatewayStoreWorkerUrl } from "../../src/components/thread/gateway/store.ts"
@@ -18,10 +18,18 @@ import {
 } from "./build-extension-core.mjs"
 import { checkExtensionCurrent } from "./build-extension.mjs"
 import { outputsCurrent } from "./check-extension-current.mjs"
-import { runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeOutputPaths } from "./runtime-files.mjs"
+import {
+  runtimeArtifactPaths,
+  SDK_RUNTIME_CHUNKS,
+  SDK_RUNTIME_FILES,
+  sdkRuntimeChunkPaths,
+  sdkRuntimeOutputPaths,
+} from "./runtime-files.mjs"
 import {
   difference,
   normalizeModulePath,
+  sharedChunkModuleSet,
+  sharedChunkSetDefinition,
   STATIC_SET_PATH,
   staticModuleSet,
   staticSetDefinition,
@@ -67,10 +75,11 @@ const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
 const packageVersion = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8")).version
 
 // Runs a probe as a plain node script (`--input-type=module -e`) or as a bun process, the way an eval cell runs one.
-// A probe is a child process the test waits on: it gets its own bound inside the test's budget, so a probe that never exits
-// is killed and reported with the last thing it printed instead of leaving a running child behind a test timeout.
+// A probe is a child process the test waits on: it gets its own deadline inside the test's budget, so a probe that never
+// exits is killed and reported with the last thing it printed instead of leaving a running child behind a test timeout.
+// The deadline is a signal, so a test can fire it on what the probe printed (`onStdout`) rather than on a clock (#16479).
 const PROBE_BOUND_MS = TEST_BUDGET_MS - 15_000
-const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
+const runProbe = async (runtime, probe, { deadline = AbortSignal.timeout(PROBE_BOUND_MS), onStdout } = {}) => {
   const child = spawn(runtime, runtime === "node" ? ["--input-type=module", "-e", probe] : ["-e", probe], {
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -78,29 +87,38 @@ const runProbe = async (runtime, probe, boundMs = PROBE_BOUND_MS) => {
   let stderr = ""
   child.stdout.on("data", (chunk) => {
     stdout += chunk
+    onStdout?.(stdout)
   })
   child.stderr.on("data", (chunk) => {
     stderr += chunk
   })
   const closed = new Promise((resolve) => child.once("close", resolve))
-  let timer
+  let onDeadline
   const exceeded = new Promise((resolve) => {
-    timer = setTimeout(() => resolve("exceeded"), boundMs)
+    onDeadline = () => resolve("exceeded")
+    if (deadline.aborted) onDeadline()
+    else deadline.addEventListener("abort", onDeadline, { once: true })
   })
   const outcome = await Promise.race([closed, exceeded])
-  clearTimeout(timer)
+  deadline.removeEventListener("abort", onDeadline)
   if (outcome === "exceeded") {
     child.kill("SIGKILL")
     await closed
     const step = stdout.trim().split("\n").at(-1) ?? ""
-    throw new Error(`probe exceeded ${boundMs} ms at step ${JSON.stringify(step)}`)
+    throw new Error(`probe passed its deadline at step ${JSON.stringify(step)}`)
   }
   return { exitCode: outcome, stderr: unexpectedStderr(stderr), stdout: stdout.trim() }
 }
+const fileRoots = []
 // #13965: the cold builds run once as setup, bounded by their progress and CPU use, not this hook's outer bound.
 beforeAll(() => fixture.warmBuilds({ reproduction: false }), BUILD_HOOK_OUTER_BOUND_MS)
 afterEach(fixture.cleanupTest)
-afterAll(fixture.cleanupFile)
+afterAll(async () => {
+  await Promise.all([
+    fixture.cleanupFile(),
+    ...fileRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
+  ])
+})
 
 describe("gateway store worker sidecar", () => {
   test("#given the built extension #when the store facade resolves its worker from the built omo.js location #then it starts the emitted sidecar and round-trips store operations", async () => {
@@ -210,6 +228,9 @@ const DEFERRED = ["omo-sdk/contract/calls.ts", "components/thread/contracts/", "
 // slice that changes a set edits the list in the same commit, where its reviewer sees it.
 const { modules: STATIC_SET } = JSON.parse(readFileSync(STATIC_SET_PATH, "utf8"))
 
+let cachedRootStaticSet
+const rootStaticSet = () => (cachedRootStaticSet ??= staticModuleSet())
+
 /**
  * What a row's pins say of one built file: over its ceiling or not, how its kept modules differ from its list, and the
  * packages it inlines against the row's set (review 6076881626: every SDK runtime file has its own package pin).
@@ -217,7 +238,10 @@ const { modules: STATIC_SET } = JSON.parse(readFileSync(STATIC_SET_PATH, "utf8")
 async function pinFindings(row, outputPath, inputs, table = SDK_RUNTIME_FILES) {
   const bytes = Bun.file(outputPath).size
   const { definition, modules } = JSON.parse(readFileSync(staticSetPath(row), "utf8"))
-  const { set } = await staticModuleSet(undefined, { row, table })
+  const { set } =
+    row === SDK_RUNTIME_FILES[0] && table === SDK_RUNTIME_FILES
+      ? await rootStaticSet()
+      : await staticModuleSet(undefined, { row, table })
   return {
     file: row.name,
     overCeiling: bytes > row.ceiling ? `${bytes} bytes, over its ceiling of ${row.ceiling}` : null,
@@ -236,7 +260,55 @@ const pinned = (row) => ({
   packages: [...row.packages],
 })
 
+// #15857: the SDK runtime files import the chunks they share; a layout that copies them copies stamp.json and every
+// chunk it lists into the same runtime/omo-sdk directory.
+async function copySdkChunks(outputs, runtimeDir) {
+  const dir = dirname(sdkFile(outputs, "root"))
+  const stamp = join(dir, "stamp.json")
+  await cp(stamp, join(runtimeDir, "stamp.json"))
+  for (const chunk of sdkRuntimeChunkPaths(readFileSync(stamp, "utf8")).map((path) => basename(path)))
+    await cp(join(dir, chunk), join(runtimeDir, chunk))
+}
+
 describe("every SDK runtime file within its row's ceiling, shipping exactly its committed list", () => {
+  // #15857: the chunks the files share, together, against their own row: their bytes, and the modules they keep.
+  test("#given the built shared chunks #then they are within their row's ceiling and keep exactly its list", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const chunks = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) =>
+      join(dir, basename(path)),
+    )
+    const bytes = chunks.reduce((total, path) => total + Bun.file(path).size, 0)
+    const { definition, modules } = JSON.parse(readFileSync(staticSetPath(SDK_RUNTIME_CHUNKS), "utf8"))
+    const set = sharedChunkModuleSet(outputs.sdkRuntimeInputs[SDK_RUNTIME_CHUNKS.name])
+    expect({
+      chunks: chunks.length > 0,
+      overCeiling: bytes > SDK_RUNTIME_CHUNKS.ceiling ? `${bytes} bytes, over ${SDK_RUNTIME_CHUNKS.ceiling}` : null,
+      definition: definition === sharedChunkSetDefinition,
+      ...difference(set, modules),
+    }).toEqual({ chunks: true, overCeiling: null, definition: true, added: [], removed: [] })
+  })
+
+  // #15857, Windows: a built file reaches its chunks only by './' specifiers naming chunks its stamp.json lists, never a
+  // backslashed, absolute or file URL path that would not hold on another platform.
+  test("#given the built runtime files #then every relative import names a listed chunk by a './' specifier", async () => {
+    const outputs = await sharedOutputs()
+    const dir = dirname(sdkFile(outputs, "root"))
+    const listed = sdkRuntimeChunkPaths(readFileSync(join(dir, "stamp.json"), "utf8")).map((path) => basename(path))
+    const files = [
+      ...SDK_RUNTIME_FILES.map((row) => sdkFile(outputs, row.name)),
+      ...listed.map((name) => join(dir, name)),
+    ]
+    const offending = files.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']*)["']/g)]
+        .map(([, specifier]) => specifier)
+        .filter((specifier) => /^[./\\]|^file:|^[A-Za-z]:/.test(specifier))
+        .filter((specifier) => !(specifier.startsWith("./") && listed.includes(specifier.slice(2))))
+        .map((specifier) => `${basename(file)}: ${specifier}`),
+    )
+    expect(offending).toEqual([])
+  })
+
   for (const row of SDK_RUNTIME_FILES)
     test(`#given the built ${row.name} runtime file #then it is within its row's ceiling and ships exactly its row's kept list`, async () => {
       const outputs = await sharedOutputs()
@@ -261,7 +333,7 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
   })
 
   test("#given the runtime entry #then the deferred modules are on no static import path", async () => {
-    const { reached } = await staticModuleSet()
+    const { reached } = await rootStaticSet()
     expect(reached.filter((path) => DEFERRED.some((part) => path.includes(part)))).toEqual([])
   })
 
@@ -290,7 +362,7 @@ describe("the provisioned SDK root runtime's cold import (P1b decision)", () => 
     ],
   ]
   test("#given the runtime entry #then no branch of the remote graph is on a static import path", async () => {
-    const { reached, set } = await staticModuleSet()
+    const { reached, set } = await rootStaticSet()
     expect(
       REMOTE_BRANCHES.flatMap(([branch, modules]) =>
         modules
@@ -796,6 +868,7 @@ describe("omo SDK runtime", () => {
     await cp(sdkFile(outputs, "root"), join(plugin, "runtime", "omo-sdk", "sdk.js"))
     await cp(outputs.gatewayStoreWorkerOutputPath, join(plugin, "extensions", "gateway-store-worker.mjs"))
     await cp(sdkFile(outputs, "threads"), join(plugin, "runtime", "omo-sdk", "threads.js"))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     const probe = [
       `const { createOmoSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "omo-sdk", "sdk.js")).href)})`,
@@ -832,6 +905,7 @@ describe("omo SDK runtime", () => {
     await mkdir(join(plugin, "runtime", "omo-sdk"), { recursive: true })
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     for (const row of SDK_RUNTIME_FILES) await cp(sdkFile(outputs, row.name), join(plugin, ...row.output.split("/")))
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
     const agentDir = join(plugin, "agent")
     // A thread no host serves, known from its session file: a send to it is stored queued_offline, through the client.
@@ -952,6 +1026,7 @@ describe("omo SDK runtime", () => {
         row.name === "threads" ? threadsFile : sdkFile(outputs, row.name),
         join(plugin, ...row.output.split("/")),
       )
+    await copySdkChunks(outputs, join(plugin, "runtime", "omo-sdk"))
     await cp(fileURLToPath(new URL("../package.json", import.meta.url)), join(plugin, "package.json"))
     // The thread core loads the thread client from the shipped extensions (P1b size ruling).
     await cp(dirname(outputs.threadClientOutputPath), join(plugin, "extensions"), { recursive: true })
@@ -1004,6 +1079,22 @@ describe("omo SDK runtime", () => {
   const LOADED = { code: "host_unavailable", reason: null, restart: null }
   const UNAVAILABLE = { code: "internal_error", reason: "runtime_file_unavailable", restart: true }
 
+  // Build the mismatched-stamp threads runtime once and share it across node and bun (read-only input to pluginLayout).
+  let mismatchedThreadsPromise
+  const mismatchedThreadsFile = () => {
+    mismatchedThreadsPromise ??= (async () => {
+      const other = await mkdtemp(join(tmpdir(), "omo-sdk-other-build-"))
+      fileRoots.push(other)
+      const file = join(other, "threads.js")
+      await buildRuntimeFile(rowNamed("threads"), file, {
+        ...omoSenpiBuildDefines(packageVersion),
+        OMO_SDK_RUNTIME_STAMP: "another-build",
+      })
+      return file
+    })()
+    return mismatchedThreadsPromise
+  }
+
   for (const runtime of ["node", "bun"]) {
     test(`#given the two built SDK files in a plugin layout #when ${runtime} runs a script #then an account call needs no thread file and a thread call loads it, never through the manifest above the package`, async () => {
       const plugin = await pluginLayout(await sharedOutputs())
@@ -1045,13 +1136,7 @@ describe("omo SDK runtime", () => {
     // another (an in-place update while the process ran) is refused typed, and the refusal says to restart.
     test(`#given a root of one build and a thread file of another #when ${runtime} makes a thread call #then it answers runtime_file_mismatch and says to restart`, async () => {
       const outputs = await sharedOutputs()
-      const other = await mkdtemp(join(tmpdir(), "omo-sdk-other-build-"))
-      perTestRoots.push(other)
-      await buildRuntimeFile(rowNamed("threads"), join(other, "threads.js"), {
-        ...omoSenpiBuildDefines(packageVersion),
-        OMO_SDK_RUNTIME_STAMP: "another-build",
-      })
-      const plugin = await pluginLayout(outputs, join(other, "threads.js"))
+      const plugin = await pluginLayout(outputs, await mismatchedThreadsFile())
       expect(await runSteps(runtime, plugin, ["await ask()"])).toEqual({
         configs: [],
         answers: [{ code: "internal_error", reason: "runtime_file_mismatch", restart: true }],
@@ -1103,21 +1188,40 @@ describe("a probe that never exits", () => {
       }
     }
     let pid
-    // Time is the behaviour under test: the probe's own deadline is tiny, and the test waits at most a few times longer, so
-    // a probe that is never killed fails here by assertion, not by hanging until an outer timeout.
+    // #16479: a 200 ms clock started at spawn raced a cold node start on a loaded runner and fired before step one was
+    // printed. The deadline now fires on the event the test is about: the probe printed its first step and then hangs.
+    // Two clocks remain, both bounds on a failure rather than the event: a probe that never prints step one is stopped
+    // after STEP_ONE_BOUND_MS (and fails the step assertion), and a probe still running KILL_BOUND_MS after its deadline
+    // fails here by assertion instead of hanging until the test timeout.
+    const STEP_ONE_BOUND_MS = 30_000
+    const KILL_BOUND_MS = 5_000
+    const stepOne = `step one ${marker}`
+    const printedStepOne = new AbortController()
+    const deadline = AbortSignal.any([printedStepOne.signal, AbortSignal.timeout(STEP_ONE_BOUND_MS)])
     let stop
     const waited = new Promise((resolve) => {
-      stop = setTimeout(() => resolve("still running after 10x its bound"), 2_000)
+      deadline.addEventListener(
+        "abort",
+        () => {
+          stop = setTimeout(() => resolve(`still running ${KILL_BOUND_MS} ms after its deadline`), KILL_BOUND_MS)
+        },
+        { once: true },
+      )
     })
     try {
       const outcome = await Promise.race([
-        runProbe("node", probe, 200).then(
+        runProbe("node", probe, {
+          deadline,
+          onStdout: (stdout) => {
+            if (stdout.includes(stepOne)) printedStepOne.abort()
+          },
+        }).then(
           () => "returned",
           (error) => error.message,
         ),
         waited,
       ])
-      expect(outcome).toBe(`probe exceeded 200 ms at step "step one ${marker}"`)
+      expect(outcome).toBe(`probe passed its deadline at step "${stepOne}"`)
       if (!existsSync(pidFile))
         throw new Error(`the probe never recorded its pid in ${pidFile}, so no survivor check ran`)
       const recorded = readFileSync(pidFile, "utf8").trim()

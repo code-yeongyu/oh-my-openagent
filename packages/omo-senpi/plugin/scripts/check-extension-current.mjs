@@ -1,9 +1,10 @@
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join, relative } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 
 import { buildExtension, extensionBuildPaths, resolveOutputs, sdkRuntimeStampPath } from "./build-extension-core.mjs"
 import { checkTrackedOutputs } from "./check-tracked-outputs.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
  * Compares the current outputs against an independent reproduction of the build. By default the
@@ -29,6 +30,8 @@ export async function checkExtensionCurrent(options = {}) {
     const pairs = await outputPairs(current, reproduction, tempRoot)
     const content = await outputsCurrent(pairs)
     if (!content.ok) return content
+    const stray = await strayChunk(current, reproduction)
+    if (stray !== undefined) return { ok: false, reason: "stale-output", output: stray }
     if (isCanonical(current)) {
       const untracked = checkTrackedOutputs(
         extensionBuildPaths.repoRoot,
@@ -43,18 +46,39 @@ export async function checkExtensionCurrent(options = {}) {
 }
 
 /**
- * `[current, expected]` for every file the reproduction wrote. A file `resolveOutputs` names (the SDK runtime stamp
- * included) maps to the same name in the current layout; any other file the build stages beside its entry (workers,
- * wasm, personas, the prelude, memory-sync assets) maps to the same relative path beside the current entry.
+ * `[current, expected]` for every file the reproduction wrote, paired through the key `resolveOutputs` gives it (the
+ * SDK runtime stamp and the companions written beside an entry included), so a companion is compared at its owner's
+ * current location. The SDK runtime files' shared chunks (#15857) are named by the reproduction's stamp.json and
+ * paired beside the current stamp. A file the build wrote that nothing names is a build-recipe defect, never a guessed
+ * location.
  */
 async function outputPairs(current, reproduction, reproductionRoot) {
   const named = new Map()
   const currentPaths = outputPathsOf(current)
   for (const [key, path] of outputPathsOf(reproduction)) named.set(path, currentPaths.get(key))
+  const currentChunkDir = dirname(currentPaths.get("sdkRuntimeStamp"))
+  for (const name of await sdkRuntimeChunkNames(reproduction))
+    named.set(join(chunkDir(reproduction), name), join(currentChunkDir, name))
   const pairs = []
   for (const expected of await filesUnder(reproductionRoot))
     pairs.push([named.get(expected) ?? join(dirname(current.output), relative(reproductionRoot, expected)), expected])
   return pairs
+}
+
+function chunkDir(outputs) {
+  return dirname(sdkRuntimeStampPath(outputs.sdkRuntimeOutputs))
+}
+
+async function sdkRuntimeChunkNames(outputs) {
+  const stamp = await readFile(sdkRuntimeStampPath(outputs.sdkRuntimeOutputs), "utf8")
+  return sdkRuntimeChunkPaths(stamp).map((path) => basename(path))
+}
+
+/** A chunk file beside the current runtime files that the reproduction's stamp.json does not list (#15857). */
+async function strayChunk(current, reproduction) {
+  const listed = new Set(await sdkRuntimeChunkNames(reproduction))
+  const name = (await readdir(chunkDir(current))).find((file) => SDK_RUNTIME_CHUNK_FILE.test(file) && !listed.has(file))
+  return name === undefined ? undefined : join(chunkDir(current), name)
 }
 
 /** Each output path by a stable key: the `resolveOutputs` field, a `sdkRuntimeOutputs.<row>` row, or the SDK stamp. */

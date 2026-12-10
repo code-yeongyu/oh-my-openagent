@@ -1,5 +1,8 @@
-import { copyFile, readFile, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
+import { availableParallelism } from "node:os"
 import { dirname, join } from "node:path"
+
+import { createMinifyPool } from "./build-artifact.mjs"
 
 import {
   computerRunWorkerEntryPath,
@@ -31,6 +34,7 @@ import {
   sessionHistoryEntryPath,
   recallStoreEntryPath,
   deviceServiceEntryPath,
+  claudeCodeEntryPath,
   telemetryPosthogEntryPath,
   telemetryOtlpEntryPath,
   memorySyncEntryPath,
@@ -80,6 +84,27 @@ export { resolveBunExecutable, runBuildCommand } from "./build-extension-entry.m
 
 export const omoSenpiBuildDefines = (version) => ({ OMO_SENPI_PACKAGE_VERSION: version, OMO_SENPI_BUNDLED: true })
 
+function buildConcurrency() {
+  const override = Number(process.env["OMO_SENPI_BUILD_CONCURRENCY"] ?? "")
+  if (Number.isInteger(override) && override >= 1) return override
+  return process.versions.bun === undefined ? Math.max(1, Math.min(3, availableParallelism())) : 1
+}
+
+async function runPool(tasks, concurrency) {
+  const limit = Math.max(1, Math.min(concurrency, tasks.length))
+  const results = new Array(tasks.length)
+  let next = 0
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (next < tasks.length) {
+        const idx = next++
+        results[idx] = await tasks[idx]()
+      }
+    }),
+  )
+  return results
+}
+
 export async function buildExtension(options = {}) {
   const packageManifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"))
   if (typeof packageManifest.version !== "string" || packageManifest.version.length === 0) {
@@ -108,6 +133,7 @@ export async function buildExtension(options = {}) {
     sessionHistoryOutput,
     recallStoreOutput,
     deviceServiceOutput,
+    claudeCodeOutput,
     telemetryPosthogOutput,
     telemetryOtlpOutput,
     memorySyncOutput,
@@ -120,115 +146,178 @@ export async function buildExtension(options = {}) {
     claimReceiptOutput,
     gatewayStoreWorkerOutput,
   } = resolveOutputs(options)
-  const toolkitSdkInputs = await buildEntry(toolkitSdkEntryPath, toolkitSdkOutput, buildDefines, sdkExternalSpecifiers)
-  const bunshinTsInputs = await buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers)
-  // The root's thread core carries the same parked-session wake as the thread SDK below (#14972), loaded the same way.
-  const sdkRuntimeInputs = await buildSdkRuntimeFiles(sdkRuntimeOutputs, buildDefines)
-  const mainInputs = await buildEntry(entryPath, output, buildDefines)
-  const taskInputs = await buildEntry(taskEntryPath, taskOutput, buildDefines)
-  const memberInputs = await buildEntry(memberEntryPath, memberOutput, buildDefines)
-  const supervisorInputs = await buildEntry(supervisorEntryPath, supervisorOutput, buildDefines)
-  const advisorRuntimeInputs = await buildEntry(advisorRuntimeEntryPath, advisorRuntimeOutput, buildDefines)
-  const sidePanelRuntimeInputs = await buildEntry(sidePanelRuntimeEntryPath, sidePanelRuntimeOutput, buildDefines)
-  const onboardingScanRuntimeInputs = await buildEntry(
-    onboardingScanRuntimeEntryPath,
-    onboardingScanRuntimeOutput,
-    buildDefines,
-  )
-  const rollbackRuntimeInputs = await buildEntry(
-    rollbackRuntimeEntryPath,
-    rollbackRuntimeOutput,
-    buildDefines,
-    sdkExternalSpecifiers,
-  )
-  const memoryDoctorInputs = await buildEntry(memoryDoctorEntryPath, memoryDoctorOutput, buildDefines)
-  const memoryMemfsInputs = await buildEntry(memoryMemfsEntryPath, memoryMemfsOutput, buildDefines)
-  const memoryPalaceInputs = await buildEntry(memoryPalaceEntryPath, memoryPalaceOutput, buildDefines)
-  const deviceAccountInputs = await buildEntry(deviceAccountEntryPath, deviceAccountOutput, buildDefines)
-  const memoryCommandsInputs = await buildEntry(memoryCommandsEntryPath, memoryCommandsOutput, buildDefines)
-  const sessionHistoryInputs = await buildEntry(sessionHistoryEntryPath, sessionHistoryOutput, buildDefines)
-  const recallStoreInputs = await buildEntry(recallStoreEntryPath, recallStoreOutput, buildDefines)
-  const deviceServiceInputs = await buildEntry(deviceServiceEntryPath, deviceServiceOutput, buildDefines)
-  const telemetryPosthogInputs = await buildEntry(telemetryPosthogEntryPath, telemetryPosthogOutput, buildDefines)
-  const telemetryOtlpInputs = await buildEntry(telemetryOtlpEntryPath, telemetryOtlpOutput, buildDefines)
-  const memorySyncInputs = await buildEntry(memorySyncEntryPath, memorySyncOutput, buildDefines, externalSpecifiers, {
-    assets: true,
-  })
-  const memorySyncRpcInputs = await buildEntry(memorySyncRpcEntryPath, memorySyncRpcOutput, buildDefines)
-  const threadClientInputs = await buildEntry(
-    threadClientEntryPath,
-    threadClientOutput,
-    buildDefines,
-    threadClientExternalSpecifiers,
-  )
-  const wakeInputs = await buildEntry(wakeEntryPath, wakeOutput, buildDefines)
-  const telemetryRecoveryInputs = await buildEntry(telemetryRecoveryEntryPath, telemetryRecoveryOutput, buildDefines)
-  const feedbackInputs = await buildEntry(feedbackEntryPath, feedbackOutput, buildDefines)
-  const desktopToolkitInputs = await buildEntry(desktopToolkitEntryPath, desktopToolkitOutput, buildDefines)
-  const claimReceiptInputs = await buildEntry(claimReceiptEntryPath, claimReceiptOutput, buildDefines)
-  const computerUseInputs = await buildEntry(computerUseEntryPath, computerUseOutput, buildDefines)
-  const computerRunWorkerInputs = await buildEntry(
-    computerRunWorkerEntryPath,
-    join(dirname(computerUseOutput), COMPUTER_RUN_WORKER_NAME),
-    buildDefines,
-    sdkExternalSpecifiers,
-  )
-  await copyFile(computerRunWasmSourcePath(), join(dirname(computerUseOutput), COMPUTER_RUN_WASM_NAME))
-  const gatewayStoreWorkerInputs = await buildEntry(
-    gatewayStoreWorkerEntryPath,
-    gatewayStoreWorkerOutput,
-    buildDefines,
-    sdkExternalSpecifiers,
-  )
-  // #14616: the SDK's default account surface loads the plugin's thread client and device-account sidecars at run time
-  // through the plugin manifest's import map, so neither is inlined into it; its send loads the wake sidecar the same way
-  // to wake a parked session (#14972).
-  const threadSdkInputs = await buildEntry(threadSdkEntryPath, threadSdkOutput, buildDefines, [
-    ...sdkExternalSpecifiers,
-    "#omo-thread-client-runtime",
-    "#omo-thread-session-runtime",
-    "#omo-device-account-runtime",
-    "#omo-wake-runtime",
-  ])
-  // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
-  // so the persona and the computer-use prelude are staged into the directory the loader runs from.
-  await Promise.all([
-    stageRuntimePersonas(repoRoot, dirname(output)),
-    writeFile(join(dirname(output), COMPUTER_PRELUDE_ASSET_NAME), await readFile(computerPreludeAssetSource, "utf8")),
-  ])
-  return {
-    mainInputs,
-    taskInputs,
-    memberInputs,
-    supervisorInputs,
-    advisorRuntimeInputs,
-    sidePanelRuntimeInputs,
-    onboardingScanRuntimeInputs,
-    toolkitSdkInputs,
-    bunshinTsInputs,
-    sdkRuntimeInputs,
-    rollbackRuntimeInputs,
-    computerUseInputs,
-    computerRunWorkerInputs,
-    memoryDoctorInputs,
-    memoryMemfsInputs,
-    memoryPalaceInputs,
-    deviceAccountInputs,
-    memoryCommandsInputs,
-    sessionHistoryInputs,
-    recallStoreInputs,
-    deviceServiceInputs,
-    telemetryPosthogInputs,
-    telemetryOtlpInputs,
-    memorySyncInputs,
-    memorySyncRpcInputs,
-    threadClientInputs,
-    wakeInputs,
-    telemetryRecoveryInputs,
-    feedbackInputs,
-    desktopToolkitInputs,
-    claimReceiptInputs,
-    gatewayStoreWorkerInputs,
-    threadSdkInputs,
+  const concurrency = buildConcurrency()
+  const pool = createMinifyPool(concurrency)
+  const entryOpts = (extra = {}) => ({ ...extra, minify: pool.minify })
+  try {
+    // The root's thread core carries the same parked-session wake as the thread SDK below (#14972), loaded the same way.
+    const sdkRuntimeInputs = await buildSdkRuntimeFiles(sdkRuntimeOutputs, buildDefines, undefined, {
+      concurrency,
+      minify: pool.minify,
+    })
+    const [
+      toolkitSdkInputs,
+      bunshinTsInputs,
+      mainInputs,
+      taskInputs,
+      memberInputs,
+      supervisorInputs,
+      advisorRuntimeInputs,
+      sidePanelRuntimeInputs,
+      onboardingScanRuntimeInputs,
+      rollbackRuntimeInputs,
+      memoryDoctorInputs,
+      memoryMemfsInputs,
+      memoryPalaceInputs,
+      deviceAccountInputs,
+      memoryCommandsInputs,
+      sessionHistoryInputs,
+      recallStoreInputs,
+      deviceServiceInputs,
+      claudeCodeInputs,
+      telemetryPosthogInputs,
+      telemetryOtlpInputs,
+      memorySyncInputs,
+      memorySyncRpcInputs,
+      threadClientInputs,
+      wakeInputs,
+      telemetryRecoveryInputs,
+      feedbackInputs,
+      desktopToolkitInputs,
+      claimReceiptInputs,
+      computerUseInputs,
+      computerRunWorkerInputs,
+      gatewayStoreWorkerInputs,
+      threadSdkInputs,
+    ] = await runPool(
+      [
+        () => buildEntry(toolkitSdkEntryPath, toolkitSdkOutput, buildDefines, sdkExternalSpecifiers, entryOpts()),
+        () => buildEntry(bunshinTsEntryPath, bunshinTsOutput, buildDefines, sdkExternalSpecifiers, entryOpts()),
+        () => buildEntry(entryPath, output, buildDefines, undefined, entryOpts()),
+        () => buildEntry(taskEntryPath, taskOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(memberEntryPath, memberOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(supervisorEntryPath, supervisorOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(advisorRuntimeEntryPath, advisorRuntimeOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(sidePanelRuntimeEntryPath, sidePanelRuntimeOutput, buildDefines, undefined, entryOpts()),
+        () =>
+          buildEntry(onboardingScanRuntimeEntryPath, onboardingScanRuntimeOutput, buildDefines, undefined, entryOpts()),
+        () =>
+          buildEntry(rollbackRuntimeEntryPath, rollbackRuntimeOutput, buildDefines, sdkExternalSpecifiers, entryOpts()),
+        () => buildEntry(memoryDoctorEntryPath, memoryDoctorOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(memoryMemfsEntryPath, memoryMemfsOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(memoryPalaceEntryPath, memoryPalaceOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(deviceAccountEntryPath, deviceAccountOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(memoryCommandsEntryPath, memoryCommandsOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(sessionHistoryEntryPath, sessionHistoryOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(recallStoreEntryPath, recallStoreOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(deviceServiceEntryPath, deviceServiceOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(claudeCodeEntryPath, claudeCodeOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(telemetryPosthogEntryPath, telemetryPosthogOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(telemetryOtlpEntryPath, telemetryOtlpOutput, buildDefines, undefined, entryOpts()),
+        () =>
+          buildEntry(
+            memorySyncEntryPath,
+            memorySyncOutput,
+            buildDefines,
+            externalSpecifiers,
+            entryOpts({ assets: true }),
+          ),
+        () => buildEntry(memorySyncRpcEntryPath, memorySyncRpcOutput, buildDefines, undefined, entryOpts()),
+        () =>
+          buildEntry(
+            threadClientEntryPath,
+            threadClientOutput,
+            buildDefines,
+            threadClientExternalSpecifiers,
+            entryOpts(),
+          ),
+        () => buildEntry(wakeEntryPath, wakeOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(telemetryRecoveryEntryPath, telemetryRecoveryOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(feedbackEntryPath, feedbackOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(desktopToolkitEntryPath, desktopToolkitOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(claimReceiptEntryPath, claimReceiptOutput, buildDefines, undefined, entryOpts()),
+        () => buildEntry(computerUseEntryPath, computerUseOutput, buildDefines, undefined, entryOpts()),
+        () =>
+          buildEntry(
+            computerRunWorkerEntryPath,
+            join(dirname(computerUseOutput), COMPUTER_RUN_WORKER_NAME),
+            buildDefines,
+            sdkExternalSpecifiers,
+            entryOpts(),
+          ),
+        () =>
+          buildEntry(
+            gatewayStoreWorkerEntryPath,
+            gatewayStoreWorkerOutput,
+            buildDefines,
+            sdkExternalSpecifiers,
+            entryOpts(),
+          ),
+        // #14616: the SDK's default account surface loads the plugin's thread client and device-account sidecars at run time
+        // through the plugin manifest's import map, so neither is inlined into it; its send loads the wake sidecar the same way
+        // to wake a parked session (#14972).
+        () =>
+          buildEntry(
+            threadSdkEntryPath,
+            threadSdkOutput,
+            buildDefines,
+            [
+              ...sdkExternalSpecifiers,
+              "#omo-thread-client-runtime",
+              "#omo-thread-session-runtime",
+              "#omo-device-account-runtime",
+              "#omo-wake-runtime",
+            ],
+            entryOpts(),
+          ),
+      ],
+      concurrency,
+    )
+    await mkdir(dirname(computerUseOutput), { recursive: true })
+    // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
+    // so the persona and the computer-use prelude are staged into the directory the loader runs from.
+    await Promise.all([
+      copyFile(computerRunWasmSourcePath(), join(dirname(computerUseOutput), COMPUTER_RUN_WASM_NAME)),
+      stageRuntimePersonas(repoRoot, dirname(output)),
+      writeFile(join(dirname(output), COMPUTER_PRELUDE_ASSET_NAME), await readFile(computerPreludeAssetSource, "utf8")),
+    ])
+    return {
+      mainInputs,
+      taskInputs,
+      memberInputs,
+      supervisorInputs,
+      advisorRuntimeInputs,
+      sidePanelRuntimeInputs,
+      onboardingScanRuntimeInputs,
+      toolkitSdkInputs,
+      bunshinTsInputs,
+      sdkRuntimeInputs,
+      rollbackRuntimeInputs,
+      computerUseInputs,
+      computerRunWorkerInputs,
+      memoryDoctorInputs,
+      memoryMemfsInputs,
+      memoryPalaceInputs,
+      deviceAccountInputs,
+      memoryCommandsInputs,
+      sessionHistoryInputs,
+      recallStoreInputs,
+      deviceServiceInputs,
+      claudeCodeInputs,
+      telemetryPosthogInputs,
+      telemetryOtlpInputs,
+      memorySyncInputs,
+      memorySyncRpcInputs,
+      threadClientInputs,
+      wakeInputs,
+      telemetryRecoveryInputs,
+      feedbackInputs,
+      desktopToolkitInputs,
+      claimReceiptInputs,
+      gatewayStoreWorkerInputs,
+      threadSdkInputs,
+    }
+  } finally {
+    await pool.close()
   }
 }

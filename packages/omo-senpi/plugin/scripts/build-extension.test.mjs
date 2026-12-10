@@ -633,6 +633,22 @@ describe("checkExtensionCurrent", () => {
     expect(await readFile(deviceServiceOutputPath, "utf8")).not.toContain("#omo-device-service-runtime")
   })
 
+  test("#given the split extension build #when claude-code inputs are inspected #then the executable download path loads only from its lazy entry", async () => {
+    const { mainInputs, claudeCodeInputs, claudeCodeOutputPath, outputPath } = await sharedOutputs()
+    const acquire = "packages/omo-senpi/src/components/claude-code/acquire.ts"
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(acquire))).toBe(false)
+    expect(claudeCodeInputs.some((input) => toPortableBuildPath(input).endsWith(acquire))).toBe(true)
+    expect(
+      mainInputs.some((input) =>
+        toPortableBuildPath(input).endsWith("packages/omo-senpi/src/components/claude-code/executable-path.ts"),
+      ),
+    ).toBe(true)
+    const main = await readFile(outputPath, "utf8")
+    expect(main).toContain('import("#omo-claude-code-runtime")')
+    expect(main).not.toContain("registry.npmjs.org")
+    expect(await readFile(claudeCodeOutputPath, "utf8")).toContain("registry.npmjs.org")
+  })
+
   test("#given the split extension build #when onboarding inputs are inspected #then the session-history scan loads only from its lazy entry", async () => {
     const { mainInputs, sessionHistoryInputs, sessionHistoryOutputPath } = await sharedOutputs()
     for (const suffix of [
@@ -864,6 +880,7 @@ describe("checkExtensionCurrent", () => {
       "#omo-recall-store-runtime": "./extensions/omo-recall-store.js",
       "#memory-external-projection": "./extensions/omo-recall-store.js",
       "#omo-device-service-runtime": "./extensions/omo-device-service.js",
+      "#omo-claude-code-runtime": "./extensions/omo-claude-code.js",
       "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",
       "#omo-telemetry-otlp-runtime": "./extensions/omo-telemetry-otlp.js",
       "#omo-memory-sync-runtime": "./extensions/omo-memory-sync.js",

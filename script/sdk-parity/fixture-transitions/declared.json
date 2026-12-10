@@ -56,6 +56,36 @@
     }
   },
   {
+    "inventory": "legacy",
+    "id": "tool thread_set_model | b live",
+    "before": {
+      "kind": "ok",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus"
+      }
+    },
+    "after": {
+      "kind": "ok",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus"
+      },
+      "model_switch": "applied",
+      "in_effect": {
+        "model": {
+          "provider": "anthropic",
+          "id": "claude-opus"
+        },
+        "thinking_level": "off"
+      }
+    }
+  },
+  {
     "inventory": "address",
     "id": "handoff fuzzy | exact prefix twin",
     "before": {
