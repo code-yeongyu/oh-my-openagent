@@ -1,8 +1,5 @@
-import { ADDRESS_TEXTS } from "./address/refusal-texts"
-import { CONTROL_TEXTS } from "./control/refusal-texts"
-import type { ThreadErrorCode } from "./errors"
-import { threadToolFailure, type ThreadToolFailure } from "./errors"
-import { RELAY_TEXTS } from "./remote/refusal-texts"
+import { THREAD_CLIENT_UNAVAILABLE, type ThreadErrorCode, threadToolFailure, type ThreadToolFailure } from "./errors"
+import type { RefusalTexts } from "./refusal-texts-table"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
 // slots, so the same table renders the first answer, a receipt records the template id and slots the producer attached
@@ -22,13 +19,73 @@ export type GuidanceText = {
   readonly guidance: string
 }
 
-// A pure call, not a spread literal: the bundler may drop it (and the tables) from a bundle whose code never renders a
-// refusal, as the SDK root (slice P1c, #15031), which reaches this module only through import statements.
-export const REFUSAL_TEXTS = /* @__PURE__ */ Object.assign({}, CONTROL_TEXTS, ADDRESS_TEXTS, RELAY_TEXTS)
-type Texts = typeof REFUSAL_TEXTS
-type TextKey = Extract<keyof Texts, string>
-export type RefusalId = { [K in TextKey]: Texts[K] extends RefusalText ? K : never }[TextKey]
-export type GuidanceId = { [K in TextKey]: Texts[K] extends GuidanceText ? K : never }[TextKey]
+type TextKey = Extract<keyof RefusalTexts, string>
+export type RefusalId = { [K in TextKey]: RefusalTexts[K] extends RefusalText ? K : never }[TextKey]
+export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText ? K : never }[TextKey]
+// The tables are not bundled here (#15812): the thread client sidecar (`live-surface.ts`) holds them and installs its own
+// copy when it is evaluated; every other bundle awaits loadRefusalTexts() before a call that may render, so refusal() can
+// stay synchronous (a call site composes one rendered sentence into another). Each bundle's copy of this module keeps
+// its own installed table. The sidecar is named by its import-map alias in a non-literal import, as omo-ai/sdk names its
+// config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
+// the sidecar through this module.
+const SIDECAR = "#omo-thread-client-runtime"
+const importSidecar: (specifier: string) => Promise<Record<string, unknown>> = (specifier) => import(specifier)
+let installed: RefusalTexts | undefined
+let loading: Promise<void> | undefined
+
+/**
+ * Loads the thread client sidecar (`#omo-thread-client-runtime`) by its import-map alias so no bundle or module graph
+ * inlines or walks the sidecar through its callers. A failed load rejects with THREAD_CLIENT_UNAVAILABLE alone.
+ */
+export function loadThreadClientSidecar<T = Record<string, unknown>>(): Promise<T> {
+  return importSidecar(SIDECAR).catch(() => {
+    throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  }) as Promise<T>
+}
+
+/** Whether this bundle's templates are installed, so a call renders at once without awaiting loadRefusalTexts(). */
+export function refusalTextsLoaded(): boolean {
+  return installed !== undefined
+}
+
+/** Installs the templates refusal() and replayRefusal() render from (the sidecar, a test preload). */
+export function installRefusalTexts(texts: RefusalTexts): void {
+  installed = texts
+}
+
+/**
+ * Loads the templates from the thread client sidecar once. A failed load is not kept, so the next call tries again, and it
+ * rejects with THREAD_CLIENT_UNAVAILABLE alone: the import error names files, and every surface answers that code with
+ * fixed text.
+ */
+export function loadRefusalTexts(): Promise<void> {
+  if (installed !== undefined) return Promise.resolve()
+  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>()
+    .then((runtime) => {
+      installRefusalTexts(sidecarTable(runtime))
+    })
+    .catch(() => {
+      // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
+      loading = undefined
+      throw new Error(THREAD_CLIENT_UNAVAILABLE)
+    })
+  return loading
+}
+
+/**
+ * The table a loaded sidecar exports. A sidecar without one (an older omo-thread-client.js beside a newer bundle) is a load
+ * that failed: the caller answers the fixed THREAD_CLIENT_UNAVAILABLE text, and the next call loads again.
+ */
+export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
+  const table = runtime?.REFUSAL_TEXTS
+  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  return table
+}
+
+function texts(): RefusalTexts {
+  if (installed === undefined) throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  return installed
+}
 
 /** What a repeat answers for a refusal no template produced (an engine's own message): fixed text for its code. */
 const FIXED_TEXT: Readonly<Partial<Record<ThreadErrorCode, Omit<RefusalText, "code">>>> = {}
@@ -46,7 +103,7 @@ function fill(template: string, slots: Readonly<Record<string, string>>): string
 
 /** A guidance sentence, rendered from its template: the one producer of that sentence. */
 export function guidance(id: GuidanceId, slots: Readonly<Record<string, string>>): string {
-  const text: GuidanceText = REFUSAL_TEXTS[id]
+  const text: GuidanceText = texts()[id]
   return fill(text.guidance, slots)
 }
 
@@ -77,7 +134,7 @@ export function refusal(
   slots: Readonly<Record<string, string>> = {},
   details?: Readonly<Record<string, unknown>>,
 ): ThreadToolFailure {
-  const text: RefusalText = REFUSAL_TEXTS[id]
+  const text: RefusalText = texts()[id]
   const failure = threadToolFailure(text.code, fill(text.message, slots), fill(text.next_action, slots), details)
   PROVENANCE.set(failure, { id, slots: { ...slots } })
   return failure

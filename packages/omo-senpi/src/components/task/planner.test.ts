@@ -608,7 +608,7 @@ describe("createTaskChildPlanner plan variant", () => {
 
   test("#given plan-reviewer resolves a variant-bearing chain entry #when planned #then the applied variant matches the resolved model", () => {
     // given
-    const planner = createTaskChildPlanner({}, BUILTIN_AGENTS, () => registry([model("openai", "gpt-6-astra")]))
+    const planner = createTaskChildPlanner({}, BUILTIN_AGENTS, () => registry([model("openai", "gpt-6.2-astra")]))
 
     // when
     const result = planner({
@@ -620,7 +620,7 @@ describe("createTaskChildPlanner plan variant", () => {
 
     // then
     const resolved = expectResolved(result)
-    expect(resolved.plan.model).toBe("openai/gpt-6-astra")
+    expect(resolved.plan.model).toBe("openai/gpt-6.2-astra")
     expect(resolved.plan.variant).toBe("xhigh")
   })
 })

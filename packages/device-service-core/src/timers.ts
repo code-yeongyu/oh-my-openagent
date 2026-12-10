@@ -25,3 +25,16 @@ export const deadlineTimerOf =
   (timers: Timers): DeadlineTimer =>
   (expire, ms) =>
     timers.after(ms, expire)
+
+/** Bounds `work` on `timers`, rejecting with `onTimeout()` once `waitMs` elapses. */
+export const withDeadline = <T>(work: Promise<T>, timers: Timers, waitMs: number, onTimeout: () => Error): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const cancel = timers.after(waitMs, () => {
+      work.catch(() => undefined)
+      reject(onTimeout())
+    })
+    work.then(
+      (value) => (cancel(), resolve(value)),
+      (error: unknown) => (cancel(), reject(error)),
+    )
+  })

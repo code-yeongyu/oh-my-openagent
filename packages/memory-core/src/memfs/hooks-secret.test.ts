@@ -153,9 +153,10 @@ describe("pre-commit hook secret screening", () => {
 
 describe("hook secret pattern parity", () => {
   it("#given the hook ERE table #when compared with the TypeScript classes #then the class order matches", () => {
-    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual(
-      SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
-    )
+    expect(HOOK_SECRET_PATTERNS.map((entry): string => entry.class)).toEqual([
+      ...SECRET_PATTERN_SOURCES.map((entry): string => entry[0]),
+      "split_credential_assignment",
+    ])
   })
 
   const samples: readonly { class: string; positive: string; prose: string }[] = [
@@ -164,6 +165,7 @@ describe("hook secret pattern parity", () => {
     { class: "authorization_header", positive: "Authorization: Bearer abcdef123456", prose: "authorization policy" },
     { class: "openai_key", positive: "sk-proj-AAAABBBBCCCC", prose: "sk- alone is not a key" },
     { class: "vendor_token", positive: "xoxb-1234567890abcdefghij", prose: "ghp without separator" },
+    { class: "split_credential_assignment", positive: "client_secret=abcDEF123456", prose: "secrets are rotated" },
   ]
 
   for (const { class: cls, positive, prose } of samples) {
@@ -174,15 +176,58 @@ describe("hook secret pattern parity", () => {
       const dir = await tempDir("memory-hook-ere-")
 
       // when
-      await writeFiles(dir, { "positive.txt": positive, "prose.txt": prose })
-      const pos = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' positive.txt`], dir)
-      const neg = await run(["sh", "-c", `grep -E -q -e '${entry.ere}' prose.txt`], dir)
+      // The ERE reaches grep through -f, never argv: on Windows a direct spawn hands Git's MSYS grep.exe one
+      // command line, and the MSYS runtime globs and brace-expands every word it did not see quoted, so an ERE
+      // without a space or quote (aws_access_key) arrived with AKIA[0-9A-Z]{16} rewritten to AKIA[0-9A-Z]16.
+      await writeFiles(dir, { "pattern.ere": `${entry.ere}\n`, "positive.txt": positive, "prose.txt": prose })
+      const pos = await run(["grep", "-E", "-q", "-f", "pattern.ere", "positive.txt"], dir)
+      const neg = await run(["grep", "-E", "-q", "-f", "pattern.ere", "prose.txt"], dir)
 
       // then: the same positive the TypeScript scanner flags, and the prose control stays clean
       expect(pos.code).toBe(0)
       expect(neg.code).not.toBe(0)
       expect(scanSecretLikeMaterial(positive).length).toBeGreaterThan(0)
       expect(scanSecretLikeMaterial(prose)).toEqual([])
+    })
+  }
+})
+
+describe("quoted assignment values: the in-process screen refuses what the hook refuses (#9982)", () => {
+  // A value that opens with one quote is screened by the hook. When the TypeScript screen let it through, the
+  // memory tool wrote the file, the hook then refused the commit, and the write failed late instead of being
+  // refused up front.
+  const refused = [
+    { line: 'apiKey: "!op read example"', cls: "credential_assignment" },
+    { line: "password: 'hunter2Abrx9'", cls: "credential_assignment" },
+    { line: "client_secret: 'abcDEF123456'", cls: "split_credential_assignment" },
+  ]
+  for (const { line, cls } of refused) {
+    it(`#given ${JSON.stringify(line)} #when committed and screened #then the hook and the TypeScript screen both refuse it`, async () => {
+      // given
+      const dir = await createRepo()
+
+      // when
+      const result = await commit(dir, { "reference/q.md": `---\ndescription: Q\n---\n\n${line}\n` })
+
+      // then
+      expect(result.code).not.toBe(0)
+      expect(result.stderr).toContain(`secret-like content (${cls})`)
+      expect(scanSecretLikeMaterial(line).length).toBeGreaterThan(0)
+    })
+  }
+
+  const allowed = ['token: "example"', "password: 'null'", 'secret: "$GITHUB_TOKEN"', "client_secret: 'abcd'"]
+  for (const line of allowed) {
+    it(`#given ${JSON.stringify(line)} #when committed and screened #then neither the hook nor the TypeScript screen refuses it`, async () => {
+      // given
+      const dir = await createRepo()
+
+      // when
+      const result = await commit(dir, { "reference/q.md": `---\ndescription: Q\n---\n\n${line}\n` })
+
+      // then
+      expect(result.code).toBe(0)
+      expect(scanSecretLikeMaterial(line)).toEqual([])
     })
   }
 })

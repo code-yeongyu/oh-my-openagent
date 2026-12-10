@@ -29,7 +29,7 @@ import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
 import { registerRemoteMonitorTargets } from "./remote/lazy-ops"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import { defaultThreadStateDirectory, isThreadSocket } from "./live-surface-paths"
 import { thisDeviceId } from "./remote/this-device"
 import type { AgentEndFacts } from "./run-alerts/error-streak"
@@ -317,7 +317,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       const remote =
         options.remote ??
         createDefaultRemoteSurface({
-          version: createOmoNativeProductConfig().packageVersion,
+          version: OMO_SENPI_VERSION,
           // One surface serves every session of this engine, so its client acts as the engine's host instance: engine-wide,
           // never per session. The thread surface calls only service.status and devices.list, which never read it.
           sender: { kind: "session", id: runtimeInstance ?? UNKNOWN_CALLER },
@@ -501,6 +501,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
+        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.

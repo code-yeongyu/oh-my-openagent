@@ -16,6 +16,7 @@ import type {
   ThreadRetryWait,
   ThreadState,
   ThreadToolName,
+  ThreadToolAnswer,
   ThreadToolResult,
   ThreadTranscriptItem,
 } from "../contracts"
@@ -36,7 +37,7 @@ import { claimedRowProof, engineRowProof } from "./row-liveness"
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool definitions are heterogeneous by design.
 export type AnyTool = ToolDefinition<any, any>
-export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolResult }>
+export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolAnswer }>
 
 export function failure(
   code: ThreadErrorCode,
@@ -97,7 +98,7 @@ export function uncertainFailure(note: string | null): ThreadToolResult {
   )
 }
 
-export function output(answer: ThreadToolResult): ToolOutput {
+export function output(answer: ThreadToolAnswer): ToolOutput {
   const result = "delivery" in answer ? inSendResultOrder(answer) : answer
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
@@ -304,7 +305,10 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
 }
 
 /** The per-session methods of the endpoint that listed `session`: routing ids are only unique per endpoint. */
-export function sessionPort(options: ThreadToolSurfaceOptions, session: ThreadHostSession): ThreadSessionPort {
+export function sessionPort(
+  options: Pick<ThreadToolSurfaceOptions, "host">,
+  session: ThreadHostSession,
+): ThreadSessionPort {
   return session.socket !== undefined && options.host.endpoint !== undefined
     ? options.host.endpoint(session.socket)
     : options.host
