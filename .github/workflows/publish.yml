@@ -1226,7 +1226,10 @@ jobs:
 
           git checkout -q --force --detach "$base"
           # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
-          git merge --no-ff --no-commit "$stamp" > "$work/merge.log" 2>&1 || true
+          # No rename detection (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
+          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
+          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
+          git merge --no-ff --no-commit -X no-renames "$stamp" > "$work/merge.log" 2>&1 || true
           if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
             cat "$work/merge.log"
             echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
