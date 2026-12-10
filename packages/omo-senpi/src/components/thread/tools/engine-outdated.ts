@@ -69,7 +69,10 @@ export async function withEngineOutdated(
       const gap = engineOutdated(thread.thread, thread.engine_version, installed)
       return gap === undefined
         ? thread
-        : { ...thread, engine_outdated: { engine_version: gap.engine_version, installed_version: gap.installed_version } }
+        : {
+            ...thread,
+            engine_outdated: { engine_version: gap.engine_version, installed_version: gap.installed_version },
+          }
     }),
   }
 }

@@ -16,7 +16,9 @@ describe("installedEngineFromVersionText reads the engine an installed omo names
 
   test("#given a dev build's lines or an unreadable answer #when read #then no engine is named", () => {
     expect(
-      installedEngineFromVersionText("omob dev build\nomo   2a41028 2026-11-30T01:00:00Z (dev)\nsenpi 6cbd012 x (main)"),
+      installedEngineFromVersionText(
+        "omob dev build\nomo   2a41028 2026-11-30T01:00:00Z (dev)\nsenpi 6cbd012 x (main)",
+      ),
     ).toBeUndefined()
     expect(installedEngineFromVersionText("failed")).toBeUndefined()
   })

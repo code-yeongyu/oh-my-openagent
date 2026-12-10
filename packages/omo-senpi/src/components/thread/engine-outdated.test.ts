@@ -38,12 +38,15 @@ describe("engineOutdated compares two senpi CalVer versions and claims nothing e
     ["2026.11.19-3", "2026.12.9"],
     ["2026.12.9", "2026.12.9-1"],
     ["2026.11.19-2-1-omob.abc.def+1796000400", "2026.12.9+1796900000.6cbd012"],
-  ])("#given engine %s and installed %s #when compared #then it is outdated with both versions", (engine, installed) => {
-    expect(engineOutdated("t-1", engine, installed)).toMatchObject({
-      engine_version: engine,
-      installed_version: installed,
-    })
-  })
+  ])(
+    "#given engine %s and installed %s #when compared #then it is outdated with both versions",
+    (engine, installed) => {
+      expect(engineOutdated("t-1", engine, installed)).toMatchObject({
+        engine_version: engine,
+        installed_version: installed,
+      })
+    },
+  )
 
   test.each([
     ["equal", "2026.12.9", "2026.12.9"],
@@ -80,14 +83,17 @@ describe("thread_list rows carry engine_outdated only for this device's threads 
     ["the installed engine", INSTALLED, INSTALLED],
     ["a mixed version scheme", "5.1.70", INSTALLED],
     ["no installed version known", "2026.11.19-3", undefined],
-  ])("#given this device's thread on %s #when listed #then its row carries no engine_outdated", async (_case, engine, installed) => {
-    const { remote } = account({ rows: [] })
-    const { run } = surface(remote, {
-      sessions: [localSession(engine)],
-      installedEngineVersion: async () => installed,
-    })
-    expect(row(await run("thread_list", {}), "dur-local")).not.toHaveProperty("engine_outdated")
-  })
+  ])(
+    "#given this device's thread on %s #when listed #then its row carries no engine_outdated",
+    async (_case, engine, installed) => {
+      const { remote } = account({ rows: [] })
+      const { run } = surface(remote, {
+        sessions: [localSession(engine)],
+        installedEngineVersion: async () => installed,
+      })
+      expect(row(await run("thread_list", {}), "dur-local")).not.toHaveProperty("engine_outdated")
+    },
+  )
 
   test("#given another device's row naming an older engine #when listed #then no claim is made from that listing", async () => {
     const { remote } = account({ rows: [{ ...B_ROW, engine_version: "2026.11.1" }] })
