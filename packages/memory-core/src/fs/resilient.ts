@@ -103,6 +103,22 @@ export function rename(
   })
 }
 
+/**
+ * A publish-once rename: many candidates race onto `to` and one wins. Retried like `rename` while Windows holds the
+ * target, but a refusal once `published()` says the target exists is a lost race and fails at once (#16540).
+ */
+export function renameToPublish(
+  from: fsSync.PathLike,
+  to: fsSync.PathLike,
+  published: () => Promise<boolean>,
+): Promise<void> {
+  return renameWithContentionRetry(from, to, {
+    rename: (source, target) => fsp.rename(source, target),
+    platform: process.platform,
+    published,
+  })
+}
+
 /** Re-enter the caller's boundary for every EINTR or Windows-contention retry. */
 export function renameSyncWithContentionRetry(
   from: fsSync.PathLike,
