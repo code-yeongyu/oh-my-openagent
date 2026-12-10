@@ -2,10 +2,19 @@ import { describe, expect, test } from "bun:test"
 
 import { loadLoroRuntime, type LoroDoc } from "../../crdt/loro-runtime"
 import { analyzeHistory } from "./history"
-import { itemFrontier, renderDocContent, renderForDisk, renderItem } from "./index"
+import {
+  captureOnDevice,
+  createDeviceItemDoc,
+  itemFrontier,
+  recordMaterialized,
+  renderDocContent,
+  renderForDisk,
+  renderItem,
+} from "./index"
 import { writeNatural } from "./key-writers"
-import { readStyle, STYLE_NAME } from "./style"
-import { captureCurrent, captureInto, newDoc } from "./test-support"
+import { legacyCapture } from "./legacy-engine.test-support"
+import { canonicalText, readStyle, STYLE_NAME } from "./style"
+import { captureCurrent, captureInto, newDoc, withDevices } from "./test-support"
 
 // sync-design §2 "Recorded style" (#15913): rule 2 (a style-only capture records nothing) and rule 4
 // (an item without a readable record renders exactly as an older engine does, and an older engine
@@ -72,5 +81,52 @@ describe("the style record follows content versions only (rule 2)", () => {
     expect(captureCurrent(doc, "---\ntitle: A\n---\nbody\nedited on a mac\n")).not.toBeNull()
     expect(readStyle(doc)).toEqual({ eol: "lf", bom: false })
     doc.free()
+  })
+})
+
+describe("the baseline and the stored body are compared as content (rule 1)", () => {
+  test("a capture whose baseline is the file this device wrote in the recorded style edits the item, at the current and at a stale frontier", async () => {
+    const doc = await newDoc("1")
+    captureInto(doc, "", [], WINDOWS)
+    const disk = renderForDisk(doc, null) ?? ""
+    expect(disk).toBe(WINDOWS)
+    const base = itemFrontier(doc)
+    captureInto(doc, disk, base, WINDOWS.replace("body\r\n", "body\r\nfirst edit\r\n"))
+    expect(canonicalText(renderItem(doc) ?? "")).toBe("---\ntitle: A\n---\nbody\nfirst edit\n")
+    // The device's file is still the one written at `base`: a stale baseline, merged onto the current item.
+    captureInto(doc, disk, base, WINDOWS.replace("title: A", "title: B"))
+    expect(canonicalText(renderItem(doc) ?? "")).toBe("---\ntitle: B\n---\nbody\nfirst edit\n")
+    doc.free()
+  })
+
+  test("a drift edit of a minority-ending line in a mixed stored body lands once, in the body's dominant ending", async () => {
+    await withDevices(1, async ([device]) => {
+      if (device === undefined) throw new Error("no device")
+      const mixed = "---\r\ndescription: probe\r\n---\r\none\r\ntwo\nthree\r\nfour\r\n"
+      const older = await newDoc("9")
+      legacyCapture(older, mixed)
+      const doc = await createDeviceItemDoc(device)
+      doc.import(older.export({ mode: "update" }))
+      older.free()
+      try {
+        expect(doc.getText("body").toString()).toBe("one\r\ntwo\nthree\r\nfour\r\n")
+        const base = itemFrontier(doc)
+        await recordMaterialized(device, "note.md", doc, base, mixed)
+        // The receipt for `base` has landed, so this capture is a drift (field-delta).
+        const update = await captureOnDevice(
+          device,
+          "note.md",
+          doc,
+          mixed,
+          base,
+          mixed.replace("two\n", "two edited\n"),
+        )
+        if (update === null) throw new Error("the edit made no update")
+        doc.import(update)
+        expect(doc.getText("body").toString()).toBe("one\r\ntwo edited\r\nthree\r\nfour\r\n")
+      } finally {
+        doc.free()
+      }
+    })
   })
 })

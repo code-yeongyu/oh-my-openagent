@@ -44,7 +44,7 @@ export function captureItem(
     target.setRecordTimestamp(false)
     if (merged === null) {
       // Baseline is the current state: the diff applies directly, no rebase needed.
-      if (renderDocContent(target) !== baseText) {
+      if (!isRenderOf(target, baseText)) {
         throw new CaptureBaselineError("captureItem: baseText is not the item's render at baseFrontier")
       }
       applyWorkingText(target, working, style.eol)
@@ -79,7 +79,7 @@ function mergeOntoCurrent(
   const scratch = doc.forkAt(baseFrontier)
   try {
     scratch.setRecordTimestamp(false)
-    if (renderDocContent(scratch) !== baseText) {
+    if (!isRenderOf(scratch, baseText)) {
       throw new CaptureBaselineError("captureItem: baseText is not the item's render at baseFrontier")
     }
     applyWorkingText(scratch, workingText, writerEol)
@@ -93,6 +93,11 @@ function mergeOntoCurrent(
   } finally {
     scratch.free()
   }
+}
+
+// The baseline is usually the file this device wrote, in the recorded style: compared as content (rule 1).
+function isRenderOf(doc: LoroDoc, baseText: string): boolean {
+  return canonicalText(renderDocContent(doc)) === canonicalText(baseText)
 }
 
 const NONE: ReadonlySet<string> = new Set()
