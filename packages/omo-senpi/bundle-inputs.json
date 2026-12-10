@@ -1087,6 +1087,7 @@
     "packages/omo-senpi/plugin/scripts/build-extension.mjs",
     "packages/omo-senpi/plugin/scripts/build-install.mjs",
     "packages/omo-senpi/plugin/scripts/check-extension-current.mjs",
+    "packages/omo-senpi/plugin/scripts/check-tracked-outputs.mjs",
     "packages/omo-senpi/plugin/scripts/install.mjs",
     "packages/omo-senpi/plugin/scripts/persona-artifacts.mjs",
     "packages/omo-senpi/plugin/scripts/runtime-files.mjs",
