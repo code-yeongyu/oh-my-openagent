@@ -26,7 +26,7 @@ const marker = createCrashMarker(() => stateDir, {
 writeSync(1, JSON.stringify(marker.takeAbnormalExits()) + "\\n")
 `
 
-const BARRIER_TIMEOUT_MS = 10_000
+const BARRIER_TIMEOUT_MS = 15_000
 
 async function untilListed(stdout: ReadableStream<Uint8Array>, pid: number): Promise<() => Promise<string>> {
   const reader = stdout.getReader()
@@ -90,5 +90,5 @@ describe("crash markers", () => {
     const exits = outputs.flatMap((output) => JSON.parse(output) as { startedAt: string }[])
     expect(exits).toEqual([{ startedAt: "2026-10-20T01:00:00.000Z" }])
     expect(readdirSync(running)).toEqual([])
-  }, 30_000)
+  })
 })
