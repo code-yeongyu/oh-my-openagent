@@ -37,7 +37,7 @@ function restartable(session: ThreadHostSession, options: { readonly opened?: st
     installedEngineVersion: async () => INSTALLED,
     openedEngineVersion: options.opened ?? INSTALLED,
   })
-  const header = `${JSON.stringify({ type: "session", version: 3, id: "dur-local", cwd: process.cwd() })}\n`
+  const header = `${JSON.stringify({ type: "session", version: 3, id: "dur-local", cwd: process.cwd(), timestamp: "2026-12-10T00:00:00.000Z" })}\n`
   writeFileSync(join(fixture.agentDir, "dur-local.jsonl"), header)
   // Where the engine keeps it, `sessions/<workspace>/<timestamp>_<id>.jsonl`: the SDK finds a session file only there.
   const workspace = join(fixture.agentDir, "sessions", "--work--")
