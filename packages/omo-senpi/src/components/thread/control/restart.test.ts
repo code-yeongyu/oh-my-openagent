@@ -130,7 +130,12 @@ describe("thread_restart on this device", () => {
       kind: "error",
       error: {
         code: "not_applied",
-        details: { thread: "dur-local", engine_version: OLD, installed_version: INSTALLED, reason: "host_not_handed_over" },
+        details: {
+          thread: "dur-local",
+          engine_version: OLD,
+          installed_version: INSTALLED,
+          reason: "host_not_handed_over",
+        },
       },
     })
   })
