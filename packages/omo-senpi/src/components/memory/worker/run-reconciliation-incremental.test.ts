@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
-import { cp, readFile, stat, utimes, writeFile } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { cp, open, readFile, rename, stat, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { appendMemoryReceiptOnce, readMemoryReceipts, type MemoryReceiptInput } from "@oh-my-opencode/memory-core"
@@ -122,6 +123,71 @@ test("#given a run rewritten to a new generation while its receipt is appended #
 
   // then
   expect(rewritten).toBe(true)
+  const { receipts } = await readMemoryReceipts(runs.item.identity.paths.runtime, {})
+  const generations = receipts
+    .filter((receipt) => receipt.kind !== "facts" && receipt.runId === runId)
+    .map((receipt) => Reflect.get(receipt, "generation"))
+  expect(generations).toContain(nextGeneration)
+  expect(new Set(generations).size).toBe(2)
+})
+
+// writeRunJsonAtomic's own steps, with the rename handed back to the caller: the temporary is written and synced now,
+// and published whenever the caller renames it.
+async function prepareAtomicRewrite(path: string, value: unknown): Promise<() => Promise<void>> {
+  const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`
+  const file = await open(temporary, "wx", 0o600)
+  try {
+    await file.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8")
+    await file.sync()
+  } finally {
+    await file.close()
+  }
+  return () => rename(temporary, path)
+}
+
+// Review 6288686758: an atomic rewrite whose temporary was written before the marker and renamed after the pass
+// keeps the temporary's mtime, so the published files look older than the marker that certified the old generation.
+test("#given a new generation prepared during the receipt append and renamed after the pass #when the next full pass runs #then both generations have a receipt", async () => {
+  // given
+  const runs = await finalizedRuns(1)
+  const [runId] = runs.runIds
+  if (runId === undefined) throw new Error("fixture has no run")
+  const runDir = join(runs.runsDir, runId)
+  const nextGeneration = "2026-08-12T10:00:00.000Z"
+  const publications: Array<() => Promise<void>> = []
+  const pass = () =>
+    reconcileReflectionRuns({
+      identity: runs.item.identity,
+      reservation: runs.item.store,
+      deferOnSchedulerContention: true,
+      receipts: {
+        append: async (runtimeDir: string, input: MemoryReceiptInput) => {
+          if (publications.length === 0 && input.kind !== "facts" && input.runId === runId) {
+            for (const [file, field] of [
+              ["ledger.json", "startedAt"],
+              ["final.json", "generation"],
+            ] as const) {
+              const path = join(runDir, file)
+              publications.push(
+                await prepareAtomicRewrite(path, {
+                  ...JSON.parse(await readFile(path, "utf8")),
+                  [field]: nextGeneration,
+                }),
+              )
+            }
+          }
+          return appendMemoryReceiptOnce(runtimeDir, input)
+        },
+      },
+    })
+  await pass()
+  expect(publications).toHaveLength(2)
+  for (const publish of publications) await publish()
+
+  // when
+  await pass()
+
+  // then
   const { receipts } = await readMemoryReceipts(runs.item.identity.paths.runtime, {})
   const generations = receipts
     .filter((receipt) => receipt.kind !== "facts" && receipt.runId === runId)

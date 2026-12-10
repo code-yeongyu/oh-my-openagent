@@ -66,9 +66,11 @@ export interface ReflectionRunReconciliationOptions {
 /**
  * Marks a terminal run directory whose receipt is backfilled and which holds no temporary, so later
  * passes skip it. A terminal run never changes again; re-reading every one of them on every pass made
- * a pass grow with every run the identity ever kept (#12355). The marker is honoured only while it is
- * newer than the run's ledger and terminal sentinels. A rewrite that lands on the marker's own
- * timestamp is caught by the receipt identity stored in the marker.
+ * a pass grow with every run the identity ever kept (#12355). The marker records each state file's
+ * publication fingerprint and is honoured only while every one is unchanged. Modification times alone
+ * cannot order a publication: an atomic rewrite renames a temporary that keeps the mtime it was written
+ * with, so a generation written before the marker and renamed after it still looks older. The rename
+ * publishes a new inode and moves its change time, which the fingerprint sees.
  */
 const RUN_RECONCILED_MARKER = "reconciled.json"
 const RUN_STATE_FILES = ["ledger.json", "final.json", "abandoned.json", "quarantined.json"] as const
@@ -176,14 +178,22 @@ async function settleStrandedRun(
 
 /**
  * Publishes the reconciled marker for the generation the pass appended (`appended`), and only while the run still holds
- * that generation: checked before the write and again after it, removing the marker when a rewrite landed in between.
- * A rewrite after the second check is newer than the marker, or ties it and differs in stamp, so a later pass rereads it.
+ * that generation: the state files are fingerprinted before the stamp is read, and the marker is removed when the stamp
+ * or a fingerprint moved by the time it is written. A publication after that changes a fingerprint, so a later pass
+ * rereads the run.
  */
 async function markReconciled(runDir: string, runId: string, appended: string | undefined): Promise<boolean> {
+  const state = await stateFingerprints(runDir)
   if ((await runReceiptStamp(runDir)) !== appended) return false
   const marker = join(runDir, RUN_RECONCILED_MARKER)
-  await writeRunJsonAtomic(marker, { version: 1, runId, ...(appended === undefined ? {} : { receipt: appended }) })
-  if ((await runReceiptStamp(runDir)) === appended) return true
+  await writeRunJsonAtomic(marker, {
+    version: 2,
+    runId,
+    ...(appended === undefined ? {} : { receipt: appended }),
+    state,
+  })
+  if ((await runReceiptStamp(runDir)) === appended && sameFingerprints(state, await stateFingerprints(runDir)))
+    return true
   await rm(marker, { force: true })
   return false
 }
@@ -198,32 +208,38 @@ async function readLedgerOrUndefined(runDir: string): Promise<ReservationRunLedg
 
 async function isReconciledRun(runDir: string): Promise<boolean> {
   const markerPath = join(runDir, RUN_RECONCILED_MARKER)
-  const marked = await modifiedAt(markerPath)
-  if (marked === undefined) return false
-  let tied = false
-  for (const file of RUN_STATE_FILES) {
-    const changed = await modifiedAt(join(runDir, file))
-    if (changed === undefined) continue
-    if (changed > marked) return false
-    if (changed === marked) tied = true
-  }
-  if (!tied) return true
-  let recorded: { readonly receipt?: unknown }
+  if (!existsSync(markerPath)) return false
+  let recorded: { readonly state?: unknown }
   try {
     recorded = await readRunJson(markerPath)
   } catch {
     return false
   }
-  return recorded.receipt === (await runReceiptStamp(runDir))
+  // A marker without fingerprints (version 1) is reread once and replaced by the pass that settles the run.
+  if (typeof recorded.state !== "object" || recorded.state === null) return false
+  return sameFingerprints(recorded.state as StateFingerprints, await stateFingerprints(runDir))
 }
 
-async function modifiedAt(path: string): Promise<number | undefined> {
-  try {
-    return (await stat(path)).mtimeMs
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
-    throw error
-  }
+type StateFingerprints = Readonly<Record<string, string | null>>
+
+// inode, size, and nanosecond modification and change times of each state file, or null when it is absent.
+async function stateFingerprints(runDir: string): Promise<StateFingerprints> {
+  const entries = await Promise.all(
+    RUN_STATE_FILES.map(async (file): Promise<readonly [string, string | null]> => {
+      try {
+        const info = await stat(join(runDir, file), { bigint: true })
+        return [file, `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`]
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [file, null]
+        throw error
+      }
+    }),
+  )
+  return Object.fromEntries(entries)
+}
+
+function sameFingerprints(recorded: StateFingerprints, current: StateFingerprints): boolean {
+  return RUN_STATE_FILES.every((file) => (recorded[file] ?? null) === current[file])
 }
 
 async function directoryNames(path: string): Promise<readonly string[]> {
