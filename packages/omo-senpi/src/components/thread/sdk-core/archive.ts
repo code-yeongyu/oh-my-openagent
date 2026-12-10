@@ -1,5 +1,6 @@
 import type { ThreadArchiveInput, ThreadToolResult } from "../contracts"
 import { locateControl } from "../control/locate"
+import { notLiveAnswer } from "../control/not-live"
 import { failure } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 
@@ -17,12 +18,7 @@ export async function archiveThread(
   const archived = value.archived ?? true
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
-  if (located.kind === "not_live")
-    return failure(
-      "not_resumable",
-      `Thread ${located.thread_id} has no engine holding it, so its session file cannot be ${archived ? "archived" : "unarchived"} now.`,
-      "Open it with thread_create (tool.thread_create({ thread }) in an eval cell), then retry.",
-    )
+  if (located.kind === "not_live") return notLiveAnswer("control", located)
   const { control } = located
   if (archived && control.device === undefined && control.thread_id === callerId && (await control.running()))
     return failure(

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
-import { DEFAULT_WAIT, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
+import { DEFAULT_WAIT, type LockClock, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
 import { custodyOwnerOnly } from "./custody-owner-only"
 import { recoverCustodyLog } from "./custody-recovery"
 import { type CallOutcome, ok } from "./outcome"
@@ -70,6 +70,8 @@ export function custodyLog(options: {
   readonly now?: () => number
   /** How long one record waits for the log's lock (custody-lock.ts); past it the record is unwritten and the call says so. */
   readonly wait?: LockWait
+  /** The clock a record's wait is measured on (custody-lock.ts); the real one by default. */
+  readonly clock?: LockClock
   /** The verified owner-only pass for the log's directory (custody-owner-only.ts); by default Windows' own, none elsewhere. */
   readonly ownerOnly?: {
     readonly pass: OwnerOnlyPass
@@ -101,6 +103,7 @@ export function custodyLog(options: {
         return true
       },
       wait,
+      options.clock,
     )
     return written === true
   }

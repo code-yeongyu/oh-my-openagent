@@ -10,7 +10,7 @@ Generated command:
 git ls-files packages/omo-opencode/src packages/omo-codex/src | grep '\.ts$' | sort | xargs awk 'FNR==1 && /^export (\*|\{).*from ["'"'"']@oh-my-opencode\// { print FILENAME }'
 ```
 
-Snapshot date: 2026-08-31. Total shim exports found: 229.
+Snapshot date: 2026-08-31. Total shim exports found: 228.
 
 ## Aggregate By Target Package
 
@@ -107,7 +107,6 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `packages/omo-opencode/src/features/mcp-oauth/step-up.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/mcp-oauth/storage.ts` | `@oh-my-opencode/mcp-client-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/index.ts` | `@oh-my-opencode/skills-loader-core` |
-| `packages/omo-opencode/src/features/opencode-runtime-skills/runtime-skill-config.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/skill-markdown.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-runtime-skills/source-server.ts` | `@oh-my-opencode/skills-loader-core` |
 | `packages/omo-opencode/src/features/opencode-skill-loader/allowed-tools-parser.ts` | `@oh-my-opencode/skills-loader-core` |

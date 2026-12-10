@@ -29,10 +29,19 @@ export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText 
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module.
 const SIDECAR = "#omo-thread-client-runtime"
-const importSidecar: (specifier: string) => Promise<{ readonly REFUSAL_TEXTS: RefusalTexts }> = (specifier) =>
-  import(specifier)
+const importSidecar: (specifier: string) => Promise<Record<string, unknown>> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
 let loading: Promise<void> | undefined
+
+/**
+ * Loads the thread client sidecar (`#omo-thread-client-runtime`) by its import-map alias so no bundle or module graph
+ * inlines or walks the sidecar through its callers. A failed load rejects with THREAD_CLIENT_UNAVAILABLE alone.
+ */
+export function loadThreadClientSidecar<T = Record<string, unknown>>(): Promise<T> {
+  return importSidecar(SIDECAR).catch(() => {
+    throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  }) as Promise<T>
+}
 
 /** Whether this bundle's templates are installed, so a call renders at once without awaiting loadRefusalTexts(). */
 export function refusalTextsLoaded(): boolean {
@@ -51,16 +60,26 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  */
 export function loadRefusalTexts(): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= importSidecar(SIDECAR).then(
-    (runtime) => {
-      installRefusalTexts(runtime.REFUSAL_TEXTS)
-    },
-    () => {
+  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>()
+    .then((runtime) => {
+      installRefusalTexts(sidecarTable(runtime))
+    })
+    .catch(() => {
+      // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
       loading = undefined
       throw new Error(THREAD_CLIENT_UNAVAILABLE)
-    },
-  )
+    })
   return loading
+}
+
+/**
+ * The table a loaded sidecar exports. A sidecar without one (an older omo-thread-client.js beside a newer bundle) is a load
+ * that failed: the caller answers the fixed THREAD_CLIENT_UNAVAILABLE text, and the next call loads again.
+ */
+export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
+  const table = runtime?.REFUSAL_TEXTS
+  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  return table
 }
 
 function texts(): RefusalTexts {

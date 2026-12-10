@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "34f9441ac9fbc45f7429d4d23fec6fb477901454eee4733345177c0f76dc1ec3",
+  "workflowSha256": "dcbc43363f211711c5320cad2e5a2d1e47f1457846c91c18aff7233cbe38f2f3",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -159,7 +159,6 @@
       "Install dependencies",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
-      "Run root test shard 1 rest",
       "Run root test shard 2 light",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
@@ -171,7 +170,17 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
+      "Upload macOS JUnit reports",
+      "Write job summary"
+    ],
+    "macos-combined-3": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
@@ -243,6 +252,7 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
+      "Codex plugin lockfile is current",
       "Dead-code check (knip)",
       "Write job summary"
     ],
@@ -638,12 +648,14 @@
       ],
       "macos-combined-1": [
         "Run root test shard 1 memory-core sync",
-        "Run root test shard 1 rest",
         "Run root test shard 2 light"
       ],
       "macos-combined-2": [
-        "Run Senpi compatibility tests",
+        "Run root test shard 1 rest",
         "Run root test shard 2 heavy"
+      ],
+      "macos-combined-3": [
+        "Run Senpi compatibility tests"
       ],
       "senpi-tests-windows (one)": [
         "Run Senpi compatibility tests with Windows telemetry"
