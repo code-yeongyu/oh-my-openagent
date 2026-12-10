@@ -46,11 +46,12 @@ export async function checkExtensionCurrent(options = {}) {
 }
 
 /**
- * `[current, expected]` for every file the reproduction wrote, paired through the key `resolveOutputs` gives it (the
- * SDK runtime stamp and the companions written beside an entry included), so a companion is compared at its owner's
- * current location. The SDK runtime files' shared chunks (#15857) are named by the reproduction's stamp.json and
- * paired beside the current stamp. A file the build wrote that nothing names is a build-recipe defect, never a guessed
- * location.
+ * `[current, expected]` for every file the reproduction wrote. A file `resolveOutputs` names maps to the same key in the
+ * current layout: every entry, the SDK runtime stamp, and each companion the build writes beside its owning entry
+ * (`companionOutputs`), so a companion is compared in its owner's current directory. The SDK runtime files' shared
+ * chunks (#15857) are named by the reproduction's stamp.json and paired beside the current stamp. Any other file (an
+ * output the build gained without a key) maps to the same relative path beside the current main entry, where it is
+ * reported missing until it is named.
  */
 async function outputPairs(current, reproduction, reproductionRoot) {
   const named = new Map()
