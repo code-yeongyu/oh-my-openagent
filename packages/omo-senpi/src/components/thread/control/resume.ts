@@ -1,17 +1,16 @@
 import type { Failed } from "../errors"
 import { threadToolFailure } from "../errors"
-import { authenticateRpcHost, withRpcSocket, type RpcObject } from "@oh-my-opencode/senpi-task/rpc-socket-client"
-import { fencedCommand } from "../attachment-fence"
 import type { ThreadCreateInput, ThreadToolResult } from "../contracts"
 import type { DeliveryTarget } from "../gateway/transport"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { sessionPort, targetSession } from "../tools/internals"
 import { UNKNOWN_CALLER } from "../tools/ports"
 import { holdFamily } from "../tools/row-liveness"
+import { ResumeHostRefused } from "./resume-host-refusal"
 import type { ResumeAnswer } from "./resume-types"
 
 type RecordData = Readonly<Record<string, unknown>>
-type Refusal =
+export type Refusal =
   | "unsupported"
   | "identity_mismatch"
   | "stopped"
@@ -46,50 +45,7 @@ export function untilStopped<T>(stop: AbortSignal | undefined, step: () => Promi
   })
 }
 
-export async function resumeLocalSocket(
-  socket: string,
-  routing: string,
-  durable: string,
-  dial: Parameters<typeof withRpcSocket>[1]["connect"],
-  secret: Uint8Array | undefined,
-  keyRoot: () => string,
-  stop?: AbortSignal,
-): Promise<ResumeAnswer> {
-  if (stop?.aborted) throw new ResumeStopped(false)
-  return withRpcSocket(
-    socket,
-    { connect: dial, secret, timeoutMs: 10_000, readCommand: "resume_session" },
-    async (request) => {
-      const hello =
-        secret === undefined
-          ? await authenticateRpcHost(request, socket, keyRoot)
-          : await request({ type: "get_protocol_info", observe: true })
-      const info =
-        hello.success === true && hello.data && typeof hello.data === "object" ? (hello.data as RpcObject) : {}
-      if (!Array.isArray(info.capabilities) || !info.capabilities.includes("attach_session"))
-        return denied(durable, "unsupported")
-      return guardedResume(durable, info, (command) =>
-        untilStopped(stop, async () => {
-          const frame = { ...command, sessionId: routing }
-          const reply = await fencedCommand(
-            request,
-            socket,
-            frame,
-            new Set(info.capabilities as unknown[]),
-            durable,
-            () => request(frame),
-            { attached: true },
-          )
-          if (reply.success !== true || !reply.data || typeof reply.data !== "object")
-            throw new Error("thread RPC request refused")
-          return reply.data as RecordData
-        }),
-      )
-    },
-  )
-}
-
-function denied(thread: string, reason: Refusal): ResumeAnswer {
+export function denied(thread: string, reason: Refusal): ResumeAnswer {
   const standing =
     reason === "stopped"
       ? { hold: "session_hold", release_by: "person" }
@@ -162,8 +118,9 @@ export async function guardedResume(
   try {
     response = await request({ type: "resume_session", expectedSeq: pause.pauseSeq, unlessStopped: true })
   } catch (error) {
-    // Stopped before the request was written: nothing changed, and the caller answers the stop itself.
-    if (error instanceof ResumeStopped && !error.sent) throw error
+    // Stopped before the request was written: nothing changed, and the caller answers the stop itself. A host-state
+    // refusal comes from the supervisor, which never passed the request to the engine: nothing changed either.
+    if ((error instanceof ResumeStopped && !error.sent) || error instanceof ResumeHostRefused) throw error
     return {
       kind: "error",
       error: threadToolFailure(

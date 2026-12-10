@@ -13,7 +13,7 @@ import {
 import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
-import { resumeLocalSocket } from "./control/resume"
+import { resumeLocalSocket } from "./control/resume-local-socket"
 import { isIdentityRefusal } from "./tools/session-error"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"

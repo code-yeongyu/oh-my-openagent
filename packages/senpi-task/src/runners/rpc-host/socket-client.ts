@@ -6,6 +6,7 @@ import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
 export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
+export { RpcHostRefusalError } from "./host-refusal"
 export { authenticateRpcHost, authRequiredError, RpcIdentityError } from "./socket-auth"
 export type { RpcObject, RpcRequest } from "./socket-auth"
 export { openRpcSocketStream, RpcStreamError } from "./socket-stream"
