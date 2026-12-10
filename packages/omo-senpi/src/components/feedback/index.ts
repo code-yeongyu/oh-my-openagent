@@ -94,8 +94,10 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
       const liveSessions = new Map<string, SessionLike>()
       let latestSessionId: string | undefined
       pi.on("session_start", (_payload, ctx) => {
+        // senpi's RPC mode binds a real UI context too (hasUI: true), with no person to answer the offer.
         if (
           !trackingThisProcess &&
+          Reflect.get(Object(ctx), "mode") === "tui" &&
           Reflect.get(Object(ctx), "hasUI") === true &&
           env.OMO_NATIVE_SURFACE !== "desktop"
         ) {

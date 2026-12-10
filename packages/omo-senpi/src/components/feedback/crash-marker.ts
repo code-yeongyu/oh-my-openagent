@@ -1,4 +1,5 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 export interface CrashMarkerIo {
@@ -22,8 +23,9 @@ export const isProcessAlive = (pid: number): boolean => {
 
 /**
  * One marker file per interactive OmO process under `<stateDir>/feedback/running/<pid>.json`. A clean stop removes it; a
- * marker whose process is gone at the next launch means that run ended abnormally. Reading a stale marker removes it, so
- * each abnormal exit is reported at most once.
+ * marker whose process is gone at the next launch means that run ended abnormally. A launch claims a stale marker by
+ * renaming it to a name only it uses before reading it, so when two launches list the same marker only the one whose
+ * rename succeeds reports it: each abnormal exit is reported at most once.
  */
 export function createCrashMarker(stateDir: () => string, io: CrashMarkerIo) {
   const feedbackDir = () => join(stateDir(), "feedback")
@@ -43,15 +45,21 @@ export function createCrashMarker(stateDir: () => string, io: CrashMarkerIo) {
       for (const name of names) {
         const pid = Number(name.replace(/\.json$/, ""))
         if (!Number.isInteger(pid) || pid === io.pid || io.isAlive(pid)) continue
-        const path = join(runningDir(), name)
+        const claimed = join(runningDir(), `.claim-${io.pid}-${randomUUID()}`)
+        try {
+          renameSync(join(runningDir(), name), claimed)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
+          throw error
+        }
         let startedAt = "an unknown time"
         try {
-          const recorded: unknown = Reflect.get(Object(JSON.parse(readFileSync(path, "utf8"))), "startedAt")
+          const recorded: unknown = Reflect.get(Object(JSON.parse(readFileSync(claimed, "utf8"))), "startedAt")
           if (typeof recorded === "string") startedAt = recorded
         } catch {
           // An unreadable marker is still a run that never stopped cleanly; only its start time is unknown.
         }
-        rmSync(path, { force: true })
+        rmSync(claimed, { force: true })
         exits.push({ startedAt })
       }
       return exits
