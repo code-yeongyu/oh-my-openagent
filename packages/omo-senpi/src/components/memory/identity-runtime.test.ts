@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { existsSync, realpathSync, statSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -638,6 +638,38 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
     // then
     expect(seen).toEqual([{ conversationIds: ["conversation-a"] }])
   }, 30_000)
+})
+
+// Review 4875313693: a completion temporary too fresh to remove is deferred work no runs/ or reservation write announces.
+test("#given a fresh completion temporary a pass had to keep #when it ages past the cleanup threshold #then a later skip-unchanged pass removes it", async () => {
+  // given
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-reconcile-latch-temp-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "agent-test",
+    identityPaths: buildIdentityPaths(root, "agent-test"),
+    binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+  })
+  const completions = join(identity.identityPaths.reflection, "completions")
+  await mkdir(join(identity.identityPaths.reflection, "runs"), { recursive: true })
+  await mkdir(completions, { recursive: true })
+  const temporary = join(completions, `completion.json.tmp-${crypto.randomUUID()}`)
+  await writeFile(temporary, "{}")
+  const runtime = createIdentityRuntime(identity, {
+    loadConfig: () => loadedMemoryConfig(memorySettings()),
+    cwd: () => root,
+    resolveModelRegistry: () => undefined,
+  })
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  expect(existsSync(temporary)).toBe(true)
+
+  // when
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  await utimes(temporary, twoDaysAgo, twoDaysAgo)
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(existsSync(temporary)).toBe(false)
 })
 
 test("#given a pass that left every run reconciled #when later passes may skip an unchanged identity #then only a new run directory starts another pass", async () => {

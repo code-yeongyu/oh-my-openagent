@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { cp, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { MemoryReceiptInput } from "@oh-my-opencode/memory-core"
+import { appendMemoryReceiptOnce, readMemoryReceipts, type MemoryReceiptInput } from "@oh-my-opencode/memory-core"
 
 import { reconcileReflectionRuns } from "./run-reconciliation"
 import { writeRunJsonAtomic } from "./run-artifacts"
@@ -82,6 +82,52 @@ test("#given a reconciled run whose ledger is rewritten by a new generation #whe
 
   // then
   expect(runs.appended).toEqual([rewritten])
+})
+
+// Review 4875313677: a new generation that lands while the previous one's receipt is being appended must not be
+// certified by the marker the pass publishes for the generation it appended.
+test("#given a run rewritten to a new generation while its receipt is appended #when two full passes run #then both generations have a receipt", async () => {
+  // given
+  const runs = await finalizedRuns(1)
+  const [runId] = runs.runIds
+  if (runId === undefined) throw new Error("fixture has no run")
+  const runDir = join(runs.runsDir, runId)
+  const nextGeneration = "2026-08-12T10:00:00.000Z"
+  let rewritten = false
+  const pass = () =>
+    reconcileReflectionRuns({
+      identity: runs.item.identity,
+      reservation: runs.item.store,
+      deferOnSchedulerContention: true,
+      receipts: {
+        append: async (runtimeDir: string, input: MemoryReceiptInput) => {
+          if (!rewritten && input.kind !== "facts" && input.runId === runId) {
+            rewritten = true
+            for (const [file, field] of [
+              ["ledger.json", "startedAt"],
+              ["final.json", "generation"],
+            ] as const) {
+              const path = join(runDir, file)
+              await writeRunJsonAtomic(path, { ...JSON.parse(await readFile(path, "utf8")), [field]: nextGeneration })
+            }
+          }
+          return appendMemoryReceiptOnce(runtimeDir, input)
+        },
+      },
+    })
+
+  // when
+  await pass()
+  await pass()
+
+  // then
+  expect(rewritten).toBe(true)
+  const { receipts } = await readMemoryReceipts(runs.item.identity.paths.runtime, {})
+  const generations = receipts
+    .filter((receipt) => receipt.kind !== "facts" && receipt.runId === runId)
+    .map((receipt) => Reflect.get(receipt, "generation"))
+  expect(generations).toContain(nextGeneration)
+  expect(new Set(generations).size).toBe(2)
 })
 
 test("#given a reconciled run whose ledger is rewritten at the marker's own mtime #when the next pass runs #then that run is backfilled again", async () => {
