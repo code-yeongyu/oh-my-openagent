@@ -35,11 +35,6 @@ export function engineOutdated(
 }
 
 /**
- * This device's `thread_list` rows with `engine_outdated` on each thread whose holder runs an older engine than the one
- * installed here. Called on this device's listing only, before other devices' rows join it: their listing names no
- * installed version, so no claim is made for them.
- */
-/**
  * A send's answer with `engine_outdated` when its target is a thread on this device whose holder (as the view the send
  * resolved it in names it) runs an older engine than the one installed here. A delivery to another device claims nothing.
  */
@@ -56,6 +51,11 @@ export async function withTargetEngineOutdated(
   return gap === undefined ? sent : ({ ...sent, engine_outdated: gap } as ThreadToolResult)
 }
 
+/**
+ * This device's `thread_list` rows with `engine_outdated` on each thread whose holder runs an older engine than the one
+ * installed here. Called on this device's listing only, before other devices' rows join it: their listing names no
+ * installed version, so no claim is made for them.
+ */
 export async function withEngineOutdated(
   listed: ThreadToolResult,
   installedVersion: (() => Promise<string | undefined>) | undefined,
