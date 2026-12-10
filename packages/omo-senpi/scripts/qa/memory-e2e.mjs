@@ -137,7 +137,9 @@ function memoryRepos(memoryHome) {
     }
   }
   collect(join(memoryHome, "agents"))
-  // A first-write one-shot can leave its repo in the transient run until the sweep promotes it.
+  // A one-shot run (headless `senpi -p`, `--mode json`, a senpi-task child) routes its identity to
+  // `<memory>/transient-runs/<token>/agents/<id>` and keeps `repo/` there once it persists memory; the
+  // durable agents root is where the sweep later promotes it. Both are the run's own repo.
   const transientDir = join(memoryHome, "transient-runs")
   if (existsSync(transientDir)) {
     for (const token of readdirSync(transientDir)) collect(join(transientDir, token, "agents"))
