@@ -11,6 +11,7 @@ export { readCurrentTopLevelTask } from "./top-level-task"
 export {
   addBoulderWork,
   appendSessionId,
+  type BoulderWriteResult,
   appendSessionIdForWork,
   clearBoulderState,
   completeBoulder,

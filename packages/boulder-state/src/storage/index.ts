@@ -30,6 +30,7 @@ export {
 export { endTaskTimer, startTaskTimer, upsertTaskSessionState, upsertTaskSessionStateForWork } from "./task"
 export {
   addBoulderWork,
+  type BoulderWriteResult,
   clearBoulderState,
   completeBoulder,
   createBoulderState,
