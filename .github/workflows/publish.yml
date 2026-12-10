@@ -925,6 +925,8 @@ jobs:
       needs.gate-reuse.result == 'success' &&
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success'
+    # GitHub's ceiling for a hosted job. The release-state merge wait below runs until 20 minutes before it.
+    timeout-minutes: 360
     permissions:
       contents: write
       pull-requests: write
@@ -934,6 +936,11 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
     steps:
+      # One clock for every round's merge wait: the release-state PR's required checks can sit in a saturated Actions
+      # queue for hours (2h36m for 5.1.105's #16531), and the job must end before GitHub cancels it, or the PR stays armed.
+      - name: Start the release-state merge deadline
+        run: echo "RELEASE_STATE_MERGE_DEADLINE=$(( $(date +%s) + 340 * 60 ))" >> "$GITHUB_ENV"
+
       # The PAT checks out with persist-credentials disabled: repo-controlled
       # generation below must never be able to read the release credential from
       # git config. The token is exported explicitly only when the generated
@@ -1430,14 +1437,27 @@ jobs:
 
           enable_release_auto_merge
 
-          # 120 polls x 30 s = 60 minutes. The release-state test sets a few, so its timeout case does not run all 120
-          # polls through its gh/jq stubs (over 30 s on Windows Git Bash, #15231).
-          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-120}"
-          if ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+          # The wait ends at RELEASE_STATE_MERGE_DEADLINE (epoch seconds), which the job's first step sets from its own
+          # time limit and every refresh round shares. A fixed 60-minute wait refused 5.1.105 (run 48553606121): under a
+          # saturated Actions queue the PR's required checks finished 2h36m after it opened, green. Without a deadline
+          # (another caller of this script) it waits 120 polls x 30 s = 60 minutes. The release-state test sets a few
+          # polls, so its timeout case does not run all of them through its gh/jq stubs (over 30 s on Windows, #15231).
+          MERGE_WAIT_DEADLINE="${RELEASE_STATE_MERGE_DEADLINE:-}"
+          if [ -n "$MERGE_WAIT_DEADLINE" ] && ! [[ "$MERGE_WAIT_DEADLINE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::RELEASE_STATE_MERGE_DEADLINE='${MERGE_WAIT_DEADLINE}' is not an epoch time; waiting the default 120 polls."
+            MERGE_WAIT_DEADLINE=""
+          fi
+          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-}"
+          if [ -z "$MERGE_WAIT_ATTEMPTS" ] && [ -z "$MERGE_WAIT_DEADLINE" ]; then MERGE_WAIT_ATTEMPTS=120; fi
+          if [ -n "$MERGE_WAIT_ATTEMPTS" ] && ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
             echo "::warning::RELEASE_STATE_MERGE_WAIT_ATTEMPTS='${MERGE_WAIT_ATTEMPTS}' is not a positive integer; waiting the default 120 polls."
             MERGE_WAIT_ATTEMPTS=120
           fi
-          for attempt in $(seq 1 "$MERGE_WAIT_ATTEMPTS"); do
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            if [ -n "$MERGE_WAIT_ATTEMPTS" ] && [ "$attempt" -gt "$MERGE_WAIT_ATTEMPTS" ]; then break; fi
+            if [ -n "$MERGE_WAIT_DEADLINE" ] && [ "$attempt" -gt 1 ] && [ "$(date +%s)" -ge "$MERGE_WAIT_DEADLINE" ]; then break; fi
             PR_STATE="$(retry_gh "Read release-state PR state" gh pr view "$PR_NUMBER" --json state --jq '.state')"
             if [ "$PR_STATE" = "MERGED" ]; then
               release_pr_settled=true
@@ -1485,7 +1505,11 @@ jobs:
               exit 1
             fi
 
-            echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
+            if [ -n "$MERGE_WAIT_ATTEMPTS" ]; then
+              echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
+            else
+              echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}, $(( (MERGE_WAIT_DEADLINE - $(date +%s)) / 60 )) min left)"
+            fi
             sleep 30
           done
 
