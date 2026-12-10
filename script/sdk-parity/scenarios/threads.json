@@ -7805,7 +7805,8 @@
       "expect": [
         {
           "port": "host",
-          "op": "list_sessions"
+          "op": "list_sessions",
+          "count": 3
         },
         {
           "port": "host",
@@ -7883,6 +7884,21 @@
           "op": "sessions.close",
           "args": {
             "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.rename",
+          "args": {
+            "thread": "studio/dur-on-b",
+            "name": "lane t-2"
           }
         }
       ],

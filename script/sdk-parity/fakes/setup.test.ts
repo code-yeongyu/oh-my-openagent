@@ -58,6 +58,7 @@ const ROWS = [
   "threads.handoff",
   "threads.setModel",
   "threads.interrupt",
+  "threads.restart",
   "threads.close",
   "threads.setReasoning",
   "threads.read",
