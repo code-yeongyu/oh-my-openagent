@@ -1170,6 +1170,11 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      # The release stamp re-resolves the Codex plugin lock and its proof accepts a version-only change, so a lock left
+      # stale by a linked workspace manifest fails here instead of at release time (#10973, v5.1.104).
+      - name: Codex plugin lockfile is current
+        run: bun script/check-codex-plugin-lock.ts
+
       # Unused files, exports and dependencies; pre-existing findings are scoped ignores in each directory's knip.workspace.jsonc.
       - name: Dead-code check (knip)
         run: bun run knip:check
@@ -1185,6 +1190,7 @@ jobs:
             - Checks that `@types/node` resolves from `packages/omo-senpi` after the frozen install.
             - Runs root `bun run typecheck`, including script and package checks, when heavy validation is on.
             - Runs root `bun run lint` (copy, format, oxlint) and `bun run knip:check` on every event, web-only pull requests included.
+            - Fails when `npm install --package-lock-only` would rewrite `packages/omo-codex/plugin/package-lock.json` (the release stamp's refresh).
           JOB_SUMMARY_NEXT: Start with the first TypeScript diagnostic; shared package failures can cascade into adapters.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -1396,6 +1402,7 @@ jobs:
           path: |
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.json
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.junit.xml
+            ${{ runner.temp }}/omo-runtime-fallback-failures/**
           if-no-files-found: warn
           overwrite: false
 

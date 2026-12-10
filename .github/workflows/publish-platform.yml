@@ -47,6 +47,11 @@ on:
         description: "omo-ai version to stamp into release binaries (e.g., 3.0.0-0.beta.12)"
         required: true
         type: string
+      dry_run:
+        description: "Build and smoke-test every platform package; skip the npm publish"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -590,9 +595,12 @@ jobs:
       needs.desktop-engine.result == 'success' &&
       ((inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success') ||
        (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9945. Operator-built darwin legs only
-    # package the npm launcher, which needs no macOS.
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'ubuntu-24.04' }}
+    # Linux legs (and operator-built darwin legs, which only package the npm launcher and need no macOS) run on
+    # InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's ubuntu-24.04 image,
+    # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
+    # Only the publish workflows may use InstaBox, and this one never runs for a pull request
+    # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
+    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
     defaults:
       run:
         shell: bash
@@ -1118,7 +1126,9 @@ jobs:
 
   publish:
     needs: [build, smoke-linux-arm64]
-    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
+    # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
+    # dry_run input, so publish.yml's call always publishes.
+    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
     strategy:
