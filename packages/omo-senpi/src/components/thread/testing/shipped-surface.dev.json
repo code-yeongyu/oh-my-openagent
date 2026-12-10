@@ -4556,49 +4556,49 @@
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | another live here": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | b live": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | missing": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | name two threads share": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | ended here": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "sdk release | ended on b": {
     "success": false,
     "error": "internal_error",
     "errorData": {
-      "hint": "The thread operation failed unexpectedly."
+      "hint": "Thread operation failed: not used by locate"
     }
   },
   "tool thread_send steer with turn 7, target running turn 7 | another live here": {
