@@ -27,7 +27,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * `section` path, the whole settings without a section, and `null` when the client has no value.
  * An empty object instead of `null` makes strict servers (Roslyn/Razor) exit on startup (#16501).
  */
-export function resolveConfigurationSection(settings: Readonly<Record<string, unknown>>, section: unknown): unknown {
+function resolveConfigurationSection(settings: Readonly<Record<string, unknown>>, section: unknown): unknown {
   if (typeof section !== "string" || section === "") return settings
   let current: unknown = settings
   for (const key of section.split(".")) {
