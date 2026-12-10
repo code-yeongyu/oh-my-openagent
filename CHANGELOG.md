@@ -7,40 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.1.103] - 2026-12-10
-
-A broken omo-native catalog cache now surfaces a warning instead of failing silently: users behind a proxy block with no models see the warning, and keyed ids missing from the catalog are named. ([#11077](https://github.com/code-yeongyu/oh-my-openagent/pull/11077))
-
-**`omo update` on npm 11+ explains the allowScripts notice and never passes `--allow-scripts`.** npm 11+ ends a global install with a notice about install scripts not covered by `allowScripts`, and its suggested command has no package name. The update still runs `npm i -g <spec>` on every npm version, reads the notice from npm's own debug log so npm keeps the terminal, says which packages omo does not need (`omo-ai`, `esbuild`, `@google/genai`, `protobufjs`) and prints the reinstall command with the package spec. Thanks @tahakotil ([#9354](https://github.com/code-yeongyu/oh-my-openagent/pull/9354))
-
-### Changed
-
-- omo now runs on senpi 2026.12.9, which ships the senpi fixes for Python eval cells on Windows: senpi
-  2026.12.8 refused every Python cell there (code-yeongyu/senpi#8460), and 2026.12.9 runs them again. ([#16488](https://github.com/code-yeongyu/oh-my-openagent/pull/16488))
-- omo 5.1.102 was tagged but never published to npm: its Windows packaged eval smoke failed on that senpi
-  2026.12.8 Python-cell regression. 5.1.103 is the next published release after 5.1.101. ([#16488](https://github.com/code-yeongyu/oh-my-openagent/pull/16488))
-
-### Fixed
-
-- A failing Windows runtime-fallback QA run now reports the driver's exit code, signal, spawn error or deadline with bounded output tails instead of an `ENOENT` for the missing verdict, records which scenario was running, and keeps a sanitized copy of the scenario evidence that CI uploads with the Windows Senpi telemetry. Thanks @Altairpaca for the original fix in #9927. ([#16484](https://github.com/code-yeongyu/oh-my-openagent/pull/16484), fixes [#9910](https://github.com/code-yeongyu/oh-my-openagent/issues/9910))
-- The local Senpi installer refuses an injected environment without HOME instead of falling back to the real home, and the launcher helpers always take the home from their caller, so an installer test (or any caller) can no longer replace or remove the real `~/.local/bin/omo`; every installer test runs in one scratch sandbox ([#16472](https://github.com/code-yeongyu/oh-my-openagent/pull/16472), fixes #13253).
-- A transient error on the usage-limit probe (a 5xx, a dropped connection) no longer
-  marks the whole provider spent for 30 minutes; only a silent probe timeout or a
-  failure that carries a usage-limit signal is remembered (#12454). ([#16268](https://github.com/code-yeongyu/oh-my-openagent/pull/16268))
-- ulw-research now names its deferred team tools (`team_create`, `team_delete` and the team tasklist tools) and how to activate them, so sessions no longer skip the team because those tools are missing from the first tool list. While the mode is active it also overrides delegation-cost guidance, and a markdown-only output request narrows only the rendering gates (#11052). ([#16262](https://github.com/code-yeongyu/oh-my-openagent/pull/16262))
-- On macOS and Linux, a memory reflection that hits its deadline now ends its whole process group, so a helper process that ignores SIGTERM no longer keeps running in the run's worktree (#11384). ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
-- If the reflection's bootstrap exits unexpectedly, the remaining group members are stopped immediately without signaling a process group that may have reused its ID. If the status pipe is lost, the supervisor uses the model's saved exit status. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
-- A guard that never becomes ready times out without starting the model. On Linux and macOS, the supervisor waits for containment before publishing the outcome or freeing the reflection slot, even if the bootstrap closes first. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
-- If the pipe reader dies before EOF and the supervisor exits, a queued reflection cannot reclaim its slot until the detached process group is gone. ([#14779](https://github.com/code-yeongyu/oh-my-openagent/pull/14779))
-- Senpi task rows, memory reflection, and the ultrawork footer repaint on the same 90 ms spinner boundaries even when they start at different times. OpenCode startup toasts use the same glyphs and wall-clock phase when sent, but OpenCode controls when they appear. System clock changes no longer shorten or extend the toast's animation window. ([#14751](https://github.com/code-yeongyu/oh-my-openagent/pull/14751))
-- Senpi clears lost queued task admissions after a restart instead of retrying them indefinitely. ([#14741](https://github.com/code-yeongyu/oh-my-openagent/pull/14741))
-- On Windows, the generated Codex command shims and runtime wrapper keep a `!` in the configured Node path and in forwarded arguments instead of dropping it, so a Node install under a folder whose name contains `!` runs. ([#14738](https://github.com/code-yeongyu/oh-my-openagent/pull/14738))
-- Secret-like spans in a session transcript are masked before the facts payload reaches the extractor, so one such span no longer parks its whole facts batch ([#14709](https://github.com/code-yeongyu/oh-my-openagent/pull/14709), fixes #10116).
-- A compiled omo running inside an npm-installed session no longer writes a cold-wake unit that runs the npm launcher script as a compiled program; the unit uses a JavaScript runtime (the launcher's, then Bun, then Node from PATH) and the install refuses with a clear message when none exists ([#14689](https://github.com/code-yeongyu/oh-my-openagent/pull/14689), fixes #13781).
-- A CI run or task child no longer loads the device-service sidecar: start eligibility is checked before the sidecar is imported. A bare RPC or TUI engine with a resolved agent directory still registers it, even without `OMO_BIN` (#12290). ([#14681](https://github.com/code-yeongyu/oh-my-openagent/pull/14681))
-- On Windows, `omo-agent-toolkit ulw-loop ...` reaches ulw-loop with its arguments once again, instead of failing every call with `Unknown ulw-loop subcommand: ulw-loop.`, and `omo-agent-toolkit.cmd` now exits with the CLI's own exit code on the ulw-loop, `OMO_RUNTIME=node` and no-bun Node fallback paths, where it used to exit 0 after a failure Thanks @LilMGenius ([#12670](https://github.com/code-yeongyu/oh-my-openagent/pull/12670))
-- Import the macOS stock OpenSSL default file again: its LibreSSL-style comment lines between certificate blocks no longer exceed the importer's line cap, so it is no longer dropped as `pem-noncanonical` on every launch. ([#12165](https://github.com/code-yeongyu/oh-my-openagent/pull/12165), part of [#12157](https://github.com/code-yeongyu/oh-my-openagent/issues/12157))
-
 ## [5.1.102] - 2026-12-09
 
 **Agents can ask omo which devices a session can start on, the FAP way.** A new `devices` thread tool, and `threads.devices` in the omo SDK, list your account's devices by name, with whether each is online and which one is this machine. They never carry a device id or address. If the account relay can't be reached, the list still shows this machine and says why. ([#15936](https://github.com/code-yeongyu/oh-my-openagent/pull/15936), part of [#15871](https://github.com/code-yeongyu/oh-my-openagent/issues/15871))
