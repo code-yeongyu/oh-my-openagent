@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:62c8baf0cc37039f6aa08d1b5ebfcbab02c2528cc3500320dafd18141ef0a3fd:e528b750941d67435477804f98570e3a8e30d813dd6fb3ec6ef1782bee7bfde7
+// omo-codex-install:98e91d7ebacaaeebb7aeb4f66e6bbd66cc96c46d0178ea3325c1837021c1acb4:257c5820ca32181a504236c1c2305fb7cb369f80fee354817e98a402a20cfa94
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19598,11 +19598,8 @@ var init_config_gate = __esm(() => {
 });
 
 // packages/omo-codex/src/telemetry/diagnostics.ts
-function writeTelemetryDiagnostic2(input, now = new Date) {
-  writeTelemetryDiagnostic(input, {
-    diagnosticsDir: getActivityStateDir(),
-    now
-  });
+function writeTelemetryDiagnostic2(input, now = new Date, diagnosticsDir = getActivityStateDir()) {
+  writeTelemetryDiagnostic(input, { diagnosticsDir, now });
 }
 var init_diagnostics2 = __esm(() => {
   init_src2();
@@ -19643,8 +19640,10 @@ function createPostHogClient(source, options = {}) {
   if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
     return NO_OP_POSTHOG;
   }
+  const { stateDir } = options;
+  const diagnostics = stateDir === undefined ? writeTelemetryDiagnostic2 : (input) => writeTelemetryDiagnostic2(input, new Date, stateDir);
   const client = createTelemetryClient2({
-    diagnostics: writeTelemetryDiagnostic2,
+    diagnostics,
     env: options.env ?? process.env,
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
@@ -19658,7 +19657,7 @@ function createPostHogClient(source, options = {}) {
   return {
     trackActive: (reason) => {
       const activityState = options.stateDir === undefined ? activityStateProvider() : getDailyActiveCaptureState({
-        diagnostics: writeTelemetryDiagnostic2,
+        diagnostics,
         now: options.now,
         stateDir: options.stateDir
       });
@@ -19681,8 +19680,8 @@ function createPostHogClient(source, options = {}) {
     }
   };
 }
-function createInstallPostHog() {
-  return createPostHogClient("install");
+function createInstallPostHog(options = {}) {
+  return createPostHogClient("install", options);
 }
 var osProviderOverride2 = null, activityStateProviderOverride = null, transportFactoryOverride = null, NO_OP_POSTHOG;
 var init_posthog = __esm(() => {
@@ -24892,10 +24891,15 @@ async function installAstGrepForCodex(options) {
 }
 
 // packages/omo-codex/src/install/codex-install-telemetry.ts
-async function trackCodexInstallTelemetry() {
+init_src2();
+init_product_identity();
+async function trackCodexInstallTelemetry(env = process.env) {
   try {
     await Promise.resolve().then(() => init_telemetry2());
-    const posthog = createInstallPostHog();
+    const posthog = env === process.env ? createInstallPostHog() : createInstallPostHog({
+      env,
+      stateDir: resolveTelemetryStateDir(createCodexTelemetryProductConfig(), { env })
+    });
     posthog.trackActive("install_completed");
     await posthog.shutdown();
   } catch (error) {
@@ -25058,7 +25062,7 @@ async function runCodexInstaller(options = {}) {
   for (const artifact of projectCleanup.artifacts) {
     log(`Found project-local legacy artifact ${artifact.path}; left in place`);
   }
-  await trackCodexInstallTelemetry();
+  await trackCodexInstallTelemetry(env);
   return {
     marketplaceName: marketplace.name,
     installed,
