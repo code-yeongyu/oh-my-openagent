@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:564d071a4b2158dc7258e9502f2e0dc6dde79fb42abe900e1f0113235834ae1c:1e26a242fa459901f45c09db38f920544c628f11a4945f16a87786949a2ebeb7
+// omo-codex-install:198075d9d4d320af1113592ae8ae8492f3cd2c28668b1ef4bf07fd584dd9b38e:2f1cee76a3cfd40d210b9ff7ae279540e9860e5acf0daad3eb1c71ad3aa1c5c2
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -20223,22 +20223,12 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     `set "OMO_INVOCATION_NAME=${binName}"`,
     'set "OMO_EDITION=codex"',
     ...windowsNodeDiscoveryLines(),
-    `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" (`,
-    "  shift /1",
-    `  "${ulwLoopBin}" ulw-loop %*`,
-    "  exit /b %ERRORLEVEL%",
-    ")",
-    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `  "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "  exit /b %ERRORLEVEL%",
-    ")",
+    `if "%~1"=="ulw-loop" if exist "${ulwLoopBin}" "${ulwLoopBin}" %*`,
+    `if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     'if not defined BUN_BINARY where bun >nul 2>nul && set "BUN_BINARY=bun"',
     'if not defined BUN_BINARY if exist "%USERPROFILE%\\.bun\\bin\\bun.exe" set "BUN_BINARY=%USERPROFILE%\\.bun\\bin\\bun.exe"',
+    `if not defined BUN_BINARY if defined OMO_NODE_BINARY if exist "${nodeCliPath}" goto omo_run_node_cli`,
     "if not defined BUN_BINARY (",
-    `  if defined OMO_NODE_BINARY if exist "${nodeCliPath}" (`,
-    `    "%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
-    "    exit /b %ERRORLEVEL%",
-    "  )",
     `  echo ${binName}: bun runtime not found, no Node runtime was discovered from NODE_REPL_NODE_PATH or PATH, or the node fallback CLI is missing at ${nodeCliPath}; install bun from https://bun.sh or rerun LazyCodex install from Codex Desktop 1>&2`,
     "  exit /b 127",
     ")",
@@ -20247,6 +20237,10 @@ function windowsRuntimeWrapper(binName, cliPath, codexHome, binDir, nodeCliPath)
     "  exit /b 1",
     ")",
     `"%BUN_BINARY%" "${cliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
+    ":omo_run_node_cli",
+    `"%OMO_NODE_BINARY%" "${nodeCliPath}" %*`,
+    "exit /b %ERRORLEVEL%",
     ""
   ].join(`\r
 `);
