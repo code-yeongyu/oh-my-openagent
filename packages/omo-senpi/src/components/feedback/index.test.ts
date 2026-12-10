@@ -699,6 +699,7 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     alive?: (pid: number) => boolean
     choices?: string[]
     hasUI?: boolean
+    mode?: string
     extraEnv?: Record<string, string>
   }) => {
     const stops: (() => void)[] = []
@@ -723,6 +724,7 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     const ctx = {
       ...sessionCtx,
       hasUI: options.hasUI ?? true,
+      mode: options.mode ?? "tui",
       ui: {
         input: async () => "it stopped while answering",
         select: async (_title: string, offered: string[]) => {
@@ -829,5 +831,26 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     const interactive = await launch({ stateDir: seeded.stateDir, pid: 8003 })
     expect(interactive.deferred).toHaveLength(1)
     expect(markers(seeded.stateDir)).toEqual(["8003.json"])
+  })
+
+  // Review 4874601407: senpi's RPC mode binds a real UI context (hasUI: true) with no person to answer it.
+  test("#given an RPC engine starts after a crash and before the next TUI #when both start #then only the TUI is offered the report and the RPC engine leaves the marker alone", async () => {
+    const seeded = await launch({ pid: 9000 })
+    leaveMarker(seeded.stateDir, 9999)
+
+    const rpc = await launch({ stateDir: seeded.stateDir, pid: 9001, mode: "rpc", alive: (pid) => pid === 9000 })
+    expect(rpc.deferred).toHaveLength(0)
+    expect(markers(seeded.stateDir)).toEqual(["9000.json", "9999.json"])
+
+    const tui = await launch({
+      stateDir: seeded.stateDir,
+      pid: 9002,
+      alive: (pid) => pid === 9000 || pid === 9001,
+      choices: ["Not now"],
+    })
+    expect(tui.deferred).toHaveLength(1)
+    await tui.deferred[0]?.()
+    expect(tui.selects).toHaveLength(1)
+    expect(markers(seeded.stateDir)).toEqual(["9000.json", "9002.json"])
   })
 })
