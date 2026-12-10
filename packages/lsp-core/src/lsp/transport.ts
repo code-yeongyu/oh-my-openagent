@@ -298,7 +298,7 @@ export class LspClientTransport {
   }
 }
 
-function combineAbortSignals(
+export function combineAbortSignals(
   primary: AbortSignal | undefined,
   secondary: AbortSignal,
 ): { readonly signal: AbortSignal; readonly dispose: () => void } {
