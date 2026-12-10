@@ -6,7 +6,8 @@ import type { DeviceService } from "@oh-my-opencode/device-service-core/device-s
 import type { ThreadThinkingLevel, ThreadToolResult } from "../thread/contracts"
 import { DEFAULT_THREAD_DELIVERY } from "../thread/contracts/fields"
 import { isPermissionPreset, presetWithin } from "../thread/contracts/permission-presets"
-import { answered, closeOptions, closeThread, setModelOn, setThinkingLevelOn } from "../thread/control/operations"
+import { answered, closeOptions, closeThread, setThinkingLevelOn } from "../thread/control/operations"
+import { setModelOn } from "../thread/control/set-model-lazy"
 import { ControlRefusal, type SessionControl } from "../thread/control/port"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import { THREAD_CLIENT_UNAVAILABLE_TEXT, type ThreadToolFailure } from "../thread/errors"
@@ -806,40 +807,60 @@ export function sessionMembers(core: ClientCore): SessionMembers {
     setModel: async (thread, model, opts) => {
       const wanted = splitModel(model)
       if ("kind" in wanted) return wanted
+      // The thread tools' matching body, with set_model scoped to the session: never the device's default model.
+      const switchOn = (control: SessionControl) => setModelOn(control, wanted.modelId, wanted.provider)
+      const value = (result: ThreadToolResult) => ({
+        model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
+        // #14939: a switch the holder keeps until its next compaction is not in effect yet; say so, never "now uses".
+        ...("model_switch" in result
+          ? {
+              model_switch: result.model_switch,
+              in_effect: {
+                model: `${result.in_effect.model.provider}/${result.in_effect.model.id}`,
+                thinking_level: result.in_effect.thinking_level,
+              },
+              ...("pending" in result
+                ? {
+                    pending: {
+                      model: `${result.pending.model.provider}/${result.pending.model.id}`,
+                      ...(result.pending.thinking_level === undefined
+                        ? {}
+                        : { thinking_level: result.pending.thinking_level }),
+                    },
+                  }
+                : {}),
+            }
+          : {}),
+      })
       return controlled(
         thread,
         opts,
-        // The thread tools' matching body, with set_model scoped to the session: never the device's default model.
         (control, { device, session }, svc) =>
-          setModelOn(
-            {
-              ...control,
-              setModel: async (provider, id) => {
-                const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
-                  type: "set_model",
-                  sessionId: session,
-                  provider,
-                  modelId: id,
-                  scope: "session",
-                })
-                if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
-                const reply = replyData(outcome.response)
-                return { provider: text(reply["provider"]) ?? provider, id: text(reply["id"]) ?? id }
-              },
+          switchOn({
+            ...control,
+            setModel: async (provider, id, switchOptions) => {
+              const effectId = switchOptions?.effectId
+              const outcome = await legOf(svc).remote.sessions.sessionCommand(device, session, {
+                type: "set_model",
+                sessionId: session,
+                provider,
+                modelId: id,
+                scope: "session",
+                ...(effectId === undefined ? {} : { effectId }),
+              })
+              if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
+              const reply = replyData(outcome.response)
+              return { provider: text(reply["provider"]) ?? provider, id: text(reply["id"]) ?? id }
             },
-            wanted.modelId,
-            wanted.provider,
-          ),
-        (result) => ({
-          model: "model" in result && isObject(result.model) ? `${result.model.provider}/${result.model.id}` : model,
-        }),
-        // This device's host sets a model only as its default for every session, never this session's own.
-        async ({ device }) =>
-          remoteFailure(
-            "unsupported",
-            "A session on this device cannot have its own model set from a client yet; its host would change the device's default.",
-            nextActionFor("unsupported"),
-            { details: { feature: "session_model_on_this_device", device } },
+          }),
+        value,
+        // This device's own host takes the same session-scoped set_model (live-surface.ts), through its local control.
+        (target) =>
+          onThisDevice(target.device, (local) =>
+            local.withControl(target, "set the model", async (control) => {
+              const result = await answered(() => switchOn(control))
+              return result.kind === "error" ? fromThread(result.error) : ok(value(result))
+            }),
           ),
       )
     },

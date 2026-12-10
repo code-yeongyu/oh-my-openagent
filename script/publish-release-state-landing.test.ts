@@ -2,24 +2,34 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { removeTreeSync } from "../test-support/remove-tree"
+import {
+  hermeticGitEnv,
+  POSIX_WORKFLOW_ONLY,
+  runWorkflowBashAsync,
+  writeHermeticGitConfig,
+} from "./fixtures/workflow-shell"
 
 /**
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
  * kept moving. When a bundle input lands on `dev` before that PR is opened, a PR headed by the pin-based stamp conflicts
  * with `dev` or merges stale bundles. publish.yml therefore heads the PR with a landing merge of the stamp into the
  * current base whose release files are regenerated there. This executes the shipped generation steps that run between
- * the stamp's own verification and the credential-bearing publish step, against a real git history, with the
+ * the stamp's own verification (its byte reproduction, `verify_stamp`, is verify-release-stamp-tree.test.ts's) and the
+ * credential-bearing publish step, against a real git history, with the
  * repo-specific stamp procedure replaced by a fixture that regenerates one bundle from one input.
  */
+
+const SHELL_TIMEOUT_MS = process.platform === "win32" ? 25_000 : 15_000
 
 const workflow = Bun.YAML.parse(
   readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n"),
 ) as { jobs: Record<string, { steps: Array<{ id?: string; name?: string; run?: string }> }> }
 const steps = workflow.jobs["prepare-release-state"]?.steps ?? []
-const verifyIndex = steps.findIndex((step) => step.name === "Verify pinned stamp before pushing")
+const verifyIndex = steps.findIndex((step) => step.id === "verify_stamp")
 const publishIndex = steps.findIndex((step) => step.id === "publish_state")
 if (verifyIndex < 0 || publishIndex <= verifyIndex) throw new Error("prepare-release-state step order changed")
 const landingRuns = steps.slice(verifyIndex + 1, publishIndex).flatMap((step) => (step.run ? [step.run] : []))
@@ -37,11 +47,10 @@ const INPUT = "packages/omo-senpi/src/input.ts"
 const BUNDLE = "packages/omo-senpi/plugin/extensions/omo.js"
 const bundle = (input: string, version: string) => `bundle(${input})@${version}\n`
 
-const FIXTURE_STAMP_SH = `set_version() { node -e 'const f=require("fs");const j=JSON.parse(f.readFileSync(process.argv[1]));j.version=process.argv[2];f.writeFileSync(process.argv[1],JSON.stringify(j)+"\\n")' "$1" "$2"; }
-install_release_dependencies() { :; }
+const FIXTURE_STAMP_SH = `install_release_dependencies() { :; }
 apply_release_stamp() {
-  for m in ${MANIFESTS.join(" ")}; do set_version "$m" "$VERSION"; done
-  set_version ${NATIVE} "$OMO_AI_VERSION"
+  for m in ${MANIFESTS.join(" ")}; do printf '{"version":"%s"}\\n' "$VERSION" > "$m"; done
+  printf '{"version":"%s"}\\n' "$OMO_AI_VERSION" > ${NATIVE}
   printf 'bundle(%s)@%s\\n' "$(cat ${INPUT})" "$VERSION" > ${BUNDLE}
   git add ${MANIFESTS.join(" ")} ${NATIVE} ${BUNDLE}
 }
@@ -49,18 +58,31 @@ apply_release_stamp() {
 
 const scratch: string[] = []
 afterEach(() => {
-  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
+  // Windows can hold a file handle briefly after a git/bash child exits, and Bun ignores rmSync's
+  // maxRetries/retryDelay (oven-sh/bun#41480), so retry transient EBUSY/EPERM/ENOTEMPTY via the shared
+  // helper without swallowing real leaks (#16310).
+  for (const dir of scratch.splice(0)) removeTreeSync(dir, { maxRetries: 10, retryDelay: 200 })
 })
 
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv(cwd) })
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
-  return result.stdout.trim()
+function gitEnv(cwd: string, gitConfig: string, caseTmp: string): Record<string, string> {
+  return hermeticGitEnv({ home: cwd, gitConfig, tempDir: caseTmp })
 }
 
-let globalConfig = "/dev/null"
-function gitEnv(cwd: string): Record<string, string> {
-  return { PATH: process.env.PATH ?? "", HOME: cwd, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: "1" }
+function git(cwd: string, gitConfig: string, caseTmp: string, args: readonly string[], input?: string): string {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    input,
+    timeout: SHELL_TIMEOUT_MS,
+    windowsHide: true,
+    env: gitEnv(cwd, gitConfig, caseTmp),
+  })
+  if (result.status !== 0) {
+    throw new Error(
+      `git ${args.join(" ")}: status=${result.status} signal=${result.signal ?? "none"} ${result.error?.message ?? ""} ${result.stderr}`.trim(),
+    )
+  }
+  return result.stdout.trim()
 }
 
 function put(root: string, path: string, content: string): void {
@@ -68,14 +90,25 @@ function put(root: string, path: string, content: string): void {
   writeFileSync(join(root, path), content)
 }
 
-function commitAll(cwd: string, message: string): string {
-  git(cwd, "add", "-A")
-  git(cwd, "commit", "-q", "-m", message)
-  return git(cwd, "rev-parse", "HEAD")
+function commitAll(cwd: string, gitConfig: string, caseTmp: string, message: string): string {
+  git(cwd, gitConfig, caseTmp, ["add", "-A"])
+  git(cwd, gitConfig, caseTmp, ["commit", "-q", "-m", message])
+  return git(cwd, gitConfig, caseTmp, ["rev-parse", "HEAD"])
+}
+
+function fastImportFile(path: string, body: string): string {
+  return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
+}
+
+function fastImportCommit(ref: string, mark: number, message: string, files: string, parentMark?: number): string {
+  const from = parentMark === undefined ? "" : `from :${parentMark}\n`
+  return `commit ${ref}\nmark :${mark}\ncommitter t <t@t> 1700000000 +0000\ndata ${Buffer.byteLength(message)}\n${message}\n${from}${files}\n`
 }
 
 interface Fixture {
   readonly root: string
+  readonly tmp: string
+  readonly gitConfig: string
   readonly seed: string
   readonly work: string
   readonly pin: string
@@ -86,69 +119,84 @@ interface Fixture {
 function createFixture(): Fixture {
   const root = mkdtempSync(join(tmpdir(), "publish-landing-"))
   scratch.push(root)
-  globalConfig = join(root, "gitconfig")
-  writeFileSync(globalConfig, "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n")
+  const caseTmp = join(root, "tmp")
+  mkdirSync(caseTmp, { recursive: true })
+  const gitConfig = join(root, "gitconfig")
+  writeHermeticGitConfig(gitConfig, "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = dev\n")
   const origin = join(root, "origin.git")
-  const seed = join(root, "seed")
-  git(root, "init", "-q", "--bare", origin)
-  git(root, "init", "-q", seed)
-  for (const path of [...MANIFESTS, NATIVE]) put(seed, path, '{"version":"1.0.0"}\n')
-  put(seed, INPUT, "input-a")
-  put(seed, BUNDLE, bundle("input-a", "1.0.0"))
-  put(seed, "CHANGELOG.md", "# Changelog\n")
-  put(seed, "changes/unreleased/1.md", "- a fix\n")
-  const pin = commitAll(seed, "pin")
-  git(seed, "remote", "add", "origin", origin)
-  git(seed, "push", "-q", "origin", "dev")
+  git(root, gitConfig, caseTmp, ["init", "-q", "--bare", origin])
 
-  git(seed, "checkout", "-q", "--orphan", "dispatch")
-  git(seed, "rm", "-rfq", ".")
-  put(seed, ".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH)
-  put(
-    seed,
-    "script/release-state-paths.mjs",
-    readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"),
+  // Build pin, dispatch, and stamp in one fast-import stream (like publish-gate-reuse-origin.ts) so each test
+  // stays well inside Windows's 30 s budget without raising timeouts (#16310).
+  const pinFiles =
+    [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.0.0"}\n')).join("") +
+    fastImportFile(INPUT, "input-a") +
+    fastImportFile(BUNDLE, bundle("input-a", "1.0.0")) +
+    fastImportFile("CHANGELOG.md", "# Changelog\n") +
+    fastImportFile("changes/unreleased/1.md", "- a fix\n")
+  const dispatchFiles =
+    fastImportFile(".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH) +
+    fastImportFile(
+      "script/release-state-paths.mjs",
+      readFileSync(new URL("./release-state-paths.mjs", import.meta.url), "utf8"),
+    )
+  const stampFiles =
+    [...MANIFESTS, NATIVE].map((path) => fastImportFile(path, '{"version":"1.1.0"}\n')).join("") +
+    fastImportFile(BUNDLE, bundle("input-a", "1.1.0")) +
+    fastImportFile("CHANGELOG.md", "# Changelog\n\n## [1.1.0]\n- a fix\n") +
+    "D changes/unreleased/1.md\n"
+  const stream =
+    fastImportCommit("refs/heads/dev", 1, "pin", pinFiles) +
+    fastImportCommit("refs/heads/dispatch", 2, "dispatch", dispatchFiles) +
+    fastImportCommit("refs/heads/release/v1.1.0-source-state", 3, "release: v1.1.0", stampFiles, 1)
+  const marks = join(root, "marks")
+  git(origin, gitConfig, caseTmp, ["fast-import", "--quiet", `--export-marks=${marks}`], stream)
+  const byMark = new Map(
+    readFileSync(marks, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ") as [string, string]),
   )
-  const dispatch = commitAll(seed, "dispatch")
-  git(seed, "push", "-q", "origin", "dispatch")
-  git(seed, "checkout", "-q", "-f", "dev")
+  const pin = byMark.get(":1") ?? ""
+  const dispatch = byMark.get(":2") ?? ""
+  const stamp = byMark.get(":3") ?? ""
+  if (!pin || !dispatch || !stamp) throw new Error("fast-import did not export expected fixture marks")
 
+  const seed = join(root, "seed")
   const work = join(root, "work")
-  git(root, "clone", "-q", origin, work)
-  git(work, "fetch", "-q", "origin", "dispatch")
-  git(work, "checkout", "-q", "-B", "release/v1.1.0-source-state", pin)
-  const stamped = runShell(work, `${FIXTURE_STAMP_SH}\nVERSION=1.1.0 OMO_AI_VERSION=1.1.0 apply_release_stamp`)
-  if (stamped.status !== 0) throw new Error(stamped.output)
-  put(work, "CHANGELOG.md", "# Changelog\n\n## [1.1.0]\n- a fix\n")
-  git(work, "rm", "-q", "changes/unreleased/1.md")
-  const stamp = commitAll(work, "release: v1.1.0")
-  return { root, seed, work, pin, stamp, dispatch }
+  git(root, gitConfig, caseTmp, ["clone", "-q", origin, seed])
+  git(root, gitConfig, caseTmp, ["clone", "-q", "-b", "release/v1.1.0-source-state", origin, work])
+  return { root, tmp: caseTmp, gitConfig, seed, work, pin, stamp, dispatch }
 }
 
 function landBundleInputOnDev(fixture: Fixture, input: string): string {
   put(fixture.seed, INPUT, input)
   put(fixture.seed, BUNDLE, bundle(input, "1.0.0"))
-  const head = commitAll(fixture.seed, `feat: ${input}`)
-  git(fixture.seed, "push", "-q", "origin", "dev")
+  const head = commitAll(fixture.seed, fixture.gitConfig, fixture.tmp, `feat: ${input}`)
+  git(fixture.seed, fixture.gitConfig, fixture.tmp, ["push", "-q", "origin", "dev"])
   return head
 }
 
-function runShell(cwd: string, script: string, env: Record<string, string> = {}): { status: number; output: string } {
-  const result = spawnSync("bash", ["-c", script], {
-    cwd,
-    encoding: "utf8",
-    timeout: 60_000,
-    env: { ...gitEnv(cwd), ...env },
-  })
-  return { status: result.status ?? -1, output: `${result.stdout}${result.stderr}` }
+async function runShell(
+  root: string,
+  cwd: string,
+  script: string,
+  gitConfig: string,
+  caseTmp: string,
+  env: Record<string, string> = {},
+  timeoutMs: number = SHELL_TIMEOUT_MS,
+): Promise<{ status: number; output: string }> {
+  return await runWorkflowBashAsync(root, cwd, script, { ...gitEnv(cwd, gitConfig, caseTmp), ...env }, timeoutMs)
 }
 
-function runLanding(fixture: Fixture): { status: number; output: string; outputs: Record<string, string> } {
+async function runLanding(
+  fixture: Fixture,
+): Promise<{ status: number; output: string; outputs: Record<string, string> }> {
   const outputFile = join(fixture.root, "github-output")
   writeFileSync(outputFile, "")
   let last = { status: 0, output: "" }
   for (const run of landingRuns) {
-    last = runShell(fixture.work, run, {
+    last = await runShell(fixture.root, fixture.work, run, fixture.gitConfig, fixture.tmp, {
       STAMP_SHA: fixture.stamp,
       SOURCE_SHA: fixture.pin,
       RELEASE_REF: "dev",
@@ -156,7 +204,6 @@ function runLanding(fixture: Fixture): { status: number; output: string; outputs
       OMO_AI_VERSION: "1.1.0",
       GITHUB_SHA: fixture.dispatch,
       GITHUB_OUTPUT: outputFile,
-      RUNNER_TEMP: fixture.root,
     })
     if (last.status !== 0) break
   }
@@ -170,63 +217,67 @@ function runLanding(fixture: Fixture): { status: number; output: string; outputs
 }
 
 function mergeReleasePr(fixture: Fixture): { conflicted: boolean; bundle: string; merge: string } {
-  const head = git(fixture.work, "rev-parse", "HEAD")
-  git(fixture.seed, "fetch", "-q", join(fixture.root, "work"), head)
+  const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
+  git(fixture.seed, fixture.gitConfig, fixture.tmp, ["fetch", "-q", join(fixture.root, "work"), head])
   const merged = spawnSync("git", ["merge", "--no-ff", "-q", "-m", "Merge release-state PR", head], {
     cwd: fixture.seed,
     encoding: "utf8",
-    env: gitEnv(fixture.seed),
+    timeout: SHELL_TIMEOUT_MS,
+    windowsHide: true,
+    env: gitEnv(fixture.seed, fixture.gitConfig, fixture.tmp),
   })
   const conflicted = merged.status !== 0
-  if (conflicted) git(fixture.seed, "merge", "--abort")
+  if (conflicted) git(fixture.seed, fixture.gitConfig, fixture.tmp, ["merge", "--abort"])
   return {
     conflicted,
     bundle: readFileSync(join(fixture.seed, BUNDLE), "utf8"),
-    merge: git(fixture.seed, "rev-parse", "HEAD"),
+    merge: git(fixture.seed, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"]),
   }
 }
 
-describe("publish.yml pinned release-state landing (#15513)", () => {
-  test("#given a bundle input landed on dev after the pin #when the release-state PR merges #then dev gets fresh bundles and the stamp stays the published source", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (#15513)", () => {
+  test("#given a bundle input landed on dev after the pin #when the release-state PR merges #then dev gets fresh bundles and the stamp stays the published source", async () => {
     const fixture = createFixture()
     const devHead = landBundleInputOnDev(fixture, "input-b")
 
-    const landing = runLanding(fixture)
+    const landing = await runLanding(fixture)
     expect(landing.status, landing.output).toBe(0)
     const pr = mergeReleasePr(fixture)
 
     expect(pr.conflicted).toBe(false)
     expect(pr.bundle).toBe(bundle("input-b", "1.1.0"))
-    const head = git(fixture.work, "rev-parse", "HEAD")
-    expect(git(fixture.work, "rev-parse", `${head}^1`)).toBe(devHead)
-    expect(git(fixture.work, "rev-parse", `${head}^2`)).toBe(fixture.stamp)
+    const head = git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD"])
+    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^1`])).toBe(devHead)
+    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${head}^2`])).toBe(fixture.stamp)
     expect(landing.outputs.landing_sha).toBe(head)
     expect(landing.outputs.landing_base).toBe(devHead)
-    expect(git(fixture.work, "rev-parse", `${fixture.stamp}^1`)).toBe(fixture.pin)
-    expect(git(fixture.seed, "merge-base", "--is-ancestor", fixture.stamp, pr.merge)).toBe("")
+    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", `${fixture.stamp}^1`])).toBe(fixture.pin)
+    expect(
+      git(fixture.seed, fixture.gitConfig, fixture.tmp, ["merge-base", "--is-ancestor", fixture.stamp, pr.merge]),
+    ).toBe("")
   })
 
-  test("#given dev moved again after the first landing #when the landing reruns #then it rebuilds on the new head from the same stamp", () => {
+  test("#given dev moved again after the first landing #when the landing reruns #then it rebuilds on the new head from the same stamp", async () => {
     const fixture = createFixture()
     landBundleInputOnDev(fixture, "input-b")
-    expect(runLanding(fixture).status).toBe(0)
+    expect((await runLanding(fixture)).status).toBe(0)
     const devHead = landBundleInputOnDev(fixture, "input-c")
 
-    const again = runLanding(fixture)
+    const again = await runLanding(fixture)
 
     expect(again.status, again.output).toBe(0)
     expect(again.outputs.landing_base).toBe(devHead)
-    expect(git(fixture.work, "rev-parse", "HEAD^2")).toBe(fixture.stamp)
+    expect(git(fixture.work, fixture.gitConfig, fixture.tmp, ["rev-parse", "HEAD^2"])).toBe(fixture.stamp)
     expect(mergeReleasePr(fixture)).toMatchObject({ conflicted: false, bundle: bundle("input-c", "1.1.0") })
   })
 
-  test("#given dev edited the release notes the stamp rewrote #when landing #then it refuses instead of resolving prose by hand", () => {
+  test("#given dev edited the release notes the stamp rewrote #when landing #then it refuses instead of resolving prose by hand", async () => {
     const fixture = createFixture()
     put(fixture.seed, "CHANGELOG.md", "# Changelog\n\nhand edit\n")
-    commitAll(fixture.seed, "docs: edit changelog")
-    git(fixture.seed, "push", "-q", "origin", "dev")
+    commitAll(fixture.seed, fixture.gitConfig, fixture.tmp, "docs: edit changelog")
+    git(fixture.seed, fixture.gitConfig, fixture.tmp, ["push", "-q", "origin", "dev"])
 
-    const landing = runLanding(fixture)
+    const landing = await runLanding(fixture)
 
     expect(landing.status).not.toBe(0)
     expect(landing.output).toContain("CHANGELOG.md")

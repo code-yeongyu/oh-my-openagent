@@ -151,8 +151,11 @@ describe("linkRootRuntimeBin runtime wrapper parity", () => {
     expect(wrapper).toContain(
       'for /f "tokens=1,* delims==" %%A in (\'findstr /R /C:"NODE_REPL_NODE_PATH[ ]*=" "%CODEX_HOME%\\config.toml" 2^>nul\') do (',
     )
-    expect(wrapper).toContain('set "OMO_NODE_BINARY=!OMO_NODE_BINARY:"=!"')
-    expect(wrapper).toContain(`if "!OMO_NODE_BINARY:~0,1!"=="'" set "OMO_NODE_BINARY=!OMO_NODE_BINARY:~1!"`)
+    // #11230: delayed expansion stays off, so `!` in the configured Node path or an argument survives.
+    expect(wrapper).toContain("setlocal EnableExtensions DisableDelayedExpansion")
+    expect(wrapper).not.toContain("EnableDelayedExpansion")
+    expect(wrapper).toContain('set "OMO_NODE_BINARY=%OMO_NODE_REPL_NODE_PATH:"=%"')
+    expect(wrapper).toContain(`if "%OMO_NODE_BINARY:~0,1%"=="'" set "OMO_NODE_BINARY=%OMO_NODE_BINARY:~1%"`)
     expect(wrapper).toContain('if "%OMO_RUNTIME%"=="node" if defined OMO_NODE_BINARY if exist "')
     expect(wrapper.indexOf("NODE_REPL_NODE_PATH")).toBeLessThan(wrapper.indexOf('if "%OMO_RUNTIME%"=="node"'))
     expect(wrapper).toContain('"%OMO_NODE_BINARY%" "')
@@ -271,7 +274,10 @@ describe("linkRootRuntimeBin runtime wrapper parity", () => {
     // then
     if (link === null) throw new Error("expected runtime wrapper link")
     const wrapper = await readFile(link.path, "utf8")
-    expect(wrapper).toMatch(/"[^"\r\n]*omo-ulw-loop\.cmd" ulw-loop %\*/)
+    expect(wrapper).toMatch(
+      /^if "%~1"=="ulw-loop" if exist "[^"\r\n]*omo-ulw-loop\.cmd" "[^"\r\n]*omo-ulw-loop\.cmd" %\*\r$/m,
+    )
+    expect(wrapper).not.toContain("shift")
   })
 })
 

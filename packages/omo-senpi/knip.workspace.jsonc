@@ -62,6 +62,9 @@
         "src/components/memory/sync-runtime.ts",
         // spawned by path as the supervisor in spawn-supervisor-exit.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-exits-unpublished.ts",
+        // spawned by path as the signal-observing supervisor in memory-run-supervisor.ic8.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-signal-spy.ts",
+        "src/components/memory/worker/__fixtures__/supervisor-cross-deadline-on-status.cjs",
         "src/components/onboarding/session-history/runtime.ts",
         "src/components/onboarding/session-history/test-support.ts",
         "src/components/onboarding/test-harness.ts",
@@ -586,8 +589,6 @@
     "packages/omo-senpi/src/components/claim-receipt/classify.ts": ["maskQuotedProse", "splitSentences"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAIM_RECEIPT_RUNTIME_ARTIFACT
     "packages/omo-senpi/src/components/claim-receipt/runtime-loader.ts": ["CLAIM_RECEIPT_RUNTIME_ARTIFACT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) executableName, offlineMessage
-    "packages/omo-senpi/src/components/claude-code/acquire.ts": ["executableName", "offlineMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAUDE_CODE_PROVIDER, claudeCodeRuntimeDir, claudeCodeProgressLine
     "packages/omo-senpi/src/components/claude-code/index.ts": ["CLAUDE_CODE_PROVIDER", "claudeCodeRuntimeDir", "claudeCodeProgressLine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) commentCheckerFailureNotice

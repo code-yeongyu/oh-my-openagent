@@ -1157,6 +1157,39 @@ jobs:
             fi
           fi
 
+      # The stamp's release bytes are reproduced BEFORE anything is pushed: the release-state PR below auto-merges into the
+      # base, so a stamp verify-exact-pinned-stamp later refuses would already declare an unpublished version there (5.1.103,
+      # #16497). This runs that job's own `verify` script from the dispatch commit (one copy) in a disposable worktree of the
+      # stamp; verify-exact-pinned-stamp still repeats it on the merged release SHA, the only proof a tagged child has.
+      # A stamp that only independent CI could prove (`--check-stamp` refuses) is refused here, never pushed. Generation
+      # only, no credential.
+      - name: Reproduce release bytes on the stamp before pushing (generation)
+        id: verify_stamp
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          PIN: ${{ inputs.source_sha }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          NATIVE_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/stamp-proof.XXXXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          trap 'git worktree remove --force "$work/tree" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["verify-exact-pinned-stamp"].steps[] | select(.id == "verify") | .run' > "$work/verify.sh"
+          if ! [ -s "$work/verify.sh" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no verify-exact-pinned-stamp verify step to run."
+            exit 1
+          fi
+          git worktree add -q --detach "$work/tree" "$STAMP"
+          : > "$work/output"
+          (cd "$work/tree" && GITHUB_OUTPUT="$work/output" bash "$work/verify.sh")
+          if grep -qx 'independent_ci_required=true' "$work/output"; then
+            echo "::error::Stamp ${STAMP} is not provable from pin ${PIN}; refusing to push it."
+            exit 1
+          fi
+
       # Pinned releases land their stamp on the CURRENT base (#15513, #14818). The stamp above stays the published source:
       # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
       # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
@@ -2281,7 +2314,7 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
-          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
         run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
 
       # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
@@ -2848,7 +2881,8 @@ jobs:
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The wait below has one 90-minute deadline; the margin covers checkout and setup.
+    # The wait below gives each package its own 90-minute budget and waits for all of them concurrently, so it
+    # ends within 90 minutes plus one 15 s probe; the margin covers checkout and setup.
     timeout-minutes: 105
     needs: [release-metadata, prepare-release-state, publish-main, publish-wrapper]
     # A pure registry read that needs only the publish jobs, so it runs beside the release job instead of after it.
@@ -2876,10 +2910,11 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          # ONE 90-minute deadline shared by every package, probe time included (each probe is capped at
-          # 15 s): inside the job's 105-minute timeout, so a missing package fails with its name. npm's slow
-          # processing step lands at 55.3-56 min (#15400), which left a 60-minute deadline only ~5 min of headroom.
-          REGISTRY_WAIT_DEADLINE_SECONDS: "5400"
+          # A 90-minute budget PER PACKAGE, probe time included (each probe is capped at 15 s), each on its own
+          # polling loop: a sibling whose probes hang cannot starve another package, and each package that runs
+          # out gets its own error naming it (#9778). The loops run concurrently, so the step stays inside the
+          # job's 105-minute timeout. npm's slow processing step lands at 55.3-56 min (#15400).
+          REGISTRY_WAIT_BUDGET_SECONDS: "5400"
         run: |
           set -euo pipefail
           # npm answers every publish with 202 "being processed": 5.1.38's oh-my-openagent printed

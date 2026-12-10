@@ -1,3 +1,8 @@
+import {
+  queryWindowsRelayTask,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+} from "../omo-senpi/src/components/remote/admin"
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
@@ -102,6 +107,10 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
+      // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
+      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask()),
+      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+      readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,
   )
