@@ -480,6 +480,14 @@ await runLauncher(["say", "hi"])
         expect(Buffer.from(brand.logo.slice("data:image/svg+xml;base64,".length), "base64").toString("utf8")).toBe(icon)
       })
 
+      test("#then Google per-user quota requests carry omo/<version> while the provider stays off (#16504)", () => {
+        const fixture = createFixture()
+        expect(run(fixture, ["say", "hi"]).status).toBe(0)
+        const { env } = capture(fixture)
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
+      })
+
       test("#then the brand names exactly the plugin the launcher prepends (#14465)", () => {
         const fixture = createFixture()
         expect(run(fixture, ["say", "hi"]).status).toBe(0)
