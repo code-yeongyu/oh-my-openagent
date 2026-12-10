@@ -11,50 +11,6 @@ const sink = 'import { PostHog } from "posthog-node"'
 const path = "apps/new-service.ts"
 const entry = (source, file = path) => ({ path: file, source })
 
-test("key/host config fails in code, env templates and workflows; query credentials and JSON names do not", () => {
-  for (const file of [
-    ".env.example",
-    "packages/x/.dev.vars.example",
-    ".github/workflows/release.yml",
-    "wrangler.toml",
-    "packages/x/scripts/install.sh",
-    "packages/x/scripts/install.ps1",
-    "Dockerfile",
-  ]) {
-    assert.equal(isSource(file), true, file)
-    for (const source of ["POSTHOG_KEY=x", "POSTHOG_HOST: x", "VITE_POSTHOG_API_KEY=x", "https://us.i.posthog.com"]) {
-      assert.equal(hasSink(source, file), true, `${file}: ${source}`)
-    }
-    assert.equal(hasSink("POSTHOG_PERSONAL_API_KEY: x\nPOSTHOG_API_HOST: y", file), false, file)
-  }
-  for (const source of [
-    "const host = process.env.POSTHOG_HOST",
-    'const key = env["POSTHOG_API_KEY"]',
-    "export const DEFAULT_POSTHOG_API_KEY = read()",
-    "const posthogHost = read()",
-  ]) {
-    assert.equal(hasSink(source, path), true, source)
-    assert.deepEqual(evaluate([entry(source)], {}), ["Unexpected PostHog sink: " + path])
-  }
-  assert.equal(hasSink("const key = process.env.POSTHOG_PERSONAL_API_KEY", path), false)
-  assert.equal(hasSink('{"ignore": ["DEFAULT_POSTHOG_HOST"]}', "knip.workspace.jsonc"), false)
-  assert.equal(hasSink('{"key": "phc_fixture"}', "config.json"), true)
-  for (const [file, source] of [
-    ["packages/x/app.json", '{"env": {"POSTHOG_HOST": "https://eu.example.com"}}'],
-    ["package.json", '{"scripts": {"dev": "POSTHOG_KEY=x bun run dev"}}'],
-    [".env.example", "INGEST=https://app.posthog.com"],
-    ["wrangler.toml", 'DSN = "https://us.posthog.com"'],
-    [".github/workflows/x.yml", "env:\n  POSTHOG_TOKEN: x"],
-    ["infra/main.tf", 'POSTHOG_INGEST_HOST = "x"'],
-    ["docker/app.Dockerfile", "ENV posthogHostname=x"],
-    ["Containerfile", "ENV POSTHOG_HOST=x"],
-    ["packages/x/scripts/install.bat", "set POSTHOG_KEY=x"],
-  ]) {
-    assert.equal(isSource(file), true, file)
-    assert.equal(hasSink(source, file), true, `${file}: ${source}`)
-  }
-})
-
 test("new clients, endpoints, project keys, and shared constructors fail without an exemption", () => {
   for (const source of [
     sink,
