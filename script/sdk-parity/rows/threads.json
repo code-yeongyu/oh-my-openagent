@@ -1525,6 +1525,91 @@
       ]
     },
     {
+      "id": "threads.restart",
+      "kind": "capability",
+      "sdk": "threads.restart",
+      "today": "yes",
+      "slices": [
+        "T1b"
+      ],
+      "input": {
+        "properties": {
+          "thread": {
+            "type": "string"
+          },
+          "interrupt": {
+            "type": "boolean"
+          },
+          "all_scope": {
+            "type": "boolean"
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread"
+        ]
+      },
+      "cli": [
+        {
+          "edition": "native",
+          "via": "launcher",
+          "route": [
+            "thread",
+            "restart"
+          ],
+          "flags": {
+            "--interrupt": "interrupt=true",
+            "--idempotency-key": "idempotency_key",
+            "--all-scope": "all_scope=true",
+            "--json": "render"
+          },
+          "positionals": {
+            "t": "thread"
+          },
+          "values": []
+        }
+      ],
+      "tool": [
+        {
+          "name": "thread_restart",
+          "branch": "restart",
+          "when": {
+            "present": [],
+            "absent": []
+          },
+          "reads": [
+            "thread",
+            "interrupt",
+            "all_scope",
+            "idempotency_key",
+            "thread_id"
+          ]
+        }
+      ],
+      "planned": {},
+      "omitted": {},
+      "projection": {
+        "thread_id": "thread"
+      },
+      "scenarios": {
+        "effect": [
+          "threads.restart/idle"
+        ],
+        "refusal": [
+          "threads.restart/missing",
+          "threads.restart/busy",
+          "threads.restart/control-refuses-connector",
+          "threads.restart/control-refuses-service"
+        ]
+      },
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/controls.ts",
+        "packages/omo-senpi/src/components/thread/control/restart.ts"
+      ]
+    },
+    {
       "id": "threads.retract",
       "kind": "capability",
       "sdk": "threads.retract",

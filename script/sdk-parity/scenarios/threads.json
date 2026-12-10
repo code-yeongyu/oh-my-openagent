@@ -7701,6 +7701,66 @@
       ]
     },
     {
+      "id": "threads.restart/idle",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/busy",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "turn_active",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "turn": "running"
+          }
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/missing",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.setModel/exact",
       "row": "threads.setModel",
       "kind": "effect",
