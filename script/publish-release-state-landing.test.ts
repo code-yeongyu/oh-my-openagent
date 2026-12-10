@@ -54,7 +54,10 @@ const CHUNK_SHARED = Array.from({ length: 30 }, (_, line) => `shared runtime lin
 const chunkBody = (input: string, version: string) => `${CHUNK_SHARED}${bundle(input, version)}`
 const chunkPath = (input: string, version: string) => {
   const body = chunkBody(input, version)
-  const blob = createHash("sha1").update(`blob ${Buffer.byteLength(body)}\0`).update(body).digest("hex")
+  const blob = createHash("sha1")
+    .update(`blob ${Buffer.byteLength(body)}\0`)
+    .update(body)
+    .digest("hex")
   return `${CHUNK_DIR}/chunk-${blob.slice(0, 8)}-AAAAAAAAAAAAAAAA.js`
 }
 
