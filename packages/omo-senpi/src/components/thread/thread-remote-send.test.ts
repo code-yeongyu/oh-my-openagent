@@ -199,10 +199,10 @@ describe("remote == local: the same call answers the same on b as on this device
 
   test.each([
     ["capability_missing", "scope_denied"],
-    ["host_detached", "host_unavailable"],
+    ["host_detached", "device_unavailable"],
     // This device's relay sign-in lapsed (the device service answers sign_in_required at once): not attached, never "update omo".
-    ["sign_in_required", "host_unavailable"],
-    ["signed_out", "host_unavailable"],
+    ["sign_in_required", "device_unavailable"],
+    ["signed_out", "device_unavailable"],
   ])(
     "#given b refuses with %s #when a send reaches it #then the tool answers %s, as data, with the device named",
     async (reason, code) => {
@@ -492,11 +492,11 @@ describe("#14305: thread_send and thread_handoff take every address form the add
     })
   })
 
-  test("#given B missed this listing round #when thread_send names B's thread as <device name>/<thread name> #then host_unavailable names B and nothing is admitted", async () => {
+  test("#given B missed this listing round #when thread_send names B's thread as <device name>/<thread name> #then device_unavailable names B and nothing is admitted", async () => {
     const { run, account: b } = await two({ incomplete: true })
     expect(await run("thread_send", { thread: `${B.name}/${NAMES.bLive}`, message: "x" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+      error: { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
     })
     expect(admittedOn(b.sent)).toEqual([])
   })

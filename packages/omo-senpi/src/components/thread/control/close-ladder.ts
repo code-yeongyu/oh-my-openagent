@@ -77,7 +77,7 @@ const deliveriesOf = (value: unknown): string[] | undefined =>
  * `unsupported` too (it closes only gracefully, omo#14478) and takes no `close_session`; when that record is refused
  * `unsupported`, the engine's `get_protocol_info` names a terminal, which is refused with the graceful retry, or
  * `engine_too_old` when it predates graceful close (omo#14446). A draining host is
- * `host_unavailable`; any other unload refusal is typed `unsupported` naming the engine's reason.
+ * `device_unavailable`; any other unload refusal is typed `unsupported` naming the engine's reason.
  *
  * Every unload carries its own `effectId` (#14273): senpi then writes the unload to the session's transcript on its
  * holder, so the holder's wake sweep knows the session was closed on request, and when, whichever device closed it

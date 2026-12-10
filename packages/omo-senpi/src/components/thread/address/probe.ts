@@ -145,7 +145,7 @@ export async function pinned(
       listing = given ?? (await deviceListing(remote, pin.device))
     } catch (error) {
       return refusal(
-        "host_unavailable",
+        "device_unavailable",
         "The account's session listing could not be reached.",
         "Retry when the device service is reachable.",
         { reason: error instanceof Error ? error.message : String(error) },

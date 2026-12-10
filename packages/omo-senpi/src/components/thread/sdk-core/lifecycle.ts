@@ -21,7 +21,7 @@ export function createLifecycle(
   }) => Promise<{ readonly kind: "ok"; readonly thread: LocatedThread } | Failure>,
 ) {
   const { options, env, host, store } = context
-  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
+  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `device_unavailable`. */
   async function releaseRow(thread: LocatedThread, request: CoreReleaseRequest): Promise<ReleaseSessionReply> {
     const releaseSession = host.gateway?.releaseSession
     if (releaseSession === undefined || thread.endpoint === null)

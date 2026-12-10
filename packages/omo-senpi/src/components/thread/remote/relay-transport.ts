@@ -91,7 +91,7 @@ const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_ans
 const undispatched = (result: SendOutcome): boolean =>
   result.kind === "error" &&
   (result.error.code === "overloaded" ||
-    result.error.code === "host_unavailable" ||
+    result.error.code === "device_unavailable" ||
     result.error.code === "not_resumable") &&
   UNDISPATCHED.has(String(result.error.details?.["reason"]))
 
@@ -451,7 +451,7 @@ export function createRelayTransport(
    * `parked` (#14240): the row reads live but its host refused a command to it `route_unlisted` (it parked the session),
    * so the listing is stale: `parked` is the answer that refusal maps to. The holder is asked as for a not-live row, and a
    * session it holds on disk takes the wake path whatever the row's state. A holder that did not answer find_session
-   * (refused `route_unlisted` or timed out: `silent`, #15004) is a busy host, answered `host_unavailable` with a retry; a
+   * (refused `route_unlisted` or timed out: `silent`, #15004) is a busy host, answered `device_unavailable` with a retry; a
    * device whose engine predates find_session (unsupported) taught nothing new, so the answer stays `parked`.
    */
   async function addressOf(

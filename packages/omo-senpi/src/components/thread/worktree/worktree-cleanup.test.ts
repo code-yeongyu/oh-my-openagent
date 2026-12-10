@@ -38,7 +38,7 @@ describe("L1: a worktree create that fails part way leaves nothing behind", () =
       return { exit: "timeout", stdout: "", stderr: "" }
     }
     const failed = await createThreadWorktree({ repository: repo, request: { branch: "slow" }, root, git: slowGit })
-    expect(errorOf(failed)).toMatchObject({ code: "host_unavailable", details: { reason: "git_timeout" } })
+    expect(errorOf(failed)).toMatchObject({ code: "device_unavailable", details: { reason: "git_timeout" } })
     const path = String(errorOf(failed)?.details?.["path"])
     expect([branchExists(repo, "slow"), existsSync(path), existsSync(dirname(path)), worktreeCount(repo)]).toEqual([
       false,
@@ -59,8 +59,8 @@ describe("M1: a worktree made for a thread whose open fails is removed", () => {
   test("#given this device's open fails after the worktree was made #when the thread is created #then the open's failure stands and the worktree and its branch are removed", async () => {
     const repo = kit.repository()
     const root = kit.folder("thread-wt-root-")
-    const host = createLocalSessionHost(failingHost(new Error("host_unavailable:/tmp/x.sock")), [], () => root)
-    await expect(host.open({ cwd: repo, worktree: { branch: "lost" } })).rejects.toThrow("host_unavailable")
+    const host = createLocalSessionHost(failingHost(new Error("device_unavailable:/tmp/x.sock")), [], () => root)
+    await expect(host.open({ cwd: repo, worktree: { branch: "lost" } })).rejects.toThrow("device_unavailable")
     expect([branchExists(repo, "lost"), worktreeCount(repo)]).toEqual([false, 1])
   })
 

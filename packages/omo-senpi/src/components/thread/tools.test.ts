@@ -997,11 +997,11 @@ describe("thread session controls", () => {
     f.host = {
       ...f.host,
       listSessions: async () => {
-        throw new Error("host_unavailable:/missing.sock")
+        throw new Error("device_unavailable:/missing.sock")
       },
     }
     const failed = await list("call-failed")
-    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(failed.isError).toBe(true)
   })
 })

@@ -52,7 +52,7 @@ export const DOCTOR: SurfaceExits = {
       "grant_unknown",
       "host_error",
       "host_not_answering",
-      "host_unavailable",
+      "device_unavailable",
       "idempotency_conflict",
       "idempotency_in_progress",
       "idempotency_uncertain",

@@ -115,10 +115,10 @@ const WIRE_RULES: Readonly<Record<string, Rule>> = {
 
 // The relay transport's own codes where they mean something else than the same word on the hub.
 const RELAY_TRANSPORT_RULES: Readonly<Record<string, Rule>> = {
-  not_connected: rule("host_unavailable", serviceDown),
-  refused: rule("host_unavailable", serviceDown),
-  server_proof_invalid: rule("host_unavailable", serviceDown),
-  insecure_state_dir: rule("host_unavailable", serviceDown),
+  not_connected: rule("device_unavailable", serviceDown),
+  refused: rule("device_unavailable", serviceDown),
+  server_proof_invalid: rule("device_unavailable", serviceDown),
+  insecure_state_dir: rule("device_unavailable", serviceDown),
 }
 
 const NAMED_RULES: Readonly<Record<string, Rule>> = {
@@ -128,7 +128,7 @@ const NAMED_RULES: Readonly<Record<string, Rule>> = {
   MachineNotFoundError: rule("not_found", () => "use an id or alias from bunshin.listMachines()"),
   AmbiguousMachineLookupError: rule("ambiguous_target", () => "use the exact machine id from bunshin.listMachines()"),
   MachineHubConnectError: rule(
-    "host_unavailable",
+    "device_unavailable",
     () => "check the hub config (or the device service with BUNSHIN_TS_TRANSPORT=relay), then retry",
   ),
   FanoutOptionsError: rule("invalid_arguments", fixArguments),

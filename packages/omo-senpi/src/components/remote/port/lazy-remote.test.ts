@@ -37,7 +37,7 @@ describe("#12833: the default remote surface reaches the account's alias registr
     })
   })
 
-  test("#given the registry cannot be loaded yet #when an alias is claimed #then it is a typed host_unavailable with the load named, and the next claim loads it again", async () => {
+  test("#given the registry cannot be loaded yet #when an alias is claimed #then it is a typed device_unavailable with the load named, and the next claim loads it again", async () => {
     const registry = account().remote.aliases
     if (registry === undefined) throw new Error("the fixture account carries a registry")
     let loads = 0
@@ -49,7 +49,7 @@ describe("#12833: the default remote surface reaches the account's alias registr
     const { run } = surface(remote)
     expect(await run("thread_rename", { thread: "dur-local", alias: "later" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "registry_unavailable" } },
+      error: { code: "device_unavailable", details: { reason: "registry_unavailable" } },
     })
     expect(await run("thread_rename", { thread: "dur-local", alias: "later" })).toMatchObject({
       kind: "ok",

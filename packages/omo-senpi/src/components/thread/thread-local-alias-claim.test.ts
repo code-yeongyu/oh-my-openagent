@@ -67,12 +67,12 @@ describe("an alias whose claim asks for a sign-in", () => {
     expect(setSessionName).not.toHaveBeenCalled()
   })
 
-  test("#given claim fails for another reason #when thread_create sets an alias #then it stays host_unavailable naming the created thread", async () => {
+  test("#given claim fails for another reason #when thread_create sets an alias #then it stays device_unavailable naming the created thread", async () => {
     const a = account({ claimDown: "refused" })
     const { run, setSessionName } = surface(a.remote)
     expect(await run("thread_create", { alias: "about-me" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "network", thread: "dur-created-here" } },
+      error: { code: "device_unavailable", details: { reason: "network", thread: "dur-created-here" } },
     })
     expect(setSessionName).not.toHaveBeenCalled()
   })
@@ -131,7 +131,7 @@ describe("an alias whose claim asks for a sign-in", () => {
   })
 
   // #13179 review LOW: a rename that fails outright (no typed refusal) must still answer the thread the create made.
-  test("#given claim answers sign_in and the rename throws an untyped error #when thread_create sets an alias #then it answers ok naming the created thread with local_name_unavailable host_unavailable", async () => {
+  test("#given claim answers sign_in and the rename throws an untyped error #when thread_create sets an alias #then it answers ok naming the created thread with local_name_unavailable device_unavailable", async () => {
     const a = account({ claimDown: "signed_out" })
     const { run, setSessionName } = surface(a.remote)
     // #13283 review LOW: the message the real rpc-host socket client throws (senpi-task socket-client.ts).
@@ -144,7 +144,7 @@ describe("an alias whose claim asks for a sign-in", () => {
       thread: "dur-created-here",
       alias_scope: "local",
       alias_unavailable: "sign_in",
-      local_name_unavailable: "host_unavailable",
+      local_name_unavailable: "device_unavailable",
       // #13185 review LOW: the untyped error's message is kept, so a rename-path bug is traceable.
       local_name_unavailable_reason: "thread RPC connection closed before the response arrived",
     })
@@ -162,7 +162,7 @@ describe("an alias whose claim asks for a sign-in", () => {
     const result = await run("thread_create", { alias: "about-me" })
     expect(result).toMatchObject({
       kind: "ok",
-      local_name_unavailable: "host_unavailable",
+      local_name_unavailable: "device_unavailable",
       local_name_unavailable_reason: "socket gone",
     })
   })

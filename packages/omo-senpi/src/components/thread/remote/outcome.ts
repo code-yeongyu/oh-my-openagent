@@ -99,7 +99,7 @@ const UNANSWERED: ReadonlySet<string> = new Set([
 /**
  * #14938: a device attached to the relay whose host did not answer within the service's bound (`host_not_answering`; a
  * detached device is `host_detached`), or did not route a session its engine still runs (`route_unlisted` with no
- * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `host_unavailable`,
+ * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `device_unavailable`,
  * which stays the answer for a device that cannot be reached at all. Nothing was dispatched there.
  */
 export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
@@ -129,7 +129,7 @@ const NOT_SIGNED_IN: ReadonlySet<string> = new Set(["sign_in_required", "signed_
 export function notSignedInFailure(reason: string, device: string): Failure | undefined {
   if (!NOT_SIGNED_IN.has(reason)) return undefined
   return fail(
-    "host_unavailable",
+    "device_unavailable",
     `This device is not attached to the relay (${reason}), so device ${device} cannot be reached; nothing was sent.`,
     "Retry when this device is signed in: sign in to omo here, then retry.",
     { device, reason },
@@ -206,14 +206,14 @@ export function outcomeFailure(
     )
   if (outcome.reason === "host_detached")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} is not attached to the relay.`,
       "Retry when that device is signed in and online.",
       { device, reason },
     )
   if (outcome.reason === "no_primary_endpoint")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} does not list its own engine, so nothing was opened (no_primary_endpoint).`,
       "On that device run `omo host ensure`; if it answers primary_without_product_plugin, run `omo host handoff` once that host's sessions are idle; if it refuses, save its output and `omo host status --json`, stop only the primary host (`omo host stop`; never `--force`, which ends its live sessions) and ensure again; with no `omo host` command (omob), restart that omo; if it still names no engine, update the device service on both devices. Then retry.",
       { device, reason: outcome.reason, remedy: "host_ensure_restart_or_update_device_service" },
@@ -227,14 +227,14 @@ export function outcomeFailure(
     )
   if (UNANSWERED.has(outcome.reason))
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} did not answer (${reason}); this call changed nothing there.`,
       "Retry; nothing needs to be checked first.",
       { device, reason, effect: "none" },
     )
   if (LOST_ANSWER.has(outcome.reason))
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device}'s answer was lost on the way back (${reason}), so whether that command ran there is unknown.`,
       "Retry the read. Before sending a message to that device again, read the thread (tool.thread_read({ thread }) in an eval cell): an answer lost like this one does not show whether an earlier send arrived.",
       { device, reason, effect: "unknown" },
@@ -256,7 +256,7 @@ export function outcomeFailure(
   const notReady = engineNotReady(outcome)
   if (notReady !== undefined)
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} did not take the command now (${notReady}); nothing ran there.`,
       notReady === "daemon_unavailable" ? "Start omo on that device, then retry." : "Retry in a few seconds.",
       { device, reason: outcome.reason, cause: notReady },
@@ -296,7 +296,7 @@ export function endpointOutcomeFailure(
 ): Failure {
   if (outcome.kind === "refused" && outcome.reason === "route_unlisted")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} no longer lists the engine it named (route_unlisted); nothing was sent there.`,
       "Retry; if it repeats, restart omo on that device.",
       { device, reason: "route_unlisted" },

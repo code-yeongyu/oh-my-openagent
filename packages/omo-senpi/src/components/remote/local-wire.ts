@@ -91,7 +91,7 @@ function engineRefusal(text: string, self: string): RemoteFailure {
 
 /**
  * A call on this device's operator endpoint that threw, judged by its probe: an engine refusal maps as on the relay
- * leg; nothing changing written is host_unavailable (nothing ran); a changing frame written with no answer, or answered
+ * leg; nothing changing written is device_unavailable (nothing ran); a changing frame written with no answer, or answered
  * and then lost, may have run, so it is unconfirmed and uncertain.
  */
 export function wireFailure(probe: WireProbe, error: unknown, self: string, what: string): RemoteFailure {
@@ -100,7 +100,7 @@ export function wireFailure(probe: WireProbe, error: unknown, self: string, what
   if (probe.refused !== undefined) return engineRefusal(probe.refused, self)
   if (!probe.sent)
     return remoteFailure(
-      "host_unavailable",
+      "device_unavailable",
       `This device's omo host could not be reached, so nothing ran there (${reason}).`,
       "Start omo on this device, then retry.",
       { details: { device: self, reason } },

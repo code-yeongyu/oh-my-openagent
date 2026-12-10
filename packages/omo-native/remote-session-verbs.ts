@@ -21,7 +21,7 @@ export async function runSession(
   dependencies: RemoteCommandDependencies,
 ): Promise<number> {
   const answer = sessionAnswer(json, dependencies)
-  // omo remote needs the relay: a device service that is off, signed out or not set up is host_unavailable naming its
+  // omo remote needs the relay: a device service that is off, signed out or not set up is device_unavailable naming its
   // state, for every verb. The address module would read those states as "no relay here" and search this device's
   // (empty) book, answering not_found (#14305 delta review H1).
   const unavailable = await relayUnavailable(remote.surface)

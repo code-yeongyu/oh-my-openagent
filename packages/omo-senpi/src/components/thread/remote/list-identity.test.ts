@@ -90,7 +90,7 @@ describe("thread_list row names (#14305 U6)", () => {
 })
 
 describe("one per-device listing state for the list and the resolver (#14305 U6)", () => {
-  test("#given b did not answer this round in full #when thread_list runs and an address misses #then the list names b incomplete and the miss is host_unavailable naming b, never not_found", async () => {
+  test("#given b did not answer this round in full #when thread_list runs and an address misses #then the list names b incomplete and the miss is device_unavailable naming b, never not_found", async () => {
     const a = account({ incomplete: ["b"] })
     const { run } = surface(a.remote)
     const listed = await run("thread_list", {})
@@ -98,13 +98,13 @@ describe("one per-device listing state for the list and the resolver (#14305 U6)
       "incomplete",
     )
     const missed = await run("thread_set_model", { thread: "no-such-thread-name", model: "opus" })
-    expect(missed).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(missed).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(JSON.stringify(missed)).toContain('"b"')
   })
 })
 
 describe("thread_list feeds the module's one last-listed memory (#14172, review M1 of #14386)", () => {
-  test("#given thread_list listed a thread on b #when the next round misses b and that thread is addressed #then the resolver answers host_unavailable listing_incomplete naming b alone, never not_found", async () => {
+  test("#given thread_list listed a thread on b #when the next round misses b and that thread is addressed #then the resolver answers device_unavailable listing_incomplete naming b alone, never not_found", async () => {
     const a = account({ devices: [{ device: "c", label: "c-mac", online: true }] })
     const listing = a.remote.sessions.listing
     if (listing === undefined) throw new Error("the fixture's sessions port has no listing")
@@ -124,7 +124,7 @@ describe("thread_list feeds the module's one last-listed memory (#14172, review 
     )
     expect(missed).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: ["b"] },
     })
   })

@@ -281,7 +281,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
     const { run } = surface(a.remote)
     expect(await run("thread_close", { thread: "dur-on-b" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "host_detached" } },
+      error: { code: "device_unavailable", details: { device: "b", reason: "host_detached" } },
     })
   })
 

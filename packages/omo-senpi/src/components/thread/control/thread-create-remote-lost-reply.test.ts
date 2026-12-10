@@ -427,7 +427,7 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
 
   // #15393: the relay carries no record naming a session on the endpoint route (decision H1), so the adopted session is
   // not ended from here: the retry names it as left on b, and no such record is sent.
-  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then host_unavailable names the thread left on b and no endpoint record names a session", async () => {
+  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then device_unavailable names the thread left on b and no endpoint record names a session", async () => {
     const a = account({
       openLosesReply: 1,
       listFailsAfterLostReply: true,
@@ -442,7 +442,7 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
     const left = {
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { reason: "route_unlisted", created: true, thread: id, unload: "no_route" },
       },
     }

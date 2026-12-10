@@ -85,7 +85,7 @@ type SdkFailure = { readonly code: string; readonly message: string; readonly ne
 const exitFor = (error: SdkFailure): number =>
   error.code === "invalid_arguments"
     ? REMOTE_EXIT.usage
-    : error.code === "device_service_unavailable" || error.code === "host_unavailable"
+    : error.code === "device_service_unavailable" || error.code === "device_unavailable"
       ? REMOTE_EXIT.unavailable
       : REMOTE_EXIT.failed
 

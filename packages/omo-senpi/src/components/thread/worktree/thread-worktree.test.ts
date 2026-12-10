@@ -89,11 +89,11 @@ describe("createThreadWorktree", () => {
       "unsupported",
       "git_unavailable",
     ],
-    ["git does not answer in time", { exit: "timeout", stdout: "", stderr: "" }, "host_unavailable", "git_timeout"],
+    ["git does not answer in time", { exit: "timeout", stdout: "", stderr: "" }, "device_unavailable", "git_timeout"],
     [
       "the disk is full",
       { exit: 128, stdout: "", stderr: "fatal: could not write index: No space left on device" },
-      "host_unavailable",
+      "device_unavailable",
       "no_space",
     ],
     [

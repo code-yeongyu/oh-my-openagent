@@ -72,10 +72,10 @@ export function hostPort(
       where.advance?.(60000)
       throw new Error("fixture host did not answer before the deadline")
     }
-    if (given["offline"] === true) throw new Error(`host_unavailable:${HOST_SOCKET}`)
+    if (given["offline"] === true) throw new Error(`device_unavailable:${HOST_SOCKET}`)
     writeSessionFiles()
     if (Reflect.get(Object(result), "error") !== undefined) {
-      const error = new Error(`host_unavailable:${HOST_SOCKET}`)
+      const error = new Error(`device_unavailable:${HOST_SOCKET}`)
       if (request.offline !== true) throw error
       return { sessions: [], hosts: [{ socket: HOST_SOCKET, error }], disk: [] }
     }

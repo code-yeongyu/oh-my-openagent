@@ -56,7 +56,7 @@ describe("#14482 review L2: set_model rematch after a refused switch", () => {
 
   test("#given the engine refuses the switch and reading the target's model state then fails in transport #when the suffix rematches #then that transport failure is answered", async () => {
     // given
-    const transport = new Error("host_unavailable: the target endpoint closed the connection")
+    const transport = new Error("device_unavailable: the target endpoint closed the connection")
     const control = rematchControl([
       { model: { provider: "openai", id: "gpt-previous" }, thinkingLevel: "off" },
       transport,

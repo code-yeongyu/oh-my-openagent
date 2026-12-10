@@ -151,7 +151,7 @@ export function createSessionExecution(
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
       if (isCancelled(effectiveSignal)) throw NOT_STARTED
     }
-    // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
+    // omo#14376: why the host ensure this call ran started no host; a device_unavailable that follows is answered with it.
     let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ThreadToolResult> => {
       const message = sessionErrorText(error)
@@ -167,7 +167,7 @@ export function createSessionExecution(
     }
     const timedOutBeforeDispatch = (): ThreadToolResult =>
       failure(
-        "host_unavailable",
+        "device_unavailable",
         "The thread operation timed out before dispatch.",
         "Retry the call; check thread_list (tool.thread_list() in an eval cell) or address <device>/<thread> directly.",
         { reason: "call_budget_exceeded", effect: "none" },
@@ -194,7 +194,7 @@ export function createSessionExecution(
           if (prior.value !== undefined) return prior.value
         }
       }
-      // A send takes nothing live as the offline case: its view never raises host_unavailable.
+      // A send takes nothing live as the offline case: its view never raises device_unavailable.
       // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
       const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
       // #13427: enforce TOOL_CALL_BUDGET_MS as a hard safety-net timer (slightly past the inner deadline so budget-aware
@@ -248,7 +248,7 @@ export function createSessionExecution(
             )
           if (timedOutByBudget)
             return failure(
-              "host_unavailable",
+              "device_unavailable",
               "The thread operation timed out.",
               "Retry the call; if it repeats, call thread_list (tool.thread_list() in an eval cell) or address <device>/<thread>.",
               { reason: "call_budget_exceeded" },

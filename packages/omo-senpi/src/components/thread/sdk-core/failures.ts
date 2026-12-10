@@ -31,10 +31,10 @@ export function thrown(error: unknown): Failure {
   const message = error instanceof Error ? error.message : String(error)
   if (message === THREAD_CLIENT_UNAVAILABLE)
     return fail("internal_error", THREAD_CLIENT_UNAVAILABLE_TEXT.message, THREAD_CLIENT_UNAVAILABLE_TEXT.next_action)
-  if (message.startsWith("host_unavailable:"))
+  if (message.startsWith("device_unavailable:"))
     return fail(
-      "host_unavailable",
-      `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
+      "device_unavailable",
+      `The thread host is unavailable at ${message.slice("device_unavailable:".length)}.`,
       "Retry when a host or terminal session is running.",
     )
   if (message.startsWith("unsupported:"))

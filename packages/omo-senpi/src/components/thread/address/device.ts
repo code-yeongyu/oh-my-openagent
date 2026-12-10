@@ -69,7 +69,7 @@ export async function resolveTypedDevice(
     return {
       kind: "error",
       error: threadToolFailure(
-        "host_unavailable",
+        "device_unavailable",
         "This device's device service could not list the account's devices.",
         "Retry when the device service is reachable.",
         { device: typed, reason: error instanceof Error ? error.message : String(error) },

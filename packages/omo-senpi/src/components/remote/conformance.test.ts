@@ -87,7 +87,7 @@ describe("conformance rows: devices.*", () => {
     })
   })
 
-  test("#given no device service on this device #when devices.list reads #then it answers the local self row; service.status answers host_unavailable", async () => {
+  test("#given no device service on this device #when devices.list reads #then it answers the local self row; service.status answers device_unavailable", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "rm-"))
     emptyDirs.push(stateDir)
     const client = clientOn(stateDir, fakeClock())
@@ -101,7 +101,7 @@ describe("conformance rows: devices.*", () => {
       }),
     ])
     expect(failureOf(await client.service.status())).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "service_not_installed" },
     })
   })
@@ -126,7 +126,7 @@ describe("conformance rows: devices.*", () => {
     ],
     ["an update has been pending past its bound", { update: ["pending", 16] }, "service_not_running"],
   ] as const)(
-    "#given a signed-in device with no endpoint where %s #when the service is read #then it answers host_unavailable with that reason",
+    "#given a signed-in device with no endpoint where %s #when the service is read #then it answers device_unavailable with that reason",
     async (_case, files, reason) => {
       const stateDir = mkdtempSync(join(tmpdir(), "rm-"))
       emptyDirs.push(stateDir)
@@ -149,11 +149,11 @@ describe("conformance rows: devices.*", () => {
       }
       const client = clientOn(stateDir, clock)
       expect(failureOf(await client.service.status())).toMatchObject({
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { reason, phase: "connect" },
       })
       // Not the no-service self row: the device is set up, its service is what is missing.
-      expect(failureOf(await client.devices.list())).toMatchObject({ code: "host_unavailable", details: { reason } })
+      expect(failureOf(await client.devices.list())).toMatchObject({ code: "device_unavailable", details: { reason } })
     },
   )
 })

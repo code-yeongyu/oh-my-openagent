@@ -145,7 +145,7 @@ export const deviceRefusal = (refusal: AddressRefusal): RemoteFailure => {
 }
 
 /**
- * A miss while a device the core counts as incomplete this round (deviceListing) did not answer: host_unavailable naming
+ * A miss while a device the core counts as incomplete this round (deviceListing) did not answer: device_unavailable naming
  * it, never not_found. An offline device is expected to stay silent and keeps the plain miss; undefined then.
  */
 export function listingIncomplete(address: string, unanswered: readonly DeviceRow[]): RemoteFailure | undefined {
@@ -236,7 +236,7 @@ async function aliasHolder(
   const held = await core.self().aliases.resolve(text, stage(DEADLINES.aliases))
   if (held.kind === "ok") return { name: text, thread: held.value }
   const fromListing = held.details?.["alias_code"] === undefined
-  return fromListing && (held.code === "host_unavailable" || held.code === "device_offline") ? held : undefined
+  return fromListing && (held.code === "device_unavailable" || held.code === "device_offline") ? held : undefined
 }
 
 /**
@@ -247,7 +247,7 @@ async function aliasHolder(
  * listing this client read (contract L-1); anything else reads a fresh listing, since another session may have taken a
  * name since, and asks the alias registry once when no id or key answers. A miss reads the listing once: filtered to
  * the device when the address names one, else account-wide, and that read becomes the index. A miss while a device the
- * core counts as incomplete is host_unavailable, never not_found; a miss on an offline device is device_offline. Two
+ * core counts as incomplete is device_unavailable, never not_found; a miss on an offline device is device_offline. Two
  * rows that answer at one step (one thread id listed by two devices) are ambiguous_target. Whether a session is still
  * live is learned from the reply to the command sent to it.
  */

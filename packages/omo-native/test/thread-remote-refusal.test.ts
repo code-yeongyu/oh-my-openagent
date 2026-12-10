@@ -68,11 +68,11 @@ async function cliRead(thread: string, remote: ThreadSdkOptions["remote"]) {
 }
 
 describe("omo thread read: another device's typed refusal", () => {
-  test("#given b's device service lost the read's reply (request_gone) #when omo thread read names b's thread #then it answers host_unavailable naming b, exit 3, exactly as the thread_read tool does", async () => {
+  test("#given b's device service lost the read's reply (request_gone) #when omo thread read names b's thread #then it answers device_unavailable naming b, exit 3, exactly as the thread_read tool does", async () => {
     // The CLI's remote surface carries no transcript projector, so a read of b takes get_messages (createCliRemoteSurface).
     const { loadProjector: _projector, ...remote } = fixture.account({ refuse: "request_gone" }).remote
     const tool = await fixture.surface(remote).run("thread_read", { thread: "dur-on-b" })
-    expect(tool).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { device: "b" } } })
+    expect(tool).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: { device: "b" } } })
 
     const cli = await cliRead("dur-on-b", remote)
 

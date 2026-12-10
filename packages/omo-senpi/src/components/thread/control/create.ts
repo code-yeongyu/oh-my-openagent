@@ -520,7 +520,7 @@ type UnregisteredCheck = {
  * #14648: a session this create opened on this device whose host never registered it with the gateway (a thread host
  * that runs another omo, whose gateway refuses this machine's store) can never take its prompt: every send and wake waits
  * forever. The create takes the prompt back out of the gateway, ends the session on its host, removes the session file
- * of a thread it made new, and refuses `host_unavailable`. `created` says whether a thread is still there (an end or a
+ * of a thread it made new, and refuses `device_unavailable`. `created` says whether a thread is still there (an end or a
  * removal failed), with what failed.
  */
 async function refuseUnregistered(
@@ -576,7 +576,7 @@ async function refuseUnregistered(
   }
   const engine = thread.engine_version === undefined ? "" : ` (it runs engine ${thread.engine_version})`
   return threadToolFailure(
-    "host_unavailable",
+    "device_unavailable",
     left || failures.length > 0
       ? `Thread ${thread.thread_id} was opened on this device, but the thread host running it${engine} never registered it with this omo's gateway, so its first prompt could not start; the prompt was taken back, but ${failures.join("; ")}.`
       : `The thread host on this device${engine} never registered the session this create opened with this omo's gateway, so its first prompt could not start. The prompt was taken back and the session ended${madeNew ? "; nothing was left behind" : ""}.`,
@@ -738,7 +738,7 @@ async function keepName(
 /**
  * Names a thread the create already made, through the same path thread_rename takes (the create's name check against the
  * device's threads, then the located control's setName). Answers the refusing code instead of failing, because the
- * thread exists either way: a rename that fails with no typed refusal answers `host_unavailable` with the error's message
+ * thread exists either way: a rename that fails with no typed refusal answers `device_unavailable` with the error's message
  * as `reason`, so the result still names the created thread (withAlias's rule for every failure after the create) and a
  * failure in the rename path stays traceable.
  */
@@ -758,7 +758,7 @@ async function nameCreatedThread(
   const located = await locateControl(options, await view(), threadId, true, callerId)
   if (located.kind === "not_live") return { code: "not_resumable" }
   if (located.kind === "error")
-    return { code: located.result.kind === "error" ? located.result.error.code : "host_unavailable" }
+    return { code: located.result.kind === "error" ? located.result.error.code : "device_unavailable" }
   try {
     await located.control.setName(name)
   } catch (error) {
@@ -770,7 +770,7 @@ async function nameCreatedThread(
       message.length > RENAME_REASON_MAX_CHARS
         ? `${message.slice(0, RENAME_REASON_MAX_CHARS).join("")}…`
         : message.join("")
-    return { code: "host_unavailable", reason }
+    return { code: "device_unavailable", reason }
   }
   return undefined
 }

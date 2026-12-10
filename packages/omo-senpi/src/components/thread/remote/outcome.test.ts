@@ -29,24 +29,24 @@ describe("outcomeFailure for a session the other device no longer runs", () => {
 // says it did (`effect: "unknown"`); only a refusal given before anything reached the device says so (`effect: "none"`).
 describe("outcomeFailure classifies each lost-answer reason one way (#15093)", () => {
   for (const reason of ["request_gone", "delivered_unconfirmed", "reply_lost", "no_receipt", "transport_expired"]) {
-    test(`#given a read refused ${reason} (its answer was lost after it left) #when it is explained #then host_unavailable with an unknown effect`, () => {
+    test(`#given a read refused ${reason} (its answer was lost after it left) #when it is explained #then device_unavailable with an unknown effect`, () => {
       const failure = outcomeFailure({ kind: "refused", reason }, "b")
-      expect(failure.error.code).toBe("host_unavailable")
+      expect(failure.error.code).toBe("device_unavailable")
       expect(failure.error.details).toEqual({ device: "b", reason, effect: "unknown" })
     })
   }
 
   for (const reason of ["attach_failed", "peer_not_found"]) {
-    test(`#given a command refused ${reason} before it reached the device #when it is explained #then host_unavailable with no effect`, () => {
+    test(`#given a command refused ${reason} before it reached the device #when it is explained #then device_unavailable with no effect`, () => {
       const failure = outcomeFailure({ kind: "refused", reason }, "b")
-      expect(failure.error.code).toBe("host_unavailable")
+      expect(failure.error.code).toBe("device_unavailable")
       expect(failure.error.details).toEqual({ device: "b", reason, effect: "none" })
     })
   }
 
   // #14938: the device service answers host_not_answering only for a device attached to the relay whose host did not
   // answer within the service's bound (a detached device is host_detached). That device is alive and busy, not gone.
-  test("#given a command refused host_not_answering #when it is explained #then it is overloaded, a busy device with no effect and a retry delay, never host_unavailable", () => {
+  test("#given a command refused host_not_answering #when it is explained #then it is overloaded, a busy device with no effect and a retry delay, never device_unavailable", () => {
     const failure = outcomeFailure({ kind: "refused", reason: "host_not_answering" }, "b")
     expect(failure.error.code).toBe("overloaded")
     expect(failure.error.details).toEqual({
@@ -63,9 +63,9 @@ describe("outcomeFailure classifies each lost-answer reason one way (#15093)", (
 // count even after this device re-attached, no omo engine up there) is a retry, never an "update omo" unsupported device.
 describe("outcomeFailure for engine_capability_missing with a named cause", () => {
   for (const cause of ["attach_required", "daemon_unavailable"]) {
-    test(`#given a refusal naming ${cause} #when it is explained #then it is host_unavailable naming that cause`, () => {
+    test(`#given a refusal naming ${cause} #when it is explained #then it is device_unavailable naming that cause`, () => {
       const failure = outcomeFailure({ kind: "refused", reason: "engine_capability_missing", detail: cause }, "b")
-      expect(failure.error.code).toBe("host_unavailable")
+      expect(failure.error.code).toBe("device_unavailable")
       expect(failure.error.details).toEqual({ device: "b", reason: "engine_capability_missing", cause })
     })
   }

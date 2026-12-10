@@ -266,7 +266,7 @@ export async function listAcross(
   )
   // Without this device's id its own rows cannot be told apart from another device's, so none are merged.
   if (read?.kind !== "account" || read.account.here === null)
-    return withAliases(remote, { ...local, remote_unavailable: "host_unavailable" }, ids)
+    return withAliases(remote, { ...local, remote_unavailable: "device_unavailable" }, ids)
   const account = read.account
   const here = read.account.here
   // A device the account no longer lists contributes no rows (#13505, readAccount); an offline one keeps its rows.
@@ -326,11 +326,11 @@ async function withAliases(
   try {
     aliases = await remote.aliases.aliasesOf(ids)
   } catch {
-    return { ...listed, aliases_unavailable: "host_unavailable" }
+    return { ...listed, aliases_unavailable: "device_unavailable" }
   }
   // Said, never silently dropped (#13923): a row without an alias then means "not read", never "holds none".
   if (aliases.kind === "error")
-    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "host_unavailable" }
+    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "device_unavailable" }
   return {
     ...listed,
     threads: listed.threads.map((thread) => {

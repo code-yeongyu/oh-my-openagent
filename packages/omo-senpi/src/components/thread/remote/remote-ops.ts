@@ -59,7 +59,7 @@ function signInRequired(reason: string | undefined): Failure {
 /**
  * remoteAvailable, and on a connected relay this device's account id, read in the same status round. A refusal names
  * its cause (#15689): no device service that answers is device_service_unavailable, a signed-out device signed_out, a
- * plan without the relay relay_requires_paid_plan; any other relay state is host_unavailable naming that state.
+ * plan without the relay relay_requires_paid_plan; any other relay state is device_unavailable naming that state.
  */
 export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure | { readonly here: string | null }> {
   const status = await accountState(remote.client)
@@ -91,7 +91,7 @@ export async function remoteReady(remote: RemoteThreadSurface): Promise<Failure 
     )
   if (state !== "connected")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Other devices are not reachable from this device right now (${state}).`,
       RELAY_STATE_NEXT[state] ?? "Wait for the device service to connect, then retry.",
       { state },
@@ -122,7 +122,7 @@ export function aliasFailure(error: AliasError): Failure {
       error.message,
       "Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.",
     )
-  return fail("host_unavailable", error.message, "Retry when the account service is reachable.", {
+  return fail("device_unavailable", error.message, "Retry when the account service is reachable.", {
     reason: error.details?.reason,
   })
 }

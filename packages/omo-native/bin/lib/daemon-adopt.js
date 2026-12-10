@@ -42,7 +42,7 @@ function refusalMessage(code, errorData, interrupt) {
 }
 
 function refusalExit(code) {
-  if (code === "unknown_session" || code === "host_unavailable") return DAEMON_EXIT.notRunning
+  if (code === "unknown_session" || code === "device_unavailable") return DAEMON_EXIT.notRunning
   if (code === "release_failed" || code === "internal_error") return DAEMON_EXIT.engineRefused
   return DAEMON_EXIT.unsupported
 }

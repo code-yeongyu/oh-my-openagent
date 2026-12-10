@@ -661,7 +661,7 @@ describe("thread SDK runtime", () => {
       `${JSON.stringify({ type: "session", id: "dur-off", cwd: process.cwd(), timestamp: "2026-10-02T00:00:00Z" })}\n`,
     )
     // The account surface is injected, so the outcome never depends on whether this host runs a device service: one
-    // account whose lookup answered and lists no such thread (not_found), one whose lookup never answered (host_unavailable).
+    // account whose lookup answered and lists no such thread (not_found), one whose lookup never answered (device_unavailable).
     const probe = [
       `const { createThreadSdk } = await import(${JSON.stringify(pathToFileURL(join(plugin, "runtime", "thread-sdk", "sdk.js")).href)})`,
       "const account = (listing) => ({",
@@ -698,7 +698,7 @@ describe("thread SDK runtime", () => {
       expect(JSON.parse(answer.stdout)).toEqual({
         sent: "queued_offline",
         missing: "not_found",
-        unreached: "host_unavailable",
+        unreached: "device_unavailable",
         principal: "cli:501",
       })
     }
@@ -1075,7 +1075,7 @@ describe("omo SDK runtime", () => {
   }
 
   // No engine runs here, so a thread core that loaded reports the host unavailable.
-  const LOADED = { code: "host_unavailable", reason: null, restart: null }
+  const LOADED = { code: "device_unavailable", reason: null, restart: null }
   const UNAVAILABLE = { code: "internal_error", reason: "runtime_file_unavailable", restart: true }
 
   // Build the mismatched-stamp threads runtime once and share it across node and bun (read-only input to pluginLayout).

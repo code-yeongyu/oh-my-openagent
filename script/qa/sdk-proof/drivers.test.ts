@@ -16,7 +16,7 @@ import { startSdkDriver } from "./world/sdk-process.ts"
 // answers an error and then a success, makes the step's cell go red and then green. A driver that reported success for
 // a surface that failed would make the X1a table lie; these fail when it does.
 
-const ERROR = { kind: "error", error: { code: "host_unavailable", message: "x", next_action: "y" } }
+const ERROR = { kind: "error", error: { code: "device_unavailable", message: "x", next_action: "y" } }
 const OK = { kind: "ok", thread: "dev-b/t-1" }
 const OPEN = { op: "create", input: { device: "dev-b", prompt: "p" } } as const
 
@@ -36,7 +36,7 @@ describe("the CLI driver", () => {
     const answer = await answering(ERROR, 1).run(OPEN)
 
     // then
-    expect(cellOf(answer, undefined)).toEqual({ cell: "fail", why: "the surface answered error host_unavailable" })
+    expect(cellOf(answer, undefined)).toEqual({ cell: "fail", why: "the surface answered error device_unavailable" })
   })
 
   test("#given omo answering the thread #when the open runs #then the cell is green and the thread is taken back", async () => {

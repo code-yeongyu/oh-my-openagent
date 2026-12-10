@@ -310,7 +310,7 @@ export function createRelaySessionHost(
     forks: async () => (await capabilities()).includes(OPEN_SESSION_FORK),
     open: async (request: SessionOpenRequest, options): Promise<SessionOpenOutcome> => {
       // The device resolved as the address module resolves one with need "online": unknown is not_found, offline is
-      // device_offline (A3: nothing is queued for it), and a roster that cannot be read is host_unavailable.
+      // device_offline (A3: nothing is queued for it), and a roster that cannot be read is device_unavailable.
       const resolved = await resolveTypedDevice(remote.client, device)
       if (resolved.kind === "error") return resolved
       // The host is for the device with this id: a name or id prefix that matched another device names no device here.

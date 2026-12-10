@@ -75,7 +75,7 @@ describe("thread_create with worktree on this device", () => {
       prompt: "build it",
     })
     expect(failure(result)).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: {
         reason: "control_endpoint_unregistered",
         created: false,
@@ -143,7 +143,7 @@ describe("thread_create with worktree on another device", () => {
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toHaveLength(1)
   })
 
-  test("#given this device's relay sign-in lapsed after the open #when thread_create addresses its worktree session on b #then host_unavailable names the sign-in, not an update", async () => {
+  test("#given this device's relay sign-in lapsed after the open #when thread_create addresses its worktree session on b #then device_unavailable names the sign-in, not an update", async () => {
     const a = account()
     const far = withFarWorktree(a.remote, kit.folder("thread-wt-far-"))
     const signedOut = {
@@ -161,7 +161,7 @@ describe("thread_create with worktree on another device", () => {
       worktree: {},
     })
     expect(failure(result)).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { device: "b", reason: "sign_in_required" },
     })
   })

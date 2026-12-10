@@ -378,7 +378,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
     dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
       ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
       : NOT_RUNNING
-  if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
+  if (failure.code === "device_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
         ? notRunningNotice()
@@ -388,7 +388,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   }
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
-  if (failure.code === "host_unavailable" && details["phase"] === "connect") {
+  if (failure.code === "device_unavailable" && details["phase"] === "connect") {
     dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }

@@ -82,7 +82,7 @@ export function createRelayControl(
           .map((entry) => relayAddressEntry(entry))
       } catch (error) {
         throw refuse(
-          "host_unavailable",
+          "device_unavailable",
           "The target device's thread names could not be listed.",
           "Retry when the device service is reachable.",
           { device, reason: error instanceof Error ? error.message : String(error) },

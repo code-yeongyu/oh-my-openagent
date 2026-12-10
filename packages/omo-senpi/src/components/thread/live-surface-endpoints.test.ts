@@ -382,7 +382,7 @@ describe("thread tools across host endpoints", () => {
     expect(shardHost.frames.filter((frame) => frame.type === "wake").every((frame) => frame.sessionId === "rpc-2")).toBe(true)
   })
 
-  test("#given an engine that cannot enumerate and no legacy socket #when any tool runs #then it answers host_unavailable as data, except a send, for which nothing live is the offline case and an unknown target is not_found", async () => {
+  test("#given an engine that cannot enumerate and no legacy socket #when any tool runs #then it answers device_unavailable as data, except a send, for which nothing live is the offline case and an unknown target is not_found", async () => {
     // given
     const dir = tempDir("thr-ep-")
     const legacy = join(dir, "rpc.sock")
@@ -397,7 +397,7 @@ describe("thread tools across host endpoints", () => {
     const sent = await w.run("thread_send", { thread: "anything", message: "x" })
 
     // then
-    for (const result of results) expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    for (const result of results) expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(sent).toMatchObject({ kind: "error", error: { code: "not_found" } })
     expect(w.dialed).toEqual([])
   })

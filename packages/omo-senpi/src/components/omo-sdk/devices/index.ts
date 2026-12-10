@@ -22,7 +22,7 @@ const listedDevice = (row: DeviceRow): ListedDevice => ({
 })
 
 const UNAVAILABLE: ReadonlySet<RemoteFailure["code"]> = new Set([
-  "host_unavailable",
+  "device_unavailable",
   "host_not_answering",
   "no_transport",
   "timeout",

@@ -32,29 +32,29 @@ export const ADDRESS_TEXTS = {
     next_action: "Retry when that device is online; nothing was queued.",
   },
   "address.listing_incomplete": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "Nothing matched on the devices that answered; {devices} did not answer this listing round.",
     next_action: RETRY_LIST,
   },
   "address.device_unanswered": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "No device that answered{answered} holds {target}; {outcomes}.",
     next_action: "{retry}",
   },
   "address.remote_unavailable": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message:
       "This device has no connection to the account's other devices, so {device} could not be asked for {thread}.",
     next_action: "Retry from a session whose device service is set up, or send to another thread as a normal send.",
   },
   "address.wake_unavailable": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message:
       "{device} does not list {thread}, and this device's service cannot carry a wake, so it does not probe, so whether it still holds that session is unknown.",
     next_action: "Retry when the device service is reachable, or send to another thread as a normal send.",
   },
   "address.lookup_unavailable": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message:
       "{device} does not list {thread}, and this device's service cannot make the single probe that would tell, so whether it still holds that session is unknown.",
     next_action: "Retry when the device service is reachable, or send to another thread as a normal send.",

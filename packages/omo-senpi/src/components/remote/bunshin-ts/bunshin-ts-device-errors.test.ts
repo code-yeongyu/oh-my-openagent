@@ -157,7 +157,7 @@ describe("bunshin-ts device operation failures", () => {
       (error: unknown) => error,
     )
     expect(caught).toBeInstanceOf(BunshinSessionError)
-    expect((caught as BunshinSessionError).code).toBe("host_unavailable")
+    expect((caught as BunshinSessionError).code).toBe("device_unavailable")
     expect((caught as BunshinSessionError).next_action).toContain("retry")
   })
 

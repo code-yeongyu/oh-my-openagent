@@ -405,7 +405,11 @@ describe("enrollDevice", () => {
   )
 
   describe("read_back probing the target's device service", () => {
-    const notInstalled = json({ kind: "error", code: "host_unavailable", details: { reason: "service_not_installed" } })
+    const notInstalled = json({
+      kind: "error",
+      code: "device_unavailable",
+      details: { reason: "service_not_installed" },
+    })
     const enrolledThen = (service_status: Script, onlineAfterMs: number) =>
       world(
         {

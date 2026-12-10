@@ -189,11 +189,11 @@ describe("sessions.resolve", () => {
     })
   })
 
-  test("#given an online device that did not answer the listing round #when nothing else matches #then the miss is host_unavailable naming it, never not_found", async () => {
+  test("#given an online device that did not answer the listing round #when nothing else matches #then the miss is device_unavailable naming it, never not_found", async () => {
     const { client } = await account([], { incomplete: [PEER] })
     const failure = failureOf(await client.sessions.resolve("dur-x"))
     expect(failure).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [PEER] },
     })
   })

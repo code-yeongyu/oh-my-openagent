@@ -44,10 +44,10 @@ describe("an account alias for a session on another device (#13923)", () => {
   })
 
   test.each([
-    ["the registry throws", { failAliasesOf: true }, "host_unavailable"],
-    ["the registry refuses", { registryDown: "refused" }, "host_unavailable"],
+    ["the registry throws", { failAliasesOf: true }, "device_unavailable"],
+    ["the registry refuses", { registryDown: "refused" }, "device_unavailable"],
     ["the registry asks for a sign-in", { registryDown: "signed_out" }, "sign_in"],
-    ["the account listing fails too", { failSessionsList: true, registryDown: "refused" }, "host_unavailable"],
+    ["the account listing fails too", { failSessionsList: true, registryDown: "refused" }, "device_unavailable"],
   ] as const)(
     "#given %s #when thread_list runs #then the threads are listed without aliases and aliases_unavailable says why, so no caller reads an alias as free",
     async (_case, options, reason) => {

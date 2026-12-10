@@ -207,11 +207,11 @@ export type ThreadLocalAliasNote = {
   /**
    * Set only when the account was gone by the alias claim, after thread_create had made the thread: the alias could
    * not become its local name (`name_conflict` with another thread, the code that refused the rename, or
-   * `host_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
+   * `device_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
    */
   readonly local_name_unavailable?: ThreadErrorCode
   /**
-   * Set only with `local_name_unavailable: "host_unavailable"` from a rename that failed with no typed refusal: the
+   * Set only with `local_name_unavailable: "device_unavailable"` from a rename that failed with no typed refusal: the
    * error's message (its string form when the thrown value is not an Error), capped at 300 code points with an ellipsis,
    * so a failure in the rename path is traceable instead of a bare code.
    */
@@ -302,11 +302,11 @@ export type ThreadListResult =
       readonly remote_unavailable?: string
       /**
        * Set when the threads are listed without the account's aliases, so a missing alias is unknown, not free: the alias
-       * registry could not be read (`sign_in`, or `host_unavailable`), or was not asked because the account's other devices
+       * registry could not be read (`sign_in`, or `device_unavailable`), or was not asked because the account's other devices
        * cannot be reached from here (`not_asked`): the device service is not connected, or it answered that the account's
        * plan has no relay (`plan_required`, a Free plan).
        */
-      readonly aliases_unavailable?: "sign_in" | "host_unavailable" | "not_asked"
+      readonly aliases_unavailable?: "sign_in" | "device_unavailable" | "not_asked"
       /** More session files were in scope than one list reads (newest first): older inactive threads are left out. */
       readonly inactive_truncated?: true
       /**

@@ -137,7 +137,7 @@ describe("attach rows: open", () => {
     expect(owner.state.attaches.size).toBe(0)
   })
 
-  test("#given an online device that missed the listing round #when attach names a session on it by a name #then host_unavailable listing_incomplete naming it, as the session members answer, never not_found", async () => {
+  test("#given an online device that missed the listing round #when attach names a session on it by a name #then device_unavailable listing_incomplete naming it, as the session members answer, never not_found", async () => {
     const world = worldWith(STATE)
     const owner = await startOwner({
       ...world,
@@ -145,7 +145,7 @@ describe("attach rows: open", () => {
     })
     const client = clientOn(owner.stateDir, fakeClock())
     expect(failureOf(await client.attach(handleOf(PEER, "my-thread")))).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [PEER] },
     })
     expect(owner.state.attaches.size).toBe(0)
