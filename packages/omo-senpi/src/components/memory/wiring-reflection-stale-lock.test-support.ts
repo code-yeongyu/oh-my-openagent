@@ -19,7 +19,7 @@ import {
 import { shutdownDeadlineAt } from "./shutdown-drain"
 import { createMemoryIdentityContext } from "./context"
 import { FactsExtractorRunner } from "./facts-runner"
-import type { MemoryIdentityRuntime } from "./identity-runtime"
+import type { IdentityReconcileOptions, MemoryIdentityRuntime } from "./identity-runtime"
 import {
   classifyActiveReflectionHolder,
   type ActiveHolderSeams,
@@ -85,6 +85,7 @@ function observeContention(
   store: ReservationStatePort,
   contention: SchedulerContention[],
   pass: number,
+  onRead: ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
 ): ReservationStatePort {
   async function observed<T>(
     read: SchedulerContention["read"],
@@ -92,6 +93,7 @@ function observeContention(
     site: string,
     operation: () => Promise<T>,
   ): Promise<T> {
+    onRead?.(read, waitTimeoutMs)
     try {
       return await operation()
     } catch (error) {
@@ -147,6 +149,8 @@ export async function staleLockFixture(
     errors: [] as Array<{ readonly pass: number; readonly error: string }>,
     // Called synchronously when a pass starts, after it took its number.
     onStart: undefined as ((pass: number) => void) | undefined,
+    // Called before a pass reads through the reservation port, with the lock wait the read asked for.
+    onRead: undefined as ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
   }
   const holders: Array<{ readonly runId: string; readonly pid: number; readonly hostname: string }> = []
   const launch = (run: ReservedRun): Promise<void> => {
@@ -158,16 +162,13 @@ export async function staleLockFixture(
     store,
     reservationPort: store,
     launch,
-    async reconcile(
-      _signal?: AbortSignal,
-      reconcileOptions?: { readonly waitPolicy?: "deadline" | "none" },
-    ): Promise<void> {
+    async reconcile(_signal?: AbortSignal, reconcileOptions?: IdentityReconcileOptions): Promise<void> {
       reconciles.count += 1
       // Passes are numbered from 1 (the count after this call); a mark holds the count before the step under test.
       const pass = reconciles.count
       reconciles.onStart?.(pass)
       if (options.reconcileReleases === false) return
-      const reservation = observeContention(store, reconciles.contention, pass)
+      const reservation = observeContention(store, reconciles.contention, pass, reconciles.onRead)
       try {
         reconciles.results.push({
           pass,
@@ -175,7 +176,7 @@ export async function staleLockFixture(
             identity: memoryIdentity,
             reservation,
             launch,
-            deferOnSchedulerContention: true,
+            deferOnSchedulerContention: reconcileOptions?.onSchedulerContention !== "wait",
             ...(reconcileOptions?.waitPolicy === undefined ? {} : { waitPolicy: reconcileOptions.waitPolicy }),
             ...options.reconcileSeams,
           }),

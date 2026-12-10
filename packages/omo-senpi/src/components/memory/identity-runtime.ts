@@ -44,6 +44,12 @@ export interface MemoryIdentityRuntimeDeps {
   readonly resolveAgentDir?: () => string
 }
 
+export interface IdentityReconcileOptions {
+  readonly skipUnchanged?: boolean
+  readonly waitPolicy?: "deadline" | "none"
+  readonly onSchedulerContention?: "defer" | "wait"
+}
+
 export interface MemoryIdentityRuntime {
   readonly identity: MemoryIdentityContext
   readonly store: ReflectionReservationStore
@@ -53,12 +59,10 @@ export interface MemoryIdentityRuntime {
   /**
    * One identity-wide recovery pass. `skipUnchanged` returns at once when the last pass left every run
    * directory reconciled and no run directory was added or removed since. `waitPolicy: "none"` (the
-   * per-turn pass) never waits on a run's deadline.
+   * per-turn pass) never waits on a run's deadline. A pass that starts the shared flight defers when
+   * the scheduler lock is held, unless it asks for `onSchedulerContention: "wait"`.
    */
-  reconcile(
-    signal?: AbortSignal,
-    options?: { readonly skipUnchanged?: boolean; readonly waitPolicy?: "deadline" | "none" },
-  ): Promise<void>
+  reconcile(signal?: AbortSignal, options?: IdentityReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
@@ -199,7 +203,10 @@ export function createIdentityRuntime(
   const reservationPaths = [join(reflectionDir, "active.lock"), join(reflectionDir, "pending.json")]
   const runsStamp = async (): Promise<string> =>
     (await Promise.all([runsDir, ...reservationPaths].map(modifiedAt))).join(":")
-  const startReconciliation = (signal: AbortSignal | undefined): Promise<void> => {
+  const startReconciliation = (
+    signal: AbortSignal | undefined,
+    onSchedulerContention: IdentityReconcileOptions["onSchedulerContention"],
+  ): Promise<void> => {
     let pendingWork: number | undefined
     return runsStamp().then(async (stamp) => {
       settledRunsStamp = undefined
@@ -207,7 +214,7 @@ export function createIdentityRuntime(
         identity: asMemoryIdentity(identity),
         reservation: store,
         launch,
-        deferOnSchedulerContention: true,
+        deferOnSchedulerContention: onSchedulerContention !== "wait",
         // A kept completion temporary is cleanup a later pass owes once it ages, and nothing it waits for touches
         // runs/ or the reservation files, so it keeps the latch off like an unsettled run does.
         onPassComplete: (state) => {
@@ -228,10 +235,7 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(
-      signal?: AbortSignal,
-      options: { readonly skipUnchanged?: boolean; readonly waitPolicy?: "deadline" | "none" } = {},
-    ): Promise<void> {
+    async reconcile(signal?: AbortSignal, options: IdentityReconcileOptions = {}): Promise<void> {
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options.waitPolicy === "none") {
         await reconcileReflectionRuns({
@@ -253,7 +257,7 @@ export function createIdentityRuntime(
         signal?.throwIfAborted()
         const flight = (reconciliation ??= {
           signal,
-          promise: startReconciliation(signal).finally(() => {
+          promise: startReconciliation(signal, options.onSchedulerContention).finally(() => {
             reconciliation = undefined
           }),
         })

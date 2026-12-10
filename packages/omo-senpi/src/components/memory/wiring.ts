@@ -162,7 +162,10 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           // The reaper moves a torn active.lock aside first (reconciliation cannot read past it), then reconciles.
           await reconcileThroughStaleLockReaper({
             runtimeDir: identity.identityPaths.runtime,
-            reconcile: () => runtimeFor(identity).reconcile(signal, { skipUnchanged: true }),
+            // Off the turn, it waits for the scheduler lock: this turn's own reservation reads run beside it, and a
+            // deferred pass would still latch the session as reconciled and leave a stale lock in place.
+            reconcile: () =>
+              runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onSchedulerContention: "wait" }),
             onLoadFailure: (error) => {
               if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
             },
