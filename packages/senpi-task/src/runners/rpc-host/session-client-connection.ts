@@ -114,7 +114,8 @@ export class HostSessionClient {
     }
   }
 
-  send(command: HostSessionCommand): Promise<void> {
+  // Every Promise-returning command is async so a detached connection rejects; callers guard them with .catch() (#8462).
+  async send(command: HostSessionCommand): Promise<void> {
     if (command.type === "abort") this.parent.turnAborted()
     return dispatchHostCommand(this.connected(command.type), this.routingId, command)
   }
@@ -123,15 +124,15 @@ export class HostSessionClient {
     return hostTaskParentWireOf(this.connected("task_parent"))
   }
 
-  getState(): Promise<RpcSessionState> {
+  async getState(): Promise<RpcSessionState> {
     return this.connected("get_state").getState()
   }
 
-  getAvailableModels(): ReturnType<HostRpcClient["getAvailableModels"]> {
+  async getAvailableModels(): ReturnType<HostRpcClient["getAvailableModels"]> {
     return this.connected("get_available_models").getAvailableModels()
   }
 
-  getEntries(since?: string): Promise<RpcEntriesResult> {
+  async getEntries(since?: string): Promise<RpcEntriesResult> {
     return this.connected("get_entries").getEntries(since)
   }
 
@@ -140,7 +141,7 @@ export class HostSessionClient {
     return client.getPendingInputs === undefined ? undefined : client.getPendingInputs(knownClientMessageIds)
   }
 
-  switchSession(sessionPath: string): Promise<RpcSwitchSessionResult> {
+  async switchSession(sessionPath: string): Promise<RpcSwitchSessionResult> {
     return this.connected("switch_session").switchSession(sessionPath)
   }
 
