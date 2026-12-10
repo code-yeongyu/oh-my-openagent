@@ -559,6 +559,45 @@ describe("notificationMessages", () => {
     ])
   })
 
+  test("#given user and project legacy configs that both drop the same key #when notices are built #then the key is named once, other diagnostics stay and both backups are named", () => {
+    // given
+    const userSource = "/home/alice/.config/opencode/oh-my-openagent.json"
+    const projectSource = "/work/app/.opencode/oh-my-openagent.json"
+    const userBackup = "/home/alice/.omo/migration-backup-2026-11-22T00-00-00-000Z-opencode-config/user.json"
+    const projectBackup = "/home/alice/.omo/migration-backup-2026-11-22T00-00-00-000Z-opencode-config/project.json"
+    const migrated = (diagnostics: string[], from: string, to: string, targetPath: string) => ({
+      diagnostics,
+      journalResumed: false,
+      preview: { backupMoves: [{ from, to }], targetPath, transform: {} },
+      status: "migrated" as const,
+    })
+    const migration: SenpiStartupMigrationResult = {
+      journalResumed: false,
+      migratedFrom: [userSource, projectSource],
+      results: [
+        migrated(["not imported: agents"], userSource, userBackup, "/home/alice/.omo/omo.jsonc"),
+        migrated(
+          ["not imported: agents", "skipped: categories.quick.model"],
+          projectSource,
+          projectBackup,
+          "/work/app/.omo/omo.jsonc",
+        ),
+      ],
+    }
+    const config: SenpiOmoConfigResult = { config: {}, diagnostics: [], layers: [], sources: [] }
+
+    // when
+    const notices = notificationMessages(migration, config)
+
+    // then
+    expect(notices.filter((notice) => notice.type === "warning")).toEqual([
+      {
+        message: `OmO Native: configuration migration: not imported: agents; skipped: categories.quick.model; backup: ${projectBackup}, ${userBackup}`,
+        type: "warning",
+      },
+    ])
+  })
+
   test("#given only canonical and custom agent keys #when notices are built #then no alias-deprecated notice is produced", () => {
     // given
     const config: SenpiOmoConfigResult = {
