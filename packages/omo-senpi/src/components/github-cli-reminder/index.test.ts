@@ -59,8 +59,31 @@ describe("lineRunsGh", () => {
       "bash -lc 'gh pr checks 3'",
       "/opt/homebrew/bin/gh issue list",
       "echo $(gh pr view --json number)",
+      "gh auth status",
+      "gh auth token --user B && gh repo fork o/n",
+      "gh codespace list",
+      "gh release view v1",
     ])
       expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: true })
+  })
+
+  it("#given gh-only commands the github skill leaves to gh #when checked #then none is detected", () => {
+    for (const line of [
+      "gh auth token --user B",
+      "export GH_TOKEN=$(gh auth token --user B)",
+      "gh auth login --hostname github.com",
+      "gh auth switch -u B",
+      "gh auth setup-git",
+      "gh config set editor vim",
+      "gh extension install o/gh-x",
+      "gh repo set-default o/r",
+      "gh codespace ssh -c cs-1",
+      "gh attestation verify a.tgz --owner o",
+      "gh release verify v1",
+      "gh release verify-asset v1 a.tgz",
+      "gh.exe auth token",
+    ])
+      expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: false })
   })
 
   it("#given command lines that only mention gh #when checked #then none is detected", () => {
@@ -111,6 +134,44 @@ describe("omo-senpi github-cli-reminder component", () => {
 
     // then
     expect(transform).toBeUndefined()
+  })
+
+  it("#given an eval cell that only fetches a token with gh auth token #when its result arrives #then nothing is appended", async () => {
+    // given
+    const pi = await setup()
+
+    // when
+    const transform = await dispatchResult(
+      pi,
+      evalResult("const tok = (await Bun.$`gh auth token --user B`.quiet().text()).trim()"),
+    )
+
+    // then
+    expect(transform).toBeUndefined()
+  })
+
+  it("#given bash and powershell calls that run gh auth token #when their results arrive #then nothing is appended", async () => {
+    // given
+    const pi = await setup()
+
+    // when
+    const bash = await dispatchResult(pi, bashResult("gh auth token --user B"))
+    const powershell = await dispatchResult(pi, { ...bashResult("gh auth token --user B"), toolName: "powershell" })
+
+    // then
+    expect({ bash, powershell }).toEqual({ bash: undefined, powershell: undefined })
+  })
+
+  it("#given a gh-only call earlier in the run #when gh pr view runs #then the reminder still arrives", async () => {
+    // given
+    const pi = await setup()
+    await dispatchResult(pi, bashResult("gh auth token --user B"))
+
+    // when
+    const transform = await dispatchResult(pi, bashResult("gh pr view 1"))
+
+    // then
+    expect(transform?.content.at(-1)?.text).toBe(GITHUB_CLI_REMINDER)
   })
 
   it("#given a reminded run #when more gh calls arrive #then no reminder repeats until the next agent run", async () => {
