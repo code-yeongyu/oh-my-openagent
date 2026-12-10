@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Executes the "Wait for omo-ai registry readiness" step of publish.yml with `npm` and `sleep`
@@ -117,7 +118,7 @@ function runReadiness(
   }
 }
 
-describe("publish.yml post-publish-verify registry readiness", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml post-publish-verify registry readiness", () => {
   test(
     "#given the registry needs ~5 minutes to expose the version #when readiness polls #then it keeps waiting instead of failing a successful publish",
     () => {

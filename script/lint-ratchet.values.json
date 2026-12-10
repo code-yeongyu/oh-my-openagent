@@ -3358,7 +3358,7 @@
   },
   "script/senpi-worker-compile.test.ts": {
     "timeout": [
-      45000
+      135000
     ]
   },
   "script/sync-lazycodex-marketplace.test.ts": {

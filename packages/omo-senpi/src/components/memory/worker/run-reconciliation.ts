@@ -4,6 +4,7 @@ import { hostname as readHostname } from "node:os"
 import { join } from "node:path"
 
 import {
+  currentLauncherMachineId,
   decideStrandedRun,
   quarantineStrandedRun,
   LockContentionError,
@@ -34,6 +35,7 @@ export interface ReflectionRunReconciliationOptions {
   readonly launch?: (run: ReservedRun) => void
   readonly now?: () => number
   readonly hostname?: () => string
+  readonly machineId?: () => Promise<string | null>
   readonly getPidLiveness?: (pid: number) => ProcessLiveness
   readonly getProcessStartIdentity?: (pid: number) => Promise<string | null>
   readonly waitForOutcome?: (path: string, deadlineAt: number, signal?: AbortSignal) => Promise<SentinelWaitResult>
@@ -64,7 +66,7 @@ export interface ReflectionRunReconciliationOptions {
 const RUN_RECONCILED_MARKER = "reconciled.json"
 const RUN_STATE_FILES = ["ledger.json", "final.json", "abandoned.json", "quarantined.json"] as const
 
-export type ReconcileContext = Required<Pick<ReflectionRunReconciliationOptions, "now" | "hostname">> &
+export type ReconcileContext = Required<Pick<ReflectionRunReconciliationOptions, "now" | "hostname" | "machineId">> &
   ReflectionRunReconciliationOptions
 
 export async function reconcileReflectionRuns(
@@ -74,6 +76,7 @@ export async function reconcileReflectionRuns(
     ...options,
     now: options.now ?? Date.now,
     hostname: options.hostname ?? readHostname,
+    machineId: options.machineId ?? currentLauncherMachineId,
   }
   try {
     context.signal?.throwIfAborted()
