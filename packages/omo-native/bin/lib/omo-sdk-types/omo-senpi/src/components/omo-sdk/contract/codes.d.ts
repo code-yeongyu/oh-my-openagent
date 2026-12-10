@@ -90,7 +90,7 @@ export declare const OMO_CODE_REGISTRY: {
     readonly foreign_live_owner: {
         readonly next_action: "Call threads.locate; the thread is live under another owner, so act through that owner.";
     };
-    readonly host_unavailable: {
+    readonly device_unavailable: {
         readonly next_action: "Call deviceService.status or daemon.status to see why, then retry.";
     };
     readonly idempotency_conflict: {
