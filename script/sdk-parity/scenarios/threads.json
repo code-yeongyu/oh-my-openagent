@@ -7761,6 +7761,134 @@
       "target": "this_device"
     },
     {
+      "id": "threads.restart/interrupt-running",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "interrupt": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "turn": "running"
+          }
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/all-scope",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.restart/idempotent-repeat",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "close_session",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "threads.restart/on-other-device",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.close",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
       "id": "threads.setModel/exact",
       "row": "threads.setModel",
       "kind": "effect",
