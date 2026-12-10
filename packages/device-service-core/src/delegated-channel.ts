@@ -47,6 +47,8 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
   const blobs = new Map<string, Blob>()
   const held: JsonObject[] = []
   let unheardDrops = 0
+  // Bumped by stop(), so a replay that a listener's own stop() interrupted neither shifts the hold nor registers it.
+  let generation = 0
   const lost = (reason: string): void => {
     for (const listener of [...losses]) listener(reason)
   }
@@ -144,8 +146,10 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
     onFrame: (listener) => {
       // A held frame leaves the hold only once delivered: a listener that throws leaves the rest held for the next one,
       // and a frame accepted during the replay is held (no listener yet) and replayed here in order.
+      const subscribed = generation
       for (let frame = held[0]; frame !== undefined; frame = held[0]) {
         listener(frame)
+        if (generation !== subscribed) return () => false
         held.shift()
       }
       frames.add(listener)
@@ -161,6 +165,7 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
     },
     accept,
     stop: () => {
+      generation += 1
       frames.clear()
       losses.clear()
       blobs.clear()

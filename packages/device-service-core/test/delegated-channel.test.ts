@@ -123,4 +123,42 @@ describe("delegated channel frames with no listener (#12356)", () => {
     // then
     expect(seen).toEqual([])
   })
+
+  test("#given a held frame #when the replayed listener stops the channel #then it is not registered and receives no later frame", () => {
+    // given
+    const channel = followDelegatedChannel(DEVICE)
+    channel.accept(frameEvent({ id: "held" }))
+    const seen: unknown[] = []
+
+    // when
+    channel.onFrame((frame) => {
+      seen.push(frame["id"])
+      if (frame["id"] === "held") channel.stop()
+    })
+    channel.accept(frameEvent({ id: "after-stop" }))
+
+    // then
+    expect(seen).toEqual(["held"])
+  })
+
+  test("#given a held frame #when the replayed listener stops the channel and a frame arrives #then that frame stays held for the next listener", () => {
+    // given
+    const channel = followDelegatedChannel(DEVICE)
+    channel.accept(frameEvent({ id: "held" }))
+    const first: unknown[] = []
+
+    // when
+    channel.onFrame((frame) => {
+      first.push(frame["id"])
+      if (frame["id"] !== "held") return
+      channel.stop()
+      channel.accept(frameEvent({ id: "after-stop" }))
+    })
+    const next: unknown[] = []
+    channel.onFrame((frame) => next.push(frame["id"]))
+
+    // then
+    expect(first).toEqual(["held"])
+    expect(next).toEqual(["after-stop"])
+  })
 })
