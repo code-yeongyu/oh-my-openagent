@@ -307,7 +307,7 @@ const GEMINI_ROLE_GUARDRAILS: Readonly<Record<string, string>> = {
 
 function withGeminiBuiltinAgentGuardrails(name: string, persona: AgentPersona, modelId: string): AgentPersona {
   if (!isGemini4FamilyModel(modelId)) return persona
-  const roleRule = GEMINI_ROLE_GUARDRAILS[name]
+  const roleRule = Object.hasOwn(GEMINI_ROLE_GUARDRAILS, name) ? GEMINI_ROLE_GUARDRAILS[name] : undefined
   if (roleRule === undefined) return persona
   const guardrail = `<Gemini_Agent_Execution_Contract agent="${name}">
 - ${roleRule}
