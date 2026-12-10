@@ -76,7 +76,7 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     name: "thread_restart",
     label: "Restart session on installed engine",
     description:
-      "Restarts another session onto the newest omo engine installed on its device, keeping its id, transcript and held messages, for when thread_list or a send names engine_outdated; a session mid-turn is refused unless interrupt: true, and one in an interactive terminal is refused naming it" +
+      "Restarts another session onto the newest omo engine installed on its device, keeping its id, transcript and held messages, for when tool.thread_list() in an eval cell or a send names engine_outdated; a session mid-turn is refused unless interrupt: true, and one in an interactive terminal is refused naming it" +
       ROUTE_TO_TASK,
     exposure: THREAD_TOOL_EXPOSURE,
   },
