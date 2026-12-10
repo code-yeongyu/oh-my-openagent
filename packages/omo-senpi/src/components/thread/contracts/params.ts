@@ -105,6 +105,18 @@ export const ThreadInterruptParams = Type.Object({
   idempotency_key: IdempotencyKey,
 })
 
+export const ThreadRestartParams = Type.Object({
+  thread: ThreadAddress,
+  interrupt: Type.Optional(
+    Type.Boolean({
+      description:
+        "Stop a running turn first and restart then; without it a thread mid-turn is refused turn_active (reason busy) and nothing changes.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 const SelfOrThread = Type.Optional(
   Type.String({
     minLength: 1,
@@ -264,6 +276,7 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRestartInput,
   ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
@@ -278,6 +291,7 @@ export const threadToolParamSchemas = {
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
   thread_retract: ThreadRetractParams,
+  thread_restart: ThreadRestartParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,
   thread_rename: ThreadRenameParams,

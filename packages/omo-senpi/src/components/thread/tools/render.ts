@@ -169,6 +169,14 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         ? { tone: "success", headline: `interrupted ${target}${turn}`, details: device(r) }
         : { tone: "muted", headline: `${target} was idle; nothing to interrupt`, details: device(r) }
     }
+    case "thread_restart":
+      return r.restarted === true
+        ? {
+            tone: "success",
+            headline: `restarted ${target}${typeof r.engine_version === "string" ? ` on engine ${r.engine_version}` : ""}`,
+            details: device(r),
+          }
+        : { tone: "muted", headline: `${target} already runs the installed engine`, details: device(r) }
     case "thread_close":
       return r.closed === true
         ? { tone: "success", headline: `closed ${target}`, details: device(r) }

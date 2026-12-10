@@ -6,6 +6,7 @@ import {
   ThreadHandoffParams,
   ThreadInterruptParams,
   ThreadRenameParams,
+  ThreadRestartParams,
   ThreadRetractParams,
   ThreadSendParams,
   ThreadSetModelParams,
@@ -46,6 +47,8 @@ export const ThreadsResume = Type.Object({
 })
 
 export const ThreadsInterrupt = ThreadInterruptParams
+
+export const ThreadsRestart = ThreadRestartParams
 
 export const ThreadsRetract = ThreadRetractParams
 

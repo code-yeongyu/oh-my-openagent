@@ -451,6 +451,25 @@ export type ThreadInterruptResult =
   | ThreadDataError
 
 /**
+ * #15901 `thread_restart`. `restarted: false` with `reason: "already_current"`: this device's thread already runs the
+ * installed engine, and nothing changed. `restarted: true`: the session was unloaded and reopened under the same id;
+ * `engine_version` is what its holder lists after the reopen. `installed_version` is named only for this device's
+ * threads (another device's install is not known here).
+ */
+export type ThreadRestartResult =
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly device?: string
+      readonly restarted: boolean
+      readonly reason?: "already_current"
+      readonly engine_version?: string
+      readonly previous_engine_version?: string
+      readonly installed_version?: string
+    }
+  | ThreadDataError
+
+/**
  * `closed` is whether this call shut the session down. `reason` is always set: `closed` when it did,
  * `already_closed` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
  * deliveries the close handed back unread (their senders redeliver them), empty when none (omo#14234). `graceful` is
@@ -587,6 +606,7 @@ export type ThreadToolResult =
   | ThreadReceiptResult
   | ThreadSendResult
   | ThreadInterruptResult
+  | ThreadRestartResult
   | ThreadRetractResult
   | ThreadCloseResult
   | ThreadHandoffResult
