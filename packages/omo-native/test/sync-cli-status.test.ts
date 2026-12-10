@@ -10,7 +10,7 @@ import { Command } from "commander"
 import type { LiveDevice } from "../../account-core/src/devices"
 import { ApiRefusal } from "../../account-core/src/protocol"
 import { temporaryHome } from "../../account-core/src/test-support"
-import { keptBackReason } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
+import { keptBackReason, printablePath } from "../../memory-core/src/sync/engine/kept-back-copy.ts"
 import { keptBackUncheckedReason } from "../sdk-sync-kept-back"
 import { configureSyncCommands, type SyncCommandDependencies } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
@@ -171,6 +171,19 @@ describe("omo sync status", () => {
     expect(out).toContain("  /m/agents/a/repo:")
     for (const { path, rule } of files) expect(out).toContain(`    ${path}: ${keptBackReason(rule)}`)
     expect(out.some((line) => line.includes("reserved-device-name"))).toBe(false)
+  })
+
+  test("a kept-back name holding terminal control characters is printed escaped, never written raw", async () => {
+    // given a file whose name carries an escape sequence and a bidi override
+    const ctx = await context({ joined: true })
+    const path = "a\u001b[2J\u202Eb.md"
+    // when status runs
+    const { out } = await status([], ctx, RUNNING, async () => [
+      { repo: "/m/agents/a/repo", checked: true, files: [{ path, rule: "forbidden-code-point" }] },
+    ])
+    // then the line names it with visible escapes and no raw control character reaches the terminal
+    expect(out).toContain(`    ${printablePath(path)}: ${keptBackReason("forbidden-code-point")}`)
+    expect(out.some((line) => /[\u001b\u202E]/u.test(line))).toBe(false)
   })
 
   test("a repository whose names are not checked yet is named as not checked, never counted as none", async () => {

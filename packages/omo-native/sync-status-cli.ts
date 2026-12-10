@@ -1,3 +1,4 @@
+import { printablePath } from "../memory-core/src/sync/engine/kept-back-copy.ts"
 import type { SyncStatusReport } from "./sdk-sync-core"
 import type { EngineSyncRead } from "./sync-engine-status"
 import type { RowSync } from "./sync-status-membership"
@@ -59,7 +60,8 @@ function keptBackLines(keptBack: SyncStatusReport["keptBack"]): string[] {
       continue
     }
     lines.push(`  ${kept.repo}:`)
-    for (const file of kept.files) lines.push(`    ${file.path}: ${file.reason}`)
+    // A kept-back name may hold control characters (one rule is exactly that), so it is printed escaped.
+    for (const file of kept.files) lines.push(`    ${printablePath(file.path)}: ${file.reason}`)
   }
   return lines
 }

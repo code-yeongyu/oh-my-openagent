@@ -107,16 +107,23 @@ function rootOver(
 
 const engine: SyncCorePorts["engineStatus"] = async () => ({ kind: "no_engine" })
 
-/** sync.status's kept-back list over the real state read of every repository under `memoryRoot`. */
-async function keptBackList(memoryRoot: string) {
+const stillPlaced = async () => {}
+
+/** sync.status's kept-back section over the real state read of every repository under `memoryRoot`. */
+async function keptBackSection(memoryRoot: string, confirm: () => Promise<void> = stillPlaced) {
   const answer = await rootOver({
     context: async () => context({ disabled: [] }, { joined: true }),
     engineStatus: engine,
-    keptBack: deviceKeptBack(memoryRoot, async (path) => path),
+    keptBack: deviceKeptBack(memoryRoot, async (repo) => ({ repo, confirm })),
   }).sync.status({})
-  if (answer.kind !== "ok" || !answer.value.keptBack.ok)
-    throw new Error(`no kept-back section: ${JSON.stringify(answer)}`)
-  return answer.value.keptBack.list
+  if (answer.kind !== "ok") throw new Error(`sync.status did not answer: ${JSON.stringify(answer)}`)
+  return answer.value.keptBack
+}
+
+async function keptBackList(memoryRoot: string, confirm?: () => Promise<void>) {
+  const section = await keptBackSection(memoryRoot, confirm)
+  if (!section.ok) throw new Error(`no kept-back section: ${JSON.stringify(section)}`)
+  return section.list
 }
 
 const NOT_A_PERSON = [
@@ -249,7 +256,14 @@ describe("sync.status on the omo SDK root", () => {
     )
     await write("e-not-a-list", JSON.stringify({ keptBack: { files: "CON.md", since: 1 } }))
     await write("f-array-state", JSON.stringify([{ keptBack: null }]))
-    await new SyncJournal(join(repoOf("g-clean"), ".git")).updateState({ held: null })
+    await write(
+      "g-no-since",
+      JSON.stringify({ keptBack: { files: [{ path: "CON.md", rule: "reserved-device-name" }] } }),
+    )
+    await write("h-empty-files", JSON.stringify({ keptBack: { files: [], since: 1 } }))
+    // A state path that exists but cannot be read as a file.
+    await mkdir(stateOf("i-unreadable"), { recursive: true })
+    await new SyncJournal(join(repoOf("j-clean"), ".git")).updateState({ held: null })
     const unchecked = (id: string, why: KeptBackUnchecked) => ({
       repo: repoOf(id),
       checked: false as const,
@@ -263,11 +277,35 @@ describe("sync.status on the omo SDK root", () => {
       unchecked("d-unknown-rule", "unreadable"),
       unchecked("e-not-a-list", "unreadable"),
       unchecked("f-array-state", "unreadable"),
+      unchecked("g-no-since", "unreadable"),
+      unchecked("h-empty-files", "unreadable"),
+      unchecked("i-unreadable", "unreadable"),
     ])
 
     const clean = await temporaryHome()
     await new SyncJournal(join(clean, "agents", "only", "repo", ".git")).updateState({ held: null })
     expect(await keptBackList(clean)).toEqual([])
+  })
+
+  test("#given a repository that moves while its record is read #when sync.status runs #then what was read is not trusted, and it is listed as not checked", async () => {
+    const memoryRoot = await temporaryHome()
+    const repo = join(memoryRoot, "agents", "agent-a", "repo")
+    await new SyncJournal(join(repo, ".git")).updateState({ held: null })
+    const moved = async () => {
+      throw new Error("moved during use")
+    }
+    expect(await keptBackList(memoryRoot, moved)).toEqual([
+      { repo, checked: false, why: "unreadable", reason: keptBackUncheckedReason("unreadable") },
+    ])
+  })
+
+  test("#given memory repositories that cannot be listed #when sync.status runs #then the section says it could not be read, never that nothing is kept back", async () => {
+    const memoryRoot = await temporaryHome()
+    await writeFile(join(memoryRoot, "agents"), "not a directory")
+    expect(await keptBackSection(memoryRoot)).toMatchObject({ ok: false })
+
+    const noMemoryYet = await temporaryHome()
+    expect(await keptBackSection(noMemoryYet)).toEqual({ ok: true, list: [] })
   })
 
   test("#given a device that is not signed in #when sync.status runs #then it answers signed_out in the sign-in's own words and reads no engine", async () => {

@@ -33,6 +33,7 @@ import type { TerminalPorts } from "../omo-senpi/src/components/omo-sdk/terminal
 import { heldForShippedVerb } from "./terminal-hold"
 import {
   createSyncCore,
+  devicePlacedRepo,
   deviceRetiring,
   deviceOwnership,
   type OwnershipPort,
@@ -202,12 +203,11 @@ const heldTerminal =
 const syncPorts = (dependencies: SyncCommandDependencies): SyncCorePorts => {
   const env = dependencies.env ?? process.env
   const memoryRoot = resolveMemoryRoot({ ...env }, process.cwd())
-  const ownership = dependencies.ownership ?? deviceOwnership(memoryRoot)
   return {
     context: dependencies.context,
     engineStatus: dependencies.engineStatus ?? (() => readEngineSyncStatus(dependencies.env)),
-    keptBack: dependencies.keptBack ?? deviceKeptBack(memoryRoot, ownership.repoAt),
-    ownership,
+    keptBack: dependencies.keptBack ?? deviceKeptBack(memoryRoot, devicePlacedRepo(memoryRoot)),
+    ownership: dependencies.ownership ?? deviceOwnership(memoryRoot),
     cwd: process.cwd(),
     retiring: deviceRetiring(env, process.cwd()),
     terminal: heldTerminal(

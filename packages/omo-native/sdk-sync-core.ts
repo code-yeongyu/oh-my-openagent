@@ -151,6 +151,9 @@ async function placedRepo(memoryRoot: string, path: string) {
   return { repo, confirm }
 }
 
+/** The memory repository at a path, placed, for a reader that re-confirms it at the point of use (sync.status's kept-back read). */
+export const devicePlacedRepo = (memoryRoot: string) => (path: string) => placedRepo(memoryRoot, path)
+
 async function placedOrMoved(memoryRoot: string, repo: string) {
   const placed = await placedRepo(memoryRoot, repo)
   if (placed === null) throw new MovedDuringUse()
@@ -829,12 +832,11 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
 
 export const deviceSyncCore = (root: CoreContext): SyncCore => {
   const memoryRoot = resolveMemoryRoot({ ...root.env }, root.cwd)
-  const ownership = deviceOwnership(memoryRoot)
   return createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
     engineStatus: () => readEngineSyncStatus(root.env),
-    keptBack: deviceKeptBack(memoryRoot, ownership.repoAt),
-    ownership,
+    keptBack: deviceKeptBack(memoryRoot, devicePlacedRepo(memoryRoot)),
+    ownership: deviceOwnership(memoryRoot),
     cwd: root.cwd,
     retiring: deviceRetiring(root.env, root.cwd),
     terminal: async () => classifyTerminal(await realTerminalPorts(root.env), TERMINAL_HOSTS),
