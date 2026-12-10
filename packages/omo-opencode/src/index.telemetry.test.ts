@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test"
+import type { OpenCodeStartupMigrationResult } from "./startup-migration"
 import { isolateTelemetryEnv } from "../../../test-support/telemetry-env.test-helpers"
 import type { TelemetryCaptureMessage, TelemetryTransportFactory } from "@oh-my-opencode/telemetry-core"
 import { createPluginModule, type PluginModuleDeps } from "./testing/create-plugin-module"
@@ -8,14 +9,18 @@ const mockInitConfigContext = mock(() => {})
 const mockInjectServerAuthIntoClient = mock(() => {})
 const mockLogLegacyPluginStartupWarning = mock(() => {})
 const mockMigrateLegacyWorkspaceDirectory = mock(() => ({ migrated: false, skipped: [] }))
-const mockRunOpenCodeStartupMigration = mock(() => ({
-  journalResumed: false,
-  migratedFrom: [],
-  reloadRequired: false,
-  results: [],
-  skippedConflictCount: 0,
-  targetBackupPaths: [] as string[],
-}))
+const mockRunOpenCodeStartupMigration = mock(
+  (): OpenCodeStartupMigrationResult => ({
+    journalResumed: false,
+    legacyBackupPaths: [],
+    migratedFrom: [],
+    notImportedKeys: [],
+    reloadRequired: false,
+    results: [],
+    skippedConflictCount: 0,
+    targetBackupPaths: [],
+  }),
+)
 const mockLoadPluginConfig = mock(() => ({}))
 const mockLoadConfigChain = mock((directory: string) => ({
   config: mockLoadPluginConfig(directory, {}),
