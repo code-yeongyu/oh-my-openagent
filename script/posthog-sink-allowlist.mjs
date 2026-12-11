@@ -21,7 +21,8 @@ export const POSTHOG_SINK_ALLOWLIST = {
   "packages/omo-senpi/src/components/telemetry/omo-native-notice.ts":
     "#15976: Disclosure of the current direct destination; not itself a sender",
   "packages/omo-senpi/src/components/telemetry/posthog-runtime.ts": "#15976: SDK sidecar re-export",
-  "packages/omo-senpi/src/components/telemetry/product-identity.ts": "#15976: Native PostHog project identity",
+  "packages/omo-senpi/src/components/telemetry/omo-native-posthog-config.ts":
+    "#15976: Native PostHog project key, imported only by the telemetry senders",
   "packages/telemetry-core/src/constants.ts": "#15976: Default ingest host",
   "packages/telemetry-core/src/destinations.ts": "#15976: Disclosure of the default ingest host",
   "packages/telemetry-core/src/env.ts": "#15976: Reads POSTHOG_API_KEY / POSTHOG_HOST overrides",
