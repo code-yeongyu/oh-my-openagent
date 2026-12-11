@@ -373,7 +373,7 @@ The SDK also controls threads, with the same arguments and results as the agent 
 
 Each reaches the thread wherever it runs, on this device or another device of the account, through the
 same code as the tool. Invalid arguments answer `invalid_arguments`, a thread no session holds answers
-`not_resumable` (`close` answers `closed: false, reason: "not_live"`), and every other refusal is the tool's
+`not_resumable` (`close` answers `closed: false, reason: "already_closed"`), and every other refusal is the tool's
 error code. A script acts as itself, never as a session: `self` (and a `close` or `rename` with no `thread`)
 answers `caller_context_missing`, a thread it creates records no creator session, and a `create` `prompt` is
 sent as the script's own command-line message with the creator's authority. `create` makes a new thread on this
