@@ -298,6 +298,11 @@ export type ThreadToolSurfaceOptions = {
   readonly firstPromptWaitMs?: number
   /** Sessions on the account's other devices and the account-wide alias (O8, A3); absent, the tools reach only this device. */
   readonly remote?: RemoteThreadSurface
+  /**
+   * #15901: the newest engine version installed on this device (`wake/installed-engine.ts`); absent, or answering
+   * undefined, no version is known and no `engine_outdated` is claimed.
+   */
+  readonly installedEngineVersion?: () => Promise<string | undefined>
 }
 
 /** Placeholder the component supplies when the host passes no per-call caller identity. */
