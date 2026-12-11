@@ -8,6 +8,7 @@ import { pairLoopGuardMessage, pairLoopGuardNextAction, type ThreadToolFailure }
 import { engineTurnCapOf } from "../gateway/adapter"
 import { refusal, type RefusalId } from "../refusal-texts"
 import { hashArgs } from "../gateway/hash-args"
+import { turnDeliveryKind } from "../gateway/result"
 import { decideDelivery, effectiveLaneOf } from "../gateway/decision"
 import { senderFacts } from "../gateway/envelope"
 import { renderDeliveryDisplayText, renderDeliveryText } from "../gateway/provenance"
@@ -32,6 +33,7 @@ import {
   LOST_ANSWER,
   outcomeFailure,
 } from "./outcome"
+import { ROUTE_UNLISTED, undispatched } from "./undispatched"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -75,20 +77,6 @@ const fail = (
   slots: Readonly<Record<string, string>> = {},
   details?: Readonly<Record<string, unknown>>,
 ): Failure => ({ kind: "error", error: refusal(id, slots, details) })
-
-const ROUTE_UNLISTED = "route_unlisted"
-
-// #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
-// session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device. A busy device answers `overloaded` (#14938).
-const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
-
-const undispatched = (result: SendOutcome): boolean =>
-  result.kind === "error" &&
-  (result.error.code === "overloaded" ||
-    result.error.code === "host_unavailable" ||
-    result.error.code === "not_resumable") &&
-  UNDISPATCHED.has(String(result.error.details?.["reason"]))
 
 /** #15004: a thread b's engine may still run, which b's host did not route just now (a host too busy to route it). */
 const busyHost = (device: string, thread: string): Failure =>
@@ -684,7 +672,7 @@ export function createRelayTransport(
     const reply = replyData(sent.response)
     const kind = reply["kind"]
     const turnId = typeof reply["turnId"] === "string" ? reply["turnId"] : ""
-    if (kind === "started" || kind === "steered") return ok({ kind, turn_id: turnId })
+    if (kind === "started" || kind === "steered") return ok({ kind: turnDeliveryKind(kind), turn_id: turnId })
     if (kind !== "queued" && kind !== "held_draft" && kind !== "held" && kind !== "already_admitted")
       return fail(
         "relay.unknown_admission",
@@ -723,7 +711,7 @@ export function createRelayTransport(
     const cap = kind === "held" ? engineTurnCapOf(reply["engineTurnCap"]) : undefined
     if (cap !== undefined)
       return ok({
-        kind: "queued",
+        kind: "follow_up",
         queue_position: pending ?? 1,
         waiting_on: { kind: "engine_turn_cap", ...cap, device: row.device },
       })
@@ -733,15 +721,15 @@ export function createRelayTransport(
     const waiting = kind === "queued" || deduplicated
     if (kind === "held" || (waiting && afterState?.held === true))
       return ok(
-        { kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } },
+        { kind: "follow_up", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } },
         deduplicated,
       )
     if (waiting && afterState?.parkedOnApproval === true)
       return ok(
-        { kind: "queued", queue_position: pending ?? 1, waiting_on: { kind: "approval", device: row.device } },
+        { kind: "follow_up", queue_position: pending ?? 1, waiting_on: { kind: "approval", device: row.device } },
         deduplicated,
       )
-    return ok({ kind: "queued", queue_position: pending ?? 1 }, deduplicated)
+    return ok({ kind: "follow_up", queue_position: pending ?? 1 }, deduplicated)
   }
 
   /**
@@ -750,9 +738,9 @@ export function createRelayTransport(
    * waits only for its device to wake the session starts that session's turn when it opens.
    */
   const effectiveLaneOfAnswer = (answer: GatewayDeliveryDelivery): EffectiveLane => {
-    if (answer.kind === "started") return "start"
-    if (answer.kind === "steered") return "steer"
-    return answer.kind === "queued" && answer.waiting_on?.kind === "wake" ? "start" : "follow_up"
+    if (answer.kind === "new_turn") return "start"
+    if (answer.kind === "steer") return "steer"
+    return answer.kind === "follow_up" && answer.waiting_on?.kind === "wake" ? "start" : "follow_up"
   }
 
   const woken = (row: RemoteSessionRow, record: JsonObject) =>
@@ -789,7 +777,7 @@ export function createRelayTransport(
       const wait = (data["waiting_on"] as JsonObject | undefined)?.["kind"]
       return ok(
         {
-          kind: "queued",
+          kind: "follow_up",
           queue_position: 1,
           waiting_on: {
             kind:
@@ -804,12 +792,12 @@ export function createRelayTransport(
     }
     if (kind === "refused") return wakeRefusal(String(data["reason"] ?? "refused"), device, data)
     const turnId = typeof data["turnId"] === "string" ? data["turnId"] : ""
-    if (kind === "started" || kind === "steered") return ok({ kind, turn_id: turnId })
-    if (kind === "already_admitted") return ok({ kind: "queued", queue_position: 1 }, true)
+    if (kind === "started" || kind === "steered") return ok({ kind: turnDeliveryKind(kind), turn_id: turnId })
+    if (kind === "already_admitted") return ok({ kind: "follow_up", queue_position: 1 }, true)
     if (kind === "held") {
       const cap = engineTurnCapOf(data["engineTurnCap"])
       return ok({
-        kind: "queued",
+        kind: "follow_up",
         queue_position: 1,
         waiting_on: cap === undefined ? { kind: "hold", device } : { kind: "engine_turn_cap", ...cap, device },
       })
@@ -835,7 +823,7 @@ export function createRelayTransport(
       deduplicated: false,
       device: row.device,
       ...(promptId === undefined ? {} : { delivery_id: promptId }),
-      effective_mode: kind.kind === "steered" ? "steer" : kind.kind === "started" ? "start" : "follow_up",
+      effective_mode: kind.kind === "steer" ? "steer" : kind.kind === "new_turn" ? "start" : "follow_up",
     })
     // The prompt is named by the client message id its caller stamped on it: the delivery id its answer carries.
     const named = delivery.client_message_id
@@ -881,7 +869,7 @@ export function createRelayTransport(
           { device: row.device },
         )
       if (steered.kind !== "ok") return retryUnlisted(steered) ?? outcomeFailure(steered, row.device)
-      return ok({ kind: "steered", turn_id: String(engine.turnEpoch) })
+      return ok({ kind: "steer", turn_id: String(engine.turnEpoch) })
     }
     // One round trip: the engine starts a followUp prompt on an idle session and queues it behind a running turn.
     const sent = await callMutation(
@@ -904,7 +892,7 @@ export function createRelayTransport(
     promptId = promptDeliveryId(reply, delivery.client_message_id)
     const turnId = reply["turnId"]
     if (reply["disposition"] === "started" && typeof turnId === "string" && turnId.length > 0)
-      return ok({ kind: "started", turn_id: turnId })
+      return ok({ kind: "new_turn", turn_id: turnId })
     const after = await remote.sessions.sessionCommand(row.device, row.session_id, {
       type: "get_state",
       sessionId: row.session_id,
@@ -915,23 +903,24 @@ export function createRelayTransport(
         : { phase: "idle" as const, turnEpoch: null, pending: null }
     // An engine whose prompt reply names no turn (engines through 2026.11.5-1) reports the running turn in get_state.
     if (reply["disposition"] === "started" && settled.turnEpoch !== null)
-      return ok({ kind: "started", turn_id: String(settled.turnEpoch) })
+      return ok({ kind: "new_turn", turn_id: String(settled.turnEpoch) })
     // #15093: a session its engine holds (a paused goal, a person's Stop) queues the prompt and starts nothing; the
     // engine counts no pending input for it, so the hold is the answer, as the gateway path gives it.
     if ("held" in settled && settled.held)
       return ok({
-        kind: "queued",
+        kind: "follow_up",
         queue_position: settled.pending ?? 1,
         waiting_on: { kind: "hold", device: row.device },
       })
-    if (settled.pending === null && reply["disposition"] === "queued") return ok({ kind: "queued", queue_position: 1 })
+    if (settled.pending === null && reply["disposition"] === "queued")
+      return ok({ kind: "follow_up", queue_position: 1 })
     if (settled.pending === null)
       return fail(
         "relay.prompt_wait_unreported",
         { device: row.device },
         { device: row.device, ...(promptId === undefined ? {} : { delivery_id: promptId }) },
       )
-    return ok({ kind: "queued", queue_position: settled.pending })
+    return ok({ kind: "follow_up", queue_position: settled.pending })
   }
 
   return {

@@ -132,6 +132,14 @@ const BUSY_DEVICE_NEXT_ACTION =
   "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
 
 /**
+ * The reason a device service names beside a grant refusal while it installs or still verifies its own update: it takes
+ * no new command until the update settles, then serves again with no grant changed. The device answered and nothing was
+ * dispatched there, so it is a wait with a delay like a busy device's (#14938), never a grant to audit.
+ */
+export const DEVICE_UPDATING = "draining"
+const UPDATING_DEVICE = { state: "updating", effect: "none", retry_after_ms: BUSY_DEVICE.retry_after_ms } as const
+
+/**
  * #15093: the reasons that say a record's answer was lost after it left this device (the device service's uncertain
  * vocabulary, `delivered_unconfirmed`, `reply_lost`). None of them proves the record changed nothing, so no answer built
  * on one says so: a mutation's is uncertain (read first), and a read's, which the port refuses with the same reason, is a
@@ -222,6 +230,13 @@ export function outcomeFailure(
     )
   const notSignedIn = notSignedInFailure(outcome.reason, device)
   if (notSignedIn !== undefined) return notSignedIn
+  if (outcome.reason === "capability_missing" && outcome.detail === DEVICE_UPDATING)
+    return fail(
+      "overloaded",
+      `Device ${device} is updating its device service and takes no new command until the update settles (${DEVICE_UPDATING}). This call changed nothing there.`,
+      BUSY_DEVICE_NEXT_ACTION,
+      { device, reason: DEVICE_UPDATING, ...UPDATING_DEVICE },
+    )
   if (outcome.reason === "capability_missing")
     return fail(
       "scope_denied",
