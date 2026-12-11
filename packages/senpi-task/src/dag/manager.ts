@@ -23,7 +23,7 @@ import {
   type DagRunStopper,
 } from "./outstanding-stop"
 import { readDagDirectory, type DagEventPage, type DagFileStore } from "./store"
-import { DAG_SETTINGS_DEFAULTS } from "./types"
+import { DAG_SETTINGS_DEFAULTS, isTerminalDagRunStatus } from "./types"
 import type {
   AmendRecord,
   DagBottleneck,
@@ -163,6 +163,7 @@ type CachedRunSummary = {
   readonly size: number
   readonly mtimeMs: number
   readonly summary: DagRunSummary
+  readonly retainUntil: number
 }
 
 export type DagRunSummary = {
@@ -247,7 +248,7 @@ export type DagManager = {
   readonly history: (params: DagHistoryParams) => DagEventPage
 }
 
-export function createDagManager(options: DagManagerOptions): DagManager {
+export function createDagManager(options: DagManagerOptions): DagManager & { readonly summaryCacheSize: () => number } {
   const store = options.store
   const now = options.now ?? Date.now
   const newRunId = options.newRunId ?? (() => `dag_${randomUUID()}` as DagRunId)
@@ -282,6 +283,9 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       cached.size === stats.size &&
       cached.mtimeMs === stats.mtimeMs
     ) {
+      // The checkpoint may outlive its configured retention in a long-running runtime.
+      // It still belongs to the listing, but no longer owns a permanent in-memory cache entry.
+      if (cached.retainUntil <= now()) summaryCache.delete(runId)
       return cached.summary
     }
     const record = store.readCheckpoint<DagRunRecordV1>(runId)
@@ -299,8 +303,12 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       updatedAt: record.updatedAt,
       counts: countNodes(record.nodes),
     }
-    if (stats !== undefined)
-      summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary })
+    const retainUntil = isTerminalDagRunStatus(record.status)
+      ? Date.parse(record.completedAt ?? record.updatedAt) + settings.retention_days * 24 * 60 * 60 * 1000
+      : Number.POSITIVE_INFINITY
+    if (stats !== undefined && retainUntil > now())
+      summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary, retainUntil })
+    else summaryCache.delete(runId)
     return summary
   }
 
@@ -321,6 +329,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   }
 
   return {
+    summaryCacheSize: () => summaryCache.size,
     // start is async so every rejection path (invalid_definition, definition_conflict) reaches the
     // caller as a promise rejection rather than a synchronous throw.
     start: async (params) =>

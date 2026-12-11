@@ -84,6 +84,7 @@ export type TaskStartFailureTransition<RunStats> = TaskStartFailureRecordFields 
   readonly timestamp: string
   readonly error_message: string
   readonly killed?: boolean
+  readonly release_name?: true
   readonly run_stats?: RunStats
 }
 

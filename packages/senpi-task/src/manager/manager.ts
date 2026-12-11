@@ -215,7 +215,6 @@ class TaskManagerImpl implements TaskManager {
   readonly #hostPid: number
   readonly #concurrency: TaskConcurrency
   readonly #rpcRespawnRunner: RpcRespawnRunner
-  readonly #names = new NameRegistry()
   readonly #taskSequence = new TaskSequence()
   readonly #live = new Map<string, LiveTask>()
   readonly #continuedRuns = new ContinuedRuns()
@@ -599,8 +598,17 @@ class TaskManagerImpl implements TaskManager {
 
     const requestedName = normalizeSpecName(spec.name)
     spec.admission?.assertOpen()
+    // Names identify durable records, including completed tasks that can be looked up or revived.
+    // The synchronous claim is the only consumer of this index; TTL deletion releases the name.
+    const names = new NameRegistry()
+    for (const sibling of this.#options.store.list().records) {
+      if (sibling.parent_session_id !== spec.parent_session_id) continue
+      if (isTerminalRecord(sibling) && sibling.name_released_epoch === sibling.notification.run_epoch) continue
+      const name = sibling.name ?? sibling.task_id
+      if (names.isAvailable(spec.parent_session_id, name)) names.register(spec.parent_session_id, name)
+    }
     const requestedRegistration =
-      requestedName === undefined ? undefined : this.#names.register(spec.parent_session_id, requestedName)
+      requestedName === undefined ? undefined : names.register(spec.parent_session_id, requestedName)
 
     let claimed: TaskRecord
     try {
@@ -628,12 +636,11 @@ class TaskManagerImpl implements TaskManager {
       claimed = claimTaskRecord(this.#options.store, claimDraft, {
         nameFollowsId: requestedRegistration === undefined,
         ...(requestedRegistration === undefined
-          ? { nameAvailable: (name) => this.#names.isAvailable(spec.parent_session_id, name) }
+          ? { nameAvailable: (name) => names.isAvailable(spec.parent_session_id, name) }
           : {}),
       })
     } catch (error) {
       if (!(error instanceof TaskRecordCollisionError) && !(error instanceof TaskIdSpaceExhaustedError)) throw error
-      if (requestedRegistration !== undefined) this.#names.release(spec.parent_session_id, requestedRegistration.name)
       return {
         kind: "start_failed",
         task_id: "",
@@ -650,8 +657,7 @@ class TaskManagerImpl implements TaskManager {
       }
     }
 
-    const registration =
-      requestedRegistration ?? this.#names.register(spec.parent_session_id, undefined, claimed.task_id)
+    const registration = requestedRegistration ?? { name: claimed.task_id }
     spec.admission?.bind(claimed.task_id)
     // An earlier child already found these rungs spent: only the rungs the memory clears compete for capacity, so the
     // lane a lease holds is always the lane of the model that launches (#11383).
@@ -1420,7 +1426,6 @@ class TaskManagerImpl implements TaskManager {
         this.#releaseSlot(context.record.task_id, context.model, context.record.notification.run_epoch),
       settleWaiters: (taskId, terminal) => {
         if (terminal !== undefined && isTerminalRecord(terminal)) {
-          this.#names.release(terminal.parent_session_id, terminal.name ?? taskId)
           this.#background.delete(taskId)
         }
         this.#settleWaiters(taskId, terminal)
@@ -1623,7 +1628,7 @@ class TaskManagerImpl implements TaskManager {
   // session id (both modes) so task_output, session_start reconciliation, and external readers
   // (omo-desktop) can join a grandchild session back to this task. Pure folds live in
   // recordSpawnedPid / recordSpawnedChildSession; already-terminal records are left untouched.
-  // One exit for every pre-launch refusal: the lease, the reserved name, the background flag and the
+  // One exit for every pre-launch refusal: the lease, the background flag and the
   // record's start/fail transitions are released together, so a refusal can never strand capacity.
   #failSpawn(input: {
     readonly claimed: TaskRecord
@@ -1637,7 +1642,6 @@ class TaskManagerImpl implements TaskManager {
   }): StartResult {
     const { claimed, registration, spec, executionMode, lease } = input
     lease?.release()
-    if (registration.name !== claimed.name) this.#names.release(spec.parent_session_id, registration.name)
     this.#background.delete(claimed.task_id)
     const timestamp = nowIso(this.#now)
     const errorMessage = persistSpawnRefusal(this.#options.store, claimed, {
@@ -1646,8 +1650,6 @@ class TaskManagerImpl implements TaskManager {
       ...(input.failure_kind === "usage_limit" ? { failureKind: input.failure_kind } : {}),
       ...(input.cause === undefined ? {} : { cause: input.cause }),
     })
-    const terminal = this.#tryLoad(claimed.task_id)
-    if (terminal !== null && isTerminalRecord(terminal)) this.#names.release(spec.parent_session_id, registration.name)
     return {
       kind: "start_failed",
       task_id: claimed.task_id,

@@ -30,7 +30,9 @@ export class NameRegistry {
   }
 
   release(parentSessionId: string, name: string): void {
-    this.#byParent.get(parentSessionId)?.delete(name)
+    const taken = this.#byParent.get(parentSessionId)
+    taken?.delete(name)
+    if (taken?.size === 0) this.#byParent.delete(parentSessionId)
   }
 }
 

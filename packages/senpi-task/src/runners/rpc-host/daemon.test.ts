@@ -12,11 +12,13 @@ import type {
 import { DAEMON_LAUNCH_FIXTURE } from "./__fixtures__/daemon-launch"
 import {
   daemonLaunchOptions,
+  daemonCacheSize,
   ensureTaskDaemon,
   forgetTaskDaemon,
   HostUnavailableError,
   resolveTaskHostSocket,
   TASK_DAEMON_REQUIRED_CAPABILITIES,
+  TASK_DAEMON_CACHE_TTL_MS,
   TASK_HOST_SOCKET_ENV_NAMES,
 } from "./daemon"
 
@@ -179,6 +181,31 @@ describe("daemonLaunchOptions", () => {
 })
 
 describe("ensureTaskDaemon", () => {
+  test("#given distinct ensured endpoints #when their trust expires #then the cache releases every entry", async () => {
+    const host = fakeHostPort({ host: protocolInfo() })
+    const baseline = daemonCacheSize()
+    const expiration = new Set<() => void>()
+    let clock = 1_000
+    for (let index = 0; index < 4; index += 1) {
+      const input = ensureInput(host, { now: () => clock })
+      await ensureTaskDaemon({
+        ...input,
+        ports: {
+          ...input.ports,
+          scheduleCacheExpiry(callback) {
+            expiration.add(callback)
+            return () => {
+              expiration.delete(callback)
+            }
+          },
+        },
+      })
+    }
+    clock += TASK_DAEMON_CACHE_TTL_MS
+    for (const expire of [...expiration]) expire()
+    expect(daemonCacheSize()).toBe(baseline)
+  })
+
   test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {
     // given
     const host = fakeHostPort({ host: protocolInfo() })

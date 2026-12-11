@@ -7,6 +7,7 @@ import type { EnsureHostInput, HostDecision, SenpiHostProtocolInfo, TaskDaemonHo
 import { DAEMON_LAUNCH_FIXTURE } from "./__fixtures__/daemon-launch"
 import { ensureTaskDaemon, HostUnavailableError, isHostIncompatible, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
 import { shardKey, shardMetaPath, shardSocketPathForKey } from "./shard-socket"
+import { reportedSocketCount } from "./owner-claim"
 
 const ENGINE_TEXT = "2026.9.18+1758000000.abc1234"
 const dirs: string[] = []
@@ -176,6 +177,16 @@ function claimRefusingPort(claimError: Error) {
 }
 
 describe("ensureTaskDaemon when senpi refuses the p-shard owner claim", () => {
+  test("#given distinct owner refusals #when the fallback attaches settle #then no warning entries remain", async () => {
+    const baseline = reportedSocketCount()
+    const { port } = claimRefusingPort(new Error("RPC host does not support owner lifetime registration"))
+    for (let index = 0; index < 4; index += 1) {
+      const shard = shardFixture()
+      await ensureOn(shard.agentDir, shard.socket, port, { key: shard.key, ownerSessionId: `root-${index}` })
+    }
+    expect(reportedSocketCount()).toBe(baseline)
+  })
+
   test.each([
     ["a host started by an engine before owner lifetimes", "RPC host does not support owner lifetime registration"],
     ["a host another live process owns", "RPC host lifetime owner is still alive or its identity is unknown"],

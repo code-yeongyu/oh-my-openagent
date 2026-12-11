@@ -137,6 +137,9 @@ export function parseTaskRecord(value: unknown, path: string, warnings?: string[
     ...(startedAt === undefined ? {} : { started_at: startedAt }),
     ...(terminalAt === undefined && !TERMINAL_STATUSES.has(status) ? {} : { terminal_at: terminalAt ?? updatedAt }),
     ...(name === undefined ? {} : { name }),
+    ...(value.name_released_epoch === undefined
+      ? {}
+      : { name_released_epoch: readNumber(value, "name_released_epoch") }),
     ...(taskSummary === undefined ? {} : { task_summary: taskSummary }),
     ...(description === undefined ? {} : { description }),
     ...(agentType === undefined ? {} : { agent_type: agentType }),

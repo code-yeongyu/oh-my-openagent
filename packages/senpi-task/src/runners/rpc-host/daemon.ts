@@ -58,6 +58,7 @@ interface DaemonCacheEntry {
   readonly socket: string
   readonly expiresAt: number
   readonly ensured: EnsuredTaskDaemon
+  readonly cancelExpiry: () => void
   // The host generation the entry vouches for, when the ensure learned it.
   readonly hostInstanceId?: string
 }
@@ -65,6 +66,10 @@ interface DaemonCacheEntry {
 // One live entry per endpoint; a probe + decide round trip per child spawn would otherwise hit the
 // socket on every task.
 const cached = new Map<string, DaemonCacheEntry>()
+
+export function daemonCacheSize(): number {
+  return cached.size
+}
 
 /**
  * Drop the cached ensure for `socket`: its host was seen gone, so the next ensure probes again
@@ -75,6 +80,7 @@ export function forgetTaskDaemon(socket: string, instanceId?: string): void {
   const entry = cached.get(socket)
   if (entry === undefined) return
   if (instanceId !== undefined && entry.hostInstanceId !== undefined && entry.hostInstanceId !== instanceId) return
+  entry.cancelExpiry()
   cached.delete(socket)
 }
 
@@ -99,6 +105,7 @@ export async function ensureTaskDaemon(input: EnsureTaskDaemonInput): Promise<En
   const now = ports.now ?? Date.now
   const hit = cached.get(socket)
   if (hit !== undefined && hit.expiresAt > now()) return hit.ensured
+  if (hit !== undefined) forgetTaskDaemon(socket)
 
   return shareDaemonEnsure(socket, () => ensureTaskDaemonOnce(input, socket, now))
 }
@@ -193,13 +200,24 @@ async function ensureTaskDaemonOnce(
     ...(capabilities === undefined ? {} : { capabilities }),
   }
   if (decision.action === "start") await recordStartedEndpoint(input, ensured.socket, now)
-  cached.set(socket, {
+  const schedule = ports.scheduleCacheExpiry ?? scheduleCacheExpiry
+  const entry: DaemonCacheEntry = {
     socket,
     expiresAt: now() + TASK_DAEMON_CACHE_TTL_MS,
     ensured: result,
     ...(hostInstanceId === undefined ? {} : { hostInstanceId }),
-  })
+    cancelExpiry: schedule(() => {
+      if (cached.get(socket) === entry) forgetTaskDaemon(socket)
+    }, TASK_DAEMON_CACHE_TTL_MS),
+  }
+  cached.set(socket, entry)
   return result
+}
+
+function scheduleCacheExpiry(callback: () => void, delay: number): () => void {
+  const timer = setTimeout(callback, delay)
+  timer.unref()
+  return () => clearTimeout(timer)
 }
 
 // The sidecar is informational (the agent-dir store index is authoritative), so a write failure is

@@ -123,3 +123,20 @@ test("list() drops a run whose checkpoint was pruned from the directory", async 
   expect(rows.map((row) => row.runId)).toEqual([kept])
   expect(counting.reads()).toBe(0)
 })
+
+test("list() releases terminal summaries past their retention window even before disk pruning", async () => {
+  const base = createDagFileStore(ownedTaskState(tempProject()))
+  let now = Date.parse("2026-10-01T00:00:00.000Z")
+  const dag = createDagManager({ store: base, now: () => now })
+  const baseline = dag.summaryCacheSize()
+  const ids = await seedRuns(dag, parentSessionId, 4)
+  for (const id of ids) {
+    const record = base.readCheckpoint<DagRunRecordV1>(id)
+    if (record === null) throw new Error("missing checkpoint")
+    base.writeCheckpoint(id, { ...record, status: "completed", completedAt: new Date(now).toISOString() })
+  }
+  expect(dag.list(parentSessionId)).toHaveLength(4)
+  now += 8 * 24 * 60 * 60 * 1000
+  for (let index = 0; index < 2; index += 1) expect(dag.list(parentSessionId)).toHaveLength(4)
+  expect(dag.summaryCacheSize()).toBe(baseline)
+})

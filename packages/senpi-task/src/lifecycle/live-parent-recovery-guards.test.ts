@@ -4,7 +4,8 @@ import { hostSession } from "./__fixtures__/host-session-fakes"
 import { cleanupProjects, readEvents, seedRecord } from "./__fixtures__/lifecycle-fakes"
 import { bounded, liveParentFixture, signal } from "./__fixtures__/live-parent-fakes"
 import { resolveContext } from "./context"
-import { expireSuspendedChild } from "./suspended-expiry"
+import { expireSuspendedChild, stopRetryCount } from "./suspended-expiry"
+import { startLiveParentRecovery } from "./live-parent-recovery"
 
 const fixtures: ReturnType<typeof liveParentFixture>[] = []
 function fixture(mode?: Parameters<typeof liveParentFixture>[0]) {
@@ -106,6 +107,35 @@ describe("live-parent recovery review guards (#9799)", () => {
     expect(f.store.load(id)?.status).toBe("error")
     expect(f.terminals).toHaveLength(1)
     expect(f.messages).toHaveLength(1)
+  })
+
+  test("#given outstanding stop retries #when another owner ends the records #then recovery releases the retry entries", async () => {
+    const f = fixture("child-process")
+    f.dispose()
+    const context = resolveContext(f.deps)
+    const recovery = startLiveParentRecovery(context, undefined)
+    const baseline = stopRetryCount(context)
+    f.state.stopConfirmed = false
+    try {
+      for (let index = 0; index < 4; index += 1) {
+        const id = await f.start()
+        f.park(id)
+        const record = f.store.load(id)
+        if (record === null) throw new Error("missing expiry fixture")
+        await expireSuspendedChild(context, record, () => true)
+        expect(f.store.load(id)?.killed).toBe(true)
+        f.store.transition(id, {
+          type: "fail",
+          timestamp: new Date(context.now()).toISOString(),
+          error_message: "external stop",
+        })
+        recovery.scan()
+        await Promise.resolve()
+      }
+      expect(stopRetryCount(context)).toBe(baseline)
+    } finally {
+      recovery.dispose()
+    }
   })
 
   test("#given a replacement residency claim during close #when revival continues #then it never respawns", async () => {
