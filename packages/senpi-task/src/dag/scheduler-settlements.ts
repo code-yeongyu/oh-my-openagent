@@ -7,11 +7,12 @@ export type SettlementWake =
   | { readonly kind: "residency" }
   | { readonly kind: "cancelled" }
 
-// What one wait listens to besides the run's own settlements, which every wait takes first.
+// What one wait listens to besides the run's own settlements, which every wait takes first. Every
+// signal is recorded until a wait listening for it takes it, so two that land together are both delivered.
 export type SettlementListen = {
-  // settlementChanged: edge-triggered, only a wait armed when it fires sees it.
+  // A settlement change: a child attached, a foreign commit, an infrastructure retry came due.
   readonly changed?: boolean
-  // An admission start returned; level-triggered until a wait takes it.
+  // An admission start returned.
   readonly started?: boolean
   // The session's residency wake for this pass; it counts once it fired, even before the wait.
   readonly residency?: Promise<void>
@@ -24,7 +25,8 @@ export type SettlementListen = {
  * the residency wake are recorded once each. A wait takes the next item or parks on one fresh deferred
  * of its own, so nothing that outlives a wait ever holds a reaction for it. An own settlement is always
  * taken before a wake: when a child settles, its residency wake fires in the same tick, and the fold
- * must win so the dependents it unblocks join the next admission batch.
+ * must win so the dependents it unblocks join the next admission batch. `cancel` closes the mailbox:
+ * a retired scheduler's children live on, and what they settle afterwards is dropped, never kept.
  */
 export type SettlementMailbox = {
   readonly attach: (task: AttachedTask, settled: Promise<AttachedTaskSettlement>) => void
@@ -35,12 +37,13 @@ export type SettlementMailbox = {
   readonly cancel: () => void
 }
 
-type Parked = { readonly listen: SettlementListen; changed: boolean; readonly wake: () => void }
+type Parked = { readonly listen: SettlementListen; readonly wake: () => void }
 
 export function createSettlementMailbox(isAttached: (task: AttachedTask) => boolean): SettlementMailbox {
   const queue: { readonly task: AttachedTask; readonly settled: AttachedTaskSettlement }[] = []
   const cancelWaiters = new Set<() => void>()
   const parked = new Set<Parked>()
+  let changed = false
   let started = false
   let cancelled = false
   let residency: { readonly signal: Promise<void>; fired: boolean } | undefined
@@ -61,7 +64,7 @@ export function createSettlementMailbox(isAttached: (task: AttachedTask) => bool
       if (residency === watched) poke((listen) => listen.residency === signal)
     })
   }
-  const take = (listen: SettlementListen, changed: boolean): SettlementWake | undefined => {
+  const take = (listen: SettlementListen): SettlementWake | undefined => {
     for (let entry = queue.shift(); entry !== undefined; entry = queue.shift()) {
       if (isAttached(entry.task)) return { kind: "settled", settled: entry.settled }
     }
@@ -73,26 +76,30 @@ export function createSettlementMailbox(isAttached: (task: AttachedTask) => bool
     if (listen.residency !== undefined && residency?.signal === listen.residency && residency.fired) {
       return { kind: "residency" }
     }
-    return changed ? { kind: "changed" } : undefined
+    if (listen.changed === true && changed) {
+      changed = false
+      return { kind: "changed" }
+    }
+    return undefined
   }
 
   return {
     attach: (task, settled) => {
+      if (cancelled) return
       void settled.then((settlement) => {
+        if (cancelled || !isAttached(task)) return
         queue.push({ task, settled: settlement })
         poke()
       })
     },
     next: async (listen) => {
       if (listen.residency !== undefined) watchResidency(listen.residency)
-      for (let changed = false; ;) {
-        const wake = take(listen, changed)
+      for (;;) {
+        const wake = take(listen)
         if (wake !== undefined) return wake
         const signal = Promise.withResolvers<void>()
-        const waiting: Parked = { listen, changed: false, wake: signal.resolve }
-        parked.add(waiting)
+        parked.add({ listen, wake: signal.resolve })
         await signal.promise
-        changed = waiting.changed
       }
     },
     wakeOrCancelled: (event) => {
@@ -104,7 +111,7 @@ export function createSettlementMailbox(isAttached: (task: AttachedTask) => bool
       return outcome.promise.finally(() => cancelWaiters.delete(onCancel))
     },
     changed: () => {
-      for (const waiting of parked) if (waiting.listen.changed === true) waiting.changed = true
+      changed = true
       poke((listen) => listen.changed === true)
     },
     started: () => {
@@ -113,6 +120,7 @@ export function createSettlementMailbox(isAttached: (task: AttachedTask) => bool
     },
     cancel: () => {
       cancelled = true
+      queue.length = 0
       for (const onCancel of [...cancelWaiters]) onCancel()
       poke((listen) => listen.cancelled === true)
     },

@@ -6,9 +6,15 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { heapStats } from "bun:jsc"
 
 import type { PendingRevivals } from "../lifecycle/revival-pending"
+import type { ManagerStartSpec } from "../manager/types"
 import type { TaskRecord } from "../state"
+import { dagNodeTransitionedEvent } from "./events"
+import type { DagRunRecordV1 } from "./manager"
+import { controlJournal } from "./node-control-context"
+import type { DagTaskOwner, OwnedStartResult } from "./owner"
+import { persistDagNodeResult } from "./results"
 import { createDagRunReservations } from "./run-reservations"
-import { createDagScheduler } from "./scheduler"
+import { createDagScheduler, type DagSchedulerOptions } from "./scheduler"
 import type { DagNodeId } from "./types"
 import {
   cleanupTempProjects,
@@ -17,6 +23,8 @@ import {
   FrontierFakeManager,
   frontierFixture,
   node,
+  runId,
+  timeout,
   whenNodeState,
   whenNodeTransition,
   type FakeOptions,
@@ -51,10 +59,15 @@ class TrackedSettlements extends FrontierFakeManager {
 }
 
 async function collect(): Promise<void> {
-  for (let pass = 0; pass < 4; pass += 1) {
+  for (let pass = 0; pass < 8; pass += 1) {
     Bun.gc(true)
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
+}
+
+async function completeAll(manager: FrontierFakeManager, ids: readonly string[]): Promise<void> {
+  for (const id of ids) manager.complete(id)
+  await new Promise<void>((resolve) => setImmediate(resolve))
 }
 
 function promiseCount(): number {
@@ -197,6 +210,92 @@ describe("DAG settle loops release what they waited on (#16582)", () => {
     // then - every pass above was answered by the same live waiter, and none of them left anything behind
     expect(promiseCount() - before).toBeLessThan(200)
     await scheduler.suspend()
+  })
+
+  test("#given a suspended scheduler and a sibling that keeps running #when its other children settle after the suspension #then none of their settlements is kept", async () => {
+    // given
+    const ids = Array.from({ length: ROUNDS }, (_, index) => `n${index}`)
+    const manager = new TrackedSettlements()
+    const { scheduler } = frontierFixture(definition([node("slow"), ...ids.map((id) => node(id))]), manager)
+    void scheduler.run()
+    for (const id of ["slow", ...ids]) await whenNodeState(scheduler, id, "running")
+
+    // when
+    await scheduler.suspend()
+    await completeAll(manager, ids)
+    await collect()
+
+    // then
+    expect(manager.settledCopies).toHaveLength(ROUNDS)
+    expect(manager.reachableSettlements()).toBe(0)
+  })
+
+  test("#given an admission batch held open by a slow start #when a foreign completion lands together with another start returning #then the completed node's dependent starts without waiting for the slow start", async () => {
+    // given - "gate" holds the batch open; "quick" returns its start right after "a" completes elsewhere
+    const gate = deferred<void>()
+    const quickGo = deferred<void>()
+    let completeForeign = (): void => undefined
+    class CoalescingManager extends FrontierFakeManager {
+      override async startOwned(spec: ManagerStartSpec, owner: DagTaskOwner): Promise<OwnedStartResult> {
+        const nodeId = String(owner.nodeId)
+        if (nodeId === "gate") await gate.promise
+        if (nodeId === "quick") await quickGo.promise
+        const result = await super.startOwned(spec, owner)
+        if (nodeId === "quick") queueMicrotask(() => completeForeign())
+        return result
+      }
+    }
+    const manager = new CoalescingManager()
+    const { scheduler, store } = frontierFixture(
+      definition([node("gate"), node("quick"), node("a"), node("b", ["a"])]),
+      manager,
+    )
+    const done = scheduler.run()
+    await whenNodeState(scheduler, "a", "running")
+    const durable = (): DagRunRecordV1 => {
+      const record = store.readCheckpoint<DagRunRecordV1>(runId)
+      if (record === null) throw new Error("missing durable checkpoint")
+      return record
+    }
+    const child = manager.recordOf("a")
+    if (child === undefined) throw new Error("missing fake child for a")
+    persistDagNodeResult({
+      store,
+      runId,
+      nodeId: "a" as DagNodeId,
+      record: { ...child, status: "completed", final_response: "done a" },
+      now: () => Date.parse("2026-08-25T00:00:03.000Z"),
+    })
+    completeForeign = () =>
+      controlJournal(
+        {
+          reservations: createDagRunReservations(),
+          store,
+          taskManager: manager,
+          initialRecord: durable(),
+        } as DagSchedulerOptions,
+        durable(),
+      ).append(
+        dagNodeTransitionedEvent({
+          nodeId: "a" as DagNodeId,
+          from: "running",
+          to: "completed",
+          reason: { kind: "succeeded" },
+        }),
+      )
+
+    // when
+    quickGo.resolve()
+
+    // then
+    await Promise.race([manager.whenStarted("b"), timeout("b to start while gate's start is still held")])
+    expect(manager.starts).not.toContain("gate")
+    gate.resolve()
+    for (const id of ["gate", "quick", "b"]) {
+      await manager.whenStarted(id)
+      manager.complete(id)
+    }
+    expect((await done).status).toBe("completed")
   })
 
   test("#given a parked denial and a running child #when the child settles and its residency wake fires in the same tick #then the child is folded before the freed slot is re-probed", async () => {
