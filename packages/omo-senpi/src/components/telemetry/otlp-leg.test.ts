@@ -4,7 +4,7 @@ import type {
   TelemetryDiagnosticInput,
   TelemetryTransport,
 } from "@oh-my-opencode/telemetry-core"
-import { withOtlpTransport } from "./otlp-leg"
+import { createBufferedCollectorTransport, withOtlpTransport } from "./otlp-leg"
 
 const event = (ordinal: number, name = "feature_used"): TelemetryCaptureMessage => ({
   distinctId: "synthetic",
@@ -39,6 +39,29 @@ function gate<T>() {
 }
 
 describe("the collector leg", () => {
+  test("a collector-only client retries the same held events without a second sender", async () => {
+    const collector = recorder()
+    let now = 0
+    let attempts = 0
+    const transport = createBufferedCollectorTransport({
+      now: () => now,
+      loadOtlp: async () => {
+        if (++attempts === 1) throw new Error("collector unavailable")
+        return collector.transport
+      },
+    })
+    transport.capture(event(0))
+    await transport.flush?.()
+    transport.capture(event(1))
+    expect(attempts).toBe(1)
+    now += 60_000
+    transport.capture(event(2))
+    await transport.flush?.()
+    await transport.captureImmediate(event(3, "session_summary"))
+    expect(collector.captured).toEqual([event(0), event(1), event(2)])
+    expect(collector.acked).toEqual([event(3, "session_summary")])
+    await transport.shutdown()
+  })
   test("#given a start slower than the flush bound #when it finally lands #then every event captured meanwhile reaches the collector in order", async () => {
     const posthog = recorder()
     const collector = recorder()
