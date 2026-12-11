@@ -1420,6 +1420,7 @@
     "packages/omo-senpi/src/components/memory/projection-pin.ts",
     "packages/omo-senpi/src/components/memory/prompt-notice.ts",
     "packages/omo-senpi/src/components/memory/prompt.ts",
+    "packages/omo-senpi/src/components/memory/raw-path-segments.ts",
     "packages/omo-senpi/src/components/memory/read-classifier-wiring.ts",
     "packages/omo-senpi/src/components/memory/read-versions.ts",
     "packages/omo-senpi/src/components/memory/recall-drain.ts",
