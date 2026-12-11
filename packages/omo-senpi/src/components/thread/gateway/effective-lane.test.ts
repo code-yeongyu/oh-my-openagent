@@ -16,10 +16,10 @@ afterEach(async () => {
 })
 
 test.each([
-  ["idle", "auto", "started", "start"],
-  ["idle", "follow_up", "started", "start"],
-  ["mid_turn", "auto", "steered", "steer"],
-  ["mid_turn", "follow_up", "queued", "follow_up"],
+  ["idle", "auto", "new_turn", "start"],
+  ["idle", "follow_up", "new_turn", "start"],
+  ["mid_turn", "auto", "steer", "steer"],
+  ["mid_turn", "follow_up", "follow_up", "follow_up"],
 ] as const)(
   "#given a %s receiver #when A sends with mode %s #then it is %s, and the result and the header both say %s",
   async (state, mode: GatewayDeliveryMode, outcome, lane) => {

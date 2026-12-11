@@ -305,11 +305,18 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
       listeners.emitEvent(event)
     },
     onExtensionEvent: listeners.extensionEvents.publish,
+    // During an unresponsive close a lifecycle frame proves nothing, but the connection releases its
+    // client on it: the close path reattaches before its next confirm instead of retrying a detached
+    // client forever (#11347).
     onParked: (event: HostSessionParked) => {
-      if (!closingUnresponsive) park(event)
+      if (closingUnresponsive) unresponsiveClose.transportLost()
+      else park(event)
     },
     onClosed: (event: { readonly reason: string | undefined }) => {
-      if (closingUnresponsive) return
+      if (closingUnresponsive) {
+        unresponsiveClose.transportLost()
+        return
+      }
       if (!isParkingReason(event.reason)) markHostEndAnswered()
       endSession({ kind: "session_closed", reason: event.reason })
     },
