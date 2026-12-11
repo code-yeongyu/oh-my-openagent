@@ -22,8 +22,13 @@ import type { NativePromptContext } from "./agents/native-prompt-frame"
 import { toolPromptSnippet } from "./agents/native-tool-snippet"
 import { createSessionToolPermissionLookup } from "./plugin/session-tool-permissions"
 import { rebaseSisyphusRuntimePrompt } from "./agents/sisyphus-runtime-prompt-reconciler"
-import { loadPluginConfig } from "./plugin-config"
-import { assertDispatchAllowed, setAllowedProvidersReader } from "./shared/delegation-allowed-providers"
+import { validatePluginConfig } from "./config/validate"
+import {
+  assertDispatchAllowed,
+  assertSessionlessDispatchAllowed,
+  lastGoodAllowedProviders,
+  setAllowedProvidersReader,
+} from "./shared/delegation-allowed-providers"
 
 export function createPluginInterface(args: {
   ctx: PluginContext
@@ -43,7 +48,12 @@ export function createPluginInterface(args: {
     Object.entries(tools).map(([name, definition]) => [name, toolPromptSnippet(definition.description)]),
   )
   const sessionToolPermissions = createSessionToolPermissionLookup(ctx)
-  setAllowedProvidersReader(() => loadPluginConfig(ctx.directory, process.env).task?.allowedProviders)
+  setAllowedProvidersReader(
+    lastGoodAllowedProviders(() => {
+      const validation = validatePluginConfig(ctx.directory, process.env)
+      return { allowed: validation.config.task?.allowedProviders, unreadable: validation.unreadable }
+    }),
+  )
   const handleEvent = createEventHandler({
     ctx,
     pluginConfig,
@@ -72,6 +82,8 @@ export function createPluginInterface(args: {
           providerID: typeof providerID === "string" ? providerID : "",
           modelID: modelID ?? "",
         })
+      } else {
+        assertSessionlessDispatchAllowed()
       }
       if (chatParamsInput.message && typeof providerID === "string" && modelID !== undefined) {
         applyAgentVariant(pluginConfig, agentName, chatParamsInput.message, { providerID, modelID })

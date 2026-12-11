@@ -12,6 +12,33 @@ export function setAllowedProvidersReader(reader: () => readonly string[] | unde
   readAllowedProviders = reader
 }
 
+export type AllowedProvidersLoad = {
+  readonly allowed: readonly string[] | undefined
+  /** A config file could not be read or parsed, so a list it holds is missing from `allowed`. */
+  readonly unreadable: boolean
+}
+
+/**
+ * A reader that keeps the last list that loaded while a config file is unreadable (a half-saved file contributes
+ * nothing, which would drop an allowlist it holds). Before any good load the current read stands, so a config broken
+ * from the start does not refuse every delegation of a user who never set the list.
+ */
+export function lastGoodAllowedProviders(load: () => AllowedProvidersLoad): () => readonly string[] | undefined {
+  let lastGood: { readonly allowed: readonly string[] | undefined } | undefined
+  return () => {
+    const current = load()
+    if (current.unreadable) return lastGood === undefined ? current.allowed : lastGood.allowed
+    lastGood = { allowed: current.allowed }
+    return current.allowed
+  }
+}
+
+/** With the allowlist set, a model request that names no session cannot be proven a root's, so it is refused. */
+export function assertSessionlessDispatchAllowed(): void {
+  if (readAllowedProviders() !== undefined)
+    throw new Error("task.allowedProviders is set and this model request names no session, so it is refused")
+}
+
 export function liveAllowedProviders(): readonly string[] | undefined {
   return readAllowedProviders()
 }
