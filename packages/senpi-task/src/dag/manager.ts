@@ -17,13 +17,13 @@ import {
   batchedOwnedTaskReader,
   drainOutstandingStop,
   outstandingStopRefusal,
-  summaryOutstandingStop,
+  outstandingRunStop,
   withOutstandingStop,
   type DagOwnedTaskReader,
   type DagRunStopper,
 } from "./outstanding-stop"
 import { readDagDirectory, type DagEventPage, type DagFileStore } from "./store"
-import { DAG_SETTINGS_DEFAULTS, isTerminalDagRunStatus } from "./types"
+import { DAG_SETTINGS_DEFAULTS } from "./types"
 import type {
   AmendRecord,
   DagBottleneck,
@@ -163,7 +163,7 @@ type CachedRunSummary = {
   readonly size: number
   readonly mtimeMs: number
   readonly summary: DagRunSummary
-  readonly retainUntil: number
+  readonly activeNodes: readonly Pick<DagNode, "taskId" | "state">[]
 }
 
 export type DagRunSummary = {
@@ -272,22 +272,20 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   // (ino, size, mtimeMs) means byte-identical content. The directory listing stays authoritative -
   // this caches the parse, never the membership - so a run can never go missing from the list.
   const summaryCache = new Map<DagRunId, CachedRunSummary>()
-  // The runtime's retention sweep runs once at startup; a run that expires later is reclaimed by the
-  // first listing that sees it, so disk history and this cache shrink together.
-  let expiredObserved = false
-
-  function runSummary(runId: DagRunId): DagRunSummary | undefined {
+  function runSummary(runId: DagRunId): CachedRunSummary | undefined {
     const stats = fs.statSync(store.paths.run(runId), { throwIfNoEntry: false })
+    if (stats === undefined) {
+      summaryCache.delete(runId)
+      return undefined
+    }
     const cached = summaryCache.get(runId)
     if (
-      stats !== undefined &&
       cached !== undefined &&
       cached.ino === stats.ino &&
       cached.size === stats.size &&
       cached.mtimeMs === stats.mtimeMs
     ) {
-      if (cached.retainUntil <= now()) expiredObserved = true
-      return cached.summary
+      return cached
     }
     const record = store.readCheckpoint<DagRunRecordV1>(runId)
     if (record === null) {
@@ -304,13 +302,12 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       updatedAt: record.updatedAt,
       counts: countNodes(record.nodes),
     }
-    const retainUntil = isTerminalDagRunStatus(record.status)
-      ? Date.parse(record.completedAt ?? record.updatedAt) + settings.retention_days * 24 * 60 * 60 * 1000
-      : Number.POSITIVE_INFINITY
-    if (retainUntil <= now()) expiredObserved = true
-    if (stats !== undefined)
-      summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary, retainUntil })
-    return summary
+    const activeNodes = record.nodes.flatMap(({ taskId, state }) =>
+      taskId !== undefined && (state === "running" || state === "scheduled") ? [{ taskId, state }] : [],
+    )
+    const entry = { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary, activeNodes }
+    summaryCache.set(runId, entry)
+    return entry
   }
 
   function ownedRecord(runId: DagRunId, parentSessionId: string): DagRunRecordV1 {
@@ -372,29 +369,24 @@ export function createDagManager(options: DagManagerOptions): DagManager {
     record: ownedRecord,
     list(parentSessionId, listOptions) {
       const limit = resolveLimit(listOptions?.limit, LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT)
-      const summaries: DagRunSummary[] = []
+      const summaries: CachedRunSummary[] = []
       const present = new Set<DagRunId>()
       for (const entry of readDagDirectory(store.paths.runs)) {
         if (!entry.isFile() || !entry.name.endsWith(".json")) continue
         const runId = entry.name.slice(0, -5) as DagRunId
         present.add(runId)
-        const summary = runSummary(runId)
-        if (summary === undefined || summary.parentSessionId !== parentSessionId) continue
-        summaries.push(summary)
-      }
-      if (expiredObserved) {
-        expiredObserved = false
-        for (const runId of store.pruneExpired(now())) present.delete(runId)
+        const cached = runSummary(runId)
+        if (cached === undefined || cached.summary.parentSessionId !== parentSessionId) continue
+        summaries.push(cached)
       }
       for (const runId of summaryCache.keys()) if (!present.has(runId)) summaryCache.delete(runId)
-      const listed = summaries.filter((summary) => present.has(summary.runId))
-      listed.sort((a, b) => {
+      summaries.sort(({ summary: a }, { summary: b }) => {
         const byUpdated = Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
         if (byUpdated !== 0) return byUpdated
         return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0
       })
-      return listed.slice(0, limit).map((summary) => {
-        const outstandingStop = summaryOutstandingStop(ownedReader, store, summary)
+      return summaries.slice(0, limit).map(({ summary, activeNodes }) => {
+        const outstandingStop = outstandingRunStop(ownedReader, summary, () => activeNodes)
         return outstandingStop === undefined ? summary : { ...summary, outstandingStop }
       })
     },

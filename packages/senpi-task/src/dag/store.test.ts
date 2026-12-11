@@ -1106,14 +1106,54 @@ describe("createDagFileStore locks and retention", () => {
     expect(JSON.parse(fs.readFileSync(store.paths.runLock(runId), "utf8"))).toEqual({ hostPid: freshPid })
   })
 
+  test("#given an expired failed run under revival #when pruning #then its lock and leased checkpoint survive", () => {
+    const store = createDagFileStore({ project_dir: tempProject() })
+    const expired = { ...checkpoint(), status: "failed", completedAt: "2000-01-01T00:00:00Z" }
+    store.writeCheckpoint(runId, { ...expired, leaseHolderPid: process.pid })
+    store.writeCheckpoint(otherRunId, { ...expired, runId: otherRunId })
+
+    store.withRunLock(runId, () => {
+      const lock = fs.readFileSync(store.paths.runLock(runId), "utf8")
+      expect(store.pruneExpired()).toEqual([otherRunId])
+      expect(fs.readFileSync(store.paths.runLock(runId), "utf8")).toBe(lock)
+      expect(fs.existsSync(store.paths.run(runId))).toBe(true)
+    })
+    expect(store.readCheckpoint(otherRunId)).toBeNull()
+    expect(store.pruneExpired()).toEqual([])
+    store.writeCheckpoint(runId, expired)
+    store.withRunLock(runId, () => expect(store.pruneExpired()).toEqual([]))
+    expect(store.pruneExpired()).toEqual([runId])
+  })
+
+  test("#given an undeletable event file #when pruning #then other runs are reclaimed and the failed one retries", () => {
+    const store = createDagFileStore({ project_dir: tempProject() })
+    for (const id of [runId, otherRunId]) {
+      store.writeCheckpoint(id, checkpoint({ id, status: "completed", completedAt: "2000-01-01T00:00:00Z" }))
+    }
+    const rm = fs.rmSync
+    const busy = Object.assign(new Error("sharing violation"), { code: "EBUSY" })
+    const deletion = spyOn(fs, "rmSync").mockImplementation((path, options) => {
+      if (path === store.paths.event(runId)) throw busy
+      rm(path, options)
+    })
+    const failures: unknown[] = []
+    expect(store.pruneExpired(undefined, (id, error) => failures.push([id, error]))).toEqual([otherRunId])
+    expect(failures).toEqual([[runId, busy]])
+    deletion.mockRestore()
+    expect(store.pruneExpired()).toEqual([runId])
+  })
+
   test("#given expired terminal artifacts and equally old live artifacts #when retention runs #then only the terminal run is pruned", () => {
     // given
     const now = Date.parse("2026-01-10T00:00:00.000Z")
     const project = tempProject()
-    const store = createDagFileStore({
-      project_dir: project,
-      task: { dag: { retention_days: 7 } },
-    })
+    const store = createDagFileStore(
+      {
+        project_dir: project,
+        task: { dag: { retention_days: 7 } },
+      },
+      { isProcessAlive: (pid) => pid === process.pid },
+    )
     const old = "2026-01-01T00:00:00.000Z"
     const taskId = "st_dead-owner"
     store.writeCheckpoint(runId, checkpoint({ status: "completed", completedAt: old, taskId }))
