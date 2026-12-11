@@ -1141,6 +1141,16 @@ jobs:
       matrix:
         platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
     steps:
+      # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
+      # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/release-npm-publish.sh
+          sparse-checkout-cone-mode: false
+
       - name: Require the linux-arm64 smoke for arm64 legs
         env:
           ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}

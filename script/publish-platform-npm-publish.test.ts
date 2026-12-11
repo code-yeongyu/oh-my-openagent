@@ -11,6 +11,8 @@ import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 interface WorkflowStep {
   readonly name?: string
+  readonly uses?: string
+  readonly with?: Record<string, unknown>
   readonly run?: string
   readonly "continue-on-error"?: unknown
 }
@@ -51,16 +53,60 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
+const PLATFORM = "linux-x64-musl-baseline"
+const forPlatform = (text: string) => text.replaceAll("${{ matrix.platform }}", PLATFORM)
+
+// The publish job's workspace as its own steps build it on a fresh runner (#16572 review): actions/checkout delivers
+// exactly its sparse paths at this commit, actions/download-artifact delivers the binary archive, plain shell setup
+// steps run as written. Steps that call GitHub or the registry and setup-node are not modelled.
+function buildJobWorkspace(work: string): void {
+  const steps = publishSteps()
+  const publishIndex = steps.findIndex((step) => step.name === "Publish oh-my-opencode-${{ matrix.platform }}")
+  if (publishIndex < 0) throw new Error("publish job has no platform publish step")
+  for (const step of steps.slice(0, publishIndex)) {
+    const uses = step.uses ?? ""
+    if (uses.startsWith("actions/checkout")) {
+      const sparse = String(step.with?.["sparse-checkout"] ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+      if (sparse.length === 0)
+        throw new Error("the publish job's checkout must be sparse, or it lands on the package directory")
+      const archive = spawnSync("bash", ["-c", 'git archive HEAD -- "$@" | tar -x -C "$0"', work, ...sparse], {
+        cwd: workspace,
+        encoding: "utf8",
+      })
+      if (archive.status !== 0) throw new Error(`checkout of ${sparse.join(", ")} failed: ${archive.stderr}`)
+    } else if (uses.startsWith("actions/download-artifact")) {
+      const payload = mkdtempSync(join(tmpdir(), "npm-publish-payload-"))
+      roots.push(payload)
+      spawnSync("mkdir", ["-p", join(payload, "bin")])
+      writeFileSync(join(payload, "bin", "omo"), "#!/bin/sh\n")
+      writeFileSync(
+        join(payload, "package.json"),
+        JSON.stringify({ name: `oh-my-opencode-${PLATFORM}`, version: "9.9.9" }),
+      )
+      const tar = spawnSync("tar", ["-czf", join(work, `binary-${PLATFORM}.tar.gz`), "-C", payload, "."], {
+        encoding: "utf8",
+      })
+      if (tar.status !== 0) throw new Error(`artifact archive failed: ${tar.stderr}`)
+    } else if (step.name === "Extract artifact" && typeof step.run === "string") {
+      const extract = spawnSync("bash", ["-eo", "pipefail", "-c", forPlatform(step.run)], {
+        cwd: work,
+        encoding: "utf8",
+      })
+      if (extract.status !== 0) throw new Error(`Extract artifact failed: ${extract.stderr}`)
+    }
+  }
+}
+
 function setup(outcomes: readonly ("tlog500" | "tlog409" | "other" | "ok")[], registryHasVersion = false) {
   const root = mkdtempSync(join(tmpdir(), "npm-publish-step-"))
   roots.push(root)
   const bin = join(root, "bin")
-  const pkg = join(root, "packages", "oh-my-opencode-linux-x64-musl-baseline")
-  spawnSync("mkdir", ["-p", bin, pkg])
-  writeFileSync(
-    join(pkg, "package.json"),
-    JSON.stringify({ name: "oh-my-opencode-linux-x64-musl-baseline", version: "9.9.9" }),
-  )
+  const work = join(root, "work")
+  spawnSync("mkdir", ["-p", bin, work])
+  buildJobWorkspace(work)
   writeFileSync(join(root, "outcomes"), `${outcomes.join("\n")}\n`)
   writeFileSync(join(root, "calls"), "")
   const npm = join(bin, "npm")
@@ -79,17 +125,14 @@ esac
 `,
   )
   chmodSync(npm, 0o755)
-  const run = stepRun("Publish oh-my-opencode-${{ matrix.platform }}").replaceAll(
-    "${{ matrix.platform }}",
-    "linux-x64-musl-baseline",
-  )
+  const run = forPlatform(stepRun("Publish oh-my-opencode-${{ matrix.platform }}"))
   const publish = (distTag: string) =>
     spawnSync("bash", ["-eo", "pipefail", "-c", run], {
-      cwd: root,
+      cwd: work,
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
-        GITHUB_WORKSPACE: workspace,
+        GITHUB_WORKSPACE: work,
         DIST_TAG: distTag,
         RELEASE_NPM_PUBLISH_RETRY_DELAYS: "0 0 0",
       },
@@ -106,7 +149,9 @@ describe("platform publish step", () => {
     "#given npm publishes #when the step runs #then it publishes once with provenance and the dist tag",
     () => {
       const { publish, calls } = setup(["ok"])
-      expect(publish("").status).toBe(0)
+      const result = publish("")
+      expect(result.stderr).not.toContain("No such file or directory")
+      expect(result.status).toBe(0)
       expect(calls()).toEqual([SIGNED])
     },
   )
