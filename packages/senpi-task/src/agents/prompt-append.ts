@@ -65,13 +65,17 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
     return { ok: false, reason: "path_rejected", targetPath: filePath }
   }
 
-  return readCheckedFile(filePath, canonicalPath)
+  return readCheckedFile(filePath, canonicalPath, (path) => isAllowed(path, roots, canonicalRoot))
 }
 
-// The file is opened once and every check after the open is made on that descriptor: it must be the same file the
-// canonical path names, so a link swapped in after the containment check is refused instead of followed. Non-blocking
-// open keeps a FIFO from stalling the config load.
-function readCheckedFile(filePath: string, canonicalPath: string): PromptAppendResolution {
+// The file is opened once (non-blocking, so a FIFO cannot stall the config load) and judged on that descriptor: it must
+// be a regular file, and re-resolving the path after the open must still land inside an allowed root on the same file.
+// A directory swapped for a link between the first check and the open moves the path outside, so it is refused.
+function readCheckedFile(
+  filePath: string,
+  canonicalPath: string,
+  allowed: (canonical: string) => boolean,
+): PromptAppendResolution {
   let descriptor: number
   try {
     descriptor = openSync(canonicalPath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
@@ -82,8 +86,9 @@ function readCheckedFile(filePath: string, canonicalPath: string): PromptAppendR
   try {
     const opened = fstatSync(descriptor)
     if (!opened.isFile()) return { ok: false, reason: "unreadable_file", targetPath: filePath }
-    const named = statSync(canonicalPath)
-    if (named.ino !== opened.ino || named.dev !== opened.dev) {
+    const reresolved = realpathSync(canonicalPath)
+    const named = statSync(reresolved)
+    if (!allowed(reresolved) || named.ino !== opened.ino || named.dev !== opened.dev) {
       return { ok: false, reason: "path_rejected", targetPath: filePath }
     }
     if (opened.size > PROMPT_APPEND_MAX_BYTES) return { ok: false, reason: "too_large", targetPath: filePath }

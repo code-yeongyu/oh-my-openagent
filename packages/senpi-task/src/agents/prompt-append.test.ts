@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -64,6 +65,21 @@ describe("resolvePromptAppend", () => {
       targetPath: join(homeDir, ".omo", "agent", "auth.json"),
     })
   })
+
+  test.skipIf(process.platform === "win32")(
+    "#given a FIFO in the project #when resolving #then it is refused without blocking the config load",
+    () => {
+      // given
+      const fifo = join(projectDir, "append.fifo")
+      execFileSync("mkfifo", [fifo])
+
+      // when
+      const resolved = resolvePromptAppend("file://./append.fifo", { projectDir, homeDir, scope: "user" })
+
+      // then
+      expect(resolved).toEqual({ ok: false, reason: "unreadable_file", targetPath: fifo })
+    },
+  )
 
   test("#given a file larger than the append limit #when resolving #then it is refused as too large", () => {
     // given / when
