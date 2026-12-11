@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 const generatedReleaseMerge =
@@ -226,6 +226,11 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     throw new Error("--event, --message, --diff-available, and --merge-parents are required")
   }
 
+  const baseSha = process.env["BASE_SHA"]
+  const headSha = process.env["GITHUB_SHA"]
+  const readDiff = diffReader(baseSha, headSha)
+  // Which input the platform probe used, so a silent fallback to whole files shows on every run (#16412).
+  const probe = { hunks: 0, wholeFile: 0 }
   const mode = classifyCiMode({
     eventName,
     headCommitMessage,
@@ -233,7 +238,17 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     diffAvailable: parseBoolean(diffAvailable),
     mergeParentCount: parseMergeParents(mergeParents),
     readChangedFile: readWorkingTreeFile,
-    readChangedDiff: diffReader(process.env["BASE_SHA"], process.env["GITHUB_SHA"]),
+    readChangedDiff: (path) => {
+      const diff = readDiff(path)
+      if (diff === undefined) probe.wholeFile += 1
+      else probe.hunks += 1
+      return diff
+    },
   })
+  const range = baseSha && headSha ? `${baseSha.slice(0, 10)}..${headSha.slice(0, 10)}` : "none"
+  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.wholeFile} from the whole file (diff range ${range}).`
+  process.stderr.write(`${probeLine}\n`)
+  const summary = process.env["GITHUB_STEP_SUMMARY"]
+  if (summary) appendFileSync(summary, `- ${probeLine}\n`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
