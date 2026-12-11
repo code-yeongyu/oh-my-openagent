@@ -57,6 +57,21 @@ describe("delegated provider gate", () => {
     expect(await outcome(pi, UNLISTED, ROOT)).toBe("sent")
   })
 
+  test("#given a spawned child on an engine that cannot refuse #when an unlisted request goes out #then the child's turn is aborted", async () => {
+    // given
+    const aborts: string[] = []
+    const child = { ...CHILD, abort: (source?: string) => aborts.push(source ?? "") }
+    const pi = new FakeExtensionAPI()
+    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders: ["opencodex"] } }))
+
+    // when
+    const refused = await outcome(pi, UNLISTED, child)
+
+    // then
+    expect(refused).toStartWith("ProviderRequestRefusedError: ")
+    expect(aborts).toEqual(["system"])
+  })
+
   test("#given a DAG child session, which skips the task engine #when its provider request goes out #then the task component's gate still refuses it", async () => {
     // given
     const cwd = mkdtempSync(join(tmpdir(), "omo-senpi-provider-gate-"))

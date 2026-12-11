@@ -74,6 +74,11 @@ function senpiBarrelLoadFailure(error: unknown): unknown {
   return code === REDACTION_SLOT_REFUSAL ? new SenpiEngineRestartRequiredError(error) : error
 }
 
+/** The senpi barrel when some entry point already loaded it, else undefined; never loads and never throws. */
+export function loadedSenpiBarrel(): SenpiBarrelModule | undefined {
+  return sharedState().module
+}
+
 /**
  * Synchronous access to the loaded senpi barrel namespace. Only valid after an async entry point
  * on the same code path awaited loadSenpiBarrel(); the throw below marks a missed warm-up, which

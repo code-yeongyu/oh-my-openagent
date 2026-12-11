@@ -22,7 +22,7 @@ export function registerDelegatedProviderGate(
 ): void {
   pi.on("before_provider_request", (event, eventCtx) => {
     if (!spawnedByTask(eventCtx)) return undefined
-    refuseUnlistedProviderRequest(event, getOmoConfig().task?.allowedProviders)
+    refuseUnlistedProviderRequest(event, getOmoConfig().task?.allowedProviders, eventCtx)
     return undefined
   })
 }

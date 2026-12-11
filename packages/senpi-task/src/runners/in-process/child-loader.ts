@@ -35,8 +35,8 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
       : {
           extensionFactories: [
             (pi) => {
-              pi.on("before_provider_request", (event) => {
-                refuseUnlistedProviderRequest(event, options.allowedProviders?.())
+              pi.on("before_provider_request", (event, eventCtx) => {
+                refuseUnlistedProviderRequest(event, options.allowedProviders?.(), eventCtx)
                 options.onProviderRequest?.()
               })
             },
