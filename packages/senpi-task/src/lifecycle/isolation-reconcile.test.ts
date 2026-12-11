@@ -12,7 +12,7 @@ import { createTaskLifecycle } from "./create"
 import type { ProcessSignaller } from "./port"
 import { FakeRegistry, cleanupProjects, seedRecord, settings, tempStore } from "./__fixtures__/lifecycle-fakes"
 import { cleanupIsolationProjects, tempGitRepo } from "../manager/__fixtures__/isolation-fakes"
-import { NO_HOST_ENDPOINT } from "./host-session"
+import { NO_HOST_ENDPOINT, createHostSessionProbe, type HostSessionProbe } from "./host-session"
 
 afterEach(() => {
   cleanupProjects()
@@ -38,7 +38,8 @@ function makeLifecycle(
   store: TaskRecordStore,
   options: {
     readonly homeDir: string
-    readonly probe: OwnerProbe
+    readonly probe?: OwnerProbe
+    readonly hostSessionProbe?: HostSessionProbe
     readonly alive?: Set<number>
   },
 ) {
@@ -59,7 +60,8 @@ function makeLifecycle(
     signaller,
     orphanKillDelayMs: 0,
     isolation: createIsolationRuntime({ homeDir: options.homeDir }),
-    isolationProbe: options.probe,
+    ...(options.probe === undefined ? {} : { isolationProbe: options.probe }),
+    ...(options.hostSessionProbe === undefined ? {} : { hostSessionProbe: options.hostSessionProbe }),
     respawn: async () => ({ ok: false, disposition: "unrecoverable", code: "spawn_spec_unavailable", reason: "never" }),
     reattach: async () => ({ ok: true }),
   })
@@ -141,6 +143,54 @@ describe("startup isolation reclamation", () => {
     }
   })
 
+  test("#given daemon-hosted clones and no injected owner probe #when a session starts #then the lifecycle's own host-session probe reclaims only ended sessions", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const wt = join(fixture.homeDir, ".omo", "wt")
+    mkdirSync(wt, { recursive: true })
+    const deadPid = 2_147_483_646
+    const session = (socket: string, session_path: string) => ({ kind: "host-session", socket, session_path })
+
+    const ended = seedClone(wt, "t0000000011", marker("t0000000011", deadPid, session("sock-up", "/s/ended")))
+    const daemonGone = seedClone(wt, "t0000000012", marker("t0000000012", deadPid, session("sock-down", "/s/gone")))
+    const live = seedClone(wt, "t0000000013", marker("t0000000013", deadPid, session("sock-up", "/s/live")))
+    const unlisted = seedClone(wt, "t0000000014", marker("t0000000014", deadPid, session("sock-nolist", "/s/u")))
+    const awaitingRevival = seedClone(
+      wt,
+      "t0000000015",
+      marker("t0000000015", deadPid, session("sock-up", "/s/parked")),
+    )
+    const parked = seedRecord(store, {
+      task_id: "st_0000000f",
+      parent_session_id: "session-not-resumed",
+      status: "running",
+      residency_state: "rpc_detached",
+      runner_kind: "host-session",
+      host_session: { socket: "sock-up", session_path: "/s/parked", routing_id: "r-15", instance_id: "i-15" },
+    })
+    store.replace({
+      ...parked,
+      isolation: { backend: "rcopy", merged_dir: join(awaitingRevival, "m"), base_dir: awaitingRevival, mode: "patch", apply: true },
+    })
+
+    const lifecycle = makeLifecycle(store, {
+      homeDir: fixture.homeDir,
+      hostSessionProbe: createHostSessionProbe({
+        daemonReachable: async (socket) => socket !== "sock-down",
+        liveSessionPaths: async (socket) => {
+          if (socket === "sock-up") return ["/s/live"]
+          throw new Error(`no listing from ${socket}`)
+        },
+      }),
+    })
+
+    await lifecycle.reconcileOnSessionStart("session-resumed")
+
+    expect(existsSync(ended)).toBe(false)
+    expect(existsSync(daemonGone)).toBe(false)
+    for (const kept of [live, unlisted, awaitingRevival]) expect(existsSync(kept)).toBe(true)
+  })
+
   test("#given a host that crashed mid-run #when the next session starts #then the isolated delta is salvaged as artifacts and never auto-merged", async () => {
     const fixture = tempGitRepo()
     const store = tempStore()
@@ -186,5 +236,31 @@ describe("startup isolation reclamation", () => {
     expect(existsSync(patchPath)).toBe(true)
     expect(readFileSync(patchPath, "utf8")).toContain("crashed.txt")
     expect(existsSync(join(fixture.repoRoot, "crashed.txt"))).toBe(false)
+  })
+
+  test("#given another session's suspended child whose owner processes are gone #when this session starts #then its clone and unmerged work survive for that child's revival", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const runtime = createIsolationRuntime({ homeDir: fixture.homeDir })
+    const handle = await runtime.ensure({ repoRoot: fixture.repoRoot, id: "st_30000002", preferred: "auto" })
+    writeFileSync(join(handle.mergedDir, "suspended.txt"), "work owed to a revival\n")
+
+    const seeded = seedRecord(store, {
+      task_id: "st_30000002",
+      parent_session_id: "another-parent",
+      status: "running",
+      residency_state: "persisted_only",
+    })
+    store.replace({
+      ...seeded,
+      isolation: { backend: handle.backend, merged_dir: handle.mergedDir, base_dir: handle.baseDir, mode: "patch", apply: true },
+    })
+
+    const lifecycle = makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}) })
+
+    await lifecycle.reconcileOnSessionStart("session-resumed")
+
+    expect(store.load("st_30000002")?.status).toBe("running")
+    expect(readFileSync(join(handle.mergedDir, "suspended.txt"), "utf8")).toBe("work owed to a revival\n")
   })
 })
