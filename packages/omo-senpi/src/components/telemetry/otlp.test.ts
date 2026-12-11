@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, renameSync, rmSync } f
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { inspectOtlpRequest } from "@oh-my-opencode/telemetry-core/otlp"
+import { OMO_NATIVE_SCHEMA_VERSION } from "./product-identity"
 import { createSenpiOtlpTransport, createSenpiTelemetryTransportFactory } from "./otlp"
 import { createOmoNativeTelemetryComponent } from "./omo-native-component"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -166,6 +167,7 @@ test("OTLP uses the runtime ingest key and base endpoint and emits pinned protob
     expect(records.logs).toHaveLength(1)
     expect(records.logs[0]).toMatchObject({
       eventName: "omo.turn_completed",
+      resource: { "omo.schema.version": OMO_NATIVE_SCHEMA_VERSION },
       attributes: {
         "session.id": "b".repeat(64),
         "gen_ai.usage.input_tokens": 6,
