@@ -66,7 +66,7 @@ describe("receipt_write_failures_leave_the_store_serving", () => {
       third: summary(third.value),
     }).toEqual({
       first: "gateway store lock wait exceeded",
-      replay: "started+dedup",
+      replay: "new_turn+dedup",
       second: "gateway store lock wait exceeded",
       inProgress: "error:idempotency_in_progress",
       third: "queued_offline",
@@ -127,9 +127,9 @@ describe("receipt_write_failures_leave_the_store_serving", () => {
         "one:retry": "error:idempotency_in_progress",
         "two:send": "gateway_lock_wait_exceeded",
         "two:retry": "error:idempotency_in_progress",
-        "one:after_admit": "started+dedup",
+        "one:after_admit": "new_turn+dedup",
         // "two" steered into the turn "one" started (the default lane), so nothing waits when that turn ends: "three" starts the next.
-        third: "started",
+        third: "new_turn",
       })
       expect(events.filter((kind) => kind === "lock_wait_exceeded").length).toBe(4)
       const rows = await b.store.list({ target_durable_id: "B" })
@@ -170,7 +170,7 @@ describe("#13041: a lost-ACK retry rebuilds the answer from the row, waiting_on 
     expect(rebuilt).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      delivery: { kind: "queued", waiting_on: { kind: "approval", device: "here" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "approval", device: "here" } },
     })
   })
 })
