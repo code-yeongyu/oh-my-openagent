@@ -156,7 +156,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
 
       // Custom category for git operations
       "git": {
-        "model": "opencode/gpt-5-nano",
+        "model": "opencode/gpt-6-luna",
         "description": "All git operations",
         "prompt_append": "Focus on atomic commits, clear messages, and safe operations.",
       },
@@ -172,7 +172,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
       },
       "modelConcurrency": {
         "anthropic/claude-opus-5-5": 2,
-        "opencode/gpt-5-nano": 20,
+        "opencode/gpt-6-luna": 20,
       },
     },
 

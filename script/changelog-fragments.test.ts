@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { readdirSync, readFileSync } from "node:fs"
 import {
   assembleUnreleasedBody,
+  FRAGMENT_DIR,
   mergeUnreleased,
   parseFragment,
   readFragments,
@@ -52,6 +54,14 @@ describe("fragment directory", () => {
   test("refuses a malformed neighbour file", () => {
     const { names, read } = dir({ "42.md": "a", "notes.txt": "b" })
     expect(() => readFragments(names, read)).toThrow(/<pr-number>\.md/)
+  })
+  // Release contract: the release stamp reads this directory with readFragments and refuses the whole release on
+  // one bad entry (5.1.106 run 48654686753 stopped on changes/unreleased/openai-retire.md). The PR changelog gate
+  // workflow is disabled, so this is the pre-merge check that every committed entry is one the stamp accepts.
+  test("accepts every entry committed under changes/unreleased", () => {
+    const fragmentDir = new URL(`../${FRAGMENT_DIR}/`, import.meta.url)
+    const names = readdirSync(fragmentDir)
+    expect(() => readFragments(names, (name) => readFileSync(new URL(name, fragmentDir), "utf8"))).not.toThrow()
   })
 })
 
