@@ -197,11 +197,107 @@ describe("ci-mode platform-sensitive pull requests", () => {
   test.each([
     { name: "a test file", path: "packages/utils/src/new-module.test.ts" },
     { name: "a generated bundle", path: "packages/omo-senpi/plugin/extensions/omo.js" },
+    { name: "the generated Codex installer bundle", path: "packages/omo-codex/scripts/install-dist/install-local.mjs" },
     { name: "a deleted file", path: "packages/utils/src/removed.ts" },
   ])("#given $name #then its content is not probed", ({ path }) => {
     const readChangedFile = (read: string) =>
       read === path && !path.endsWith("removed.ts") ? 'import { spawn } from "node:child_process"\n' : undefined
     expect(classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile }).fullMatrix).toBe(false)
+  })
+
+  // A unified diff of one file whose single hunk carries `body` (lines already prefixed with "+", "-" or " ").
+  const hunk = (path: string, body: readonly string[]) =>
+    [`diff --git a/${path} b/${path}`, `--- a/${path}`, `+++ b/${path}`, "@@ -10,3 +10,3 @@", ...body, ""].join("\n")
+
+  test.each([
+    {
+      name: "process.platform elsewhere in the file, an unrelated hunk",
+      content: 'export const sep = process.platform === "win32" ? ";" : ":"\nexport const add = (a, b) => a + b\n',
+      body: [" export const one = 1", "-export const add = (a, b) => a + b", "+export const add = (a, b) => b + a"],
+      fullMatrix: false,
+    },
+    {
+      name: "process.platform in the hunk's context",
+      content: 'if (process.platform === "win32") {\n  run("a")\n}\n',
+      body: [' if (process.platform === "win32") {', '-  run("a")', '+  run("b")'],
+      fullMatrix: true,
+    },
+    {
+      name: "child_process imported, an unrelated hunk",
+      content: 'import { execFile } from "node:child_process"\nexport const label = "x"\n',
+      body: ['-export const label = "x"', '+export const label = "y"'],
+      fullMatrix: false,
+    },
+    {
+      name: "child_process imported, a hunk changing the spawn call",
+      content: 'import { execFile } from "node:child_process"\nexecFile("git", ["status"])\n',
+      body: ['-execFile("git", ["log"])', '+execFile("git", ["status"])'],
+      fullMatrix: true,
+    },
+    {
+      name: "fs imported, a hunk adding a rename",
+      content: 'import { renameSync } from "node:fs"\nrenameSync(a, b)\n',
+      body: ["+renameSync(a, b)"],
+      fullMatrix: true,
+    },
+    {
+      name: "fs rename elsewhere, a hunk editing a read",
+      content: 'import { readFileSync, renameSync } from "node:fs"\nrenameSync(a, b)\nreadFileSync(c)\n',
+      body: ["-readFileSync(d)", "+readFileSync(c)"],
+      fullMatrix: false,
+    },
+  ])("#given $name #then fullMatrix is $fullMatrix (#16412)", ({ content, body, fullMatrix }) => {
+    const path = "packages/utils/src/module.ts"
+    const mode = classifyCiMode({
+      ...pullRequest,
+      changedPaths: [path],
+      readChangedFile: (read) => (read === path ? content : undefined),
+      readChangedDiff: (read) => (read === path ? hunk(path, body) : undefined),
+    })
+    expect(mode.fullMatrix).toBe(fullMatrix)
+  })
+
+  test("#given a changed file whose diff cannot be read #then the whole file is probed", () => {
+    const path = "packages/utils/src/module.ts"
+    const mode = classifyCiMode({
+      ...pullRequest,
+      changedPaths: [path],
+      readChangedFile: () => 'export const sep = process.platform === "win32" ? ";" : ":"\n',
+      readChangedDiff: () => undefined,
+    })
+    expect(mode.fullMatrix).toBe(true)
+  })
+
+  test("#given the CI entry point with BASE_SHA and GITHUB_SHA #then it probes the changed hunks", () => {
+    const checkout = mkdtempSync(join(tmpdir(), "ci-fast-path-hunks-"))
+    try {
+      const git = (...args: string[]) =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: checkout, encoding: "utf8" })
+      const file = join(checkout, "pkg.ts")
+      const platform = 'export const sep = process.platform === "win32" ? ";" : ":"\n'
+      const filler = Array.from({ length: 10 }, (_, line) => `export const v${line} = ${line}\n`).join("")
+      git("init", "-q")
+      writeFileSync(file, `${platform}${filler}export const label = "x"\n`)
+      git("add", ".")
+      git("commit", "-qm", "base")
+      const baseSha = git("rev-parse", "HEAD").stdout.trim()
+      writeFileSync(file, `${platform}${filler}export const label = "y"\n`)
+      git("commit", "-qam", "head")
+      const headSha = git("rev-parse", "HEAD").stdout.trim()
+      const classify = (env: Record<string, string>) =>
+        spawnSync(
+          "node",
+          [classifier, "--event", "pull_request", "--message", "x", "--diff-available", "true", "--merge-parents", "1"],
+          { cwd: checkout, input: "pkg.ts\0", encoding: "utf8", env: { ...process.env, ...env } },
+        )
+      const withRange = classify({ BASE_SHA: baseSha, GITHUB_SHA: headSha })
+      expect(withRange.status, withRange.stderr).toBe(0)
+      expect(JSON.parse(withRange.stdout)).toMatchObject({ fullMatrix: false })
+      const withoutRange = classify({ BASE_SHA: "", GITHUB_SHA: "" })
+      expect(JSON.parse(withoutRange.stdout)).toMatchObject({ fullMatrix: true })
+    } finally {
+      rmSync(checkout, { recursive: true, force: true })
+    }
   })
 
   test("#given a push touching only docs #then the full matrix still runs", () => {

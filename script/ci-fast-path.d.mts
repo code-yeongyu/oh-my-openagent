@@ -15,4 +15,6 @@ export function classifyCiMode(input: {
   readonly diffAvailable: boolean
   readonly mergeParentCount: number
   readonly readChangedFile?: (path: string) => string | undefined
+  /** The unified diff of one changed file; the platform probe reads its hunks instead of the whole file. */
+  readonly readChangedDiff?: (path: string) => string | undefined
 }): CiMode

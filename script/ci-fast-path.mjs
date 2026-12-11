@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
@@ -48,6 +49,19 @@ function readWorkingTreeFile(path) {
   } catch (error) {
     if (error.code === "ENOENT" || error.code === "EISDIR") return undefined
     throw error
+  }
+}
+
+// The changed hunks of one file between the pull request's base and the checked-out merge commit, or undefined when
+// the step names no range (the probe then reads the whole file).
+function diffReader(baseSha, headSha) {
+  if (!baseSha || !headSha) return () => undefined
+  return (path) => {
+    try {
+      return execFileSync("git", ["diff", "--no-color", "-U3", baseSha, headSha, "--", path], { encoding: "utf8" })
+    } catch {
+      return undefined
+    }
   }
 }
 
@@ -120,24 +134,43 @@ export function isPlatformSensitivePath(path) {
 // platform or calls an fs operation whose semantics differ on Windows (rename/rm/unlink over open handles, symlink
 // privileges, chmod) selects the full matrix too. Test files are not probed (their temp-fixture fs calls would send
 // most pull requests to the full matrix); generated bundles mirror sources that are classified on their own path.
+// The signal is looked for in the changed hunks with their three context lines (#16412): a file that spawns or
+// branches on the platform somewhere else is not platform work when this change does not touch that code. The fs
+// import and child_process import may sit outside the hunk; the divergent call or the spawn call must be in it.
 const probedSource = /\.(?:[cm]?[jt]s|tsx)$/
 const unprobedPath =
-  /\.test\.|\.test-support\.|(?:^|\/)(?:test|tests|__tests__|__fixtures__|fixtures|dist)\/|\.generated\.|^packages\/omo-senpi\/plugin\//
+  /\.test\.|\.test-support\.|(?:^|\/)(?:test|tests|__tests__|__fixtures__|fixtures|dist|install-dist)\/|\.generated\.|^packages\/omo-senpi\/plugin\//
 const spawnSignal =
   /\bfrom\s+["'](?:node:)?child_process["']|\b(?:require|import)\(\s*["'](?:node:)?child_process["']\s*\)|\bBun\.(?:spawn|spawnSync|\$)\b/
 const platformSignal = /\bprocess\.platform\b/
 const fsImportSignal =
   /\bfrom\s+["'](?:node:)?fs(?:\/promises)?["']|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\)/
 const divergentFsCall = /\b(?:rename|rm|rmdir|unlink|symlink|link|chmod)(?:Sync)?\s*\(/
+const childProcessCall = /\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(/
 
-function touchesPlatformBoundary(path, readChangedFile) {
+// The hunk bodies of a unified diff: changed and context lines, without the file and hunk headers.
+function hunkLines(diff) {
+  const lines = []
+  let inHunk = false
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("@@")) inHunk = true
+    else if (inHunk && /^[+ -]/.test(line) && !line.startsWith("+++") && !line.startsWith("---"))
+      lines.push(line.slice(1))
+  }
+  return lines.join("\n")
+}
+
+function touchesPlatformBoundary(path, readChangedFile, readChangedDiff) {
   if (!probedSource.test(path) || unprobedPath.test(path)) return false
   const content = readChangedFile(path)
   if (content === undefined) return false
+  const diff = readChangedDiff(path)
+  const changed = diff === undefined ? content : hunkLines(diff)
   return (
-    spawnSignal.test(content) ||
-    platformSignal.test(content) ||
-    (fsImportSignal.test(content) && divergentFsCall.test(content))
+    spawnSignal.test(changed) ||
+    (spawnSignal.test(content) && childProcessCall.test(changed)) ||
+    platformSignal.test(changed) ||
+    (fsImportSignal.test(content) && divergentFsCall.test(changed))
   )
 }
 
@@ -152,6 +185,7 @@ export function classifyCiMode({
   diffAvailable,
   mergeParentCount,
   readChangedFile = () => undefined,
+  readChangedDiff = () => undefined,
 }) {
   const classificationEvent = eventName === "workflow_dispatch" ? "push" : eventName
   const subject = headCommitMessage.split("\n", 1)[0] ?? ""
@@ -170,7 +204,9 @@ export function classifyCiMode({
     fullMatrix:
       classificationEvent === "push" ||
       !diffAvailable ||
-      changedPaths.some((path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile)),
+      changedPaths.some(
+        (path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile, readChangedDiff),
+      ),
     runtimeTouching,
   }
 }
@@ -197,6 +233,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     diffAvailable: parseBoolean(diffAvailable),
     mergeParentCount: parseMergeParents(mergeParents),
     readChangedFile: readWorkingTreeFile,
+    readChangedDiff: diffReader(process.env["BASE_SHA"], process.env["GITHUB_SHA"]),
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
