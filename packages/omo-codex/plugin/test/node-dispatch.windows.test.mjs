@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -36,12 +36,15 @@ async function shippedDispatchPrefix() {
   return [...prefixes][0]
 }
 
-async function pluginRootNamed(name) {
+async function pluginRootNamed(name, endings = "checkout") {
   const parent = await mkdtemp(join(tmpdir(), "omo-dispatch-"))
   const pluginRoot = join(parent, name)
   const scripts = join(pluginRoot, "components", "bootstrap", "scripts")
   await mkdir(scripts, { recursive: true })
-  await copyFile(join(root, "components", "bootstrap", "scripts", "node-dispatch.cmd"), join(scripts, "node-dispatch.cmd"))
+  const dispatcher = await readFile(join(root, "components", "bootstrap", "scripts", "node-dispatch.cmd"), "utf8")
+  const lf = dispatcher.replaceAll("\r\n", "\n")
+  const text = endings === "lf" ? lf : endings === "crlf" ? lf.replaceAll("\n", "\r\n") : dispatcher
+  await writeFile(join(scripts, "node-dispatch.cmd"), text)
   await mkdir(join(pluginRoot, "components", "probe"), { recursive: true })
   await writeFile(join(pluginRoot, "components", "probe", "cli.js"), PROBE_CLI)
   return { parent, pluginRoot }
@@ -54,40 +57,84 @@ const SHELLS = {
   powershell: (line) => ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${line}; exit $LASTEXITCODE`]],
 }
 
+/** Runs one hook line through `shell` from a fresh plugin root and returns the probe's report. */
+async function dispatch({ name = "omo dispatch plain", shell = "cmd", endings, env, setup }) {
+  const prefix = await shippedDispatchPrefix()
+  const { parent, pluginRoot } = await pluginRootNamed(name, endings)
+  try {
+    const extraEnv = setup === undefined ? {} : await setup(parent)
+    const line = `${prefix.replace("${PLUGIN_ROOT}", pluginRoot)}components\\probe\\cli.js hook pre-tool-use`
+    const [file, args] = SHELLS[shell](line)
+    const result = spawnSync(file, args, {
+      cwd: parent,
+      encoding: "utf8",
+      env: { ...env, ...extraEnv },
+      input: '{"hook_event_name":"PreToolUse"}',
+      windowsHide: true,
+      windowsVerbatimArguments: shell === "cmd",
+    })
+    const detail = `line: ${line}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`
+    assert.equal(result.status, 7, detail)
+    return JSON.parse(result.stdout)
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+  }
+}
+
+function envWithout(...names) {
+  const env = { ...process.env }
+  for (const name of names) delete env[name]
+  return env
+}
+
+const PROBE_REPORT = { node: process.execPath, args: ["hook", "pre-tool-use"], input: '{"hook_event_name":"PreToolUse"}' }
+const windowsOnly = { skip: process.platform !== "win32" }
+
 for (const name of ROOT_NAMES) {
-  for (const [shell, argv] of Object.entries(SHELLS)) {
+  for (const shell of Object.keys(SHELLS)) {
     test(
       `#given a plugin root named "${name}" #when a hook runs through ${shell} #then node-dispatch.cmd starts the plugin target with its arguments, stdin and exit code`,
-      { skip: process.platform !== "win32" },
+      windowsOnly,
       async () => {
-        // given
-        const prefix = await shippedDispatchPrefix()
-        const { parent, pluginRoot } = await pluginRootNamed(name)
-        try {
-          const line = `${prefix.replace("${PLUGIN_ROOT}", pluginRoot)}components\\probe\\cli.js hook pre-tool-use`
-          const [file, args] = argv(line)
-
-          // when
-          const result = spawnSync(file, args, {
-            cwd: parent,
-            encoding: "utf8",
-            env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath },
-            input: '{"hook_event_name":"PreToolUse"}',
-            windowsHide: true,
-            windowsVerbatimArguments: shell === "cmd",
-          })
-
-          // then
-          assert.equal(result.status, 7, `line: ${line}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`)
-          assert.deepEqual(JSON.parse(result.stdout), {
-            node: process.execPath,
-            args: ["hook", "pre-tool-use"],
-            input: '{"hook_event_name":"PreToolUse"}',
-          })
-        } finally {
-          await rm(parent, { recursive: true, force: true })
-        }
+        const report = await dispatch({ name, shell, env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath } })
+        assert.deepEqual(report, PROBE_REPORT)
       },
     )
   }
+}
+
+// A config.toml Node path in single quotes (the natural TOML form for a Windows path) is read, not skipped.
+test("#given NODE_REPL_NODE_PATH in single quotes in config.toml #when a hook runs #then that Node starts it", windowsOnly, async () => {
+  const report = await dispatch({
+    env: envWithout("NODE_REPL_NODE_PATH"),
+    setup: async (parent) => {
+      const codexHome = join(parent, "codex home")
+      await mkdir(codexHome, { recursive: true })
+      await writeFile(join(codexHome, "config.toml"), `NODE_REPL_NODE_PATH = '${process.execPath}'\n`)
+      return { CODEX_HOME: codexHome }
+    },
+  })
+  assert.equal(report.node, process.execPath)
+})
+
+// A directory is not a Node: the lookup moves on to the next source instead of failing at the launch.
+test("#given NODE_REPL_NODE_PATH naming a directory #when a hook runs #then the next source's Node starts it", windowsOnly, async () => {
+  const report = await dispatch({
+    env: envWithout("NODE_REPL_NODE_PATH"),
+    setup: async (parent) => {
+      const codexHome = join(parent, "codex home")
+      await mkdir(join(codexHome, "not node.exe"), { recursive: true })
+      await writeFile(join(codexHome, "config.toml"), `NODE_REPL_NODE_PATH = "${process.execPath.replaceAll("\\", "\\\\")}"\n`)
+      return { CODEX_HOME: codexHome, NODE_REPL_NODE_PATH: join(codexHome, "not node.exe") }
+    },
+  })
+  assert.equal(report.node, process.execPath)
+})
+
+// The file ships with LF endings from npm and may be checked out with CRLF; it has no labels, so both run the same.
+for (const endings of ["lf", "crlf"]) {
+  test(`#given node-dispatch.cmd with ${endings} line endings #when a hook runs #then it dispatches`, windowsOnly, async () => {
+    const report = await dispatch({ endings, env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath } })
+    assert.deepEqual(report, PROBE_REPORT)
+  })
 }
