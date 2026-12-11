@@ -1,16 +1,16 @@
 {
  "repo": {
-  "head": "6ed38b95d394439c045f346883740a6c265d17b2",
-  "harness": "5ab795e3392325c961596d7944a1740f4d0a9e20"
+  "head": "ac93bcf175560826c196afd5ac7edaa248ffb67d",
+  "harness": "9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f"
  },
  "platform": "darwin-arm64",
  "runtimes": {
-  "harness": "node@24.22.3",
-  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.1-6 (pinned)"
+  "harness": "node@24.22.0",
+  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.9 (pinned)"
  },
  "hashes": {
   "driver": "sha256:d48a7725f68c6b44801261ed07b610071409503b1c3bde597ae846b9664cefef",
-  "normalizer": "sha256:7d676cd57a4ba44323a5997bb81b7ffb7e70b0d1df7de05d08325c6901ca2dd9",
+  "normalizer": "sha256:c754bf6340fa88e3bd087e8404661b92f5bdcfc6a7e316050ea95abdab1c6b61",
   "fakeModelServer": "sha256:cab5b6866b7854287218de51d1fafcc242a8602b2c83fb85572abe332f9f6560",
   "collectors": "sha256:f084a278fe05fa9e3603e95ab86bd3988e4a2c500a3174a2e72521a0d4038bdd"
  },
