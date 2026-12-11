@@ -1540,7 +1540,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       kind: "ok",
       thread: { ...oldRow, requested_skills: ["lead"] },
       deduplicated: false,
-      prompt: { delivery: { kind: "started", turn_id: "1" }, deduplicated: false, endpoint: { kind: "rpc_host" } },
+      prompt: { delivery: { kind: "new_turn", turn_id: "1" }, deduplicated: false, endpoint: { kind: "rpc_host" } },
     })
     await stored(f, "thread_list", listed, { kind: "ok", threads: [oldRow], scope: "workspace" })
     await stored(f, "thread_rename", renamed, { kind: "ok", thread_id: "dur-peer", name: "Renamed" })
@@ -1597,7 +1597,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
         ...row,
         requested_skills: ["lead"],
         deduplicated: true,
-        prompt: { delivery: { kind: "started", turn_id: "1" }, deduplicated: false },
+        prompt: { delivery: { kind: "new_turn", turn_id: "1" }, deduplicated: false },
       },
       list: replayed.list,
       rename: { kind: "ok", thread: "dur-peer", name: "Renamed" },

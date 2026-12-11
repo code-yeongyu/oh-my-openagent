@@ -979,6 +979,7 @@
     "packages/omo-senpi/src/components/thread/remote/session-state.ts",
     "packages/omo-senpi/src/components/thread/remote/this-device.ts",
     "packages/omo-senpi/src/components/thread/remote/transcript-tail.ts",
+    "packages/omo-senpi/src/components/thread/remote/undispatched.ts",
     "packages/omo-senpi/src/components/thread/retired-failure.ts",
     "packages/omo-senpi/src/components/thread/session-facts.ts",
     "packages/omo-senpi/src/components/thread/tools/internals.ts",

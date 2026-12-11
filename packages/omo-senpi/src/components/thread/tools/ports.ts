@@ -301,13 +301,18 @@ export type ThreadToolSurfaceOptions = {
   readonly firstPromptWaitMs?: number
   /** Sessions on the account's other devices and the account-wide alias (O8, A3); absent, the tools reach only this device. */
   readonly remote?: RemoteThreadSurface
+  /**
+   * #15901: the newest engine version installed on this device (`wake/installed-engine.ts`); absent, or answering
+   * undefined, no version is known and no `engine_outdated` is claimed.
+   */
+  readonly installedEngineVersion?: () => Promise<string | undefined>
 }
 
 /** Placeholder the component supplies when the host passes no per-call caller identity. */
 export const UNKNOWN_CALLER = "unknown-caller"
 
 /** How a close ended: the session ended, no live session held it any more, or another client still holds it. */
-export type ThreadCloseOutcome = "closed" | "not_live" | "held_elsewhere"
+export type ThreadCloseOutcome = "closed" | "already_closed" | "held_elsewhere"
 
 /**
  * `force`: close even when the session has messages it has not read; they are dropped and listed (omo#14234).

@@ -108,9 +108,9 @@ export async function closeLadder(
       // A terminal from before graceful close takes no unload_session.
       throw await refusedByTerminal(error, sessionId, send)
     }
-    if (answered.kind === "gone") return { done: done("not_live") }
+    if (answered.kind === "gone") return { done: done("already_closed") }
     if (answered.data["outcome"] === "unloaded") return { done: done("closed", answered.data) }
-    if (answered.data["reason"] === "session_closing") return { done: done("not_live", answered.data) }
+    if (answered.data["reason"] === "session_closing") return { done: done("already_closed", answered.data) }
     return { refused: answered.data }
   }
   const first = await unload(options.force === true ? { interrupt: true } : { deliveries: "refuse" })
@@ -190,12 +190,12 @@ async function gracefulClose(
     { ...UNLOAD, sessionId, effectId: closeEffectId(), graceful: true, waitMs: wait },
     { waitMs: wait },
   )
-  if (answered.kind === "gone") return { outcome: "not_live", dropped_deliveries: [] }
+  if (answered.kind === "gone") return { outcome: "already_closed", dropped_deliveries: [] }
   const { data } = answered
   const dropped = deliveriesOf(data["dropped"]) ?? []
   if (data["outcome"] === "unloaded")
     return { outcome: "closed", dropped_deliveries: dropped, graceful: gracefulOf(data) }
-  if (data["reason"] === "session_closing") return { outcome: "not_live", dropped_deliveries: dropped }
+  if (data["reason"] === "session_closing") return { outcome: "already_closed", dropped_deliveries: dropped }
   if (data["timed_out"] === true)
     throw refuseWith(
       refusal(
@@ -354,7 +354,7 @@ async function refusedUnload(sessionId: string, refused: JsonObject, send: Ladde
   } catch (error) {
     throw await refusedByTerminal(error, sessionId, send)
   }
-  if (close.kind === "gone") return { outcome: "not_live", dropped_deliveries: [] }
+  if (close.kind === "gone") return { outcome: "already_closed", dropped_deliveries: [] }
   const probe = await send({ type: "get_state", sessionId })
   return { outcome: probe.kind === "gone" ? "closed" : "held_elsewhere", dropped_deliveries: [] }
 }

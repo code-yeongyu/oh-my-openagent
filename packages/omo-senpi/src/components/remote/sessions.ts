@@ -605,10 +605,14 @@ export function sessionMembers(core: ClientCore): SessionMembers {
       }
       const { delivery } = sent
       switch (delivery.kind) {
-        case "started":
-        case "steered":
-          return ok({ ...base, lane: delivery.kind, ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }) })
-        case "queued": {
+        case "new_turn":
+        case "steer":
+          return ok({
+            ...base,
+            lane: delivery.kind === "new_turn" ? "started" : "steered",
+            ...(delivery.turn_id === "" ? {} : { turn_id: delivery.turn_id }),
+          })
+        case "follow_up": {
           // A delivery that waits on a wake is offline there; one behind an approval, a hold or the engine-turn cap names it;
           // any other wait is plain queued.
           const wait = delivery.waiting_on
