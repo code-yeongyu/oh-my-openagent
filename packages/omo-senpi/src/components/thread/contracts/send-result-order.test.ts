@@ -32,11 +32,12 @@ const answers = (kind: string): RemoteCommandOutcome => ({
   },
 })
 
-const HEAD = 40
+// The longest delivery kind, `queued_offline`, ends at character 48 behind `{"kind":"ok","delivery":{"kind":"`.
+const HEAD = 48
 
 describe("a send's answer leads with its delivery state", () => {
   test.each(["held", "queued"])(
-    "#given device b's engine answers %s #when thread_send delivers there #then the tool text names delivery queued within its first 40 characters",
+    "#given device b's engine answers %s #when thread_send delivers there #then the tool text names delivery follow_up within its first 48 characters",
     async (engineAnswer) => {
       const a = account({ admitOutcome: answers(engineAnswer) })
       const { run } = surface(a.remote)
@@ -44,12 +45,12 @@ describe("a send's answer leads with its delivery state", () => {
       const text = JSON.stringify(
         await run("thread_send", { thread: B_ROW.durable_id, message: "hi", all_scope: true }),
       )
-      expect(text.slice(0, HEAD)).toContain('"delivery":{"kind":"queued"')
+      expect(text.slice(0, HEAD)).toContain('"delivery":{"kind":"follow_up"')
       expect(text).toStartWith('{"kind":"ok","delivery":')
     },
   )
 
-  test("#given a terminal no engine drains #when omo thread send answers #then its --json line names delivery within its first 40 characters", async () => {
+  test("#given a terminal no engine drains #when omo thread send answers #then its --json line names delivery within its first 48 characters", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "send-order-"))
     directories.push(agentDir)
     const tui = {

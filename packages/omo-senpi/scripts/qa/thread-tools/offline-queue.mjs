@@ -72,7 +72,7 @@ await runScenario("offline-queue", async ({ report, fake, scratch, install, star
   // behind that wake (#15297); a sender that cannot wake it answers queued_offline (the fresh CLI send above).
   report.assert(
     "send-queued-for-wake",
-    sent?.kind === "ok" && sent.delivery?.kind === "queued" && sent.delivery.waiting_on?.kind === "wake",
+    sent?.kind === "ok" && sent.delivery?.kind === "follow_up" && sent.delivery.waiting_on?.kind === "wake",
     JSON.stringify(sent).slice(0, 300),
   )
   deliveries.push({ id: sent?.delivery_id, token: TOKEN })

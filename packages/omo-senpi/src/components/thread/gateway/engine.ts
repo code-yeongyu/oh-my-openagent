@@ -298,7 +298,7 @@ function waitingOnHostIdentity(result: GatewayDeliveryResult): GatewayDeliveryRe
   return {
     ...result,
     delivery: {
-      kind: "queued",
+      kind: "follow_up",
       queue_position: result.delivery.queue_position,
       waiting_on: { kind: "host_identity_unproven" },
     },
