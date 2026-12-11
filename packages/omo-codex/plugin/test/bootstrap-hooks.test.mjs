@@ -16,7 +16,9 @@ const SKIPPED_DIRECTORY_NAMES = new Set([".git", "node_modules"])
 const EXPECTED_BOOTSTRAP_COMMAND = 'node "${PLUGIN_ROOT}/components/bootstrap/dist/cli.js" hook session-start'
 const EXPECTED_BOOTSTRAP_COMMAND_WINDOWS =
   'powershell -NoProfile -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\bootstrap.ps1"'
-const EXPECTED_NODE_DISPATCH_PREFIX = 'cmd /d /c "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.cmd" '
+// `if 1==1` keeps the line from beginning with a quote: cmd /c then never strips the path's quotes, so a plugin root
+// named with & ( ) @ ^ (a profile folder like `R&D`) stays one quoted path (node-dispatch.windows.test.mjs runs it).
+const EXPECTED_NODE_DISPATCH_PREFIX = 'cmd /d /c if 1==1 "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.cmd" '
 const POSIX_NODE_COMMAND = /^node "\$\{PLUGIN_ROOT\}\/([^"]+)"(.*)$/
 const TOKEN_SHAPED_ARGUMENTS = /^( [\w.:-]+)*$/
 

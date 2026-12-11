@@ -9,7 +9,14 @@ import { collectCommandHooks, readAggregateHookManifests, root } from "./aggrega
 
 // Runs a hook's real commandWindows line through node-dispatch.cmd from plugin roots whose names carry the characters
 // `cmd /c` treats specially (& ( ) @ ^) next to a space: a profile folder like `R&D x` or `John (Work)`.
-const ROOT_NAMES = ["omo dispatch R&D x", "omo dispatch a (b)", "omo dispatch c^d @e"]
+const ROOT_NAMES = [
+  "omo dispatch R&D x",
+  "omo dispatch a (b)",
+  "omo dispatch c^d @e",
+  "omo dispatch x&y (z) ^w @v",
+  "omo dispatch 100% !x",
+  "omo dispatch plain",
+]
 
 const PROBE_CLI =
   'let input = ""\nprocess.stdin.on("data", (chunk) => { input += chunk })\nprocess.stdin.on("end", () => { console.log(JSON.stringify({ node: process.execPath, args: process.argv.slice(2), input })); process.exit(7) })\n'
@@ -20,7 +27,9 @@ async function shippedDispatchPrefix() {
     for (const { handler } of collectCommandHooks(manifest.hooks, manifest.source)) {
       const line = handler.commandWindows
       if (typeof line !== "string" || !line.includes("node-dispatch.cmd")) continue
-      prefixes.add(line.slice(0, line.indexOf("node-dispatch.cmd") + "node-dispatch.cmd".length + 1))
+      // Everything up to the plugin-relative target: the dispatcher path, its closing quote and the space after it.
+      const end = line.indexOf("node-dispatch.cmd")
+      prefixes.add(line.slice(0, line.indexOf(" ", end) + 1))
     }
   }
   assert.equal(prefixes.size, 1, `every hook must share one dispatcher prefix: ${[...prefixes].join(" | ")}`)
@@ -41,7 +50,8 @@ async function pluginRootNamed(name) {
 // Codex runs commandWindows as one line through a shell; both forms a host uses are covered.
 const SHELLS = {
   cmd: (line) => [process.env.ComSpec ?? "cmd.exe", ["/d", "/c", line]],
-  powershell: (line) => ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", line]],
+  // -Command reports 1 for a failed native command unless the script exits with its code.
+  powershell: (line) => ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${line}; exit $LASTEXITCODE`]],
 }
 
 for (const name of ROOT_NAMES) {

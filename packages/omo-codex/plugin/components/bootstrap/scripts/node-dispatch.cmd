@@ -4,6 +4,9 @@ rem Usage: node-dispatch.cmd <plugin-relative target> [args...]
 rem Hook arguments must be single tokens (no spaces, quotes or cmd metacharacters); bootstrap-hooks.test.mjs
 rem enforces it. A quoted argument puts more than two quotes on the cmd /c line, so cmd strips the outer pair
 rem and breaks it, and wrapping the line for cmd /s /c breaks hosts that run commandWindows through PowerShell.
+rem Hooks call this file as cmd /d /c if 1==1 followed by its quoted path: a cmd /c line that begins with a quote
+rem loses its first and last quote when the quoted text holds a cmd special character, and a plugin root may hold
+rem one (a profile folder named with an ampersand or a caret). With if first the line never begins with a quote.
 rem cmd.exe starts in milliseconds; a Windows PowerShell hop cost about a second per hook and pushed
 rem concurrent 5 s hooks past their timeout. Resolution order matches the former node-dispatch.ps1.
 rem No labels or goto, so the file runs the same with LF or CRLF line endings.
