@@ -9,7 +9,7 @@ import type { MemoryIdentityContext } from "./context"
 import { unverifiedReceiptNotice } from "./receipt-read-guard"
 import { createMemoryReadVersionCapture } from "./read-versions"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
-import { withoutNoopSegments } from "./raw-path-segments"
+import { deepestCanonicalPrefix, withoutNoopSegments } from "./raw-path-segments"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
 
@@ -356,6 +356,17 @@ function classifyTarget(
   const candidates = uniquePaths([lexical, canonical])
   const deniedRoots = uniquePaths(roots.deniedRoots.flatMap((root) => [root, canonicalizeThroughLinks(root)]))
   const ownRoots = uniquePaths([roots.ownRoot, canonicalizeThroughLinks(roots.ownRoot)])
+  // Nor is one whose existing prefix already resolves into another identity's memory (an outside link, then a missing
+  // segment and `..`): the lexical form can lie outside every area while the opener lands inside one.
+  if (canonical === undefined) {
+    const prefix = deepestCanonicalPrefix(rawAbsolute, canonicalizeThroughLinks)
+    if (
+      prefix !== undefined &&
+      !ownRoots.some((root) => isWithin(root, prefix)) &&
+      deniedRoots.some((root) => isWithin(root, prefix))
+    )
+      return { kind: "inside" }
+  }
 
   let ancestor = false
   for (const candidate of candidates) {
