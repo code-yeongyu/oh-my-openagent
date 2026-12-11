@@ -1,7 +1,14 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { type CiRun, type Commit, isRevert, judgedWorkflow, requiredLegsRan, selectCulprit } from "./auto-revert-culprit.ts"
+import {
+  type CiRun,
+  type Commit,
+  isRevert,
+  judgedWorkflow,
+  requiredLegsRan,
+  selectCulprit,
+} from "./auto-revert-culprit.ts"
 import { type GitHubPort, type GitPort, runAutoRevert } from "./auto-revert.ts"
 
 // dev's first-parent chain, newest first. m<n> are PR merges, d<n> direct pushes.

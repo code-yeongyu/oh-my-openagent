@@ -39,7 +39,10 @@ describe("ci-mode OS matrix", () => {
   ] as const)(
     "#given a push to $ref with platformRun $platformRun #then fullMatrix is $fullMatrix (#10362)",
     ({ ref, platformRun, fullMatrix }) => {
-      expect(classifyCiMode({ ...base, eventName: "push", ref, platformRun })).toMatchObject({ fullMatrix, runHeavy: true })
+      expect(classifyCiMode({ ...base, eventName: "push", ref, platformRun })).toMatchObject({
+        fullMatrix,
+        runHeavy: true,
+      })
     },
   )
 
