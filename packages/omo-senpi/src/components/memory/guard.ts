@@ -99,6 +99,10 @@ export function registerMemoryGuard(
     for (const rawPath of extractTargetPaths(event.input, operation === "patch")) {
       const cwd = resolveCwd()
       // Built-ins open path.resolve()d targets; suffix-classified external tools may open raw strings.
+      // Assumption (#11354): a tool is held to open cwd-resolved targets only when its normalized name
+      // equals the operation exactly (or is apply_patch). An extension that registers a bare `read`
+      // yet opens raw strings some other way is still judged on the resolved path - which can only
+      // under-block such an extension, never deny a built-in's legitimate read.
       const name = normalizeToolName(event.toolName)
       const target =
         name === operation || name === "apply_patch"

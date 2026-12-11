@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -21,6 +21,7 @@ import { createMemoryWiring } from "./wiring"
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import type { SenpiModelPort } from "@oh-my-opencode/senpi-task"
 import { remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
+import * as durability from "../../../../memory-core/src/journal/fsync"
 const roots: string[] = []
 
 // afterBind starts background git pipelines it never exposes a drain handle for
@@ -588,7 +589,7 @@ async function liveFooterHarness(): Promise<{
       handles.set(handle, callback)
       return handle
     },
-    clear(handle: number | ReturnType<typeof setInterval>) {
+    clear(handle: number | ReturnType<typeof setTimeout>) {
       handles.delete(handle as number)
     },
   }
@@ -626,7 +627,9 @@ async function liveFooterHarness(): Promise<{
     liveTimers: () => handles.size,
     advanceFrames(ticks) {
       for (let tick = 0; tick < ticks; tick += 1) {
-        for (const callback of [...handles.values()]) callback()
+        for (const [handle, callback] of [...handles]) {
+          if (handles.delete(handle)) callback()
+        }
       }
     },
     async startReflection() {
@@ -1057,7 +1060,7 @@ describe("session shutdown journal durability", () => {
 })
 
 describe("memory footer live wiring", () => {
-  test("#given a spinner animating mid-session #when the footer is cleared #then the interval is released and nothing repaints", async () => {
+  test("#given a spinner animating mid-session #when the footer is cleared #then the timer is released and nothing repaints", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()
@@ -1076,7 +1079,7 @@ describe("memory footer live wiring", () => {
     expect(harness.statusCalls.at(-1)).toEqual({ key: "memory", text: undefined })
   })
 
-  test("#given a spinner animating mid-session #when the session shuts down #then the animation interval is released", async () => {
+  test("#given a spinner animating mid-session #when the session shuts down #then the animation timer is released", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()
@@ -1095,5 +1098,62 @@ describe("memory footer live wiring", () => {
     expect(harness.liveTimers()).toBe(0)
     harness.advanceFrames(10)
     expect(harness.statusCalls).toHaveLength(afterShutdown)
+  })
+})
+
+describe("memory wiring notice warnings", () => {
+  test("#given a soul watermark publication whose directory sync fails #when a turn starts #then the warning reaches the component logger", async () => {
+    // given: a bound repo whose first watermark publication hits a post-rename directory-sync failure;
+    // wiring-static's onWarn sink is the only path from memory-core's warning to options.logger (#11353).
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-wiring-warn-")))
+    roots.push(root)
+    const identity = "wiring-warn-agent"
+    const paths = buildIdentityPaths(root, identity)
+    const repo = new GitMemoryRepo({ dir: paths.repo, agentId: identity })
+    await repo.init({
+      seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\npersona\n" }],
+    })
+    const context = createMemoryIdentityContext({
+      identity,
+      identityPaths: paths,
+      binding: { identity, repoPathHash: "hash", boundAt: 1 },
+    })
+    const warnings: { readonly message: string; readonly details: unknown }[] = []
+    const pi = new MemoryFakeExtensionAPI()
+    createMemoryWiring({
+      sessions: new Map([["session-warn", { context }]]),
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      env: {},
+      logger: {
+        info: () => {},
+        warn: (message, details) => {
+          warnings.push({ message, details })
+        },
+        error: () => {},
+      },
+    }).registerStatic(pi, componentContext())
+    const sync = durability.syncJournalDirectory
+    const intercepted = spyOn(durability, "syncJournalDirectory").mockImplementation(async (dir) => {
+      if (dir !== paths.notices) return sync(dir)
+      throw Object.assign(new Error("injected directory sync failure"), { code: "EIO" })
+    })
+    try {
+      // when
+      await pi.dispatch(
+        "before_agent_start",
+        { type: "before_agent_start", prompt: "continue", systemPrompt: "BASE" },
+        sessionContext("session-warn"),
+      )
+    } finally {
+      intercepted.mockRestore()
+    }
+
+    // then: both watermark publications publish under the failing directory sync, and each warning
+    // reaches the component logger through the wiring's onWarn sink.
+    expect(warnings).toHaveLength(2)
+    expect(warnings.some((call) => call.message.includes("soul watermark directory sync failed"))).toBe(true)
+    expect(warnings.some((call) => call.message.includes("agreements watermark directory sync failed"))).toBe(true)
+    expect(warnings.every((call) => call.details === "EIO")).toBe(true)
   })
 })
