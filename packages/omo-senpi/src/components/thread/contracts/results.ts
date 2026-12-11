@@ -577,24 +577,33 @@ export type ThreadHandOverResult =
 export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
-export type ThreadToolResult =
-  | import("../control/resume-types").ResumeAnswer
-  | ThreadHandOverResult
-  | ThreadSetMetadataResult
-  | ThreadCreateResult
-  | ThreadListResult
-  | ThreadReadResult
-  | ThreadReceiptResult
-  | ThreadSendResult
-  | ThreadInterruptResult
-  | ThreadRetractResult
-  | ThreadCloseResult
-  | ThreadHandoffResult
-  | ThreadRenameResult
-  | ThreadSetModelResult
-  | ThreadSetReasoningResult
-  | ThreadArchiveResult
-  | import("./harnesses").HarnessesResult
+/**
+ * When the receipt of a call made under the caller's own `idempotency_key` expires (ISO time): until then a repeat under
+ * that key answers this result again and acts no second time (control/receipts.ts `RECEIPT_HORIZON_MS`, #14951).
+ * Absent when the caller named no key.
+ */
+export type ReceiptExpiry = { readonly receipt_expires_at?: string }
+
+export type ThreadToolResult = ReceiptExpiry &
+  (
+    | import("../control/resume-types").ResumeAnswer
+    | ThreadHandOverResult
+    | ThreadSetMetadataResult
+    | ThreadCreateResult
+    | ThreadListResult
+    | ThreadReadResult
+    | ThreadReceiptResult
+    | ThreadSendResult
+    | ThreadInterruptResult
+    | ThreadRetractResult
+    | ThreadCloseResult
+    | ThreadHandoffResult
+    | ThreadRenameResult
+    | ThreadSetModelResult
+    | ThreadSetReasoningResult
+    | ThreadArchiveResult
+    | import("./harnesses").HarnessesResult
+  )
 
 /** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
 export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

@@ -130,7 +130,7 @@
             {
               "port": "host",
               "op": "list_sessions",
-              "count": 0
+              "count": 1
             }
           ]
         }
@@ -593,7 +593,7 @@
             {
               "port": "host",
               "op": "subscribe",
-              "count": 0
+              "count": 1
             }
           ]
         }
