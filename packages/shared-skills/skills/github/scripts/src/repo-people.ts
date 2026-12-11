@@ -98,6 +98,31 @@ export const repoPeopleOps = (gh: GitHub) => ({
       return { repo: r.full, items: raw.map(invitation), truncated };
     },
   }),
+  updateInvitation: op({
+    description:
+      "Change the permission a pending repository invitation grants. Replaces `gh api -X PATCH .../invitations/{id}`.",
+    input: s.object({
+      repo: repoField,
+      invitation: s.integer({ description: "Invitation id, from `invitations` or `addCollaborator`." }),
+      permission: s.enum(["read", "triage", "write", "maintain", "admin"]),
+    }),
+    annotations: writes,
+    run: async ({ repo, invitation: id, permission }) => {
+      const r = await gh.repo(repo);
+      const x = await gh.rest("PATCH", `repos/${r.full}/invitations/${id}`, { body: { permissions: permission } });
+      return { repo: r.full, invitation: id, user: optStr(x, "invitee", "login"), permission: optStr(x, "permissions") };
+    },
+  }),
+  cancelInvitation: op({
+    description: "Withdraw a pending repository invitation. Replaces `gh api -X DELETE .../invitations/{id}`.",
+    input: s.object({ repo: repoField, invitation: s.integer({ description: "Invitation id." }) }),
+    annotations: irreversible,
+    run: async ({ repo, invitation: id }) => {
+      const r = await gh.repo(repo);
+      await gh.rest("DELETE", `repos/${r.full}/invitations/${id}`);
+      return { repo: r.full, invitation: id, cancelled: true };
+    },
+  }),
 });
 
 export const orgPeopleOps = (gh: GitHub) => ({
