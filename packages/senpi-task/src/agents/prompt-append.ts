@@ -1,6 +1,8 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
+
+import { AGENT_DIR_ENV_NAMES, AGENT_HOME_SENTINEL } from "../agent-home"
 
 /** The largest append read; a prompt fragment is text, and the read repeats on every agent table build. */
 export const PROMPT_APPEND_MAX_BYTES = 256 * 1024
@@ -10,6 +12,8 @@ export type PromptAppendScope = "project" | "user"
 type PromptAppendRoots = {
   readonly projectDir: string
   readonly homeDir: string
+  /** The environment whose agent-directory overrides mark engine state; defaults to the process environment. */
+  readonly env?: Readonly<Record<string, string | undefined>>
   /** The scope of the config layer that carries the value: only a user value may reach ~/.omo and ~/.senpi. */
   readonly scope: PromptAppendScope
 }
@@ -124,6 +128,7 @@ export function resolveAgentPromptAppends(
     readonly homeDir: string
     readonly layers: readonly PromptAppendConfigLayer[]
     readonly fallbackPath: string
+    readonly env?: Readonly<Record<string, string | undefined>>
   },
 ): ResolvedAgentPromptAppends {
   const appends: Record<string, string> = {}
@@ -132,7 +137,12 @@ export function resolveAgentPromptAppends(
     const value = definition?.prompt_append
     if (value === undefined || !value.startsWith("file://")) continue
     const scope = promptAppendScope(context.layers, agent, value)
-    const resolution = resolvePromptAppend(value, { projectDir: context.projectDir, homeDir: context.homeDir, scope })
+    const resolution = resolvePromptAppend(value, {
+      projectDir: context.projectDir,
+      homeDir: context.homeDir,
+      scope,
+      ...(context.env === undefined ? {} : { env: context.env }),
+    })
     if (resolution.ok) {
       appends[agent] = resolution.value
       continue
@@ -152,7 +162,7 @@ function describePromptAppendFailure(reason: PromptAppendFailureReason, targetPa
     case "malformed_uri":
       return "malformed file URI (invalid percent-encoding)"
     case "path_rejected":
-      return `resolved outside the allowed roots (the project directory; ~/.omo and ~/.senpi only for a value from the user config, never the engine's agent directory)${at}`
+      return `resolved outside the allowed roots (the project directory; ~/.omo and ~/.senpi only for a value from the user config, never engine state)${at}`
     case "too_large":
       return `file is larger than ${PROMPT_APPEND_MAX_BYTES} bytes${at}`
     case "missing_file":
@@ -234,12 +244,38 @@ type RootMapper = (root: string) => string | undefined
 function isAllowed(target: string, roots: PromptAppendRoots, mapRoot: RootMapper): boolean {
   const home = [join(roots.homeDir, ".omo"), join(roots.homeDir, ".senpi")]
   const allowed = roots.scope === "user" ? [roots.projectDir, ...home] : [roots.projectDir]
-  const engineStores = home.map((root) => join(root, "agent"))
   const inside = (root: string): boolean => {
     const mapped = mapRoot(root)
     return mapped !== undefined && isWithin(mapped, target)
   }
-  return allowed.some(inside) && !engineStores.some(inside)
+  return allowed.some(inside) && !isEngineState(target, roots, mapRoot, inside)
+}
+
+/**
+ * Engine state never becomes append content, wherever the engine keeps it: every directory an agent-directory override
+ * names, both nested defaults, and the legacy flat layout, where a pre-unification release wrote its state straight
+ * into `~/.omo` (every top-level file there and its sessions) and adoption leaves it in place.
+ */
+function isEngineState(
+  target: string,
+  roots: PromptAppendRoots,
+  mapRoot: RootMapper,
+  inside: (root: string) => boolean,
+): boolean {
+  const env = roots.env ?? process.env
+  const configured = AGENT_DIR_ENV_NAMES.flatMap((name) => {
+    const value = env[name]?.trim()
+    return value ? [resolve(value)] : []
+  })
+  const stores = [...configured, join(roots.homeDir, ".omo", "agent"), join(roots.homeDir, ".senpi", "agent")]
+  if (stores.some(inside)) return true
+  const flat = join(roots.homeDir, ".omo")
+  if (!existsSync(join(flat, AGENT_HOME_SENTINEL))) return false
+  if (inside(join(flat, "sessions"))) return true
+  const mappedFlat = mapRoot(flat)
+  if (mappedFlat === undefined) return false
+  const nested = relative(mappedFlat, target)
+  return nested !== "" && !nested.startsWith("..") && !isAbsolute(nested) && !nested.includes(sep)
 }
 
 // A root that does not exist contains nothing.

@@ -199,6 +199,62 @@ describe("loadSenpiOmoConfig", () => {
     expect(appends.diagnostics[0]?.message).toContain("resolved outside the allowed roots")
   })
 
+  test("#given a user config whose prompt_append points into an agent directory named by OMO_CODING_AGENT_DIR #when the agent resolution runs #then the path is rejected", () => {
+    // given
+    const { home, project } = fixture()
+    const custom = join(home, ".omo", "custom-agent")
+    mkdirSync(custom, { recursive: true })
+    writeFileSync(join(custom, "auth.json"), "synthetic engine state", "utf8")
+    writeConfig(home, {
+      agents: { explore: { prompt: "Explore.", prompt_append: "file://~/.omo/custom-agent/auth.json" } },
+    })
+    const env = { HOME: home, OMO_CODING_AGENT_DIR: custom }
+
+    // when
+    const appends = resolveSenpiAgentPromptAppends(loadSenpiOmoConfig({ cwd: project, env, platform: "linux" }), {
+      cwd: project,
+      env,
+    })
+
+    // then
+    expect(appends.appends).toEqual({})
+    expect(appends.diagnostics[0]?.message).toContain("resolved outside the allowed roots")
+  })
+
+  test("#given a legacy flat ~/.omo layout #when a user prompt_append names its state file or its sessions #then both are rejected while a prompt subdirectory still loads", () => {
+    // given
+    const { home, project } = fixture()
+    const flat = join(home, ".omo")
+    writeFileSync(join(flat, "settings.json"), "{}", "utf8")
+    writeFileSync(join(flat, "auth.json"), "synthetic engine state", "utf8")
+    mkdirSync(join(flat, "sessions"), { recursive: true })
+    writeFileSync(join(flat, "sessions", "s.jsonl"), "synthetic transcript", "utf8")
+    mkdirSync(join(flat, "prompts"), { recursive: true })
+    writeFileSync(join(flat, "prompts", "explore.md"), "Read first.", "utf8")
+    writeConfig(home, {
+      agents: {
+        explore: { prompt: "Explore.", prompt_append: "file://~/.omo/prompts/explore.md" },
+        oracle: { prompt: "Advise.", prompt_append: "file://~/.omo/auth.json" },
+        librarian: { prompt: "Look up.", prompt_append: "file://~/.omo/sessions/s.jsonl" },
+      },
+    })
+
+    // when
+    const appends = resolveSenpiAgentPromptAppends(
+      loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" }),
+      {
+        cwd: project,
+        env: { HOME: home },
+      },
+    )
+
+    // then
+    expect(appends.appends).toEqual({ explore: "Read first." })
+    expect(
+      appends.diagnostics.map((diagnostic) => diagnostic.message.includes("resolved outside the allowed roots")),
+    ).toEqual([true, true])
+  })
+
   // Security contract: the append is read through symlinks, so an in-project link to an outside file (a key, a
   // credential) must never reach a child's instructions.
   test.skipIf(process.platform === "win32")(

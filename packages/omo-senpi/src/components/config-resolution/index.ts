@@ -91,6 +91,7 @@ export function resolveSenpiAgentPromptAppends(
     homeDir: resolveHomeDir(env),
     layers: loaded.layers,
     fallbackPath: resolveUserOmoConfigPath(env),
+    env,
   })
   return {
     appends: resolved.appends,

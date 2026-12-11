@@ -37,6 +37,7 @@ export function loadOmoAgentOverlays(options: Required<LoadAgentsOptions>): OmoA
     homeDir: options.homeDir,
     layers: loaded.layers,
     fallbackPath: join(options.homeDir, ".omo", "omo.jsonc"),
+    env,
   })
   for (const { path, message } of resolvedAppends.diagnostics)
     diagnostics.push({ kind: "prompt_append", path, message })

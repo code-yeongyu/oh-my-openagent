@@ -150,6 +150,31 @@ describe("loadAgents", () => {
     expect(result.agents.finder?.promptAppend).toBe("user prompt content")
   })
 
+  test("#given a legacy flat ~/.omo layout and an agent directory override #when a user prompt_append names engine state #then the overlay rejects it", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "settings.json"), "{}")
+    writeText(join(fixture.home, ".omo", "auth.json"), "synthetic engine state")
+    writeText(join(fixture.home, ".omo", "custom-agent", "auth.json"), "synthetic engine state")
+    writeText(
+      join(fixture.home, ".omo", "omo.jsonc"),
+      `{"agents":{"finder":{"prompt":"Find.","prompt_append":"file://~/.omo/auth.json"},"scout":{"prompt":"Scout.","prompt_append":"file://~/.omo/custom-agent/auth.json"}}}`,
+    )
+    mkdirSync(fixture.project, { recursive: true })
+
+    // when
+    const result = loadAgents({
+      homeDir: fixture.home,
+      projectDir: fixture.project,
+      env: { OMO_CODING_AGENT_DIR: join(fixture.home, ".omo", "custom-agent") },
+    })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.scout?.promptAppend).toBeUndefined()
+    expect(result.diagnostics.filter((entry) => entry.kind === "prompt_append")).toHaveLength(2)
+  })
+
   test("#given an omo config prompt_append pointing at a missing file #when loading #then a diagnostic names it and the agent keeps its base persona", () => {
     // given
     const fixture = makeFixture()
