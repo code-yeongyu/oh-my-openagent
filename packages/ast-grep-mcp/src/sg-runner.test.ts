@@ -393,8 +393,9 @@ describe("bounded sg NDJSON runner", () => {
       const { directory, executable, fixture } = fixtureRunner()
       const marker = join(directory, "windows-timeout-child")
       const ready = waitForFile(directory, "windows-timeout-child.ready")
-      // The whole-call budget runs from spawn, so it must outlast the child's start-up or the runner kills the child
-      // before it is hung: a quiet Windows runner starts it in about 1 s, a loaded one took over 1 s (#16580).
+      // The whole-call budget is the behaviour under test and runs from spawn, so it must outlast the child's start-up:
+      // this whole test passes in 1.0-1.1 s on Windows (six runs), and a 1 s budget once expired before the child was
+      // up (run 48822977113, #16580). 5 s is about five times that.
       const running = spawnSgRunner({
         sgPath: executable,
         args: [fixture, "hang", marker],
@@ -405,7 +406,12 @@ describe("bounded sg NDJSON runner", () => {
         (value) => ({ status: "resolved" as const, value }),
         (error: unknown) => ({ status: "rejected" as const, error }),
       )
-      await ready
+      // The precondition, by event: the child reported ready before the runner settled. If the budget expires first,
+      // the child was killed before it ever hung, and the test says so instead of timing out on the ready marker.
+      const first = await Promise.race([ready.then(() => "ready" as const), outcome.then(() => "settled" as const)])
+      expect(first, "the runner settled before the child reported ready; the budget is shorter than start-up").toBe(
+        "ready",
+      )
 
       expect(await withTimeout(outcome, "Windows timed-out child exit", 20_000)).toMatchObject({
         status: "rejected",
