@@ -9,6 +9,7 @@ import type { MemoryIdentityContext } from "./context"
 import { unverifiedReceiptNotice } from "./receipt-read-guard"
 import { createMemoryReadVersionCapture } from "./read-versions"
 import { isGrantedProjectMemoryRead } from "./project-memory-grants"
+import { withoutNoopSegments } from "./raw-path-segments"
 import { isWithin as isWithinPath, scanForeignRoots, type AreaEntry, type ForeignRootScan } from "./guard-foreign-roots"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
 
@@ -344,7 +345,7 @@ function classifyTarget(
   const lexical = resolve(cwd, rawPath)
   // The raw sequence is what the opener walks; `resolve` has already collapsed any `..` after a link.
   const rawAbsolute = isAbsolute(rawPath) ? rawPath : `${cwd}${sep}${rawPath}`
-  const canonical = canonicalizeThroughLinks(rawAbsolute)
+  const canonical = canonicalizeThroughLinks(withoutNoopSegments(rawAbsolute))
   // An unresolved traversal within a memory area is not provably ours.
   if (
     canonical === undefined &&

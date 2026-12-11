@@ -362,6 +362,25 @@ test("#given a link out of own memory, an unresolvable segment and dot-dot #when
   })
 })
 
+test.skipIf(process.platform === "win32")(
+  "#given a link out of own memory and a missing remainder with empty or dot segments #when the raw path is opened #then it is denied",
+  async () => {
+    const setup = fixture()
+    const foreignRepo = dirname(dirname(setup.foreignFile))
+    symlinkSync(foreignRepo, join(setup.own.identityPaths.repo, "link-to-other"), "dir")
+
+    for (const remainder of ["newdir//x.md", "newdir/./x.md"]) {
+      const raw = `${setup.own.identityPaths.repo}/link-to-other/${remainder}`
+      const result = await dispatch(setup, "vendor_write", { path: raw })
+
+      expect(result).toEqual({
+        block: true,
+        reason: `cross-identity memory access denied: vendor_write to ${raw} belongs to another memory identity`,
+      })
+    }
+  },
+)
+
 const ENUMERATION_TOOLS = ["ls", "find", "grep", "glob"] as const
 
 // The host's after-hook merge is driven through senpi-agent-core's public `runToolCall`, the same
