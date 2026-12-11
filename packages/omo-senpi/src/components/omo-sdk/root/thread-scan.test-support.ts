@@ -60,6 +60,16 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
     owner: "T1a",
     reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
   },
+  "threads.restart": {
+    kinds: {
+      script: ["not_found"],
+      person: ["not_found"],
+      session: ["not_found"],
+    },
+    scanned: false,
+    owner: "T1a",
+    reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
+  },
   "threads.list": {
     kinds: {
       script: ["ok"],
@@ -214,6 +224,7 @@ export const SESSION_THREAD_INPUT_FIELDS: Readonly<Record<string, readonly strin
   "threads.resume": ["$.error.message"],
   "threads.retract": ["$.error.message"],
   "threads.interrupt": ["$.error.message"],
+  "threads.restart": ["$.error.message"],
   "threads.close": ["$.error.message"],
   "threads.setModel": ["$.error.message"],
   "threads.setReasoning": ["$.error.message"],

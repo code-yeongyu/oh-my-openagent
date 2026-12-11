@@ -36,6 +36,11 @@ const RENDER = {
   resume: (result) => [
     `Resumed ${result.thread}; turn ${result.turn_started ? "started" : "not started"}. Held peer deliveries before resume: ${result.held_deliveries ?? "unknown"}.`,
   ],
+  restart: (result) => [
+    result.restarted
+      ? `restarted ${result.thread}${result.engine_version === undefined ? "" : ` on engine ${result.engine_version}`}${result.previous_engine_version === undefined ? "" : ` (was ${result.previous_engine_version})`}`
+      : `${result.thread} already runs the installed engine ${result.engine_version}`,
+  ],
   read: (result) => [
     ...result.items.map(
       (item) =>

@@ -17,6 +17,7 @@ const VALID_SAMPLES: Record<keyof typeof threadToolParamSchemas, unknown> = {
   thread_send: { thread: "019233a1-7c2e-7bbb", message: "Continue the payments migration.", delivery: "auto" },
   thread_interrupt: { thread: "019233a1-7c2e-7bbb", turn_id: "turn-7" },
   thread_retract: { thread: "019233a1-7c2e-7bbb", turn_id: "8", idempotency_key: "retract-1" },
+  thread_restart: { thread: "019233a1-7c2e-7bbb", interrupt: true },
   thread_close: { thread: "019233a1-7c2e-7bbb", idempotency_key: "close-1" },
   thread_handoff: {
     thread: "payments",
@@ -56,6 +57,7 @@ describe("thread tool param schemas", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_restart",
       "thread_retract",
       "thread_close",
       "thread_handoff",

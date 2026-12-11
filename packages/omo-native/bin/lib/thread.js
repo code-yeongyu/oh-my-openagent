@@ -18,13 +18,14 @@ export { THREAD_EXIT } from "./thread-args.js"
  */
 
 const USAGE = [
-  "usage: omo thread <list|send|read|close|resume> [options] [--json]",
+  "usage: omo thread <list|send|read|close|resume|restart> [options] [--json]",
   "",
   "  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)",
   "  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]",
   "  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]",
   "  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]",
   "  resume    <target>  (interrupted runs only)",
+  "  restart   <target> [--interrupt] [--idempotency-key <k>]  (onto the engine installed on its device)",
   "",
   "  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,",
   "                or <device>/<thread> (device: id, here, name or unique device id prefix)",
@@ -41,6 +42,19 @@ const COMMANDS = {
     booleans: [],
     arity: [1, 1],
     call: (sdk, p, _o, scope) => sdk.resume({ ...scope, thread: p[0] }),
+  },
+  // #15901: the thread_restart tool's body; --interrupt stops a running turn first instead of refusing it busy.
+  restart: {
+    values: ["--idempotency-key"],
+    booleans: ["--interrupt"],
+    arity: [1, 1],
+    call: (sdk, p, o, scope, flags) =>
+      sdk.restart({
+        ...scope,
+        thread: p[0],
+        ...(flags.has("--interrupt") ? { interrupt: true } : {}),
+        idempotency_key: o["--idempotency-key"],
+      }),
   },
   list: {
     values: ["--state"],

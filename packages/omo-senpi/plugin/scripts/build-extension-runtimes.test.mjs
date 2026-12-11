@@ -744,6 +744,7 @@ describe("thread SDK runtime", () => {
       "locate",
       "read",
       "rename",
+      "restart",
       "resume",
       "send",
       "setMetadata",

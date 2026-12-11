@@ -659,6 +659,7 @@ const THREAD_TOOLS = [
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_restart",
   "thread_retract",
   "thread_close",
   "thread_handoff",

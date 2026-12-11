@@ -13,6 +13,7 @@ import {
   type ThreadCloseInput,
   type ThreadCreateInput,
   type ThreadInterruptInput,
+  type ThreadRestartInput,
   type ThreadRenameInput,
   type ThreadRetractInput,
   type ThreadSetModelInput,
@@ -104,6 +105,8 @@ export type ThreadSdk = StoreExtensionApi & {
   /** Contract row 30: lifts an interrupted run's hold on the holding device, never a person's Stop or a parent's hold. */
   readonly resume: (request: Scoped & { readonly thread: string }) => Promise<ThreadToolResult>
   readonly interrupt: (request: ThreadInterruptInput) => Promise<ThreadToolResult>
+  /** #15901: restarts a thread onto the engine installed on its device, keeping its id, transcript and held messages. */
+  readonly restart: (request: ThreadRestartInput) => Promise<ThreadToolResult>
   /** FAP thread_retract: withdraws a queued follow-up by the turn id its send answered, before that turn starts. */
   readonly retract: (request: ThreadRetractInput) => Promise<ThreadToolResult>
   readonly close: (request: ThreadCloseInput) => Promise<ThreadToolResult>
@@ -258,6 +261,7 @@ export function createThreadSdk(options: ThreadSdkOptions): ThreadSdk {
     },
     resume: async (request) => asThreadResult(await threads.resume(request)),
     interrupt: async (request) => asThreadResult(await threads.interrupt(request)),
+    restart: async (request) => asThreadResult(await threads.restart(request)),
     retract: async (request) => asThreadResult(await threads.retract(request)),
     close: async (request) => asThreadResult(await threads.close(request)),
     rename: async (request) => asThreadResult(await threads.rename(request)),
