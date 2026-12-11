@@ -72,7 +72,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -83,9 +83,11 @@ jobs:
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runner of the heavy Linux jobs: GitHub-hosted for every event. This repository is public; only its publish
-      # workflows may use InstaBox runners (#15898).
-      linux_runner: ${{ '"ubuntu-26.04"' }}
+      # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
+      # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
+      # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
+      linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -621,7 +623,7 @@ jobs:
   macos-combined-1:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -711,7 +713,7 @@ jobs:
   macos-combined-2:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 64
@@ -779,7 +781,7 @@ jobs:
   macos-combined-3:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 42
