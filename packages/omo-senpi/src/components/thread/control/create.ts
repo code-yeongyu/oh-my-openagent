@@ -537,7 +537,7 @@ async function refuseUnregistered(
     return undefined
   const failures: string[] = []
   const located = await locateControl(options, await context.view(), thread.thread_id, true, context.callerId)
-  let ended = located.kind === "not_live"
+  let ended = located.kind === "ended"
   if (located.kind === "error")
     failures.push(`locating it failed: ${located.result.kind === "error" ? located.result.error.code : "unknown"}`)
   if (located.kind === "control") {
@@ -756,7 +756,7 @@ async function nameCreatedThread(
   )
   if (conflict.kind === "error") return { code: conflict.code }
   const located = await locateControl(options, await view(), threadId, true, callerId)
-  if (located.kind === "not_live") return { code: "not_resumable" }
+  if (located.kind === "ended") return { code: "not_resumable" }
   if (located.kind === "error")
     return { code: located.result.kind === "error" ? located.result.error.code : "host_unavailable" }
   try {

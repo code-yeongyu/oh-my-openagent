@@ -304,7 +304,7 @@ export type ThreadToolSurfaceOptions = {
 export const UNKNOWN_CALLER = "unknown-caller"
 
 /** How a close ended: the session ended, no live session held it any more, or another client still holds it. */
-export type ThreadCloseOutcome = "closed" | "not_live" | "held_elsewhere"
+export type ThreadCloseOutcome = "closed" | "already_closed" | "held_elsewhere"
 
 /**
  * `force`: close even when the session has messages it has not read; they are dropped and listed (omo#14234).
