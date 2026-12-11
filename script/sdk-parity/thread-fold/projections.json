@@ -78,10 +78,6 @@
       {
         "path": "projection.mode",
         "after": "delivery"
-      },
-      {
-        "path": "projection.receipt_expires_at",
-        "after": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
       }
     ],
     "baseTool": "c4fac281f01fedbc11326a8e469ca7592af3f706ff0d24cc0f7ef8e9b3f7e25d",
