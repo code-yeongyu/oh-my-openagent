@@ -484,7 +484,7 @@ describe("control and relay results", () => {
     ],
     [
       "thread_close",
-      { kind: "ok", thread: PEER, closed: false, reason: "not_live" },
+      { kind: "ok", thread: PEER, closed: false, reason: "already_closed" },
       { thread: "planner" },
       ["planner was not running; nothing to close"],
     ],

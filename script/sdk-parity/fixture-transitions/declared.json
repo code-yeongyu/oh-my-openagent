@@ -301,6 +301,44 @@
   },
   {
     "inventory": "legacy",
+    "id": "tool thread_close | ended here",
+    "before": {
+      "kind": "ok",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "not_live"
+    },
+    "after": {
+      "kind": "ok",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "already_closed"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_close | ended on b",
+    "before": {
+      "kind": "ok",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "not_live"
+    },
+    "after": {
+      "kind": "ok",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "already_closed"
+    }
+  },
+  {
+    "inventory": "legacy",
     "id": "tool thread_send | b live",
     "before": {
       "kind": "ok",
