@@ -34,11 +34,57 @@ export function ensureHookTrusted(config: string, state: TrustedHookState): stri
 }
 
 function ensurePluginMcpEnabled(config: string, pluginKey: string, serverName: string, enabled: boolean): string {
-  const header = `plugins.${JSON.stringify(pluginKey)}.mcp_servers.${serverName}`
-  const section = findTomlSection(config, header)
+  const pluginHeader = `plugins.${JSON.stringify(pluginKey)}`
+  const header = `${pluginHeader}.mcp_servers.${serverName}`
   const enabledValue = enabled ? "true" : "false"
-  if (!section) return appendBlock(config, `[${header}]\nenabled = ${enabledValue}\n`)
-  return replaceOrInsertSetting(config, section, "enabled", enabledValue)
+  const section = findTomlSection(config, header)
+  if (section) return replaceOrInsertSetting(config, section, "enabled", enabledValue)
+
+  const pluginSection = findTomlSection(config, pluginHeader)
+  if (pluginSection) {
+    const inline = findInlineMcpServersLine(pluginSection.text)
+    if (inline) return insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue)
+    if (hasDottedMcpServersKey(pluginSection.text)) {
+      return replaceOrInsertSetting(config, pluginSection, `mcp_servers.${serverName}.enabled`, enabledValue)
+    }
+  }
+  return appendBlock(config, `[${header}]\nenabled = ${enabledValue}\n`)
+}
+
+interface InlineMcpServersLine {
+  readonly offset: number
+  readonly line: string
+}
+
+function findInlineMcpServersLine(sectionText: string): InlineMcpServersLine | null {
+  let offset = 0
+  for (const line of sectionText.split("\n")) {
+    if (/^\s*(?:mcp_servers|"mcp_servers")\s*=\s*\{/.test(line)) return { offset, line }
+    offset += line.length + 1
+  }
+  return null
+}
+
+function hasDottedMcpServersKey(sectionText: string): boolean {
+  return sectionText.split("\n").some((line) => /^\s*(?:mcp_servers|"mcp_servers")\s*\./.test(line))
+}
+
+function insertInlineMcpServer(
+  config: string,
+  pluginSection: { readonly start: number; readonly end: number; readonly text: string },
+  inline: InlineMcpServersLine,
+  serverName: string,
+  enabledValue: string,
+): string {
+  const value = stripUnquotedInlineComment(inline.line).trimEnd()
+  const body = value.slice(value.indexOf("{") + 1, value.lastIndexOf("}"))
+  if (new RegExp(`(?:^|[{,\\s])"?${serverName}"?\\s*[=.]`).test(body)) return config
+  const closeIndex = value.lastIndexOf("}")
+  const separator = body.trim().length === 0 ? " " : ", "
+  const head = value.slice(0, closeIndex).trimEnd()
+  const nextLine = `${head}${separator}${serverName} = { enabled = ${enabledValue} } ${inline.line.slice(closeIndex)}`
+  const lineStart = pluginSection.start + inline.offset
+  return config.slice(0, lineStart) + nextLine + config.slice(lineStart + inline.line.length)
 }
 
 function removeStaleContext7PlaceholderMcp(config: string): string {

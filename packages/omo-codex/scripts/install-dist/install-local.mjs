@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:20c20740341f8b6eb022b44736107678a8d86083aca4319a14756de02ac3eeb5:a80b93d2077cccc90dbd40ca12b7157bdbb5d495a25052363295e61214610716
+// omo-codex-install:e47ed1ad57828480998abeddeda4a9a8f18342e4f1d39b250854f96ebb8e6039:f143e92d1a2db95b004a5e7ff92f668ac1e21a551ec776215d50ab07f91985a6
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -22213,14 +22213,50 @@ trusted_hash = ${JSON.stringify(state.trustedHash)}
   return replaceOrInsertSetting(config, section, "trusted_hash", JSON.stringify(state.trustedHash));
 }
 function ensurePluginMcpEnabled(config, pluginKey, serverName, enabled) {
-  const header = `plugins.${JSON.stringify(pluginKey)}.mcp_servers.${serverName}`;
-  const section = findTomlSection(config, header);
+  const pluginHeader = `plugins.${JSON.stringify(pluginKey)}`;
+  const header = `${pluginHeader}.mcp_servers.${serverName}`;
   const enabledValue = enabled ? "true" : "false";
-  if (!section)
-    return appendBlock(config, `[${header}]
+  const section = findTomlSection(config, header);
+  if (section)
+    return replaceOrInsertSetting(config, section, "enabled", enabledValue);
+  const pluginSection = findTomlSection(config, pluginHeader);
+  if (pluginSection) {
+    const inline = findInlineMcpServersLine(pluginSection.text);
+    if (inline)
+      return insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue);
+    if (hasDottedMcpServersKey(pluginSection.text)) {
+      return replaceOrInsertSetting(config, pluginSection, `mcp_servers.${serverName}.enabled`, enabledValue);
+    }
+  }
+  return appendBlock(config, `[${header}]
 enabled = ${enabledValue}
 `);
-  return replaceOrInsertSetting(config, section, "enabled", enabledValue);
+}
+function findInlineMcpServersLine(sectionText) {
+  let offset = 0;
+  for (const line of sectionText.split(`
+`)) {
+    if (/^\s*(?:mcp_servers|"mcp_servers")\s*=\s*\{/.test(line))
+      return { offset, line };
+    offset += line.length + 1;
+  }
+  return null;
+}
+function hasDottedMcpServersKey(sectionText) {
+  return sectionText.split(`
+`).some((line) => /^\s*(?:mcp_servers|"mcp_servers")\s*\./.test(line));
+}
+function insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue) {
+  const value = stripUnquotedInlineComment3(inline.line).trimEnd();
+  const body = value.slice(value.indexOf("{") + 1, value.lastIndexOf("}"));
+  if (new RegExp(`(?:^|[{,\\s])"?${serverName}"?\\s*[=.]`).test(body))
+    return config;
+  const closeIndex = value.lastIndexOf("}");
+  const separator = body.trim().length === 0 ? " " : ", ";
+  const head = value.slice(0, closeIndex).trimEnd();
+  const nextLine = `${head}${separator}${serverName} = { enabled = ${enabledValue} } ${inline.line.slice(closeIndex)}`;
+  const lineStart = pluginSection.start + inline.offset;
+  return config.slice(0, lineStart) + nextLine + config.slice(lineStart + inline.line.length);
 }
 function removeStaleContext7PlaceholderMcp(config) {
   return removeTomlSections(config, (header, section) => header === "mcp_servers.context7" && isContext7PlaceholderSection(section.text));
