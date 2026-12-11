@@ -9,6 +9,13 @@ on:
   # publish.yml dispatches CI on a release-ci/<sha>-<run>-<attempt> ref at a pinned release source, so the release owns a run that no
   # later dev merge can cancel while it is pending (#15094). A dispatched run runs every leg.
   workflow_dispatch:
+  # ci-platform.yml calls this workflow on the newest dev commit with platform_run, so macOS and Windows judge dev
+  # without a full matrix per commit (#10362).
+  workflow_call:
+    inputs:
+      platform_run:
+        type: boolean
+        default: false
 
 concurrency:
   # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
@@ -90,6 +97,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+          PLATFORM_RUN: ${{ inputs.platform_run == true }}
         run: |
           set -euo pipefail
 
@@ -106,6 +114,8 @@ jobs:
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
           MODE_JSON="$(node script/ci-fast-path.mjs \
             --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" \
+            --platform-run "$PLATFORM_RUN" \
             --message "$HEAD_COMMIT_MESSAGE" \
             --diff-available "$DIFF_AVAILABLE" \
             --merge-parents "$MERGE_PARENTS" \
@@ -148,7 +158,7 @@ jobs:
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for every push and dispatch; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
           JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -2149,7 +2159,8 @@ jobs:
       github.ref == 'refs/heads/dev' &&
       needs.ci-mode.outputs.generated_release_push == 'false' &&
       needs.ci-mode.outputs.web_only == 'false' &&
-      needs.ci-mode.outputs.run_heavy == 'true'
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true'
     permissions:
       contents: write
     steps:

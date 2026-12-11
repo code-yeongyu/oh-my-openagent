@@ -42,17 +42,17 @@ const short = (sha: string) => sha.slice(0, 10)
  * chain bounds a range of merges. One merge in that range is the culprit; with several, the newest one is picked and
  * the reason says so. `history` is newest first and starts at the red run's head.
  *
- * A head is green only when a run of it succeeded AND ran its macOS and Windows legs (`matrixRan`, asked lazily, newest
- * first): a run that skipped them (a web-only change, a generated release merge, or any run from before every dev push
- * ran the full matrix) proves nothing about the platform a red run failed on, so it never bounds the range.
+ * A head is green only when a run of it succeeded AND ran the legs its workflow judges (`legsRan`, asked lazily, newest
+ * first; see `requiredLegsRan`): a run that skipped them (a web-only change, a generated release merge) proves nothing
+ * about the legs a red run failed on, so it never bounds the range.
  */
 export function selectCulprit(input: {
   readonly redHead: string
   readonly runs: readonly CiRun[]
   readonly history: readonly Commit[]
-  readonly matrixRan: (run: CiRun) => boolean
+  readonly legsRan: (run: CiRun) => boolean
 }): CulpritVerdict {
-  const { redHead, runs, history, matrixRan } = input
+  const { redHead, runs, history, legsRan } = input
   if (history[0]?.sha !== redHead) {
     return { kind: "none", reason: `the history does not start at the red head ${short(redHead)}` }
   }
@@ -66,7 +66,7 @@ export function selectCulprit(input: {
   const isRed = (sha: string) =>
     runsOf(sha).some((run) => run.conclusion === "failure") && !runsOf(sha).some((run) => run.conclusion === "success")
   const lastGreenIndex = history.findIndex((commit) =>
-    runsOf(commit.sha).some((run) => run.conclusion === "success" && matrixRan(run)),
+    runsOf(commit.sha).some((run) => run.conclusion === "success" && legsRan(run)),
   )
   if (lastGreenIndex === -1) {
     return {
@@ -127,4 +127,22 @@ export function isRevert(commit: Commit): boolean {
 
 export function revertBranch(culpritSha: string): string {
   return `auto-revert/${culpritSha}`
+}
+
+/** The dev workflows auto-revert judges (#10362): ci.yml runs Linux on every commit, ci-platform.yml all three OSes. */
+export type JudgedWorkflow = "ci.yml" | "ci-platform.yml"
+
+export function judgedWorkflow(path: string): JudgedWorkflow | undefined {
+  const file = path.split("/").pop()
+  return file === "ci.yml" || file === "ci-platform.yml" ? file : undefined
+}
+
+/** Whether a run's successful jobs include the legs its workflow judges: Linux tests, or macOS and Windows. */
+export function requiredLegsRan(
+  workflow: JudgedWorkflow,
+  successfulJobs: readonly { readonly name: string; readonly labels: readonly string[] }[],
+): boolean {
+  const onLabel = (prefix: string) => successfulJobs.some((job) => job.labels.some((label) => label.startsWith(prefix)))
+  if (workflow === "ci-platform.yml") return onLabel("macos") && onLabel("windows")
+  return successfulJobs.some((job) => job.name.startsWith("test-linux"))
 }

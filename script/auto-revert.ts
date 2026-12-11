@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-// auto-revert.yml's driver (#16077): a red push run of ci.yml on dev opens a revert PR for the merge that turned dev
+// auto-revert.yml's driver (#16077): a red dev push run of ci.yml (Linux, every commit) or
+// ci-platform.yml (all OSes, newest commit; #10362) opens a revert PR for the merge that turned dev
 // red, comments on that merge's PR and enables auto-merge, so the revert lands once its own PR CI is green.
 // Idempotent (one revert branch per culprit; an existing branch, PR or revert commit stops it) and never reverts a
 // revert. Git and GitHub sit behind ports so the decisions are tested with fakes (script/auto-revert.test.ts).
@@ -9,7 +10,10 @@ import {
   type CiRun,
   type Commit,
   isRevert,
+  type JudgedWorkflow,
+  judgedWorkflow,
   mergedPullRequest,
+  requiredLegsRan,
   revertBranch,
   selectCulprit,
 } from "./auto-revert-culprit.ts"
@@ -28,8 +32,8 @@ export type GitPort = {
 
 export type GitHubPort = {
   readonly completedPushRuns: () => readonly CiRun[]
-  /** True when a successful job of the run ran on macOS and one on Windows. */
-  readonly matrixRan: (run: CiRun) => boolean
+  /** True when the run's successful jobs include the legs its workflow judges (`requiredLegsRan`). */
+  readonly legsRan: (run: CiRun) => boolean
   readonly branchExists: (branch: string) => boolean
   /** PRs of any state whose head is `branch`. */
   readonly pullRequestsFrom: (branch: string) => readonly { readonly number: number; readonly url: string }[]
@@ -71,7 +75,7 @@ export function runAutoRevert(input: {
     redHead: redRun.headSha,
     runs: github.completedPushRuns(),
     history: git.firstParentHistory(redRun.headSha, HISTORY_LIMIT),
-    matrixRan: github.matrixRan,
+    legsRan: github.legsRan,
   })
   if (verdict.kind === "none") return { action: "skipped", reason: verdict.reason }
   const culprit = verdict.commit
@@ -172,7 +176,7 @@ function realGit(base: string): GitPort {
   }
 }
 
-function realGitHub(repo: string, base: string): GitHubPort {
+function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHubPort {
   return {
     completedPushRuns: () =>
       JSON.parse(
@@ -180,7 +184,7 @@ function realGitHub(repo: string, base: string): GitHubPort {
           "api",
           "--method",
           "GET",
-          `repos/${repo}/actions/workflows/ci.yml/runs`,
+          `repos/${repo}/actions/workflows/${workflow}/runs`,
           "-f",
           `branch=${base}`,
           "-f",
@@ -193,15 +197,18 @@ function realGitHub(repo: string, base: string): GitHubPort {
           "[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: .conclusion}]",
         ]),
       ),
-    matrixRan: (run) => {
-      const labels = sh("gh", [
+    legsRan: (run) => {
+      const jobs = sh("gh", [
         "api",
         "--paginate",
         `repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
         "--jq",
-        '.jobs[] | select(.conclusion == "success") | .labels[]',
-      ]).split("\n")
-      return labels.some((label) => label.startsWith("macos")) && labels.some((label) => label.startsWith("windows"))
+        '.jobs[] | select(.conclusion == "success") | {name, labels} | @json',
+      ])
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line))
+      return requiredLegsRan(workflow, jobs)
     },
     branchExists: (branch) => succeeds("gh", ["api", `repos/${repo}/git/ref/heads/${branch}`]),
     pullRequestsFrom: (branch) =>
@@ -240,7 +247,10 @@ if (import.meta.main) {
     headSha: required("RED_HEAD_SHA"),
     url: required("RED_RUN_URL"),
   }
-  const outcome = runAutoRevert({ redRun, git: realGit(base), github: realGitHub(repo, base) })
+  const workflowPath = required("RED_WORKFLOW_PATH")
+  const workflow = judgedWorkflow(workflowPath)
+  if (workflow === undefined) throw new Error(`auto-revert does not judge ${workflowPath}`)
+  const outcome = runAutoRevert({ redRun, git: realGit(base), github: realGitHub(repo, base, workflow) })
   const line =
     outcome.action === "opened"
       ? `Opened ${outcome.url} reverting ${outcome.culprit}: ${outcome.reason}.`

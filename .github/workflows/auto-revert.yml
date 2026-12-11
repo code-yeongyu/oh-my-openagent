@@ -1,12 +1,13 @@
 name: Auto-revert
 
 # The safety net of the one-CI rule (#16077): pull requests run the light Linux checks and merge on green; every push
-# to dev runs the full matrix. When that push run ends red, this opens a revert PR for the merge that turned dev red
+# to dev runs the Linux legs (ci.yml) and the newest dev commit the full matrix (ci-platform.yml, #10362). When either
+# push run ends red, this opens a revert PR for the merge that turned dev red
 # (script/auto-revert-culprit.ts picks it), enables auto-merge on it and comments on the culprit's PR. One revert PR per
 # culprit, and a revert is never reverted.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, CI platform]
     types: [completed]
     branches: [dev]
 
@@ -47,6 +48,7 @@ jobs:
           RED_RUN_ID: ${{ github.event.workflow_run.id }}
           RED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           RED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RED_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
         run: |
           set -euo pipefail
           login="$(gh api user --jq .login)"

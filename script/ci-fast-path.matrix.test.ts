@@ -32,6 +32,17 @@ describe("ci-mode OS matrix", () => {
     },
   )
 
+  test.each([
+    { ref: "refs/heads/dev", platformRun: false, fullMatrix: false },
+    { ref: "refs/heads/dev", platformRun: true, fullMatrix: true },
+    { ref: "refs/heads/master", platformRun: false, fullMatrix: true },
+  ] as const)(
+    "#given a push to $ref with platformRun $platformRun #then fullMatrix is $fullMatrix (#10362)",
+    ({ ref, platformRun, fullMatrix }) => {
+      expect(classifyCiMode({ ...base, eventName: "push", ref, platformRun })).toMatchObject({ fullMatrix, runHeavy: true })
+    },
+  )
+
   test("#given a web-only pull request #then no heavy step runs", () => {
     const mode = classifyCiMode({
       ...base,
