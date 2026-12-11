@@ -334,6 +334,8 @@ describe("memory guard never resolves a macOS automount trigger (#11545)", () =>
   })
 })
 
+// Cross-identity guard contract rows (security), not bug regressions: dev's guard reaches the same verdicts. They pin
+// that the segment-wise walk neither widens the guard (the link row) nor blocks an unrelated path (this row).
 test("#given an unrelated path with an unresolved segment and dot-dot #when an external tool opens it #then the memory guard does not block it", async () => {
   const setup = fixture()
   const path = `${setup.workspace}/missing/../note.md`

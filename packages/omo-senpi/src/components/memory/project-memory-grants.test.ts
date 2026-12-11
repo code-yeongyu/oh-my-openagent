@@ -302,6 +302,8 @@ describe("project memory read grants never resolve a macOS automount trigger (#1
   )
 })
 
+// Grant containment contract row (security), not a bug regression: dev's grant check gives the same answer. It pins that
+// the segment-wise walk never grants a read through a link out of the granted repo.
 test("#given a link out of a granted repo, an unresolvable segment and dot-dot #when a read names it #then it is not granted", async () => {
   const { setup, foreignRepo } = projectGrantFixture()
   const outside = join(setup.memoryRoot, "agents", "third", "subdir")
