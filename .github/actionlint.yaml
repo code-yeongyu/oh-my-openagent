@@ -6,4 +6,3 @@ self-hosted-runner:
     - ubuntu-26.04
     # InstaBox CI, used only by the publish workflows' Linux build legs.
     - instabox-large
-    - instabox-macos

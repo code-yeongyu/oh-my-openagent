@@ -41,7 +41,7 @@ function files(invocations: readonly Invocation[]): string[] {
 function macosRootJobs(): Map<string, string[]> {
   const result = new Map<string, string[]>()
   for (const [id, job] of Object.entries(jobs)) {
-    if (job["runs-on"] !== "macos-latest" && job["runs-on"] !== "${{ needs.ci-mode.outputs.macos_runner }}") continue
+    if (job["runs-on"] !== "macos-latest") continue
     const rootSteps = job.steps.filter((step) => step.id?.startsWith("root-tests-posix-"))
     if (rootSteps.length > 0) result.set(id, files(rootSteps.flatMap((step) => stepInvocations(step.run ?? ""))))
   }

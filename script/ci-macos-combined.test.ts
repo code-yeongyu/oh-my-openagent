@@ -64,7 +64,7 @@ describe("combined macOS CI execution contract (#9974)", () => {
     (id) => {
       const combined = job(id)
       expect(combined.needs).toEqual(["ci-mode"])
-      expect(combined["runs-on"]).toBe("${{ needs.ci-mode.outputs.macos_runner }}")
+      expect(combined["runs-on"]).toBe("macos-latest")
       expect(combined.if).toBe(
         "needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'",
       )

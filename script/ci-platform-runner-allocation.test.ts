@@ -68,11 +68,11 @@ function matrixLegs(job: Record<string, unknown>, context: ExpressionContext): R
   return legs
 }
 
-// A ci-mode runner output, computed from the workflow's own expression for this event.
-function ciModeRunner(file: string, github: Record<string, unknown>, output: string): unknown {
+// ci-mode's linux_runner output, computed from the workflow's own expression for this event.
+function linuxRunner(file: string, github: Record<string, unknown>): unknown {
   const ciMode = jobs(file)["ci-mode"]
   const outputs = isRecord(ciMode) ? ciMode["outputs"] : undefined
-  const expression = isRecord(outputs) ? outputs[output] : undefined
+  const expression = isRecord(outputs) ? outputs["linux_runner"] : undefined
   return expression === undefined ? undefined : evaluate(expression, { github })
 }
 
@@ -83,9 +83,7 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
         outputs: {
           full_matrix: fullMatrix,
           run_heavy: "true",
-          linux_runner: ciModeRunner(file, github, "linux_runner"),
-          macos_runner: ciModeRunner(file, github, "macos_runner"),
-          light_runner: ciModeRunner(file, github, "light_runner"),
+          linux_runner: linuxRunner(file, github),
         },
       },
     },
@@ -282,10 +280,9 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
       .split("\n")
       .filter((line) => /^\s*runs-on:/.test(line))
 
-  // #16569: ci.yml may name InstaBox only for a release's own CI run (a dispatch on a release-ci/ ref), checked below.
-  test("#then only the publish workflows and ci.yml's release routing may ask for a self-hosted or InstaBox runner", () => {
+  test("#then only the publish workflows may ask for a self-hosted or InstaBox runner", () => {
     const offenders = readdirSync(workflowsDir)
-      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file) && file !== "ci.yml")
+      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file))
       .filter((file) => runsOnLines(file).some((line) => /self-hosted|instabox/.test(line)))
     expect(offenders).toEqual([])
   })
@@ -305,47 +302,4 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
       expect(pullRequestWorkflows()).not.toContain(file)
     },
   )
-})
-
-// #16569: a release's own CI run (pin-ci dispatches ci.yml on release-ci/<sha>-<run>-<attempt>) runs on InstaBox, so PR
-// CI in the hosted pool cannot starve it; every other event, a fork pull request above all, stays GitHub-hosted. Security
-// and release contract.
-describe("#given ci.yml's runner routing for a release's own CI run", () => {
-  const releaseDispatch = {
-    event_name: "workflow_dispatch",
-    ref: "refs/heads/release-ci/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1-1",
-    repository: "code-yeongyu/oh-my-openagent",
-  }
-  const dedicated = (github: Record<string, unknown>) =>
-    scheduledRunners("ci.yml", github, "true").filter((runner) => /instabox|self-hosted/.test(runner))
-
-  test("#then the release run's Linux and macOS jobs leave the hosted pool and Windows stays hosted", () => {
-    const runners = scheduledRunners("ci.yml", releaseDispatch, "true")
-    expect(runners).toContain("test-linux: instabox-large")
-    expect(runners.filter((runner) => runner.startsWith("macos-combined-"))).toEqual([
-      "macos-combined-1: instabox-macos",
-      "macos-combined-2: instabox-macos",
-      "macos-combined-3: instabox-macos",
-    ])
-    expect(runners).toContain("ci-mode: instabox-small")
-    expect(
-      runners
-        .filter((runner) => /windows/.test(runner) && !runner.includes("-status"))
-        .every((runner) => runner.endsWith(": windows-latest") || runner.endsWith(": windows-11-arm")),
-    ).toBe(true)
-  })
-
-  test.each([
-    ["a pull request from a branch of this repository", pullRequest()],
-    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
-    [
-      "a fork pull request whose branch is named release-ci/x",
-      { ...pullRequest([], "someone/oh-my-openagent"), ref: "refs/heads/release-ci/x" },
-    ],
-    ["a dev push", push],
-    ["a master push", { ...push, ref: "refs/heads/master" }],
-    ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules no InstaBox runner", (_name, github) => {
-    expect(dedicated(github)).toEqual([])
-  })
 })
