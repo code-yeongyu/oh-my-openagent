@@ -5,11 +5,7 @@ import { join } from "node:path"
 import { createServer } from "node:net"
 import type { Server, Socket } from "node:net"
 
-import {
-  modelPreflightCacheSizeForTests,
-  preflightMemoryModels,
-  resetModelPreflightCacheForTests,
-} from "./model-preflight"
+import { preflightMemoryModels } from "./model-preflight"
 import type { MemoryModelChain } from "./memory-model-attempts"
 import {
   identityMatches,
@@ -28,7 +24,6 @@ const roots: string[] = []
 const HELPER_FAILSAFE_BOUND_MS = 5_000
 
 afterEach(async () => {
-  resetModelPreflightCacheForTests()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
@@ -72,22 +67,33 @@ function closeControlChannel(control: Server, connections: Set<Socket>): void {
 }
 
 describe("preflightMemoryModels", () => {
-  test("#given successive config fingerprints #when preflight refreshes both catalogs #then only the current pair remains", async () => {
-    const item = await fixture('process.stdout.write("builtin/fallback\\n")')
+  test("#given a previously seen config fingerprint #when it returns after an edit #then both catalogs are probed again", async () => {
+    const item = await fixture(`
+import { appendFileSync } from "node:fs"
+appendFileSync(process.env.PROBE_LOG, process.argv.includes("--no-extensions") ? "core\\n" : "extensions\\n")
+process.stdout.write("builtin/fallback\\n")
+`)
+    const probeLog = join(item.root, "probes.log")
     const input = {
       candidates,
       launch: item.launch,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, PROBE_LOG: probeLog },
       configSources: [{ path: item.config, exists: true }],
       now: () => 1_000,
     }
-    await preflightMemoryModels(input)
-    const before = modelPreflightCacheSizeForTests()
-    for (let index = 0; index < 4; index++) {
-      await utimes(item.config, 100 + index, 100 + index)
+    for (const mtime of [100, 101, 100]) {
+      await utimes(item.config, mtime, mtime)
+      expect((await preflightMemoryModels(input)).kind).toBe("filtered")
       expect((await preflightMemoryModels(input)).kind).toBe("filtered")
     }
-    expect(modelPreflightCacheSizeForTests()).toBe(before)
+    expect((await Bun.file(probeLog).text()).trim().split("\n")).toEqual([
+      "core",
+      "extensions",
+      "core",
+      "extensions",
+      "core",
+      "extensions",
+    ])
   })
 
   test("#given a clean child catalog #when candidates are preflighted #then only child-visible candidates remain in order", async () => {

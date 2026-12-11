@@ -28,21 +28,13 @@ export interface MemoryEngineSession {
   readonly repo: GitMemoryRepo
   readonly lock: MemoryToolLock
   readonly author: GitCommitAuthor
-  /** Legacy-frontmatter repair outcome; the first preparation for a bound repository checks it. */
+  /** Legacy-frontmatter repair outcome; only the first preparation per repository in this process runs it. */
   readonly normalization?: NormalizeFrontmatterResult
   /** Set when this preparation created the repository (decided under the writer lock, so at most one caller sees it). */
   readonly created?: true
 }
 
 const normalizedRepos = new Set<string>()
-
-export function normalizedRepoCountForTests(): number {
-  return normalizedRepos.size
-}
-
-export function releaseNormalizedRepo(repo: string): void {
-  normalizedRepos.delete(repo)
-}
 
 /**
  * Repository creations in flight in this process. A preparation that finds one joins it instead of queueing on the
@@ -55,6 +47,7 @@ const repoCreations = new Map<string, Promise<boolean>>()
 export interface MemoryEngineSessionOptions {
   readonly lockWaitTimeoutMs?: number
   readonly lockRetryDelayMs?: number
+  readonly transient?: boolean
 }
 
 export async function prepareMemoryEngineSession(
@@ -90,6 +83,8 @@ export async function prepareMemoryEngineSession(
     }
   }
   const createdField = created ? ({ created: true } as const) : {}
+  // Transient repositories are born in this run with current-format writes, never legacy history.
+  if (options.transient === true) return { repo, lock, author, ...createdField }
   if (normalizedRepos.has(identityPaths.repo)) return { repo, lock, author, ...createdField }
   if (!(await frontmatterNormalizationPending(repo))) {
     normalizedRepos.add(identityPaths.repo)

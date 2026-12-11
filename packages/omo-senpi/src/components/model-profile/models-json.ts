@@ -11,14 +11,6 @@ type CachedModelsJson = { readonly stamp: string; readonly parsed: ModelsJsonVal
 
 const cache = new Map<string, CachedModelsJson>()
 
-export function modelsJsonCacheSizeForTests(): number {
-  return cache.size
-}
-
-export function releaseModelsJson(agentDir: string | undefined): void {
-  if (agentDir !== undefined) cache.delete(join(agentDir, "models.json"))
-}
-
 function fileStamp(path: string): string | undefined {
   try {
     const stats = statSync(path)
@@ -39,7 +31,7 @@ function deepFreeze(value: unknown): void {
   Object.freeze(value)
 }
 
-// One parse of `<agentDir>/models.json` per profile query while the file is unchanged: session start
+// One parse of `<agentDir>/models.json` per process while the file is unchanged: session start
 // resolves several profiles and retries after auth-probe exclusions, and each pass used to re-read
 // and re-parse it. The stamp (mtime + size) keeps an edited file visible to the next session start.
 // The cached parse is deep-frozen and typed deeply readonly (#11034): every caller shares the one

@@ -1,5 +1,5 @@
 import type { ComponentLogger } from "../../../extension/types"
-import { prepareMemoryEngineSession, releaseNormalizedRepo } from "../engine-session"
+import { prepareMemoryEngineSession } from "../engine-session"
 import type { SyncSessionRequest } from "../sync-runner"
 
 /**
@@ -12,14 +12,10 @@ export function joinedDeviceRepoCreator(
   logger: Pick<ComponentLogger, "info">,
 ): (request: SyncSessionRequest) => Promise<void> {
   return async ({ identity, paths }) => {
-    try {
-      const prepared = await prepareMemoryEngineSession(identity, paths)
-      if (prepared.created === true)
-        logger.info("memory sync created this device's memory repository so the account's memory can arrive", {
-          identity,
-        })
-    } finally {
-      releaseNormalizedRepo(paths.repo)
-    }
+    const prepared = await prepareMemoryEngineSession(identity, paths)
+    if (prepared.created === true)
+      logger.info("memory sync created this device's memory repository so the account's memory can arrive", {
+        identity,
+      })
   }
 }

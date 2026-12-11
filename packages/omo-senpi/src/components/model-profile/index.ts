@@ -6,7 +6,6 @@ import { RETIRED_MODEL_PROFILE_IDS } from "./builtin-profiles"
 import { credentialRotationPolicy } from "./credential-policy"
 import { customModelProviders } from "./custom-providers"
 import { newProbeState, resolveDefaultModelProfile, type ProbeState } from "./default-profile"
-import { releaseModelsJson } from "./models-json"
 import { authFailedDetails, noticeContent } from "./notice"
 import {
   type AuthFailure,
@@ -315,20 +314,18 @@ export function createModelProfileComponent(options: ModelProfileComponentOption
 
         const mode = extractMode(eventCtx)
         const probes = newProbeState()
-        const agentDir = extractAgentDir(eventCtx)
         const resolveFor = (profileId: string) =>
           resolveWithRequestAuth(
             ctx,
             registry,
-            agentDir,
+            extractAgentDir(eventCtx),
             config.model_profiles,
             profileId,
             config.exclude_models,
             probes,
           )
-        const { resolution, model, failures } = await (
-          explicit === undefined ? resolveDefaultModelProfile(resolveFor) : resolveFor(explicit)
-        ).finally(() => releaseModelsJson(agentDir))
+        const { resolution, model, failures } =
+          explicit === undefined ? await resolveDefaultModelProfile(resolveFor) : await resolveFor(explicit)
         const content = noticeContent(resolution, failures, mode)
 
         if (resolution.kind !== "resolved") {

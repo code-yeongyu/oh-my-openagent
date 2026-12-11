@@ -2,9 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { MemoryIdentityContext } from "./context"
-import { normalizedRepoCountForTests, prepareMemoryEngineSession } from "./engine-session"
-import { releaseSession } from "./session-binding"
-import { memoryModuleSupervisor } from "./supervisor"
 import { MEMORY_TOOL_NAME, createMemoryTools, registerMemoryTools } from "./tools"
 import { boundFixture, textOf } from "./tools.test-support"
 
@@ -58,26 +55,6 @@ describe("memory tool registration", () => {
 })
 
 describe("memory tool activation", () => {
-  test("#given successive bound repositories #when their sessions release #then no normalization entries remain", async () => {
-    const before = normalizedRepoCountForTests()
-    for (let index = 0; index < 4; index++) {
-      const { context } = await boundFixture()
-      memoryModuleSupervisor.acquire()
-      try {
-        await prepareMemoryEngineSession(context.identity, context.identityPaths)
-      } finally {
-        releaseSession({
-          enabled: true,
-          context,
-          memoryStatusAttempted: false,
-          restartNotified: false,
-          conflictNotified: false,
-        })
-      }
-    }
-    expect(normalizedRepoCountForTests()).toBe(before)
-  })
-
   test("#given no bound identity #when the memory tool executes #then an actionable initialization error is returned", async () => {
     // given
     const [memoryTool] = createMemoryTools(() => undefined)

@@ -57,10 +57,6 @@ type CatalogCacheEntry = {
 
 const catalogCache = new Map<string, CatalogCacheEntry>()
 
-export function modelPreflightCacheSizeForTests(): number {
-  return catalogCache.size
-}
-
 /**
  * Route each candidate to the cheapest child that can see it. The discovery-disabled catalog is the
  * default; a candidate it omits is looked up in a catalog with extensions loaded and, when listed
@@ -129,10 +125,6 @@ async function visibleModels(input: ModelPreflightInput, mode: CatalogMode): Pro
   const visible = await probeChildModels(input.launch, mode, input.env, input.timeoutMs ?? PREFLIGHT_TIMEOUT_MS)
   catalogCache.set(cacheKey, { fingerprint, visible, probedAt: now })
   return visible
-}
-
-export function resetModelPreflightCacheForTests(): void {
-  catalogCache.clear()
 }
 
 async function probeChildModels(

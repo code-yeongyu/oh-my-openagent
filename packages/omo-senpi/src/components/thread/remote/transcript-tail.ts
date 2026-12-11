@@ -19,7 +19,7 @@ const PAGE_ENTRIES = 256
 const KEPT_BYTES = 16 * 1024 * 1024
 const KEPT_SESSION_BYTES = 4 * 1024 * 1024
 
-// An engine without `get_entries` (a terminal answers `unsupported`): reads take `get_messages` while it is listed.
+// An engine without `get_entries` (a terminal answers `unsupported`): every read of the device takes `get_messages`.
 const DEVICE_UNPAGED: ReadonlySet<string> = new Set(["unknown_type", "unknown_command", "unsupported"])
 // A page refused for its fields, its route or its size: this read takes `get_messages`, the next one pages again.
 const READ_UNPAGED: ReadonlySet<string> = new Set([
@@ -45,10 +45,6 @@ type Refusal = Exclude<RemoteCommandOutcome, { readonly kind: "ok" }>
 
 const kept = new WeakMap<RemoteSessionsPort, Map<string, Kept>>()
 const unpaged = new WeakMap<RemoteSessionsPort, Set<string>>()
-
-export function unpagedDeviceCountForTests(port: RemoteSessionsPort): number {
-  return unpaged.get(port)?.size ?? 0
-}
 
 const idOf = (entry: JsonObject | undefined): string | undefined =>
   typeof entry?.["id"] === "string" ? entry["id"] : undefined
@@ -84,15 +80,7 @@ export async function readContextTail(
   project: SessionProjector,
   window: number = CONTEXT_TAIL_MESSAGES,
 ): Promise<ContextTailRead> {
-  const unsupportedDevices = unpaged.get(port)
-  if (unsupportedDevices !== undefined && unsupportedDevices.size > 0) {
-    const roster = await port.devices().catch(() => [])
-    const listed = new Set(roster.map((row) => row.device))
-    for (const id of unsupportedDevices) {
-      if (!listed.has(id)) unsupportedDevices.delete(id)
-    }
-    if (unsupportedDevices.has(device)) return { kind: "unsupported" }
-  }
+  if (unpaged.get(port)?.has(device) === true) return { kind: "unsupported" }
   const sessions = kept.get(port) ?? new Map<string, Kept>()
   kept.set(port, sessions)
   const key = `${device}\0${sessionId}`

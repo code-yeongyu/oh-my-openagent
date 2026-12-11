@@ -19,7 +19,6 @@ import {
 } from "./index"
 import { ProfileExtensionAPI, recordedOutcome } from "./profile-outcome.test-support"
 import { testTempDir } from "../../../test-support/temp-dir"
-import { modelsJsonCacheSizeForTests } from "./models-json"
 
 type FakeModel = { readonly provider: string; readonly id: string }
 
@@ -204,28 +203,6 @@ function appliedContent(pi: ProfileExtensionAPI): string {
 }
 
 describe("createModelProfileComponent", () => {
-  test("#given successive model profile queries with distinct agent directories #when session start resolves #then no parsed models files remain cached", async () => {
-    const { pi } = harness({ model_profile: "daily-normal" })
-    const before = modelsJsonCacheSizeForTests()
-    for (let index = 0; index < 4; index++) {
-      const agentDir = testTempDir("omo-model-profile-cache-")
-      writeFileSync(join(agentDir, "models.json"), '{"providers":{}}')
-      await pi.dispatch(
-        "session_start",
-        { type: "session_start", ...STARTUP },
-        {
-          mode: "rpc",
-          cwd: "/project",
-          agentDir,
-          modelRegistry: registry([OPUS]),
-          sessionManager: { getSessionId: () => `session-${index}` },
-        },
-      )
-    }
-    expect(pi.sessionModels).toEqual([OPUS, OPUS, OPUS, OPUS])
-    expect(modelsJsonCacheSizeForTests()).toBe(before)
-  })
-
   test("#given a TUI session #when it starts #then no profile applies, set or unset", async () => {
     for (const config of [
       {},

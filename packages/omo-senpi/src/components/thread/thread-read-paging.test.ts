@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import type { ThreadToolResult } from "./contracts"
 import type { JsonObject, RemoteThreadSurface } from "./remote/ports"
-import { readContextTail, unpagedDeviceCountForTests } from "./remote/transcript-tail"
 import type { ThreadTranscriptEntry } from "./reader"
 import { ENGINE, comparable, createRemoteThreadFixture } from "./thread-remote-fixture"
 import { senpiContext, sessionEntries, stamp, type FakeEntryLog } from "./thread-remote-entries-fixture"
@@ -117,25 +116,6 @@ const COMPACTED_LONG_AGO = [
 ]
 
 describe("#14047: thread_read of a thread on another device costs its slice, not its transcript", () => {
-  test("#given a rotating device roster #when old engines refuse paging #then departed devices are not retained", async () => {
-    const a = fixture.account()
-    let devices: string[] = []
-    const port = {
-      ...a.remote.sessions,
-      devices: async () => devices.map((device) => ({ device, label: device, online: true })),
-      sessionCommand: async () => ({ kind: "refused" as const, reason: "unsupported" }),
-    }
-    devices = ["initial"]
-    await readContextTail(port, "initial", "session", () => [])
-    const before = unpagedDeviceCountForTests(port)
-    for (let index = 0; index < 4; index++) {
-      const device = `device-${index}`
-      devices = [device]
-      expect(await readContextTail(port, device, "session", () => [])).toEqual({ kind: "unsupported" })
-    }
-    expect(unpagedDeviceCountForTests(port)).toBe(before)
-  })
-
   test("#given a long transcript on b's paging engine #when thread_read takes 1500 bytes #then b sends pages of its newest entries (under a quarter of the transcript), never get_messages, and the answer equals this device's read of the same transcript", async () => {
     const { run, localAt, reads, log } = pagingAccount(sessionEntries(MESSAGES))
     const there = await run({ max_bytes: 1500 })
