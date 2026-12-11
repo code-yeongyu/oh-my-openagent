@@ -1055,7 +1055,7 @@ describe("device-service adapter: relay round trips per thread op", () => {
     const w = relayWorld()
     const r = relayOver(w.surface, () => 2)
     try {
-      expect(await r.send()).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "started", turn_id: "7" } })
+      expect(await r.send()).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "new_turn", turn_id: "7" } })
       const admitted = w.records.filter((record) => record["type"] === "admit_external_message")
       expect(admitted).toHaveLength(1)
       const [record = {}] = admitted
