@@ -62,6 +62,8 @@ interface Case {
   readonly conflicting?: boolean
   readonly sourceSha?: string
   readonly releaseRef?: string
+  /** RELEASE_STATE_MERGE_DEADLINE as the job's first step sets it; the poll-count override is then left unset. */
+  readonly mergeDeadline?: string
 }
 
 interface Outcome {
@@ -99,8 +101,10 @@ function run(input: Case): Outcome {
       CONFLICTING: input.conflicting ? "1" : "",
       RELEASE_BRANCH: "release/v9.9.9-source-state",
       RELEASE_REF: input.releaseRef ?? "dev",
-      // The merge wait's poll count (120 in a release); a few polls reach its timeout branch the same way.
-      RELEASE_STATE_MERGE_WAIT_ATTEMPTS: "3",
+      // A few polls reach the merge wait's timeout branch the same way its deadline does in a release.
+      ...(input.mergeDeadline === undefined
+        ? { RELEASE_STATE_MERGE_WAIT_ATTEMPTS: "3" }
+        : { RELEASE_STATE_MERGE_DEADLINE: input.mergeDeadline }),
       VERSION: "9.9.9",
       GITHUB_OUTPUT: join(root, "output"),
       GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
@@ -138,6 +142,18 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release-state refusal (#15126)
     expect(
       result.ghCalls.split("\n").filter((call) => call.startsWith("pr view 77 --json statusCheckRollup")),
     ).toHaveLength(3)
+    expect(result.armed).toBe(false)
+  })
+
+  test("#when the job's merge deadline has passed #then the wait ends after one poll instead of a fixed poll count", () => {
+    const result = run({ check: "SUCCESS", mergeDeadline: String(Math.floor(Date.now() / 1000) - 1) })
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain(
+      "Timed out waiting for release-state PR #77 to merge; refusing to publish npm packages.",
+    )
+    expect(
+      result.ghCalls.split("\n").filter((call) => call.startsWith("pr view 77 --json statusCheckRollup")),
+    ).toHaveLength(1)
     expect(result.armed).toBe(false)
   })
 
