@@ -1,4 +1,4 @@
-import { dirname } from "node:path"
+import { dirname, resolve } from "node:path"
 
 import type { TaskRecord } from "../state"
 import { settleIsolation } from "./settle"
@@ -47,6 +47,12 @@ export function sweepIsolations(
   runtime: IsolationRuntime,
   records: readonly TaskRecord[],
   probe: OwnerProbe,
+  unfinished: (record: TaskRecord) => boolean,
 ): Promise<SweepResult> {
-  return runtime.sweep(sweepRootsFor(runtime, records), probe)
+  const owed = new Set(
+    records.flatMap((record) =>
+      record.isolation !== undefined && unfinished(record) ? [resolve(record.isolation.base_dir)] : [],
+    ),
+  )
+  return runtime.sweep(sweepRootsFor(runtime, records), probe, owed)
 }

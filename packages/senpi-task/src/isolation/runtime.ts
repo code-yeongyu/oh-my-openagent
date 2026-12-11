@@ -55,7 +55,7 @@ export type IsolationRuntime = {
   retain(handle: IsolationHandle, reason: string): Promise<string>
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
-  sweep(roots: readonly string[], probe: OwnerProbe): Promise<SweepResult>
+  sweep(roots: readonly string[], probe: OwnerProbe, keep?: ReadonlySet<string>): Promise<SweepResult>
   /** Where THIS runtime places clones; the startup sweep scans these plus any root seen on a record. */
   readonly sweepRoots: readonly string[]
 }
@@ -101,7 +101,7 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
     cleanup: (handle) => cleanupIsolation(handle),
     retain: (handle, reason) => retainIsolation(handle, reason),
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
-    sweep: (roots, probe) => sweepStaleIsolations(roots, { backends, probe }),
+    sweep: (roots, probe, keep) => sweepStaleIsolations(roots, { backends, probe, ...(keep ? { keep } : {}) }),
     sweepRoots: [join(homeDir, ".omo", "wt")],
   }
 }
