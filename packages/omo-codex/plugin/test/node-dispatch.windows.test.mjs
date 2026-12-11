@@ -54,7 +54,10 @@ async function pluginRootNamed(name, endings = "checkout") {
 const SHELLS = {
   cmd: (line) => [process.env.ComSpec ?? "cmd.exe", ["/d", "/c", line]],
   // -Command reports 1 for a failed native command unless the script exits with its code.
-  powershell: (line) => ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `${line}; exit $LASTEXITCODE`]],
+  powershell: (line) => [
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", `${line}; exit $LASTEXITCODE`],
+  ],
 }
 
 /** Runs one hook line through `shell` from a fresh plugin root and returns the probe's report. */
@@ -87,7 +90,11 @@ function envWithout(...names) {
   return env
 }
 
-const PROBE_REPORT = { node: process.execPath, args: ["hook", "pre-tool-use"], input: '{"hook_event_name":"PreToolUse"}' }
+const PROBE_REPORT = {
+  node: process.execPath,
+  args: ["hook", "pre-tool-use"],
+  input: '{"hook_event_name":"PreToolUse"}',
+}
 const windowsOnly = { skip: process.platform !== "win32" }
 
 for (const name of ROOT_NAMES) {
@@ -104,37 +111,52 @@ for (const name of ROOT_NAMES) {
 }
 
 // A config.toml Node path in single quotes (the natural TOML form for a Windows path) is read, not skipped.
-test("#given NODE_REPL_NODE_PATH in single quotes in config.toml #when a hook runs #then that Node starts it", windowsOnly, async () => {
-  const report = await dispatch({
-    env: envWithout("NODE_REPL_NODE_PATH"),
-    setup: async (parent) => {
-      const codexHome = join(parent, "codex home")
-      await mkdir(codexHome, { recursive: true })
-      await writeFile(join(codexHome, "config.toml"), `NODE_REPL_NODE_PATH = '${process.execPath}'\n`)
-      return { CODEX_HOME: codexHome }
-    },
-  })
-  assert.equal(report.node, process.execPath)
-})
+test(
+  "#given NODE_REPL_NODE_PATH in single quotes in config.toml #when a hook runs #then that Node starts it",
+  windowsOnly,
+  async () => {
+    const report = await dispatch({
+      env: envWithout("NODE_REPL_NODE_PATH"),
+      setup: async (parent) => {
+        const codexHome = join(parent, "codex home")
+        await mkdir(codexHome, { recursive: true })
+        await writeFile(join(codexHome, "config.toml"), `NODE_REPL_NODE_PATH = '${process.execPath}'\n`)
+        return { CODEX_HOME: codexHome }
+      },
+    })
+    assert.equal(report.node, process.execPath)
+  },
+)
 
 // A directory is not a Node: the lookup moves on to the next source instead of failing at the launch.
-test("#given NODE_REPL_NODE_PATH naming a directory #when a hook runs #then the next source's Node starts it", windowsOnly, async () => {
-  const report = await dispatch({
-    env: envWithout("NODE_REPL_NODE_PATH"),
-    setup: async (parent) => {
-      const codexHome = join(parent, "codex home")
-      await mkdir(join(codexHome, "not node.exe"), { recursive: true })
-      await writeFile(join(codexHome, "config.toml"), `NODE_REPL_NODE_PATH = "${process.execPath.replaceAll("\\", "\\\\")}"\n`)
-      return { CODEX_HOME: codexHome, NODE_REPL_NODE_PATH: join(codexHome, "not node.exe") }
-    },
-  })
-  assert.equal(report.node, process.execPath)
-})
+test(
+  "#given NODE_REPL_NODE_PATH naming a directory #when a hook runs #then the next source's Node starts it",
+  windowsOnly,
+  async () => {
+    const report = await dispatch({
+      env: envWithout("NODE_REPL_NODE_PATH"),
+      setup: async (parent) => {
+        const codexHome = join(parent, "codex home")
+        await mkdir(join(codexHome, "not node.exe"), { recursive: true })
+        await writeFile(
+          join(codexHome, "config.toml"),
+          `NODE_REPL_NODE_PATH = "${process.execPath.replaceAll("\\", "\\\\")}"\n`,
+        )
+        return { CODEX_HOME: codexHome, NODE_REPL_NODE_PATH: join(codexHome, "not node.exe") }
+      },
+    })
+    assert.equal(report.node, process.execPath)
+  },
+)
 
 // The file ships with LF endings from npm and may be checked out with CRLF; it has no labels, so both run the same.
 for (const endings of ["lf", "crlf"]) {
-  test(`#given node-dispatch.cmd with ${endings} line endings #when a hook runs #then it dispatches`, windowsOnly, async () => {
-    const report = await dispatch({ endings, env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath } })
-    assert.deepEqual(report, PROBE_REPORT)
-  })
+  test(
+    `#given node-dispatch.cmd with ${endings} line endings #when a hook runs #then it dispatches`,
+    windowsOnly,
+    async () => {
+      const report = await dispatch({ endings, env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath } })
+      assert.deepEqual(report, PROBE_REPORT)
+    },
+  )
 }
