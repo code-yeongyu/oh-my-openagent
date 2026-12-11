@@ -121,10 +121,6 @@ export function withOtlpTransport(posthog: TelemetryTransport, input: OtlpLegOpt
     hold(message)
     if (now() >= retryAt) void start(message)
   }
-  const ackByPostHog = async (message: TelemetryCaptureMessage): Promise<void> => {
-    if (posthog.captureImmediate === undefined) throw new Error("PostHog immediate capture is unavailable")
-    await posthog.captureImmediate(message)
-  }
   const finish = async (method: "flush" | "shutdown"): Promise<void> => {
     reportOverflow()
     const [posthogResult] = await Promise.allSettled([
@@ -150,7 +146,8 @@ export function withOtlpTransport(posthog: TelemetryTransport, input: OtlpLegOpt
     },
     async captureImmediate(message) {
       const leg = carries(message) ? await start(message) : undefined
-      if (leg?.captureImmediate === undefined) return ackByPostHog(message)
+      if (leg?.captureImmediate === undefined || !carries(message))
+        throw new Error("Collector acknowledgement unavailable; the pending event stays for a later run")
       posthog.capture(message)
       await leg.captureImmediate(message)
     },

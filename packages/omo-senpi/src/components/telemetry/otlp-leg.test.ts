@@ -81,14 +81,29 @@ describe("the collector leg", () => {
     await leg.shutdown()
   })
 
-  test("#given the loader refuses the leg (null) #when session_summary is acknowledged #then PostHog's answer is the ack", async () => {
+  test("#given the loader refuses the leg (null) #when session_summary needs an ack #then it remains pending without a direct send", async () => {
     const posthog = recorder()
     const leg = withOtlpTransport(posthog.transport, { loadOtlp: async () => null })
     const summary = event(0, "session_summary")
 
-    await leg.captureImmediate?.(summary)
+    await expect(leg.captureImmediate?.(summary)).rejects.toThrow("Collector acknowledgement unavailable")
+    expect(posthog.acked).toEqual([])
+    expect(posthog.captured).toEqual([])
+    await leg.shutdown()
+  })
 
-    expect(posthog.acked).toEqual([summary])
+  test("withdrawing consent while the collector starts prevents an immediate send to either transport", async () => {
+    const posthog = recorder()
+    const collector = recorder()
+    const loaded = gate<TelemetryTransport>()
+    let allowed = true
+    const leg = withOtlpTransport(posthog.transport, { loadOtlp: () => loaded.opened, consent: () => allowed })
+    const result = leg.captureImmediate?.(event(0, "session_summary"))
+    allowed = false
+    loaded.open(collector.transport)
+    await expect(result).rejects.toThrow("Collector acknowledgement unavailable")
+    expect(collector.acked).toEqual([])
+    expect(posthog.captured).toEqual([])
     await leg.shutdown()
   })
 
