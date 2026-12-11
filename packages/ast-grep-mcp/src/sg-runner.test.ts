@@ -87,7 +87,9 @@ function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 4_000): 
   })
 }
 
-function waitForFile(directory: string, filename: string, timeoutMs = 2_000): Promise<void> {
+// A circuit breaker, not a schedule: every caller registers before it spawns the child, so a ready marker is seen
+// as soon as it is written. A loaded Windows runner took over 2 s to start the child (run 48822977113, #16580).
+function waitForFile(directory: string, filename: string, timeoutMs = 20_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const path = join(directory, filename)
     const watcher = watch(directory, () => {
@@ -391,11 +393,13 @@ describe("bounded sg NDJSON runner", () => {
       const { directory, executable, fixture } = fixtureRunner()
       const marker = join(directory, "windows-timeout-child")
       const ready = waitForFile(directory, "windows-timeout-child.ready")
+      // The whole-call budget runs from spawn, so it must outlast the child's start-up or the runner kills the child
+      // before it is hung: a quiet Windows runner starts it in about 1 s, a loaded one took over 1 s (#16580).
       const running = spawnSgRunner({
         sgPath: executable,
         args: [fixture, "hang", marker],
         workdir: directory,
-        timeoutMs: 1_000,
+        timeoutMs: 5_000,
       })
       const outcome = running.then(
         (value) => ({ status: "resolved" as const, value }),
@@ -403,7 +407,7 @@ describe("bounded sg NDJSON runner", () => {
       )
       await ready
 
-      expect(await withTimeout(outcome, "Windows timed-out child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "Windows timed-out child exit", 20_000)).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
@@ -411,6 +415,6 @@ describe("bounded sg NDJSON runner", () => {
       const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
       expect(() => process.kill(pid, 0)).toThrow()
     },
-    4_000,
+    30_000,
   )
 })
