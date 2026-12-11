@@ -31,6 +31,8 @@ test("fixture changes bind both answers and effects, with no free case or crossi
     "legacy",
     "legacy",
     "legacy",
+    "legacy",
+    "legacy",
   ])
 })
 
