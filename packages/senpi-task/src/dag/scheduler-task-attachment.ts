@@ -83,18 +83,16 @@ export function attachTaskSettlement(context: SchedulerContext, nodeId: DagNodeI
   // Subscribe before waitFor can resolve: admission can yield while the completed child resumes.
   watchSelfResume(context, nodeId, taskId)
   const folded = deferredSignal()
-  const task: AttachedTask = {
-    nodeId,
-    selfResumed: false,
-    settled: context.taskManager.waitFor(taskId).then(
+  const task: AttachedTask = { nodeId, selfResumed: false, folded: folded.promise, resolveFolded: folded.resolve }
+  context.attachedTasks.set(nodeId, task)
+  context.settlements.attach(
+    task,
+    context.taskManager.waitFor(taskId).then(
       (record): AttachedTaskSettlement => ({ nodeId, kind: "record", record }),
       (error: unknown): AttachedTaskSettlement => ({ nodeId, kind: "error", error }),
     ),
-    folded: folded.promise,
-    resolveFolded: folded.resolve,
-  }
-  context.attachedTasks.set(nodeId, task)
-  context.resolveSettlementChanged()
+  )
+  context.settlements.changed()
   return task
 }
 
@@ -109,30 +107,25 @@ export async function watchRevivedInScheduler(
 
 export async function settleOne(context: SchedulerContext, residencyReleased?: Promise<void>): Promise<boolean> {
   if (context.infrastructureRetries.takeReady()) return true
-  // #7412: a foreign commit can land while no settle race is armed (repeatableSignal wake-ups are
+  // #7412: a foreign commit can land while no settle wait is armed (a settlement change is
   // edge-triggered); consuming the flag first keeps that wake level-triggered.
   if (context.foreignSettlement) {
     context.foreignSettlement = false
     return true
   }
-  // Own settlements are listed first and un-wrapped: when a child settles, its residency wake fires
-  // in the same tick, and the fold must win so the dependents it unblocks join the next admission
-  // batch.
-  const settled = await Promise.race([
-    ...[...context.attachedTasks.values()].map((entry) => entry.settled),
-    ...(residencyReleased === undefined ? [] : [residencyReleased.then(() => null)]),
-    context.settlementChanged().then(() => null),
-    context.cancellationRequested.then(() => undefined),
-  ])
-  if (settled === null) return true
-  if (settled === undefined || context.suspended || context.cancellationStarted) return false
-  foldSettlement(context, settled)
+  // Own settlements are taken first (`SettlementMailbox`): when a child settles, its residency wake
+  // fires in the same tick, and the fold must win so the dependents it unblocks join the next
+  // admission batch.
+  const wake = await context.settlements.next({
+    changed: true,
+    cancelled: true,
+    ...(residencyReleased === undefined ? {} : { residency: residencyReleased }),
+  })
+  if (wake.kind === "cancelled") return false
+  if (wake.kind !== "settled") return true
+  if (context.suspended || context.cancellationStarted) return false
+  foldSettlement(context, wake.settled)
   return true
-}
-
-// Pending forever while nothing is attached, which is what every caller's race wants.
-export function nextOwnSettlement(context: SchedulerContext): Promise<AttachedTaskSettlement> {
-  return Promise.race([...context.attachedTasks.values()].map((entry) => entry.settled))
 }
 
 export function foldSettlement(context: SchedulerContext, settled: AttachedTaskSettlement): void {
