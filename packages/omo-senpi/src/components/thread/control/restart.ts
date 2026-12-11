@@ -51,7 +51,7 @@ export async function restartThread(
 ): Promise<ThreadToolResult> {
   const located = await locateControl(options, current, value.thread, value.all_scope, context.callerId)
   if (located.kind === "error") return located.result
-  if (located.kind === "not_live") return notLiveAnswer("control", located)
+  if (located.kind === "ended") return notLiveAnswer("control", located)
   const { control } = located
   const thread = control.thread_id
   const session = control.device === undefined ? targetSession(current, thread) : undefined
