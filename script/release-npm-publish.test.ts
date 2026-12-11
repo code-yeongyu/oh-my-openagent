@@ -67,6 +67,12 @@ describe("publish.yml npm publish steps", () => {
 })
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("release_npm_publish", () => {
+  test("#given npm publishes #when publishing #then it publishes once", () => {
+    const result = publish(["ok"])
+    expect(result.status, result.text).toBe(0)
+    expect(result.calls).toHaveLength(1)
+  })
+
   test("#given the transparency log fails twice #when publishing #then the third attempt publishes with provenance", () => {
     const result = publish(["tlog", "tlog", "ok"])
     expect(result.status, result.text).toBe(0)
