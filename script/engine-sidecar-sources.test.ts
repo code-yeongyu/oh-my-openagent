@@ -461,3 +461,15 @@ describe("sidecar parity set", () => {
     }
   }, 60_000)
 })
+
+describe("the imagegen skill ships beside every release binary (senpi#8545)", () => {
+  test("#given each release target #when its sidecar payload is resolved #then skill/SKILL.md is in it, copied from the installed engine", () => {
+    const engineSkill = installedSenpiRequire.resolve("./dist/core/extensions/builtin/imagegen/skill/SKILL.md")
+    const source = engineSidecarSources().find((entry) => entry.to === "skill")
+    expect(source?.required).toBe(true)
+    expect(readFileSync(join(source?.from ?? "", "SKILL.md"), "utf8")).toBe(readFileSync(engineSkill, "utf8"))
+    for (const target of RELEASE_BINARY_TARGETS) {
+      expect(resolveExpectedSidecarRelPaths(target)).toContain("skill/SKILL.md")
+    }
+  })
+})
