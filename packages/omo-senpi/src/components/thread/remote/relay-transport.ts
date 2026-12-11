@@ -25,6 +25,7 @@ import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSu
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
 import { BUSY_DEVICE, chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import { ROUTE_UNLISTED, undispatched } from "./undispatched"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -80,20 +81,6 @@ const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
   "unsupported_command",
   "method_unknown",
 ])
-
-const ROUTE_UNLISTED = "route_unlisted"
-
-// #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
-// session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device. A busy device answers `overloaded` (#14938).
-const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
-
-const undispatched = (result: SendOutcome): boolean =>
-  result.kind === "error" &&
-  (result.error.code === "overloaded" ||
-    result.error.code === "host_unavailable" ||
-    result.error.code === "not_resumable") &&
-  UNDISPATCHED.has(String(result.error.details?.["reason"]))
 
 /** #15004: a thread b's engine may still run, which b's host did not route just now (a host too busy to route it). */
 const busyHost = (device: string, thread: string): Failure =>
