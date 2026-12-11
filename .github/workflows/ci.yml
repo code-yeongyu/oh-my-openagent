@@ -1955,6 +1955,12 @@ jobs:
           OMO_BUILD_PROFILE: omo-native
         run: bun run build
 
+      # omo-native ships bin/, including the generated bin/lib/service-auth.generated.js that bin/omo.js imports; feature
+      # PRs do not commit generated outputs (#9903), so build them before packing.
+      - name: Build generated outputs
+        if: needs.ci-mode.outputs.run_heavy == 'true'
+        run: bun script/build-generated.ts
+
       - name: Build omo-native
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run build:omo-native

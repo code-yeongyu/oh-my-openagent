@@ -67,11 +67,15 @@ describe("generated bundle list", () => {
     expect(buildGenerated).toBeLessThan(buildNative)
   })
 
-  // Pinned against what the release workflow runs: each generator in RELEASE_GENERATORS is invoked by publish.yml
-  // directly, through its package.json script, or through script/build-generated.ts, which runs the whole table.
+  // Pinned against what the release workflow runs: each generator in RELEASE_GENERATORS is invoked by publish.yml or a
+  // script it sources, directly, through its package.json script, or through script/build-generated.ts, which runs the
+  // whole table.
   test("#given the release generator table #when compared with publish.yml #then the release workflow runs every generator in it", () => {
     // given
-    const publish = readFileSync(`${repositoryRoot}.github/workflows/publish.yml`, "utf8")
+    // publish.yml sources the release-state stamp procedure (.github/scripts/release-state-stamp.sh), which runs the generators.
+    const workflow = readFileSync(`${repositoryRoot}.github/workflows/publish.yml`, "utf8")
+    const sourced = [...new Set(workflow.match(/\.github\/scripts\/[\w.-]+\.sh/g) ?? [])]
+    const publish = [workflow, ...sourced.map((path) => readFileSync(`${repositoryRoot}${path}`, "utf8"))].join("\n")
     const scripts: Record<string, string> = JSON.parse(readFileSync(`${repositoryRoot}package.json`, "utf8")).scripts
 
     // when
