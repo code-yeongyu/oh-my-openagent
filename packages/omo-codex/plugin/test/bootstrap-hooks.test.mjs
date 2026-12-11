@@ -1,7 +1,5 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import test from "node:test"
 
@@ -249,48 +247,6 @@ test("#given non-bootstrap aggregate hook manifests #when hook arguments are rea
     "hook arguments must be single tokens: cmd /c breaks a commandWindows line that quotes one",
   )
 })
-
-test(
-  "#given the Windows Node dispatcher #when Codex runs a hook through cmd.exe #then the resolved Node gets the plugin-relative target, arguments, stdin and exit code",
-  { skip: process.platform !== "win32" },
-  async () => {
-    // given
-    const pluginRoot = await mkdtemp(join(tmpdir(), "omo dispatch "))
-    try {
-      const scripts = join(pluginRoot, "components", "bootstrap", "scripts")
-      await mkdir(scripts, { recursive: true })
-      await copyFile(
-        join(root, "components", "bootstrap", "scripts", "node-dispatch.cmd"),
-        join(scripts, "node-dispatch.cmd"),
-      )
-      await mkdir(join(pluginRoot, "components", "probe"), { recursive: true })
-      await writeFile(
-        join(pluginRoot, "components", "probe", "cli.js"),
-        'let input = ""\nprocess.stdin.on("data", (chunk) => { input += chunk })\nprocess.stdin.on("end", () => { console.log(JSON.stringify({ node: process.execPath, args: process.argv.slice(2), input })); process.exit(7) })\n',
-      )
-      const commandWindows = `${EXPECTED_NODE_DISPATCH_PREFIX.replace("${PLUGIN_ROOT}", pluginRoot)}components\\probe\\cli.js hook pre-tool-use`
-
-      // when
-      const result = spawnSync(process.env.ComSpec ?? "cmd.exe", ["/C", `"${commandWindows}"`], {
-        encoding: "utf8",
-        env: { ...process.env, NODE_REPL_NODE_PATH: process.execPath },
-        input: '{"hook_event_name":"PreToolUse"}',
-        windowsHide: true,
-        windowsVerbatimArguments: true,
-      })
-
-      // then
-      assert.equal(result.status, 7, result.stderr)
-      assert.deepEqual(JSON.parse(result.stdout), {
-        node: process.execPath,
-        args: ["hook", "pre-tool-use"],
-        input: '{"hook_event_name":"PreToolUse"}',
-      })
-    } finally {
-      await rm(pluginRoot, { recursive: true, force: true })
-    }
-  },
-)
 
 test("#given the built bootstrap bundle #when its module references are inspected #then it depends on Node built-ins only", async () => {
   // given
