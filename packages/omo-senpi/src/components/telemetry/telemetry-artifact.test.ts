@@ -192,7 +192,9 @@ describe("telemetry schema artifacts", () => {
     expect(SENPI.events["omo.category_config"]?.["omo.custom_category_count"]?.posthog_name).toBe("user_category_count")
     expect(SENPI.events["omo.turn_completed"]?.["omo.cost.usd_1e4"]?.posthog_name).toBe("cost_1e4")
     expect(SENPI.events["omo.daily_active"]).not.toHaveProperty(["omo.reason"])
-    expect(SENPI.events["omo.session_started"]?.["omo.providers"]).toMatchObject({ list: { counted: false, max_items: 64 } })
+    expect(SENPI.events["omo.session_started"]?.["omo.providers"]).toMatchObject({
+      list: { counted: false, max_items: 64 },
+    })
     expect(SENPI.events["omo.session_started"]?.["omo.connected_account_count"]).toMatchObject({
       list: { counted: true, max_items: 64 },
     })

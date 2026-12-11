@@ -149,7 +149,10 @@ export type TelemetryArtifact = {
   readonly values: Readonly<Record<string, ValueTable>>
   readonly resource_projections: Record<string, Record<string, string>>
   readonly derived_properties: Record<string, Record<string, { readonly from: string; readonly divide_by: number }>>
-  readonly joined_properties: Record<string, Record<string, { readonly from: readonly string[]; readonly separator: ":" }>>
+  readonly joined_properties: Record<
+    string,
+    Record<string, { readonly from: readonly string[]; readonly separator: ":" }>
+  >
   readonly sha256: string
 }
 

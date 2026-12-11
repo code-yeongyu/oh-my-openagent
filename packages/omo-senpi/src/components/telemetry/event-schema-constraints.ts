@@ -96,7 +96,8 @@ const MODEL_ID: PropertyConstraint = { values: [...ALL_KNOWN_MODEL_IDS, "custom"
  */
 export const OTEL_EXCLUDED_PROPERTIES: Readonly<Record<string, string>> = {
   timezone: "an IANA zone name; the wire carries utc_offset_minutes instead (#15976)",
-  non_eval_wave_size_histogram: "an encoded histogram string; the wire carries its eight buckets as integers, which the relay joins back (#15976)",
+  non_eval_wave_size_histogram:
+    "an encoded histogram string; the wire carries its eight buckets as integers, which the relay joins back (#15976)",
 }
 
 /**
