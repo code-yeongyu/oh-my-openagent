@@ -52,15 +52,22 @@ export function allowedProvidersForSession(sessionID: string): readonly string[]
  * The one enforcement point (omo#10378): OpenCode runs `chat.params` before every model request of every session, so a
  * delegated child's first prompt, `task_id` continuation, runtime-fallback retry, model-fallback switch and background
  * retry all pass here, and each is held to the list read now. A refusal throws, which fails the request before it is
- * sent. A session whose parent cannot be read is refused too while the allowlist is set.
+ * sent. A session whose parent cannot be read is refused too while the allowlist is set. The list is read only for a
+ * delegated child (or a session whose parent cannot be read).
  */
 export async function assertDispatchAllowed(
   client: Parameters<typeof resolveDelegatingParent>[0],
   dispatch: { readonly sessionID: string; readonly providerID: string; readonly modelID: string },
 ): Promise<void> {
+  // The parent link is cached per session, so a root session's requests stop here without reading the config files.
+  const parent = await resolveDelegatingParent(client, dispatch.sessionID).then(
+    (link): { readonly ok: true; readonly link: string | null } => ({ ok: true, link }),
+    (error: unknown) => ({ ok: false as const, error }),
+  )
+  if (parent.ok && parent.link === null) return
   const allowed = readAllowedProviders()
   if (allowed === undefined) return
-  if ((await resolveDelegatingParent(client, dispatch.sessionID)) === null) return
+  if (!parent.ok) throw parent.error
   const selector = `${dispatch.providerID}/${dispatch.modelID}`
   if (disallowedProvider(selector, allowed) !== undefined) throw new Error(allowedProvidersRefusal(selector, allowed))
 }
