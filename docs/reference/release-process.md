@@ -34,6 +34,18 @@ After the release, `land-release-state` rebuilds the stamp on the current `dev` 
 
 The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta; otherwise it requires successful CI at the stamp SHA.
 
+## Beta channel and promotion
+
+Every `ci.yml` push run on `dev` that ends green starts `publish.yml` with `channel=beta` and `source_sha` set to that commit (job `beta-from-green-dev`). A beta is an ordinary pinned release whose version is the next unused `X.Y.Z` (the highest stable version ever published, plus one), published on the `beta` dist-tag of every package. It stands on the green push run that triggered it and dispatches no CI of its own. It takes no Latest badge and does not move `master`. Betas share one concurrency group: one runs, and only the newest green commit waits behind it. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
+
+Promote a beta to stable with one dispatch; nothing is rebuilt:
+
+```bash
+gh workflow run publish.yml --ref dev -f promote_version=X.Y.Z
+```
+
+`promote` moves every package's `latest` tag to `X.Y.Z` with `npm-dist-tag-move.sh` (admin or maintain only), which reads every moved tag back. `promote-installer` then moves the installer `latest` channel, and `promote-finish` gives `vX.Y.Z` the Latest badge, mirrors it to `master` and dispatches its announcement.
+
 ## Platform validation
 
 Pull requests run Linux only unless they touch platform-sensitive code (#16456); every push to `dev` runs the full matrix (Linux, macOS, Windows). A pinned release (`source_sha`) dispatches its own full-matrix `ci.yml` run on the pin and judges only that run (or a green push run at the pin) against the release proof contract. There is no waiver: a red push run means fixing or reverting the change on `dev`, then releasing a green commit.

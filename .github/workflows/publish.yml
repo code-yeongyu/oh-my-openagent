@@ -1,9 +1,26 @@
 name: publish
-run-name: "${{ format('release {0}{1}{2}', inputs.version || inputs.bump, inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
+run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
+  # #16562: every dev commit whose CI is green becomes a beta (job beta-from-green-dev).
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [dev]
   workflow_dispatch:
     inputs:
+      channel:
+        description: "stable publishes on latest; beta publishes the same X.Y.Z build on beta, to be promoted later with promote_version."
+        required: false
+        type: choice
+        default: stable
+        options:
+          - stable
+          - beta
+      promote_version:
+        description: "Promote the published beta X.Y.Z to latest: move every package's latest dist-tag (read back), the installer channel, the Latest badge and master. Builds nothing."
+        required: false
+        type: string
       bump:
         description: "Bump major, minor, or patch"
         required: true
@@ -92,7 +109,9 @@ on:
         type: string
         default: ""
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+# Betas share one group: one runs, the newest green commit waits, older pending ones are dropped. Stable releases and
+# promotions keep their own group, so a beta never replaces them.
+concurrency: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_run' && 'trigger' || inputs.promote_version && 'promote' || inputs.channel || 'stable' }}
 
 permissions:
   contents: write
@@ -100,6 +119,43 @@ permissions:
   actions: write
 
 jobs:
+  # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
+  # release (#14818), so a later merge cannot fail it, and gate-reuse stands on this green push run instead of a new CI run.
+  beta-from-green-dev:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dispatch the beta release
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh workflow run publish.yml --ref dev -f channel=beta -f bump=patch -f "source_sha=${HEAD_SHA}"
+          echo "Beta release dispatched for ${HEAD_SHA}."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Beta trigger
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Dispatches a pinned beta release (channel=beta) of the green dev commit.
+          JOB_SUMMARY_NEXT: If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   # A pinned release owns the CI run its gate waits on (#15094). ci.yml keeps only the newest pending dev push run, so
   # a later merge could cancel the pin's push run while it waits; a run dispatched on its own ref is alone in its
   # concurrency group. The source is admitted (read-only) before anything is written or dispatched. The ref name
@@ -107,7 +163,7 @@ jobs:
   # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
   # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
   pin-ci:
-    if: inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == '' && inputs.channel != 'beta' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -198,7 +254,7 @@ jobs:
   gate-reuse:
     needs: [pin-ci]
     # pin-ci is skipped for every release that is not a pinned parent run; that must not skip this gate.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.promote_version == '' }}
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9932.
     runs-on: ubuntu-24.04
     outputs:
@@ -807,6 +863,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   release-metadata:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9934.
     runs-on: ubuntu-24.04
     outputs:
@@ -831,6 +888,7 @@ jobs:
         env:
           RAW_VERSION: ${{ inputs.version }}
           BUMP: ${{ inputs.bump }}
+          CHANNEL: ${{ inputs.channel }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
         run: |
@@ -849,8 +907,9 @@ jobs:
 
           VERSION="$RAW_VERSION"
           if [ -z "$VERSION" ]; then
-            PREV=$(curl -s https://registry.npmjs.org/oh-my-opencode/latest | jq -r '.version // "0.0.0"')
-            BASE="${PREV%%-*}"
+            # Betas publish stable-shaped X.Y.Z on the beta tag (#16562), so the next number follows the highest stable
+            # version ever published, not the latest tag.
+            BASE=$(npm view oh-my-opencode versions --json | jq -r '[.[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(split(".") | map(tonumber)) // "0.0.0"')
             IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
             case "$BUMP" in
               major) VERSION="$((MAJOR+1)).0.0" ;;
@@ -863,6 +922,11 @@ jobs:
           METADATA=$(node script/release-version.mjs "$VERSION")
           printf '%s\n' "$METADATA" >> "$GITHUB_OUTPUT"
           DIST_TAG=$(printf '%s\n' "$METADATA" | awk -F= '$1 == "dist_tag" { print $2 }')
+          if [ "${CHANNEL:-stable}" = beta ]; then
+            [ -z "$DIST_TAG" ] || { echo "::error::A beta is a stable-shaped X.Y.Z so promotion can move latest to it; got ${VERSION}."; exit 1; }
+            DIST_TAG=beta
+            echo "dist_tag=beta" >> "$GITHUB_OUTPUT"
+          fi
 
           LAZYCODEX_COMPARE_TAG="${DIST_TAG:-latest}"
           PREVIOUS_LAZYCODEX_VERSION=$(npm view "lazycodex-ai@${LAZYCODEX_COMPARE_TAG}" version 2>/dev/null || true)
@@ -873,11 +937,15 @@ jobs:
         id: omo-ai
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           # The channel follows the version: a prerelease X.Y.Z-<suffix> ships as X.Y.Z-0.<suffix> on the
           # beta dist-tag, a stable X.Y.Z ships as exactly X.Y.Z on latest, so a bare `bun add -g omo-ai`
           # resolves the stable release.
-          if [[ "$VERSION" == *"-"* ]]; then
+          if [ "${CHANNEL:-stable}" = beta ]; then
+            OMO_AI_VERSION="${VERSION}"
+            OMO_AI_DIST_TAG=beta
+          elif [[ "$VERSION" == *"-"* ]]; then
             OMO_AI_VERSION="${VERSION/-/-0.}"
             OMO_AI_DIST_TAG=beta
           else
@@ -1393,6 +1461,7 @@ jobs:
           INDEPENDENT_CI_REQUIRED: ${{ needs.verify-exact-pinned-stamp.outputs.independent_ci_required }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           SOURCE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id }}
+          CHANNEL: ${{ inputs.channel || 'stable' }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           BUMP: ${{ inputs.bump }}
@@ -1455,6 +1524,14 @@ jobs:
               yq '.on.workflow_dispatch.inputs | has("source_sha")' -)"
             if [ "$accepts_pin" = true ]; then
               source_args+=(-f "source_sha=${SOURCE_SHA}")
+            fi
+            accepts_channel="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
+              yq '.on.workflow_dispatch.inputs | has("channel")' -)"
+            if [ "$accepts_channel" = true ]; then
+              source_args+=(-f "channel=${CHANNEL:-stable}")
+            elif [ "${CHANNEL:-stable}" = beta ]; then
+              echo "::error::The stamp's publish.yml has no channel input, so its child would publish this beta on latest."
+              exit 1
             fi
             # The child revalidates the parent's own CI run for the pin; without it, it would need a green push.
             accepts_run="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
@@ -2232,6 +2309,7 @@ jobs:
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
+          CHANNEL: ${{ inputs.channel }}
           RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -2250,6 +2328,8 @@ jobs:
           fi
 
           LATEST_FLAG="$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
+          # A beta (#16562) takes the badge only when it is promoted (promote-finish).
+          if [ "${CHANNEL:-stable}" = beta ]; then LATEST_FLAG=--latest=false; fi
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
             echo "created=false" >> "$GITHUB_OUTPUT"
             if [ -z "$DIST_TAG" ]; then
@@ -2390,7 +2470,7 @@ jobs:
         # Fast-forward only: master always trails the new tag (releases move
         # forward on dev), so the direct refspec push is a clean FF and satisfies
         # the branch ruleset's non_fast_forward rule without needing a bypass.
-        if: inputs.lazycodex_only != true
+        if: inputs.lazycodex_only != true && inputs.channel != 'beta'
         continue-on-error: true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -3224,4 +3304,132 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Runs the full ci.yml matrix on hotfix/v<version> after the publish and files an issue when it is red; never gates the published release.
           JOB_SUMMARY_NEXT: "Judge the filed issue; roll latest back if the release is broken, else close it with the reason."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # #16562: promotion of a published beta to latest. Nothing is built: every package's latest dist-tag moves to the beta's
+  # exact version through the same checked move npm-dist-tag-rollback.yml uses, which reads every moved tag back.
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version != '' && github.repository == 'code-yeongyu/oh-my-openagent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Move latest to the beta and read it back
+        id: move
+        env:
+          VERSION: ${{ inputs.promote_version }}
+          DIST_TAG: latest
+          CONFIRM: ${{ inputs.promote_version }}
+          REASON: promote beta v${{ inputs.promote_version }} to latest (#16562)
+          MOVE_BETA: "false"
+          INSTALLER_CHANNEL: "false"
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REPOSITORY: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+        run: bash .github/scripts/npm-dist-tag-move.sh
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Promotion - latest dist-tag
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Moves every package's latest dist-tag to the beta's version and reads each one back.
+          JOB_SUMMARY_NEXT: The table above names any package that did not move; dispatch the same promotion again.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  promote-installer:
+    needs: [promote]
+    if: inputs.promote_version != ''
+    uses: ./.github/workflows/installer-mirror.yml
+    with:
+      tag: v${{ inputs.promote_version }}
+      channel: latest
+    secrets: inherit
+
+  promote-finish:
+    needs: [promote, promote-installer]
+    if: inputs.promote_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+
+      - name: Give the promoted release the Latest badge, mirror it to master and announce it
+        env:
+          VERSION: ${{ inputs.promote_version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release edit "v${VERSION}" --latest
+          git fetch --force --tags
+          git push origin "v${VERSION}^{commit}:refs/heads/master"
+          gh workflow run release-announce.yml -f "tag=v${VERSION}" -f dry_run=false
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Promotion - release
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Gives the promoted release the Latest badge, mirrors it to master and dispatches its announcement.
+          JOB_SUMMARY_NEXT: Rerun this job; npm latest already moved.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # #16562: a red beta alerts once; the next green beta closes the alert. Parent and child runs both report.
+  beta-alert:
+    needs: [release-metadata, prepare-release-state, release]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && (inputs.prepared_release_sha != '' || failure())
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Open or close the beta alert
+        id: alert
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ (needs.release.result == 'success' && 'success') || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          title="Beta publish is red"
+          open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
+          if [ "$OUTCOME" = success ]; then
+            [ -z "$open" ] || gh issue close "$open" --comment "Green again: ${RUN_URL} published a beta of ${SHA}."
+          elif [ -z "$open" ]; then
+            gh issue create --title "$title" --body "The beta publish of ${SHA} failed: ${RUN_URL}. The next green dev commit retries; this issue closes when one publishes."
+          fi
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Beta alert
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Opens one alert issue for a red beta, closes it on the next green one.
+          JOB_SUMMARY_NEXT: Read the run linked in the alert issue.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

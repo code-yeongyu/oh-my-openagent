@@ -63,7 +63,7 @@ export interface PreTagWriter {
  */
 export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   "prepare-release-state": {
-    reason: "pushes the release-state branch and opens its PR on the parent run only; a child run's generation sets needs_push=false",
+    reason: "pushes the stamp's release/v<version> branch on the parent run only (#14818); a child run's generation sets needs_push=false",
     guard: "steps.prepare.outputs.needs_push == 'true'",
   },
   "dispatch-provenance-safe-publish": {
@@ -73,6 +73,22 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   "pin-ci": {
     reason: "creates this attempt's refs/heads/release-ci/<sha>-<run>-<attempt> at the pinned source and dispatches ci.yml on it, so the gate waits on a run no dev merge can cancel (#15094); it publishes nothing",
     guard: "inputs.prepared_release_sha == ''",
+  },
+  "beta-from-green-dev": {
+    reason: "runs only for a green ci.yml push run on dev and dispatches a pinned beta release of that commit; it publishes nothing itself (#16562)",
+    guard: "github.event_name == 'workflow_run'",
+  },
+  promote: {
+    reason: "promotion of an already published and tagged beta: it moves the latest dist-tag to that version; nothing is built or tagged (#16562)",
+    guard: "inputs.promote_version != ''",
+  },
+  "promote-installer": {
+    reason: "moves the installer latest channel to the promoted, already mirrored tag (#16562)",
+    guard: "inputs.promote_version != ''",
+  },
+  "promote-finish": {
+    reason: "gives the promoted release the Latest badge, mirrors its existing tag to master and announces it (#16562)",
+    guard: "inputs.promote_version != ''",
   },
   "unpin-ci": {
     reason: "cancels the run and deletes the ref pin-ci created once gate-reuse is done; it publishes nothing",
@@ -87,6 +103,7 @@ const RUNNER_ACTIONS = /^(?:actions\/(?:checkout|setup-node|download-artifact|up
 const PUBLISH_FORMS: readonly RegExp[] = [
   /\b(?:npm|pnpm|bun|yarn)\s+(?:npm\s+)?publish\b/,
   /\bnpm\s+dist-tag\s+(?:add|rm)\b/,
+  /\.github\/scripts\/npm-dist-tag-move\.sh\b/,
   /\bgh\s+release\s+(?:create|upload|edit|delete)\b/,
   /\bgit\s+push\b/,
   /\bgh\s+pr\s+(?:create|merge|edit|close)\b/,
