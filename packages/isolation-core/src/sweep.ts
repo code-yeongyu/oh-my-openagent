@@ -1,5 +1,5 @@
 import { readdir, readFile, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { isBackendKind, type IsolationBackend } from "./backend"
 import { readOwnerLiveness, type OwnerProbe } from "./owner"
 import { processOwnerProbe } from "./process-identity"
@@ -8,6 +8,7 @@ export interface SweepOptions {
   readonly backends?: readonly IsolationBackend[]
   readonly probe?: OwnerProbe
   readonly now?: number
+  readonly keep?: ReadonlySet<string>
 }
 export interface SweepResult {
   readonly reclaimed: string[]
@@ -34,6 +35,10 @@ export async function sweepStaleIsolations(
       const path = join(root, entry.name)
       if (!entry.isDirectory()) {
         result.skipped.push({ path, reason: "not a directory" })
+        continue
+      }
+      if (options.keep?.has(resolve(path))) {
+        result.kept.push(path)
         continue
       }
       try {
