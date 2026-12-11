@@ -38,7 +38,8 @@ async function startOptedOut(
   const pi = new FakeExtensionAPI()
   let purged: Promise<void> = Promise.resolve()
   createOmoNativeTelemetryComponent({
-    env: { ...env, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
+    env: { ...env, HOME: root, USERPROFILE: root, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
+    accountHomeDir: root,
     stateDir: join(root, "omo-senpi", "omo-native"),
     isConfigEnabled: () => persisted,
     ...(isPidAlive === undefined ? {} : { isPidAlive }),
