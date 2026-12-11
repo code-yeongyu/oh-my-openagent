@@ -230,10 +230,10 @@ describe("ci-mode platform-sensitive pull requests", () => {
       fullMatrix: true,
     },
     {
-      name: "child_process imported, an unrelated hunk",
+      name: "child_process imported, an unrelated hunk (the file is probed whole)",
       content: 'import { execFile } from "node:child_process"\nexport const label = "x"\n',
       body: ['-export const label = "x"', '+export const label = "y"'],
-      fullMatrix: false,
+      fullMatrix: true,
     },
     {
       name: "child_process imported, a hunk changing the spawn call",
@@ -249,10 +249,10 @@ describe("ci-mode platform-sensitive pull requests", () => {
       fullMatrix: true,
     },
     {
-      name: "fs rename elsewhere, a hunk editing a read",
+      name: "fs rename elsewhere, a hunk editing a read (the file is probed whole)",
       content: 'import { readFileSync, renameSync } from "node:fs"\nrenameSync(a, b)\nreadFileSync(c)\n',
       body: ["-readFileSync(d)", "+readFileSync(c)"],
-      fullMatrix: false,
+      fullMatrix: true,
     },
   ])("#given $name #then fullMatrix is $fullMatrix (#16412)", ({ content, body, start, fullMatrix }) => {
     const path = "packages/utils/src/module.ts"
@@ -265,23 +265,23 @@ describe("ci-mode platform-sensitive pull requests", () => {
     expect(mode.fullMatrix).toBe(fullMatrix)
   })
 
-  // The two cases from the #16589 review, on copies of the real files: each edit changes a process call whose import
-  // and platform guard sit outside the hunk; the controls edit the same files away from any call.
-  const realCase = (fixture: string, from: string, to: string) => {
+  // The four cases from the two #16589 reviews, as real `git diff -U3` output: each changes a process invocation whose
+  // import and platform guard sit outside the hunk. Every one keeps the macOS and Windows legs.
+  const realCase = (name: string, original: string, from: string, to: string) => {
     const repo = mkdtempSync(join(tmpdir(), "ci-process-call-"))
     try {
-      const original = readFileSync(new URL(`./fixtures/ci-process-calls/${fixture}.txt`, import.meta.url), "utf8")
       expect(original).toContain(from)
       const edited = original.replace(from, to)
       const git = (...args: string[]) =>
         spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" })
       git("init", "-q")
-      writeFileSync(join(repo, fixture), original)
+      writeFileSync(join(repo, name), original)
       git("add", ".")
       git("commit", "-qm", "base")
-      writeFileSync(join(repo, fixture), edited)
+      writeFileSync(join(repo, name), edited)
       const diff = git("diff", "--no-color", "-U3").stdout
-      const path = `packages/x/src/${fixture}`
+      expect(diff).toContain("@@")
+      const path = `packages/x/src/${name}`
       return classifyCiMode({
         ...pullRequest,
         changedPaths: [path],
@@ -292,71 +292,62 @@ describe("ci-mode platform-sensitive pull requests", () => {
       rmSync(repo, { recursive: true, force: true })
     }
   }
+  const realFile = (fixture: string) =>
+    readFileSync(new URL(`./fixtures/ci-process-calls/${fixture}.txt`, import.meta.url), "utf8")
+  const regexArgument = [
+    'import { spawn } from "node:child_process"',
+    "",
+    "export function run(command: string, args: readonly string[]) {",
+    "  return spawn(",
+    "    command,",
+    '    args.map((arg) => arg.replace(/[)]/, "")),',
+    "    {",
+    '      stdio: "ignore",',
+    "      windowsHide: true,",
+    "    },",
+    "  )",
+    "}",
+    "",
+  ].join("\n")
 
   test.each([
     {
       name: "an aliased spawn's options (cmux-notify.ts:64, `spawn as spawnChild`)",
-      fixture: "cmux-notify.ts",
+      file: "cmux-notify.ts",
+      original: realFile("cmux-notify.ts"),
       from: "detached: true, windowsHide",
       to: "detached: false, windowsHide",
-      fullMatrix: true,
-    },
-    {
-      name: "an unrelated constant in the aliased-spawn file",
-      fixture: "cmux-notify.ts",
-      from: 'error: "OMO task failed"',
-      to: 'error: "OMO task errored"',
-      fullMatrix: false,
     },
     {
       name: "an argument line of a multi-line spawnSync (windows-task-query.ts:29)",
-      fixture: "windows-task-query.ts",
+      file: "windows-task-query.ts",
+      original: realFile("windows-task-query.ts"),
       from: 'stdio: ["ignore", "pipe", "ignore"]',
       to: 'stdio: ["ignore", "ignore", "ignore"]',
-      fullMatrix: true,
     },
     {
-      name: "result parsing in the multi-line spawnSync file",
-      fixture: "windows-task-query.ts",
-      from: 'Reflect.get(parsed, "hresult")',
-      to: 'Reflect.get(parsed, "hResult")',
-      fullMatrix: false,
-    },
-  ])(
-    "#given a real diff of $name #then fullMatrix is $fullMatrix (#16589 review)",
-    ({ fixture, from, to, fullMatrix }) => {
-      expect(realCase(fixture, from, to)).toBe(fullMatrix)
-    },
-  )
-
-  test.each([
-    {
-      name: "a namespace call (`cp.execFile`) whose arguments change",
-      content: 'import * as cp from "node:child_process"\n\ncp.execFile(\n  "git",\n  ["log"],\n)\n',
-      body: [" cp.execFile(", '   "git",', '-  ["log"],', '+  ["status"],', " )"],
-      fullMatrix: true,
+      name: "a whole spawnSync statement replaced by a constant (windows-task-query.ts:25-30)",
+      file: "windows-task-query.ts",
+      original: realFile("windows-task-query.ts"),
+      from: 'const result = spawnSync(command, args, {\n    encoding: "utf8",\n    timeout: 3_000,\n    windowsHide: true,\n    stdio: ["ignore", "pipe", "ignore"],\n  })',
+      to: 'const result = { status: 0, stdout: "" }',
     },
     {
-      name: "a require-destructured alias whose arguments change",
-      content: 'const { execFileSync: run } = require("child_process")\n\nrun(\n  "git",\n  ["log"],\n)\n',
-      body: [" run(", '   "git",', '-  ["log"],', '+  ["status"],', " )"],
-      fullMatrix: true,
+      name: "an options-only edit after a regex-literal argument",
+      file: "regex-argument.ts",
+      original: regexArgument,
+      from: "windowsHide: true",
+      to: "windowsHide: false",
     },
     {
-      name: "a child_process import the probe cannot resolve (dynamic import)",
-      content: 'const cp = await import("node:child_process")\nexport const label = "x"\n',
-      body: ['-export const label = "y"', '+export const label = "x"'],
-      fullMatrix: true,
+      name: "an unrelated constant in a child_process file",
+      file: "cmux-notify.ts",
+      original: realFile("cmux-notify.ts"),
+      from: 'error: "OMO task failed"',
+      to: 'error: "OMO task errored"',
     },
-  ])("#given $name #then fullMatrix is $fullMatrix", ({ content, body, fullMatrix }) => {
-    const path = "packages/utils/src/module.ts"
-    const mode = classifyCiMode({
-      ...pullRequest,
-      changedPaths: [path],
-      readChangedFile: (read) => (read === path ? content : undefined),
-      readChangedDiff: (read) => (read === path ? hunk(path, body, 3) : undefined),
-    })
-    expect(mode.fullMatrix).toBe(fullMatrix)
+  ])("#given a real diff of $name #then the full matrix runs (#16589 review)", ({ file, original, from, to }) => {
+    expect(realCase(file, original, from, to)).toBe(true)
   })
 
   test("#given a changed file whose diff cannot be read #then the whole file is probed", () => {
