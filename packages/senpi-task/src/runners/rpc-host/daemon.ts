@@ -28,7 +28,7 @@ import { daemonLaunchOptions, daemonLaunchProfileId } from "./launch-options"
 import { DAEMON_LAUNCH_SPEC_FILENAME, DaemonLaunchSpecError, readDaemonLaunchSpec } from "./launch-spec"
 import { shareDaemonEnsure } from "./daemon-single-flight"
 import { classifyEnsureFailure } from "./ensure-failure"
-import { ensureHostClaimingOwner } from "./owner-claim"
+import { ensureHostClaimingOwner, forgetOwnerClaimRefusal } from "./owner-claim"
 import { writeStartedShardSidecar } from "./shard-sidecar"
 import { log } from "@oh-my-opencode/utils"
 
@@ -67,10 +67,6 @@ interface DaemonCacheEntry {
 // socket on every task.
 const cached = new Map<string, DaemonCacheEntry>()
 
-export function daemonCacheSize(): number {
-  return cached.size
-}
-
 /**
  * Drop the cached ensure for `socket`: its host was seen gone, so the next ensure probes again
  * instead of vouching for a dead endpoint until the TTL runs out. With `instanceId`, an entry that
@@ -82,6 +78,7 @@ export function forgetTaskDaemon(socket: string, instanceId?: string): void {
   if (instanceId !== undefined && entry.hostInstanceId !== undefined && entry.hostInstanceId !== instanceId) return
   entry.cancelExpiry()
   cached.delete(socket)
+  forgetOwnerClaimRefusal(socket)
 }
 
 /**
@@ -107,7 +104,15 @@ export async function ensureTaskDaemon(input: EnsureTaskDaemonInput): Promise<En
   if (hit !== undefined && hit.expiresAt > now()) return hit.ensured
   if (hit !== undefined) forgetTaskDaemon(socket)
 
-  return shareDaemonEnsure(socket, () => ensureTaskDaemonOnce(input, socket, now))
+  return shareDaemonEnsure(socket, async () => {
+    try {
+      return await ensureTaskDaemonOnce(input, socket, now)
+    } catch (error) {
+      // A failed ensure never acquires a cache entry to own the refusal marker.
+      forgetOwnerClaimRefusal(socket)
+      throw error
+    }
+  })
 }
 
 async function ensureTaskDaemonOnce(

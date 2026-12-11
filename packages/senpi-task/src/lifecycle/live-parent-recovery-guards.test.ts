@@ -4,7 +4,7 @@ import { hostSession } from "./__fixtures__/host-session-fakes"
 import { cleanupProjects, readEvents, seedRecord } from "./__fixtures__/lifecycle-fakes"
 import { bounded, liveParentFixture, signal } from "./__fixtures__/live-parent-fakes"
 import { resolveContext } from "./context"
-import { expireSuspendedChild, stopRetryCount } from "./suspended-expiry"
+import { expireSuspendedChild, stopRetryLedger } from "./suspended-expiry"
 import { startLiveParentRecovery } from "./live-parent-recovery"
 
 const fixtures: ReturnType<typeof liveParentFixture>[] = []
@@ -114,7 +114,7 @@ describe("live-parent recovery review guards (#9799)", () => {
     f.dispose()
     const context = resolveContext(f.deps)
     const recovery = startLiveParentRecovery(context, undefined)
-    const baseline = stopRetryCount(context)
+    const retries = stopRetryLedger(context)
     f.state.stopConfirmed = false
     try {
       for (let index = 0; index < 4; index += 1) {
@@ -124,6 +124,7 @@ describe("live-parent recovery review guards (#9799)", () => {
         if (record === null) throw new Error("missing expiry fixture")
         await expireSuspendedChild(context, record, () => true)
         expect(f.store.load(id)?.killed).toBe(true)
+        expect(retries.get(id)?.token).toBe(f.store.load(id)?.residency_claim)
         f.store.transition(id, {
           type: "fail",
           timestamp: new Date(context.now()).toISOString(),
@@ -131,8 +132,8 @@ describe("live-parent recovery review guards (#9799)", () => {
         })
         recovery.scan()
         await Promise.resolve()
+        expect(retries.has(id)).toBe(false)
       }
-      expect(stopRetryCount(context)).toBe(baseline)
     } finally {
       recovery.dispose()
     }

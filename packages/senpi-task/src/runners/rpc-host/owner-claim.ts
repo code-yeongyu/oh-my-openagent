@@ -7,8 +7,8 @@ type EnsuredHost = Awaited<ReturnType<TaskDaemonHostPort["ensureHost"]>>
 
 const reportedSockets = new Set<string>()
 
-export function reportedSocketCount(): number {
-  return reportedSockets.size
+export function forgetOwnerClaimRefusal(socket: string): void {
+  reportedSockets.delete(socket)
 }
 
 /**
@@ -26,8 +26,7 @@ export async function ensureHostClaimingOwner(
     return await host.ensureHost(request)
   } catch (error) {
     if (!isOwnerClaimRefusal(error)) throw error
-    const first = !reportedSockets.has(request.socket)
-    if (first) {
+    if (!reportedSockets.has(request.socket)) {
       reportedSockets.add(request.socket)
       log("senpi-task host refused the owner claim; attaching without it", {
         socket: request.socket,
@@ -35,10 +34,6 @@ export async function ensureHostClaimingOwner(
       })
     }
     const { owner: _claimed, ...unowned } = request
-    try {
-      return await host.ensureHost(unowned)
-    } finally {
-      if (first) reportedSockets.delete(request.socket)
-    }
+    return host.ensureHost(unowned)
   }
 }

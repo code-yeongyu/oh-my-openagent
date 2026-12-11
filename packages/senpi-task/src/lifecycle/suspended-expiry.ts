@@ -10,11 +10,7 @@ import { recoveryFailureNotice } from "../completion/recovery-failure-notice"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 
 type StopRetry = { token: string; epoch: number; attempt: number; retryAt: number }
-const stopRetries = new WeakMap<LifecycleContext, Map<string, StopRetry>>()
-
-export function stopRetryCount(context: LifecycleContext): number {
-  return stopRetries.get(context)?.size ?? 0
-}
+const stopRetries = new WeakMap<LifecycleContext, StopRetryLedger>()
 
 function holdsStopRetry(context: LifecycleContext, record: TaskRecord | null, retry: StopRetry): boolean {
   return (
@@ -26,17 +22,27 @@ function holdsStopRetry(context: LifecycleContext, record: TaskRecord | null, re
   )
 }
 
-export function releaseObsoleteStopRetries(context: LifecycleContext, records: readonly TaskRecord[]): void {
-  const retries = stopRetries.get(context)
-  if (retries === undefined || retries.size === 0) return
-  const missing = new Set(retries.keys())
-  for (const record of records) {
-    const retry = retries.get(record.task_id)
-    if (retry === undefined) continue
-    missing.delete(record.task_id)
-    if (!holdsStopRetry(context, record, retry)) retries.delete(record.task_id)
+class StopRetryLedger extends Map<string, StopRetry> {
+  releaseObsolete(context: LifecycleContext, records: readonly TaskRecord[]): void {
+    if (this.size === 0) return
+    const missing = new Set(this.keys())
+    for (const record of records) {
+      const retry = this.get(record.task_id)
+      if (retry === undefined) continue
+      missing.delete(record.task_id)
+      if (!holdsStopRetry(context, record, retry)) this.delete(record.task_id)
+    }
+    for (const id of missing) this.delete(id)
   }
-  for (const id of missing) retries.delete(id)
+}
+
+export function stopRetryLedger(context: LifecycleContext): StopRetryLedger {
+  let ledger = stopRetries.get(context)
+  if (ledger === undefined) {
+    ledger = new StopRetryLedger()
+    stopRetries.set(context, ledger)
+  }
+  return ledger
 }
 
 export function disposeStopRetries(context: LifecycleContext): void {
@@ -85,11 +91,7 @@ export async function expireSuspendedChild(
 }
 
 async function expireOnce(context: LifecycleContext, observed: TaskRecord, parentLive: () => boolean): Promise<void> {
-  let retries = stopRetries.get(context)
-  if (retries === undefined) {
-    retries = new Map()
-    stopRetries.set(context, retries)
-  }
+  const retries = stopRetryLedger(context)
   const previous = retries.get(observed.task_id)
   const retry = previous !== undefined && holdsStopRetry(context, observed, previous) ? previous : undefined
   if (retry !== undefined && context.now() < retry.retryAt) return

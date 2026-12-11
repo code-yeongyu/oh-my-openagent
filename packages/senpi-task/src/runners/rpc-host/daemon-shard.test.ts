@@ -2,12 +2,18 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { configureSharedSubunitLogger } from "@oh-my-opencode/utils"
 
 import type { EnsureHostInput, HostDecision, SenpiHostProtocolInfo, TaskDaemonHostPort } from "../../lazy/senpi-barrel"
 import { DAEMON_LAUNCH_FIXTURE } from "./__fixtures__/daemon-launch"
-import { ensureTaskDaemon, HostUnavailableError, isHostIncompatible, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
+import {
+  ensureTaskDaemon,
+  forgetTaskDaemon,
+  HostUnavailableError,
+  isHostIncompatible,
+  TASK_DAEMON_REQUIRED_CAPABILITIES,
+} from "./daemon"
 import { shardKey, shardMetaPath, shardSocketPathForKey } from "./shard-socket"
-import { reportedSocketCount } from "./owner-claim"
 
 const ENGINE_TEXT = "2026.9.18+1758000000.abc1234"
 const dirs: string[] = []
@@ -177,14 +183,27 @@ function claimRefusingPort(claimError: Error) {
 }
 
 describe("ensureTaskDaemon when senpi refuses the p-shard owner claim", () => {
-  test("#given distinct owner refusals #when the fallback attaches settle #then no warning entries remain", async () => {
-    const baseline = reportedSocketCount()
+  test("#given an owner refusal #when its cached endpoint is forgotten #then the next lifetime reports once again", async () => {
+    const shard = shardFixture()
     const { port } = claimRefusingPort(new Error("RPC host does not support owner lifetime registration"))
-    for (let index = 0; index < 4; index += 1) {
-      const shard = shardFixture()
-      await ensureOn(shard.agentDir, shard.socket, port, { key: shard.key, ownerSessionId: `root-${index}` })
+    const warnings: string[] = []
+    const ensure = () =>
+      ensureOn(shard.agentDir, shard.socket, port, { key: shard.key, ownerSessionId: "root-session" })
+    configureSharedSubunitLogger((message) => {
+      if (message.includes("host refused the owner claim")) warnings.push(message)
+    })
+    try {
+      await ensure()
+      await ensure()
+      expect(warnings).toHaveLength(1)
+      forgetTaskDaemon(shard.socket)
+      await ensure()
+      await ensure()
+      expect(warnings).toHaveLength(2)
+    } finally {
+      forgetTaskDaemon(shard.socket)
+      configureSharedSubunitLogger(undefined)
     }
-    expect(reportedSocketCount()).toBe(baseline)
   })
 
   test.each([

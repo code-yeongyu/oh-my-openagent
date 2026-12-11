@@ -197,22 +197,6 @@ describe("TaskManager claim characterization", () => {
     expect(retried.name_warning).toBeDefined()
   })
 
-  test("#given completed children #when their records are removed #then their names are reusable", async () => {
-    const { manager, inProcess, store } = makeManager()
-    const names: string[] = []
-    for (let index = 0; index < 4; index += 1) {
-      const started = await manager.start(baseSpec({ name: "reusable" }))
-      if (started.kind !== "started") throw new Error("expected started")
-      names.push(started.name)
-      const completion = manager.waitFor(started.task_id, { signal: AbortSignal.timeout(4_000) })
-      inProcess.handles.get(started.task_id)?.settle({ status: "completed", finalResponse: "done" })
-      expect((await completion).status).toBe("completed")
-      manager.forget(started.task_id, { path: "end" })
-      store.remove(started.task_id)
-    }
-    expect(names).toEqual(Array(4).fill("reusable"))
-  })
-
   test("#given process execution mode #when started #then its record persists a spawn spec", async () => {
     // given
     const { manager, store } = makeManager()

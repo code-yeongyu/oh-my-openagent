@@ -248,7 +248,7 @@ export type DagManager = {
   readonly history: (params: DagHistoryParams) => DagEventPage
 }
 
-export function createDagManager(options: DagManagerOptions): DagManager & { readonly summaryCacheSize: () => number } {
+export function createDagManager(options: DagManagerOptions): DagManager {
   const store = options.store
   const now = options.now ?? Date.now
   const newRunId = options.newRunId ?? (() => `dag_${randomUUID()}` as DagRunId)
@@ -329,7 +329,6 @@ export function createDagManager(options: DagManagerOptions): DagManager & { rea
   }
 
   return {
-    summaryCacheSize: () => summaryCache.size,
     // start is async so every rejection path (invalid_definition, definition_conflict) reaches the
     // caller as a promise rejection rather than a synchronous throw.
     start: async (params) =>

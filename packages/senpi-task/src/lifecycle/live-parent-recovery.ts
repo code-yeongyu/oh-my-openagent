@@ -11,12 +11,7 @@ import { awaitsLiveParentRecovery, revivalObligation } from "./revival-pending"
 import { isSuspendedResidency } from "./revival-selection"
 import { newestSessionPath } from "./session-path"
 import { suspendHandle } from "./shutdown"
-import {
-  disposeStopRetries,
-  expireSuspendedChild,
-  isSuspensionExpiry,
-  releaseObsoleteStopRetries,
-} from "./suspended-expiry"
+import { disposeStopRetries, expireSuspendedChild, isSuspensionExpiry, stopRetryLedger } from "./suspended-expiry"
 import type { ReconcileResult } from "./types"
 
 // Five minutes matches the sustained deferred-revival backoff (300 s), well beyond the 1/4/16 s
@@ -173,7 +168,7 @@ export function startLiveParentRecovery(
   function inspect(retry: boolean): void {
     if (disposed) return
     const records = context.store.list().records
-    releaseObsoleteStopRetries(context, records)
+    stopRetryLedger(context).releaseObsolete(context, records)
     for (const record of records) {
       let episode = episodes.get(record.task_id)
       if (!eligible(record)) {

@@ -12,7 +12,6 @@ import type {
 import { DAEMON_LAUNCH_FIXTURE } from "./__fixtures__/daemon-launch"
 import {
   daemonLaunchOptions,
-  daemonCacheSize,
   ensureTaskDaemon,
   forgetTaskDaemon,
   HostUnavailableError,
@@ -21,6 +20,7 @@ import {
   TASK_DAEMON_CACHE_TTL_MS,
   TASK_HOST_SOCKET_ENV_NAMES,
 } from "./daemon"
+import { shardSocketPath, shardKey } from "./shard-socket"
 
 const ENGINE_TEXT = "2026.9.18+1758000000.abc1234"
 
@@ -183,16 +183,19 @@ describe("daemonLaunchOptions", () => {
 describe("ensureTaskDaemon", () => {
   test("#given distinct ensured endpoints #when their trust expires #then the cache releases every entry", async () => {
     const host = fakeHostPort({ host: protocolInfo() })
-    const baseline = daemonCacheSize()
     const expiration = new Set<() => void>()
     let clock = 1_000
-    for (let index = 0; index < 4; index += 1) {
-      const input = ensureInput(host, { now: () => clock })
+    const common = ensureInput(host, { now: () => clock })
+    for (let index = 0; index < 20; index += 1) {
+      const ownerSessionId = `owner-${index}`
       await ensureTaskDaemon({
-        ...input,
+        ...common,
+        socket: shardSocketPath(join(common.agentDir, "rpc", "shards"), "p", ownerSessionId),
+        owner: { kind: "p", key: shardKey("p", ownerSessionId), ownerSessionId },
         ports: {
-          ...input.ports,
-          scheduleCacheExpiry(callback) {
+          ...common.ports,
+          scheduleCacheExpiry(callback, delay) {
+            expect(delay).toBe(TASK_DAEMON_CACHE_TTL_MS)
             expiration.add(callback)
             return () => {
               expiration.delete(callback)
@@ -201,9 +204,11 @@ describe("ensureTaskDaemon", () => {
         },
       })
     }
+    expect(new Set(host.ensured.map((input) => input.socket)).size).toBe(20)
+    expect(expiration.size).toBe(20)
     clock += TASK_DAEMON_CACHE_TTL_MS
     for (const expire of [...expiration]) expire()
-    expect(daemonCacheSize()).toBe(baseline)
+    expect(expiration.size).toBe(0)
   })
 
   test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {

@@ -84,7 +84,6 @@ function applyTransitionFields(record: TaskRecord, transition: TaskTransition): 
         ...(transition.failure_kind === undefined ? {} : { failure_kind: transition.failure_kind }),
         ...(transition.failure_reason === undefined ? {} : { failure_reason: transition.failure_reason }),
         ...(transition.killed === true ? { killed: true } : {}),
-        ...(transition.release_name === true ? { name_released_epoch: record.notification.run_epoch } : {}),
         ...runStatsField(transition.run_stats),
       }
     }

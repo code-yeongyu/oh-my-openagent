@@ -34,7 +34,6 @@ export function persistSpawnRefusal(store: TaskRecordStore, record: TaskRecord, 
       type: "fail",
       timestamp,
       error_message: message,
-      release_name: true,
       ...(failureKind === undefined ? {} : { failure_kind: failureKind }),
     })
     if (!failed.applied) throw new Error("spawn bookkeeping failure transitions were not applied")

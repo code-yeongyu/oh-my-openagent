@@ -97,7 +97,6 @@ export function createInMemoryTaskRecordStore(stateDir: string): InMemoryTaskRec
         ...fresh,
         status: "error",
         residency_state: "disposed",
-        name_released_epoch: fresh.notification.run_epoch,
         error_message: errorMessage,
         terminal_at: timestamp,
         updated_at: timestamp,

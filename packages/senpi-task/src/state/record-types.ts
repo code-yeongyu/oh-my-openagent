@@ -147,8 +147,6 @@ export type TaskRecord = TaskRecordInput &
     readonly created_at: string
     readonly updated_at: string
     readonly started_at?: string
-    // A prelaunch refusal releases its name while keeping the failed record addressable by id.
-    readonly name_released_epoch?: number
     /** Live snapshot metadata from the owning handle, not a persisted liveness claim. */
     readonly last_seen_at?: string
     readonly host_liveness?: import("./host-liveness").HostLivenessStatus
