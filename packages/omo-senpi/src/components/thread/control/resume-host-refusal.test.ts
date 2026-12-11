@@ -10,13 +10,19 @@ type Frame = Readonly<Record<string, unknown>>
 type Reply = { readonly success: true; readonly data: Frame } | { readonly success: false; readonly errorCode: string }
 
 const CAPS = ["attach_session", "session_row_hold", "resume_session"]
-const HELD = { sessionId: "rpc-1", paused: true, pause: { pauseSeq: 4, records: [{ kind: "session_hold", key: "interrupted-run" }] } }
+const HELD = {
+  sessionId: "rpc-1",
+  paused: true,
+  pause: { pauseSeq: 4, records: [{ kind: "session_hold", key: "interrupted-run" }] },
+}
 const cleanups: (() => void)[] = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
 })
 
-async function scriptedHost(answer: (frame: Frame) => Reply): Promise<{ socket: string; keyRoot: string; sent: string[] }> {
+async function scriptedHost(
+  answer: (frame: Frame) => Reply,
+): Promise<{ socket: string; keyRoot: string; sent: string[] }> {
   const dir = mkdtempSync(join(tmpdir(), "resume-refusal-"))
   const socket = join(dir, "rpc.sock")
   const sent: string[] = []
@@ -29,7 +35,9 @@ async function scriptedHost(answer: (frame: Frame) => Reply): Promise<{ socket: 
         const frame = JSON.parse(pending.slice(0, end)) as Frame
         pending = pending.slice(end + 1)
         sent.push(String(frame.type))
-        connection.write(`${JSON.stringify({ id: frame.id, type: "response", command: frame.type, ...answer(frame) })}\n`)
+        connection.write(
+          `${JSON.stringify({ id: frame.id, type: "response", command: frame.type, ...answer(frame) })}\n`,
+        )
       }
     })
   })
@@ -62,13 +70,19 @@ test("#given a host whose supervisor is stopping #when a peer resumes #then it a
 
 test("#given a host whose engine stopped answering #when a peer resumes #then nothing past the hello is sent and the answer names it", async () => {
   const { result, sent } = await resume(() => ok({ capabilities: CAPS, lifecycle: "unresponsive" }))
-  expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { reason: "host_unresponsive" } } })
+  expect(result).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_unresponsive" } },
+  })
   expect(sent).toEqual(["get_protocol_info"])
 })
 
 test("#given a host that refuses the hello for authentication #when a peer resumes #then it names the authentication failure", async () => {
   const { result } = await resume(() => refused("auth_required"))
-  expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { reason: "auth_required" } } })
+  expect(result).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "auth_required" } },
+  })
 })
 
 test("#given a host that refuses the hello as overloaded #when a peer resumes #then it answers overloaded with nothing sent", async () => {
@@ -81,7 +95,10 @@ test("#given a host that starts stopping after the hello #when its supervisor re
   const { result, sent } = await resume((frame) =>
     frame.type === "get_state" ? refused("host_stopping") : ok({ capabilities: CAPS, lifecycle: "ready" }),
   )
-  expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { reason: "host_stopping" } } })
+  expect(result).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_stopping" } },
+  })
   expect(sent).not.toContain("resume_session")
 })
 
@@ -93,11 +110,16 @@ test("#given the supervisor refuses resume_session itself #when a peer resumes #
         ? refused("host_unresponsive")
         : ok({ capabilities: CAPS, lifecycle: "ready" }),
   )
-  expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { reason: "host_unresponsive" } } })
+  expect(result).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_unresponsive" } },
+  })
 })
 
 test("#given a ready host on an engine without the resume capabilities #when a peer resumes #then it is still refused as unsupported", async () => {
-  const { result, sent } = await resume(() => ok({ capabilities: ["attach_session", "resume_session"], lifecycle: "ready" }))
+  const { result, sent } = await resume(() =>
+    ok({ capabilities: ["attach_session", "resume_session"], lifecycle: "ready" }),
+  )
   expect(result).toMatchObject({ kind: "error", error: { code: "unsupported", details: { reason: "unsupported" } } })
   expect(sent).toEqual(["get_protocol_info"])
 })

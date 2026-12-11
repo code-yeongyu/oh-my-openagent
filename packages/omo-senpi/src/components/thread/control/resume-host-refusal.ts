@@ -13,11 +13,14 @@ const HOST_STATE_CODES: ReadonlySet<string> = new Set([
   "host_overloaded",
 ])
 
-const LIFECYCLE_CODES: Readonly<Record<string, string>> = { stopping: "host_stopping", unresponsive: "host_unresponsive" }
+const LIFECYCLE_CODES: Readonly<Record<string, string>> = {
+  stopping: "host_stopping",
+  unresponsive: "host_unresponsive",
+}
 
 const NEXT_ACTION: Readonly<Record<string, string>> = {
   host_stopping:
-    "The holding host is handing over or shutting down; nothing was sent. Retry the resume once its successor lists the session (thread_read shows it).",
+    "The holding host is handing over or shutting down; nothing was sent. Retry the resume once its successor lists the session (thread_read (tool.thread_read() in an eval cell) shows it).",
   host_unresponsive:
     "The holding host is alive but not answering new connections; nothing was sent. Retry after it answers, or run omo host ensure --json on this device.",
   host_unavailable: "The holding host could not take the request; nothing was sent. Retry when it serves the session.",
@@ -80,7 +83,7 @@ export function helloRefused(thread: string, hello: RpcObject): ResumeAnswer {
     error: threadToolFailure(
       "host_unavailable",
       "The session was not resumed: the holding host refused the protocol handshake.",
-      "Nothing was sent. Read the session with thread_read, then retry the resume.",
+      "Nothing was sent. Read the session with thread_read (tool.thread_read() in an eval cell), then retry the resume.",
       { thread, reason: "hello_refused", ...(typeof code === "string" ? { host_code: code } : {}), effect: "none" },
     ),
   }
