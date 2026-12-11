@@ -385,11 +385,11 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
         const settling = settleIsolationFor(
           ports,
           owned,
-          outcome.status === "completed" && outcome.finalResponse.length > 0,
+          outcome.status === "completed" && outcome.finalResponse.trim().length > 0,
         )
         if (settling !== undefined) await settling
         const runStatsField = runStats === undefined ? {} : { run_stats: runStats }
-        if (outcome.status === "completed" && outcome.finalResponse.length > 0) {
+        if (outcome.status === "completed" && outcome.finalResponse.trim().length > 0) {
           persistTerminal(taskId, owned, timestamp, {
             type: "complete",
             timestamp,
