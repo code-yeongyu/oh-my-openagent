@@ -4,7 +4,9 @@ import test from "node:test"
 import { PROBE_ARGS, PROBE_INPUT, SHELLS, dispatch, windowsOnly } from "./node-dispatch-fixture.mjs"
 
 // Runs a hook's real commandWindows line through node-dispatch.cmd from plugin roots whose names carry the characters
-// `cmd /c` treats specially (& ( ) @ ^) next to a space: a profile folder like `R&D x` or `John (Work)`.
+// `cmd /c` treats specially (& ( ) @ ^), with and without a space: a profile folder like `R&D x`, `John (Work)` or
+// `R&D`. PowerShell passes an argument without whitespace to a native program unquoted, so the roots without a space
+// reach cmd with no quotes around the path.
 // Config and PATH discovery of Node: node-dispatch-discovery.windows.test.mjs.
 const ROOT_NAMES = [
   "omo dispatch R&D x",
@@ -13,6 +15,9 @@ const ROOT_NAMES = [
   "omo dispatch x&y (z) ^w @v",
   "omo dispatch 100% !x",
   "omo dispatch plain",
+  "R&D",
+  "a^b",
+  "x(y)",
 ]
 
 const PROBE_REPORT = { node: process.execPath, args: PROBE_ARGS, input: PROBE_INPUT }
