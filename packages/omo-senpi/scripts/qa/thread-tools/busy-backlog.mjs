@@ -123,7 +123,7 @@ await runScenario("busy-backlog", async ({ report, fake, scratch, install, start
   ])
   report.assert(
     "steer-admitted-with-full-follow-up-lane",
-    steer.json?.kind === "ok" && steer.json?.delivery?.kind === "steered",
+    steer.json?.kind === "ok" && steer.json?.delivery?.kind === "steer",
     `code=${steer.code} result=${JSON.stringify(steer.json ?? steer.stderr.slice(-300)).slice(0, 300)}`,
   )
 

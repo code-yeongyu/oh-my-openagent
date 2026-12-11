@@ -19,7 +19,7 @@ test("#given a target mid-turn that took the first alert under a collapse key #w
   const first = await world.send("target", { collapse_key: "alert-1", delivery: "follow_up" })
   const repeat = await world.send("target", { collapse_key: "alert-1", delivery: "follow_up" })
 
-  expect(first).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+  expect(first).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
   expect(first).not.toHaveProperty("collapsed")
   if (first.kind !== "ok" || !("delivery_id" in first)) throw new Error("first send refused")
   expect(repeat).toMatchObject({ kind: "ok", collapsed: true, deduplicated: true, delivery_id: first.delivery_id })
