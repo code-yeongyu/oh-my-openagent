@@ -1,11 +1,16 @@
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import { AGENT_DIR_ENV_NAMES, AGENT_HOME_SENTINEL } from "../agent-home"
-
-/** The largest append read; a prompt fragment is text, and the read repeats on every agent table build. */
-export const PROMPT_APPEND_MAX_BYTES = 256 * 1024
+import {
+  NODE_PROMPT_APPEND_FILE_SYSTEM,
+  PROMPT_APPEND_MAX_BYTES,
+  type PromptAppendFailureReason,
+  type PromptAppendFileSystem,
+  type PromptAppendResolution,
+  readAuthorizedFile,
+} from "./prompt-append-read"
 
 export type PromptAppendScope = "project" | "user"
 
@@ -18,13 +23,6 @@ type PromptAppendRoots = {
   readonly scope: PromptAppendScope
 }
 
-export type PromptAppendFailureReason =
-  "malformed_uri" | "path_rejected" | "missing_file" | "unreadable_file" | "too_large"
-
-export type PromptAppendResolution =
-  | { readonly ok: true; readonly value: string }
-  | { readonly ok: false; readonly reason: PromptAppendFailureReason; readonly targetPath?: string }
-
 /**
  * Resolves an `agents.<name>.prompt_append` value the way the OpenCode edition's `mergeAgentConfig`
  * resolves an agent override: a `file://` URI is read from disk (with `~` expansion and paths
@@ -36,7 +34,11 @@ export type PromptAppendResolution =
  * may also read ~/.omo and ~/.senpi, except the engine's own `agent` directories (credentials, model config,
  * session transcripts), which no value may read.
  */
-export function resolvePromptAppend(value: string, roots: PromptAppendRoots): PromptAppendResolution {
+export function resolvePromptAppend(
+  value: string,
+  roots: PromptAppendRoots,
+  fileSystem: PromptAppendFileSystem = NODE_PROMPT_APPEND_FILE_SYSTEM,
+): PromptAppendResolution {
   if (!value.startsWith("file://")) return { ok: true, value }
 
   const encoded = value.slice(7)
@@ -57,7 +59,7 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
 
   let canonicalPath: string
   try {
-    canonicalPath = realpathSync(filePath)
+    canonicalPath = fileSystem.realpath(filePath)
   } catch (error) {
     if (!(error instanceof Error)) throw error
     return { ok: false, reason: "missing_file", targetPath: filePath }
@@ -69,40 +71,7 @@ export function resolvePromptAppend(value: string, roots: PromptAppendRoots): Pr
     return { ok: false, reason: "path_rejected", targetPath: filePath }
   }
 
-  return readCheckedFile(filePath, canonicalPath, (path) => isAllowed(path, roots, canonicalRoot))
-}
-
-// The file is opened once (non-blocking, so a FIFO cannot stall the config load) and judged on that descriptor: it must
-// be a regular file, and re-resolving the path after the open must still land inside an allowed root on the same file.
-// A directory swapped for a link between the first check and the open moves the path outside, so it is refused.
-function readCheckedFile(
-  filePath: string,
-  canonicalPath: string,
-  allowed: (canonical: string) => boolean,
-): PromptAppendResolution {
-  let descriptor: number
-  try {
-    descriptor = openSync(canonicalPath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0))
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-    return { ok: false, reason: "unreadable_file", targetPath: filePath }
-  }
-  try {
-    const opened = fstatSync(descriptor)
-    if (!opened.isFile()) return { ok: false, reason: "unreadable_file", targetPath: filePath }
-    const reresolved = realpathSync(canonicalPath)
-    const named = statSync(reresolved)
-    if (!allowed(reresolved) || named.ino !== opened.ino || named.dev !== opened.dev) {
-      return { ok: false, reason: "path_rejected", targetPath: filePath }
-    }
-    if (opened.size > PROMPT_APPEND_MAX_BYTES) return { ok: false, reason: "too_large", targetPath: filePath }
-    return { ok: true, value: readFileSync(descriptor, "utf8") }
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-    return { ok: false, reason: "unreadable_file", targetPath: filePath }
-  } finally {
-    closeSync(descriptor)
-  }
+  return readAuthorizedFile(filePath, canonicalPath, (path) => isAllowed(path, roots, canonicalRoot), fileSystem)
 }
 
 export type PromptAppendDiagnostic = {

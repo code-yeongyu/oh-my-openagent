@@ -4,12 +4,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import {
-  PROMPT_APPEND_MAX_BYTES,
-  promptAppendFailureMessage,
-  promptAppendScope,
-  resolvePromptAppend,
-} from "./prompt-append"
+import { PROMPT_APPEND_MAX_BYTES } from "./prompt-append-read"
+import { promptAppendFailureMessage, promptAppendScope, resolvePromptAppend } from "./prompt-append"
 
 describe("resolvePromptAppend", () => {
   const fixtureRoot = join(tmpdir(), `senpi-prompt-append-${Date.now()}`)
