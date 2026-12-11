@@ -2,6 +2,7 @@ import type { CommandResult } from "../../remote/index"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { REFUSAL_CODES } from "../gateway/result"
+import { refusal } from "../refusal-texts"
 import type { RemoteCommandOutcome } from "./ports"
 
 /**
@@ -60,6 +61,30 @@ export function outcomeOf(result: CommandResult): RemoteCommandOutcome {
   return result.located === undefined ? { kind: "ok", response } : { kind: "ok", response, located: result.located.key }
 }
 
+// The refusals that mean the other side runs a build without the record (senpi#6240): the device service refuses a record
+// the engine's method classes do not name before it leaves the device (`method_unclassified`), senpi's delegated
+// connection refuses an unclassified type (`delegation_unclassified`), and an older engine refuses an unknown command.
+const ENGINE_LACKS_RECORD: ReadonlySet<string> = new Set([
+  "method_unclassified",
+  "delegation_unclassified",
+  "unknown_command",
+  "engine_capability_missing",
+  "unsupported_command",
+  "method_unknown",
+])
+
+/** Whether `reason` says the other device's engine has no such record, as an older build answers. */
+export const engineLacksRecord = (reason: string): boolean =>
+  ENGINE_LACKS_RECORD.has(reason) || reason.startsWith("Unknown command")
+
+// #15887: the device service's own answers for a record or a type it does not take. With the reasons above, the only
+// refusals an omo update can change; every other reason the device sent is answered as its own refusal.
+const SERVICE_LACKS_RECORD: ReadonlySet<string> = new Set(["unsupported", "unknown_type"])
+
+// #15887: the engine's typed refusals of a prompt whose session's provider cannot authenticate on that device (a missing
+// key or an expired login it could not refresh, as senpi-task's start-failure-cause.ts reads them). Nothing ran there.
+const NO_CREDENTIALS: ReadonlySet<string> = new Set(["provider_credentials_missing", "provider_credentials_expired"])
+
 type UncertainReason = Extract<CommandResult["outcome"], { readonly state: "uncertain" }>["reason"]
 
 // How each reason a read-only record can end uncertain with is answered once device-service.ts has refused it (nothing
@@ -105,6 +130,14 @@ const UNANSWERED: ReadonlySet<string> = new Set([
 export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
 const BUSY_DEVICE_NEXT_ACTION =
   "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
+
+/**
+ * The reason a device service names beside a grant refusal while it installs or still verifies its own update: it takes
+ * no new command until the update settles, then serves again with no grant changed. The device answered and nothing was
+ * dispatched there, so it is a wait with a delay like a busy device's (#14938), never a grant to audit.
+ */
+export const DEVICE_UPDATING = "draining"
+const UPDATING_DEVICE = { state: "updating", effect: "none", retry_after_ms: BUSY_DEVICE.retry_after_ms } as const
 
 /**
  * #15093: the reasons that say a record's answer was lost after it left this device (the device service's uncertain
@@ -197,6 +230,13 @@ export function outcomeFailure(
     )
   const notSignedIn = notSignedInFailure(outcome.reason, device)
   if (notSignedIn !== undefined) return notSignedIn
+  if (outcome.reason === "capability_missing" && outcome.detail === DEVICE_UPDATING)
+    return fail(
+      "overloaded",
+      `Device ${device} is updating its device service and takes no new command until the update settles (${DEVICE_UPDATING}). This call changed nothing there.`,
+      BUSY_DEVICE_NEXT_ACTION,
+      { device, reason: DEVICE_UPDATING, ...UPDATING_DEVICE },
+    )
   if (outcome.reason === "capability_missing")
     return fail(
       "scope_denied",
@@ -277,12 +317,15 @@ export function outcomeFailure(
       "Read it on that device, or ask that thread for a summary with thread_send (tool.thread_send() in an eval cell).",
       { device, reason },
     )
-  return fail(
-    "unsupported",
-    `Device ${device} refused the command (${reason}).`,
-    "Update omo on that device, or address a thread on this device.",
-    { device, reason },
-  )
+  const slots = { device, reason }
+  if (NO_CREDENTIALS.has(outcome.reason))
+    return {
+      kind: "error",
+      error: refusal("relay.engine_no_credentials", slots, { device, reason, remedy: "provider_sign_in" }),
+    }
+  if (engineLacksRecord(outcome.reason) || SERVICE_LACKS_RECORD.has(outcome.reason))
+    return { kind: "error", error: refusal("relay.engine_outdated", slots, { device, reason, remedy: "update_omo" }) }
+  return { kind: "error", error: refusal("relay.engine_refused", slots, { device, reason }) }
 }
 
 /**
