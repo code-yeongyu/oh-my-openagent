@@ -54,7 +54,7 @@ async function installerSourceFiles(): Promise<readonly string[]> {
 // while the marker still claimed the bundle was current (omo#8633).
 const BUNDLE_SOURCE_BANNER = /^\/\/ ((?:packages|script|scripts)\/[\w./@-]+\.(?:ts|tsx|mjs|js|json))$/gm
 
-export function bundledWorkspaceSources(bundleText: string): readonly string[] {
+function bundledWorkspaceSources(bundleText: string): readonly string[] {
   const found = new Set<string>()
   for (const match of normalizeLineEndings(bundleText).matchAll(BUNDLE_SOURCE_BANNER)) {
     if (match[1] !== undefined) found.add(match[1])
@@ -63,7 +63,7 @@ export function bundledWorkspaceSources(bundleText: string): readonly string[] {
 }
 
 // Digested over normalized text so a CRLF checkout on Windows and an LF checkout in CI agree.
-export async function digestCodexInstallerSources(bundledSources: readonly string[] = []): Promise<string> {
+async function digestCodexInstallerSources(bundledSources: readonly string[] = []): Promise<string> {
   const hash = createHash("sha256").update(BUILD_SETTINGS)
   hash.update(normalizeLineEndings(await readFile(fileURLToPath(import.meta.url), "utf8")))
   const declared = (await installerSourceFiles()).map((path) => toPortableBuildPath(relative(repositoryRoot, path)))
@@ -72,17 +72,6 @@ export async function digestCodexInstallerSources(bundledSources: readonly strin
     hash.update(normalizeLineEndings(await readFile(join(repositoryRoot, portablePath), "utf8")))
   }
   return hash.digest("hex")
-}
-
-export function parseCodexInstallerArtifact(
-  text: string,
-): { readonly sourceDigest: string; readonly bodyDigest: string; readonly body: string } | undefined {
-  const lines = normalizeLineEndings(text).split("\n")
-  const markerLine = lines[1]
-  if (markerLine === undefined) return undefined
-  const match = /^\/\/ omo-codex-install:([a-f0-9]{64}):([a-f0-9]{64})$/.exec(markerLine)
-  if (match?.[1] === undefined || match[2] === undefined) return undefined
-  return { sourceDigest: match[1], bodyDigest: match[2], body: lines.slice(2).join("\n") }
 }
 
 // The output path is a parameter so the freshness guard can build a throwaway copy and compare it

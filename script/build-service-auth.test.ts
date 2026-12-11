@@ -20,6 +20,10 @@ const NAMES_WITHOUT_WRITING: Readonly<Record<string, string>> = {
   "script/release-state-paths.mjs": "registry of generated paths the release-state check compares",
   "script/no-raw-tls-client-allowlist.ts": "allowlist entry for the bundled TLS client",
   "script/sdk-parity/reachable.ts": "maps the bundle back to its source entry for SDK parity",
+  ".github/workflows/ci.yml": "comment on why the omo-ai payload job builds generated outputs before packing (#9903)",
+  "script/generated-bundles.ts":
+    "declares the bundle as build-service-auth.ts's fixed output in the release generator table (#9903)",
+  "script/verify-omo-ai-payload.mjs": "requires the bundle in the packed omo-ai payload",
 }
 
 // Where build and release code lives: every script that writes a committed artifact sits under one of these.

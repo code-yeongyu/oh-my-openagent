@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "dcbc43363f211711c5320cad2e5a2d1e47f1457846c91c18aff7233cbe38f2f3",
+  "workflowSha256": "54160b5bcc3051fa219e14e464446e0e4a4fe75f03905df5865826460f823803",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -337,7 +337,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
-      "Verify committed Senpi plugin bundle is current",
+      "Verify generated outputs and committed Senpi files are current",
       "Write job summary"
     ],
     "senpi-eq": [
@@ -419,6 +419,7 @@
       "Run actions/cache@v6",
       "Install dependencies",
       "Build native payload inputs",
+      "Build generated outputs",
       "Build omo-native",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
