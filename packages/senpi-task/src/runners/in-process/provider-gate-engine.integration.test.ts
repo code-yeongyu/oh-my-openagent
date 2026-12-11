@@ -43,7 +43,10 @@ async function childSession(allowedProviders: readonly string[]) {
   const agentDir = join(root, "agent")
   mkdirSync(cwd, { recursive: true })
   mkdirSync(agentDir, { recursive: true })
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ retry: { enabled: false }, defaultThinkingLevel: "off" }))
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ retry: { enabled: false }, defaultThinkingLevel: "off" }),
+  )
   const senpi = await loadSenpiBarrel()
   const modelRuntime = await senpi.ModelRuntime.create({
     credentials: senpi.AuthStorage.inMemory(),
@@ -66,7 +69,12 @@ async function childSession(allowedProviders: readonly string[]) {
     ],
   })
   const settingsManager = senpi.SettingsManager.inMemory()
-  const resourceLoader = createChildResourceLoader({ cwd, agentDir, settingsManager, allowedProviders: () => allowedProviders })
+  const resourceLoader = createChildResourceLoader({
+    cwd,
+    agentDir,
+    settingsManager,
+    allowedProviders: () => allowedProviders,
+  })
   const model = modelRuntime.getModel("faux", "m")
   if (model === undefined) throw new Error("faux model missing")
   return await defaultCreateChildSession({
