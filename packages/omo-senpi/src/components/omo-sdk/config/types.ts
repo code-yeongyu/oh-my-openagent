@@ -60,7 +60,7 @@ export type ConfigPorts = {
 }
 
 /** The engine's fallback revert policies (`retry.fallbackRevertPolicy`). */
-export type FallbackRevertPolicy = "cooldown-expiry" | "never"
+export type FallbackRevertPolicy = "turn" | "cooldown-expiry" | "never"
 
 export type EngineView = {
   readonly compaction: {

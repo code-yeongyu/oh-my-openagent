@@ -113,6 +113,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "enabled_skills": [],  // the only skills a run lists, whatever their source; layers narrow (Native harness)
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
+  "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -185,6 +186,17 @@ Turns prompt keywords off. `disabled_keywords` lists the keyword types that must
 // <project>/.omo/omo.jsonc
 {
   "keyword_detector": { "disabled_keywords": ["ultrawork"] }
+}
+```
+
+### `github_cli_reminder` (Native harness)
+
+When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string whose segment runs `gh`, such as `gh pr view`, `cd repo && gh api ...`, or `... | gh api --input -`), OmO Native appends one short reminder to that tool result: use the built-in `github` skill instead, and report anything the skill lacks or gets wrong to omo. The command itself still runs. The reminder appears at most once per agent run, and never for a line that runs the `github` skill's own scripts. Set `enabled` to `false` to turn it off; the `--omo-senpi-github-cli-reminder-disabled` launch flag turns it off for one launch.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "github_cli_reminder": { "enabled": false }
 }
 ```
 

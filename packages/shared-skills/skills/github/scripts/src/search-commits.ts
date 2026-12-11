@@ -2,7 +2,8 @@
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { limitField, reads } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { arr, at, num, optStr, str } from "./read.ts";
+import { optStr, str } from "./read.ts";
+import { searchPage } from "./search-page.ts";
 
 const quote = (v: string) => (/\s/.test(v) ? `"${v}"` : v);
 
@@ -96,19 +97,7 @@ export const commitSearchOp = (gh: GitHub) =>
           ? {}
           : { sort: input.sort, order: input.order ?? "desc" }),
       };
-      if (limit > 100)
-        return {
-          total: null,
-          items: (
-            await gh.list("search/commits", limit, { query, key: "items" })
-          ).map(commitItem),
-        };
-      const page = await gh.rest("GET", "search/commits", {
-        query: { ...query, per_page: Math.max(1, limit) },
-      });
-      return {
-        total: num(page, "total_count"),
-        items: arr(at(page, "items"), "items").map(commitItem),
-      };
+      const { raw, total, truncated } = await searchPage(gh, "search/commits", limit, query);
+      return { total: limit > 100 ? null : total, items: raw.map(commitItem), truncated };
     },
   });

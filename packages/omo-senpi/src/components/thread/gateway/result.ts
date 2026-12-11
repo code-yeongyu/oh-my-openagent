@@ -26,6 +26,10 @@ export const REFUSAL_CODES: Readonly<Record<string, { readonly code: ThreadError
     code: "target_retired",
     next: "The thread was retired (closed, or its seat taken over); send to the session that holds its role now.",
   },
+  retracted: {
+    code: "not_resumable",
+    next: "Its sender withdrew it before its turn started; send it again if it still matters.",
+  },
   superseded: {
     code: "not_resumable",
     next: "A newer message from the same sender with the same collapse_key replaced this one before the target read it; nothing to do.",
@@ -79,6 +83,8 @@ export function resultFromRow(
   /** A woken session's own wait (#13037 A2.6, A2.11), read from the store: it is reported before the admission kind. */
   sessionWait?: DeliveryWait,
 ): GatewayDeliveryResult {
+  // A follow-up's receipt names the turn it was promised (#15871) for as long as it waits.
+  const promised = row.reserved_turn_epoch == null ? {} : { turn_id: String(row.reserved_turn_epoch) }
   const base = {
     kind: "ok" as const,
     thread_id: row.target_durable_id,
@@ -95,6 +101,7 @@ export function resultFromRow(
         kind: "queued",
         queue_position: Math.max(queuePosition, 1),
         waiting_on: waitWithNext(sessionWait, row.target_durable_id),
+        ...promised,
       },
     }
   if (row.state === "admitted" || row.state === "applied") {
@@ -103,7 +110,10 @@ export function resultFromRow(
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
-    return { ...base, delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting } }
+    return {
+      ...base,
+      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
+    }
   }
   if (row.state === "refused") {
     const mapped = REFUSAL_CODES[row.reason ?? ""] ?? {
@@ -131,8 +141,25 @@ export function resultFromRow(
       ),
     }
   }
+  // A follow-up a live receiver holds in order names what the receiver waits on (#15871), as an admitted one does.
+  const held = offline ? undefined : admittedWait(row)
   return {
     ...base,
-    delivery: { kind: offline ? "queued_offline" : "queued", queue_position: Math.max(queuePosition, 1) },
+    delivery: {
+      kind: offline ? "queued_offline" : "queued",
+      queue_position: Math.max(queuePosition, 1),
+      // Nothing will wake this session on its own: name the reopen that drains the queue (#15249).
+      ...(offline
+        ? {
+            next_action: {
+              resume: "reopen" as const,
+              tool: "thread_create" as const,
+              thread: row.target_durable_id,
+            },
+          }
+        : {}),
+      ...(held === undefined ? {} : { waiting_on: held }),
+      ...promised,
+    },
   }
 }

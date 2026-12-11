@@ -18,6 +18,7 @@ export interface BuildExtensionOptions {
   sessionHistoryOutputPath?: string
   recallStoreOutputPath?: string
   deviceServiceOutputPath?: string
+  claudeCodeOutputPath?: string
   telemetryPosthogOutputPath?: string
   memorySyncOutputPath?: string
   threadClientOutputPath?: string
@@ -45,6 +46,7 @@ export function buildExtension(options?: BuildExtensionOptions): Promise<{
   sessionHistoryInputs: string[]
   recallStoreInputs: string[]
   deviceServiceInputs: string[]
+  claudeCodeInputs: string[]
   telemetryPosthogInputs: string[]
   memorySyncInputs: string[]
   threadClientInputs: string[]
@@ -71,7 +73,7 @@ export function checkExtensionCurrent(
   options?: CheckExtensionCurrentOptions,
 ): Promise<
   | { ok: true; output: string; gatewayStoreWorkerOutput: string; threadSdkOutput: string }
-  | { ok: false; reason: "missing-output" | "stale-output"; output: string }
+  | { ok: false; reason: "missing-output" | "stale-output" | "untracked-output" | "ignored-output"; output: string }
 >
 export const GATEWAY_STORE_WORKER_NAME: "gateway-store-worker.mjs"
 export const THREAD_SDK_RELATIVE_PATH: string
@@ -97,3 +99,11 @@ export const SENPI_LOADER_ALIASES: readonly [
   "@sinclair/typebox/compile",
   "@sinclair/typebox/value",
 ]
+
+/** Emit Node ESM using the same target as the published SDK chunks. */
+export function minifiedText(
+  source: string,
+  modernSdk: boolean,
+  label: string,
+  options?: { inline?: false },
+): Promise<string>

@@ -13,6 +13,7 @@ import type { ProvenanceRuntime } from "../gateway/provenance-resolver"
 import type * as ResumeControl from "../control/resume"
 import type { SameDeviceWake } from "../gateway/same-device-wake"
 import type { HolderRetirement } from "../remote/holder-retire"
+import type { HostEnsure } from "../wake/host-ensure"
 import type { GatewayStore } from "../gateway/store"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -140,6 +141,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
@@ -166,11 +169,13 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,
     provider: string,
     modelId: string,
     durable_session_id?: string,
+    effectId?: string,
   ) => Promise<{ provider: string; id: string; name?: string }>
   readonly getAvailableModels: (
     sessionId: string,
@@ -244,7 +249,14 @@ export type ThreadToolSurfaceOptions = {
    * whether or not this process ever saw it alive.
    */
   readonly sessionsDirectory?: () => string
-  readonly ensureHost?: () => Promise<void>
+  /**
+   * #14910: set by the thread tool surface, whose permission shortcut approves a call for this device when a session file
+   * with its exact id is here (`tools/local-permission.ts`). Such an id then resolves only here (`file_here: "local"`),
+   * never to another device's holder. The SDK, which has no permission shortcut, leaves it unset.
+   */
+  readonly sessionFileApprovesHere?: true
+  /** omo#14376: a failed ensure answers why, so a call that then finds no host says the host could not be started. */
+  readonly ensureHost?: HostEnsure
   /** A same-device send to a session that is not running becomes a wake (#13037 5.3); absent, it is queued offline. */
   readonly sameDeviceWake?: SameDeviceWake
   /**
@@ -276,6 +288,8 @@ export type ThreadToolSurfaceOptions = {
     readonly name?: string
     readonly device?: string
   }[]
+  readonly makeDeliveryId?: () => string
+  readonly waitTimers?: import("@oh-my-opencode/device-service-core/device-service").Timers
   readonly now?: () => number
   /**
    * How long a create waits for its first prompt to start on this device (`control/prompt-start.ts`); absent,

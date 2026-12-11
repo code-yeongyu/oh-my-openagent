@@ -15,12 +15,12 @@
     }
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json"
+    "typecheck": "bun check --no-script --all -p tsconfig.json"
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.11.30-3",
-    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.11.30-3",
+    "@code-yeongyu/senpi": "2026.12.9",
+    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.9",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",

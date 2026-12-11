@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { planEmergencyDispatch } from "./emergency-release"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Release security contract (#15779): the emergency inputs of publish.yml. Only an admin/maintain actor AND triggering
 // actor may start one, it carries a reason and an incident, it never mixes with the pinned, receipt, LazyCodex-only or
@@ -49,8 +50,7 @@ function admit(overrides: Record<string, string>) {
   scratch.push(root)
   const script = join(root, "step.sh")
   writeFileSync(script, GH_STUB + (step("gate-reuse", "Admit the emergency release").run ?? ""))
-  const env = {
-    PATH: process.env.PATH ?? "",
+  const env = hermeticBashEnv(join(root, "tmp"), {
     GITHUB_STEP_SUMMARY: join(root, "summary.md"),
     GITHUB_OUTPUT: join(root, "output"),
     REPOSITORY: "o/r",
@@ -59,7 +59,6 @@ function admit(overrides: Record<string, string>) {
     EMERGENCY_REASON: "crash at start",
     EMERGENCY_INCIDENT: INCIDENT,
     SOURCE_SHA: "",
-    CI_BASIS_RECEIPT: "",
     LAZYCODEX_ONLY: "false",
     OPERATOR_DARWIN_ARTIFACTS: "",
     PREPARED_RELEASE_SHA: "",
@@ -67,18 +66,17 @@ function admit(overrides: Record<string, string>) {
     TRIGGERING_ACTOR: "lane",
     ROLES: "owner=admin lane=maintain writer=write",
     ...overrides,
-  }
+  })
   const result = spawnSync("bash", [script], { env, encoding: "utf8", cwd: root })
   return { status: result.status, errors: result.stdout.split("\n").filter((line) => line.startsWith("::error::")) }
 }
 
-describe("emergency admission (publish.yml gate-reuse)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("emergency admission (publish.yml gate-reuse)", () => {
   test.each([
     [{ EMERGENCY_PRS: "" }, "emergency_prs is empty"],
     [{ EMERGENCY_REASON: " " }, "emergency_reason is empty"],
     [{ EMERGENCY_INCIDENT: "https://example.com/1" }, "emergency_incident must be an issue URL"],
     [{ SOURCE_SHA: "a".repeat(40) }, "cannot be combined with source_sha"],
-    [{ CI_BASIS_RECEIPT: "r" }, "cannot be combined with ci_basis_receipt"],
     [{ LAZYCODEX_ONLY: "true" }, "cannot be combined with lazycodex_only"],
     [
       { OPERATOR_DARWIN_ARTIFACTS: "operator-darwin-111111111111" },
@@ -94,9 +92,8 @@ describe("emergency admission (publish.yml gate-reuse)", () => {
 })
 
 describe("emergency wiring", () => {
-  test("skips the pin's own CI run, the dev platform-red refusal and the CI wait, and nothing else in gate-reuse", () => {
+  test("skips the pin's own CI run and the CI wait, and nothing else in gate-reuse", () => {
     expect(job("pin-ci").if).toContain("inputs.emergency_prs == ''")
-    expect(step("gate-reuse", "Refuse while a dev macOS/Windows job is red").if).toBe("inputs.emergency_prs == ''")
     expect(step("gate-reuse", "Require successful CI for prepared release source").if).toBe(
       "inputs.emergency_prs == ''",
     )

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "be6b04c019cd9ad320b5df365927db569f8d8f1eb246c2196844ef43ffa4a2ff",
+  "workflowSha256": "dcbc43363f211711c5320cad2e5a2d1e47f1457846c91c18aff7233cbe38f2f3",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -7,6 +7,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Lint ratchet",
+      "PostHog single-sink ratchet",
       "Write job summary"
     ],
     "ci-mode": [
@@ -158,7 +159,6 @@
       "Install dependencies",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
-      "Run root test shard 1 rest",
       "Run root test shard 2 light",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
@@ -170,7 +170,17 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
+      "Upload macOS JUnit reports",
+      "Write job summary"
+    ],
+    "macos-combined-3": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
@@ -242,6 +252,7 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
+      "Codex plugin lockfile is current",
       "Dead-code check (knip)",
       "Write job summary"
     ],
@@ -620,5 +631,64 @@
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
     }
-  ]
+  ],
+  "platformAdvisory": {
+    "jobs": {
+      "test-windows-1 (a)": [
+        "Run root test shard 1a with Windows telemetry"
+      ],
+      "test-windows-1 (b)": [
+        "Run root test shard 1b with Windows telemetry"
+      ],
+      "test-windows-2 (a)": [
+        "Run root test shard 2a with Windows telemetry"
+      ],
+      "test-windows-2 (b)": [
+        "Run root test shard 2b with Windows telemetry"
+      ],
+      "macos-combined-1": [
+        "Run root test shard 1 memory-core sync",
+        "Run root test shard 2 light"
+      ],
+      "macos-combined-2": [
+        "Run root test shard 1 rest",
+        "Run root test shard 2 heavy"
+      ],
+      "macos-combined-3": [
+        "Run Senpi compatibility tests"
+      ],
+      "senpi-tests-windows (one)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ],
+      "senpi-tests-windows (two)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ],
+      "senpi-tests-windows (three)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ]
+    },
+    "aggregates": {
+      "test (windows-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (windows-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (windows-latest)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (macos-latest)": [
+        "Write job summary"
+      ],
+      "codex-compatibility (macos-latest, platform)": [
+        "Write job summary"
+      ]
+    }
+  }
 }

@@ -1,3 +1,4 @@
+import { RECEIPT_DDL, RECEIPT_KEY_FORMAT } from "./receipt-schema"
 import { PROVENANCE_MIGRATION } from "./provenance-record"
 
 export class GatewaySchemaVersionError extends Error {
@@ -53,6 +54,12 @@ const DELIVERY_COLUMNS = [
 /** The columns v17 adds to `thread_creations` (#15221 row 25): the devices of both ends and the opener it was handed from. */
 export const LEDGER_COLUMNS = ["creator_device", "created_device", "handed_over_from"] as const
 
+/** The columns v20 adds (#15871), as `[table, column]`: a follow-up's promised turn id and each session's issued one. */
+export const TURN_RESERVATION_COLUMNS = [
+  ["deliveries", "reserved_turn_epoch"],
+  ["session_meta", "turn_epoch_issued"],
+] as const
+
 export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
   [
     `CREATE TABLE deliveries (
@@ -86,22 +93,7 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE INDEX deliveries_target_state_seq ON deliveries (target_durable_id, state, seq)",
     "CREATE INDEX deliveries_root ON deliveries (root_id)",
     "CREATE INDEX deliveries_sender_turn ON deliveries (sender, sender_turn)",
-    `CREATE TABLE receipts (
-      principal TEXT NOT NULL,
-      operation TEXT NOT NULL,
-      idempotency_key TEXT NOT NULL,
-      args_hash TEXT NOT NULL,
-      status TEXT NOT NULL CHECK (status IN ('prepared', 'completed', 'uncertain')),
-      delivery_id TEXT,
-      owner_instance TEXT NOT NULL,
-      result TEXT,
-      error_note TEXT,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      expires_at INTEGER NOT NULL,
-      PRIMARY KEY (principal, operation, idempotency_key)
-    )`,
-    "CREATE INDEX receipts_expiry ON receipts (expires_at)",
+    ...RECEIPT_DDL,
     `CREATE TABLE causal_roots (
       root_id TEXT PRIMARY KEY,
       origin_principal TEXT NOT NULL,
@@ -476,6 +468,11 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
       PRIMARY KEY (durable_id, notice_id)
     )`,
   ],
+  RECEIPT_KEY_FORMAT,
+
+  // v20 (#15871): the turn id a queued follow-up was promised at enqueue, and the highest turn id each session reported
+  // issuing, so a reservation never names a turn the session already ran.
+  TURN_RESERVATION_COLUMNS.map(([table, column]) => `ALTER TABLE ${table} ADD COLUMN ${column} INTEGER`),
 ]
 
 /**
@@ -494,11 +491,11 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * code uses means sets it to its own version. Steps up to v14 predate the floor and claim nothing.
  * v15 widens `deliveries.mode_effective` with `start`, which a v14 reader reports as the lane name it is; v16 adds the
  * nullable `collapse_key`, which v14 writers leave NULL (no collapse). v17 adds nullable creation columns and a table
- * older code never reads.
+ * older code never reads. v20 adds nullable reservation columns: an older drain admits a reserved follow-up the old way.
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 

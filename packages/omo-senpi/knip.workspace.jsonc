@@ -7,6 +7,8 @@
       // workflows, and the test, config and helper files plugins report with exports unchecked: listing them export-checks
       // them too (script/knip-entry-exports.test.ts probes every knip entry and fails on one that is missing).
       "entry": [
+        // Build-only re-export entry of omo-thread-client.js; new unnamed exports must be reported unused.
+        "src/components/thread/client-runtime.ts",
         // run by path from scripts/qa/thread-tools/run-all.mjs; they use the gateway kit lib/gateway.mjs, which script/qa/sdk-proof imports too
         "scripts/qa/thread-tools/adopt.mjs",
         "scripts/qa/thread-tools/busy-backlog.mjs",
@@ -52,12 +54,17 @@
         "src/components/memory/index-selection.fixture.ts",
         "src/components/thread/caller-stall-host.fixture.ts",
         "src/components/memory/kibitzer/tools/test-support.ts",
+        // the recover RPC harness (#15212): a test-support module, so knip's test plugin would leave its exports unchecked
+        "src/components/memory/sync-rpc-recover.test-support.ts",
         "src/components/memory/palace/runtime.ts",
         "src/components/memory/recall-store-runtime.ts",
         "src/components/memory/sync-rpc-runtime.ts",
         "src/components/memory/sync-runtime.ts",
         // spawned by path as the supervisor in spawn-supervisor-exit.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-exits-unpublished.ts",
+        // spawned by path as the signal-observing supervisor in memory-run-supervisor.ic8.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-signal-spy.ts",
+        "src/components/memory/worker/__fixtures__/supervisor-cross-deadline-on-status.cjs",
         "src/components/onboarding/session-history/runtime.ts",
         "src/components/onboarding/session-history/test-support.ts",
         "src/components/onboarding/test-harness.ts",
@@ -548,8 +555,8 @@
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-alt.mjs": ["runAltRootSuccessorScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MOCK_ENTRY, scenarioConfig, requestView, batchTaskStep, heldTaskStep, writeParentScript, handoff, sessionRow, privateHostSocket, supervisorCount and 2 more
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-support.mjs": ["MOCK_ENTRY", "scenarioConfig", "requestView", "batchTaskStep", "heldTaskStep", "writeParentScript", "handoff", "sessionRow", "privateHostSocket", "supervisorCount", "nextSockets", "sessionFile"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, crossEndpointHazardPassed, idleGcIndexResumePassed, finishRow
-    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "crossEndpointHazardPassed", "idleGcIndexResumePassed", "finishRow"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, idleGcIndexResumePassed, finishRow
+    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "idleGcIndexResumePassed", "finishRow"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REATTACH_TAG, requestCount, fail
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-support.mjs": ["REATTACH_TAG", "requestCount", "fail"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CHILD_PROMPT, hostConfig, spawnScript, holdParent, CHILD_BUSY, CHILD_DONE, TERMINAL_STATUSES, childrenSettled, toolDetails, transcriptSizes and 3 more
@@ -582,8 +589,6 @@
     "packages/omo-senpi/src/components/claim-receipt/classify.ts": ["maskQuotedProse", "splitSentences"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAIM_RECEIPT_RUNTIME_ARTIFACT
     "packages/omo-senpi/src/components/claim-receipt/runtime-loader.ts": ["CLAIM_RECEIPT_RUNTIME_ARTIFACT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) executableName, offlineMessage
-    "packages/omo-senpi/src/components/claude-code/acquire.ts": ["executableName", "offlineMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAUDE_CODE_PROVIDER, claudeCodeRuntimeDir, claudeCodeProgressLine
     "packages/omo-senpi/src/components/claude-code/index.ts": ["CLAUDE_CODE_PROVIDER", "claudeCodeRuntimeDir", "claudeCodeProgressLine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) commentCheckerFailureNotice

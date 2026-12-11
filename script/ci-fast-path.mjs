@@ -3,61 +3,8 @@
 import { readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
-import { isReleaseStatePath } from "./release-state-paths.mjs"
-
 const generatedReleaseMerge =
   /^Merge pull request #[0-9]+ from code-yeongyu\/release\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?-source-state$/
-const releaseStateHeadRef = /^release\/v.+-source-state$/
-// Pull requests run Linux only (#13802). The one opt-in label, a release-state head (publish.yml accepts that
-// pull request's own run as the release's platform validation), pushes and merge groups run macOS and Windows.
-// No changed path selects the platform matrix: the post-merge push to dev proves every OS.
-const fullMatrixLabel = "ci:full-matrix"
-// ci.yml's workflow_dispatch `platforms` input: every leg, or every leg except the Linux ones (#15542).
-const ciPlatforms = new Set(["all", "non-linux"])
-// The label costs macOS/Windows runners, so it is honored only for a diff that can change how a non-Linux runner
-// behaves, a diff too long to list (it may hide one), or an explicit reason line in the PR body. Anything else is
-// refused, never guessed from keywords.
-const platformReasonLine = /^Platform-reason:[ \t]*\S.*$/m
-// The pulls/files API lists at most this many files; a larger pull request counts as platform-sensitive when labelled.
-const apiFileListCap = 3000
-const platformSensitiveExactPaths = new Set([
-  ".github/workflows/ci.yml",
-  ".github/workflows/ci-full-matrix-label.yml",
-  ".github/workflows/publish-platform.yml",
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain.toml",
-  "postinstall.mjs",
-  "script/build-binaries.ts",
-  "script/build-omo-native.ts",
-  "script/ci-fast-path.mjs",
-  "script/ci-leg-tests-guard.mjs",
-  "script/root-test-serial-quarantine.ts",
-  "packages/openclaw-core/src/reply-listener-process.ts",
-])
-const platformSensitivePrefixes = [
-  "crates/",
-  "bin/",
-  ".github/actions/",
-  ".github/scripts/",
-  "packages/git-bash-mcp/",
-  "packages/omo-codex/src/install/",
-  "packages/omo-native/",
-  "packages/omo-codex/scripts/install-",
-  // Native process readers: win32 (kernel32) and darwin (libproc) branches that Linux CI never runs.
-  "packages/senpi-task/src/platform/",
-  "script/qa/desktop/macos/",
-  "script/qa/desktop/windows/",
-]
-const platformPackagePath = /^packages\/oh-my-opencode-(?:darwin|linux|windows)-/
-const platformBasename = /windows|win32|darwin|macos|\.platform\./
-
-function isPlatformSensitivePath(path) {
-  if (platformSensitiveExactPaths.has(path)) return true
-  if (platformSensitivePrefixes.some((prefix) => path.startsWith(prefix))) return true
-  if (platformPackagePath.test(path) || path.endsWith(".ps1")) return true
-  return platformBasename.test(path.slice(path.lastIndexOf("/") + 1).toLowerCase())
-}
 
 function parseArguments(argv) {
   const values = new Map()
@@ -80,14 +27,6 @@ function parseMergeParents(value) {
   return count
 }
 
-function parseLabels(value) {
-  const parsed = JSON.parse(value)
-  if (!Array.isArray(parsed) || parsed.some((label) => typeof label !== "string")) {
-    throw new Error(`expected a JSON array of label names, received ${value}`)
-  }
-  return parsed
-}
-
 function parseBoolean(value) {
   if (value === "true") return true
   if (value === "false") return false
@@ -100,6 +39,16 @@ function readChangedPaths(input) {
     .toString("utf8")
     .split("\0")
     .filter((path) => path.length > 0)
+}
+
+// A deleted path has no content to probe; the path list still applies to it.
+function readWorkingTreeFile(path) {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "EISDIR") return undefined
+    throw error
+  }
 }
 
 function isWebPath(path) {
@@ -136,27 +85,75 @@ export function isRuntimePath(path) {
   return !repositoryMetadata.some((pattern) => pattern.test(path))
 }
 
+// Paths whose behavior is known to diverge on Windows or macOS (#16456). A pull request touching one runs the full
+// OS matrix before merge; #16435 changed memfs hook scripts, passed the Linux-only PR run and broke Windows on dev.
+const platformSensitivePaths = [
+  // MemFS: git hook script generators, hook/secret-scanner parity and the hooks-path contract (#16435).
+  /^packages\/memory-core\/src\/memfs\//,
+  // Memory git boundary: git spawning, exec environment, win32 executable lookup, repo lock sweeps.
+  /^packages\/memory-core\/src\/git\//,
+  // Memory resilient fs: rename contention and remove-tree retries on EBUSY/EPERM.
+  /^packages\/memory-core\/src\/fs\//,
+  // Lock helpers anywhere (locks/, lock.ts, config-lock.ts, lock-scans.ts, lock/dacl.rs): O_EXCL, rename and ACLs differ.
+  /(?:^|\/)(?:(?:[^/]*-)?locks?(?:-[^/]*)?\.(?:[cm]?[jt]s|rs)$|locks?\/)/,
+  // Platform-split tests and their bunfig (*.windows.test.ts, *.posix.test.ts, *.platform.test.ts, *.windows.toml).
+  /\.(?:windows|posix|platform|win32|darwin)\.[^/]+$/,
+  // Shell and hook payloads: POSIX shell, PowerShell and cmd scripts.
+  /\.(?:sh|bash|ps1|cmd|bat)$/,
+  // Codex hook manifests: each entry carries a POSIX `command` and a `commandWindows` PowerShell line.
+  /^packages\/omo-codex\/plugin\/hooks\//,
+  // Shared process boundary: spawn, Git Bash discovery, which, shell/hook command execution, process sweep.
+  /^packages\/utils\/src\/(?:runtime|command-executor|process-sweep)\//,
+  // The OpenCode copies of the shell/hook command executor and the windowsHide spawn wrapper.
+  /^packages\/omo-opencode\/src\/shared\/(?:command-executor\/|spawn-with-windows-hide\.ts$)/,
+  // The senpi-task RPC child-process runner (spawn, stdio framing, process-tree kill).
+  /^packages\/senpi-task\/src\/runners\/rpc(?:-host)?\//,
+  // The memory worker process supervisor.
+  /^packages\/omo-senpi\/src\/components\/memory\/worker\//,
+]
+
+export function isPlatformSensitivePath(path) {
+  return platformSensitivePaths.some((pattern) => pattern.test(path))
+}
+
+// Fail-safe for a path the list does not name: a hand-written source file that spawns a process, branches on the
+// platform or calls an fs operation whose semantics differ on Windows (rename/rm/unlink over open handles, symlink
+// privileges, chmod) selects the full matrix too. Test files are not probed (their temp-fixture fs calls would send
+// most pull requests to the full matrix); generated bundles mirror sources that are classified on their own path.
+const probedSource = /\.(?:[cm]?[jt]s|tsx)$/
+const unprobedPath =
+  /\.test\.|\.test-support\.|(?:^|\/)(?:test|tests|__tests__|__fixtures__|fixtures|dist)\/|\.generated\.|^packages\/omo-senpi\/plugin\//
+const spawnSignal =
+  /\bfrom\s+["'](?:node:)?child_process["']|\b(?:require|import)\(\s*["'](?:node:)?child_process["']\s*\)|\bBun\.(?:spawn|spawnSync|\$)\b/
+const platformSignal = /\bprocess\.platform\b/
+const fsImportSignal =
+  /\bfrom\s+["'](?:node:)?fs(?:\/promises)?["']|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\)/
+const divergentFsCall = /\b(?:rename|rm|rmdir|unlink|symlink|link|chmod)(?:Sync)?\s*\(/
+
+function touchesPlatformBoundary(path, readChangedFile) {
+  if (!probedSource.test(path) || unprobedPath.test(path)) return false
+  const content = readChangedFile(path)
+  if (content === undefined) return false
+  return (
+    spawnSignal.test(content) ||
+    platformSignal.test(content) ||
+    (fsImportSignal.test(content) && divergentFsCall.test(content))
+  )
+}
+
+// One rule for every event (#16077): a pull request runs the Linux legs; a push (dev, master) and a dispatched run
+// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
+// pull request whose diff touches a platform-sensitive path, or whose diff is unavailable, runs the full matrix too.
+// No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
 export function classifyCiMode({
   eventName,
   headCommitMessage,
   changedPaths,
   diffAvailable,
   mergeParentCount,
-  headRef = "",
-  labels = [],
-  body = "",
-  changedFiles = 0,
-  basePlatformGreen = false,
-  ref = "",
-  platforms = "all",
-  draft = false,
+  readChangedFile = () => undefined,
 }) {
-  if (!ciPlatforms.has(platforms))
-    throw new Error(`platforms must be one of ${[...ciPlatforms].join(", ")}, received ${platforms}`)
-  // Queue commits never use generated-release push policy. A dispatched run validates one exact commit for a release
-  // (publish.yml pins its source SHA that way, #15094), so it runs everything a push runs.
-  const classificationEvent =
-    eventName === "merge_group" ? "pull_request" : eventName === "workflow_dispatch" ? "push" : eventName
+  const classificationEvent = eventName === "workflow_dispatch" ? "push" : eventName
   const subject = headCommitMessage.split("\n", 1)[0] ?? ""
   // Provenance is machine-derived, never prose alone: an actual merge commit
   // (exactly two parents) whose subject matches the generated release shape.
@@ -165,56 +162,16 @@ export function classifyCiMode({
     classificationEvent === "push" && diffAvailable && isRealMerge && generatedReleaseMerge.test(subject)
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
-  const labelled = classificationEvent === "pull_request" && labels.includes(fullMatrixLabel)
-  // A draft pull request cannot merge, so its label waits for ready_for_review instead of holding the account's few hosted
-  // macOS/Windows slots on every draft push; the label stays and the ready event runs the full matrix.
-  const labelDeferredForDraft = labelled && eventName === "pull_request" && draft
-  // A diff that cannot be fully listed may hide a platform path, so the label is honored (fails toward the full matrix).
-  const labelHonoredOverFileCap = labelled && changedFiles > apiFileListCap
-  const labelHonored =
-    labelled &&
-    !labelDeferredForDraft &&
-    (!diffAvailable ||
-      labelHonoredOverFileCap ||
-      changedPaths.some(isPlatformSensitivePath) ||
-      platformReasonLine.test(body))
-  // A release-state pull request is the release's platform validation, unless its base already is: the base's dev push
-  // run ran its macOS/Windows legs green (basePlatformGreen) and the pull request changes only what the release stamp
-  // writes. Then the macOS/Windows legs would retest the base's code with a new version number, so it stays on Linux.
-  const releaseStateOnGreenBase =
-    eventName === "pull_request" &&
-    releaseStateHeadRef.test(headRef) &&
-    basePlatformGreen &&
-    diffAvailable &&
-    changedPaths.length > 0 &&
-    changedPaths.every(isReleaseStatePath)
-  // A dev push runs neither its Linux legs (the dev-postmerge/linux InstaBox run covers every landed head) nor its
-  // macOS/Windows legs: dev-pinned-platforms.yml dispatches those on a pinned dev head at a bounded cadence (#15542).
-  // Master pushes and release dispatches keep both.
-  const devPush = eventName === "push" && ref === "refs/heads/dev"
-  const fullMatrix =
-    eventName === "merge_group" ||
-    (classificationEvent === "push" && !devPush) ||
-    (releaseStateHeadRef.test(headRef) && !releaseStateOnGreenBase) ||
-    labelHonored
-  const runHeavy = eventName === "merge_group" || !(generatedReleasePush || webOnly)
-  // A dispatch asking for the non-linux platforms (the scheduled pinned dev head) skips the Linux legs too.
-  const linuxLegs = !devPush && platforms !== "non-linux"
 
   return {
     generatedReleasePush,
-    releaseStateOnGreenBase,
     webOnly,
-    runHeavy,
-    linuxLegs,
-    // A pull request runs the light Linux checks only: the whole suite is the lane's own run before merge plus the
-    // post-merge run of every landed dev head, so PRs never queue heavy legs on the shared hosted pool (#15898).
-    linuxHeavy: runHeavy && linuxLegs && eventName !== "pull_request",
-    fullMatrix,
+    runHeavy: classificationEvent === "push" || !webOnly,
+    fullMatrix:
+      classificationEvent === "push" ||
+      !diffAvailable ||
+      changedPaths.some((path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile)),
     runtimeTouching,
-    labelRefused: labelled && !fullMatrix && !labelDeferredForDraft,
-    labelDeferredForDraft,
-    labelHonoredOverFileCap,
   }
 }
 
@@ -239,14 +196,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     changedPaths: readChangedPaths(readFileSync(0)),
     diffAvailable: parseBoolean(diffAvailable),
     mergeParentCount: parseMergeParents(mergeParents),
-    headRef: args.get("head-ref") ?? "",
-    labels: parseLabels(args.get("labels") ?? "[]"),
-    body: args.has("body-file") ? readFileSync(args.get("body-file"), "utf8") : "",
-    changedFiles: Number(args.get("changed-files") ?? "0"),
-    basePlatformGreen: parseBoolean(args.get("base-platform-green") ?? "false"),
-    ref: args.get("ref") ?? "",
-    platforms: args.get("platforms") || "all",
-    draft: parseBoolean(args.get("draft") || "false"),
+    readChangedFile: readWorkingTreeFile,
   })
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }

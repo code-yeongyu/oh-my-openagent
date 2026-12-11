@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, watch, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { enumerateProcesses } from "@oh-my-opencode/utils/process-sweep"
+import { getPidLiveness } from "@oh-my-opencode/memory-core/process-identity"
 
 import { cellOf } from "./cell.ts"
 import { createCliDriver } from "./drivers/cli.ts"
@@ -49,29 +49,54 @@ describe("the CLI driver", () => {
   })
 })
 
-// A process whose command line carries `marker` and is still alive; the read-back of a driver's teardown. The process
-// table comes from `ps` on POSIX and from Win32_Process on Windows, where there is no pgrep.
-const alive = async (marker: string): Promise<boolean> =>
-  (await enumerateProcesses()).some(({ command, pid }) => pid !== process.pid && command.includes(marker))
-
 const abortSoon = (): AbortSignal => AbortSignal.timeout(100)
+
+// The stand-in announces its PID only once it has reached the operation that stalls. Arm the step deadline
+// from that event, not from process launch, and verify that exact child without starting a second process.
+async function stalledChild<T>(run: (announce: string, signal: AbortSignal) => Promise<T>): Promise<T> {
+  const prefix = `ready-${randomUUID()}-`
+  const announce = `writeFileSync(${JSON.stringify(join(dir, prefix))} + process.pid, "")`
+  const controller = new AbortController()
+  let pid: number | undefined
+  let wasAlive = false
+  const watcher = watch(dir, (_event, name) => {
+    if (pid !== undefined || !name?.startsWith(prefix)) return
+    const id = Number(name.slice(prefix.length))
+    if (!Number.isSafeInteger(id) || id <= 0) return
+    pid = id
+    wasAlive = getPidLiveness(id) === "alive"
+    abortSoon().addEventListener("abort", () => controller.abort(), { once: true })
+  })
+  try {
+    const answer = await run(announce, controller.signal)
+    if (pid === undefined) throw new Error("the stalled child did not announce its PID")
+    expect(wasAlive).toBe(true)
+    expect(getPidLiveness(pid)).toBe("dead")
+    return answer
+  } finally {
+    watcher.close()
+    controller.abort()
+  }
+}
 
 describe("the CLI driver, stalled or answering nonsense", () => {
   test("#given omo that never exits #when the step deadline aborts the call #then the process is gone and the cell is red", async () => {
     // given
-    const marker = `x1a-stall-${randomUUID()}`
-    const driver = createCliDriver({
-      launcher: [process.execPath, "-e", `/* ${marker} */ setInterval(() => {}, 1000)`],
-      env: process.env,
-      cwd: dir,
+    const answer = await stalledChild((announce, signal) => {
+      const driver = createCliDriver({
+        launcher: [
+          process.execPath,
+          "-e",
+          `const {writeFileSync} = require("node:fs"); ${announce}; setInterval(() => {}, 1000)`,
+        ],
+        env: process.env,
+        cwd: dir,
+      })
+      return driver.run(OPEN, signal)
     })
-
-    // when
-    const answer = await driver.run(OPEN, abortSoon())
 
     // then
     expect(cellOf(answer, undefined).cell).toBe("fail")
-    expect(await alive(marker)).toBe(false)
   })
 
   test("#given omo printing text that is not a thread result #when the open runs #then the cell is red", async () => {
@@ -167,19 +192,21 @@ describe("the SDK driver", () => {
   test("#given an SDK call that never settles #when the step deadline aborts it #then the script is gone and the cell is red", async () => {
     // given
     const path = join(dir, `entry-stall-${randomUUID()}.mjs`)
-    writeFileSync(
-      path,
-      "export const createThreadSdk = () => ({ create: () => new Promise(() => {}), dispose: async () => {} })\n",
-    )
-    const driver = startSdkDriver({ entry: path, env: { PATH: process.env["PATH"] ?? "" }, cwd: dir })
-
-    // when
-    const answer = await driver.run(OPEN, abortSoon())
-    await driver.close()
+    const answer = await stalledChild(async (announce, signal) => {
+      writeFileSync(
+        path,
+        `import { writeFileSync } from "node:fs"; export const createThreadSdk = () => ({ create: () => { ${announce}; return new Promise(() => {}) }, dispose: async () => {} })\n`,
+      )
+      const driver = startSdkDriver({ entry: path, env: { PATH: process.env["PATH"] ?? "" }, cwd: dir })
+      try {
+        return await driver.run(OPEN, signal)
+      } finally {
+        await driver.close()
+      }
+    })
 
     // then
     expect(cellOf(answer, undefined).cell).toBe("fail")
-    expect(await alive(path)).toBe(false)
   })
 
   test("#given an SDK entry answering the thread #when the open runs #then the cell is green", async () => {

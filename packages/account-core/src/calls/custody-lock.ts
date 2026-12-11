@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { link, open, readFile, stat, unlink } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
 
+import type { LockClock } from "@oh-my-opencode/team-core/team-state-store/locks"
+
 import { type NamedProcess, processScope, processStart, processState } from "./process-scope"
 
 // The custody log's own lock (security design 8.2, decision D22-17; reviews 6065710236 N1 and N4, 6066498814 Y2,
@@ -24,6 +26,7 @@ export const HOLDERLESS_BREAK_AGE_MS = 5000
 export const FOREIGN_SCOPE_BREAK_AGE_MS = 60_000
 
 export type LockWait = { readonly patienceMs: number; readonly capMs: number }
+export type { LockClock } from "@oh-my-opencode/team-core/team-state-store/locks"
 export const DEFAULT_WAIT: LockWait = { patienceMs: PATIENCE_MS, capMs: WAIT_CAP_MS }
 /** One attempt, no waiting: for a step that may be skipped while another call holds the lock. */
 export const NO_WAIT: LockWait = { patienceMs: 0, capMs: 0 }
@@ -42,41 +45,50 @@ function holderOf(text: string): NamedProcess | undefined {
   }
 }
 
-async function breakable(path: string): Promise<boolean> {
-  const text = await readFile(path, "utf8").catch(() => undefined)
+const readHolder = (path: string) => readFile(path, "utf8").catch(() => undefined)
+const drop = (path: string) => unlink(path).catch(() => undefined)
+
+async function breakable(path: string, text: string | undefined): Promise<boolean> {
   if (text === undefined) return false
-  const held = await stat(path).catch(() => undefined)
-  const age = held === undefined ? 0 : Date.now() - held.mtimeMs
   const holder = holderOf(text)
-  if (holder === undefined) return age > HOLDERLESS_BREAK_AGE_MS
-  const state = await processState(holder, await processScope())
-  return state === "gone" || ((state === "elsewhere" || state === "unknown") && age > FOREIGN_SCOPE_BREAK_AGE_MS)
+  if (holder !== undefined) {
+    const state = await processState(holder, await processScope())
+    if (state === "gone") return true
+    if (state === "alive") return false
+  }
+  const held = await stat(path).catch(() => undefined)
+  return (
+    held !== undefined && Date.now() - held.mtimeMs > (holder ? FOREIGN_SCOPE_BREAK_AGE_MS : HOLDERLESS_BREAK_AGE_MS)
+  )
 }
 
 // Breakers are serialized by a second lock beside the first. Under it, the lock is judged again and removed: no taker can
 // create the lock meanwhile (it exists until removed) and no other breaker can remove it, so a lock taken by a live
 // waiter is never the one removed. A break lock is removed by the same judgement.
-async function breakIfBreakable(lockPath: string): Promise<boolean> {
+async function breakIfBreakable(lockPath: string, seen: string | undefined): Promise<boolean> {
+  if (!(await breakable(lockPath, seen))) return false
   const breakPath = `${lockPath}.break`
   if (!(await take(breakPath))) {
-    if (await breakable(breakPath)) await unlink(breakPath).catch(() => undefined)
+    if (await breakable(breakPath, await readHolder(breakPath))) await drop(breakPath)
     return false
   }
   try {
-    if (!(await breakable(lockPath))) return false
-    await unlink(lockPath).catch(() => undefined)
+    if (!(await breakable(lockPath, await readHolder(lockPath)))) return false
+    await drop(lockPath)
     return true
   } finally {
-    await unlink(breakPath).catch(() => undefined)
+    await drop(breakPath)
   }
 }
 
 async function take(lockPath: string): Promise<boolean> {
-  const staged = `${lockPath}.${randomUUID()}.taking`
+  // Distinguish two acquisitions by the same process when measuring queue progress.
+  const acquisition = randomUUID()
+  const staged = `${lockPath}.${acquisition}.taking`
   const [start, scope] = await Promise.all([processStart(process.pid), processScope()])
   const handle = await open(staged, "wx", 0o600)
   try {
-    await handle.writeFile(JSON.stringify({ pid: process.pid, start, scope }))
+    await handle.writeFile(JSON.stringify({ pid: process.pid, start, scope, acquisition }))
   } finally {
     await handle.close()
   }
@@ -87,7 +99,7 @@ async function take(lockPath: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
     return false
   } finally {
-    await unlink(staged).catch(() => undefined)
+    await drop(staged)
   }
 }
 
@@ -96,26 +108,38 @@ export async function withCustodyLock<T>(
   logPath: string,
   action: () => Promise<T>,
   wait: LockWait = DEFAULT_WAIT,
+  clock?: LockClock,
 ): Promise<T | undefined> {
   const lockPath = `${logPath}.lock`
-  const started = Date.now()
+  const t = clock?.now ?? Date.now
+  const started = t()
   let holder: string | undefined
   let changed = started
   for (;;) {
-    if (await take(lockPath)) break
-    if (await breakIfBreakable(lockPath)) continue
-    const seen = await readFile(lockPath, "utf8").catch(() => undefined)
-    const now = Date.now()
-    if (seen !== holder) {
+    let seen = await readHolder(lockPath)
+    // Another waiter won the free lock and, when its hold is short, released it before this read: the lock is absent
+    // again, so the holder text alone never changes while the queue keeps moving and the waiter would give up after one
+    // patience (#16323). A lock gone again after a lost take is that move. A lock that exists but cannot be read is not.
+    let moved = false
+    if (seen === undefined) {
+      if (await take(lockPath)) break
+      seen = await readFile(lockPath, "utf8").catch((error: unknown) => {
+        moved = (error as NodeJS.ErrnoException).code === "ENOENT"
+        return undefined
+      })
+    }
+    if (await breakIfBreakable(lockPath, seen)) continue
+    const now = t()
+    if (moved || seen !== holder) {
       holder = seen
       changed = now
     }
     if (now - changed >= wait.patienceMs || now - started >= wait.capMs) return undefined
-    await delay(RETRY_MS)
+    await (clock?.sleep ?? delay)(RETRY_MS)
   }
   try {
     return await action()
   } finally {
-    await unlink(lockPath).catch(() => undefined)
+    await drop(lockPath)
   }
 }

@@ -80,6 +80,7 @@ export function buildAgentCardRows(child: PanelChild, now: number): readonly Pan
     rows.push(field("elapsed", duration((child.finishedAt ?? now) - child.startedAt)))
   if (child.parkedReason !== undefined) rows.push(field("reason", child.parkedReason, "muted"))
   if (child.category !== undefined) rows.push(field("category", child.category))
+  if (child.model !== undefined) rows.push(field("model", child.model))
   if (child.host !== undefined) rows.push(field("runs", child.host, "muted"))
   if (child.activity !== undefined) rows.push(field("doing", child.activity, "muted"))
   if (child.turns !== undefined) rows.push(field("turns", String(child.turns), "muted"))

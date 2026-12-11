@@ -24,12 +24,11 @@ Use the `thread` value of a list row. Each of these forms also found the thread:
 |---|---|---|
 | The `thread` value | found | found |
 | The thread's name | found | found |
-| The first 8 hex characters of the id | found | found |
 | `here/<thread name>` | found | |
 | `<device name>/<thread name>` or `<device name>/<thread value>` | | found |
 | `<first 6 of the device id>/<thread name>` or `/<thread value>` | | found |
 
-A name or a prefix has to be unique among the threads it is matched against. Put a device in front when you know where the thread lives: the lookup then asks that device only, and a miss names it. A thread outside this session's workspace also needs `all_scope: true` on every call; without it the call answers `scope_denied`.
+A name has to be unique among the threads it is matched against. Pass the full `thread` value: threads opened within about a minute of each other share their first characters. Put a device in front when you know where the thread lives: the lookup then asks that device only, and a miss names it. A thread outside this session's workspace also needs `all_scope: true` on every call; without it the call answers `scope_denied`.
 
 ## Create, read, send
 
@@ -74,7 +73,7 @@ Watch a thread with the monitor tool's session watch, `tool.monitor({ type: "rpc
 | Code | Seen when | Do |
 |---|---|---|
 | `scope_denied` | The thread is outside this workspace and `all_scope` was not passed. | Retry with `all_scope: true`. |
-| `not_found` | Every device answered and none holds a thread under that id, name or prefix. With a device in front, `details` names the device that was asked. | Use a `thread` value from the list. |
+| `not_found` | Every device answered and none holds a thread under that id or name. With a device in front, `details` names the device that was asked. | Use a `thread` value from the list. |
 | `host_unavailable` (`details.reason: "device_unanswered"`) | A device did not answer the lookup round, so the thread could not be ruled in or out. Seen on a send by bare id while a device was slow. | Retry that target only, addressed as `<device name>/<thread>` so only that device is asked. A send retried this way was delivered. |
 | `not_resumable` | Nothing on the device runs the thread and it could not be brought back. Either the session ended or left its host's listing after you listed it ("The thread is not running on device ..."), or the device refused to wake it ("Device ... cannot wake that session"), or a control call reached a thread with no live owner. A thread whose `state` is `idle` is not this case: a send to it starts a turn. | List again to see the thread's current state. For a session that ended or left the listing, retry when it runs again, or send from the machine that holds it. For a refused wake, read the reason in the message: `not_wakeable` means that session cannot be woken from anywhere, so address another thread; `sender_not_admitted` means that device does not take sends from this one, so another thread there fails the same way, and the send has to come from the machine that holds the thread. Do not resend in a loop. |
 | `internal_error` ("connection closed before the response arrived") | A create on this device. | List first: if no thread was made, retry once (the retry worked). Never create twice without checking. |
