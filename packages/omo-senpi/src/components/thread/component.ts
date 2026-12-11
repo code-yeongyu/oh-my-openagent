@@ -29,7 +29,7 @@ import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
 import { registerRemoteMonitorTargets } from "./remote/lazy-ops"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import { defaultThreadStateDirectory, isThreadSocket } from "./live-surface-paths"
 import { thisDeviceId } from "./remote/this-device"
 import type { AgentEndFacts } from "./run-alerts/error-streak"
@@ -37,6 +37,7 @@ import { createRunAlerts, type RunAlertsOptions } from "./run-alerts/run-alerts"
 import type { IntakeAdmission } from "./gateway/intake-admission"
 import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
+import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
 
 /**
@@ -316,7 +317,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       const remote =
         options.remote ??
         createDefaultRemoteSurface({
-          version: createOmoNativeProductConfig().packageVersion,
+          version: OMO_SENPI_VERSION,
           // One surface serves every session of this engine, so its client acts as the engine's host instance: engine-wide,
           // never per session. The thread surface calls only service.status and devices.list, which never read it.
           sender: { kind: "session", id: runtimeInstance ?? UNKNOWN_CALLER },
@@ -394,10 +395,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
       // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
       // ensures nothing, and the call answers as it would without a host.
-      let hostEnsureBuilt: Promise<() => Promise<void>> | undefined
-      const ensureOperatorHost = async (): Promise<void> => {
+      let hostEnsureBuilt: Promise<HostEnsure> | undefined
+      const ensureOperatorHost: HostEnsure = async () => {
         hostEnsureBuilt ??= wakeRuntime().then((module) => module.operatorHostEnsure(wakeOptions, agentDir))
-        await hostEnsureBuilt.then(
+        return await hostEnsureBuilt.then(
           (ensure) => ensure(),
           () => undefined,
         )
@@ -495,6 +496,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
+        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.

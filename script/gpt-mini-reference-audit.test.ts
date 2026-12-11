@@ -6,10 +6,12 @@ import { join, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 import { isGeneratedBundlePath, loadGeneratedBundlePatterns } from "./generated-bundles.ts"
+import {
+  RETIRED_GPT_MINI_DISPLAY_NAME as OLD_DISPLAY_NAME,
+  RETIRED_GPT_MINI_ID as OLD_MODEL_ID,
+} from "./model-capabilities-refresh"
 
 const REPOSITORY_ROOT = repositoryRootFromMetaUrl(import.meta.url)
-const OLD_MODEL_ID = ["gpt-5.4", "mini"].join("-")
-const OLD_DISPLAY_NAME = ["GPT 5.4", "Mini"].join(" ")
 const FILES_PER_BATCH = 64
 // Models LazyCodex once bundled, matched only to move pre-receipt installs off them (#5245).
 const HISTORICAL_MODEL_RECORDS = new Set(["packages/omo-codex/src/install/managed-agent-model-defaults.ts"])

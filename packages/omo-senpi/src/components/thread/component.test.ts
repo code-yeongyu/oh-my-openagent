@@ -385,7 +385,7 @@ describe("thread component steer into a session waiting on a question", () => {
 
       await ask("ask-3", "ask_user_question", { questions: [], waitForAnswer: false })
       expect(await steer("beside a question that does not wait")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -393,7 +393,7 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -653,28 +653,31 @@ describe("thread component settle never touches the gateway store", () => {
   })
 })
 
-const ELEVEN = [
+const THREAD_TOOLS = [
   "thread_create",
   "thread_list",
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "harnesses",
+  "devices",
 ]
 
 describe("thread component production registration", () => {
-  test("registers all eleven tools when a test host is supplied", () => {
+  test("registers every thread tool when a test host is supplied", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
+    expect(f.tools.map((tool) => tool.name)).toEqual(THREAD_TOOLS)
   })
 
   // Placement contract (engine `ToolDefinition.runs`): thread tools run on the loop side of a split session.
@@ -744,12 +747,12 @@ console.log("SHUT DOWN")
     }
   }, 30_000)
 
-  test("registers all eleven tools when a test host is supplied and no host flag exists", () => {
+  test("registers every thread tool when a test host is supplied and no host flag exists", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools).toHaveLength(11)
+    expect(f.tools).toHaveLength(THREAD_TOOLS.length)
   })
 })

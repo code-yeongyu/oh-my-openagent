@@ -12,7 +12,7 @@ import {
   recordBackgroundSetup,
 } from "../device-service-core/src/index.ts"
 import packageJson from "./package.json" with { type: "json" }
-import { applyColdWake, type ColdWake } from "./remote-cold-wake"
+import { applyColdWake, type ColdWake, retireLegacyAgent } from "./remote-cold-wake"
 import type { RemoteOptOut } from "./remote-opt-out"
 import { REMOTE_EXIT } from "./remote-exit"
 import { statusLines } from "./remote-render"
@@ -84,8 +84,9 @@ export function omoBinaryPath(
 ): string {
   const execPath = running.execPath ?? process.execPath
   const argv1 = running.argv1 ?? process.argv[1]
-  const bun: unknown = Reflect.get(globalThis, "Bun")
-  const embedded: unknown = typeof bun === "object" && bun !== null ? Reflect.get(bun, "embeddedFiles") : undefined
+  // A member read of embeddedFiles on the runtime global, never the global as a value: the SDK's sign-in runtime file
+  // inlines this, and the shipped SDK runtimes carry no raw TLS client hit (script/omo-sdk-runtime-connect-seams.test.ts).
+  const embedded: unknown = (globalThis as typeof globalThis & { Bun?: { embeddedFiles?: unknown } }).Bun?.embeddedFiles
   if (running.compiled ?? (Array.isArray(embedded) && embedded.length > 0)) return execPath
   if (argv1 !== undefined && isNpmLauncher(argv1)) return resolve(argv1)
   const declared = env.OMO_BIN
@@ -319,13 +320,15 @@ export type BootstrapReport =
 /**
  * One bootstrap and what follows it on a connected service: a recorded opt-out turns the switch off, an enabled service
  * with no device is linked, and the session host unit is set to match. The body of `omo remote bootstrap` and of the
- * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing.
+ * internal entry the engine starts (`device-service-bootstrap-entry.ts`, #13414 4c-3). It prints nothing. First, signed in
+ * or not, it retires the legacy `ai.omo.primary-host` agent an older omo installed (omo#13114).
  */
 export async function bootstrapOnce(
   io: Pick<BootstrapIo, "accountShow" | "stateDir" | "connect" | "error">,
   setup: BootstrapSetup,
   remote: RemoteSetup,
 ): Promise<BootstrapReport> {
+  await retireLegacyAgent(remote.coldWake, io.error)
   const outcome = await bootstrapDeviceService({
     accountShow: io.accountShow,
     stateDir: io.stateDir,

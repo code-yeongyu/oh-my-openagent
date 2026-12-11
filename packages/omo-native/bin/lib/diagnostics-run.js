@@ -5,10 +5,12 @@
 import { statSync } from "node:fs"
 import { join } from "node:path"
 import { canonicalAgentDir } from "./agent-dir.js"
+import { anthropicSubscriptionFindings } from "./anthropic-subscription-doctor.js"
 import { doctorCoverageFindings } from "./category-coverage.js"
 import { doctorComputerUseFindings } from "./computer-use-doctor.js"
 import { doctorConfigFindings } from "./config-doctor.js"
 import { daemonFindings } from "./daemon.js"
+import { deviceServiceDoctorFindings } from "./device-service-doctor.js"
 import { finding } from "./diagnostics-findings.js"
 import { artifactFindings, engineFindings, npmVersionFindings, settingsFindings } from "./diagnostics-install-checks.js"
 import {
@@ -102,7 +104,7 @@ async function daemonSection(ports, pluginRoot) {
     pluginRoot,
     agentDir,
     env,
-    platform: process.platform,
+    platform: ports.platform ?? process.platform,
     ...(ports.cwd === undefined ? {} : { cwd: ports.cwd }),
     ...(ports.loadTaskConfig === undefined ? {} : { loadTaskConfig: ports.loadTaskConfig }),
   }
@@ -120,6 +122,15 @@ async function daemonSection(ports, pluginRoot) {
 
 /** The npm install reaches its engine's host CLI by default; the compiled entry passes itself as the engine. */
 const NPM_DAEMON_ENGINE = { run: engineHostCall }
+
+/** @param {RunPorts} ports */
+function lane(ports) {
+  return {
+    ...(ports.env === undefined ? {} : { env: ports.env }),
+    ...(ports.homeDir === undefined ? {} : { home: ports.homeDir }),
+    ...(ports.now === undefined ? {} : { now: ports.now }),
+  }
+}
 
 /** @param {Inventory} inventory */
 function setupFindings(inventory) {
@@ -163,6 +174,7 @@ async function npmFindings(ports) {
     ...npmVersionFindings(engine.engine, ports),
     ...migrationReport(ports, updateTarget().command),
     ...settingsFindings(ports.env, ports.homeDir),
+    ...anthropicSubscriptionFindings(lane(ports)),
     ...config,
     ...piConfigReport({ env: ports.env, homeDir: ports.homeDir }),
     ...processes.stale,
@@ -173,6 +185,7 @@ async function npmFindings(ports) {
     ...launchSpecFindings(ports.pluginRoot ?? pluginRoot, ports.launchSpecIo),
     ...(ports.keychainHelper ?? (() => keychainHelperFindings({ packageRoot })))(),
     ...(await daemonSection({ daemonEngine: NPM_DAEMON_ENGINE, ...ports }, pluginRoot)),
+    ...(await deviceServiceDoctorFindings({ env: ports.env, homeDir: ports.homeDir, platform: ports.platform })),
     ...computerUse,
     ...coverage,
     ...setupFindings(inventory),
@@ -201,8 +214,10 @@ async function compiledFindings(install, ports) {
     ...launchSpecFindings(pluginRoot),
     ...sources.keychainHelper(),
     ...(await daemonSection(ports, pluginRoot)),
+    ...(await deviceServiceDoctorFindings({ env: ports.env, homeDir: ports.homeDir, platform: ports.platform })),
     ...migrationReport({ ...ports, standalone: true }, null),
     ...settingsFindings(),
+    ...anthropicSubscriptionFindings(lane(ports)),
     ...sources.config(),
     ...piConfigReport({ env: ports.env, homeDir: ports.homeDir }),
     ...(await processFindings(ports)).stale,

@@ -100,7 +100,14 @@ export const ADAPTER_RULES: AdapterRules = {
     LOOP_ADAPTER.test(file) ||
     TOOL_ADAPTER.test(file),
   testFile: isTestFile,
-  sdkEntries: [`${THREAD}sdk.ts`, "packages/omo-senpi/src/components/omo-sdk/index.ts", `${REMOTE}index.ts`],
+  sdkEntries: [
+    "packages/omo-native/sdk.ts",
+    "packages/omo-native/bin/lib/omo-sdk.generated.js",
+    "packages/omo-senpi/src/components/omo-sdk/session-entry.ts",
+    `${THREAD}sdk.ts`,
+    "packages/omo-senpi/src/components/omo-sdk/index.ts",
+    `${REMOTE}index.ts`,
+  ],
   forbidden: [
     `${THREAD}address/`,
     "packages/thread-address-core/",
@@ -172,9 +179,11 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   // omo PR 4c-3 removes these three.
   "packages/omo-native/bin/lib/thread.js": 3,
   "packages/omo-native/compiled-diagnostic-runtime.ts": 1,
-  // omo-ai/sdk loads the config core from the plugin/ it ships (#15737): the import-map alias #omo-sdk-config-runtime is
-  // a runtime file of the installed plugin, kept external by the script bundle, so the type checker cannot resolve it as a
-  // literal; the loader takes the file only under the plugin build's own stamp.
+  // omo-ai/sdk loads the config core (#15737), the account calls (A1b), the in-process sign-in and the credential hand-over
+  // (A1d) from the plugin/ it ships: one loader imports the import-map aliases #omo-sdk-config-runtime,
+  // #omo-sdk-account-runtime, #omo-sdk-sign-in-runtime and #omo-sdk-custody-runtime from a fixed row table, runtime files
+  // of the installed plugin kept external by the script bundle, so the type checker cannot resolve them as literals; the
+  // loader takes a file only under the plugin build's own stamp.
   "packages/omo-native/sdk-config-runtime.ts": 1,
   "packages/omo-opencode/src/hooks/compaction-todo-preserver/hook.ts": 1,
   "packages/omo-opencode/src/tools/task/todo-sync.ts": 1,
@@ -194,7 +203,7 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/scripts/qa/task-rpc-e2e.mjs": 3,
   "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": 1,
   "packages/omo-senpi/scripts/qa/task-terminal-provider-error-qa.mjs": 4,
-  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 2,
+  "packages/omo-senpi/scripts/qa/thread-tools/lib/gateway.mjs": 1,
   "packages/omo-senpi/scripts/qa/thread-tools/lib/harness.mjs": 7,
   "packages/omo-senpi/scripts/qa/todo-fanout-reminder-e2e.mjs": 1,
   "packages/omo-senpi/src/components/computer-use/permission-registry.test-fixture.ts": 1,
@@ -203,6 +212,9 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/src/components/onboarding/scan-runtime-loader.ts": 1,
   "packages/omo-senpi/src/components/side-panel/index.ts": 1,
   "packages/omo-senpi/src/components/thread/gateway/extension-registrations.ts": 1,
+  // The refusal and guidance templates load from the thread client sidecar each package ships (#15812), named by its
+  // import-map alias like omo-ai/sdk's config runtime above, so no bundle or module graph walks the sidecar through it.
+  "packages/omo-senpi/src/components/thread/refusal-texts.ts": 1,
   // A test fixture for the paged thread_read tests (#14053); it loads senpi's projector by a computed specifier.
   // A child-process test fixture for hand-browser-placement.test.ts; it imports the engine entry by path like permission-registry.test-fixture.ts.
   "packages/shared-skills/skills/browser/scripts/omowright.mjs": 1,

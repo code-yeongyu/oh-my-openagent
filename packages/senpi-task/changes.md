@@ -1,3 +1,36 @@
+## 2026-12-09 - The record lock creates its directories 0700 whatever the umask (#12194)
+
+`store/record-lock.ts` creates the lock's directory through `ensurePrivateDirectory` (`store/private-directory.ts`) instead of a plain `mkdirSync(..., { recursive: true })`. The task store index lock (`<agentDir>/rpc/task-stores.json.lock`, taken by `admitChildStore` before any host is ensured) was the first writer of `<agentDir>/rpc` on a fresh agent dir, so under umask 0002 it left `rpc/` 0775 and senpi's RPC host refused it as part of its key root (`unsafe_key_record`); the task daemon never started and every child ran in process (`host_unavailable:ensure_failed`). The helper creates each missing directory non-recursively with mode 0700 and `chmod`s only the ones it created; an existing directory, or one another process created first, keeps its mode, so a loose `rpc/` is still refused by the key check with its `chmod go-w` hint. The missing parents come from an `lstat` walk that ends at the filesystem root, never from matching the path a recursive `mkdir` reports (senpi#7787 reverted a helper that looped forever on Windows that way). `runners/rpc-host/store-index.test.ts` covers the first admission under umask 0002 (fails without the fix: `rpc/` 0775) and the untouched pre-existing 0775 `rpc/`.
+
+## 2026-10-25 - Bound Windows record retries and persist failed spawns (#11274)
+
+Record replacement, mutation and status writes share a 1,270 ms Windows-only exponential backoff for EPERM, EBUSY and EACCES. The record mutex permits that bounded operation to finish. A fenced terminal sidecar prevents permanent prelaunch write failures from remaining pending, including when target deletion is also refused.
+
+Terminal sidecars retain the error code, errno and sanitized file path; live records rejected by the sidecar fence retain their name and waiters. Temporary cleanup retries without masking the original write error. Cached reads validate the selected sidecar directly, and transition audits follow the successful record write.
+
+## 2026-11-30 - Move the unspecified-low Qwen rung to qwen3.8-max (#15919)
+
+senpi 2026.11.30-2 retired `qwen3.8-max-preview` for the GA `qwen3.8-max`, so the rung stopped resolving. The Qwen token plan accepts only low, medium and xhigh for the GA model, so the rung is split per lane: `qwen-token-plan|qwen-token-plan-cn` at `xhigh`, then `alibaba-token-plan|alibaba-token-plan-cn` at `high`. model-core keeps the preview id that models.dev still lists.
+
+## 2026-11-22 - Engine lifecycle rows do not hide an interrupted turn
+
+`packages/senpi-task/src/manager/interrupted-turn.ts` treats the engine's lifecycle ledger rows (`session-lifecycle`, `work-custody`, `child-lifecycle`) as bookkeeping. A graceful quit appends them after the aborted turn, so the continuation check stopped at them and the revived child never received its continuation prompt.
+
+## 2026-10-25 - Walk the model chain when the host refuses the requested model (#11343)
+
+`toOpenFailure` reads the model cause out of an `open_failed` refusal: senpi's start-minimum wording
+(`cannot start: context window N tokens is S tokens short of the R-token minimum`) or
+`errorData.reason: "model_unavailable"`. `openTaskHostSession` maps it to `model_unavailable`, the one
+start failure `#advanceStartFallback` walks the chain on; a start-minimum refusal carries the new closed
+reason `model_context_too_small` plus `context_window`, `start_minimum` and `shortfall`, which the start
+failure and the `task_model_fallback` event report. Every other `open_failed` refusal stays
+`session_unavailable` with reason `open_failed`.
+
+## 2026-11-22 - A message sent right after a slow launch steers the live child instead of queueing behind nothing (#10399)
+
+- `steering/pending-steering.ts`: `notifyStarted` registers no drain when the persisted queue has nothing to deliver. Every launch calls it; an empty drain still read as "draining" for a few ticks, and a `task_send` landing in that window was queued behind nothing by the #9861 ordering guard and reached the host only on a later background drain. A message enqueued afterwards still starts its own drain from `enqueuePending`.
+- `steering/pending-steering-empty-drain.test.ts`: after `notifyStarted` on an empty queue the task is not draining (fails without the fix). The slow-launch rows in `runners/rpc-host-input-identity.test.ts` use the existing `holdReply` fixture.
+
 ## 2026-11-28 - A DAG cancel aborts an in-process child's active turn (#15363)
 
 The DAG drain's stop of an attached child (`abort: "skip"`) no longer defers an in-process child's teardown to its outcome: `cancelTask` always awaits `destroyResidentTask(taskId, "cancel")`, and the lifecycle's `teardownHandle` aborts every in-process handle (bounded, best effort) before disposing it. The deferral (`destroyAfterSettlement`), the `cancel_without_abort` destroy cause and the manager's lane-slot exception for it are removed. The deferral guarded against an engine that floated a retry rejection when an active session was aborted or disposed; the pinned engine does not (abort then dispose of an active stream, of a turn in its retry backoff and of a running tool all end the turn `cancelled` with nothing unhandled), while a dispose alone leaves an active turn running. The skipped abort keeps its other meanings: steering sends no abort of its own, a finished resident is neither released nor counted for undelivered messages, and a recovering connection is cancelled at once. `runners/in-process/cancel-active-turn.integration.test.ts` drives the real engine in a fresh process per case and fails if an engine floats a rejection again.
@@ -789,8 +822,10 @@ rung at once: sonnet-5-5 wins, then mimo-v2.6-pro once it is removed, then grok-
   or cannot warm (`state: "unsupported"`) gets the previous warm-up session (`warm_up_session`). A known refusal or no
   answer rejects with `HostWarmRefusedError`. The temp directory is removed on every path. `warmHostSession` is no
   longer exported.
-- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs)`, the one-connection request
-  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers.
+- `runners/rpc-host/host-request.ts` (new): `askHost(socket, request, timeoutMs, options)`, the one-connection request
+  `liveness.ts` used privately, now returning refusals too; `liveSessionPaths` keeps its answers. `options` carries an
+  optional `keyRoot` and `agentDir`. It resolves `undefined` when the host cannot be reached or does not answer within
+  `timeoutMs`, and throws `RpcIdentityError` when the host cannot prove its identity (`auth_required` included).
 - Barrel: `registerStoreIndex`, `StoreIndexUnavailableError`, `warmTaskHost`, `HostWarmRefusedError`, `TaskHostWarmth`.
 - `__fixtures__/fake-host*.ts`: a `warm` answer option and a fixed `socketPath` option.
 

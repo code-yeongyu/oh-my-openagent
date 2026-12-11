@@ -32,6 +32,7 @@
 | Computer-use eval (7 tasks, 3 arms) and latency bench baselines | [docs/reference/computer-use-eval.md](reference/computer-use-eval.md) |
 | Feature-by-feature reference | [docs/reference/features.md](reference/features.md) |
 | CLI command reference | [docs/reference/cli.md](reference/cli.md) |
+| Install contract for programs that ship omo: the receipt, installer inputs, `omo update` outcomes | [docs/reference/omo-install-contract.md](reference/omo-install-contract.md) |
 | Engine hosts per session, `omo daemon`, migration and rollback | [docs/reference/omo-daemon.md](reference/omo-daemon.md) |
 | `omo thread` CLI and thread SDK for scripts and connectors (JSON shapes, exit codes) | [docs/reference/omo-thread.md](reference/omo-thread.md) |
 | `omo remote`: sessions on your other devices (verbs, states, command outcomes, device service install) | [docs/reference/remote-sessions.md](reference/remote-sessions.md) |
@@ -83,7 +84,7 @@ docs/
 
 ## CONVENTIONS
 
-- **CI matrix label:** pull requests run Linux only; adding `ci:full-matrix` (the one opt-in label; honored only for a platform-path diff or a PR body line `Platform-reason: <why>`) launches a separate run with optional `full-matrix / ...` checks that do not gate merge. Keep the label and push a commit or reopen the PR to run the full matrix in the required checks.
+- **CI matrix:** pull requests run the Linux checks only, unless they touch platform-sensitive code (#16456); every push to `dev` runs macOS and Windows too, and a red `dev` run is reverted automatically (`auto-revert.yml`).
 - **User-facing language only in `guide/` and `reference/`.** No `OmO` internal jargon without explanation.
 - **Path links** use the `file://` scheme so OpenCode renders them in TUI. Use absolute paths.
 - **No HTML.** Markdown only. No `<details>` / `<summary>` (causes rendering issues in some terminals).

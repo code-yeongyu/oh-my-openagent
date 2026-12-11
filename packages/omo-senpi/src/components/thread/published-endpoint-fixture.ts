@@ -68,8 +68,12 @@ export async function publishedWorld() {
       )
     ).details.result
   }
+  let terminalIndex = 0
   async function owner(name: string, cwd = dir, durableId = "target", terminal = false) {
-    const socketPath = join(dir, terminal ? "t-0123456789abcdef.sock" : `${name}.sock`)
+    const socketPath = join(
+      dir,
+      terminal ? `t-${(++terminalIndex).toString(16).padStart(16, "0")}.sock` : `${name}.sock`,
+    )
     // A terminal endpoint authenticates every connection with its 32-byte secret before the first frame.
     if (terminal) writeFileSync(controlSocketSecretPath(socketPath), Buffer.alloc(32, 7))
     const sessionDir = join(dir, "sessions", "--test--")
@@ -197,6 +201,7 @@ export async function publishedWorld() {
     owner,
     send,
     sdk,
+    surface,
     discovery: () => discovery,
     /** The engine judged this socket `alive`/`reason` until the next enumeration; `paths` are its session files. */
     setVerdict: (

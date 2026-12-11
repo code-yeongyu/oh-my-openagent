@@ -116,12 +116,12 @@ describe("thread_send / thread_handoff results", () => {
 
   test("#given a delivery that started a turn #when it renders #then one outcome line names the thread and the turn only", () => {
     expect(
-      result("thread_send", sent({ kind: "started", turn_id: "306" }, { effective_mode: "start" }), sendArgs),
+      result("thread_send", sent({ kind: "new_turn", turn_id: "306" }, { effective_mode: "start" }), sendArgs),
     ).toEqual(["-> planner  delivered (turn 306)"])
   })
 
   test("#given a follow-up that started the turn after the one it waited behind #when it renders #then it is labelled a follow-up", () => {
-    expect(result("thread_send", sent({ kind: "started", turn_id: "307" }), sendArgs)).toEqual([
+    expect(result("thread_send", sent({ kind: "new_turn", turn_id: "307" }), sendArgs)).toEqual([
       "-> planner  follow-up delivered (turn 307)",
     ])
   })
@@ -129,7 +129,7 @@ describe("thread_send / thread_handoff results", () => {
   // Q 2026-11-27: a steer waits in the target's steering queue until its next tool boundary (the real case was read 24 s
   // after the send answered), so the row says it waits and is not drawn in the tone of an arrival.
   test("#given a steered delivery #when it renders #then it says the steer waits for the running turn's next tool boundary, in the warning tone", () => {
-    const steered = sent({ kind: "steered", turn_id: "12" }, { effective_mode: "steer" })
+    const steered = sent({ kind: "steer", turn_id: "12" }, { effective_mode: "steer" })
     expect(result("thread_send", steered, sendArgs)).toEqual([
       "-> planner  steer queued for turn 12: delivers at its next tool boundary",
     ])
@@ -151,7 +151,7 @@ describe("thread_send / thread_handoff results", () => {
   )
 
   test("#given a queued delivery #when it renders #then it says where it waits", () => {
-    expect(result("thread_send", sent({ kind: "queued", queue_position: 2 }), sendArgs)).toEqual([
+    expect(result("thread_send", sent({ kind: "follow_up", queue_position: 2 }), sendArgs)).toEqual([
       "-> planner  queued #2: waits for the running turn",
     ])
   })
@@ -160,7 +160,7 @@ describe("thread_send / thread_handoff results", () => {
     expect(
       result(
         "thread_send",
-        sent({ kind: "queued", queue_position: 1, waiting_on: { kind: "approval", device: "b" } }),
+        sent({ kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval", device: "b" } }),
         sendArgs,
       ),
     ).toEqual(["-> planner  queued #1: waits for approval on b"])
@@ -168,7 +168,7 @@ describe("thread_send / thread_handoff results", () => {
 
   test("#given a queued delivery parked on an approval with no device identity #when it renders #then it names the approval without a device", () => {
     expect(
-      result("thread_send", sent({ kind: "queued", queue_position: 1, waiting_on: { kind: "approval" } }), sendArgs),
+      result("thread_send", sent({ kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval" } }), sendArgs),
     ).toEqual(["-> planner  queued #1: waits for approval"])
   })
 
@@ -176,7 +176,7 @@ describe("thread_send / thread_handoff results", () => {
     expect(
       result(
         "thread_send",
-        sent({ kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } }),
+        sent({ kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "b" } }),
         sendArgs,
       ),
     ).toEqual(["-> planner  queued #1: thread is paused or stopped on b; delivers when it resumes"])
@@ -184,7 +184,7 @@ describe("thread_send / thread_handoff results", () => {
 
   test("#given a queued delivery waiting on a wake #when it renders #then it says no engine runs the thread yet", () => {
     expect(
-      result("thread_send", sent({ kind: "queued", queue_position: 3, waiting_on: { kind: "wake" } }), sendArgs),
+      result("thread_send", sent({ kind: "follow_up", queue_position: 3, waiting_on: { kind: "wake" } }), sendArgs),
     ).toEqual(["-> planner  queued #3: no engine is running the thread; it starts to take the message"])
   })
 
@@ -193,7 +193,7 @@ describe("thread_send / thread_handoff results", () => {
       result(
         "thread_send",
         sent({
-          kind: "queued",
+          kind: "follow_up",
           queue_position: 1,
           waiting_on: { kind: "engine_turn_cap", reason: "cap-per-message", count: 3, device: "b" },
         }),
@@ -207,7 +207,7 @@ describe("thread_send / thread_handoff results", () => {
   test("#given a queued delivery whose host this caller could not prove #when it renders #then it names that refusal, never the running turn or offline", () => {
     const [line] = result(
       "thread_send",
-      sent({ kind: "queued", queue_position: 2, waiting_on: { kind: "host_identity_unproven" } }),
+      sent({ kind: "follow_up", queue_position: 2, waiting_on: { kind: "host_identity_unproven" } }),
       sendArgs,
     )
     expect(line).toContain("queued #2")
@@ -233,12 +233,32 @@ describe("thread_send / thread_handoff results", () => {
     ])
   })
 
+  test("#given an offline target whose answer names the reopen #when it renders #then the next action says how the queue drains", () => {
+    const offline = {
+      kind: "ok",
+      thread: PEER,
+      link: threadLink(PEER, undefined),
+      delivery: {
+        kind: "queued_offline",
+        queue_position: 1,
+        next_action: { resume: "reopen", tool: "thread_create", thread: PEER },
+      },
+      message_seq: 3,
+      deduplicated: true,
+      delivery_id: DELIVERY,
+      effective_mode: "auto",
+    } as ThreadToolResult
+    expect(result("thread_send", offline, { thread: "reviewer", message: "hi" })[0]).toBe(
+      `-> reviewer  queued #1: thread is offline, delivers when it starts; nothing wakes it on its own - reopen with tool.thread_create({ thread: "${PEER}" })`,
+    )
+  })
+
   test("#given a send to another device #when it renders #then the device is a detail line", () => {
     const remote = {
       kind: "ok",
       thread: PEER,
       link: threadLink(PEER, "builder"),
-      delivery: { kind: "started", turn_id: "4" },
+      delivery: { kind: "new_turn", turn_id: "4" },
       deduplicated: false,
       device: "laptop",
     } as ThreadToolResult
@@ -246,7 +266,7 @@ describe("thread_send / thread_handoff results", () => {
   })
 
   test("#given any successful send #when it renders collapsed #then no delivery id, message_seq or full uuid reaches the screen", () => {
-    const text = result("thread_send", sent({ kind: "started", turn_id: "306" }), sendArgs).join("\n")
+    const text = result("thread_send", sent({ kind: "new_turn", turn_id: "306" }), sendArgs).join("\n")
     expect(text).not.toContain(DELIVERY)
     expect(text).not.toContain(PEER)
     expect(text).not.toContain("62")
@@ -264,7 +284,7 @@ describe("thread_send / thread_handoff results", () => {
       updated_at: null,
       link: threadLink(PEER, "planner-2"),
       resolved_by: "fuzzy",
-      delivery: { kind: "started", turn_id: "9" },
+      delivery: { kind: "new_turn", turn_id: "9" },
       message_seq: 1,
       deduplicated: false,
       delivery_id: DELIVERY,
@@ -283,7 +303,7 @@ describe("thread_send / thread_handoff results", () => {
   })
 
   test("#given the expanded view #when a send renders #then the full structured result follows the summary", () => {
-    const value = sent({ kind: "started", turn_id: "306" })
+    const value = sent({ kind: "new_turn", turn_id: "306" })
     const lines = result("thread_send", value, sendArgs, true)
     expect(lines[0]).toBe("-> planner  follow-up delivered (turn 306)")
     expect(JSON.parse(lines.slice(1).join("\n"))).toEqual(value)
@@ -464,7 +484,7 @@ describe("control and relay results", () => {
     ],
     [
       "thread_close",
-      { kind: "ok", thread: PEER, closed: false, reason: "not_live" },
+      { kind: "ok", thread: PEER, closed: false, reason: "already_closed" },
       { thread: "planner" },
       ["planner was not running; nothing to close"],
     ],

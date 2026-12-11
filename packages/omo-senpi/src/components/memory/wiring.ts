@@ -1,6 +1,11 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
-import { InFlightReads, MemoryBlockCache } from "@oh-my-opencode/memory-core"
+import {
+  InFlightReads,
+  MemoryBlockCache,
+  migrateMemoryHooks,
+  useMemoryHookMigration,
+} from "@oh-my-opencode/memory-core"
 
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { buildDreamTriggerWiring } from "./dream-runtime-wiring"
@@ -33,6 +38,7 @@ import { reconcileThroughStaleLockReaper, recoverStaleReflectionHolder } from ".
 import { runMemorySessionShutdown } from "./wiring-shutdown"
 import type { MemoryCommandSettings } from "./commands/types"
 import type { MemoryWiring, MemoryWiringOptions } from "./wiring-types"
+import { availableMemoryHookChecker } from "./worker/spawn-supervisor-support"
 
 export type { MemorySessionStateLike, MemoryWiring, MemoryWiringOptions } from "./wiring-types"
 
@@ -44,6 +50,22 @@ function boundedTurnSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
+  // This process writes memory, so every repository it opens moves stale omo hooks forward before a commit (#12221),
+  // with this engine's own checker, so a checker a hand-edited hook names cannot survive an upgrade.
+  const fallbackLogged = new Set<string>()
+  useMemoryHookMigration((repoDir) => {
+    const checker = availableMemoryHookChecker()
+    if (checker === undefined && !fallbackLogged.has(repoDir)) {
+      fallbackLogged.add(repoDir)
+      options.logger?.warn(
+        "omo-senpi memory hooks keep the checker the installed hook names; the engine checker is missing",
+        {
+          repoDir,
+        },
+      )
+    }
+    migrateMemoryHooks(repoDir, checker === undefined ? {} : { checker })
+  })
   // Persisted compiled blocks: a relaunch reads the block of a commit an earlier process compiled (the store ships
   // in the lazily loaded recall-store sidecar). Keyed by the build, so an upgrade never reads an older build's bytes.
   const blockBuild = memoryBlockBuild()
@@ -304,27 +326,36 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         onSettled: async (sessionId, eventCtx, observer) => {
           const identity = resolveContext(sessionId)
           if (identity !== undefined) {
-            observer?.phase("onSettled.reflection.staleHolder")
-            await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
-            observer?.phase("onSettled.reflection.reconcile")
-            await userActivity.reconcileOnce(sessionId, async () => {
-              try {
-                await reconcileThroughStaleLockReaper({
-                  runtimeDir: identity.identityPaths.runtime,
-                  reconcile: () => runtimeFor(identity).reconcile(observer?.signal),
-                  onLoadFailure: (error) => {
-                    if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
-                  },
-                  ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
-                })
-                observer?.signal.throwIfAborted()
-              } catch (error) {
-                observer?.signal.throwIfAborted()
-                if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
-              }
-            })
-            if (resolveContext(sessionId) === identity && userActivity.has(sessionId))
-              pressureDreamAdmission.checkAfterSettle(sessionId)
+            const reflectionSettle = async (): Promise<void> => {
+              observer?.phase("onSettled.reflection.staleHolder")
+              await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
+              observer?.phase("onSettled.reflection.reconcile")
+              await userActivity.reconcileOnce(sessionId, async () => {
+                try {
+                  await reconcileThroughStaleLockReaper({
+                    runtimeDir: identity.identityPaths.runtime,
+                    reconcile: () => runtimeFor(identity).reconcile(observer?.signal),
+                    onLoadFailure: (error) => {
+                      if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+                    },
+                    ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
+                  })
+                  observer?.signal.throwIfAborted()
+                } catch (error) {
+                  observer?.signal.throwIfAborted()
+                  if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+                }
+              })
+            }
+            // The pressure check never depends on reconcile's outcome (#15915): a reconcile that fails, is aborted
+            // or stalls past the settle budget (the observer logs that stall with this phase) still lets the check
+            // run. The wait ends at the budget even when the reconcile ignores the abort.
+            try {
+              await untilAborted(reflectionSettle(), observer?.signal)
+            } finally {
+              if (resolveContext(sessionId) === identity && userActivity.has(sessionId))
+                pressureDreamAdmission.checkAfterSettle(sessionId)
+            }
           }
           observer?.phase("onSettled.status.sync")
           if (resolveContext(sessionId) !== identity) return
@@ -361,9 +392,14 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
       await flushSkillsUsageTrackers()
     },
 
-    onSessionShutdown(input: ShutdownDrainInput): Promise<void> {
+    onSessionShutdown(input: ShutdownDrainInput & { readonly eventCtx?: unknown }): Promise<void> {
+      if (reflectionLive.retire(input.sessionId) && input.eventCtx !== undefined) {
+        lastEventCtx.current = input.eventCtx
+      }
       const resetSession = (sessionId: string): void => {
         userActivity.reset(sessionId)
+        const identity = resolveContext(sessionId)
+        if (identity !== undefined) journalWiringFor(identity).release(sessionId)
       }
       const parts = {
         shutdownDrain,
@@ -396,4 +432,15 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** Settles with `work`, or rejects with the signal's reason once it aborts, whichever comes first. */
+function untilAborted(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) return work
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason)
+    signal.addEventListener("abort", onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+    if (signal.aborted) onAbort()
+  })
 }

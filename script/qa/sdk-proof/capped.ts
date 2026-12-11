@@ -35,7 +35,7 @@ const deliveryOf = (raw: unknown): Readonly<Record<string, unknown>> =>
 function notParked(raw: unknown): string | undefined {
   const delivery = deliveryOf(raw)
   const wait = isRecord(delivery["waiting_on"]) ? delivery["waiting_on"] : {}
-  if (delivery["kind"] !== "queued") return `delivery.kind is ${String(delivery["kind"])}, not queued`
+  if (delivery["kind"] !== "follow_up") return `delivery.kind is ${String(delivery["kind"])}, not follow_up`
   if (wait["kind"] !== "engine_turn_cap") return `waiting_on.kind is ${String(wait["kind"])}, not engine_turn_cap`
   if (wait["reason"] !== "cap-per-message") return `waiting_on.reason is ${String(wait["reason"])}`
   return typeof wait["count"] === "number" ? undefined : "waiting_on.count is missing"
@@ -103,7 +103,7 @@ export async function runCapped(
     async () => (await texts(key, "assistant")).some((text) => text.includes(ackOf(first))),
     "B answers the first send",
   )
-  const startedOk = deliveryOf(started.raw)["kind"] === "started" && answeredFirst
+  const startedOk = deliveryOf(started.raw)["kind"] === "new_turn" && answeredFirst
   records.push({
     step: "start",
     raw: started.raw,

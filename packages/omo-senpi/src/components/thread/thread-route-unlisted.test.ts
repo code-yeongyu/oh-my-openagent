@@ -9,14 +9,14 @@ const { account, surface, cleanup } = createRemoteThreadFixture()
 afterEach(cleanup)
 
 describe("a session command refused route_unlisted by the device holding the thread", () => {
-  test("#given b's host no longer lists the thread's session #when thread_close names it #then it answers closed false, not_live, naming b", async () => {
+  test("#given b's host no longer lists the thread's session #when thread_close names it #then it answers closed false, already_closed, naming b", async () => {
     const a = account({ refuse: "route_unlisted" })
     const { run } = surface(a.remote)
     expect(await run("thread_close", { thread: "dur-on-b" })).toEqual({
       kind: "ok",
       thread: "dur-on-b",
       closed: false,
-      reason: "not_live",
+      reason: "already_closed",
       dropped_deliveries: [],
       device: "b",
     })
@@ -29,7 +29,7 @@ describe("a session command refused route_unlisted by the device holding the thr
     ["thread_read", { thread: "dur-on-b" }, "not_resumable"],
     ["thread_rename", { thread: "dur-on-b", name: "renamed" }, "not_resumable"],
     ["thread_interrupt", { thread: "dur-on-b" }, "not_resumable"],
-    ["thread_send", { thread: "dur-on-b", message: "hello" }, "host_unavailable"],
+    ["thread_send", { thread: "dur-on-b", message: "hello" }, "overloaded"],
   ] as const)(
     "#given b's host no longer lists the thread's session #when %s names it #then it is %s naming b and route_unlisted, never an update-omo answer",
     async (tool, input, code) => {
@@ -51,8 +51,8 @@ describe("a session command refused route_unlisted by the device holding the thr
   test.each([
     ["unsupported", "not_resumable"],
     ["method_unclassified", "not_resumable"],
-    ["route_unlisted", "host_unavailable"],
-    ["request_timeout", "host_unavailable"],
+    ["route_unlisted", "overloaded"],
+    ["request_timeout", "overloaded"],
   ] as const)(
     "#given b's host no longer lists the thread's session and b's find_session is refused %s #when thread_send names it #then it is %s naming b and route_unlisted, and nothing is woken (#14240, #15004)",
     async (findSessionRefuse, code) => {
@@ -77,14 +77,39 @@ describe("a session command refused route_unlisted by the device holding the thr
 
   // #15004: a starved host refuses route_unlisted for a session its engine still runs: find_session says an engine holds
   // it open, yet no key routes to it now. Nothing proves it stopped and nothing was dispatched: a busy host to retry.
-  test("#given b's engine holds the thread open but b's host routes neither the send nor the locate #when thread_send names it #then it is host_unavailable naming b and route_unlisted, not not_resumable (#15004)", async () => {
+  // #14938: a busy device answers its own code (overloaded, state busy, a retry delay), never host_unavailable, which
+  // stays the answer for a device that cannot be reached at all.
+  test("#given b's engine holds the thread open but b's host routes neither the send nor the locate #when thread_send names it #then it is overloaded naming b busy with route_unlisted, not not_resumable or host_unavailable (#15004, #14938)", async () => {
     const a = account({ refuseSessionCommands: "route_unlisted", locateRefuse: "route_unlisted" })
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: "dur-on-b", message: "hello" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "route_unlisted" } },
+      error: {
+        code: "overloaded",
+        details: { device: "b", reason: "route_unlisted", state: "busy", effect: "none", retry_after_ms: 30_000 },
+      },
     })
   })
+
+  // #14938: b is attached to the relay but its host did not answer within the service's bound (host_not_answering).
+  test.each([
+    ["thread_send", { admitRefuse: "host_not_answering" }, { thread: "dur-on-b", message: "hello" }],
+    ["thread_read", { refuseSessionCommands: "host_not_answering" }, { thread: "dur-on-b" }],
+    ["thread_create", { openRefuse: "host_not_answering" }, { device: "b", cwd: "/work", prompt: "hello" }],
+  ] as const)(
+    "#given b's host does not answer in its bound #when %s reaches b #then it is overloaded naming b busy with no effect, never host_unavailable (#14938)",
+    async (tool, refusal, args) => {
+      const a = account({ ...refusal })
+      const { run } = surface(a.remote)
+      expect(await run(tool, args)).toMatchObject({
+        kind: "error",
+        error: {
+          code: "overloaded",
+          details: { device: "b", reason: "host_not_answering", state: "busy", effect: "none", retry_after_ms: 30_000 },
+        },
+      })
+    },
+  )
 
   // #15004: a send b refused before any engine took it (its host did not route it, or did not answer in its bound) holds
   // no key: the retry it advises is a fresh send under that key, with or without its optional fields, and delivers once.
@@ -104,7 +129,7 @@ describe("a session command refused route_unlisted by the device holding the thr
 
       expect(await run("thread_send", { ...args, summary: "greeting" })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable" },
+        error: { code: "overloaded", details: { state: "busy" } },
       })
       delete options.admitRefuse
       delete options.refuseSessionCommands

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { ENDPOINT_LIST_TIMEOUT_MS } from "./live-surface"
 import { publishedWorld } from "./published-endpoint-fixture"
+import { createThreadSdk } from "./sdk"
 import { useTestTimeout } from "../../../../../test-support/test-deadline"
 
 /** A listener process killed with SIGKILL never unlinks its socket file: connects to it are refused. */
@@ -31,12 +32,83 @@ async function world() {
   return w
 }
 
+test("all_scope lists a published holder with no claim file as unknown when it stops answering (#16025)", async () => {
+  const w = await world()
+  const target = await w.owner("a", "/another-workspace", "target", true)
+  await w.owner("spectator", undefined, "spectator")
+  w.setVerdict(target.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const list = await w.sdk.list({ all_scope: true })
+  expect(list).toMatchObject({ kind: "ok" })
+  if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+  expect(list.threads.find((row) => row.thread === "target")).toMatchObject({
+    state: "unknown",
+    liveness: { kind: "unknown", reason: "host_not_answering" },
+  })
+  expect(await w.send("target", { all_scope: true })).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_not_answering" } },
+  })
+  expect(await w.store.list()).toHaveLength(0)
+  expect(target.runtime.enqueueCalls).toHaveLength(0)
+})
+
+test("a stale dead host path never hides the current silent published holder (#16025)", async () => {
+  const w = await world()
+  const old = await w.owner("old", "/another-workspace", "target", true)
+  const current = await w.owner("current", "/another-workspace", "target", true)
+  await w.owner("spectator", undefined, "spectator")
+  w.setVerdict(old.socketPath, { alive: false, reason: "dead", paths: [old.sessionPath] })
+  w.setVerdict(current.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const list = await w.sdk.list({ all_scope: true })
+  expect(list).toMatchObject({ kind: "ok" })
+  if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+  expect(list.threads.find((row) => row.thread === "target")).toMatchObject({
+    state: "unknown",
+    liveness: { kind: "unknown", reason: "host_not_answering" },
+  })
+  expect(await w.send("target", { all_scope: true })).toMatchObject({
+    kind: "error",
+    error: { code: "host_unavailable", details: { reason: "host_not_answering" } },
+  })
+  expect(await w.store.list()).toHaveLength(0)
+})
+
+test("a failed published-ownership query preserves the responsive hosts in an incomplete list (#16025)", async () => {
+  const w = await world()
+  await w.owner("live", "/another-workspace", "live", true)
+  const silent = await w.owner("silent", "/another-workspace", "silent", true)
+  w.setVerdict(silent.socketPath, { alive: false, reason: "live_unresponsive", paths: [] })
+  const sdk = createThreadSdk({
+    agentDir: w.dir,
+    cwd: w.dir,
+    uid: 123,
+    user: "test",
+    host: w.surface,
+    store: {
+      ...w.store,
+      dispose: async () => undefined,
+      sessionsPublishedOn: async () => {
+        throw new Error("ownership query unreadable")
+      },
+    },
+  })
+  try {
+    const list = await sdk.list({ all_scope: true })
+    expect(list).toMatchObject({ kind: "ok", listing: "incomplete" })
+    if (list.kind !== "ok" || !("threads" in list)) throw new Error("expected thread list")
+    expect(list.threads.some((row) => row.thread === "live")).toBe(true)
+    expect(list.threads.some((row) => row.thread === "silent")).toBe(false)
+  } finally {
+    await sdk.dispose()
+  }
+})
+
 test("registered exact-id tool send delivers without global discovery", async () => {
   useTestTimeout(15000)
   const w = await world()
   const target = await w.owner("a")
   const result = await w.send()
-  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(target.runtime.enqueueCalls).toHaveLength(1)
   expect(w.discovery()).toBe(0)
 }, 15000)
@@ -46,7 +118,7 @@ test("registered exact-id send to a terminal owner delivers without global disco
   const w = await world()
   const target = await w.owner("a", undefined, "target", true)
   const tool = await w.send()
-  expect(tool).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(tool).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   const sdk = await w.sdk.send({ thread: "target", text: "hello sdk" })
   expect(sdk).toMatchObject({ kind: "ok" })
   expect(target.runtime.enqueueCalls).toHaveLength(2)
@@ -58,7 +130,7 @@ test("registered exact-id SDK send delivers without global discovery", async () 
   const w = await world()
   const target = await w.owner("a")
   const result = await w.sdk.send({ thread: "target", text: "hello sdk" })
-  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(target.runtime.enqueueCalls).toHaveLength(1)
   expect(w.discovery()).toBe(0)
 }, 15000)
@@ -105,7 +177,7 @@ test("old owner late shutdown cannot erase the takeover endpoint", async () => {
   const b = await w.owner("b")
   await a.stop()
   const result = await w.send()
-  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(b.runtime.enqueueCalls).toHaveLength(1)
   expect(a.runtime.listAdmittedDeliveries().pending).toHaveLength(0)
   expect(w.discovery()).toBe(0)
@@ -117,7 +189,7 @@ test("moved owner receives the send and stale socket is never dialed", async () 
   const a = await w.owner("a")
   const b = await w.owner("b")
   const result = await w.send()
-  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(a.frames).toEqual([])
   expect(b.runtime.enqueueCalls).toHaveLength(1)
   expect(w.discovery()).toBe(0)
@@ -133,7 +205,7 @@ test("same durable id new incarnation replaces its own published record", async 
   const after = await w.store.sessionOwner("target")
   expect(after?.endpoint?.socket).toBe(b.socketPath)
   expect(after?.incarnation).not.toBe(before?.incarnation)
-  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
 }, 15000)
 
 test("foreign workspace is refused without a target entry or global discovery", async () => {
@@ -157,7 +229,7 @@ test("missing metadata row preserves legacy discovery and delivery", async () =>
   const db = new Database(`${w.dir}/gateway/gateway.sqlite`)
   db.run("DELETE FROM session_meta WHERE durable_id = ?", ["target"])
   db.close()
-  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(target.runtime.enqueueCalls).toHaveLength(1)
   expect(w.discovery()).toBeGreaterThan(0)
 }, 15000)
@@ -171,11 +243,11 @@ test("a row only a delivery created keeps legacy discovery for the next send", a
   const db = new Database(`${w.dir}/gateway/gateway.sqlite`)
   db.run("DELETE FROM session_meta WHERE durable_id = ?", ["target"])
   db.close()
-  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(await w.store.sessionOwner("target")).toBeNull()
   // The target is still busy with the first message: the live endpoint takes the second into that turn (the default steers).
   const second = await w.send()
-  expect(second).toMatchObject({ kind: "ok", delivery: { kind: "steered" } })
+  expect(second).toMatchObject({ kind: "ok", delivery: { kind: "steer" } })
   expect(target.runtime.enqueueCalls).toHaveLength(2)
 }, 15000)
 
@@ -184,7 +256,7 @@ test("a live owner that lists slower than 200 ms is still reached", async () => 
   const w = await world()
   const target = await w.owner("a")
   target.listing.delayMs = 400
-  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "started" } })
+  expect(await w.send()).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" } })
   expect(target.runtime.enqueueCalls).toHaveLength(1)
   expect(w.discovery()).toBe(0)
 }, 10000)
@@ -216,8 +288,8 @@ test("a busy RPC owner that lists after 1.8 s is live to thread_list, send and s
   target.listing.delayMs = 1800
   const { listed, send, steer } = await listSendSteer(w, target)
   expect(listed?.state === "running" || listed?.state === "idle").toBe(true)
-  expect(send).toMatchObject({ kind: "ok", endpoint_kind: "rpc_host", delivery: { kind: "queued" } })
-  expect(steer).toMatchObject({ kind: "ok", endpoint_kind: "rpc_host", delivery: { kind: "steered" } })
+  expect(send).toMatchObject({ kind: "ok", endpoint_kind: "rpc_host", delivery: { kind: "follow_up" } })
+  expect(steer).toMatchObject({ kind: "ok", endpoint_kind: "rpc_host", delivery: { kind: "steer" } })
   expect(target.runtime.enqueueCalls.map((call) => call.lane).sort()).toEqual(["followUp", "steer"])
 }, 15000)
 

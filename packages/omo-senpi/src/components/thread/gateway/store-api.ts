@@ -1,10 +1,16 @@
 import type { ExtensionFacade } from "./store-extension-facade"
 import type { RemoteReceipt, ReconcileRemoteReceiptRequest, ToolReceiptBegin } from "./store-tool-receipts"
 import type { TargetBacklog } from "./backlog"
+import type { BacklogTransferOutcome, BacklogTransferRequest } from "./store-backlog-transfer"
 import type { ReceiptOutcomeRequest } from "./store-ops"
 import type { IntakeMarkStore, SessionWaitStore } from "./session-wait-types"
 import type { WokenSessionStore } from "./woken-types"
-import type { ClearEndpointRequest, RegisterIncarnationRequest, SessionOwner } from "./store-ownership"
+import type {
+  ClearEndpointRequest,
+  PublishedSession,
+  RegisterIncarnationRequest,
+  SessionOwner,
+} from "./store-ownership"
 import type {
   ClaimOutcome,
   ClaimRequest,
@@ -47,6 +53,18 @@ export type GatewayStore = ExtensionFacade & {
   readonly reconcile: (request: ReconcileRequest) => Promise<ReconcileOutcome>
   readonly claim: (request: ClaimRequest) => Promise<ClaimOutcome>
   readonly recordOutcome: (request: RecordOutcomeRequest) => Promise<ClaimOutcome>
+  /** A live receiver holds a queued follow-up in order (#15871): it does not expire, and a question wait is named. */
+  readonly holdQueued: (request: {
+    readonly now: number
+    readonly delivery_id: string
+    readonly wait_kind: "approval" | null
+  }) => Promise<boolean>
+  /** The engine refused a follow-up's promised id as taken: record the issued id and promise the next free one. */
+  readonly rereserveTurn: (request: {
+    readonly delivery_id: string
+    readonly target_durable_id: string
+    readonly issued: number
+  }) => Promise<number>
   readonly refuseQueued: (request: {
     readonly now: number
     readonly delivery_id: string
@@ -91,8 +109,12 @@ export type GatewayStore = ExtensionFacade & {
     readonly root_id?: string
   }) => Promise<readonly DeliveryRow[]>
   readonly isReferenced: (durableId: string) => Promise<boolean>
+  /** Whether any delivery is claimed, and the targets holding a claim past its TTL (#14558), at most a batch. */
+  readonly openClaims: () => Promise<{ readonly open: boolean; readonly expired_targets: readonly string[] }>
   /** Each session's undelivered deliveries (#14428), keyed by durable id; a session holding none is absent. */
   readonly backlogs: (durableIds: readonly string[]) => Promise<Readonly<Record<string, TargetBacklog>>>
+  /** Cancels or moves one session's queued deliveries in one transaction, keyed by the request (#15187). */
+  readonly transferBacklog: (request: BacklogTransferRequest) => Promise<BacklogTransferOutcome>
   readonly journalMode: () => Promise<string>
   readonly stats: () => Promise<GatewayStoreStats>
   readonly legacyMigrated: () => Promise<number>
@@ -116,6 +138,7 @@ export type GatewayStore = ExtensionFacade & {
   readonly registerIncarnation: (request: RegisterIncarnationRequest) => Promise<void>
   readonly clearEndpoint: (request: ClearEndpointRequest) => Promise<void>
   readonly sessionOwner: (durableId: string) => Promise<SessionOwner | null>
+  readonly sessionsPublishedOn: (sockets: readonly string[]) => Promise<readonly PublishedSession[]>
   readonly onEvent: (listener: (event: GatewayStoreEvent) => void) => () => void
   /** Releases a `pause` test hook. */
   readonly resume: (hook: "beforeDbCommit" | "afterDbCommit") => void
