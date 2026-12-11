@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { loadSenpiOmoConfig } from "./index"
+import { loadSenpiOmoConfig, resolveSenpiAgentPromptAppends } from "./index"
 
 const roots: string[] = []
 
@@ -124,7 +124,7 @@ describe("loadSenpiOmoConfig", () => {
     })
   })
 
-  test("#given an agent prompt_append file URI #when the Senpi config resolves #then the file content replaces the reference", () => {
+  test("#given an agent prompt_append file URI #when the Senpi config loads #then the config keeps the reference and the agent resolution holds the content", () => {
     // given
     const { home, project } = fixture()
     writeFileSync(join(home, ".omo", "append.md"), "Prefer the smallest correct change.", "utf8")
@@ -136,33 +136,73 @@ describe("loadSenpiOmoConfig", () => {
 
     // when
     const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+    const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
 
     // then
     expect(result.diagnostics).toEqual([])
-    expect(result.config.agents?.explore?.prompt_append).toBe("Prefer the smallest correct change.")
+    expect(result.config.agents?.explore?.prompt_append).toBe("file://~/.omo/append.md")
+    expect(appends).toEqual({ appends: { explore: "Prefer the smallest correct change." }, diagnostics: [] })
   })
 
-  test("#given an agent prompt_append file URI that cannot be resolved #when the Senpi config resolves #then a diagnostic is reported and the append is dropped", () => {
+  test("#given an agent prompt_append file URI that cannot be resolved #when the agent resolution runs #then a diagnostic names it and no append is produced", () => {
     // given
     const { home, project } = fixture()
     writeConfig(home, { agents: { explore: { model: "kimi-coding/x", prompt_append: "file://~/.omo/missing.md" } } })
 
     // when
     const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+    const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
 
     // then
-    const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
-    expect(diagnostic?.message).toContain("agents.explore.prompt_append")
-    expect(diagnostic?.message).toContain("file does not exist")
-    expect(diagnostic?.path).toBe(join(home, ".omo", "omo.jsonc"))
-    expect(result.config.agents?.explore?.prompt_append).toBeUndefined()
+    expect(appends.appends).toEqual({})
+    expect(appends.diagnostics).toHaveLength(1)
+    expect(appends.diagnostics[0]?.message).toContain("agents.explore.prompt_append")
+    expect(appends.diagnostics[0]?.message).toContain("file does not exist")
+    expect(appends.diagnostics[0]?.path).toBe(join(home, ".omo", "omo.jsonc"))
     expect(result.config.agents?.explore?.model).toBe("kimi-coding/x")
+  })
+
+  test("#given a project config whose prompt_append points into ~/.omo #when the agent resolution runs #then the path is rejected", () => {
+    // given
+    const { home, project } = fixture()
+    writeFileSync(join(home, ".omo", "notes.md"), "user-only content", "utf8")
+    mkdirSync(join(project, ".omo"), { recursive: true })
+    writeFileSync(
+      join(project, ".omo", "omo.json"),
+      JSON.stringify({ agents: { explore: { prompt: "Explore.", prompt_append: "file://~/.omo/notes.md" } } }),
+      "utf8",
+    )
+
+    // when
+    const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+    const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
+
+    // then
+    expect(appends.appends).toEqual({})
+    expect(appends.diagnostics[0]?.message).toContain("resolved outside the allowed roots")
+    expect(appends.diagnostics[0]?.path).toBe(join(project, ".omo", "omo.json"))
+  })
+
+  test("#given a user config whose prompt_append points at the engine's agent directory #when the agent resolution runs #then the path is rejected", () => {
+    // given
+    const { home, project } = fixture()
+    mkdirSync(join(home, ".omo", "agent"), { recursive: true })
+    writeFileSync(join(home, ".omo", "agent", "auth.json"), "engine-credentials", "utf8")
+    writeConfig(home, { agents: { explore: { prompt: "Explore.", prompt_append: "file://~/.omo/agent/auth.json" } } })
+
+    // when
+    const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+    const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
+
+    // then
+    expect(appends.appends).toEqual({})
+    expect(appends.diagnostics[0]?.message).toContain("resolved outside the allowed roots")
   })
 
   // Security contract: the append is read through symlinks, so an in-project link to an outside file (a key, a
   // credential) must never reach a child's instructions.
   test.skipIf(process.platform === "win32")(
-    "#given a project-local prompt_append symlink to a file outside the allowed roots #when the Senpi config resolves #then the append is rejected",
+    "#given a project-local prompt_append symlink to a file outside the allowed roots #when the agent resolution runs #then the append is rejected",
     () => {
       // given
       const { home, project } = fixture()
@@ -173,16 +213,15 @@ describe("loadSenpiOmoConfig", () => {
 
       // when
       const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+      const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
 
       // then
-      const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
-      expect(diagnostic?.message).toContain("resolved outside the allowed roots")
-      expect(result.config.agents?.explore?.prompt_append).toBeUndefined()
-      expect(result.config.agents?.explore?.model).toBe("kimi-coding/x")
+      expect(appends.appends).toEqual({})
+      expect(appends.diagnostics[0]?.message).toContain("resolved outside the allowed roots")
     },
   )
 
-  test("#given a prompt_append path that cannot be read as a file #when the Senpi config resolves #then the append is dropped without throwing", () => {
+  test("#given a prompt_append path that cannot be read as a file #when the agent resolution runs #then no append is produced and nothing throws", () => {
     // given
     const { home, project } = fixture()
     mkdirSync(join(home, ".omo", "append-dir.md"), { recursive: true })
@@ -190,13 +229,10 @@ describe("loadSenpiOmoConfig", () => {
 
     // when
     const result = loadSenpiOmoConfig({ cwd: project, env: { HOME: home }, platform: "linux" })
+    const appends = resolveSenpiAgentPromptAppends(result, { cwd: project, env: { HOME: home } })
 
     // then
-    expect(
-      result.diagnostics.some(
-        (entry) => entry.kind === "prompt_append" && entry.message.includes("file could not be read"),
-      ),
-    ).toBe(true)
-    expect(result.config.agents?.explore?.prompt_append).toBeUndefined()
+    expect(appends.appends).toEqual({})
+    expect(appends.diagnostics[0]?.message).toContain("file could not be read")
   })
 })

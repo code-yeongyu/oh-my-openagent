@@ -113,6 +113,43 @@ describe("loadAgents", () => {
     expect(result.agents.finder?.promptAppend).toBe("Resolved append content")
   })
 
+  test("#given a project omo config whose prompt_append points into ~/.omo #when loading #then the append is rejected and the agent keeps its base persona", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "notes.md"), "user-only content")
+    writeText(
+      join(fixture.project, ".omo", "omo.json"),
+      `{"agents":{"finder":{"prompt":"Find.","prompt_append":"file://~/.omo/notes.md"}}}`,
+    )
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBeUndefined()
+    expect(result.agents.finder?.prompt).toBe("Find.")
+    const diagnostic = result.diagnostics.find((entry) => entry.kind === "prompt_append")
+    expect(diagnostic?.message).toContain("resolved outside the allowed roots")
+    expect(diagnostic?.path).toBe(join(fixture.project, ".omo", "omo.json"))
+  })
+
+  test("#given a user omo config whose prompt_append points into ~/.omo #when loading #then the overlay carries the file content", () => {
+    // given
+    const fixture = makeFixture()
+    writeText(join(fixture.home, ".omo", "prompts", "finder.md"), "user prompt content")
+    writeText(
+      join(fixture.home, ".omo", "omo.jsonc"),
+      `{"agents":{"finder":{"prompt_append":"file://~/.omo/prompts/finder.md"}}}`,
+    )
+    mkdirSync(fixture.project, { recursive: true })
+
+    // when
+    const result = loadAgents({ homeDir: fixture.home, projectDir: fixture.project })
+
+    // then
+    expect(result.agents.finder?.promptAppend).toBe("user prompt content")
+  })
+
   test("#given an omo config prompt_append pointing at a missing file #when loading #then a diagnostic names it and the agent keeps its base persona", () => {
     // given
     const fixture = makeFixture()

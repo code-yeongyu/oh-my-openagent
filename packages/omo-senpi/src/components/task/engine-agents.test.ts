@@ -7,6 +7,7 @@ import { loadOmoConfig } from "@oh-my-opencode/omo-config-core"
 import { BUILTIN_AGENTS, buildTaskToolDescription, resolveAgent } from "@oh-my-opencode/senpi-task"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { loadSenpiOmoConfig, resolveSenpiAgentPromptAppends } from "../config-resolution"
 import { composeTaskEngine, type TaskEngine } from "./engine"
 
 const tempRoots: string[] = []
@@ -110,6 +111,27 @@ describe("task engine builtin agent overlay", () => {
     expect(resolvedInstructions(result)).toBe(
       `${BUILTIN_AGENTS["explore"]?.prompt}\nPrefer the smallest correct change.`,
     )
+  })
+
+  test("#given an omo.json prompt_append file reference inside the project #when resolved #then the file content lands after the builtin prompt", () => {
+    // given
+    const cwd = tempProject()
+    writeFileSync(join(cwd, "append.md"), "Read the diff first.")
+    writeOmoJson(cwd, { agents: { explore: { prompt_append: "file://./append.md" } } })
+    const loaded = loadSenpiOmoConfig({ cwd, env: { HOME: cwd } })
+    const engine = composeTaskEngine({
+      pi: new FakeExtensionAPI(),
+      omoConfig: loaded.config,
+      agentPromptAppends: resolveSenpiAgentPromptAppends(loaded, { cwd, env: { HOME: cwd } }).appends,
+      cwd,
+      sharedParentTools: () => [],
+    })
+
+    // when
+    const result = resolveAgent("explore", engine.agents, undefined, { modelOverride: "acme/any-1" })
+
+    // then
+    expect(resolvedInstructions(result)).toBe(`${BUILTIN_AGENTS["explore"]?.prompt}\nRead the diff first.`)
   })
 
   test("#given no prompt_append for a builtin agent #when resolved #then the persona is the builtin prompt byte for byte", () => {
