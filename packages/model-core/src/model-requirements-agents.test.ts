@@ -96,7 +96,7 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(tertiary?.model).toBe("glm-4.6v")
     expect(last).toEqual({
       providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-      model: "gpt-5-nano",
+      model: "gpt-6-luna",
     })
   })
 
