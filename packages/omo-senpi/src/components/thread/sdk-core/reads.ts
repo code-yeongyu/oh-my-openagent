@@ -147,7 +147,7 @@ async function readLocated(
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
   const proof = readProof(options, current, located)
-  if (located.kind === "not_live" && located.row !== undefined && options.remote !== undefined) {
+  if (located.kind === "ended" && located.row !== undefined && options.remote !== undefined) {
     const sessions = options.sessionsDirectory?.()
     const durableId = located.row.durable_id
     const retired = sessions === undefined || durableId === undefined ? undefined : retirementOf(sessions, durableId)
@@ -157,7 +157,7 @@ async function readLocated(
     if ("result" in reopened) return reopened.result
     return readLive(createRelayControl(options.remote, reopened.row, options.waitTimers), value, signal)
   }
-  if (located.kind === "not_live") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
+  if (located.kind === "ended") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
   return withReadProof(readLive(located.control, value, signal), proof)
 }
 

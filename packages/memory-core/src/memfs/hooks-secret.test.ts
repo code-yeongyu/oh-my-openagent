@@ -191,3 +191,43 @@ describe("hook secret pattern parity", () => {
     })
   }
 })
+
+describe("quoted assignment values: the in-process screen refuses what the hook refuses (#9982)", () => {
+  // A value that opens with one quote is screened by the hook. When the TypeScript screen let it through, the
+  // memory tool wrote the file, the hook then refused the commit, and the write failed late instead of being
+  // refused up front.
+  const refused = [
+    { line: 'apiKey: "!op read example"', cls: "credential_assignment" },
+    { line: "password: 'hunter2Abrx9'", cls: "credential_assignment" },
+    { line: "client_secret: 'abcDEF123456'", cls: "split_credential_assignment" },
+  ]
+  for (const { line, cls } of refused) {
+    it(`#given ${JSON.stringify(line)} #when committed and screened #then the hook and the TypeScript screen both refuse it`, async () => {
+      // given
+      const dir = await createRepo()
+
+      // when
+      const result = await commit(dir, { "reference/q.md": `---\ndescription: Q\n---\n\n${line}\n` })
+
+      // then
+      expect(result.code).not.toBe(0)
+      expect(result.stderr).toContain(`secret-like content (${cls})`)
+      expect(scanSecretLikeMaterial(line).length).toBeGreaterThan(0)
+    })
+  }
+
+  const allowed = ['token: "example"', "password: 'null'", 'secret: "$GITHUB_TOKEN"', "client_secret: 'abcd'"]
+  for (const line of allowed) {
+    it(`#given ${JSON.stringify(line)} #when committed and screened #then neither the hook nor the TypeScript screen refuses it`, async () => {
+      // given
+      const dir = await createRepo()
+
+      // when
+      const result = await commit(dir, { "reference/q.md": `---\ndescription: Q\n---\n\n${line}\n` })
+
+      // then
+      expect(result.code).toBe(0)
+      expect(scanSecretLikeMaterial(line)).toEqual([])
+    })
+  }
+})
