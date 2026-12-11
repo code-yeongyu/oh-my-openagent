@@ -2225,11 +2225,8 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
           NPM_CONFIG_PROVENANCE: true
         run: |
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Publish lazycodex-ai
         if: inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -2252,11 +2249,8 @@ jobs:
 
           node script/verify-npm-payload.mjs
 
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Strip token auth before omo-ai publish
         if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
@@ -2274,7 +2268,9 @@ jobs:
         working-directory: packages/omo-native
         env:
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
-        run: npm publish --ignore-scripts --access public --provenance --tag "$OMO_AI_DIST_TAG"
+        run: |
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "$OMO_AI_DIST_TAG"
 
       - name: Restore package.json after lazycodex-ai publish attempt
         if: always() && inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -2377,7 +2373,9 @@ jobs:
         env:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
           NPM_CONFIG_PROVENANCE: true
-        run: npm publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
+        run: |
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Write job summary
         if: always()
