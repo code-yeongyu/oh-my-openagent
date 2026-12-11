@@ -157,8 +157,8 @@
     "packages/senpi-task/src/runners/rpc-host/busy-host.ts": ["BUSY_HOST_BACKOFF_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) shardIdentityMissing
     "packages/senpi-task/src/runners/rpc-host/child-endpoint.ts": ["shardIdentityMissing"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId, TASK_DAEMON_CACHE_TTL_MS
-    "packages/senpi-task/src/runners/rpc-host/daemon.ts": ["daemonLaunchProfileId", "TASK_DAEMON_CACHE_TTL_MS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId
+    "packages/senpi-task/src/runners/rpc-host/daemon.ts": ["daemonLaunchProfileId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readTextIfPresent, readTextIfPresentAsync, writeTextDurablyAsync
     "packages/senpi-task/src/runners/rpc-host/durable-json.ts": ["readTextIfPresent", "readTextIfPresentAsync", "writeTextDurablyAsync"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOST_UNRESPONSIVE_DEADLINE_MS
