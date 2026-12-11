@@ -6,7 +6,15 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { FactsRecordTool } from "./facts-record-tool"
-import { enqueue, fixture, onlyRunDir, registrySnapshot, runLedgers, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
+import {
+  enqueue,
+  fixture,
+  onlyRunDir,
+  registrySnapshot,
+  runLedgers,
+  runnerOptions,
+  FactsExtractorRunner,
+} from "./facts-runner.test-support"
 
 const SOURCE = `Old preference: tabs.\n${'context é🌍\\"\n'.repeat(12_000)}\nCorrection: spaces supersedes tabs.`
 type Mode = "success" | "compaction_start" | "resume_context_reduced" | "length" | "bytes" | "hang" | "create-failed"

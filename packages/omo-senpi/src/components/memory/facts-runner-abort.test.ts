@@ -107,7 +107,7 @@ describe("facts runner shutdown abort boundary", () => {
     expect(result.status).toBe("committed")
     expect(runsAfterCancel).toHaveLength(1)
     expect(await queue.listPending()).toHaveLength(1)
-  }, 30_000)
+  })
 
   test("#given a test teardown while a drain's child is still running #when the fixture cleans up #then the drain has settled before the root is removed (#13319)", async () => {
     // given: the shape a timed-out test leaves behind - a launch nobody awaits, its child never idle.
@@ -150,7 +150,7 @@ describe("facts runner shutdown abort boundary", () => {
     expect(settled).toBe(true)
     expect((await launch).status).toBe("failed")
     expect(existsSync(root)).toBe(false)
-  }, 30_000)
+  })
 
   test("#given the abort fires at the batch-id hook mid-composite #when launch proceeds #then the reservation boundary refuses to start", async () => {
     // given: the abort lands mid-composite, inside the batch-id hook right before the

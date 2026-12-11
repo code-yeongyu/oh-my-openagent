@@ -23,7 +23,10 @@ import type {
 } from "@oh-my-opencode/senpi-task"
 
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
-import { FactsExtractorRunner as ProductionFactsExtractorRunner, type FactsExtractorRunnerOptions } from "./facts-runner"
+import {
+  FactsExtractorRunner as ProductionFactsExtractorRunner,
+  type FactsExtractorRunnerOptions,
+} from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
 import type { FactsRunLedger } from "./facts-runner-types"
 import { rmEfaultTolerant } from "./teardown.test-support"
