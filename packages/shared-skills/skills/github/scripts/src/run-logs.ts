@@ -90,7 +90,7 @@ const runIdField = s.integer({
 export const runLogOps = (gh: GitHub) => ({
   logs: op({
     description:
-      "Job logs, timestamps stripped. By default the failed jobs of a run (cancelled counts as failed), the last 150 lines each; allJobs for every job that ran, jobId for one job (also a successful or running one), attempt for an earlier run attempt, step (name or number) for one step. head, tail, full, grep and maxBytes shape the lines; output writes each job's log to a file in that directory instead of returning lines. Each job is read on its own: an unavailable log comes back as that job's error. With no matching job, items is empty and note says why. Replaces `gh run view --log-failed`, `--log`, `--job`, `--attempt` and `gh api .../jobs/{id}/logs`.",
+      "Job logs, timestamps stripped. By default the failed jobs of a run (cancelled counts as failed), the last 150 lines each; allJobs for every job that ran, jobId for one job (also a successful or running one), attempt for an earlier run attempt, step (name or number) for one step. head, tail, full, grep and maxBytes shape the lines; output writes each job's log to a file in that directory instead of returning lines. Each job is read on its own: an unavailable or empty log comes back as that job's error (kind empty_log for an empty download). With no matching job, items is empty and note says why. Replaces `gh run view --log-failed`, `--log`, `--job`, `--attempt` and `gh api .../jobs/{id}/logs`.",
     input: s.object({
       repo: repoField,
       runId: s.optional(runIdField),
@@ -168,11 +168,16 @@ export const runLogOps = (gh: GitHub) => ({
           try {
             const step =
               input.step === undefined ? undefined : pickStep(j, input.step);
-            const stamped = (
-              await gh.logs(`repos/${r.full}/actions/jobs/${j.id}/logs`)
-            )
-              .trimEnd()
-              .split(/\r?\n/);
+            const raw = await gh.logs(
+              `repos/${r.full}/actions/jobs/${j.id}/logs`,
+            );
+            // An empty body is not "nothing matched": say so instead of returning no lines (#16530).
+            if (raw.trim() === "")
+              throw new SurfaceError(
+                "empty_log",
+                `the log download for job ${j.id} (${j.conclusion ?? j.status}) returned an empty body`,
+              );
+            const stamped = raw.trimEnd().split(/\r?\n/);
             const scoped =
               step === undefined ? stamped : stepLines(stamped, j, step);
             const lines = scoped.map((l) => l.replace(STAMP, ""));
