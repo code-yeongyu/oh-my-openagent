@@ -187,7 +187,7 @@ describe("thread_create with a first prompt (#13410)", () => {
       { kind: "ok" }
     > & { prompt?: Record<string, unknown> }
     expect(result).toMatchObject({ kind: "ok", thread: "dur-new-on-b", device: "b" })
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" }, deduplicated: false })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" }, deduplicated: false })
     // A peer session's message is an admitted delivery on b, as thread_send makes it (#12882), never a raw prompt.
     const admitted = a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")
     expect(admitted).toEqual([expect.objectContaining({ via: "session", device: "b" })])
@@ -217,7 +217,7 @@ describe("thread_create with a first prompt (#13410)", () => {
     const result = (await run("thread_create", { device: "studio", prompt: "build it" })) as {
       prompt?: Record<string, unknown>
     }
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" } })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" } })
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")).toEqual([
       expect.objectContaining({ session: "relay-key-9" }),
     ])
@@ -228,7 +228,7 @@ describe("thread_create with a first prompt (#13410)", () => {
     const { run, enqueuedRequests } = surface(a.remote)
     const result = (await run("thread_create", { prompt: "build it" })) as { prompt?: Record<string, unknown> }
     expect(result).toMatchObject({ kind: "ok", thread: "dur-created-here" })
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" } })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" } })
     // #14045: the row carries the creator's authority, so the new thread's drain admits it as its own first message;
     // a later thread_send from the same session does not.
     await run("thread_send", { thread: "dur-created-here", message: "and then this" })
@@ -280,7 +280,11 @@ describe("thread_create whose first prompt does not start", () => {
       result.kind === "ok" && result.delivery.kind === "queued_offline"
         ? {
             ...result,
-            delivery: { kind: "queued", queue_position: result.delivery.queue_position, waiting_on: { kind: "wake" } },
+            delivery: {
+              kind: "follow_up",
+              queue_position: result.delivery.queue_position,
+              waiting_on: { kind: "wake" },
+            },
           }
         : result,
   }
@@ -504,7 +508,7 @@ describe("thread_create whose first prompt does not start", () => {
         details: {
           reason: "claim_failed",
           thread: "dur-created-here",
-          prompt: { delivery: { kind: "started" }, delivery_id: expect.any(String) },
+          prompt: { delivery: { kind: "new_turn" }, delivery_id: expect.any(String) },
         },
       },
     })
@@ -521,7 +525,7 @@ describe("thread_create whose first prompt does not start", () => {
       kind: "ok",
       thread: "dur-created-here",
       alias: "lane-started",
-      prompt: { delivery: { kind: "started" } },
+      prompt: { delivery: { kind: "new_turn" } },
     })
     expect(a.aliases.get("lane-started")?.session_id).toBe("dur-created-here")
   })
@@ -561,7 +565,7 @@ describe("thread_create whose first prompt does not start", () => {
     expect(await run("thread_create", { device: "studio", prompt: "build it" })).toMatchObject({
       kind: "ok",
       thread: "dur-new-on-b",
-      prompt: { delivery: { kind: "queued" } },
+      prompt: { delivery: { kind: "follow_up" } },
     })
   })
 })
@@ -583,7 +587,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     })) as {
       prompt?: { delivery?: { waiting_on?: unknown } }
     }
-    expect(result).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "queued" } } })
+    expect(result).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "follow_up" } } })
     expect(result.prompt?.delivery?.waiting_on).toBeUndefined()
     expect(enqueuedRequests("dur-local")).toHaveLength(1)
   })
@@ -594,7 +598,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     expect(await run("thread_create", { thread: "dur-local", prompt: "after the answer" })).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "approval" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "approval" } } },
     })
   })
 
@@ -603,7 +607,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     const { run } = surface(a.remote)
     expect(
       await run("thread_create", { thread: "dur-on-b", prompt: "after this", delivery: "follow_up" }),
-    ).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "queued" } } })
+    ).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "follow_up" } } })
   })
 
   // #14363 delta review L1: b stored the prompt for a session its host parked and wakes it with the delivery, as a
@@ -617,7 +621,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     expect(first).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } } },
     })
     expect((first as { prompt?: { next_action?: string } }).prompt?.next_action).toEqual(
       expect.stringContaining("thread_read"),
@@ -647,7 +651,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     const first = await run("thread_create", args)
     expect(first).toMatchObject({
       kind: "ok",
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "engine_turn_cap", ...cap, device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "engine_turn_cap", ...cap, device: "b" } } },
     })
     const next = (first as { prompt?: { next_action?: string } }).prompt?.next_action
     expect(next).toEqual(expect.stringContaining("dur-on-b"))
@@ -670,7 +674,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     ).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "approval", device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "approval", device: "b" } } },
     })
   })
 })
@@ -687,7 +691,7 @@ describe("thread_create naming a thread that is live already, with a prompt", ()
       kind: "ok",
       thread: "dur-on-b",
       deduplicated: true,
-      prompt: { delivery: { kind: "started" } },
+      prompt: { delivery: { kind: "new_turn" } },
     })
     expect(types(a.sent).filter((type) => type === "open_session")).toEqual([])
     expect(types(a.sent).filter((type) => type === "admit_external_message")).toHaveLength(1)

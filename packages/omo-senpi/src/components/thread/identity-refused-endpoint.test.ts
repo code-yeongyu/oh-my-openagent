@@ -109,7 +109,7 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
             rendered.push(sent.rendered)
             expect(sent.result).toMatchObject({
               kind: "ok",
-              delivery: { kind: "queued", waiting_on: { kind: "host_identity_unproven" } },
+              delivery: { kind: "follow_up", waiting_on: { kind: "host_identity_unproven" } },
             })
 
             await store.registerIncarnation({
@@ -121,7 +121,7 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
             rendered.push(published.rendered)
             expect(published.result).toMatchObject({
               kind: "ok",
-              delivery: { kind: "queued", waiting_on: { kind: "host_identity_unproven" } },
+              delivery: { kind: "follow_up", waiting_on: { kind: "host_identity_unproven" } },
             })
 
             for (const text of rendered) {
