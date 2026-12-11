@@ -10,6 +10,8 @@ import { hostView } from "../tools/internals"
 import { UNKNOWN_CALLER, type ThreadHost, type ThreadToolSurfaceOptions } from "../tools/ports"
 import { lazySameDeviceWake } from "../wake/lazy-same-device-wake"
 import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { guarded, thrown } from "./failures"
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 
 /**
  * The session a core acts as (security design 4.1, the session column): its durable id, fixed when the root is built, and
@@ -45,6 +47,8 @@ export type ThreadCoreOptions = {
   readonly makeDeliveryId?: () => string
   readonly firstPromptWaitMs?: number
   readonly now?: () => number
+  /** Where an unexpected exception goes (security ruling B8); absent, nowhere. Never part of an answer. */
+  readonly onUnexpected?: UnexpectedPort
   /**
    * The account's other devices and its alias registry (the CLI passes the thread client sidecar's `createCliRemoteSurface`):
    * `read` then resolves an address exactly as the agent's `thread_read` does. Absent, it reads this device only; the
@@ -114,6 +118,8 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     now,
     ...(options.remoteTimers === undefined ? {} : { waitTimers: options.remoteTimers }),
     ...(options.firstPromptWaitMs === undefined ? {} : { firstPromptWaitMs: options.firstPromptWaitMs }),
+    // B8: the session execution the SDK runs on reports an unexpected exception to this core's port alone.
+    ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
     sameDeviceWake: lazySameDeviceWake({
       options: {},
       store,
@@ -132,5 +138,8 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     ...surface,
     ...(options.remote === undefined ? {} : { remote: options.remote }),
   }
-  return { options, principal, callerId, env, host, store, surface, view, pipeline, controls }
+  // Every operation's failure mapping, bound to this core's logger port (B8): an unexpected exception reaches it alone.
+  const guard = <T>(body: () => Promise<T>) => guarded(body, options.onUnexpected)
+  const fault = (error: unknown) => thrown(error, options.onUnexpected)
+  return { options, principal, callerId, env, host, store, surface, view, pipeline, controls, guard, fault }
 }

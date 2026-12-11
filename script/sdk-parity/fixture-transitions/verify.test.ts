@@ -28,7 +28,7 @@ test("fixture changes bind both answers and effects, with no free case or crossi
   expect(records.map((r) => r.inventory).sort()).toEqual([
     "address",
     ...Array(6).fill("ended-cli"),
-    ...Array(22).fill("legacy"),
+    ...Array(29).fill("legacy"),
   ])
 })
 
