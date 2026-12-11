@@ -43,7 +43,10 @@ export const RELEASE_GENERATORS: readonly {
   {
     script: "script/build-remote-sdk.ts",
     runtime: "bun",
-    fixedOutputs: ["packages/omo-native/bin/lib/remote-sdk.generated.js"],
+    fixedOutputs: [
+      "packages/omo-native/bin/lib/remote-sdk.generated.js",
+      "packages/omo-native/bin/lib/omo-sdk.generated.js",
+    ],
   },
 ]
 
