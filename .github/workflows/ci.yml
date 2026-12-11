@@ -11,11 +11,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Queue refs are unique per group, so unrelated groups never cancel each other. One group per ref: a push to
-  # master/dev is never cancelled, so the running dev run always finishes (the baseline PR failures are judged
-  # against), and GitHub keeps only the newest pending push run, so at most two dev runs exist at a time. PR runs
-  # still cancel their superseded run on the same ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
+  # so a per-ref group cancelled every dev push that was still queued when the next merge landed. Each push now has
+  # its own group, runs to a verdict and gives auto-revert a judged head per commit. PR runs share one group per ref
+  # and still cancel their superseded run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
