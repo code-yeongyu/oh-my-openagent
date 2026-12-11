@@ -7,20 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.1.107] - 2026-12-11
-
-### Fixed
-
-- Long-lived omo-senpi hosts no longer retain legacy-normalization entries for transient memory repositories or obsolete memory-model catalog fingerprints. Durable repositories retain their once-per-process repair guarantee, and model catalogs are replaced when their configuration changes. ([#16587](https://github.com/code-yeongyu/oh-my-openagent/pull/16587), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
-- Long-lived signals and connections no longer collect a listener per call or per session. A caller that reuses one signal across omo SDK reads or device-service status reads, a desktop memory-sync channel serving many session Workers, and a signed-in account whose sync engine starts and stops repeatedly each drop the listener once its call, Worker or engine ends. A remote attach whose detach the service refuses or does not answer now still releases its connection subscription. ([#16585](https://github.com/code-yeongyu/oh-my-openagent/pull/16585), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
-- A long DAG workflow no longer keeps every finished node's task record in memory until the run ends. The scheduler's settle waits re-raced promises that live as long as the run (its cancellation signal, every still-running child, the open starts of an admission batch), and each wake left one behind. They now share one per-run settlement mailbox that subscribes to each child once. ([#16583](https://github.com/code-yeongyu/oh-my-openagent/pull/16583), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
-- A `thread_send` to a session on another device whose engine has no model credential there no longer answers "Update omo on that device". It answers `prompt_not_started`: nothing ran, and the next step is to sign in to a model provider on that device (or set that session's model), or to address another thread. A refusal reason omo does not know now names that reason without claiming an update helps; only a refusal that names an older build there still says to update omo. ([#15896](https://github.com/code-yeongyu/oh-my-openagent/pull/15896), [#15887](https://github.com/code-yeongyu/oh-my-openagent/issues/15887))
-- Resume now warns once per attempt when some tasks or workflow nodes could not be restored, even if the rest continue. ([#14788](https://github.com/code-yeongyu/oh-my-openagent/pull/14788))
-
-### Changed
-
-- omo now runs on senpi 2026.12.11. ([#16578](https://github.com/code-yeongyu/oh-my-openagent/pull/16578))
-
 ## [5.1.106] - 2026-12-11
 
 **Thread send receipts use FAP's delivery names.** `thread_send`, `thread_handoff`, a `thread_create` prompt, the thread SDK's `send` and `omo thread send --json` now report `delivery.kind` as `new_turn`, `steer` or `follow_up` instead of `started`, `steered` or `queued`; `queued_offline` is unchanged. Scripts that read the old names need updating. ([#16515](https://github.com/code-yeongyu/oh-my-openagent/pull/16515), part of #16509)
