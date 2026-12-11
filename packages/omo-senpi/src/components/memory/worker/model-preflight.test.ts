@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer } from "node:net"
 import type { Server, Socket } from "node:net"
 
-import { preflightMemoryModels, resetModelPreflightCacheForTests } from "./model-preflight"
+import {
+  modelPreflightCacheSizeForTests,
+  preflightMemoryModels,
+  resetModelPreflightCacheForTests,
+} from "./model-preflight"
 import type { MemoryModelChain } from "./memory-model-attempts"
 import {
   identityMatches,
@@ -68,6 +72,24 @@ function closeControlChannel(control: Server, connections: Set<Socket>): void {
 }
 
 describe("preflightMemoryModels", () => {
+  test("#given successive config fingerprints #when preflight refreshes both catalogs #then only the current pair remains", async () => {
+    const item = await fixture('process.stdout.write("builtin/fallback\\n")')
+    const input = {
+      candidates,
+      launch: item.launch,
+      env: { PATH: process.env.PATH },
+      configSources: [{ path: item.config, exists: true }],
+      now: () => 1_000,
+    }
+    await preflightMemoryModels(input)
+    const before = modelPreflightCacheSizeForTests()
+    for (let index = 0; index < 4; index++) {
+      await utimes(item.config, 100 + index, 100 + index)
+      expect((await preflightMemoryModels(input)).kind).toBe("filtered")
+    }
+    expect(modelPreflightCacheSizeForTests()).toBe(before)
+  })
+
   test("#given a clean child catalog #when candidates are preflighted #then only child-visible candidates remain in order", async () => {
     // given
     const item = await fixture('process.stdout.write("builtin/fallback\\nother/model\\n")')

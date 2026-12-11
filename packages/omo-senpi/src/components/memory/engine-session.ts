@@ -28,13 +28,21 @@ export interface MemoryEngineSession {
   readonly repo: GitMemoryRepo
   readonly lock: MemoryToolLock
   readonly author: GitCommitAuthor
-  /** Legacy-frontmatter repair outcome; only the first preparation per repository in this process runs it. */
+  /** Legacy-frontmatter repair outcome; the first preparation for a bound repository checks it. */
   readonly normalization?: NormalizeFrontmatterResult
   /** Set when this preparation created the repository (decided under the writer lock, so at most one caller sees it). */
   readonly created?: true
 }
 
 const normalizedRepos = new Set<string>()
+
+export function normalizedRepoCountForTests(): number {
+  return normalizedRepos.size
+}
+
+export function releaseNormalizedRepo(repo: string): void {
+  normalizedRepos.delete(repo)
+}
 
 /**
  * Repository creations in flight in this process. A preparation that finds one joins it instead of queueing on the

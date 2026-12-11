@@ -23,6 +23,7 @@ import {
 import { logBindReconcileFailure } from "./bind-reconcile-log"
 import type { MemoryExtensionAPI } from "./capabilities"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
+import { releaseNormalizedRepo } from "./engine-session"
 import { adoptSessionIdentity } from "./identity-adoption"
 import { revokeProjectMemoryReads } from "./project-memory-grants"
 import { memoryModuleSupervisor } from "./supervisor"
@@ -176,6 +177,7 @@ export function createSessionBinder(deps: SessionBinderDeps): SessionBinder {
 
 export function releaseSession(state: SessionState | undefined, syncRunner?: SyncRunner): void {
   if (state?.context === undefined) return
+  releaseNormalizedRepo(state.context.identityPaths.repo)
   revokeProjectMemoryReads(state.context)
   memoryModuleSupervisor.release()
   state.context = undefined
