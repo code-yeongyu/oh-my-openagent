@@ -36,7 +36,7 @@ The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-st
 
 ## Beta channel and promotion
 
-Every `ci.yml` push run on `dev` that ends green starts `publish.yml` with `channel=beta` and `source_sha` set to that commit (job `beta-from-green-dev`). A beta is an ordinary pinned release whose version is the next unused `X.Y.Z` (the highest stable version ever published, plus one), published on the `beta` dist-tag of every package. It stands on the green push run that triggered it and dispatches no CI of its own. It takes no Latest badge and does not move `master`. Betas share one concurrency group: one runs, and only the newest green commit waits behind it. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
+Every `ci.yml` push run on `dev` that ends green starts `publish.yml` with `channel=beta` and `source_sha` set to that commit (job `beta-from-green-dev`). A beta is an ordinary pinned release whose version is the next unused `X.Y.Z` (the highest stable version ever published, plus one), published on the `beta` dist-tag of every package. It stands on the green push run that triggered it and dispatches no CI of its own. It takes no Latest badge and does not move `master`. Every publish run shares one concurrency group (#13149): one runs, and only the newest pending run waits behind it, so a burst of green commits collapses to the newest. A stable dispatch made while a beta is pending can be superseded by a later beta; promote a beta instead. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
 
 Promote a beta to stable with one dispatch; nothing is rebuilt:
 

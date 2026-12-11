@@ -109,9 +109,9 @@ on:
         type: string
         default: ""
 
-# Betas share one group: one runs, the newest green commit waits, older pending ones are dropped. Stable releases and
-# promotions keep their own group, so a beta never replaces them.
-concurrency: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_run' && 'trigger' || inputs.promote_version && 'promote' || inputs.channel || 'stable' }}
+# One group for every run (#13149): builds, betas included, compute the next unused version from the registry, so two
+# must never run at once. The newest pending run replaces an older pending one; a running release is never cancelled.
+concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 permissions:
   contents: write
