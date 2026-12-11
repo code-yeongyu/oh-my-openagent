@@ -10,8 +10,7 @@ import {
   type MemoryIdentity,
 } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import type { FactsRunLedger } from "./facts-runner-types"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 import { MemoryFakeExtensionAPI } from "./memory.test-support"

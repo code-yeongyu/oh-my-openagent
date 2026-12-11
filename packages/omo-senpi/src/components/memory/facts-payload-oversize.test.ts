@@ -12,8 +12,8 @@ import {
   type TranscriptEntry,
 } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner, type FactsExtractorRunnerOptions } from "./facts-runner"
-import { enqueue, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import type { FactsExtractorRunnerOptions } from "./facts-runner"
+import { enqueue, fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import type { FactsRunLedger } from "./facts-runner-types"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")

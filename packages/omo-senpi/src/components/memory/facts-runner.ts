@@ -44,6 +44,7 @@ export class FactsExtractorRunner {
   private readonly maintenance: ReturnType<typeof createFactsRunMaintenance>
   private activeLaunch: Promise<FactsLaunchResult> | undefined
   private activeCancel: (() => void) | undefined
+  private activeAbort: AbortController | undefined
   private readonly activeReconciles = new Map<Promise<FactsLaunchResult>, AbortController>()
 
   constructor(private readonly options: FactsExtractorRunnerOptions) {
@@ -73,14 +74,21 @@ export class FactsExtractorRunner {
       registry: this.options.resolveModelRegistry(),
       sessionModel: this.options.resolveSessionModel?.(),
     }
-    const operation = drainFactsLaunches(() => this.launchPendingOnce(captured, signal), signal)
+    // The drain owns its own abort so cancelActive() stops the loop between attempts too: without it a
+    // cancel landing after one batch finished (or before the next child published its cancel) let the
+    // drain launch, finalize and write into a runtime tree its owner had already released (#13319).
+    const abort = new AbortController()
+    const owned = signal === undefined ? abort.signal : AbortSignal.any([signal, abort.signal])
+    const operation = drainFactsLaunches(() => this.launchPendingOnce(captured, owned), owned)
     this.activeLaunch = operation
+    this.activeAbort = abort
     try {
       return await operation
     } finally {
       if (this.activeLaunch === operation) {
         this.activeLaunch = undefined
         this.activeCancel = undefined
+        this.activeAbort = undefined
       }
     }
   }
@@ -93,6 +101,7 @@ export class FactsExtractorRunner {
    */
   async cancelActive(): Promise<void> {
     for (const abort of this.activeReconciles.values()) abort.abort()
+    this.activeAbort?.abort()
     this.activeCancel?.()
     await Promise.allSettled([...this.activeReconciles.keys(), this.activeLaunch])
   }
@@ -263,6 +272,8 @@ export class FactsExtractorRunner {
         deadlineMs,
         onState: (state) => {
           this.activeCancel = state.cancel
+          // A cancel that arrived before this child published its handle must still reach it.
+          if (isAborted()) state.cancel?.()
         },
       })
       if (cancelled) {

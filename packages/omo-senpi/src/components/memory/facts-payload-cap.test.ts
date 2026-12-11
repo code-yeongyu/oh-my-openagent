@@ -15,8 +15,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
-import { FactsExtractorRunner } from "./facts-runner"
-import { fixture, runLedgers, runnerOptions } from "./facts-runner.test-support"
+import { fixture, runLedgers, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")
 
