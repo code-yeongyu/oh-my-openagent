@@ -25,6 +25,7 @@ import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { narrowListing } from "../tools/list-narrowing"
+import { withEngineOutdated } from "../tools/engine-outdated"
 import { type ThreadCoreContext } from "./context"
 import { type LocatedThread } from "./located-types"
 import { type Failure, guarded } from "./failures"
@@ -73,7 +74,10 @@ export async function listInView(
   const workspace = request.workspace
   const scoped = workspace === undefined ? surface : { ...surface, callerWorkspaceRoot: () => workspace }
   const states = request.archived === true && request.state === undefined ? ARCHIVED_ONLY : request.state
-  const listed = await listThreads(scoped, current, request.all_scope, states)
+  const listed = await withEngineOutdated(
+    await listThreads(scoped, current, request.all_scope, states),
+    surface.installedEngineVersion,
+  )
   const across = await acrossDevices(
     surface.remote,
     await withBacklog(surface.store, listed),
