@@ -71,7 +71,7 @@ jobs:
         # operator-darwin job then uploads verified desktop-engine-darwin-* artifacts under the same names.
         # Native arm64 Linux runners, so --selftest executes the arm64 build itself; 22.04 keeps the same glibc
         # floor as the x64 engine.
-        include: ${{ fromJSON(format('[{0}{1}]', inputs.operator_darwin_artifacts == '' && '{"host":"darwin-arm64","runner":"instabox-macos","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"instabox-macos","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},' || '', '{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}')) }}
+        include: ${{ fromJSON(format('[{0}{1}]', inputs.operator_darwin_artifacts == '' && '{"host":"darwin-arm64","runner":"macos-15","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"macos-15","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},' || '', '{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}')) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -278,7 +278,7 @@ jobs:
   # GitHub release asset the desktop fetches.
   keychain-helper:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
-    runs-on: instabox-macos
+    runs-on: macos-latest
     defaults:
       run:
         shell: bash
@@ -600,7 +600,7 @@ jobs:
     # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
     # Only the publish workflows may use InstaBox, and this one never runs for a pull request
     # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'instabox-macos' || 'instabox-large' }}
+    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
     defaults:
       run:
         shell: bash

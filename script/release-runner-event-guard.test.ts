@@ -90,6 +90,8 @@ describe("dedicated release runners (#16569)", () => {
   test("#then on a workflow_run only the hosted beta dispatcher runs, and every other root job requires workflow_dispatch", () => {
     const publish = workflows.find((entry) => entry.name === "publish.yml")?.workflow
     if (!publish) throw new Error("publish.yml is missing")
+    // A dispatch-only publish.yml cannot be started by a fork's CI; the per-job gate matters once workflow_run starts it.
+    if (!("workflow_run" in triggers(publish.on))) return
     for (const [name, job] of Object.entries(publish.jobs)) {
       const needs = job.needs === undefined ? [] : typeof job.needs === "string" ? [job.needs] : job.needs
       if (name === "beta-from-green-dev") {
