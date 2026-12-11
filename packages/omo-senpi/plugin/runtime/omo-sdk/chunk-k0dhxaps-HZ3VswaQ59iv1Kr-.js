@@ -1,0 +1,2 @@
+// omo:LbKewCETHWCzeRhA-Pn74KcDPM9CqJnUFlTrMpteBYQ:N3dgr6x90qZveTcuOLZ10pr53KheGVa3I8U9uNZEuYU
+import{Zi as n}from"./chunk-4gd93rn5-HZ3VswaQ59iv1Kr-.js";var r=(1n<<255n)-19n,t=n=>{let t=n%r;return t<0n?t+r:t},e=(n,r)=>{let e=1n,l=t(n);for(let n=r;n>0n;n>>=1n)1n&n&&(e=t(e*l)),l=t(l*l);return e};t(-121665n*e(121666n,r-2n)),e(2n,(r-1n)/4n);var l=(r,t)=>{if("string"!=typeof r)return null;try{let e=n(r);return void 0===t||e.length===t?e:null}catch{return null}};export{l as Di};
