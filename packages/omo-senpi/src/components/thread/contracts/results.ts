@@ -441,7 +441,7 @@ export type ThreadInterruptResult =
 
 /**
  * `closed` is whether this call shut the session down. `reason` is always set: `closed` when it did,
- * `not_live` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
+ * `already_closed` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
  * deliveries the close handed back unread (their senders redeliver them), empty when none (omo#14234). `graceful` is
  * set when a graceful close ended the session (omo#14313): the turn it waited for, how long, the work it stopped and the
  * person's queued text it handed back.
@@ -452,7 +452,7 @@ export type ThreadCloseResult =
       readonly thread: string
       readonly closed: boolean
       /** `retired`: nothing ran it and the close retired it; `already_retired`: an earlier close had (`retired.ts`). */
-      readonly reason: "closed" | "not_live" | "retired" | "already_retired"
+      readonly reason: "closed" | "already_closed" | "retired" | "already_retired"
       /**
        * `false` when the thread's own device was asked to retire it and its engine did not record that (an engine that
        * cannot retire a session by id, omo#15268): it is retired for this device only. Absent when the engine did.
