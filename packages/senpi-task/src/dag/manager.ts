@@ -272,6 +272,9 @@ export function createDagManager(options: DagManagerOptions): DagManager {
   // (ino, size, mtimeMs) means byte-identical content. The directory listing stays authoritative -
   // this caches the parse, never the membership - so a run can never go missing from the list.
   const summaryCache = new Map<DagRunId, CachedRunSummary>()
+  // The runtime's retention sweep runs once at startup; a run that expires later is reclaimed by the
+  // first listing that sees it, so disk history and this cache shrink together.
+  let expiredObserved = false
 
   function runSummary(runId: DagRunId): DagRunSummary | undefined {
     const stats = fs.statSync(store.paths.run(runId), { throwIfNoEntry: false })
@@ -283,9 +286,7 @@ export function createDagManager(options: DagManagerOptions): DagManager {
       cached.size === stats.size &&
       cached.mtimeMs === stats.mtimeMs
     ) {
-      // The checkpoint may outlive its configured retention in a long-running runtime.
-      // It still belongs to the listing, but no longer owns a permanent in-memory cache entry.
-      if (cached.retainUntil <= now()) summaryCache.delete(runId)
+      if (cached.retainUntil <= now()) expiredObserved = true
       return cached.summary
     }
     const record = store.readCheckpoint<DagRunRecordV1>(runId)
@@ -306,9 +307,9 @@ export function createDagManager(options: DagManagerOptions): DagManager {
     const retainUntil = isTerminalDagRunStatus(record.status)
       ? Date.parse(record.completedAt ?? record.updatedAt) + settings.retention_days * 24 * 60 * 60 * 1000
       : Number.POSITIVE_INFINITY
-    if (stats !== undefined && retainUntil > now())
+    if (retainUntil <= now()) expiredObserved = true
+    if (stats !== undefined)
       summaryCache.set(runId, { ino: stats.ino, size: stats.size, mtimeMs: stats.mtimeMs, summary, retainUntil })
-    else summaryCache.delete(runId)
     return summary
   }
 
@@ -381,13 +382,18 @@ export function createDagManager(options: DagManagerOptions): DagManager {
         if (summary === undefined || summary.parentSessionId !== parentSessionId) continue
         summaries.push(summary)
       }
+      if (expiredObserved) {
+        expiredObserved = false
+        for (const runId of store.pruneExpired(now())) present.delete(runId)
+      }
       for (const runId of summaryCache.keys()) if (!present.has(runId)) summaryCache.delete(runId)
-      summaries.sort((a, b) => {
+      const listed = summaries.filter((summary) => present.has(summary.runId))
+      listed.sort((a, b) => {
         const byUpdated = Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
         if (byUpdated !== 0) return byUpdated
         return a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0
       })
-      return summaries.slice(0, limit).map((summary) => {
+      return listed.slice(0, limit).map((summary) => {
         const outstandingStop = summaryOutstandingStop(ownedReader, store, summary)
         return outstandingStop === undefined ? summary : { ...summary, outstandingStop }
       })

@@ -186,9 +186,9 @@ describe("ensureTaskDaemon", () => {
     const expiration = new Set<() => void>()
     let clock = 1_000
     const common = ensureInput(host, { now: () => clock })
-    for (let index = 0; index < 20; index += 1) {
+    const ensureOwner = (index: number) => {
       const ownerSessionId = `owner-${index}`
-      await ensureTaskDaemon({
+      return ensureTaskDaemon({
         ...common,
         socket: shardSocketPath(join(common.agentDir, "rpc", "shards"), "p", ownerSessionId),
         owner: { kind: "p", key: shardKey("p", ownerSessionId), ownerSessionId },
@@ -204,11 +204,13 @@ describe("ensureTaskDaemon", () => {
         },
       })
     }
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
     expect(new Set(host.ensured.map((input) => input.socket)).size).toBe(20)
     expect(expiration.size).toBe(20)
-    clock += TASK_DAEMON_CACHE_TTL_MS
+    // The clock stays inside the trust window: only an evicted entry sends the next ensure to the host.
     for (const expire of [...expiration]) expire()
-    expect(expiration.size).toBe(0)
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
+    expect(host.ensured).toHaveLength(40)
   })
 
   test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {

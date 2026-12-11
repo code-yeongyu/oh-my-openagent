@@ -124,12 +124,12 @@ test("list() drops a run whose checkpoint was pruned from the directory", async 
   expect(counting.reads()).toBe(0)
 })
 
-test("list() releases terminal summaries past their retention window even before disk pruning", async () => {
+test("list() reclaims runs that expire during a long-lived runtime and never re-parses them", async () => {
   const base = createDagFileStore(ownedTaskState(tempProject()))
   const counting = countingStore(base)
   let now = Date.parse("2026-10-01T00:00:00.000Z")
   const dag = createDagManager({ store: counting.store, now: () => now })
-  const ids = await seedRuns(dag, parentSessionId, 4)
+  const ids = [...(await seedRuns(dag, parentSessionId, 4)), ...(await seedRuns(dag, "foreign-session", 6))]
   for (const id of ids) {
     const record = base.readCheckpoint<DagRunRecordV1>(id)
     if (record === null) throw new Error("missing checkpoint")
@@ -140,8 +140,9 @@ test("list() releases terminal summaries past their retention window even before
   expect(dag.list(parentSessionId)).toHaveLength(4)
   expect(counting.reads()).toBe(0)
   now += 8 * 24 * 60 * 60 * 1000
-  expect(dag.list(parentSessionId)).toHaveLength(4)
+  expect(dag.list(parentSessionId)).toHaveLength(0)
   counting.reset()
-  expect(dag.list(parentSessionId)).toHaveLength(4)
-  expect(counting.reads()).toBe(4)
+  for (let listing = 0; listing < 3; listing += 1) expect(dag.list(parentSessionId)).toHaveLength(0)
+  expect(counting.reads()).toBe(0)
+  for (const id of ids) expect(base.readCheckpoint(id)).toBeNull()
 })
