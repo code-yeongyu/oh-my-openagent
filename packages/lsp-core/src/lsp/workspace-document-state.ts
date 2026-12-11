@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url"
 
 import { effectiveExtension } from "./effective-extension.js"
 import { getLanguageId } from "./language-mappings.js"
-import type { Diagnostic } from "./types.js"
 import type { TimerProvider } from "./timer-provider.js"
+import { WorkspaceDiagnosticsState, type DiagnosticDocument } from "./workspace-diagnostics-state.js"
 import type { PlannedWorkspaceOperation, WorkspaceMutation, WorkspaceMutationDelta } from "./workspace-edit-types.js"
 
 const WATCHED_FILE_BATCH_SIZE = 128
@@ -13,17 +13,9 @@ const DEFAULT_VERSIONLESS_PUBLISH_QUIESCENCE_MS = 250
 
 type SendNotification = (method: string, params: unknown) => Promise<void>
 
-interface OpenDocumentState {
-  readonly path: string
-  readonly uri: string
+interface OpenDocumentState extends DiagnosticDocument {
   readonly languageId: string
   text: string
-  version: number
-  generation: number
-  publishGeneration: number
-  lastPublish?: PublishedDiagnostics
-  pullCache?: PullDiagnosticsCache
-  waiters: Set<() => void>
 }
 
 interface WatchedFileEvent {
@@ -31,49 +23,10 @@ interface WatchedFileEvent {
   readonly type: 1 | 2 | 3
 }
 
-interface PublishedDiagnostics {
-  readonly diagnostics: readonly Diagnostic[]
-  readonly publishGeneration: number
-  readonly documentGenerationAtArrival: number
-  readonly arrivedAt: number
-  readonly version?: number
-}
-
-interface PullDiagnosticsCache {
-  readonly documentVersion: number
-  readonly diagnostics: readonly Diagnostic[]
-  readonly resultId?: string
-}
-
 export interface DocumentVersionFailure {
   readonly changeIndex: number
   readonly message: string
 }
-
-export interface DiagnosticSnapshot {
-  readonly path: string
-  readonly uri: string
-  readonly version: number
-  readonly documentGeneration: number
-  readonly publishGeneration: number
-}
-
-export interface PullDiagnosticsReport {
-  readonly diagnostics: readonly Diagnostic[]
-  readonly kind: "full"
-  readonly resultId?: string
-}
-
-export interface PullDiagnosticsCacheHit {
-  readonly documentVersion: number
-  readonly diagnostics: readonly Diagnostic[]
-  readonly resultId?: string
-}
-
-export type PushDiagnosticsResolution =
-  | { readonly status: "ready"; readonly diagnostics: readonly Diagnostic[] }
-  | { readonly status: "wait"; readonly waitMs: number }
-  | { readonly status: "missing" }
 
 export interface WorkspaceDocumentStateOptions {
   readonly now?: () => number
@@ -118,23 +71,27 @@ export class WorkspaceDocumentState {
   private readonly openDocuments = new Map<string, OpenDocumentState>()
   private readonly openByUri = new Map<string, OpenDocumentState>()
   private readonly openPromises = new Map<string, Promise<void>>()
-  private readonly now: () => number
-  private readonly timerProvider: TimerProvider
-  private readonly versionlessPublishQuiescenceMs: number
+  readonly diagnostics: WorkspaceDiagnosticsState
 
   constructor(
     private readonly sendNotification: SendNotification,
     private readonly clearDiagnostics: (uri: string) => void,
     options: WorkspaceDocumentStateOptions = {},
   ) {
-    this.timerProvider = options.timerProvider ?? {
+    const timer = options.timerProvider ?? {
       now: options.now ?? (() => Date.now()),
       setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
       clearTimeout: (handle) => clearTimeout(handle),
     }
-    this.now = () => this.timerProvider.now()
-    this.versionlessPublishQuiescenceMs =
-      options.versionlessPublishQuiescenceMs ?? DEFAULT_VERSIONLESS_PUBLISH_QUIESCENCE_MS
+    this.diagnostics = new WorkspaceDiagnosticsState(
+      (path) => this.openDocuments.get(canonicalPath(path)),
+      (uri) => this.openByUri.get(normalizeDocumentUri(uri)),
+      {
+        timer,
+        versionlessPublishQuiescenceMs:
+          options.versionlessPublishQuiescenceMs ?? DEFAULT_VERSIONLESS_PUBLISH_QUIESCENCE_MS,
+      },
+    )
   }
 
   async openFile(filePath: string): Promise<void> {
@@ -154,106 +111,6 @@ export class WorkspaceDocumentState {
 
   getVersion(filePath: string): number | undefined {
     return this.openDocuments.get(canonicalPath(filePath))?.version
-  }
-
-  getStoredDiagnostics(uri: string): readonly Diagnostic[] {
-    const state = this.openByUri.get(normalizeDocumentUri(uri))
-    if (!state) return []
-    return state.lastPublish?.diagnostics ?? state.pullCache?.diagnostics ?? []
-  }
-
-  captureDiagnosticSnapshot(filePath: string): DiagnosticSnapshot | null {
-    const state = this.openDocuments.get(canonicalPath(filePath))
-    if (!state) return null
-    return {
-      path: state.path,
-      uri: state.uri,
-      version: state.version,
-      documentGeneration: state.generation,
-      publishGeneration: state.publishGeneration,
-    }
-  }
-
-  isCurrentSnapshot(snapshot: DiagnosticSnapshot): boolean {
-    const state = this.openDocuments.get(snapshot.path)
-    return (
-      state !== undefined &&
-      state.uri === snapshot.uri &&
-      state.version === snapshot.version &&
-      state.generation === snapshot.documentGeneration
-    )
-  }
-
-  getPullCache(snapshot: DiagnosticSnapshot): PullDiagnosticsCacheHit | null {
-    const state = this.openByUri.get(normalizeDocumentUri(snapshot.uri))
-    if (!state?.pullCache || state.pullCache.documentVersion !== snapshot.version) return null
-    return state.pullCache
-  }
-
-  recordPullDiagnostics(snapshot: DiagnosticSnapshot, report: PullDiagnosticsReport): void {
-    const state = this.openByUri.get(normalizeDocumentUri(snapshot.uri))
-    if (!state) return
-    state.pullCache = {
-      documentVersion: snapshot.version,
-      diagnostics: [...report.diagnostics],
-      ...(report.resultId === undefined ? {} : { resultId: report.resultId }),
-    }
-  }
-
-  recordPublishedDiagnostics(params: {
-    readonly uri: string
-    readonly diagnostics: readonly Diagnostic[]
-    readonly version?: number
-  }): void {
-    const state = this.openByUri.get(normalizeDocumentUri(params.uri))
-    if (!state) return
-    state.publishGeneration += 1
-    state.lastPublish = {
-      diagnostics: [...params.diagnostics],
-      publishGeneration: state.publishGeneration,
-      documentGenerationAtArrival: state.generation,
-      arrivedAt: this.now(),
-      ...(params.version === undefined ? {} : { version: params.version }),
-    }
-    this.notifyWaiters(state)
-  }
-
-  resolvePushDiagnostics(snapshot: DiagnosticSnapshot): PushDiagnosticsResolution {
-    const state = this.openByUri.get(normalizeDocumentUri(snapshot.uri))
-    if (!state?.lastPublish) return { status: "missing" }
-    const publish = state.lastPublish
-    if (publish.version !== undefined) {
-      return publish.version === snapshot.version
-        ? { status: "ready", diagnostics: publish.diagnostics }
-        : { status: "missing" }
-    }
-    if (publish.documentGenerationAtArrival < snapshot.documentGeneration) return { status: "missing" }
-    const readyAt = publish.arrivedAt + this.versionlessPublishQuiescenceMs
-    const waitMs = Math.max(0, readyAt - this.now())
-    return waitMs === 0 ? { status: "ready", diagnostics: publish.diagnostics } : { status: "wait", waitMs }
-  }
-
-  waitForDiagnosticsActivity(snapshot: DiagnosticSnapshot, timeoutMs: number): Promise<void> {
-    const state = this.openByUri.get(normalizeDocumentUri(snapshot.uri))
-    if (!state || timeoutMs <= 0) return Promise.resolve()
-    // A publish that landed between the caller's snapshot and this registration already IS the
-    // activity being waited for, and its notifyWaiters ran before this waiter existed. Without
-    // this check that wake-up is lost and the wait can only end at the freshness deadline, which
-    // turns the deadline from a fallback into the poll interval the result depends on (#8323).
-    if (state.publishGeneration !== snapshot.publishGeneration) return Promise.resolve()
-    return new Promise((resolveActivity) => {
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        this.timerProvider.clearTimeout(timer)
-        state.waiters.delete(finish)
-        resolveActivity()
-      }
-      const timer = this.timerProvider.setTimeout(finish, timeoutMs)
-      if (typeof timer.unref === "function") timer.unref()
-      state.waiters.add(finish)
-    })
   }
 
   validateVersions(operations: readonly PlannedWorkspaceOperation[]): DocumentVersionFailure | null {
@@ -351,7 +208,6 @@ export class WorkspaceDocumentState {
       }
       this.openDocuments.set(path, state)
       this.openByUri.set(normalizeDocumentUri(state.uri), state)
-      this.notifyWaiters(state)
       await this.sendNotification("textDocument/didOpen", {
         textDocument: { uri: state.uri, languageId: state.languageId, version: state.version, text },
       })
@@ -367,7 +223,7 @@ export class WorkspaceDocumentState {
     state.version += 1
     state.generation += 1
     this.clearDiagnostics(state.uri)
-    this.notifyWaiters(state)
+    this.diagnostics.notifyWaiters(state)
     await this.sendNotification("textDocument/didChange", {
       textDocument: { uri: state.uri, version: state.version },
       contentChanges: [{ text }],
@@ -379,11 +235,7 @@ export class WorkspaceDocumentState {
     this.openDocuments.delete(state.path)
     this.openByUri.delete(normalizeDocumentUri(state.uri))
     this.clearDiagnostics(state.uri)
-    this.notifyWaiters(state)
+    this.diagnostics.notifyWaiters(state)
     await this.sendNotification("textDocument/didClose", { textDocument: { uri: state.uri } })
-  }
-
-  private notifyWaiters(state: OpenDocumentState): void {
-    for (const waiter of [...state.waiters]) waiter()
   }
 }
