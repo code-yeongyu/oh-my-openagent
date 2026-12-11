@@ -99,9 +99,8 @@ describe("emergency wiring", () => {
     )
   })
 
-  test("publishes the emergency stamp from hotfix/v<version> without the release-state PR, and passes the admission to the child", () => {
-    expect(step("prepare-release-state", "Publish prepared release state").if).toContain("inputs.emergency_prs == ''")
-    expect(step("prepare-release-state", "Publish the emergency source").if).toContain(
+  test("publishes the emergency stamp from hotfix/v<version> and passes the admission to the child", () => {
+    expect(step("prepare-release-state", "Scan the emergency delta for secrets").if).toContain(
       "steps.emergency.outputs.source_sha != ''",
     )
     const dispatch =
@@ -111,7 +110,7 @@ describe("emergency wiring", () => {
   })
 
   test("runs the merge-back and the full matrix only after the release, and no publisher waits on them", () => {
-    for (const name of ["emergency-land", "emergency-verify"]) {
+    for (const name of ["land-release-state", "emergency-verify"]) {
       expect(job(name).needs).toContain("release")
       expect(job(name).if).toContain("needs.release.result == 'success'")
       const dependents = Object.entries(publish.jobs).filter(([, definition]) =>
