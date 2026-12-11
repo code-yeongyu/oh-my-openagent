@@ -20,7 +20,7 @@ export function queuedPromptGuidance(
     readonly kind?: unknown
     readonly waiting_on?: { readonly kind?: unknown }
   }
-  if (kind !== "queued" || waiting_on?.kind !== "wake") return undefined
+  if (kind !== "follow_up" || waiting_on?.kind !== "wake") return undefined
   return device === undefined
     ? { id: "control.create_prompt_queued_next", slots: { thread } }
     : { id: "control.create_prompt_queued_next_on_device", slots: { thread, device } }
@@ -39,7 +39,7 @@ export function repeatedGuidance(
       readonly kind?: unknown
       readonly waiting_on?: { readonly kind?: unknown }
     }
-    return kind === "queued" && waiting_on?.kind === "engine_turn_cap" ? guidance(id, slots) : undefined
+    return kind === "follow_up" && waiting_on?.kind === "engine_turn_cap" ? guidance(id, slots) : undefined
   }
   const again = queuedPromptGuidance(delivery, slots["thread"] ?? "", slots["device"])
   return again?.id === id ? guidance(id, slots) : undefined

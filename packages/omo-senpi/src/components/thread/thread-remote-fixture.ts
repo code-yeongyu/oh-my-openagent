@@ -1290,6 +1290,8 @@ export function createRemoteThreadFixture() {
       sameDeviceWake?: SameDeviceWake
       /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
       onUnexpected?: (error: unknown) => unknown
+      /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
+      installedEngineVersion?: () => Promise<string | undefined>
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
       localModels?: readonly { readonly provider: string; readonly id: string; readonly name?: string }[]
     } = {},
@@ -1545,6 +1547,7 @@ export function createRemoteThreadFixture() {
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
       ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
+      ...(extra.installedEngineVersion === undefined ? {} : { installedEngineVersion: extra.installedEngineVersion }),
     }
     const tools = createThreadTools(toolOptions)
     const resolveMonitorTarget = createMonitorTargetResolver(toolOptions)
