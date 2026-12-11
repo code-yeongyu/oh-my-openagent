@@ -7,7 +7,7 @@ import { PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
 import { rmEfaultTolerant } from "./teardown.test-support"
 
 import { buildIdentityPaths, GitMemoryRepo, resolveMemoryIdentity } from "@oh-my-opencode/memory-core"
-import type { MemoryIdentityRuntime } from "./identity-runtime"
+import type { MemoryIdentityRuntime, MemoryIdentityRuntimeDeps } from "./identity-runtime"
 
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { createMemoryComponent, ensureIdentityRuntimeDirs } from "./index"
@@ -319,7 +319,7 @@ function sessionContext(
   sessionId: string,
   statusCalls?: Array<{ key: string; text: string | undefined }>,
   entries: readonly unknown[] = [],
-): unknown {
+) {
   return {
     sessionManager: {
       getBranch: async () => entries,
@@ -409,11 +409,11 @@ for (const assertion of ["bounded", "attributed"] as const) {
       identityPaths: buildIdentityPaths(root, "settle-agent"),
       binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
     })
-    const entered = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
     const runtime = {
       reconcile: () => {
-        entered.resolve()
+        entered.resolve(undefined)
         return release.promise
       },
     } as unknown as MemoryIdentityRuntime
@@ -463,7 +463,7 @@ for (const assertion of ["bounded", "attributed"] as const) {
           }),
         )
     } finally {
-      release.resolve()
+      release.resolve(undefined)
       await settled
       await pi.dispatch("session_shutdown", {})
     }
@@ -588,7 +588,7 @@ async function liveFooterHarness(): Promise<{
       handles.set(handle, callback)
       return handle
     },
-    clear(handle: number | ReturnType<typeof setInterval>) {
+    clear(handle: number | ReturnType<typeof setTimeout>) {
       handles.delete(handle as number)
     },
   }
@@ -626,7 +626,9 @@ async function liveFooterHarness(): Promise<{
     liveTimers: () => handles.size,
     advanceFrames(ticks) {
       for (let tick = 0; tick < ticks; tick += 1) {
-        for (const callback of [...handles.values()]) callback()
+        for (const [handle, callback] of [...handles]) {
+          if (handles.delete(handle)) callback()
+        }
       }
     },
     async startReflection() {
@@ -646,7 +648,107 @@ async function liveFooterHarness(): Promise<{
   }
 }
 
+describe("print-mode shutdown context (#7114)", () => {
+  test.each(["none", "same id", "different id"])("replacement bind: %s", async (replacement) => {
+    const root = await mkdtemp(join(tmpdir(), "omo-7114-"))
+    roots.push(root)
+    const identity = createMemoryIdentityContext({
+      identity: "agent",
+      identityPaths: buildIdentityPaths(root, "agent"),
+      binding: { identity: "agent", repoPathHash: "hash", boundAt: 1 },
+    })
+    const id = "retiring"
+    const next = replacement === "different id" ? "next" : id
+    let deps: MemoryIdentityRuntimeDeps | undefined
+    const wiring = createMemoryWiring({
+      sessions: new Map([
+        [id, { context: identity }],
+        [next, { context: identity }],
+      ]),
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      env: {},
+      createRuntime: (_, runtimeDeps) => {
+        deps = runtimeDeps
+        return {
+          store: { evaluate: async () => undefined },
+          reconcile: async () => {},
+          settled: async () => {},
+        } as unknown as MemoryIdentityRuntime
+      },
+    })
+    const successor = new MemoryFakeExtensionAPI()
+    const registry = { find: () => undefined, getProviderAuth: () => undefined }
+    const nextRegistry = { ...registry }
+    const bound = new MemoryFakeExtensionAPI()
+    const ctx = sessionContext(id)
+    wiring.registerStatic(bound, componentContext())
+    await wiring.afterBind(bound, id, identity, ctx)
+    await bound.dispatch("input", { source: "rpc", inputId: "turn", text: "Continue." }, ctx)
+    await bound.dispatch("input_disposition", { inputId: "turn", disposition: "started" }, ctx)
+    await bound.dispatch("agent_settled", {}, ctx)
+    expect(deps).toBeDefined()
+    if (replacement !== "none") {
+      await wiring.afterBind(successor, next, identity, { ...sessionContext(next), modelRegistry: nextRegistry })
+    }
+    let observed: unknown
+    let live: boolean | undefined
+    wiring.registerShutdownEvaluator(() => {
+      observed = deps?.resolveModelRegistry()
+      const session = deps?.liveSession?.()
+      live = session !== undefined
+      session?.api.appendEntry("successor-probe", {})
+    })
+    const input = {
+      reason: "quit" as const,
+      sessionId: id,
+      deadlineAt: Date.now() + 30_000,
+      eventCtx: { ...sessionContext(id), modelRegistry: registry },
+    }
+    await wiring.onSessionShutdown(input)
+    expect(observed).toBe(replacement === "none" ? registry : nextRegistry)
+    expect(live).toBe(replacement !== "none")
+    if (replacement !== "none") expect(successor.entries).toContainEqual({ customType: "successor-probe", data: {} })
+  })
+})
+
 describe("facts shutdown wiring", () => {
+  for (const oneShot of [true, false]) {
+    test(`#given oneShot=${oneShot} #when a user turn settles #then the facts extractor launches ${oneShot ? "zero times" : "once"}`, async () => {
+      const fixture = await createFixture()
+      const context = createMemoryIdentityContext({ ...fixture.context, oneShot })
+      let launches = 0
+      const pi = new MemoryFakeExtensionAPI()
+      const wiring = createMemoryWiring({
+        sessions: new Map([[fixture.sessionId, { context }]]),
+        loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: true, debounce_settles: 1 } })),
+        cwd: () => fixture.cwd,
+        env: fixture.env,
+        createFactsExtractor: () => ({
+          launchPending: async () => {
+            launches++
+          },
+          reconcilePending: async () => {},
+        }),
+      })
+      wiring.registerStatic(pi, componentContext())
+      const entry = { type: "message", message: { role: "user", content: "Remember this turn." } }
+      const eventCtx = sessionContext(fixture.sessionId, undefined, [entry])
+      await pi.dispatch(
+        "input",
+        { type: "input", source: "rpc", inputId: "turn", text: "Remember this turn." },
+        eventCtx,
+      )
+      await pi.dispatch(
+        "input_disposition",
+        { type: "input_disposition", inputId: "turn", disposition: "started" },
+        eventCtx,
+      )
+      await pi.dispatch("agent_settled", {}, eventCtx)
+      expect(launches).toBe(oneShot ? 0 : 1)
+    })
+  }
+
   const FIXED_NOW = 10_000
   const fixedClock = () => FIXED_NOW
 
@@ -807,12 +909,12 @@ describe("session shutdown pre-drain bounds", () => {
   test("#given a Kibitzer whose shutdown never resolves #when the session shuts down #then the handler returns at the drain deadline and the drain still runs", async () => {
     // given: the resident child start never returns, so the sidecar's shutdown is stuck behind the
     // per-session mutex exactly as a stalled startChild strands it in production.
-    const started = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<undefined>()
     const f = await boundedShutdownFixture({
       kibitzerChildStarter: {
         createRunner: () => ({
           start: async () => {
-            started.resolve()
+            started.resolve(undefined)
             return await new Promise<never>(() => {})
           },
         }),
@@ -854,13 +956,13 @@ describe("session shutdown pre-drain bounds", () => {
 
   test("#given facts cancellation that never resolves #when the session shuts down #then the handler returns at the drain deadline and the drain still runs", async () => {
     // given
-    const entered = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<undefined>()
     const f = await boundedShutdownFixture({
       createFactsExtractor: () => ({
         launchPending: async () => undefined,
         reconcilePending: async () => undefined,
         cancelActive: async () => {
-          entered.resolve()
+          entered.resolve(undefined)
           await new Promise<void>(() => {})
         },
       }),
@@ -957,7 +1059,7 @@ describe("session shutdown journal durability", () => {
 })
 
 describe("memory footer live wiring", () => {
-  test("#given a spinner animating mid-session #when the footer is cleared #then the interval is released and nothing repaints", async () => {
+  test("#given a spinner animating mid-session #when the footer is cleared #then the timer is released and nothing repaints", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()
@@ -976,7 +1078,7 @@ describe("memory footer live wiring", () => {
     expect(harness.statusCalls.at(-1)).toEqual({ key: "memory", text: undefined })
   })
 
-  test("#given a spinner animating mid-session #when the session shuts down #then the animation interval is released", async () => {
+  test("#given a spinner animating mid-session #when the session shuts down #then the animation timer is released", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()

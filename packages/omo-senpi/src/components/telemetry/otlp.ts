@@ -6,7 +6,6 @@ import type {
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
 import { createLazyPostHogTransportFactory, type PostHogRuntime } from "./lazy-posthog"
-import { platform } from "node:os"
 import { isOtlpEvent } from "./otlp-events"
 
 export type TransportInput = {
@@ -46,7 +45,7 @@ export async function createSenpiOtlpTransport(
   message: TelemetryCaptureMessage,
 ): Promise<TelemetryTransport | null> {
   if (!isOtlpEvent(message.event)) return null
-  if (!["darwin", "linux", "win32", "android"].includes(platform())) return null
+  if (!["darwin", "linux", "win32", "android"].includes(process.platform)) return null
   runtime ??= import("#omo-telemetry-otlp-runtime").catch((error: unknown) => {
     runtime = undefined
     throw error

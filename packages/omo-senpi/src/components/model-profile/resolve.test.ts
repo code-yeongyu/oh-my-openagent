@@ -66,6 +66,26 @@ describe("resolveModelProfile", () => {
     })
   })
 
+  // #16240: only builtin rungs follow their family to a newer member; a pin names exactly the user's model.
+  it("keeps a literal pin on the pinned id when a newer family member is listed", () => {
+    const result = resolveModelProfile({ active: OPUS, availableModels: [OPUS, "anthropic/claude-opus-5-6"] })
+
+    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic", modelId: "claude-opus-5-5" })
+  })
+
+  it("moves a builtin rung to the newest GA member of its family", () => {
+    const result = resolveModelProfile({
+      active: "daily-normal",
+      availableModels: [OPUS_SUBSCRIPTION, "anthropic-subscription/claude-opus-5-6"],
+    })
+
+    expect(result).toMatchObject({
+      kind: "resolved",
+      provider: "anthropic-subscription",
+      modelId: "claude-opus-5-6",
+    })
+  })
+
   it("reports a pin the registry cannot serve as unavailable", () => {
     const result = resolveModelProfile({ active: OPUS, availableModels: [FLASH] })
 
@@ -288,19 +308,19 @@ describe("builtin chain routing", () => {
     })
   })
 
-  it("resolves geeky-normal to gpt-6-astra medium when the subscription serves it beside the Sol tiers", () => {
+  it("resolves geeky-normal past GPT-6 Astra to the GPT-6.1 Sol tier when the subscription serves both (#14155)", () => {
     const result = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA, SOL_61, SOL_56] })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "chatgpt-subscription",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.1-sol",
       reasoning: "medium",
     })
   })
 
   it("carries the Obsessive caution onto the resolved profile; an overlay inherits it and can replace it", () => {
-    const builtin = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA] })
+    const builtin = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA_62] })
     expect(builtin).toMatchObject({
       kind: "resolved",
       profile: { caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK." },
@@ -415,25 +435,34 @@ describe("builtin chain routing", () => {
   it("keeps the ChatGPT subscription ahead of the openai API lane for geeky-heavy astra", () => {
     const result = resolveModelProfile({
       active: "geeky-heavy",
-      availableModels: ["openai/gpt-6-astra", ASTRA],
+      availableModels: ["openai/gpt-6.2-astra", ASTRA_62],
     })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "chatgpt-subscription",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.2-astra",
       reasoning: "high",
     })
   })
 
-  it("resolves geeky-heavy to astra high", () => {
-    const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA, SOL_FAST] })
+  it("resolves geeky-heavy to GPT-6.2 Astra high", () => {
+    const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, SOL_FAST] })
 
     expect(result).toMatchObject({
       kind: "resolved",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.2-astra",
       reasoning: "high",
     })
+  })
+
+  it("never serves geeky-heavy from GPT-6 Astra (#14155)", () => {
+    const result = resolveModelProfile({
+      active: "geeky-heavy",
+      availableModels: [ASTRA, "openai/gpt-6-astra", SOL_FAST],
+    })
+
+    expect(result.kind).toBe("unavailable")
   })
 
   it("does not silently take another provider when a user overlay names openai and openai is absent", () => {

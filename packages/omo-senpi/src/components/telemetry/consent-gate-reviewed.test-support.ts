@@ -38,7 +38,6 @@ const OWNER_LIVENESS =
   "owner liveness: links back an owner entry it moved aside only when that entry changed meanwhile; it re-creates existing data, never new data"
 const OPTOUT_PURGE_KEEP =
   "opted-out purge: links a claimed record back to its own name only when that record may still be sent (kept), never over a newer file; it re-creates existing data, never new data"
-const PROCESS_START = "reads a process start time to judge owner liveness; it sends nothing and writes nothing"
 const SUMMARY_SEND =
   "sends a pending session_summary only while the component's consent gate holds, the same per-event read the fan-in makes"
 export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
@@ -512,13 +511,6 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     guard: "unless(!renameIfPresent(path, aside)) if(readText(aside) !== judged)",
     call: "linkSync(aside)",
     reason: OWNER_LIVENESS,
-  },
-  {
-    file: "session-summary-process-start.ts",
-    fn: "psStartTime",
-    guard: "",
-    call: 'execFileSync("ps")',
-    reason: PROCESS_START,
   },
   {
     file: "session-summary-recovery-storage.ts",

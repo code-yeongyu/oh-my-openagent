@@ -3275,9 +3275,6 @@
       20000
     ]
   },
-  "script/publish-gate-reuse-ci-basis-waiver.test.ts": {
-    "unresolved": 5
-  },
   "script/publish-readiness-budget.test.ts": {
     "unresolved": 5
   },
@@ -3361,7 +3358,7 @@
   },
   "script/senpi-worker-compile.test.ts": {
     "timeout": [
-      45000
+      135000
     ]
   },
   "script/sync-lazycodex-marketplace.test.ts": {

@@ -9,7 +9,7 @@ import { updateReleaseProofContract } from "./update-release-proof-contract"
 const REPO = join(import.meta.dir, "..")
 const FILES = [
   ".github/scripts/release-push-proof.mjs",
-  ".github/scripts/release-platform-waiver.mjs",
+  ".github/scripts/release-platform-advisory.mjs",
   ".github/scripts/release-proof-contract.json",
   ".github/workflows/ci.yml",
 ]

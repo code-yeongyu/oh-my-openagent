@@ -14,19 +14,22 @@ import type {
   ThreadToolResult,
 } from "../contracts"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { refusal as refusalText } from "../refusal-texts"
 import type { DeliveryTarget } from "../gateway/transport"
 import { checkInitialSkills } from "../initial-skills"
 import { createdDeviceRow } from "../remote/address-book"
 import type { LocalExisting } from "../remote/cross-device"
 import { claimCreatedAlias, planCreate, withAlias } from "../remote/lazy-ops"
 import { threadLink } from "../thread-link"
-import { recordThreadCreator, resolveCallerDurableId } from "../tools/extension-tools"
+import { resolveCallerDurableId } from "../sdk-core/resolution"
+import { recordThreadCreator } from "./ledger-ops"
 import { thisDeviceId } from "../remote/this-device"
 import { principalOf } from "../address/principal"
 import { resolve } from "../address/lazy"
 import {
   addressBook,
   failure,
+  failureResult,
   noteCause,
   sendAddressBook,
   sendBookFor,
@@ -54,12 +57,14 @@ const RENAME_REASON_MAX_CHARS = 300
 export type CreatePromptSend = {
   readonly thread: string
   readonly message: string
+  readonly expected_turn_id?: string
   readonly delivery?: ThreadCreateInput["delivery"]
 }
 
 /** What a create needs from the surface that runs it (the agent tools or the thread SDK). */
 export type CreateContext = {
   /** The call's idempotency key: a new thread on this device is created under an id derived from it (#14060). */
+  readonly first?: import("../sdk-core/session/first-prompt").FirstPromptFields | undefined
   readonly operationId: string
   readonly callerId: string
   /** Set when an earlier run under this key failed after it may have made a thread (#14060). */
@@ -134,11 +139,8 @@ export async function createThread(
     const skills =
       value.skills === undefined || value.skills.length === 0 ? undefined : checkInitialSkills(value.skills)
     if (skills?.kind === "invalid")
-      return failure(
-        "invalid_arguments",
-        `Not a skill name: ${skills.names.join(", ")}. Pass the names of installed skills, never a path or text.`,
-        "Pass skill names as listed by the skill index.",
-        { invalid: skills.names },
+      return failureResult(
+        refusalText("control.create_skill_names", { names: skills.names.join(", ") }, { invalid: skills.names }),
       )
     const loaded = skills?.kind === "ok" ? skills.names : undefined
     const entries = toThreadAddressEntries(addressBook(options, current))
@@ -157,6 +159,7 @@ export async function createThread(
           principal: principalOf(callerId),
           scope: { all_scope: true },
           probe: true,
+          ...(options.sessionFileApprovesHere === true ? { file_here: "local" as const } : {}),
         })
         if (found.kind === "error") return { kind: "error", result: { kind: "error", error: found } }
         // A row with no file path (a probe's ended row, a snapshot, a session listed before its file existed) has its
@@ -476,10 +479,14 @@ async function promptThatRan(
   const waitingOn = delivery.kind === "queued" ? delivery.waiting_on : undefined
   const where = local ? "" : ` on device ${thread.device}`
   return {
-    not_started: threadToolFailure(
-      "prompt_not_started",
-      `Thread ${thread.thread_id} was created${where}, but its first prompt did not start a turn (its delivery is ${state}${waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`}).`,
-      `The thread exists: read it with thread_read (tool.thread_read({ thread }) in an eval cell) to see whether the prompt ran, then send the prompt again with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell) if it did not. Do not create the thread again.`,
+    not_started: refusalText(
+      "control.create_prompt_not_started",
+      {
+        thread: thread.thread_id,
+        where,
+        state,
+        waiting: waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`,
+      },
       {
         thread: thread.thread_id,
         ...(thread.device === undefined ? {} : { device: thread.device }),
@@ -650,6 +657,7 @@ async function firstPrompt(
   const send = {
     thread: thread.thread_id,
     message: value.prompt ?? "",
+    ...context.first,
     ...(value.delivery === undefined ? {} : { delivery: value.delivery }),
   }
   // The thread exists from here on: a delivery that throws (a store or connection failure, not a typed refusal) is the
@@ -666,29 +674,33 @@ async function firstPrompt(
     return {
       error:
         refusal === undefined
-          ? threadToolFailure(
-              "internal_error",
-              `The thread was created, but its first prompt was not delivered: ${message}.`,
-              `Send it with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell); read the thread first if the prompt may have arrived.`,
+          ? refusalText(
+              "control.create_prompt_undelivered",
+              { thread: thread.thread_id, error: message },
               { thread: thread.thread_id },
             )
-          : threadToolFailure(
-              refusal.code,
-              `The thread was created, but its first prompt was not delivered: this omo build reads gateway schema ${
-                (error as { readonly details?: { readonly supported?: unknown } }).details?.supported
-              }, while this machine's gateway store is at schema ${
-                (error as { readonly details?: { readonly found?: unknown } }).details?.found
-              }: a newer omo build already upgraded it.`,
-              `Update omo with \`omo update\`, then send the prompt with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell).`,
+          : refusalText(
+              "control.create_prompt_schema_too_new",
+              {
+                thread: thread.thread_id,
+                supported: String(
+                  (error as { readonly details?: { readonly supported?: unknown } }).details?.supported,
+                ),
+                found: String((error as { readonly details?: { readonly found?: unknown } }).details?.found),
+              },
               { ...refusal.details, thread: thread.thread_id },
             ),
     }
   }
   if (sent.kind === "error") return { error: sent.error }
-  const { delivery, deduplicated, delivery_id, effective_mode } = sent as Extract<ThreadSendResult, { kind: "ok" }>
+  const { delivery, deduplicated, delivery_id, effective_mode, not_carried } = sent as Extract<
+    ThreadSendResult,
+    { kind: "ok" }
+  >
   return {
     delivery,
     deduplicated,
+    ...(not_carried === undefined ? {} : { not_carried }),
     ...(delivery_id === undefined ? {} : { delivery_id }),
     ...(effective_mode === undefined ? {} : { effective_mode }),
   }

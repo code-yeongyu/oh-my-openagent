@@ -23,6 +23,7 @@ import { fireDream } from "./dream-trigger-fire"
 import type { DreamGateRejection, DreamTriggerSettings } from "./dream-trigger-gates"
 import type { ShutdownEvaluator } from "./shutdown-drain"
 import { isStaleExtensionContextError } from "./stale-extension-context"
+import { isReflectionHostStopping } from "./worker/launcher-identity"
 
 export * from "./dream-trigger-gates"
 
@@ -32,7 +33,7 @@ export interface DreamTriggerSession {
   readonly identity: string
   readonly identityPaths: MemoryIdentityPaths
   readonly getJournal: (conversationId: string) => Promise<Pick<TranscriptJournal, "captureReflectionSnapshot">>
-  readonly store: Pick<ReflectionReservationStore, "tryReserve" | "readState">
+  readonly store: Pick<ReflectionReservationStore, "tryReserve" | "readState" | "complete">
   readonly launch: (run: ReservedRun) => void
 }
 
@@ -80,6 +81,7 @@ export interface DreamTriggerWiringOptions {
   /** The memory work the session_shutdown drain awaits; each idle fire is tracked there as well. */
   readonly work?: InFlightReads
   readonly logger?: ComponentLogger
+  readonly env?: NodeJS.ProcessEnv
 }
 
 export interface DreamTriggerWiring {
@@ -119,6 +121,7 @@ export function createDreamTriggerWiring(options: DreamTriggerWiringOptions): Dr
       settings: options.resolveSettings(session.identity),
       request,
       now,
+      isStopping: () => isReflectionHostStopping(options.env ?? process.env),
       warnLaunchFailure: (error) =>
         options.logger?.warn("omo-senpi memory dream launch failed", { error: describe(error) }),
     })

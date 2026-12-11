@@ -25,6 +25,7 @@ async function harness(options: {
   env?: NodeJS.ProcessEnv
   claudeOnPath?: string
   packageDirEnv?: boolean
+  onLoadAcquire?: () => unknown
 }) {
   const runtimeDir = temp()
   const bytes = await new Bun.Archive({ "package/claude": "#!/bin/sh\n" }, { compress: "gzip" }).bytes()
@@ -48,6 +49,14 @@ async function harness(options: {
     execPath: options.packageDirEnv ? join(temp(), "omo") : join(runtimeDir, "omo"),
     platform: "darwin",
     which: () => options.claudeOnPath ?? null,
+    ...(options.onLoadAcquire === undefined
+      ? {}
+      : {
+          loadAcquire: async () => {
+            await options.onLoadAcquire?.()
+            return import("./acquire")
+          },
+        }),
     fetch: (async (input: string | URL | Request) => {
       requests.push(String(input))
       return new Response(bytes, { headers: { "content-length": String(bytes.byteLength) } })
@@ -75,6 +84,38 @@ async function harness(options: {
 }
 
 describe("claude-code component", () => {
+  test("#given the download path ships as a sidecar #when turns run #then it is loaded once, only when the executable must be fetched", async () => {
+    let loads = 0
+    const onPath = await harness({ pin: true, claudeOnPath: "/usr/local/bin/claude", onLoadAcquire: () => loads++ })
+    await onPath.turn("anthropic-subscription")
+    expect(loads).toBe(0)
+    const h = await harness({ pin: true, onLoadAcquire: () => loads++ })
+    await h.turn("openai")
+    expect(loads).toBe(0)
+    await h.turn("anthropic-subscription")
+    await h.turn("anthropic-subscription")
+    expect(loads).toBe(1)
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
+      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+    )
+  })
+
+  test("#given the sidecar fails to load #when the turn runs #then the failure is reported and the next turn loads it again", async () => {
+    let loads = 0
+    const h = await harness({
+      pin: true,
+      onLoadAcquire: () => (++loads === 1 ? Promise.reject(new Error("sidecar missing")) : undefined),
+    })
+    await h.turn("anthropic-subscription")
+    expect(h.notices.at(-1)).toContain("sidecar missing")
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBeUndefined()
+    await h.turn("anthropic-subscription")
+    expect(loads).toBe(2)
+    expect(h.env.CLAUDE_CODE_EXECUTABLE).toBe(
+      join(h.runtimeDir, "claude-code", "@anthropic-ai+claude-agent-sdk-darwin-arm64", "0.3.284", "claude"),
+    )
+  })
+
   test("#given a standalone runtime #when an anthropic-subscription turn starts #then the pinned executable is acquired before the turn and handed to the engine", async () => {
     const h = await harness({ pin: true })
     await h.turn("anthropic-subscription")

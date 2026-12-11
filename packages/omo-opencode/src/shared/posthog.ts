@@ -1,3 +1,4 @@
+import { isTelemetrySwitchedOffInUserConfig } from "@oh-my-opencode/omo-config-core"
 import { createDailyActiveCollectorTransport } from "@oh-my-opencode/telemetry-core/otlp"
 import {
   createTelemetryClient,
@@ -105,7 +106,7 @@ function isTruthy(value: string | undefined): boolean {
 }
 
 export function shouldDisablePostHog(env: TelemetryEnv, configEnabled: boolean | undefined): boolean {
-  if (configEnabled === false) {
+  if (configEnabled === false || isTelemetrySwitchedOffInUserConfig(env)) {
     return true
   }
 

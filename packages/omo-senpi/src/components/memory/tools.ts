@@ -1,6 +1,7 @@
 import type { AgentToolResult, ToolDefinition } from "@code-yeongyu/senpi"
 import {
   MemoryToolError,
+  MemoryStaleReadError,
   createNodeGitExec,
   parseClaimReceipt,
   runMemoryTool,
@@ -20,6 +21,7 @@ import type { MemoryIdentityContext } from "./context"
 
 import { MEMORY_CALL_TIMEOUT_MS, boundMemoryCall, type MemoryCallStage, type MemoryCallState } from "./tool-call-bound"
 import { MEMORY_TOOL_DESCRIPTION, MEMORY_TOOL_NAME } from "./tool-metadata"
+import { sessionIdFrom } from "./wiring-context"
 
 export { MEMORY_TOOL_NAME }
 
@@ -102,6 +104,7 @@ export interface MemoryWriteNotice {
 
 export interface MemoryToolResultDetails {
   readonly message: string
+  readonly errorCode?: "stale_read"
   /** Present only after a successful commit while the write-notice gate is on. */
   readonly writeNotice?: MemoryWriteNotice
 }
@@ -118,6 +121,8 @@ export type MemoryToolDefinition<TParams extends TSchema> = Omit<
     toolCallId: string,
     params: Static<TParams>,
     signal?: AbortSignal,
+    onUpdate?: unknown,
+    ctx?: unknown,
   ) => Promise<MemoryToolExecutionResult>
 }
 
@@ -141,7 +146,7 @@ export interface MemoryToolsOptions {
   readonly writeNotice?: MemoryToolWriteNoticeOptions
 }
 
-export type MemoryContextResolver = () => MemoryIdentityContext | undefined
+export type MemoryContextResolver = (sessionId?: string) => MemoryIdentityContext | undefined
 
 export function createMemoryTools(
   resolveContext: MemoryContextResolver,
@@ -180,17 +185,18 @@ function createMemoryTool(
     promptSnippet:
       "memory - edit omo memory blocks (create/str_replace/insert/delete/rename/update_description/apply_patch); auto-commits each change",
     promptGuidelines: [
-      "Record durable facts, preferences, and decisions with the memory tool as you learn them; every change is committed with the reason you provide.",
-      "Pass source on every write. Record a user decision only as source user with one whole user message, verbatim, in user_quote; your own recommendations are source agent, never 'the user agreed'.",
-      "Memory files are markdown with YAML frontmatter; keep each block's description accurate because the memory index surfaces it.",
-      "When creating, renaming, or deleting memory files, update [[path]] references in other memory files so they stay discoverable.",
+      "memory tool: record durable facts/preferences/decisions as learned. source on every write: user decision -> source user + whole user message verbatim in user_quote; own recommendation -> source agent, never 'the user agreed'.",
+      "Keep each block's description accurate (the memory index shows it). Create/rename/delete -> update [[path]] refs in other memory files.",
     ],
     parameters: MemoryToolParams,
     executionMode: "sequential",
     renderShell: "self",
-    execute: async (_toolCallId, params, signal) => {
-      const context = resolveContext()
+    execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
+      const context = resolveContext(sessionIdFrom(ctx))
       if (context === undefined) return errorResult(`${MEMORY_TOOL_NAME}: ${UNBOUND_IDENTITY_MESSAGE}`)
+      // The versions this session read, snapshotted at call time: a write against a block that changed since is refused (#13278).
+      const expectedVersions = context.observedVersions && new Map(context.observedVersions)
+      const observedAliases = context.observedAliases?.size ? new Map(context.observedAliases) : undefined
       let stage: MemoryCallStage = "prepare"
       const runWrite = async (call: MemoryCallState): Promise<MemoryToolExecutionResult> => {
         const { repo, lock, author } = await prepareEngine(context, options)
@@ -198,6 +204,8 @@ function createMemoryTool(
         const result = await runMemoryTool({
           repo,
           lock,
+          ...(expectedVersions === undefined ? {} : { expectedVersions }),
+          ...(observedAliases === undefined ? {} : { observedAliases }),
           params: { ...params, author, ...(provenance === undefined ? {} : { provenance }) },
           onStage: (next) => {
             stage = next
@@ -218,6 +226,7 @@ function createMemoryTool(
       })
       if (outcome.kind === "stopped") return errorResult(outcome.message)
       if (outcome.kind === "failed") {
+        if (outcome.error instanceof MemoryStaleReadError) return errorResult(outcome.error.message, "stale_read")
         if (outcome.error instanceof MemoryToolError) return errorResult(outcome.error.message)
         throw outcome.error
       }
@@ -407,6 +416,10 @@ function okResult(message: string, writeNotice?: MemoryWriteNotice): MemoryToolE
   }
 }
 
-function errorResult(message: string): MemoryToolExecutionResult {
-  return { content: [{ type: "text", text: message }], details: { message }, isError: true }
+function errorResult(message: string, errorCode?: "stale_read"): MemoryToolExecutionResult {
+  return {
+    content: [{ type: "text", text: message }],
+    details: { message, ...(errorCode === undefined ? {} : { errorCode }) },
+    isError: true,
+  }
 }

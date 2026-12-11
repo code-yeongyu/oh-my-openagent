@@ -38,6 +38,13 @@ import { retireRefusalOf } from "./remote/holder-retire"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
+import { installRefusalTexts } from "./refusal-texts"
+import { REFUSAL_TEXTS } from "./refusal-texts-table"
+
+// The refusal and guidance templates ship in this sidecar alone (#15812): its own code renders from them once it is
+// evaluated, and every other bundle installs them from this export (refusal-texts.ts loadRefusalTexts).
+installRefusalTexts(REFUSAL_TEXTS)
+export { REFUSAL_TEXTS }
 
 export type RpcFrame = {
   readonly success?: boolean
@@ -882,7 +889,10 @@ export function createLiveThreadSurface(
       if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
     // unless the caller takes nothing live as the offline case (a send), which reads the disk instead.
-    if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined)) throw listed[0]?.failure
+    // A host refused for its identity is there and holds threads, so its refusal is that failure, never the legacy socket's
+    // absence (omo#15357: a shard-only agent dir under a key root without the host's record).
+    if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined))
+      throw (listed.find((endpoint) => endpoint.host.reason === "identity_unproven") ?? listed[0])?.failure
     return {
       sessions: listed.flatMap((endpoint) => endpoint.sessions),
       hosts: listed.map((endpoint) => endpoint.host),
@@ -915,8 +925,12 @@ export function createLiveThreadSurface(
       await send("set_session_archived", { sessionId, archived }, durableId)
     }),
     // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-    setModel: preparesMutation((sessionId, provider, modelId, durableId) =>
-      send("set_model", { sessionId, provider, modelId, scope: "session" }, durableId),
+    setModel: preparesMutation((sessionId, provider, modelId, durableId, effectId) =>
+      send(
+        "set_model",
+        { sessionId, provider, modelId, scope: "session", ...(effectId === undefined ? {} : { effectId }) },
+        durableId,
+      ),
     ),
     getAvailableModels: async (sessionId) => {
       const { models } = await send<{ models: Awaited<ReturnType<ThreadHost["getAvailableModels"]>> }>(
@@ -1137,6 +1151,8 @@ export { remoteClient, remoteSessionsPort } from "../remote/index"
 export { createCliRemoteSurface } from "./remote/cli-remote-surface"
 export { claimCreatedAlias, listAcross, planCreate, renameAlias, withAlias } from "./remote/cross-device"
 export { readReceipt } from "./remote/receipt"
+export { listCandidates } from "./tools/list-candidates"
+export { omoHarnesses } from "./tools/harnesses"
 export { createRemoteMonitorSource, resolveMonitorTarget } from "./remote/monitor-source"
 export { outcomeFailure } from "./remote/outcome"
 export { createRelayTransport } from "./remote/relay-transport"
@@ -1144,7 +1160,10 @@ export { createRelayControl } from "./control/relay-control"
 export { resumeAddress } from "./control/resume"
 export { reopenParkedRow } from "./remote/reopen-parked"
 export { holderPort } from "./remote/holder-retire"
+export { setModelOn } from "./control/set-model"
+export { agentHolderMemory } from "./remote/holder-memory"
 export { closeLocated } from "./control/close-located"
+export { omoDevices } from "./tools/devices"
 export { resolve, resolveAddress } from "./address"
 // thread_create's folder and worktree code (#13450): the local open and the worktree request another device sends.
 export { discardOpenedWorktree, openLocally } from "./control/local-open"

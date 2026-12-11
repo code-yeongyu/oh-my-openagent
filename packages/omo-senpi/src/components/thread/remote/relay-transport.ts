@@ -24,7 +24,8 @@ import { UNKNOWN_CALLER } from "../tools/ports"
 import type { JsonObject, RemoteCommandOutcome, RemoteSessionRow, RemoteThreadSurface } from "./ports"
 import { replyData } from "./remote-ops"
 import { resolveTypedDevice } from "../address/device"
-import { chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import { BUSY_DEVICE, chainCountLimitFailure, engineNotReady, LOST_ANSWER, outcomeFailure } from "./outcome"
+import { ROUTE_UNLISTED, undispatched } from "./undispatched"
 import { holderLookup } from "./find-session"
 import { promptDeliveryId } from "./prompt-delivery-id"
 import { reopenParkedRow } from "./reopen-parked"
@@ -81,21 +82,9 @@ const ADMIT_UNSUPPORTED: ReadonlySet<string> = new Set([
   "method_unknown",
 ])
 
-const ROUTE_UNLISTED = "route_unlisted"
-
-// #15004: the device service's own refusals of a send before any engine there took it: its host routed no key to the
-// session, or did not answer within its bound (local-api.md: `host_not_answering` may be sent again). Neither changed
-// anything on that device.
-const UNDISPATCHED: ReadonlySet<string> = new Set([ROUTE_UNLISTED, "host_not_answering"])
-
-const undispatched = (result: SendOutcome): boolean =>
-  result.kind === "error" &&
-  (result.error.code === "host_unavailable" || result.error.code === "not_resumable") &&
-  UNDISPATCHED.has(String(result.error.details?.["reason"]))
-
 /** #15004: a thread b's engine may still run, which b's host did not route just now (a host too busy to route it). */
 const busyHost = (device: string, thread: string): Failure =>
-  fail("relay.busy_host", { device, thread }, { device, thread, reason: ROUTE_UNLISTED })
+  fail("relay.busy_host", { device, thread }, { device, thread, reason: ROUTE_UNLISTED, ...BUSY_DEVICE })
 
 // About half an hour of background re-sends while the receiver's user keeps a draft open (the engine admits nothing then);
 // the same delivery id each time, so the engine answers already_admitted once it took one.
@@ -198,8 +187,9 @@ function wakeRefusal(received: string, device: string, data: JsonObject = {}): F
     case "ambiguous_session":
       return fail("relay.wake_ambiguous_session", { device }, details)
     case "not_wakeable":
-    case "sender_not_admitted":
       return fail("relay.wake_not_wakeable", { device, reason }, details)
+    case "sender_not_admitted":
+      return fail("relay.wake_sender_not_admitted", { device, reason }, details)
     case "queue_full":
       return fail("relay.wake_queue_full", { device }, details)
     case "overloaded": {
@@ -485,9 +475,19 @@ export function createRelayTransport(
       return fail("relay.reopen_no_row", { device: listed.device, thread }, details)
     }
     const located = await remote.sessions.locate(listed.device, listed.durable_id ?? "")
-    // #15004: b says an engine runs it, yet its host routes no key to it now (an engine that missed its routing deadline
-    // on a starved host): a busy host to retry, never "not running".
-    if (located.kind !== "ok" && located.reason === ROUTE_UNLISTED) return busyHost(listed.device, thread)
+    // #15004 / #16298: b says an engine runs it, yet its host routes no key to it now (or a locate timed out / hit the
+    // lookup fence): retryable busy/unavailable, never "not running".
+    if (located.kind !== "ok" && (located.reason === ROUTE_UNLISTED || located.reason === "host_not_answering"))
+      return busyHost(listed.device, thread)
+    if (
+      located.kind !== "ok" &&
+      (located.reason === "lookup_fence_timeout" ||
+        located.reason === "request_timeout" ||
+        located.reason === "closed" ||
+        located.reason === "handshake_timeout" ||
+        located.reason === "attach_failed")
+    )
+      return outcomeFailure({ kind: "refused", reason: located.reason }, listed.device)
     if (located.kind !== "ok")
       return fail(
         "relay.running_key_unlocated",

@@ -109,7 +109,7 @@ describe("issue develop", () => {
         json({
           data: {
             repository: {
-              issue: { linkedBranches: { nodes: [{ ref: ref("7-fix") }] } },
+              issue: { linkedBranches: { nodes: [{ ref: ref("7-fix") }], pageInfo: { hasNextPage: false } } },
             },
           },
         }),
@@ -122,6 +122,7 @@ describe("issue develop", () => {
     expect(res).toEqual({
       repo: "acme/widgets",
       number: 7,
+      truncated: false,
       items: [
         {
           name: "7-fix",
@@ -224,7 +225,7 @@ describe("issue status", () => {
           data: {
             viewer: { login: "octo" },
             assigned: { nodes: [node(1)] },
-            mentioned: { nodes: [node(2), node(1)] },
+            mentioned: { nodes: [node(2), node(1)], pageInfo: { hasNextPage: true } },
             opened: { nodes: [] },
           },
         }),
@@ -241,5 +242,6 @@ describe("issue status", () => {
       [1, ["assigned", "mentioned"], ["bug"]],
       [2, ["mentioned"], ["bug"]],
     ]);
+    expect(res.truncated).toBe(true);
   });
 });
