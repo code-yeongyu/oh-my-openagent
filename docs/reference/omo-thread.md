@@ -78,9 +78,9 @@ with other arguments is `idempotency_conflict`.
 
 A `send` delivers as `cli:<uid>`. `--mode auto` (the default) steers a running turn:
 the message enters the turn in flight, as typing into its terminal does, with that running turn as
-its expected turn (`delivery.kind: "steered"`, `effective_mode: "steer"`). On an idle session it
+its expected turn (`delivery.kind: "steer"`, `effective_mode: "steer"`). On an idle session it
 starts a turn (`effective_mode: "start"`, and `effective=start` in the delivery header the receiver reads). The result's
-`effective_mode` is the lane the receiver's answer proves (`started` is `start`, `steered` is `steer`, a queued answer is
+`effective_mode` is the lane the receiver's answer proves (`new_turn` is `start`, `steer` is `steer`, a `follow_up` answer is
 `follow_up`, except a delivery waiting only for a wake, which starts the woken session). The header is written before
 the receiver answers, so when a turn begins or ends in between, the header keeps the lane that was asked for; a
 message that waits behind a turn reports `follow_up`. It queues behind only what cannot be steered: a question the session waits on, a
@@ -108,17 +108,17 @@ What the receiving session does with a delivery depends on its state when its dr
 
 | State | `auto` | `steer` | `follow_up` |
 | --- | --- | --- | --- |
-| idle | starts a turn (`started`) | refused `not_steerable` | starts a turn (`started`) |
-| mid-turn | steered into the running turn (`steered`) | steered into the turn when `--expected-turn` is the current epoch (`steered`), else `turn_conflict` | queued behind the turn (`queued`) |
-| waiting on a question | queued (`queued`) | refused `not_steerable` | queued (`queued`) |
-| compacting | queued (`queued`) | refused `not_steerable` | queued (`queued`) |
+| idle | starts a turn (`new_turn`) | refused `not_steerable` | starts a turn (`new_turn`) |
+| mid-turn | steered into the running turn (`steer`) | steered into the turn when `--expected-turn` is the current epoch (`steer`), else `turn_conflict` | queued behind the turn (`follow_up`) |
+| waiting on a question | queued (`follow_up`) | refused `not_steerable` | queued (`follow_up`) |
+| compacting | queued (`follow_up`) | refused `not_steerable` | queued (`follow_up`) |
 | offline (no live endpoint) | kept for the next run (`queued_offline`) | refused `turn_conflict` | kept for the next run (`queued_offline`) |
 
 The user always wins over a delivery: while the terminal's editor holds a draft, or a submission
 has not reached the session yet, the delivery waits and is admitted on the next wake. The session
 shows a one-line notice ("remote message from <actor> queued (<delivery_id>)") once per delivery
 that waits. The `send` reply reports what happened by the time it returns, so a message the
-session has not admitted yet is `queued` with a `queue_position`.
+session has not admitted yet is `follow_up` with a `queue_position`.
 
 Every send is checked against fixed budgets, which no setting raises:
 
@@ -293,7 +293,7 @@ Each launch of an rpc host publishes a key record under `<agent dir>/rpc/keys/<l
   - An agent session (the thread tools) is told only the code and one fixed sentence: `the thread host's launch has no key record under the key root`. In `thread_list` and in `omo thread list --json`, its threads show as `inactive`, with that text as `error_note`.
   - `omo thread` and the SDK, used by a person at a terminal, may add the socket and the key-record path to their error message, to help find the right agent directory.
   - `read`, `close` and the other control calls answer the same refusal.
-  - A `send` is stored and answers `queued`, with `waiting_on.kind` set to `host_identity_unproven`. It is never `queued_offline`, and no wake is requested. The host that holds the thread takes the message from the local store itself, so nothing is lost.
+  - A `send` is stored and answers `follow_up`, with `waiting_on.kind` set to `host_identity_unproven`. It is never `queued_offline`, and no wake is requested. The host that holds the thread takes the message from the local store itself, so nothing is lost.
 - A host that does not authenticate at all (an engine older than 2026.10.24-3): this release still serves it and announces the change, except in two cases where it is already refused:
   - a key record under the key root names the endpoint it serves: `host_identity_unproven` (`the thread host did not authenticate, and a key record names its endpoint`);
   - a record under the key root is empty, damaged, or names no absolute endpoint: `unsafe_key_record` (`a key record under the key root cannot be used`).
@@ -320,7 +320,7 @@ every other subcommand prints the full result.
 | Subcommand | `--json` on success |
 | --- | --- |
 | `list` | `[{thread, name, state: opening\|running\|idle\|inactive\|archived, model?: {provider, id}, status: live\|resumable (deprecated: resumable exactly when no engine holds the thread), machine?, cwd, created_at, updated_at: <ISO 8601 string>\|null, link, surface?: tui\|desktop\|child\|daemon, as_of?, controls?, error_note?, device?, alias?}]`; `--state` (repeatable or comma-separated) picks the states listed, and the default lists every state except `archived`; a thread its engine closed stays listed `inactive` from its session file (the newest 200 files in scope); `thread` is the address `read` and `send` take back. Live and degraded rows use the same bounded final-record policy, so `updated_at` is null rather than an older timestamp when the final complete valid entry's timestamp cannot be proved. After live and degraded rows are combined, the public list sorts known `updated_at` newest first, then unknown activity last, with `thread` ascending for ties. Routing ids, socket and session-file paths are not shown (#14044) |
-| `send` | `{kind:"ok", thread, delivery_id, message_seq, delivery: {kind: queued\|queued_offline\|started\|steered, ...}, effective_mode: start\|steer\|follow_up (the requested mode while it waits for a receiver), endpoint_kind: rpc_host\|tui\|null, deduplicated}` |
+| `send` | `{kind:"ok", thread, delivery_id, message_seq, delivery: {kind: follow_up\|queued_offline\|new_turn\|steer, ...}, effective_mode: start\|steer\|follow_up (the requested mode while it waits for a receiver), endpoint_kind: rpc_host\|tui\|null, deduplicated}` |
 | `read` | `{kind:"ok", thread, link, items: [{seq, role: user\|assistant\|tool\|system, content}], truncated, next_cursor?, source, source_incomplete?, error_note?}` |
 
 A failure is `{kind:"error", error: {code, message, next_action, details?}}`; the code is one of
@@ -373,7 +373,7 @@ The SDK also controls threads, with the same arguments and results as the agent 
 
 Each reaches the thread wherever it runs, on this device or another device of the account, through the
 same code as the tool. Invalid arguments answer `invalid_arguments`, a thread no session holds answers
-`not_resumable` (`close` answers `closed: false, reason: "not_live"`), and every other refusal is the tool's
+`not_resumable` (`close` answers `closed: false, reason: "already_closed"`), and every other refusal is the tool's
 error code. A script acts as itself, never as a session: `self` (and a `close` or `rename` with no `thread`)
 answers `caller_context_missing`, a thread it creates records no creator session, and a `create` `prompt` is
 sent as the script's own command-line message with the creator's authority. `create` makes a new thread on this
