@@ -2528,6 +2528,7 @@
     "packages/senpi-task/src/dag/scheduler-pending-revival.ts",
     "packages/senpi-task/src/dag/scheduler-projection.ts",
     "packages/senpi-task/src/dag/scheduler-self-resume.ts",
+    "packages/senpi-task/src/dag/scheduler-settlements.ts",
     "packages/senpi-task/src/dag/scheduler-start.ts",
     "packages/senpi-task/src/dag/scheduler-task-attachment.ts",
     "packages/senpi-task/src/dag/scheduler.ts",
