@@ -1501,6 +1501,7 @@
     "packages/omo-senpi/src/components/memory/worker/completion-renderers.ts",
     "packages/omo-senpi/src/components/memory/worker/completion.ts",
     "packages/omo-senpi/src/components/memory/worker/create-run-worktree.ts",
+    "packages/omo-senpi/src/components/memory/worker/ensure-committed-repo.ts",
     "packages/omo-senpi/src/components/memory/worker/entry-renderers.ts",
     "packages/omo-senpi/src/components/memory/worker/failure-detail.ts",
     "packages/omo-senpi/src/components/memory/worker/failure-policy.ts",
