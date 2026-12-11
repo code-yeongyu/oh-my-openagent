@@ -279,18 +279,18 @@ function sendView(r: Readonly<Record<string, unknown>>, args: Args): ResultView 
       ? `; nothing wakes it on its own - reopen with tool.thread_create({ thread: "${delivery.next_action.thread}" })`
       : ""
   const outcome =
-    delivery.kind === "started"
+    delivery.kind === "new_turn"
       ? `${mode}delivered (turn ${short(delivery.turn_id)})`
-      : delivery.kind === "steered"
+      : delivery.kind === "steer"
         ? `steer queued for turn ${short(delivery.turn_id)}: delivers at its next tool boundary`
-        : delivery.kind === "queued"
+        : delivery.kind === "follow_up"
           ? queuedLine(delivery)
           : delivery.kind === "queued_offline"
             ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts${offlineNext}`
             : `delivery state unknown${delivery.kind === undefined ? "" : ` (${text(delivery.kind)})`}`
   return {
     // Only a started turn has taken the message; a steer waits in the target's queue until its next tool boundary.
-    tone: delivery.kind === "started" ? "success" : "warning",
+    tone: delivery.kind === "new_turn" ? "success" : "warning",
     headline: `-> ${target}  ${outcome}`,
     details: [
       ...(r.resolved_by === "fuzzy" ? ["matched by fuzzy name"] : []),
