@@ -125,6 +125,8 @@ export type ThreadResultSummary = {
    * not carry one yet).
    */
   readonly engine_version?: string
+  /** Set when this device's thread runs an older engine than the one installed on this device (#15901). */
+  readonly engine_outdated?: EngineOutdated
   /** Present only on a thread listed from disk because its endpoint stopped answering. */
   readonly error_note?: string
   /** `thread_create` only: the initial skills attached to the new thread (`initial-skills.ts`). */
@@ -396,8 +398,17 @@ export type ThreadSendResult =
       readonly message_seq?: number
       readonly deduplicated: boolean
       readonly device?: string
+      /** Set when the target (a thread on this device) runs an older engine than the one installed here; it still got the message. */
+      readonly engine_outdated?: EngineOutdated & { readonly next_action: string }
     } & ThreadGatewayDeliveryFacts)
   | ThreadDataError
+
+/**
+ * #15901: the thread's holder runs `engine_version`, older (senpi CalVer, #14314) than `installed_version`, the newest
+ * engine installed on the device that holds it. Claimed only by that device, never from another device's listing, a mixed
+ * version scheme or an unknown version.
+ */
+export type EngineOutdated = { readonly engine_version: string; readonly installed_version: string }
 
 export type ThreadInterruptBackgroundJob = {
   readonly kind: string
