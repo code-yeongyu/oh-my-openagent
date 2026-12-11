@@ -20,12 +20,16 @@ const { pluginRoot, packageRoot, repoRoot } = extensionBuildPaths
 // The base externals of every SDK runtime file: node builtins, the wake sidecar the thread core carries like the thread SDK
 // below (#14972), and the thread client sidecar, which the thread core loads on its first host operation (P1b size
 // ruling: an external file takes bytes out, a dynamic import inside a file does not). The plugin manifest maps both to
-// their shipped extensions. plugin/scripts/omo-sdk-static-set.mjs builds with the same list.
+// their shipped extensions. plugin/scripts/omo-sdk-static-set.mjs builds with the same list. memory-core's replay onto a
+// replaced history (#15918) stays external too: bundled, it shares the reflection git helpers with code every file keeps,
+// so splitting hoists them into a chunk the root and account files import statically. The manifest maps it to the
+// memory-commands sidecar.
 const OMO_SDK_EXTERNALS = [
   ...sdkExternalSpecifiers,
   "#omo-wake-runtime",
   "#omo-thread-client-runtime",
   "#omo-thread-session-runtime",
+  "#memory-rebase-replaced",
 ]
 
 // Every SDK runtime file also leaves every OTHER SDK runtime file of the table external, lazy or not, so no file inlines

@@ -77,6 +77,7 @@ export function memorySettings(overrides: Partial<OmoMemorySettings> = {}): OmoM
       max_bytes: 2 * 1024 * 1024 * 1024,
     },
     compile_warn_tokens: 30000,
+    integrate_after_history_replace: true,
     agents: {},
     ...overrides,
   }

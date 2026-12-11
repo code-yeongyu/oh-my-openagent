@@ -11,8 +11,11 @@ import {
   type IndexLockRetry,
 } from "./worktree-integration-git"
 
+export const BASE_REPLACED_REASON = "base_replaced"
+
 interface MergeOutcome {
-  readonly outcome: "merged" | "merge_conflict" | "failed"
+  readonly outcome: "merged" | "no_changes" | "merge_conflict" | "failed"
+  readonly reason?: typeof BASE_REPLACED_REASON
   readonly integrationSha?: string
   readonly detail?: string
 }
@@ -21,8 +24,12 @@ interface MergeRequest {
   readonly runId: string
   readonly summary: string
   readonly tipSha: string
+  /** The validated tip this one was replayed from, recorded so a resumed run still finds its receipt. */
+  readonly rebasedFrom?: string
   readonly retry: IndexLockRetry
 }
+
+const UNRELATED_HISTORIES = /refusing to merge unrelated histories/
 
 type Restore = { readonly ok: true } | { readonly ok: false; readonly detail: string }
 
@@ -57,7 +64,9 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
       "-m",
       `merge(reflection): ${request.summary}`,
       "-m",
-      `Omo-Run: ${request.runId}`,
+      request.rebasedFrom === undefined
+        ? `Omo-Run: ${request.runId}`
+        : `Omo-Run: ${request.runId}\nOmo-Rebased-From: ${request.rebasedFrom}`,
     ])
     if (merge.code === 0 || (await isAncestor(exec, dir, request.tipSha, "HEAD"))) {
       return { outcome: "merged", integrationSha: await head(worktree) }
@@ -76,6 +85,13 @@ export async function mergeValidatedTip(worktree: ReflectionWorktree, request: M
     if (isIndexLockFailure(merge.stderr) && attempt < request.retry.attempts) {
       await request.retry.sleep(request.retry.delayMs * attempt)
       continue
+    }
+    if (UNRELATED_HISTORIES.test(merge.stderr)) {
+      return {
+        outcome: "no_changes",
+        reason: BASE_REPLACED_REASON,
+        detail: `the parent's history was replaced while the run merged (${detail})`,
+      }
     }
     if (landedMergeHead === request.tipSha || unmerged.stdout.trim()) return { outcome: "merge_conflict", detail }
     return { outcome: "failed", detail }

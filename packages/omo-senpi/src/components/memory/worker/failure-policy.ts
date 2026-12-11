@@ -1,11 +1,14 @@
 import {
+  BASE_REPLACED_REASON,
   REFLECTION_PARK_DETAIL_MAX_CHARS,
   type ReflectionFailureSignal,
   type ReflectionOutcome,
 } from "@oh-my-opencode/memory-core"
 
 import { childFailureCause, failureFingerprint } from "./failure-detail"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { isModelUnreachableDetail } from "./memory-model-attempts"
+import type { ReflectionReservationCompleteOptions } from "./runner-types"
 
 export interface ReflectionFailureDecision {
   readonly outcome: ReflectionOutcome
@@ -41,6 +44,21 @@ export function classifyReflectionFailure(decision: ReflectionFailureDecision): 
     ...(decision.reason === undefined ? {} : { reason: decision.reason }),
     ...(detail === undefined ? {} : { detail }),
   }
+}
+
+/**
+ * What `reservation.complete()` is told about a finished run. A run stopped by its host shutting down is not a
+ * failure: its active reservation is cleared and pending work waits for a healthy launcher. A run dropped because the parent's history was
+ * replaced under it (#15918) neither counts toward the park streak nor clears it: it says nothing about the
+ * identity's health.
+ */
+export function reflectionCompletionOptions(
+  decision: ReflectionFailureDecision,
+): ReflectionReservationCompleteOptions | undefined {
+  if (decision.reason === REFLECTION_HOST_STOPPING) return { deferPending: true }
+  if (decision.reason === BASE_REPLACED_REASON) return { parkNeutral: true }
+  const failure = classifyReflectionFailure(decision)
+  return failure === undefined ? undefined : { failure }
 }
 
 function isRetryable(decision: ReflectionFailureDecision): boolean {

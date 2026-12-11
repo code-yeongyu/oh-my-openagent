@@ -12,6 +12,7 @@ import {
   withLock,
   type GitMemoryRepo,
 } from "@oh-my-opencode/memory-core"
+import { describeRebasedIntegration, listRebasedIntegrations } from "@oh-my-opencode/memory-core/rebased-integrations"
 
 import { parseCommandArgs } from "./args"
 import { runMemoryUnlock } from "./memory-unlock"
@@ -122,6 +123,10 @@ export function registerMemoryCommand(pi: MemoryCommandPort, deps: MemoryCommand
 
       if (porcelain.length > 0) {
         lines.push("", "## Uncommitted changes", ...porcelain)
+      }
+      const rebased = await listRebasedIntegrations(identity.identityPaths.repo)
+      if (rebased.length > 0) {
+        lines.push("", "## Re-applied runs (review)", ...rebased.map(describeRebasedIntegration))
       }
 
       return respond(ctx, lines.join("\n"))
