@@ -69,4 +69,78 @@ describe("repository collaborators", () => {
       truncated: false,
     });
   });
+
+  test("updateInvitation sends GitHub's name for the new permission", async () => {
+    // given
+    const { gh, seen } = client([
+      on("PATCH", /\/invitations\/42$/, () => json({ id: 42, invitee: { login: "halloncream" }, permissions: "maintain" })),
+    ]);
+
+    // when
+    const out = await gh.repo.updateInvitation({ repo: "acme/widgets", invitation: 42, permission: "read" });
+
+    // then
+    expect(where(seen[0])).toBe("PATCH /repos/acme/widgets/invitations/42");
+    expect(seen[0]?.body).toEqual({ permissions: "read" });
+    expect(out).toEqual({ repo: "acme/widgets", invitation: 42, user: "halloncream", permission: "maintain" });
+  });
+
+  test("cancelInvitation deletes the pending invitation", async () => {
+    // given
+    const { gh, seen } = client([on("DELETE", /\/invitations\/42$/, () => new Response(null, { status: 204 }))]);
+
+    // when
+    const out = await gh.repo.cancelInvitation({ repo: "acme/widgets", invitation: 42 });
+
+    // then
+    expect(where(seen[0])).toBe("DELETE /repos/acme/widgets/invitations/42");
+    expect(out).toEqual({ repo: "acme/widgets", invitation: 42, cancelled: true });
+  });
+});
+
+describe("the invitee's repository invitations", () => {
+  test("invitations lists the repositories the user is invited to", async () => {
+    // given
+    const { gh, seen } = client([
+      on("GET", /\/user\/repository_invitations/, () =>
+        json([
+          {
+            id: 7,
+            repository: { full_name: "acme/widgets" },
+            inviter: { login: "boss" },
+            permissions: "write",
+            created_at: "2026-12-03T00:00:00Z",
+            expired: false,
+          },
+        ]),
+      ),
+    ]);
+
+    // when
+    const out = await gh.user.invitations({});
+
+    // then
+    expect(where(seen[0])).toBe("GET /user/repository_invitations");
+    expect(out).toEqual({
+      items: [{ id: 7, repo: "acme/widgets", inviter: "boss", permission: "write", createdAt: "2026-12-03T00:00:00Z", expired: false }],
+      truncated: false,
+    });
+  });
+
+  test("acceptInvitation and declineInvitation answer one invitation", async () => {
+    // given
+    const { gh, seen } = client([
+      on("PATCH", /\/user\/repository_invitations\/7$/, () => new Response(null, { status: 204 })),
+      on("DELETE", /\/user\/repository_invitations\/8$/, () => new Response(null, { status: 204 })),
+    ]);
+
+    // when
+    const accepted = await gh.user.acceptInvitation({ invitation: 7 });
+    const declined = await gh.user.declineInvitation({ invitation: 8 });
+
+    // then
+    expect(seen.map(where)).toEqual(["PATCH /user/repository_invitations/7", "DELETE /user/repository_invitations/8"]);
+    expect(accepted).toEqual({ invitation: 7, accepted: true });
+    expect(declined).toEqual({ invitation: 8, declined: true });
+  });
 });
