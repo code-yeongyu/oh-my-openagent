@@ -39,11 +39,14 @@ function asksForDedicated(job: z.infer<typeof Job>): boolean {
   return DEDICATED.test(JSON.stringify(job["runs-on"] ?? "")) || DEDICATED.test(JSON.stringify(job.strategy ?? ""))
 }
 
-const dedicated = workflows.flatMap(({ name, workflow }) =>
-  Object.entries(workflow.jobs)
-    .filter(([, job]) => asksForDedicated(job))
-    .map(([job]) => ({ file: name, job })),
-)
+// ci.yml's release routing (dispatch on a release-ci/ ref) is pinned per event by ci-platform-runner-allocation.test.ts.
+const dedicated = workflows
+  .filter(({ name }) => name !== "ci.yml")
+  .flatMap(({ name, workflow }) =>
+    Object.entries(workflow.jobs)
+      .filter(([, job]) => asksForDedicated(job))
+      .map(([job]) => ({ file: name, job })),
+  )
 
 describe("dedicated release runners (#16569)", () => {
   test("#then only release workflows ask for them", () => {
