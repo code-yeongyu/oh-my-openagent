@@ -647,7 +647,7 @@ describe("device-service adapter: a session created on another device is address
   })
 
   // Review M1 at 6ce7397: a locate that could not answer (b not reachable) is not proof the session is gone, or a close
-  // would report a running session not_live.
+  // would report a running session already_closed.
   test("#given locate for a durable id fails with a transport code #when a command addresses it #then that code is the refusal, never unknown_session", async () => {
     const service = {
       ...fakeService([], []),
