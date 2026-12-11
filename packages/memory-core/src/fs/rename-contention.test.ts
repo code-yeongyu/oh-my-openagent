@@ -1,10 +1,10 @@
 import { describe, expect, it, onTestFinished } from "bun:test"
 import type { PathLike } from "node:fs"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { rename as resilientRename } from "./resilient"
+import { rename as resilientRename, renameToPublish } from "./resilient"
 import { renameWithContentionRetry } from "./rename-contention"
 
 function fsError(code: string): Error {
@@ -47,6 +47,56 @@ describe("rename under Windows contention", () => {
     })
     await expect(settled).rejects.toMatchObject({ code: "EACCES" })
     expect(calls).toHaveLength(3)
+  })
+
+  it("#given win32 and a publish-once target another writer already published #when the rename is refused #then it fails at once without waiting (#16540)", async () => {
+    const { calls, rename } = flakyRename(["EPERM", "EPERM"])
+    const waits: number[] = []
+    const settled = renameWithContentionRetry("peer.tmp", "peer", {
+      rename,
+      platform: "win32",
+      delaysMs: [5, 7, 9],
+      sleep: async (ms) => {
+        waits.push(ms)
+      },
+      published: async () => true,
+    })
+    await expect(settled).rejects.toMatchObject({ code: "EPERM" })
+    expect(calls).toHaveLength(1)
+    expect(waits).toEqual([])
+  })
+
+  it("#given win32 and a publish-once target nobody published yet #when the target is held open once #then the rename retries and lands", async () => {
+    const { calls, rename } = flakyRename(["EBUSY"])
+    const waits: number[] = []
+    await renameWithContentionRetry("peer.tmp", "peer", {
+      rename,
+      platform: "win32",
+      delaysMs: [5, 7, 9],
+      sleep: async (ms) => {
+        waits.push(ms)
+      },
+      published: async () => false,
+    })
+    expect(calls).toHaveLength(2)
+    expect(waits).toEqual([5])
+  })
+
+  it("#given the memory fs boundary #when a candidate directory is published onto an existing peer #then it is refused and the winner is untouched", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "memory-publish-"))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    await mkdir(join(dir, "peer"))
+    await writeFile(join(dir, "peer", "id"), "1\n")
+    await mkdir(join(dir, "peer.tmp"))
+    await writeFile(join(dir, "peer.tmp", "id"), "2\n")
+    let checks = 0
+    const published = async () => {
+      checks += 1
+      return true
+    }
+    await expect(renameToPublish(join(dir, "peer.tmp"), join(dir, "peer"), published)).rejects.toHaveProperty("code")
+    expect(await readFile(join(dir, "peer", "id"), "utf8")).toBe("1\n")
+    expect(checks).toBe(process.platform === "win32" ? 1 : 0)
   })
 
   it("#given a POSIX platform #when rename reports EPERM #then it fails at once (a real permission error)", async () => {
