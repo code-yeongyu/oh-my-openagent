@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { changesProcessCall } from "./ci-process-calls.mjs"
 
 const generatedReleaseMerge =
   /^Merge pull request #[0-9]+ from code-yeongyu\/release\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?-source-state$/
@@ -136,7 +137,8 @@ export function isPlatformSensitivePath(path) {
 // most pull requests to the full matrix); generated bundles mirror sources that are classified on their own path.
 // The signal is looked for in the changed hunks with their three context lines (#16412): a file that spawns or
 // branches on the platform somewhere else is not platform work when this change does not touch that code. The fs
-// import and child_process import may sit outside the hunk; the divergent call or the spawn call must be in it.
+// import may sit outside the hunk; the divergent call must be in it. A process call counts when the diff changes any
+// line of it, from the callee to its close paren, under any local name (script/ci-process-calls.mjs).
 const probedSource = /\.(?:[cm]?[jt]s|tsx)$/
 const unprobedPath =
   /\.test\.|\.test-support\.|(?:^|\/)(?:test|tests|__tests__|__fixtures__|fixtures|dist|install-dist)\/|\.generated\.|^packages\/omo-senpi\/plugin\//
@@ -146,7 +148,6 @@ const platformSignal = /\bprocess\.platform\b/
 const fsImportSignal =
   /\bfrom\s+["'](?:node:)?fs(?:\/promises)?["']|\brequire\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\)/
 const divergentFsCall = /\b(?:rename|rm|rmdir|unlink|symlink|link|chmod)(?:Sync)?\s*\(/
-const childProcessCall = /\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\s*\(/
 
 // The hunk bodies of a unified diff: changed and context lines, without the file and hunk headers.
 function hunkLines(diff) {
@@ -168,7 +169,7 @@ function touchesPlatformBoundary(path, readChangedFile, readChangedDiff) {
   const changed = diff === undefined ? content : hunkLines(diff)
   return (
     spawnSignal.test(changed) ||
-    (spawnSignal.test(content) && childProcessCall.test(changed)) ||
+    (diff !== undefined && spawnSignal.test(content) && (changesProcessCall(content, diff) ?? true)) ||
     platformSignal.test(changed) ||
     (fsImportSignal.test(content) && divergentFsCall.test(changed))
   )
