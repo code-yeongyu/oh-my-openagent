@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto"
 import { arch, platform } from "node:os"
 import { join } from "node:path"
 import type { WireAttributes } from "./otlp-config"
+import { createTelemetryResource } from "./otel-resource"
 import { createOtlpTelemetryTransport } from "./otlp-transport-start"
 import { type IngestKeyProduct, invalidateInstallIngestKey, resolveInstallIngestKey } from "./otlp-ingest-key"
 import { KNOWN_TERMINAL_PROGRAMS } from "./terminal-program"
@@ -87,8 +88,6 @@ const DAILY_ACTIVE_SHELLS = [
 ] as const
 
 const INSTALL_HASH = /^[a-f0-9]{64}$/u
-const OS_TYPES: Readonly<Record<string, string>> = { darwin: "darwin", linux: "linux", win32: "windows" }
-const ARCHES: Readonly<Record<string, string>> = { x64: "amd64", arm64: "arm64", ia32: "x86", arm: "arm32" }
 
 /** The program name of a shell path, lowercased, without `.exe`; anything unlisted is `other`. */
 function shellName(value: unknown): string | undefined {
@@ -188,17 +187,17 @@ export function createDailyActiveCollectorTransport(spec: DailyActiveCollectorSp
       },
       project: (_event, props) => projectDailyActive(props),
       spans: {},
-      resource: {
-        "service.name": spec.product,
-        "service.version": version,
-        "service.instance.id": randomBytes(16).toString("hex"),
-        "omo.install.hash": hash,
-        "omo.schema.version": 1,
-        "omo.surface": "cli",
-        "omo.ci": properties["ci"] === true,
-        "os.type": OS_TYPES[platform()] ?? "other",
-        "host.arch": ARCHES[arch()] ?? "other",
-      },
+      resource: createTelemetryResource({
+        serviceName: spec.product,
+        serviceVersion: version,
+        instanceId: randomBytes(16).toString("hex"),
+        installHash: hash,
+        schemaVersion: 1,
+        surface: "cli",
+        ci: properties["ci"] === true,
+        platform: platform(),
+        arch: arch(),
+      }),
       scope: { name: spec.product, version },
     }).catch(() => null)
   }
