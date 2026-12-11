@@ -160,6 +160,18 @@ describe("startup isolation reclamation", () => {
       "t0000000015",
       marker("t0000000015", deadPid, session("sock-up", "/s/parked")),
     )
+    for (const [task_id, socket, session_path] of [
+      ["st_00000011", "sock-up", "/s/ended"],
+      ["st_00000012", "sock-down", "/s/gone"],
+    ] as const) {
+      seedRecord(store, {
+        task_id,
+        status: "completed",
+        residency_state: "rpc_detached",
+        runner_kind: "host-session",
+        host_session: { socket, session_path, routing_id: `r-${task_id}`, instance_id: `i-${task_id}` },
+      })
+    }
     const parked = seedRecord(store, {
       task_id: "st_0000000f",
       parent_session_id: "session-not-resumed",
@@ -189,6 +201,48 @@ describe("startup isolation reclamation", () => {
     expect(existsSync(ended)).toBe(false)
     expect(existsSync(daemonGone)).toBe(false)
     for (const kept of [live, unlisted, awaitingRevival]) expect(existsSync(kept)).toBe(true)
+  })
+
+  test("#given another project's parked daemon child whose host and daemon are both gone #when this project starts #then its clone and unmerged work survive", async () => {
+    const fixture = tempGitRepo()
+    const projectA = tempStore()
+    const projectB = tempStore()
+    const wt = join(fixture.homeDir, ".omo", "wt")
+    mkdirSync(wt, { recursive: true })
+    const deadPid = 2_147_483_646
+    const parkedClone = seedClone(
+      wt,
+      "t0000000021",
+      marker("t0000000021", deadPid, { kind: "host-session", socket: "sock-down", session_path: "/b/parked" }),
+    )
+    writeFileSync(join(parkedClone, "m", "owed.txt"), "unmerged work\n")
+    const parked = seedRecord(projectB, {
+      task_id: "st_00000021",
+      parent_session_id: "project-b-parent",
+      status: "running",
+      residency_state: "rpc_detached",
+      runner_kind: "host-session",
+      host_session: { socket: "sock-down", session_path: "/b/parked", routing_id: "r-21", instance_id: "i-21" },
+    })
+    projectB.replace({
+      ...parked,
+      isolation: { backend: "rcopy", merged_dir: join(parkedClone, "m"), base_dir: parkedClone, mode: "patch", apply: true },
+    })
+
+    const lifecycle = makeLifecycle(projectA, {
+      homeDir: fixture.homeDir,
+      hostSessionProbe: createHostSessionProbe({
+        daemonReachable: async () => false,
+        liveSessionPaths: async (socket) => {
+          throw new Error(`no listing from ${socket}`)
+        },
+      }),
+    })
+
+    await lifecycle.reconcileOnSessionStart("project-a-parent")
+
+    expect(projectB.load("st_00000021")?.status).toBe("running")
+    expect(readFileSync(join(parkedClone, "m", "owed.txt"), "utf8")).toBe("unmerged work\n")
   })
 
   test("#given a host that crashed mid-run #when the next session starts #then the isolated delta is salvaged as artifacts and never auto-merged", async () => {
