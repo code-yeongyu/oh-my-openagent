@@ -38,7 +38,7 @@ export function refuseUnlistedProviderRequest(
 }
 
 /** Whether the running engine rethrows a refusal from `before_provider_request` instead of sending the request. */
-export function engineRefusesProviderRequests(): boolean {
+function engineRefusesProviderRequests(): boolean {
   const engine = loadedSenpiBarrel()
   return engine !== undefined && typeof Reflect.get(engine, "isProviderRequestRefusal") === "function"
 }
