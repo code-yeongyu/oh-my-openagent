@@ -14,7 +14,7 @@ function createAnswer(delivery: Readonly<Record<string, unknown>>): ThreadToolRe
   return { kind: "ok", thread: "dur-on-b", device: "b", prompt } as unknown as ThreadToolResult
 }
 
-const QUEUED = { kind: "queued", queue_position: 1, waiting_on: { kind: "wake", device: "b" } }
+const QUEUED = { kind: "follow_up", queue_position: 1, waiting_on: { kind: "wake", device: "b" } }
 
 describe("a queued prompt's guidance in a create's receipt (#14951)", () => {
   test("#given a create whose prompt waits on its thread's wake #when its receipt is replayed #then the guidance is present, byte-equal to the first answer, and the record holds its template, not the sentence", () => {
@@ -34,10 +34,10 @@ describe("a queued prompt's guidance in a create's receipt (#14951)", () => {
     }
     // The kind function answers the recorded kind today; slice D1 (#14941) makes it ask the holder, which can report the
     // prompt started since the first answer.
-    record.prompt.delivery = { kind: "started", turn_id: "turn-b" }
+    record.prompt.delivery = { kind: "new_turn", turn_id: "turn-b" }
 
     const again = decodeResult(record, INPUT) as { prompt?: { next_action?: string } }
-    expect(again.prompt).toMatchObject({ delivery: { kind: "started" } })
+    expect(again.prompt).toMatchObject({ delivery: { kind: "new_turn" } })
     expect(again.prompt?.next_action ?? "").not.toContain("runs when dur-on-b wakes")
   })
 })

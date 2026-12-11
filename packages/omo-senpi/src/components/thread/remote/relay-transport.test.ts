@@ -110,7 +110,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     }
     const { relay } = transport(remote)
     const sent = await withCallDeadline(Date.now() - 1, () => relay.deliver(delivery("held past budget", "k-h1")))
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
     await admitted(a.sent, 2)
     expect(admitWaits.slice(1)).toEqual([45_000])
   })
@@ -122,7 +122,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(first).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
       deduplicated: false,
       effective_mode: "follow_up",
     })
@@ -142,7 +142,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(delivery("hold me", "k1"))).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
     })
     expect(admits(a.sent)).toHaveLength(3)
   })
@@ -164,7 +164,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(first).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "follow_up",
     })
     await admitted(a.sent, 2)
@@ -183,7 +183,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const { relay, log } = transport(a.remote)
     expect(await relay.deliver(delivery("still held", "k2"))).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     await admitted(a.sent, 4)
     expect(admits(a.sent)).toHaveLength(4)
@@ -195,7 +195,10 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const a = account({ heldDraft: 10, engine: { ...ENGINE, pending: 1 } })
     const { relay, waits, released } = transport(a.remote)
     released.value = false
-    expect(await relay.deliver(delivery("abandoned", "k3"))).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(await relay.deliver(delivery("abandoned", "k3"))).toMatchObject({
+      kind: "ok",
+      delivery: { kind: "follow_up" },
+    })
     await admitted(a.sent, 1)
     const deadline = Date.now() + 5_000
     while (waits.length === 0) {
@@ -236,7 +239,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
         kind: "ok",
         device: "b",
         deduplicated,
-        delivery: { kind: "queued", queue_position: 1 },
+        delivery: { kind: "follow_up", queue_position: 1 },
       })
       expect(admits(a.sent)).toHaveLength(1)
       relay.dispose()
@@ -272,7 +275,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(steer("s1"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "steer",
     })
     let breaker: ReturnType<typeof setTimeout> | undefined
@@ -300,14 +303,14 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const { relay, log } = transport(a.remote)
     expect(await relay.deliver(steer("s2"))).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       effective_mode: "steer",
     })
     await admitted(a.sent, 2)
     expect(await relay.deliver(steer("s2"))).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     expect(log.filter((line) => line.startsWith("relay_delivery_failed:"))).toEqual([])
   })
@@ -327,7 +330,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       kind: "ok",
       device: "b",
       effective_mode: "follow_up",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -347,7 +350,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(delivery("while b waits on a human", "k6"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -364,7 +367,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       device: "b",
       delivery_id: deliveryId,
       effective_mode: "follow_up",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -377,7 +380,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     })
     const { relay } = transport(a.remote)
     const sent = await relay.deliver({ ...delivery("after a lost state read", "k9"), mode: "follow_up" })
-    expect(sent).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "queued", queue_position: 1 } })
+    expect(sent).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "follow_up", queue_position: 1 } })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
   })
@@ -400,7 +403,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 3 },
+      delivery: { kind: "follow_up", queue_position: 3 },
     })
   })
 })
@@ -459,7 +462,7 @@ describe("a steer admission the receiver answers turn_conflict or not_steerable,
         kind: "ok",
         device: "b",
         effective_mode: "follow_up",
-        delivery: { kind: "queued", queue_position: 1 },
+        delivery: { kind: "follow_up", queue_position: 1 },
       })
       expect(records.map((record) => [record["deliverAs"], record["expectedTurnId"] ?? null])).toEqual([
         ["steer", "3"],
@@ -531,7 +534,7 @@ describe("a held explicit steer whose background re-send is refused turn_conflic
     const steer: OutboundDelivery = { ...delivery("steer me", "s9"), mode: "steer", expected_turn_id: "3" }
     expect(await relay.deliver(steer)).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "steer",
     })
     let breaker: ReturnType<typeof setTimeout> | undefined
@@ -605,7 +608,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
     expect(await relay.deliver(delivery("to a held b", "k-held"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -632,7 +635,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
     })
     relay.dispose()
   })
@@ -655,7 +658,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
       kind: "ok",
       device: "b",
       delivery: {
-        kind: "queued",
+        kind: "follow_up",
         queue_position: 1,
         waiting_on: { kind: "engine_turn_cap", reason: "cap-per-resume-window", count: 8, device: "b" },
       },
