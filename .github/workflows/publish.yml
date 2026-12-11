@@ -925,6 +925,8 @@ jobs:
       needs.gate-reuse.result == 'success' &&
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success'
+    # GitHub's ceiling for a hosted job. The release-state merge wait below runs until 20 minutes before it.
+    timeout-minutes: 360
     permissions:
       contents: write
       pull-requests: write
@@ -934,6 +936,11 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
     steps:
+      # One clock for every round's merge wait: the release-state PR's required checks can sit in a saturated Actions
+      # queue for hours (2h36m for 5.1.105's #16531), and the job must end before GitHub cancels it, or the PR stays armed.
+      - name: Start the release-state merge deadline
+        run: echo "RELEASE_STATE_MERGE_DEADLINE=$(( $(date +%s) + 340 * 60 ))" >> "$GITHUB_ENV"
+
       # The PAT checks out with persist-credentials disabled: repo-controlled
       # generation below must never be able to read the release credential from
       # git config. The token is exported explicitly only when the generated
@@ -1157,6 +1164,39 @@ jobs:
             fi
           fi
 
+      # The stamp's release bytes are reproduced BEFORE anything is pushed: the release-state PR below auto-merges into the
+      # base, so a stamp verify-exact-pinned-stamp later refuses would already declare an unpublished version there (5.1.103,
+      # #16497). This runs that job's own `verify` script from the dispatch commit (one copy) in a disposable worktree of the
+      # stamp; verify-exact-pinned-stamp still repeats it on the merged release SHA, the only proof a tagged child has.
+      # A stamp that only independent CI could prove (`--check-stamp` refuses) is refused here, never pushed. Generation
+      # only, no credential.
+      - name: Reproduce release bytes on the stamp before pushing (generation)
+        id: verify_stamp
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          PIN: ${{ inputs.source_sha }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          NATIVE_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/stamp-proof.XXXXXXXXXX")"
+          work="$(cd "$work" && pwd -P)"
+          trap 'git worktree remove --force "$work/tree" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["verify-exact-pinned-stamp"].steps[] | select(.id == "verify") | .run' > "$work/verify.sh"
+          if ! [ -s "$work/verify.sh" ]; then
+            echo "::error::The dispatch commit's publish.yml declares no verify-exact-pinned-stamp verify step to run."
+            exit 1
+          fi
+          git worktree add -q --detach "$work/tree" "$STAMP"
+          : > "$work/output"
+          (cd "$work/tree" && GITHUB_OUTPUT="$work/output" bash "$work/verify.sh")
+          if grep -qx 'independent_ci_required=true' "$work/output"; then
+            echo "::error::Stamp ${STAMP} is not provable from pin ${PIN}; refusing to push it."
+            exit 1
+          fi
+
       # Pinned releases land their stamp on the CURRENT base (#15513, #14818). The stamp above stays the published source:
       # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
       # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
@@ -1193,7 +1233,11 @@ jobs:
 
           git checkout -q --force --detach "$base"
           # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
-          git merge --no-ff --no-commit "$stamp" > "$work/merge.log" 2>&1 || true
+          # Exact renames only (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
+          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
+          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
+          # Not -X no-renames: the ort strategy of git 2.43 (ubuntu-24.04) ignores it and still pairs similar files.
+          git merge --no-ff --no-commit -X find-renames=100% "$stamp" > "$work/merge.log" 2>&1 || true
           if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
             cat "$work/merge.log"
             echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
@@ -1393,14 +1437,27 @@ jobs:
 
           enable_release_auto_merge
 
-          # 120 polls x 30 s = 60 minutes. The release-state test sets a few, so its timeout case does not run all 120
-          # polls through its gh/jq stubs (over 30 s on Windows Git Bash, #15231).
-          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-120}"
-          if ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
+          # The wait ends at RELEASE_STATE_MERGE_DEADLINE (epoch seconds), which the job's first step sets from its own
+          # time limit and every refresh round shares. A fixed 60-minute wait refused 5.1.105 (run 48553606121): under a
+          # saturated Actions queue the PR's required checks finished 2h36m after it opened, green. Without a deadline
+          # (another caller of this script) it waits 120 polls x 30 s = 60 minutes. The release-state test sets a few
+          # polls, so its timeout case does not run all of them through its gh/jq stubs (over 30 s on Windows, #15231).
+          MERGE_WAIT_DEADLINE="${RELEASE_STATE_MERGE_DEADLINE:-}"
+          if [ -n "$MERGE_WAIT_DEADLINE" ] && ! [[ "$MERGE_WAIT_DEADLINE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning::RELEASE_STATE_MERGE_DEADLINE='${MERGE_WAIT_DEADLINE}' is not an epoch time; waiting the default 120 polls."
+            MERGE_WAIT_DEADLINE=""
+          fi
+          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-}"
+          if [ -z "$MERGE_WAIT_ATTEMPTS" ] && [ -z "$MERGE_WAIT_DEADLINE" ]; then MERGE_WAIT_ATTEMPTS=120; fi
+          if [ -n "$MERGE_WAIT_ATTEMPTS" ] && ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
             echo "::warning::RELEASE_STATE_MERGE_WAIT_ATTEMPTS='${MERGE_WAIT_ATTEMPTS}' is not a positive integer; waiting the default 120 polls."
             MERGE_WAIT_ATTEMPTS=120
           fi
-          for attempt in $(seq 1 "$MERGE_WAIT_ATTEMPTS"); do
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            if [ -n "$MERGE_WAIT_ATTEMPTS" ] && [ "$attempt" -gt "$MERGE_WAIT_ATTEMPTS" ]; then break; fi
+            if [ -n "$MERGE_WAIT_DEADLINE" ] && [ "$attempt" -gt 1 ] && [ "$(date +%s)" -ge "$MERGE_WAIT_DEADLINE" ]; then break; fi
             PR_STATE="$(retry_gh "Read release-state PR state" gh pr view "$PR_NUMBER" --json state --jq '.state')"
             if [ "$PR_STATE" = "MERGED" ]; then
               release_pr_settled=true
@@ -1448,7 +1505,11 @@ jobs:
               exit 1
             fi
 
-            echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
+            if [ -n "$MERGE_WAIT_ATTEMPTS" ]; then
+              echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
+            else
+              echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}, $(( (MERGE_WAIT_DEADLINE - $(date +%s)) / 60 )) min left)"
+            fi
             sleep 30
           done
 
