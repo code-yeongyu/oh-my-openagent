@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { readdirSync, readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import {
   assembleUnreleasedBody,
   FRAGMENT_DIR,
+  listFragmentNames,
   mergeUnreleased,
   parseFragment,
   readFragments,
@@ -58,9 +62,24 @@ describe("fragment directory", () => {
   // Release contract: the release stamp reads this directory with readFragments and refuses the whole release on
   // one bad entry (5.1.106 run 48654686753 stopped on changes/unreleased/openai-retire.md). The PR changelog gate
   // workflow is disabled, so this is the pre-merge check that every committed entry is one the stamp accepts.
+  // #16570: the release stamp deletes the last fragment and git drops the empty directory, so dev can have none.
+  test.each([
+    ["a tree without the directory", false],
+    ["an empty directory", true],
+  ])("lists no entries for %s", (_name, create) => {
+    const root = mkdtempSync(join(tmpdir(), "fragment-dir-"))
+    try {
+      const dir = join(root, "unreleased")
+      if (create) mkdirSync(dir)
+      expect(listFragmentNames(pathToFileURL(`${dir}/`))).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("accepts every entry committed under changes/unreleased", () => {
     const fragmentDir = new URL(`../${FRAGMENT_DIR}/`, import.meta.url)
-    const names = readdirSync(fragmentDir)
+    const names = listFragmentNames(fragmentDir)
     expect(() => readFragments(names, (name) => readFileSync(new URL(name, fragmentDir), "utf8"))).not.toThrow()
   })
 })
