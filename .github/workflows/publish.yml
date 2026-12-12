@@ -374,6 +374,7 @@ jobs:
             admit_release_source
           fi
           source .github/scripts/release-ci-reuse.sh
+          source .github/scripts/release-ci-wait.sh
 
           if [ -z "$PREPARED_RELEASE_SHA" ] && [ -z "$SOURCE_SHA" ]; then
             echo "Skipping duplicate gates on the release preparation dispatch."
@@ -474,10 +475,14 @@ jobs:
                 echo "Found finished release-ci run ${owned} (${reuse#*$'\t'}) for ${sha}."
               fi
             fi
-            # A push or the release's own run is the full matrix, so it gets a full CI run's time (about 70 minutes) plus margin.
-            local attempts=120
-            if [ "$event" = "push" ]; then attempts=400; fi
-            for attempt in $(seq 1 "$attempts"); do
+            # Every wait gets the measured time of a full CI run plus headroom (#16603): the stamp's own pull request run is
+            # the full matrix too, and a fixed attempt count gave up on 5.1.107's 21 minutes before it went green.
+            local budget deadline attempt=0
+            budget="$(release_ci_wait_budget "$REPOSITORY")"
+            deadline=$(( $(date +%s) + budget ))
+            echo "Waiting up to $(( budget / 60 )) minutes for successful CI on ${sha}."
+            while [ "$(date +%s)" -lt "$deadline" ]; do
+              attempt=$(( attempt + 1 ))
               RUNS="$(retry_gh "Read CI workflow runs" gh api --method GET \
                 "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
                 -f head_sha="$sha" "$@" -f per_page=100)"
@@ -552,7 +557,7 @@ jobs:
                   echo "::error::The release's own CI run ${owned} for ${sha} is still running but already failed: ${RED}."
                   return 1
                 fi
-                echo "Waiting for the release's own CI run ${owned} on ${sha} (attempt ${attempt}/${attempts})."
+                echo "Waiting for the release's own CI run ${owned} on ${sha} (attempt ${attempt}, $(( (deadline - $(date +%s)) / 60 )) minutes left)."
                 sleep 15
                 continue
               fi
@@ -571,11 +576,12 @@ jobs:
                 echo "::error::CI completed without a successful run for ${sha}."
                 return 1
               fi
-              echo "Waiting for successful CI on ${sha} (attempt ${attempt}/${attempts})."
+              echo "Waiting for successful CI on ${sha} (attempt ${attempt}, $(( (deadline - $(date +%s)) / 60 )) minutes left)."
               sleep 15
             done
 
-            echo "::error::Timed out waiting for successful CI on ${sha}."
+            release_ci_pending_report "$REPOSITORY" "$sha"
+            echo "::error::Timed out waiting for successful CI on ${sha} after $(( budget / 60 )) minutes."
             return 1
           }
 
