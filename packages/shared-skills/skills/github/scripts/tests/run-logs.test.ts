@@ -165,6 +165,55 @@ describe("run.logs", () => {
     );
   });
 
+  test("an empty log download is that job's empty_log error, for tail, full, grep and output alike (#16530)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "run-logs-"));
+    try {
+      const { gh } = client(
+        [job(1, "build", "failure", steps), job(2, "lint", "failure", steps)],
+        { 1: new Response(""), 2: new Response("\n  \n") },
+      );
+      for (const shape of [
+        {},
+        { full: true },
+        { grep: "error" },
+        { output: dir },
+        { jobId: 1 },
+      ]) {
+        const res = await gh.run.logs({ runId: 9, ...shape });
+        expect(res.items[0]).toEqual({
+          jobId: 1,
+          name: "build",
+          conclusion: "failure",
+          error: {
+            kind: "empty_log",
+            message:
+              "the log download for job 1 (failure) returned an empty body",
+          },
+        });
+      }
+      const both = await gh.run.logs({ runId: 9 });
+      expect(both.items[1]).toMatchObject({
+        jobId: 2,
+        error: { kind: "empty_log" },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a grep that matches nothing on a non-empty log stays a clean empty result", async () => {
+    const { gh } = client([job(1, "build", "failure", steps)]);
+    const res = await gh.run.logs({ runId: 9, grep: "no such line" });
+    expect(res.items[0]).toEqual({
+      jobId: 1,
+      name: "build",
+      conclusion: "failure",
+      totalLines: 7,
+      truncated: false,
+      lines: [],
+    });
+  });
+
   test("a successful job's log by jobId is written to a file, capped at maxBytes", async () => {
     const dir = mkdtempSync(join(tmpdir(), "run-logs-"));
     try {
