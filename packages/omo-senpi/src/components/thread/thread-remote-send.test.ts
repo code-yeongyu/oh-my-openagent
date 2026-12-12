@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { GATEWAY_PEER_REPLY_SENTENCE, GATEWAY_PROVENANCE_SENTENCE } from "./gateway/constants"
+import { createStepTrace } from "../../../../../test-support/step-trace"
 import { deliveryProvenanceLine, renderDeliveryText } from "./gateway/provenance"
 import { UNKNOWN_CALLER } from "./tools"
 import { ENGINE, comparable, createRemoteThreadFixture } from "./thread-remote-fixture"
@@ -115,19 +116,25 @@ describe("remote == local: the same call answers the same on b as on this device
   test.each(["thread_send", "thread_handoff"] as const)(
     "#13014: #given one %s here and one to b #when each answers #then both name the delivery_id, effective_mode and endpoint, and b's delivery_id is the one its record carried",
     async (tool) => {
-      const a = account()
-      const { run } = surface(a.remote)
-      const here = await run(tool, { thread: "dur-local", message: "x" })
-      const there = await run(tool, { thread: "dur-on-b", message: "x" })
-      const [record = {}] = admits(a.sent)
-      for (const result of [here, there]) {
-        expect(result).toMatchObject({ kind: "ok" })
-        expect(result).toHaveProperty("delivery_id", expect.stringMatching(UUID))
-        expect(result).toHaveProperty("effective_mode")
-        expect(result).not.toHaveProperty("endpoint")
-      }
-      // b was idle, so the default mode started a turn there, the lane its record carried.
-      expect(there).toMatchObject({ delivery_id: record["deliveryId"], effective_mode: "start" })
+      const trace = createStepTrace(`#13014 ${tool}`, process.platform === "win32" ? 30_000 : 20_000)
+      await trace.run(async () => {
+        const a = account()
+        const { run } = surface(a.remote)
+        const here = await trace.step(
+          `${tool} to the local thread answered`,
+          run(tool, { thread: "dur-local", message: "x" }),
+        )
+        const there = await trace.step(`${tool} to b answered`, run(tool, { thread: "dur-on-b", message: "x" }))
+        const [record = {}] = admits(a.sent)
+        for (const result of [here, there]) {
+          expect(result).toMatchObject({ kind: "ok" })
+          expect(result).toHaveProperty("delivery_id", expect.stringMatching(UUID))
+          expect(result).toHaveProperty("effective_mode")
+          expect(result).not.toHaveProperty("endpoint")
+        }
+        // b was idle, so the default mode started a turn there, the lane its record carried.
+        expect(there).toMatchObject({ delivery_id: record["deliveryId"], effective_mode: "start" })
+      })
     },
   )
 

@@ -1,5 +1,6 @@
 // allow: SIZE_OK - one end-to-end suite proves failure, crash recovery, child policy, durability, admission, and retention across the assembled DAG engine.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { createStepTrace } from "../../../../test-support/step-trace"
 import { randomInt } from "node:crypto"
 import * as fs from "node:fs"
 import { tmpdir } from "node:os"
@@ -726,55 +727,58 @@ describe("DAG retry, amend, and revive end to end", () => {
   })
 
   test("#given a failed node #when its prompt is amended #then only it and its dependents re-run on re-entry", async () => {
-    // given
-    // The harness always wires a skill materializer (dag-runtime does), and it is what re-derives a
-    // changed node's effectivePrompt at amend, so the fixture mirrors that wiring here.
-    const runner = new ControlledRunner()
-    const fixture = e2eFixture({ runner, materializeSkills: identityMaterializer })
-    const original = definition("amend-after-failure", [
-      categoryNode("stable"),
-      categoryNode("wrong", ["stable"]),
-      categoryNode("after", ["wrong"]),
-    ])
-    const started = await fixture.start(original)
-    const runId = started.snapshot.runId
-    await runner.whenStarted(1)
-    runner.settle("stable", completed("stable"))
-    await runner.whenStarted(2)
-    runner.settle("wrong", failed("wrong"))
-    await fixture.wait(runId)
-    const stableTaskId = fixture.manager
-      .record(runId, parentSessionId)
-      .nodes.find((entry) => entry.id === "stable")?.taskId
+    const trace = createStepTrace("DAG amend after failure", process.platform === "win32" ? 60_000 : 20_000)
+    await trace.run(async () => {
+      // given
+      // The harness always wires a skill materializer (dag-runtime does), and it is what re-derives a
+      // changed node's effectivePrompt at amend, so the fixture mirrors that wiring here.
+      const runner = new ControlledRunner()
+      const fixture = e2eFixture({ runner, materializeSkills: identityMaterializer })
+      const original = definition("amend-after-failure", [
+        categoryNode("stable"),
+        categoryNode("wrong", ["stable"]),
+        categoryNode("after", ["wrong"]),
+      ])
+      const started = await trace.step("start the run", fixture.start(original))
+      const runId = started.snapshot.runId
+      await trace.step("node stable started", runner.whenStarted(1))
+      runner.settle("stable", completed("stable"))
+      await trace.step("node wrong started", runner.whenStarted(2))
+      runner.settle("wrong", failed("wrong"))
+      await trace.step("run settled as failed", fixture.wait(runId))
+      const stableTaskId = fixture.manager
+        .record(runId, parentSessionId)
+        .nodes.find((entry) => entry.id === "stable")?.taskId
 
-    // when
-    const amended = definition("amend-after-failure", [
-      categoryNode("stable"),
-      categoryNode("wrong", ["stable"], { prompt: "do wrong-fixed" }),
-      categoryNode("after", ["wrong"]),
-    ])
-    const reentry = await fixture.amend(amended, runId)
-    await runner.whenStarted(3)
-    runner.settle("wrong-fixed", completed("wrong-fixed"))
-    await runner.whenStarted(4)
-    runner.settle("after", completed("after"))
-    const record = await reentry.run
+      // when
+      const amended = definition("amend-after-failure", [
+        categoryNode("stable"),
+        categoryNode("wrong", ["stable"], { prompt: "do wrong-fixed" }),
+        categoryNode("after", ["wrong"]),
+      ])
+      const reentry = await trace.step("amend accepted", fixture.amend(amended, runId))
+      await trace.step("amended node wrong started", runner.whenStarted(3))
+      runner.settle("wrong-fixed", completed("wrong-fixed"))
+      await trace.step("node after started", runner.whenStarted(4))
+      runner.settle("after", completed("after"))
+      const record = await trace.step("re-entry run settled", reentry.run)
 
-    // then
-    expect(record.status).toBe("completed")
-    expect(record.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual([
-      "stable:completed",
-      "wrong:completed",
-      "after:completed",
-    ])
-    expect(record.nodes.find((entry) => entry.id === "stable")?.taskId).toBe(stableTaskId)
-    expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual([
-      "do stable",
-      "do wrong",
-      "do wrong-fixed",
-      "do after",
-    ])
-    expect(record.amendHistory).toHaveLength(1)
+      // then
+      expect(record.status).toBe("completed")
+      expect(record.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual([
+        "stable:completed",
+        "wrong:completed",
+        "after:completed",
+      ])
+      expect(record.nodes.find((entry) => entry.id === "stable")?.taskId).toBe(stableTaskId)
+      expect(runner.startedSpecs.map((spec) => spec.prompt)).toEqual([
+        "do stable",
+        "do wrong",
+        "do wrong-fixed",
+        "do after",
+      ])
+      expect(record.amendHistory).toHaveLength(1)
+    })
   })
 
   test("#11381 #given a completed node whose child resumed on its own #when the node is amended #then the stale child is cancelled before the amended attempt starts and is never adopted", async () => {

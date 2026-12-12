@@ -46,11 +46,19 @@ function fixture() {
   return { repo, run, lock: join(repo, "packages/omo-codex/plugin/package-lock.json") }
 }
 
-test("a lock in step with every linked manifest passes", () => {
-  const { repo, run } = fixture()
+// Two real `npm install --package-lock-only` runs: 6.7-14.0 s on passing Windows runs (five, 2026-12-10/11), so the
+// slowest pass sat at 47% of the 30 s default and one loaded run hit it (48823432554, #16580). 60 s is 4.3x that.
+const NPM_REFRESH_BUDGET_MS = 60_000
 
-  expect(codexPluginLockDrift(repo, run)).toBeNull()
-})
+test(
+  "a lock in step with every linked manifest passes",
+  () => {
+    const { repo, run } = fixture()
+
+    expect(codexPluginLockDrift(repo, run)).toBeNull()
+  },
+  NPM_REFRESH_BUDGET_MS,
+)
 
 test("a linked package's new dev dependencies are reported by entry, and the committed lock is left as it was", () => {
   const { repo, run, lock } = fixture()

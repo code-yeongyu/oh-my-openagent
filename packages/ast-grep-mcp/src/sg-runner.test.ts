@@ -87,7 +87,9 @@ function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 4_000): 
   })
 }
 
-function waitForFile(directory: string, filename: string, timeoutMs = 2_000): Promise<void> {
+// A circuit breaker, not a schedule: every caller registers before it spawns the child, so a ready marker is seen
+// as soon as it is written. A loaded Windows runner took over 2 s to start the child (run 48822977113, #16580).
+function waitForFile(directory: string, filename: string, timeoutMs = 20_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const path = join(directory, filename)
     const watcher = watch(directory, () => {
@@ -391,19 +393,27 @@ describe("bounded sg NDJSON runner", () => {
       const { directory, executable, fixture } = fixtureRunner()
       const marker = join(directory, "windows-timeout-child")
       const ready = waitForFile(directory, "windows-timeout-child.ready")
+      // The whole-call budget is the behaviour under test and runs from spawn, so it must outlast the child's start-up:
+      // this whole test passes in 1.0-1.1 s on Windows (six runs), and a 1 s budget once expired before the child was
+      // up (run 48822977113, #16580). 5 s is about five times that.
       const running = spawnSgRunner({
         sgPath: executable,
         args: [fixture, "hang", marker],
         workdir: directory,
-        timeoutMs: 1_000,
+        timeoutMs: 5_000,
       })
       const outcome = running.then(
         (value) => ({ status: "resolved" as const, value }),
         (error: unknown) => ({ status: "rejected" as const, error }),
       )
-      await ready
+      // The precondition, by event: the child reported ready before the runner settled. If the budget expires first,
+      // the child was killed before it ever hung, and the test says so instead of timing out on the ready marker.
+      const first = await Promise.race([ready.then(() => "ready" as const), outcome.then(() => "settled" as const)])
+      expect(first, "the runner settled before the child reported ready; the budget is shorter than start-up").toBe(
+        "ready",
+      )
 
-      expect(await withTimeout(outcome, "Windows timed-out child exit")).toMatchObject({
+      expect(await withTimeout(outcome, "Windows timed-out child exit", 20_000)).toMatchObject({
         status: "rejected",
         error: { code: "TIMEOUT" },
       })
@@ -411,6 +421,6 @@ describe("bounded sg NDJSON runner", () => {
       const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
       expect(() => process.kill(pid, 0)).toThrow()
     },
-    4_000,
+    30_000,
   )
 })
