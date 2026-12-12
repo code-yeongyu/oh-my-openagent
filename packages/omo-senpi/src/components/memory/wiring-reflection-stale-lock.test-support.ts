@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import {
   GitMemoryRepo,
+  InFlightReads,
   LockContentionError,
   ReflectionReservationStore,
   TranscriptJournal,
@@ -18,7 +19,7 @@ import {
 import { shutdownDeadlineAt } from "./shutdown-drain"
 import { createMemoryIdentityContext } from "./context"
 import { FactsExtractorRunner } from "./facts-runner"
-import type { MemoryIdentityRuntime } from "./identity-runtime"
+import type { MemoryIdentityRuntime, MemoryReconcileOptions } from "./identity-runtime"
 import {
   classifyActiveReflectionHolder,
   type ActiveHolderSeams,
@@ -157,10 +158,7 @@ export async function staleLockFixture(
     store,
     reservationPort: store,
     launch,
-    async reconcile(
-      _signal?: AbortSignal,
-      reconcileOptions?: { readonly waitPolicy?: "deadline" | "none" },
-    ): Promise<void> {
+    async reconcile(_signal?: AbortSignal, reconcileOptions?: MemoryReconcileOptions): Promise<void> {
       reconciles.count += 1
       // Passes are numbered from 1 (the count after this call); a mark holds the count before the step under test.
       const pass = reconciles.count
@@ -174,7 +172,7 @@ export async function staleLockFixture(
             identity: memoryIdentity,
             reservation,
             launch,
-            deferOnSchedulerContention: true,
+            deferOnSchedulerContention: reconcileOptions?.onContention !== "wait",
             ...(reconcileOptions?.waitPolicy === undefined ? {} : { waitPolicy: reconcileOptions.waitPolicy }),
             ...options.reconcileSeams,
           }),
@@ -195,7 +193,10 @@ export async function staleLockFixture(
     binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
   })
   const settlements: Array<() => Promise<void>> = []
+  // The wiring tracks its detached post-turn recovery pass here (#12355); recoveryFinished awaits it.
+  const work = new InFlightReads()
   const wiring = createMemoryWiring({
+    work,
     sessions: new Map([[SESSION_ID, { context: identity }]]),
     loadConfig: () => loadedMemoryConfig(memorySettings()),
     cwd: () => root,
@@ -230,7 +231,7 @@ export async function staleLockFixture(
   const pi = new MemoryFakeExtensionAPI()
   wiring.registerStatic(pi, componentContext())
   await wiring.afterBind(pi, SESSION_ID, identity, eventCtx)
-  return { root, paths, memoryIdentity, repo, journal, store, launched, reconciles, holders, pi, eventCtx }
+  return { root, paths, memoryIdentity, repo, journal, store, launched, reconciles, holders, pi, eventCtx, work }
 }
 
 type Fixture = Awaited<ReturnType<typeof staleLockFixture>>
@@ -330,6 +331,14 @@ export async function runReflect(item: Fixture): Promise<string> {
   if (command === undefined) throw new Error("reflect command not registered")
   const handler = command.options.handler as (args: string, ctx: unknown) => Promise<string>
   return handler("", item.eventCtx)
+}
+
+/**
+ * Settles once the recovery a settled turn started has finished. Turn settlement starts that pass without awaiting
+ * it (#12355), so a test that asserts its effects awaits this after settleTurn.
+ */
+export function recoveryFinished(item: Fixture): Promise<void> {
+  return item.work.settled()
 }
 
 export function activeRunId(item: Fixture): Promise<string | undefined> {

@@ -150,6 +150,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
   // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
   // cancelled only when the session is rebound or shut down, and the shutdown drain's work settle awaits it.
+  // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
+  // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
   const sessionReconciles = new Map<string, AbortController>()
   const startSessionReconcile = (sessionId: string, identity: MemoryIdentityContext): void => {
     if (sessionReconciles.has(sessionId)) return
@@ -161,7 +163,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         try {
           await reconcileThroughStaleLockReaper({
             runtimeDir: identity.identityPaths.runtime,
-            reconcile: () => runtimeFor(identity).reconcile(signal),
+            reconcile: () => runtimeFor(identity).reconcile(signal, { onContention: "wait" }),
             onLoadFailure: (error) => {
               if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
             },
