@@ -362,7 +362,7 @@ function memoryExecutions(stdout) {
 async function scenario2() {
   const sandbox = scenarioSandbox()
   writeOmoConfig(sandbox)
-  const shimPath = join(sandbox.root, "senpi-shim")
+  const shimPath = join(sandbox.agentDir, "senpi-shim")
   writeFileSync(shimPath, `#!/bin/sh\nexec ${JSON.stringify(senpiBin)} -e ${JSON.stringify(mockProviderEntry)} "$@"\n`)
   spawnSync("chmod", ["+x", shimPath])
 
