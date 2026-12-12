@@ -28,8 +28,9 @@ const lines = (file: string): string[] =>
         .filter((line) => line !== "")
     : []
 
-async function bringFront(invoke: Invoke, pid: number): Promise<boolean> {
-  invoke(["activate", String(pid)])
+async function bringFront(invoke: Invoke, pid: number, titleBar?: readonly number[]): Promise<boolean> {
+  if (titleBar === undefined) invoke(["activate", String(pid)])
+  else invoke(["hid-tagged", String(titleBar[0]), String(titleBar[1]), "0"])
   const read = await until(
     () => invoke(["frontmost", String(pid)]),
     (value) => value.frontmost === true,
@@ -39,7 +40,7 @@ async function bringFront(invoke: Invoke, pid: number): Promise<boolean> {
 }
 
 async function prepare(rig: PidRouteRig, focus: Focus): Promise<string> {
-  if (focus === "front") return `fixture front=${await bringFront(rig.invoke, rig.fixture.pid)}`
+  if (focus === "front") return `fixture front=${await bringFront(rig.invoke, rig.fixture.pid, titleBar(rig))}`
   if (rig.otherPid === null) return "no other app to bring front"
   const front = await bringFront(rig.invoke, rig.otherPid)
   if (focus === "back") return `other app front=${front}`
@@ -52,7 +53,12 @@ async function newLines(file: string, before: number, tag: number): Promise<stri
     (fresh) => echoed(fresh, tag),
     ECHO_MS,
   )
-  return seen.filter((line) => line.includes(`tag=${tag}`) || line.includes(`tag=${tag + 1}`))
+  return seen
+}
+
+function titleBar(rig: PidRouteRig): readonly number[] {
+  const [left = 0, top = 0, width = 0] = rig.frame
+  return [left + width / 2, top + 12]
 }
 
 async function runCell(rig: PidRouteRig, recipe: string, focus: Focus, tag: number): Promise<Cell> {
@@ -76,7 +82,7 @@ async function runCell(rig: PidRouteRig, recipe: string, focus: Focus, tag: numb
 }
 
 async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
-  const front = await bringFront(rig.invoke, rig.fixture.pid)
+  const front = await bringFront(rig.invoke, rig.fixture.pid, titleBar(rig))
   const before = lines(rig.fixture.eventFile).length
   rig.invoke(["hid-tagged", String(rig.fixture.x), String(rig.fixture.y), String(tag)])
   const fresh = await newLines(rig.fixture.eventFile, before, tag)
@@ -114,7 +120,7 @@ async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json>
 
 function offSpaceProof(read: Json): { proven: boolean; note: string } {
   const spaces = Array.isArray(read.windowSpaces) ? read.windowSpaces : []
-  const proven = read.moved === true && spaces.length > 0 && !spaces.includes(read.activeSpace)
+  const proven = read.moved === true && read.onScreen === false && !spaces.includes(read.activeSpace)
   return { proven, note: `window spaces ${short(spaces)} active ${String(read.activeSpace)} onScreen ${String(read.onScreen)} ${short(read)}` }
 }
 

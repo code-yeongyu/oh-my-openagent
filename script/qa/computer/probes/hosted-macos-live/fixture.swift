@@ -88,6 +88,12 @@ final class Fixture: NSObject, NSApplicationDelegate {
     view.addSubview(firstMouse)
     self.firstMouse = firstMouse
     window.contentView = view
+    let eventFile = self.eventFile
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+      let tag = event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
+      appendLine(eventFile, "app\(event.type.rawValue) wn=\(event.windowNumber) tag=\(tag)")
+      return event
+    }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     self.window = window

@@ -133,9 +133,21 @@ func postTaggedGlobalClick(at point: CGPoint, tag: Int64) {
 /// focus_records.rs layout; never a defocus record).
 func primeWindow(pid: pid_t, window: UInt32) -> [String: Any] {
   guard let postRecord = skySymbol("SLPSPostEventRecordTo", as: PostRecord.self) else { return ["primed": false, "why": "no SLPSPostEventRecordTo"] }
-  guard let lookup = skySymbol("GetProcessForPID", as: ProcessForPid.self) else { return ["primed": false, "why": "no GetProcessForPID"] }
+  typealias WindowOwner = @convention(c) (Int32, UInt32, UnsafeMutablePointer<Int32>) -> Int32
+  typealias ConnectionPsn = @convention(c) (Int32, UnsafeMutablePointer<UInt32>) -> Int32
   var psn: [UInt32] = [0, 0]
-  guard lookup(pid, &psn) == 0 else { return ["primed": false, "why": "no psn"] }
+  var route = "none"
+  if let main = skySymbol("SLSMainConnectionID", as: MainConnection.self),
+    let owner = skySymbol("SLSGetWindowOwner", as: WindowOwner.self),
+    let connectionPsn = skySymbol("SLSGetConnectionPSN", as: ConnectionPsn.self)
+  {
+    var connection: Int32 = 0
+    if owner(main(), window, &connection) == 0, connection != 0, connectionPsn(connection, &psn) == 0 { route = "window-owner" }
+  }
+  if route == "none", let lookup = skySymbol("GetProcessForPID", as: ProcessForPid.self), lookup(pid, &psn) == 0 {
+    route = "GetProcessForPID"
+  }
+  guard route != "none" else { return ["primed": false, "why": "no psn"] }
   func record(kind: UInt8) -> [UInt8] {
     var bytes = [UInt8](repeating: 0, count: 248)
     bytes[0x04] = 0xf8
@@ -155,7 +167,7 @@ func primeWindow(pid: pid_t, window: UInt32) -> [String: Any] {
     if index == 0 { usleep(120_000) }
   }
   usleep(120_000)
-  return ["primed": results.allSatisfy { $0 == 0 }, "results": results]
+  return ["primed": results.allSatisfy { $0 == 0 }, "results": results, "psnRoute": route]
 }
 
 func pidRouteCommand(_ name: String) -> Bool {
