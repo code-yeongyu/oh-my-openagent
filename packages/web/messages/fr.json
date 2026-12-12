@@ -692,7 +692,7 @@
       "onComputer": "Exécutez ceci sur votre ordinateur Mac, Linux ou Windows."
     },
     "footer": {
-      "copyright": "© {year} Sisyphus Labs · Code source disponible sous SUL-1.0",
+      "copyright": "© {year} Sisyphus Labs · Code source disponible sous <license>SUL-1.0</license>",
       "docs": "Docs",
       "manifesto": "Manifeste",
       "releases": "Versions",

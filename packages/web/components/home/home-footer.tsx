@@ -1,7 +1,7 @@
 import type { JSX } from "react"
 import { getTranslations } from "next-intl/server"
 
-import { DISCORD_URL, GITHUB_URL, RELEASES_URL, X_URL } from "@/components/home/links"
+import { DISCORD_URL, GITHUB_URL, LICENSE_URL, RELEASES_URL, X_URL } from "@/components/home/links"
 import { LanguageLinks } from "@/components/home/language-links"
 import { Link } from "@/i18n/routing"
 
@@ -50,7 +50,16 @@ export async function HomeFooter({
         </nav>
       </div>
       <div className="wrap footer__meta">
-        <p>{t("copyright", { year })}</p>
+        <p>
+          {t.rich("copyright", {
+            year,
+            license: (chunks) => (
+              <a href={LICENSE_URL} rel="noopener noreferrer">
+                {chunks}
+              </a>
+            ),
+          })}
+        </p>
         <LanguageLinks label={t("language")} />
       </div>
     </footer>

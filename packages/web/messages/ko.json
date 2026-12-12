@@ -692,7 +692,7 @@
       "onComputer": "Mac, Linux, Windows 컴퓨터에서 실행하세요."
     },
     "footer": {
-      "copyright": "© {year} Sisyphus Labs · SUL-1.0 소스 공개 라이선스",
+      "copyright": "© {year} Sisyphus Labs · <license>SUL-1.0</license> 소스 공개 라이선스",
       "docs": "문서",
       "manifesto": "Manifesto",
       "releases": "릴리스",

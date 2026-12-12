@@ -17,7 +17,7 @@ export async function MakersSection(): Promise<JSX.Element> {
           <a className="maker rise" href={DORI_URL}>
             <span className="maker__name">Dori</span>
             <span className="maker__what">{t("dori")}</span>
-            <span className="maker__url">sisyphuslabs.ai →</span>
+            <span className="maker__url">dori.bot →</span>
           </a>
           <a className="maker rise" href={DORITERM_URL} style={{ ["--delay" as string]: "80ms" }}>
             <span className="maker__name">doriterm</span>

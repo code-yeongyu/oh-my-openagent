@@ -692,7 +692,7 @@
       "onComputer": "请在 Mac、Linux 或 Windows 电脑上运行。"
     },
     "footer": {
-      "copyright": "© {year} Sisyphus Labs · 依据 SUL-1.0 源码可用",
+      "copyright": "© {year} Sisyphus Labs · 依据 <license>SUL-1.0</license> 源码可用",
       "docs": "文档",
       "manifesto": "宣言",
       "releases": "发布",

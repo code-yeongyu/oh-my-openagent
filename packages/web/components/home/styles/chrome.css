@@ -253,6 +253,16 @@
 .footer__meta p {
   margin: 0;
 }
+/* The licence name inside the line: underlined like the hero's inline links, so it reads as a link. */
+.footer__meta p a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+}
+.footer__meta p a:hover {
+  text-decoration-color: currentColor;
+}
 .footer__langs {
   display: flex;
   flex-wrap: wrap;
