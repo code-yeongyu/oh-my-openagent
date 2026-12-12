@@ -32,6 +32,7 @@ const PACKED_ARTIFACTS = [
   "plugin/extensions/omo-memory-sync-rpc.js",
   "plugin/extensions/omo-feedback.js",
   "plugin/skills-conditional/x-search/SKILL.md",
+  "plugin/skills/github/SKILL.md",
   "plugin/runtime/lsp-daemon/dist/cli.js",
   "plugin/runtime/ast-grep-mcp/cli.js",
   "plugin/runtime/dag/sdk.js",
@@ -125,6 +126,16 @@ function skillPaths(count: number): string[] {
 }
 
 describe("omo-ai payload verifier", () => {
+  // #16602: github-cli-reminder points agents that run gh at this skill, so a payload without it must not publish.
+  test("#given a payload missing only the github skill #when verified #then it fails naming that artifact", () => {
+    const run = runVerifierOnPayload([
+      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/skills/github/SKILL.md"),
+      ...skillPaths(PACKED_SKILL_COUNT),
+    ])
+    expect(run.exitCode).toBe(1)
+    expect(run.output).toContain("plugin/skills/github/SKILL.md")
+  })
+
   test("#given a payload missing only the agent toolkit SDK #when verified #then it fails naming that artifact", () => {
     const run = runVerifierOnPayload([
       ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/agent-toolkit-sdk/sdk.js"),
