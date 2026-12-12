@@ -190,6 +190,10 @@ jobs:
         run: |
           echo "image=${ImageOS:-windows}-${ImageVersion:-unknown} arch=$(rustc -vV | sed -n 's/^host: //p')"
 
+      - name: Interactive-desktop smoke
+        shell: powershell
+        run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
+
       - name: Crate tests, then the live legs
         shell: bash
         run: |

@@ -2,8 +2,10 @@
 # command read from stdin (automation, property, structure, focus). Prints "HWND <n>" once
 # shown and "DONE <command>" after each change; exits on "quit" or end of input.
 $ErrorActionPreference = 'Stop'
+[Console]::Error.WriteLine('fixture: loading assemblies')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, UIAutomationTypes, UIAutomationProvider
 
+[Console]::Error.WriteLine('fixture: building window')
 $window = New-Object System.Windows.Window
 $window.Title = 'omo-uia-settle-fixture'
 $window.Width = 420
@@ -65,4 +67,6 @@ $window.Add_ContentRendered({
     [Console]::Out.Flush()
     $timer.Start()
 })
-[void]$window.ShowDialog()
+$window.Add_Loaded({ [Console]::Error.WriteLine('fixture: loaded') })
+[Console]::Error.WriteLine('fixture: showing')
+try { [void]$window.ShowDialog() } catch { [Console]::Error.WriteLine("fixture: show failed: $_"); exit 2 }
