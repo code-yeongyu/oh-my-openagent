@@ -1,3 +1,4 @@
+import { reportUnexpected } from "../../../omo-sdk/unexpected-port"
 import { operatorSendArgs } from "../send"
 import { inSendResultOrder } from "../../contracts/send-result-order"
 import { sentThreadLink } from "../../tools/send-link"
@@ -149,8 +150,8 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
         args,
       )
     },
-    read: (args: ThreadReadInput, call: SessionInvocation) =>
-      execute(
+    read: async (args: ThreadReadInput, call: SessionInvocation) => {
+      const result = await execute(
         "thread_read",
         call.id,
         args,
@@ -161,7 +162,15 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
             await withReadParentage(options.store, await readThread(options, current, value, callerId, call.signal)),
           ),
         call.signal,
-      ),
+      )
+      // Include failures before dispatch (listing, admission, deadline) as well as the holder's answer.
+      if (result.kind === "error") {
+        const reason = result.error.details?.reason ?? result.error.code
+        const line = ["thread_read", JSON.stringify(args.thread), reason].join(" ")
+        reportUnexpected(() => options.onReadFailure?.(line), undefined)
+      }
+      return result
+    },
     send: (args: ThreadSendInput, call: SessionInvocation) =>
       execute(
         "thread_send",

@@ -1,4 +1,5 @@
-import { sessionFailure } from "./failure"
+import { readFailure, sessionFailure } from "./failure"
+import { reportUnexpected } from "../../../omo-sdk/unexpected-port"
 import { randomUUID } from "node:crypto"
 import { TOOL_CALL_BUDGET_MS, unlessAborted, withCallDeadline } from "../../../call-budget/call-deadline"
 import { gatewaySchemaRefusal } from "../../errors"
@@ -155,6 +156,18 @@ export function createSessionExecution(
     let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ThreadToolResult> => {
       const message = sessionErrorText(error)
+      if (name === "thread_read") {
+        const result = readFailure(error, ensureFailure)
+        if (result.kind === "error" && result.error.details?.reason === "host_read_failed") {
+          const thread = "thread" in value ? value.thread : undefined
+          reportUnexpected(
+            (cause) => options.onReadFailure?.(["thread_read", JSON.stringify(thread), "exception"].join(" "), cause),
+            error,
+          )
+        }
+        if (admitted && result.kind === "error") await receipts.fail(scope, result.error.code)
+        return result
+      }
       if (admitted) await receipts.fail(scope, message)
       return sessionFailure(error, message, scope.idempotency_key, ensureFailure)
     }

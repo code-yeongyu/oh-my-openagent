@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { LocalApiError } from "@oh-my-opencode/device-service-core"
 import { LookupFenceRefused } from "../../remote/ports"
-import { sessionFailure } from "./failure"
+import { readFailure, sessionFailure } from "./failure"
 
 describe("#16300 sessionFailure maps known operational failures without leaking unexpected errors", () => {
   test("#given local RPC connection dropped before response #then host_unavailable with reason connection_closed", () => {
@@ -65,5 +65,35 @@ describe("#16300 sessionFailure maps known operational failures without leaking 
       error: { code: "internal_error", message: "The thread operation failed unexpectedly." },
     })
     expect(res.kind === "error" && res.error.message).not.toContain("secret")
+  })
+})
+
+test.each([
+  ["host_overloaded", "overloaded"],
+  ["host_unavailable", "host_unavailable"],
+])("#16630 handshake %s is classified without disclosing the endpoint", (code, expected) => {
+  const err = Object.assign(new Error(`${code}:/private/host.sock: refused`), { code })
+  const result = sessionFailure(err, err.message, "call:1", undefined)
+  expect(result).toMatchObject({ kind: "error", error: { code: expected, details: { reason: code } } })
+  expect(JSON.stringify(result)).not.toContain("/private")
+})
+
+test("a read failure outside the RPC vocabulary discloses no exception text", () => {
+  const result = readFailure(new Error("private detail"))
+  expect(result).toMatchObject({ error: { code: "host_unavailable", details: { reason: "host_read_failed" } } })
+  expect(JSON.stringify(result)).not.toContain("private detail")
+})
+
+test("a refused identity check keeps its approved sentence and a classified read reason", () => {
+  const err = Object.assign(new Error("private endpoint"), {
+    code: "host_identity_unproven",
+    sessionText: "The host could not prove its identity.",
+  })
+  expect(readFailure(err)).toMatchObject({
+    error: {
+      code: "host_unavailable",
+      message: "Thread operation failed: host_identity_unproven: The host could not prove its identity.",
+      details: { reason: "identity_unproven" },
+    },
   })
 })

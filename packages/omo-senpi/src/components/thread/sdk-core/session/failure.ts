@@ -1,6 +1,7 @@
+import { controlRefusalOf } from "../../control/port"
 import { gatewaySchemaRefusal } from "../../errors"
 import { type ThreadToolResult } from "../../contracts"
-import { isIdentityRefusal, isHostTimeout } from "../../tools/session-error"
+import { isIdentityRefusal, isHostTimeout, sessionErrorText } from "../../tools/session-error"
 import type { HostEnsureFailure } from "../../wake/host-ensure"
 import { failure } from "../../tools/internals"
 
@@ -51,11 +52,22 @@ export function sessionFailure(
       },
     )
   }
+  const code = errorCodeOf(error)
+  // RpcHostRefusalError crosses the client bundle boundary. Its message includes the private endpoint.
+  if (code === "host_overloaded" || code === "host_unavailable") {
+    return failure(
+      code === "host_overloaded" ? "overloaded" : "host_unavailable",
+      "The thread host refused the connection before admission.",
+      "Retry when the shared Senpi host is available.",
+      { reason: code },
+    )
+  }
   if (message.startsWith("host_unavailable:")) {
     return failure(
       "host_unavailable",
-      `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
+      "The thread host is unavailable.",
       "Retry when the shared Senpi host is running.",
+      { reason: "host_unavailable" },
     )
   }
   // #15636: a host that did not answer is a host refusal, never an internal error. A create's receipt already keeps
@@ -95,7 +107,6 @@ export function sessionFailure(
       { reason: "lookup_fence_timeout", effect: "none" },
     )
   }
-  const code = errorCodeOf(error)
   if (error instanceof Error && error.name === "LocalApiError" && code !== undefined) {
     if (code === "host_not_answering") {
       return failure(
@@ -138,5 +149,23 @@ export function sessionFailure(
     "internal_error",
     isIdentityRefusal(error) ? `Thread operation failed: ${message}` : "The thread operation failed unexpectedly.",
     "Call thread_list (tool.thread_list() in an eval cell) and retry after checking the target.",
+  )
+}
+
+/** Reads may fail while listing endpoints, before there is a control to return a typed refusal. */
+export function readFailure(error: unknown, ensureFailure?: HostEnsureFailure): ThreadToolResult {
+  const refusal = controlRefusalOf(error)
+  if (refusal) return { kind: "error", error: refusal }
+  const classified = sessionFailure(error, sessionErrorText(error), "call:read", ensureFailure)
+  if (classified.kind !== "error" || classified.error.code !== "internal_error") return classified
+  if (isIdentityRefusal(error))
+    return failure("host_unavailable", classified.error.message, classified.error.next_action, {
+      reason: "identity_unproven",
+    })
+  return failure(
+    "host_unavailable",
+    "The requested thread history could not be read.",
+    "Check tool.thread_list() in an eval cell and retry the read.",
+    { reason: "host_read_failed" },
   )
 }
