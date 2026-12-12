@@ -8,7 +8,7 @@
 						"command": "node \"${PLUGIN_ROOT}/components/rules/dist/cli.js\" hook session-start",
 						"timeout": 10,
 						"statusMessage": "(OmO 5.1.106) Loading Project Rules",
-						"commandWindows": "cmd /d /c if 1==1 \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.cmd\" components\\rules\\dist\\cli.js hook session-start"
+						"commandWindows": "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" components\\rules\\dist\\cli.js hook session-start"
 					}
 				]
 			}
