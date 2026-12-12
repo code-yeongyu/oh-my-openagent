@@ -61,8 +61,8 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
     return { status: "committed", runId, sha: receipt.sha }
   }
   const outcome = await readRunJson<RunOutcome>(join(runDir, "outcome.json"))
-  if (outcome.timedOut || outcome.childExit.code !== 0) {
-    await fail(outcome.timedOut ? "deadline_exceeded" : "child_exit", "facts child did not exit successfully")
+  if (outcome.timedOut || outcome.factsFailure !== undefined || outcome.childExit.code !== 0) {
+    await fail(outcome.timedOut ? "deadline_exceeded" : "child_exit", factsFailureDetail(outcome))
     return { status: "failed", runId }
   }
 
@@ -106,6 +106,23 @@ export async function finalizeClaimedFactsRun(input: FinalizeClaimedFactsRunInpu
   }
   await terminal.succeed(runDir, runId, "committed", batch, applied.sha)
   return { status: "committed", runId, sha: applied.sha }
+}
+
+function factsFailureDetail(outcome: RunOutcome): string {
+  const { code, signal } = outcome.childExit
+  // Legacy in-process facts recorded only synthetic 0/1/null codes and a null signal.
+  const observed = outcome.factsFailure === "process_exit" || signal !== null || (code !== null && code !== 1)
+  const exitDetail =
+    observed && signal !== null
+      ? `facts child was terminated by ${signal}`
+      : observed && code !== null
+        ? `facts child exited with code ${code}`
+        : undefined
+  if (outcome.timedOut)
+    return `facts extraction exceeded its deadline; ${exitDetail ?? "child exit status unavailable"}`
+  if (outcome.factsFailure === "turn") return "facts extraction turn failed"
+  if (outcome.factsFailure === "session_create") return "facts extraction session could not start"
+  return exitDetail ?? "facts child exit status unavailable"
 }
 
 async function readOptional(path: string): Promise<string> {

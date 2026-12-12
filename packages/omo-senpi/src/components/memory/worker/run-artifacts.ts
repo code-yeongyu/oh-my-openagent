@@ -45,6 +45,8 @@ export interface RunOutcome {
     readonly signal: string | null
   }
   readonly timedOut: boolean
+  /** Distinguishes a facts turn failure from an observed process status; v1 also used synthetic codes. */
+  readonly factsFailure?: "turn" | "session_create" | "process_exit"
   /** Published by recovery from a validated worktree tip, not by a supervisor that saw the child exit. */
   readonly recoveredFromWorktree?: true
 }

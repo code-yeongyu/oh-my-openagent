@@ -89,14 +89,20 @@ async function backfillFactsReceipt(
     warn?.("facts receipt backfill skipped: ledger unreadable", { runDir })
     return
   }
-  const final = await readRunJson<{ readonly runId?: unknown; readonly outcome?: unknown; readonly sha?: unknown }>(
-    join(runDir, "final.json"),
-  ).catch(() => undefined)
+  const final = await readRunJson<{
+    readonly runId?: unknown
+    readonly outcome?: unknown
+    readonly sha?: unknown
+    readonly detail?: unknown
+  }>(join(runDir, "final.json")).catch(() => undefined)
   if (final !== undefined) {
     const event = typeof final.outcome === "string" ? FACTS_OUTCOME_EVENTS[final.outcome] : undefined
     if (event === undefined || final.runId !== ledger.runId) return
-    const sha = event === "committed" && typeof final.sha === "string" ? { sha: final.sha } : {}
-    await emitMemoryReceipt(runtimeDir, factsReceipt(ledger.batchId, event, sha), receipts, warn)
+    const fields = {
+      ...(event === "committed" && typeof final.sha === "string" ? { sha: final.sha } : {}),
+      ...(event === "failed" && typeof final.detail === "string" ? { detail: final.detail } : {}),
+    }
+    await emitMemoryReceipt(runtimeDir, factsReceipt(ledger.batchId, event, fields), receipts, warn)
     return
   }
   const abandoned = await readRunJson<{ readonly runId?: unknown; readonly reason?: unknown }>(

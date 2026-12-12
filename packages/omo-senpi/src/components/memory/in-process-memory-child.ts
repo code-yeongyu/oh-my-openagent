@@ -11,7 +11,12 @@ export type InProcessMemoryChildState = { cancelled: boolean; cancel?: () => voi
 
 export type MemoryChildResult =
   | { readonly status: "completed" }
-  | { readonly status: "failed"; readonly cause: "session_create_failed" | "deadline" | "cancelled" | "child_failed" }
+  | { readonly status: "failed"; readonly cause: "session_create_failed" | "deadline" | "cancelled" }
+  | {
+      readonly status: "failed"
+      readonly cause: "child_failed"
+      readonly exit?: { readonly code: number | null; readonly signal: NodeJS.Signals | null }
+    }
 
 export interface RunInProcessMemoryChildInput {
   readonly runId: string
@@ -118,7 +123,16 @@ export async function runInProcessMemoryChild(input: RunInProcessMemoryChildInpu
       await disposeOnce(settled, true)
       return { status: "failed", cause: turn === "deadline" ? "deadline" : "cancelled" }
     }
-    if (turn.status !== "completed") return { status: "failed", cause: "child_failed" }
+    if (turn.status !== "completed") {
+      const exit = turn.status === "error" ? turn.failure.exit : undefined
+      return {
+        status: "failed",
+        cause: "child_failed",
+        ...(exit === undefined || exit.kind === "spawn_error" || (exit.code === null && exit.signal === null)
+          ? {}
+          : { exit: { code: exit.code, signal: exit.signal } }),
+      }
+    }
     return { status: "completed" }
   } catch (error: unknown) {
     input.logger?.warn("memory child session creation failed", {

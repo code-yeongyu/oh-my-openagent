@@ -171,23 +171,18 @@ async function launchCandidate(
   if (result.status === "completed" && guard !== undefined && !guard.succeeded())
     result = { status: "failed", cause: "child_failed" }
   const timedOut = result.status === "failed" && result.cause === "deadline"
-  const outcome: RunOutcome = timedOut
-    ? {
-        version: 1,
-        runId: input.runId,
-        attempt,
-        finishedAt: new Date().toISOString(),
-        childExit: { code: null, signal: null },
-        timedOut: true,
-      }
-    : {
-        version: 1,
-        runId: input.runId,
-        attempt,
-        finishedAt: new Date().toISOString(),
-        childExit: { code: result.status === "completed" ? 0 : 1, signal: null },
-        timedOut: false,
-      }
+  const exit = result.status === "failed" && result.cause === "child_failed" ? result.exit : undefined
+  const outcome: RunOutcome = {
+    version: 1,
+    runId: input.runId,
+    attempt,
+    finishedAt: new Date().toISOString(),
+    childExit: exit ?? { code: timedOut ? null : result.status === "completed" ? 0 : 1, signal: null },
+    timedOut,
+    ...(result.status === "failed" && !timedOut
+      ? { factsFailure: exit ? "process_exit" : result.cause === "session_create_failed" ? "session_create" : "turn" }
+      : {}),
+  }
   await writeRunJsonAtomic(join(input.runDir, "outcome.json"), outcome)
   tool.deactivate()
   agreementTool?.deactivate()

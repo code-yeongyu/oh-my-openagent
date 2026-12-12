@@ -8,6 +8,7 @@ import {
   GitMemoryRepo,
   buildDefaultSeedFiles,
   factsQueuePaths,
+  readMemoryReceipts,
 } from "@oh-my-opencode/memory-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike, SenpiModelPort } from "@oh-my-opencode/senpi-task"
 import { FactsExtractorRunner } from "./facts-runner"
@@ -277,6 +278,41 @@ describe("quick-pinned facts launch", () => {
     expect(await queue.listPending()).toHaveLength(0)
   }, 60_000)
 
+  test.each([
+    [undefined, "facts extraction turn failed"],
+    [{ kind: "killed", code: null, signal: "SIGKILL" }, "facts child was terminated by SIGKILL"],
+    [{ kind: "crashed", code: 17, signal: null }, "facts child exited with code 17"],
+  ] as const)(
+    "#given a failed facts turn with exit evidence %j #when finalized #then its receipt reports only what was observed",
+    async (exit, detail) => {
+      const { root, identity, queue } = await fixture()
+      const options = runnerOptions(root, identity, queue, "empty")
+      const createRunner = options.createRunner
+      if (createRunner === undefined) throw new Error("facts fixture did not supply a runner")
+      const runner = new FactsExtractorRunner({
+        ...options,
+        createRunner: (ports) => ({
+          start: async (spec) => ({
+            ...(await createRunner(ports).start(spec)),
+            waitForIdle: async () => ({
+              status: "error",
+              failure: {
+                kind: "child-turn-failed",
+                message: "untrusted provider message",
+                ...(exit === undefined ? {} : { exit }),
+              },
+            }),
+          }),
+        }),
+      })
+
+      await runner.launchPending()
+
+      const { receipts } = await readMemoryReceipts(identity.paths.runtime, { kind: "facts" })
+      expect(receipts.find((receipt) => receipt.event === "failed")).toMatchObject({ reason: "child_exit", detail })
+    },
+  )
+
   test("#given an in-process child that never settles #when the deadline expires #then timedOut is durable and finalization records deadline failure", async () => {
     // given
     const { root, identity, queue } = await fixture()
@@ -293,6 +329,11 @@ describe("quick-pinned facts launch", () => {
       childExit: { code: null },
     })
     expect(JSON.parse(await readFile(join(runDir, "final.json"), "utf8"))).toMatchObject({ outcome: "failed" })
+    const { receipts } = await readMemoryReceipts(identity.paths.runtime, { kind: "facts" })
+    expect(receipts.find((receipt) => receipt.event === "failed")).toMatchObject({
+      reason: "deadline_exceeded",
+      detail: "facts extraction exceeded its deadline; child exit status unavailable",
+    })
   }, 30_000)
 
   test("#given facts attempt two has a stale attempt-one outcome #when reconciled before the shared deadline #then the retry remains active", async () => {

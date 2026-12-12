@@ -250,6 +250,28 @@ describe("facts receipt recovery", () => {
     expect((await read(paths)).map((receipt) => receipt.event)).toEqual(["no_facts"])
   })
 
+  test("#given a failed run whose receipt write was lost #when facts reconcile #then the rebuilt receipt names the failure", async () => {
+    const { paths, runDir, batchId } = await factsRun()
+    await writes(paths, {
+      append: async () => {
+        throw new Error("receipt write lost")
+      },
+    }).fail({
+      runDir,
+      runId: "facts-abc-1",
+      batchId,
+      targets: [],
+      reason: "child_exit",
+      detail: "facts child was terminated by SIGKILL",
+    })
+
+    await reconcile(paths)
+
+    expect(await read(paths)).toMatchObject([
+      { batchId, event: "failed", detail: "facts child was terminated by SIGKILL" },
+    ])
+  })
+
   test("#given a finished facts run whose ledger is gone #when facts reconcile #then no receipt is guessed and the skip is logged once", async () => {
     // given
     const { paths, runDir } = await factsRun()
