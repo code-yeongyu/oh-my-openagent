@@ -122,6 +122,8 @@ export const OMO_NATIVE_EVENT_SCHEMAS = Object.freeze({
     // Device-reported IANA zone. A timezone signal, never a country signal: countries share zones,
     // span zones, and users override them. Country comes from PostHog's server-side GeoIP.
     timezone: STRING_PROPERTY,
+    // The device's offset from UTC in minutes at session start (-720..840): the wire carries this, never the zone name.
+    utc_offset_minutes: NUMBER_PROPERTY,
   }),
   prompt_submitted: Object.freeze({
     $session_id: STRING_PROPERTY,

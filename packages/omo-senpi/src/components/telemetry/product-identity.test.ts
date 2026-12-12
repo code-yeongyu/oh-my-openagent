@@ -381,7 +381,7 @@ describe("OmO Native product identity", () => {
   })
 
   test("#given the shared schema version #when the native clients are configured #then one exported constant carries it", () => {
-    expect(OMO_NATIVE_SCHEMA_VERSION).toBe(4)
+    expect(OMO_NATIVE_SCHEMA_VERSION).toBe(5)
   })
 
   test("#given no env attribution #when attribution is resolved #then surface is cli and a 64-hex install id is persisted once", () => {

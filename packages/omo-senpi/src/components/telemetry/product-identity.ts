@@ -20,7 +20,10 @@ export const OMO_NATIVE_POSTHOG_API_KEY = "phc_r6UYQzNZcGYSzKw4PxCiVrZepGqV3dw9q
 // and `install_id` (random per-installation id shared by CLI and Desktop through the agent home).
 // v4: `distinct_id` is `install_hash` = sha256(install id), the raw `install_id` property is gone,
 // and `ci` marks CI runs.
-export const OMO_NATIVE_SCHEMA_VERSION = 4
+// v5 (#15976): the collector is the only PostHog writer; the wire carries the client's PostHog property names,
+// provider and account lists, utc_offset_minutes and the wave-size buckets, and the relay sends v5 records under
+// the client's own event names.
+export const OMO_NATIVE_SCHEMA_VERSION = 5
 
 export { ALL_KNOWN_MODEL_IDS, KNOWN_MODELS, KNOWN_PROVIDERS } from "./model-vocabulary"
 export type { KnownProvider } from "./model-vocabulary"

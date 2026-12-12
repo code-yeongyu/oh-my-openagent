@@ -17,6 +17,8 @@ export type NonEvalWaveCounters = {
   readonly wavesMulti: number
   readonly joinedCalls: number
   readonly waveSizeHistogram: string
+  /** The same buckets as numbers, smallest wave size first: the wire carries these (#15976). */
+  readonly waveSizeBuckets: readonly number[]
 }
 
 export type WaveBucketSummary = {
@@ -87,6 +89,7 @@ export function summarizeWaveBuckets(waves: readonly ClassifiableWave[]): WaveBu
       wavesMulti,
       joinedCalls,
       waveSizeHistogram: histogram.join(":"),
+      waveSizeBuckets: [...histogram],
     },
     evalOnlyWaves,
     evalOnlyDurationMs,

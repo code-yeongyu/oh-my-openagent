@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, renameSync, rmSync } f
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { inspectOtlpRequest } from "@oh-my-opencode/telemetry-core/otlp"
+import { OMO_NATIVE_SCHEMA_VERSION } from "./product-identity"
 import { createSenpiOtlpTransport, createSenpiTelemetryTransportFactory } from "./otlp"
 import { createOmoNativeTelemetryComponent } from "./omo-native-component"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
@@ -37,7 +38,8 @@ async function startOptedOut(
   const pi = new FakeExtensionAPI()
   let purged: Promise<void> = Promise.resolve()
   createOmoNativeTelemetryComponent({
-    env: { ...env, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
+    env: { ...env, HOME: root, USERPROFILE: root, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
+    accountHomeDir: root,
     stateDir: join(root, "omo-senpi", "omo-native"),
     isConfigEnabled: () => persisted,
     ...(isPidAlive === undefined ? {} : { isPidAlive }),
@@ -166,6 +168,7 @@ test("OTLP uses the runtime ingest key and base endpoint and emits pinned protob
     expect(records.logs).toHaveLength(1)
     expect(records.logs[0]).toMatchObject({
       eventName: "omo.turn_completed",
+      resource: { "omo.schema.version": OMO_NATIVE_SCHEMA_VERSION },
       attributes: {
         "session.id": "b".repeat(64),
         "gen_ai.usage.input_tokens": 6,

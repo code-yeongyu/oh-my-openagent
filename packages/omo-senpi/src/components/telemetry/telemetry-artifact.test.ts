@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, test } from "bun:test"
 
-import { OS_VERSION_PATTERN, VERSION_PATTERN } from "./event-schema-constraints"
+import { OS_VERSION_PATTERN, OTEL_NAME_OVERRIDES, VERSION_PATTERN } from "./event-schema-constraints"
 import { OMO_NATIVE_EVENT_SCHEMAS } from "./event-schemas"
 import { KNOWN_PROVIDERS } from "./model-vocabulary"
 import {
@@ -172,7 +172,7 @@ describe("telemetry schema artifacts", () => {
     // Decoupled from the direct PostHog schema (#10934 option A): category models are the model enum, and properties
     // whose values fit no collector safe shape stay off the wire (the direct events keep them).
     expect(SENPI.events["omo.category_config"]?.["omo.cat_quick"]?.values).toContain("custom")
-    for (const excluded of ["omo.providers", "omo.connected_account_count", "omo.timezone", "omo.provider_anthropic"]) {
+    for (const excluded of ["omo.timezone", "omo.provider_anthropic", "omo.non_eval_wave_size_histogram"]) {
       expect(SENPI.events["omo.session_started"]).not.toHaveProperty([excluded])
     }
     expect(SENPI.events["omo.session_started"]).not.toHaveProperty(["omo.arch"])
@@ -183,15 +183,29 @@ describe("telemetry schema artifacts", () => {
     })
     expect(SENPI.events["omo.process_crashed"]).toHaveProperty(["process.exit.code"])
     expect(SENPI.events["omo.session_summary"]).toHaveProperty(["omo.input_tokens"])
-    // The real-user flag keeps the collector's semconv wire key (its activity rollup reads it); only the PostHog name is
-    // the registry-valid one, and a direct name that breaks the field-name rule gets its OTel name instead.
-    expect(SENPI.events["omo.prompt_submitted"]?.["omo.prompt.is_real_user"]?.posthog_name).toBe("is_real_user")
-    expect(SENPI.events["omo.prompt_submitted"]).not.toHaveProperty(["omo.is_real_user_prompt"])
-    expect(SENPI.events["omo.daily_active"]?.["omo.start_trigger"]?.posthog_name).toBe("start_trigger")
+    // A wire key keeps the registry-valid name (a direct name that breaks the field-name rule gets its OTel name), while
+    // the PostHog name is always the client's own, so the relayed row reads like the direct row it replaces (#15976).
+    expect(SENPI.events["omo.prompt_submitted"]?.["omo.prompt.is_real_user"]?.posthog_name).toBe("is_real_user_prompt")
+    expect(SENPI.events["omo.prompt_submitted"]?.["omo.suppression_cause"]?.posthog_name).toBe("suppression_reason")
+    expect(SENPI.events["omo.daily_active"]?.["omo.start_trigger"]?.posthog_name).toBe("reason")
+    expect(SENPI.events["omo.delegation_completed"]?.["omo.start_trigger"]?.posthog_name).toBe("start_reason")
+    expect(SENPI.events["omo.category_config"]?.["omo.custom_category_count"]?.posthog_name).toBe("user_category_count")
+    expect(SENPI.events["omo.turn_completed"]?.["omo.cost.usd_1e4"]?.posthog_name).toBe("cost_1e4")
     expect(SENPI.events["omo.daily_active"]).not.toHaveProperty(["omo.reason"])
+    expect(SENPI.events["omo.session_started"]?.["omo.providers"]).toMatchObject({
+      list: { counted: false, max_items: 64 },
+    })
+    expect(SENPI.events["omo.session_started"]?.["omo.connected_account_count"]).toMatchObject({
+      list: { counted: true, max_items: 64 },
+    })
+    expect(SENPI.joined_properties["omo.parallelism_summary"]?.non_eval_wave_size_histogram?.from).toEqual(
+      Array.from({ length: 8 }, (_, index) => `omo.non_eval_wave_size_b${index + 1}`),
+    )
+    const renamed = new Set(Object.values(OTEL_NAME_OVERRIDES))
     for (const attributes of Object.values(SENPI.events)) {
       for (const [key, spec] of Object.entries(attributes)) {
-        if (spec.posthog_name !== undefined && key.startsWith("omo.") && !key.includes(".", 4)) {
+        const bare = key.slice(4)
+        if (spec.posthog_name !== undefined && key.startsWith("omo.") && !key.includes(".", 4) && !renamed.has(bare)) {
           expect(key).toBe(`omo.${spec.posthog_name}`)
         }
       }
