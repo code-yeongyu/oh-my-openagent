@@ -52,7 +52,7 @@ export const staleEntryCursor = (): Extract<EntryPageRead, { readonly kind: "err
   ),
 })
 
-type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
+export type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
 
 /** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
 export function entryReadWindow(read: EntryRead): number | undefined {
