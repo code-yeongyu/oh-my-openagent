@@ -60,12 +60,19 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
     // once the latch is released - the same writes a batch ending on that error after all its
     // starts had settled would make (#10057 review finding 1).
     let failure: { readonly error: unknown } | undefined
-    const handle = (step: () => void): void => {
-      if (failure !== undefined) return
+    const handle = (step: () => void, finished?: DagNodeId): void | Promise<void> => {
+      const fail = (error: unknown): void => {
+        if (finished !== undefined) inFlight.delete(finished)
+        failure ??= { error }
+      }
       try {
-        step()
+        const committed = context.journal.transact(() => {
+          if (finished !== undefined) inFlight.delete(finished)
+          if (failure === undefined) step()
+        })
+        if (committed instanceof Promise) return committed.catch(fail)
       } catch (error) {
-        failure = { error }
+        fail(error)
       }
     }
     const admitOne = (
@@ -128,11 +135,11 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
           }
           // Leaves the in-flight set in the same step that parks, attaches or fails the node, so a
           // fold can never see it both parked and still in flight.
-          inFlight.delete(nodeId)
-          handle(() => {
+          const committed = handle(() => {
             if ("error" in stops) throw stops.error
             admitOne(nodeId, settled, stops)
-          })
+          }, nodeId)
+          if (committed instanceof Promise) await committed
           context.settlements.started()
         })()
         // The start removes itself in the step that admits it; a later delete here would remove a
@@ -150,15 +157,18 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
 
     context.admissionInProgress = true
     try {
-      handle(() => {
+      const prepared = handle(() => {
+        if (context.suspended || context.cancellationStarted) return
         launch(denied)
         admitReady()
       })
+      if (prepared instanceof Promise) await prepared
       while (inFlight.size > 0 && failure === undefined) {
         // A child attached (or a foreign commit) mid-batch wakes the batch to admit what is ready.
         const next = await context.settlements.next({ started: true, changed: true })
         if (context.suspended || context.cancellationStarted) break
-        handle(() => {
+        const handled = handle(() => {
+          if (context.suspended || context.cancellationStarted) return
           if (next.kind === "settled") {
             foldSettlement(context, next.settled)
             folded = true
@@ -177,6 +187,7 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
           }
           if (next.kind !== "started") admitReady()
         })
+        if (handled instanceof Promise) await handled
       }
       // Suspension, cancellation and a processing error all leave starts in flight; each is handled
       // (or, once retiring, skipped) as it returns, and none of them launches another.

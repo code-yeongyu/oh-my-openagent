@@ -127,12 +127,26 @@ export function liveForeignHolder(probe: DagRunHolderProbe, record: LeasedRecord
 }
 
 export function releaseDagRunLease(store: LeaseStore, runId: DagRunId, hostPid: number): void {
-  store.withRunLock(runId, () => {
-    const fresh = store.readCheckpoint<LeasedRecord>(runId)
-    if (fresh === null || fresh.leaseHolderPid !== hostPid) return
-    const { leaseHolderPid: _leaseHolderPid, previousLeaseHolderPid: _previousLeaseHolderPid, ...released } = fresh
-    store.writeCheckpoint(runId, released)
-  })
+  store.withRunLock(runId, () => releaseLockedLease(store, runId, hostPid))
+}
+
+export function releaseDagRunLeaseAsync(
+  store: Pick<DagFileStore, "withAsyncJournalLock" | "readCheckpoint" | "writeCheckpoint">,
+  runId: DagRunId,
+  hostPid: number,
+): void | Promise<void> {
+  return store.withAsyncJournalLock(runId, () => releaseLockedLease(store, runId, hostPid))
+}
+
+function releaseLockedLease(
+  store: Pick<LeaseStore, "readCheckpoint" | "writeCheckpoint">,
+  runId: DagRunId,
+  hostPid: number,
+): void {
+  const fresh = store.readCheckpoint<LeasedRecord>(runId)
+  if (fresh === null || fresh.leaseHolderPid !== hostPid) return
+  const { leaseHolderPid: _leaseHolderPid, previousLeaseHolderPid: _previousLeaseHolderPid, ...released } = fresh
+  store.writeCheckpoint(runId, released)
 }
 
 /**

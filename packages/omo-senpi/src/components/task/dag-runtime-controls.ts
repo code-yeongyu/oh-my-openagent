@@ -108,7 +108,9 @@ export function createDagRuntimeControls(ports: {
         current.pause?.reason === "user_stop" ? { abandon: () => undefined } : acquireReentryLease(options, runId)
       try {
         const holder = foreignHolderOf(options)
-        const amended = await coreManager.amend({ runId, definition, parentSessionId: sessionId, holder })
+        const amended = await schedulerOptions.store.withAsyncJournalAndSessionLock(runId, sessionId, () =>
+          coreManager.amend({ runId, definition, parentSessionId: sessionId, holder }),
+        )
         clearAdmissionLatch(runId)
         schedulers.delete(runId)
         if (amended.pause?.reason !== "user_stop")
@@ -121,10 +123,12 @@ export function createDagRuntimeControls(ports: {
     })
 
   const guide = (runId: DagRunId, command: PausedDagGuideCommand) =>
-    reserved(runId, "guidance", () => {
-      const record = coreManager.record(runId, ports.sessionId())
-      return applyPausedDagGuidance({ ...schedulerOptions, initialRecord: record }, runId, command)
-    })
+    reserved(runId, "guidance", () =>
+      schedulerOptions.store.withAsyncJournalLock(runId, () => {
+        const record = coreManager.record(runId, ports.sessionId())
+        return applyPausedDagGuidance({ ...schedulerOptions, initialRecord: record }, runId, command)
+      }),
+    )
 
   const pausedNodeCancel = createPausedNodeCancel(
     (runId) => ({ ...schedulerOptions, initialRecord: coreManager.record(runId, ports.sessionId()) }),

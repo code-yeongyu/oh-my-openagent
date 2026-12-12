@@ -5,6 +5,7 @@
 // timed out RED on origin/dev: the strict wave barrier held lane-b behind lane-c for as long as
 // lane-c ran (production: hours).
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { rmSync, writeFileSync } from "node:fs"
 
 import type { ManagerStartSpec } from "../manager/types"
 import { dagNodeTransitionedEvent } from "./events"
@@ -39,6 +40,38 @@ setDefaultTimeout(process.platform === "win32" ? 60_000 : 20_000)
 afterEach(cleanupTempProjects)
 
 describe("DAG scheduler dependency-frontier admission", () => {
+  test("#given a live journal lock #when a scheduler starts #then an unrelated timer runs before admission", async () => {
+    // given
+    let time = 0
+    const store = createDagFileStore(ownedTaskState(tempProject()), { now: () => (time += 1_000) })
+    const manager = new FrontierFakeManager()
+    const { scheduler, events } = frontierFixture(definition([node("work")]), manager, { store })
+    const started = manager.whenStarted("work")
+    const lock = store.paths.journalLock?.(runId) ?? store.paths.runLock(runId)
+    writeFileSync(lock, JSON.stringify({ hostPid: process.pid, token: "live-holder" }))
+
+    // when
+    let timerFired = false
+    const timer = setTimeout(() => {
+      timerFired = true
+      rmSync(lock)
+    }, 0)
+    try {
+      const running = scheduler.run()
+      await Promise.race([started, running])
+      expect(timerFired).toBe(true)
+      manager.complete("work")
+      expect((await running).status).toBe("completed")
+    } finally {
+      clearTimeout(timer)
+    }
+
+    // then
+    const seqs = events().map((event) => event.seq)
+    expect(seqs).toEqual(seqs.map((_seq, index) => index + 1))
+    expect(events()[0]?.type).toBe("dag.run.started")
+  })
+
   test("#given a dependent whose dependsOn completed #when an unrelated sibling keeps running #then the dependent is admitted at once (dag_530ad299)", async () => {
     // given - the incident shape: lane-a and lane-c share wave 0; lane-b depends ONLY on lane-a.
     const manager = new FrontierFakeManager()

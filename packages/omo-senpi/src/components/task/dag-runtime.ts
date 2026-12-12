@@ -280,7 +280,8 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       const result = await coreManager.start(params)
       // A reused run left `running` by a scheduler this runtime does not hold is recovery's: the
       // claim takes it only when its lease holder is gone.
-      if (!ensureScheduled(result.snapshot.runId, params.parentSessionId))
+      const scheduled = ensureScheduled(result.snapshot.runId, params.parentSessionId)
+      if (!(scheduled instanceof Promise ? await scheduled : scheduled))
         await sweeps.recover({ sessionId: params.parentSessionId })
       return result
     },
@@ -487,8 +488,11 @@ export function createDagRuntime(deps: DagRuntimeDeps): DagRuntime {
       }
     },
     // A run recovery left to a live holder stays `running` and unheld here, which ensureScheduled refuses.
-    afterSweep: (sessionId) => {
-      for (const run of manager.list(sessionId)) ensureScheduled(run.runId, sessionId)
+    afterSweep: async (sessionId) => {
+      for (const run of manager.list(sessionId)) {
+        const scheduled = ensureScheduled(run.runId, sessionId)
+        if (scheduled instanceof Promise) await scheduled
+      }
     },
     activeSessionId: () => activeSessionId,
     onRecovered: () => mutationListener(),

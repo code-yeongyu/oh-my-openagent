@@ -38,12 +38,14 @@ export function reconcileCompletedNode(recovery: CompletedNodeRecovery, node: Da
   const stored = readDagNodeResultContents({ store: recovery.store, runId: record.runId, nodeId: node.id })
   const task = node.taskId === undefined ? undefined : recovery.taskManager.get(node.taskId)
   if (task === undefined || !endedUnfoldedResumedRun(task, record.runId, node.id, stored)) {
-    return reuseCompletedNode(recovery, node)
+    return recovery.journal.transact(() => reuseCompletedNode(recovery, node))
   }
   const resolving = resolveRecoveredNodeTask(recovery.taskManager, record, node, recovery.staleLive)
   if (resolving instanceof Promise)
-    return resolving.then((resolved) => reopenThroughGate(recovery, node, task, resolved))
-  return reopenThroughGate(recovery, node, task, resolving)
+    return resolving.then((resolved) =>
+      recovery.journal.transact(() => reopenThroughGate(recovery, node, task, resolved)),
+    )
+  return recovery.journal.transact(() => reopenThroughGate(recovery, node, task, resolving))
 }
 
 function reopenThroughGate(
