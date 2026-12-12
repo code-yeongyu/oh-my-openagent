@@ -159,6 +159,35 @@ describe("memory identity runtime", () => {
     await runtime.reconcile()
   })
 
+  test("#given a held reflection-scheduler lock #when a pass beside the turn reconciles #then it waits for the lock while the default pass defers (#12355)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "omo-reconcile-flight-"))
+    roots.push(root)
+    const identity = createMemoryIdentityContext({
+      identity: "agent-test",
+      identityPaths: buildIdentityPaths(root, "agent-test"),
+      binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+    })
+    const runtime = createIdentityRuntime(identity, {
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      resolveModelRegistry: () => undefined,
+    })
+    const probe = spyOn(runtime.store, "readState")
+    try {
+      await runtime.reconcile()
+      const deferred = probe.mock.calls.map(([lockOptions]) => lockOptions?.waitTimeoutMs)
+      probe.mockClear()
+      await runtime.reconcile(undefined, { onContention: "wait" })
+      const waited = probe.mock.calls.map(([lockOptions]) => lockOptions?.waitTimeoutMs)
+
+      expect(deferred.length).toBeGreaterThan(0)
+      expect(deferred.every((timeout) => timeout === 0)).toBe(true)
+      expect(waited).toEqual(deferred.map(() => undefined))
+    } finally {
+      probe.mockRestore()
+    }
+  })
+
   test.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
     "#given an unresolved reflection child command #when the real lazy sandbox is constructed #then the unsandboxed escape reaches the injected logger",
     async () => {

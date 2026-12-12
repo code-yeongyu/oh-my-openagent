@@ -42,13 +42,23 @@ export interface MemoryIdentityRuntimeDeps {
   readonly resolveAgentDir?: () => string
 }
 
+/**
+ * How one reconcile pass meets a held reflection-scheduler lock. `defer` (the default) skips what the lock guards, so
+ * a pass on a turn's budget never waits on another holder; `wait` takes the lock's bounded wait instead, for a pass
+ * that runs beside the turn and would otherwise lose to the settle's own short reads (#12355).
+ */
+export interface MemoryReconcileOptions {
+  readonly waitPolicy?: "deadline" | "none"
+  readonly onContention?: "defer" | "wait"
+}
+
 export interface MemoryIdentityRuntime {
   readonly identity: MemoryIdentityContext
   readonly store: ReflectionReservationStore
   readonly reservationPort: ReflectionReservationPort
   readonly runner: SenpiSubprocessRunner
   launch(run: ReservedRun): Promise<void>
-  reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void>
+  reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
@@ -188,7 +198,7 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void> {
+    async reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void> {
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options?.waitPolicy === "none") {
         await reconcileReflectionRuns({
@@ -206,7 +216,7 @@ export function createIdentityRuntime(
       // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
       // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
       // never fail it. Never clear the flight on timeout alone: a committed transition may still
-      // be finishing.
+      // be finishing. The caller that opens a flight decides how it meets a held scheduler lock; a joiner shares it.
       const startFlight = (owner: AbortSignal | undefined) => {
         const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
           signal: owner,
@@ -216,7 +226,7 @@ export function createIdentityRuntime(
           identity: asMemoryIdentity(identity),
           reservation: store,
           launch,
-          deferOnSchedulerContention: true,
+          deferOnSchedulerContention: options?.onContention !== "wait",
           ...(owner === undefined ? {} : { signal: owner }),
         })
           .then(() => undefined)
