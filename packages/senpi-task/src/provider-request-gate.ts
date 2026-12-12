@@ -30,17 +30,6 @@ class DelegationRefusedEngineCannotEnforce extends Error {
   }
 }
 
-/** `task.allowedProviders` is set, but the launch would not record the child's spawn ancestry its gate keys on. */
-class DelegationRefusedAncestryUnrecorded extends Error {
-  constructor(detail: string) {
-    super(
-      `task.allowedProviders is set in omo.json, but ${detail}, so the child's provider gate could not tell it is a ` +
-        "delegated task. The child is not started; upgrade senpi or remove task.allowedProviders.",
-    )
-    this.name = "DelegationRefusedAncestryUnrecorded"
-  }
-}
-
 /** The running engine's answer, read from the barrel this process already loaded. */
 function engineRefusesProviderRequests(): boolean {
   const engine = loadedSenpiBarrel()
@@ -61,12 +50,6 @@ export async function refuseChildWhenEngineCannotEnforce(
   if ((engineRefuses ?? engineRefusesProviderRequests)()) return
   const refusal = new DelegationRefusedEngineCannotEnforce()
   throw new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
-}
-
-/** A launch with `task.allowedProviders` set that would drop the child's spawn ancestry; `detail` names why. */
-export function ancestryUnrecordedRefusal(detail: string): RunnerError {
-  const refusal = new DelegationRefusedAncestryUnrecorded(detail)
-  return new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
 }
 
 /**

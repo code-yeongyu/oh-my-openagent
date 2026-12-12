@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
 import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
-import { ancestryUnrecordedRefusal } from "../../provider-request-gate"
+import { ancestryUnrecordedRefusal } from "../ancestry-refusal"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
 import { personaArgs } from "./persona-args"
 import {
