@@ -25,8 +25,11 @@ export function designatedFallbackProfile(model: string, fallbackModels: readonl
     .map((selector) => splitModelDecorators(selector).base)
     .filter((base) => base !== model)
     .map((base) => [base, []] as const)
+  const modelFallback = fallbackModels.length > 0
   return {
-    modelFallback: fallbackModels.length > 0,
+    modelFallback,
     fallbackChains: { ...Object.fromEntries(tombstones), [model]: [...fallbackModels] },
+    // Every rung is designated by the caller, so a model the route does not serve hops to the next one (#10832).
+    ...(modelFallback ? { modelConfigFallback: true } : {}),
   }
 }

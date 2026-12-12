@@ -69,6 +69,20 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     expect(record.failure_kind).toBe("model_chain_exhausted")
   }, 60_000)
 
+  test("#given a gateway that answers 400 unknown provider for the first model #when the turn fails #then the child completes on the next designated model (#10832)", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      runner,
+      category: "deep-low",
+      chain: [primary, second],
+      scripts: { [primary]: ["unknownProvider"] },
+    })
+
+    // then
+    expect(calledModels(world)).toEqual([primary, second])
+    expect(record.status).toBe("completed")
+  }, 60_000)
+
   test("#given a two-model chain whose first model is spent #when the second works #then the child completes on the second and calls nothing else", async () => {
     // given / when
     const { record, world } = await runCategoryChild({

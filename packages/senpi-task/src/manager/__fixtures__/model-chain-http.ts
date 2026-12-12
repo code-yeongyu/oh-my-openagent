@@ -26,6 +26,7 @@ const ERRORS = {
     type: "invalid_request_error",
   },
   auth: { status: 401, message: "Unauthorized - invalid api key", type: "authentication_error" },
+  unknownProvider: { status: 400, message: "unknown provider for model gpt-5.6-sol", type: "invalid_request_error" },
 } as const
 
 /**
