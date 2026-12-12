@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
-import { ENDPOINT_LIST_TIMEOUT_MS } from "./live-surface"
+import { ENDPOINT_LIST_TIMEOUT_MS } from "./live-surface-listing"
 import { publishedWorld } from "./published-endpoint-fixture"
 import { createThreadSdk } from "./sdk"
 import { useTestTimeout } from "../../../../../test-support/test-deadline"

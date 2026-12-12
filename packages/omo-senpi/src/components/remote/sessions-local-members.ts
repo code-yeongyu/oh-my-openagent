@@ -1,5 +1,5 @@
 import { interruptOver } from "../thread/control/interrupt"
-import type { ThreadSocketConnect } from "../thread/live-surface"
+import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { createLocalControl } from "../thread/control/local-control"
 import type { SessionControl } from "../thread/control/port"
 import type { ThreadCloseOptions, ThreadHost, ThreadHostSession, ThreadSessionPort } from "../thread/tools/ports"

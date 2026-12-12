@@ -4,12 +4,9 @@
 import { describe, expect, test } from "bun:test"
 import { resolve } from "node:path"
 
-import {
-  createLiveThreadSurface,
-  HOST_ENDPOINTS_CACHE_TTL_MS,
-  HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS,
-  type HostEndpointReport,
-} from "./live-surface"
+import { createLiveThreadSurface } from "./live-surface"
+import { HOST_ENDPOINTS_CACHE_TTL_MS, HOST_ENDPOINTS_ENUMERATION_DEADLINE_MS } from "./live-surface-enumeration"
+import type { HostEndpointReport } from "./live-surface-host-status"
 
 const SLOW_ENUMERATION_MS = HOST_ENDPOINTS_CACHE_TTL_MS + 1_000
 

@@ -1,5 +1,5 @@
 import { createConnection } from "node:net"
-import type { ThreadSocketConnect } from "../thread/live-surface"
+import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { AddressBookHost } from "../thread/address-book"
 import type { ThreadHost, ThreadHostSession } from "../thread/tools/ports"
 import { handleOf } from "./seams"
