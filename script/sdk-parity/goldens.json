@@ -824,5 +824,15 @@
         }
       }
     }
+  },
+  "deviceService.status/env-without-home": {
+    "answer": {
+      "kind": "ok",
+      "value": {
+        "state": "not_running",
+        "connected": false,
+        "device": null
+      }
+    }
   }
 }
