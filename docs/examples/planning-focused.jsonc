@@ -44,9 +44,8 @@
     // Architecture consult lane: task(category: "architect")
     "architect": { "model": "anthropic/claude-fable-5-2", "reasoning": "xhigh" },
 
-    // Deep research and analysis: the default lane, then the escalation lane
-    "deep-low": { "model": "openai/gpt-6.2-sol", "reasoning": "medium" },
-    "deep-high": { "model": "openai/gpt-6.2-astra", "reasoning": "high" },
+    // Deep research and analysis
+    "deep": { "model": "openai/gpt-6.2-astra", "reasoning": "medium" },
 
     // Strategic reasoning
     "ultrabrain": { "model": "openai/gpt-6.2-astra", "reasoning": "max" },
