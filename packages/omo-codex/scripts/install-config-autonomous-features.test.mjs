@@ -6,8 +6,10 @@ import test from "node:test"
 
 import { updateCodexConfig } from "./install-dist/install-local.mjs"
 
-const ALWAYS_ON_FEATURES = ["plugins", "plugin_hooks", "multi_agent"]
+const ALWAYS_ON_FEATURES = ["plugins", "plugin_hooks"]
 const AUTONOMOUS_PERMISSION_FEATURES = ["unified_exec", "goals"]
+// The generated bundle drops Codex's deprecated, default-on `multi_agent` key whatever its value (#16429).
+const DEPRECATED_MULTI_AGENT_KEY = /^\s*multi_agent\s*=/m
 
 test("#given autonomous permissions requested #when script installer updates config #then enables Codex autonomy feature flags", async () => {
   // given
@@ -39,6 +41,7 @@ test("#given autonomous permissions requested #when script installer updates con
   // then
   const content = await readFile(configPath, "utf8")
   assert.doesNotMatch(content, /^\s*network_access\s*=/m)
+  assert.doesNotMatch(content, DEPRECATED_MULTI_AGENT_KEY)
   for (const featureName of ALWAYS_ON_FEATURES) {
     assert.match(content, new RegExp(`${featureName} = true`))
   }
@@ -77,6 +80,7 @@ test("#given autonomous permissions disabled #when script installer updates conf
   // then
   const content = await readFile(configPath, "utf8")
   assert.match(content, /network_access = "disabled"/)
+  assert.doesNotMatch(content, DEPRECATED_MULTI_AGENT_KEY)
   for (const featureName of ALWAYS_ON_FEATURES) {
     assert.match(content, new RegExp(`${featureName} = true`))
   }
