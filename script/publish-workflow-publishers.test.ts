@@ -18,6 +18,7 @@ describe("publish workflow publisher detector", () => {
     ["npm publish", run("npm publish --access public --provenance")],
     ["an npm dist-tag write", run('npm dist-tag add --userconfig "$NPMRC" "omo-ai@$V" beta')],
     ["the checked dist-tag move", run("bash .github/scripts/npm-dist-tag-move.sh")],
+    ["the retried npm publish", run("release_npm_publish --access public --provenance --tag latest")],
     ["a GitHub release create", run('gh release create "v${VERSION}" --title "v${VERSION}" --notes-file n.md')],
     ["a GitHub release asset upload", run('gh release upload "v${VERSION}" dist/* \\\n  --clobber')],
     ["a GitHub release delete", run("gh release delete next --yes 2>/dev/null || true")],
