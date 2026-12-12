@@ -87,21 +87,21 @@ describe("omo.modelRouting.resolve", () => {
     expect(MODEL_ROUTING_RESOLVE_RPC_METHOD).toBe("omo.modelRouting.resolve")
   })
 
-  test("#given a project config with a category override and the retired deep key #when asked #then rows come from that project's merged config", async () => {
+  test("#given a project config with a category override and a retired split key #when asked #then rows come from that project's merged config", async () => {
     const { home, cwd } = project(`{
-      // the retired name loads as deep-low
-      "categories": { "quick": { "model": "user-lab/second-model" }, "deep": { "model": "user-lab/second-model" } }
+      // the retired name loads as deep
+      "categories": { "quick": { "model": "user-lab/second-model" }, "deep-high": { "model": "user-lab/second-model" } }
     }`)
     const rows = rowsOf(await ask(deps(home, cwd)))
     expect(rows.find((row) => row.kind === "category" && row.name === "quick")).toMatchObject({
       effective: "user-lab/second-model",
       source: "override",
     })
-    expect(rows.find((row) => row.kind === "category" && row.name === "deep-low")).toMatchObject({
+    expect(rows.find((row) => row.kind === "category" && row.name === "deep")).toMatchObject({
       effective: "user-lab/second-model",
       source: "override",
     })
-    expect(rows.some((row) => row.name === "deep")).toBe(false)
+    expect(rows.some((row) => row.name === "deep-high" || row.name === "deep-low")).toBe(false)
     expect(rows.some((row) => row.kind === "agent")).toBe(true)
   })
 
