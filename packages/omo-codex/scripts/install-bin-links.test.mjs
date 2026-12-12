@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { chmod, lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import test from "node:test"
 
 import { linkCachedPluginBins, linkRootRuntimeBin } from "./install-dist/install-local.mjs"
@@ -25,12 +25,27 @@ async function writeRuntimeWrapperFixture({ withNodeCli = false } = {}) {
     )
   }
   await mkdir(homeDir, { recursive: true })
+  // Only node goes on the wrapper's PATH: node's own directory can also hold a bun (for example /usr/local/bin).
+  const nodeBinDir = join(root, "node-bin")
+  await mkdir(nodeBinDir, { recursive: true })
+  if (process.platform !== "win32") await symlink(process.execPath, join(nodeBinDir, "node"))
   const link = await linkRootRuntimeBin({ binDir, codexHome, repoRoot, platform: "linux" })
-  return { binDir, codexHome, homeDir, link, repoRoot }
+  return { binDir, codexHome, homeDir, link, nodeBinDir, repoRoot, root }
 }
 
-function runtimeWrapperEnv(homeDir) {
-  return { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: homeDir }
+const HOST_BUN_CANDIDATES = " /opt/homebrew/bin/bun /usr/local/bin/bun;"
+
+// The wrapper also probes fixed host paths after PATH and $HOME/.bun/bin. A test that needs bun to be absent
+// everywhere points those two candidates at missing paths inside its temp root, so a host bun cannot answer.
+async function withoutHostBunCandidates(link, root) {
+  const wrapper = await readFile(link.path, "utf8")
+  assert.equal(wrapper.split(HOST_BUN_CANDIDATES).length, 2, "wrapper bun candidate list changed")
+  const missing = ["opt-homebrew-bin-bun", "usr-local-bin-bun"].map((name) => join(root, "missing", name))
+  await writeFile(link.path, wrapper.replace(HOST_BUN_CANDIDATES, ` ${missing.join(" ")};`))
+}
+
+function runtimeWrapperEnv({ homeDir, nodeBinDir }) {
+  return { PATH: `${nodeBinDir}:/usr/bin:/bin`, HOME: homeDir }
 }
 
 test("#given the generated installer #when linking the root runtime #then writes only the canonical wrapper with marker and edition exports", async () => {
@@ -98,7 +113,8 @@ test("#given bun absent from PATH but present in ~/.bun/bin #when running the om
 
 test("#given bun absent everywhere #when running the omo runtime wrapper #then fails with an actionable install hint", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link } = await writeRuntimeWrapperFixture()
+  const { homeDir, link, root } = await writeRuntimeWrapperFixture()
+  await withoutHostBunCandidates(link, root)
 
   const result = spawnSync(link.path, ["--version"], {
     encoding: "utf8",
@@ -112,11 +128,12 @@ test("#given bun absent everywhere #when running the omo runtime wrapper #then f
 
 test("#given OMO_RUNTIME=node and a node CLI bundle #when running the omo runtime wrapper #then executes the node CLI", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link } = await writeRuntimeWrapperFixture({ withNodeCli: true })
+  const fixture = await writeRuntimeWrapperFixture({ withNodeCli: true })
+  const { link } = fixture
 
   const result = spawnSync(link.path, ["--help"], {
     encoding: "utf8",
-    env: { ...runtimeWrapperEnv(homeDir), OMO_RUNTIME: "node" },
+    env: { ...runtimeWrapperEnv(fixture), OMO_RUNTIME: "node" },
   })
 
   assert.equal(result.status, 0, result.stderr)
@@ -125,11 +142,13 @@ test("#given OMO_RUNTIME=node and a node CLI bundle #when running the omo runtim
 
 test("#given bun absent everywhere and a node CLI bundle #when running the omo runtime wrapper #then falls back to node", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link } = await writeRuntimeWrapperFixture({ withNodeCli: true })
+  const fixture = await writeRuntimeWrapperFixture({ withNodeCli: true })
+  const { link } = fixture
+  await withoutHostBunCandidates(link, fixture.root)
 
   const result = spawnSync(link.path, ["--version"], {
     encoding: "utf8",
-    env: runtimeWrapperEnv(homeDir),
+    env: runtimeWrapperEnv(fixture),
   })
 
   assert.equal(result.status, 0, result.stderr)
@@ -138,11 +157,13 @@ test("#given bun absent everywhere and a node CLI bundle #when running the omo r
 
 test("#given bun absent and no node CLI bundle #when running the omo runtime wrapper #then the error names both runtimes", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link } = await writeRuntimeWrapperFixture()
+  const fixture = await writeRuntimeWrapperFixture()
+  const { link } = fixture
+  await withoutHostBunCandidates(link, fixture.root)
 
   const result = spawnSync(link.path, ["--version"], {
     encoding: "utf8",
-    env: runtimeWrapperEnv(homeDir),
+    env: runtimeWrapperEnv(fixture),
   })
 
   assert.equal(result.status, 127)
