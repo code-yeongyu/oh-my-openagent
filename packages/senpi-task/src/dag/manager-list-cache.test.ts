@@ -123,3 +123,32 @@ test("list() drops a run whose checkpoint was pruned from the directory", async 
   expect(rows.map((row) => row.runId)).toEqual([kept])
   expect(counting.reads()).toBe(0)
 })
+
+test("list() keeps expired checkpoints on disk and serves them from cache until reclaimed", async () => {
+  const base = createDagFileStore(ownedTaskState(tempProject()))
+  const counting = countingStore(base)
+  let now = Date.parse("2026-10-01T00:00:00.000Z")
+  const dag = createDagManager({ store: counting.store, now: () => now })
+  const ids = [...(await seedRuns(dag, parentSessionId, 4)), ...(await seedRuns(dag, "foreign-session", 6))]
+  for (const id of ids) {
+    const record = base.readCheckpoint<DagRunRecordV1>(id)
+    if (record === null) throw new Error("missing checkpoint")
+    base.writeCheckpoint(id, { ...record, status: "completed", completedAt: new Date(now).toISOString() })
+  }
+  expect(dag.list(parentSessionId)).toHaveLength(4)
+  counting.reset()
+  expect(dag.list(parentSessionId)).toHaveLength(4)
+  expect(counting.reads()).toBe(0)
+  now += 8 * 24 * 60 * 60 * 1000
+  for (let listing = 0; listing < 3; listing += 1) expect(dag.list(parentSessionId)).toHaveLength(4)
+  expect(counting.reads()).toBe(0)
+  for (const id of ids) expect(fs.existsSync(base.paths.run(id))).toBe(true)
+  const reopened = createDagManager({ store: counting.store, now: () => now })
+  expect(reopened.list(parentSessionId)).toHaveLength(4)
+  expect(counting.reads()).toBe(ids.length)
+  counting.reset()
+  for (let listing = 0; listing < 3; listing += 1) expect(reopened.list(parentSessionId)).toHaveLength(4)
+  expect(counting.reads()).toBe(0)
+  expect(base.pruneExpired(now)).toHaveLength(10)
+  expect(dag.list(parentSessionId)).toHaveLength(0)
+})

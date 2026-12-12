@@ -4,10 +4,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { loadOmoConfig } from "@oh-my-opencode/omo-config-core"
-import { createDagFileStore, type DagRunId } from "@oh-my-opencode/senpi-task/dag"
+import { createDagFileStore, createDagManager, type DagRunId } from "@oh-my-opencode/senpi-task/dag"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createDagRuntime } from "./dag-runtime"
+import { scheduleDagRetentionSweep, type DagRetentionSweepOptions } from "./dag-retention-sweep"
+import { createDagStatusUi } from "./dag-status-ui"
 import { composeTaskEngine } from "./engine"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
@@ -78,7 +80,7 @@ function seedRun(
   }
 }
 
-function buildRuntime(cwd: string, retentionSweep?: { readonly schedule?: (sweep: () => void) => void }) {
+function buildRuntime(cwd: string, retentionSweep?: DagRetentionSweepOptions) {
   const pi = fakePi()
   const engine = composeTaskEngine({
     pi,
@@ -104,6 +106,89 @@ async function waitUntilGone(path: string, budgetMs = remainingTestTime()): Prom
 }
 
 describe("DAG retention sweep runs from the production runtime", () => {
+  test("#given a long-lived runtime #when the interval fires #then later history is reclaimed until disposal", () => {
+    const cwd = tempProject()
+    let tick: (() => void) | undefined
+    const runtime = buildRuntime(cwd, {
+      schedule: (sweep) => sweep(),
+      repeat: (sweep) => {
+        tick = sweep
+        return () => {
+          tick = undefined
+        }
+      },
+    })
+    try {
+      for (const id of ["later-a", "later-b"]) {
+        const expired = seedRun(cwd, id as DagRunId, { status: "failed", terminalAt: "2000-01-01T00:00:00Z" })
+        tick?.()
+        expect(fs.existsSync(expired.checkpoint)).toBe(false)
+      }
+    } finally {
+      runtime.dispose()
+    }
+    expect(tick).toBeUndefined()
+  })
+
+  test("#given EBUSY during retention #when the widget refreshes #then readable runs remain listed and refresh re-arms", async () => {
+    const cwd = tempProject()
+    const store = {
+      ...createDagFileStore({ project_dir: cwd }),
+      pruneExpired: () => {
+        throw Object.assign(new Error("EBUSY"), { code: "EBUSY" })
+      },
+    }
+    const dag = createDagManager({ store })
+    const { snapshot } = await dag.start({
+      parentSessionId: "parent-session",
+      rootSessionId: "parent-session",
+      definition: { key: "live", name: "live", nodes: [{ id: "a", prompt: "work", category: "quick" }] },
+    })
+    const warnings: string[] = []
+    const logger = { ...silentLogger(), warn: (message: string) => warnings.push(message) }
+    let refresh: (() => void) | undefined
+    const widget = createDagStatusUi({
+      manager: { list: dag.list, snapshot: (id, session) => dag.snapshot(id as DagRunId, session) },
+      runtime: {
+        mode: () => "tui",
+        sessionId: () => "parent-session",
+        ui: () => ({
+          setWidget() {},
+          setStatus() {},
+          notify() {},
+          select: async () => undefined,
+          confirm: async () => false,
+        }),
+      },
+      timers: {
+        set: (callback) => {
+          refresh = callback
+          return 1
+        },
+        clear: () => {
+          refresh = undefined
+        },
+      },
+      logger,
+    })
+    const stop = scheduleDagRetentionSweep(store, { logger, retentionSweep: { schedule: (sweep) => sweep() } })
+    try {
+      widget.syncNow()
+      const first = refresh
+      expect(first).toBeDefined()
+      const expiredId = "late-expired" as DagRunId
+      seedRun(cwd, expiredId, { status: "failed", terminalAt: "2000-01-01T00:00:00Z" })
+      refresh = undefined
+      first?.()
+      expect(refresh).toBeDefined()
+      expect(dag.list("parent-session").map((row) => row.runId)).toEqual([snapshot.runId, expiredId])
+      expect(warnings).toEqual(["DAG retention sweep failed: EBUSY"])
+    } finally {
+      widget.dispose()
+      stop?.()
+    }
+  })
+
   test("#given a terminal run older than retention_days #when the task runtime is constructed #then its checkpoint, event log and results are reclaimed", async () => {
     // given
     const cwd = tempProject()

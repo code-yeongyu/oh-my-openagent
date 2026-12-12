@@ -7,6 +7,10 @@ type EnsuredHost = Awaited<ReturnType<TaskDaemonHostPort["ensureHost"]>>
 
 const reportedSockets = new Set<string>()
 
+export function forgetOwnerClaimRefusal(socket: string): void {
+  reportedSockets.delete(socket)
+}
+
 /**
  * Ensures the host with an `owner: "caller"` claim, and attaches without one when senpi refuses the
  * claim on a host that is already running: one started by an engine before owner lifetimes, or one

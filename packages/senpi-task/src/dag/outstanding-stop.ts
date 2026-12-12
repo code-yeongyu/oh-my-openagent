@@ -3,7 +3,6 @@ import { ownedClaims } from "../manager/owned-claims"
 import type { TaskRecord } from "../state"
 import type { DagRunRecordV1 } from "./manager"
 import { liveRunChildren, stopRunChildren } from "./run-children-stop"
-import type { DagFileStore } from "./store"
 import { TERMINAL_DAG_RUN_STATUSES, type DagNode, type DagRunSnapshot } from "./types"
 
 export type DagOwnedTaskReader = Pick<TaskManager, "findOwnedTasks" | "selfResumeStopPending">
@@ -20,7 +19,7 @@ type RunNodes = readonly Pick<DagNode, "state" | "taskId">[]
  * Nothing new is stored; both halves are durable (the run checkpoint and the task records), so a fresh
  * manager after a restart reads the same answer. Every surface - snapshot, wait, list, amend and
  * re-entry - asks here, and a repeated cancel is what clears it. `nodes` is read only when a live child
- * exists, so a list over cached summaries reads a checkpoint only for a run that may owe a stop.
+ * exists; listings cache the active node references with the summary.
  */
 export function outstandingRunStop(
   tasks: DagOwnedTaskReader | undefined,
@@ -37,15 +36,6 @@ export function outstandingRunStop(
   )
   const liveTaskIds = live.filter((taskId) => !running.has(taskId))
   return liveTaskIds.length === 0 ? undefined : { liveTaskIds }
-}
-
-/** The list's form: a cached summary carries no nodes, so they are read from the checkpoint on demand. */
-export function summaryOutstandingStop(
-  tasks: DagOwnedTaskReader | undefined,
-  store: Pick<DagFileStore, "readCheckpoint">,
-  summary: Pick<DagRunRecordV1, "runId" | "status">,
-): DagOutstandingStop | undefined {
-  return outstandingRunStop(tasks, summary, () => store.readCheckpoint<DagRunRecordV1>(summary.runId)?.nodes)
 }
 
 export function withOutstandingStop(
