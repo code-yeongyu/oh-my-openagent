@@ -167,16 +167,23 @@ export function classifyCiMode({
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
 
+  const runHeavy = classificationEvent === "push" || !webOnly
+  const fullMatrix =
+    platformRun ||
+    (classificationEvent === "push"
+      ? !(eventName === "push" && ref === "refs/heads/dev")
+      : !diffAvailable ||
+        changedPaths.some((path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile)))
+  // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
+  // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
+  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
+
   return {
     generatedReleasePush,
     webOnly,
-    runHeavy: classificationEvent === "push" || !webOnly,
-    fullMatrix:
-      platformRun ||
-      (classificationEvent === "push"
-        ? !(eventName === "push" && ref === "refs/heads/dev")
-        : !diffAvailable ||
-          changedPaths.some((path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile))),
+    runHeavy,
+    runTests,
+    fullMatrix,
     runtimeTouching,
   }
 }

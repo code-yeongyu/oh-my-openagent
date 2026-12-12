@@ -69,6 +69,40 @@ describe("#given B's Linux failure deferred while its ancestor A was running", (
     expect(calls.comments.map(([pr]) => pr)).toEqual([1])
   })
 
+  test("#when a superseded commit has only a light ci.yml success #then the platform chain does not treat it as green", () => {
+    // dev newest first: C (platform red), B (light ci.yml green, platform superseded), G (platform green)
+    const { git, github, calls } = fakes({
+      history: [merge("c", 3), merge("b", 2), merge("g", 1)],
+      runs: [run("c", "success"), run("b", "success"), run("g", "success")],
+      platformRuns: [run("c", "failure"), run("b", "cancelled"), run("g", "success")],
+    })
+    const outcomes = reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github })
+    // The platform range runs from G to C and holds B: the newest merge, C, is named, and B is listed as not tested alone.
+    expect(outcomes).toContainEqual(expect.objectContaining({ action: "opened", culprit: sha("c") }))
+    expect(calls.comments[0]?.[1]).toContain("#2")
+  })
+
+  test("#when the ci.yml chain names a culprit #then the revert says green there means the light set, not tests", () => {
+    const { git, github, calls } = fakes({
+      history,
+      runs: [run("b", "failure"), run("a", "success"), run("g", "success")],
+    })
+    reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github })
+    const note = calls.comments[0]?.[1] ?? ""
+    expect(note).toContain("ci.yml's light set (Lint ratchet, typecheck, build)")
+    expect(note).toContain("no Linux tests ran")
+  })
+
+  test("#when the platform chain names a culprit #then the revert says green there means every leg", () => {
+    const { git, github, calls } = fakes({
+      history,
+      runs: [run("b", "success"), run("a", "success"), run("g", "success")],
+      platformRuns: [run("b", "failure"), run("g", "success")],
+    })
+    reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github })
+    expect(calls.comments[0]?.[1]).toContain("ci-platform.yml's full run (every leg, Linux tests, macOS and Windows)")
+  })
+
   test("#when no dev head is red #then it touches nothing", () => {
     const { git, github, calls } = fakes({ history, runs: [run("b", "success"), run("a", "success")] })
     expect(

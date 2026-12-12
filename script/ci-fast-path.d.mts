@@ -3,6 +3,8 @@ export type CiMode = {
   readonly webOnly: boolean
   readonly runHeavy: boolean
   readonly fullMatrix: boolean
+  /** The Linux test jobs run: false on a light dev push (#16412) and a web-only pull request. */
+  readonly runTests: boolean
   readonly runtimeTouching: boolean
 }
 
