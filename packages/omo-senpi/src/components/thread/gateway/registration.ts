@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { endpointKindOf } from "../endpoint-registry"
+import { tuiTurnPublisher } from "../tui-turn"
+import { endpointKindOf, isTuiControlSocket } from "../endpoint-registry"
 import {
   toSessionControlDrainResult,
   type AdmitExternalMessageInput,
@@ -76,6 +77,7 @@ export function sessionControlOf(pi: unknown): SessionControlActionsPort | undef
 }
 
 export type ControlSession = {
+  readonly cwd?: string
   readonly durableId: string
   readonly sessionPath: () => string | null
   readonly isIdle: () => boolean
@@ -85,7 +87,12 @@ export type ControlSession = {
 
 export function controlSessionOf(eventCtx: unknown): ControlSession | undefined {
   if (typeof eventCtx !== "object" || eventCtx === null) return undefined
-  const context = eventCtx as { readonly sessionManager?: unknown; readonly isIdle?: unknown; readonly ui?: unknown }
+  const context = eventCtx as {
+    readonly sessionManager?: unknown
+    readonly isIdle?: unknown
+    readonly ui?: unknown
+    readonly cwd?: unknown
+  }
   const manager = context.sessionManager as
     { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
   if (typeof manager?.getSessionId !== "function") return undefined
@@ -97,6 +104,7 @@ export function controlSessionOf(eventCtx: unknown): ControlSession | undefined 
   const notify = typeof ui?.notify === "function" ? (ui.notify as (message: string, type?: string) => void) : undefined
   return {
     ...(notify === undefined ? {} : { notify: (text: string) => notify.call(ui, text, "info") }),
+    ...(typeof context.cwd === "string" ? { cwd: context.cwd } : {}),
     durableId,
     sessionPath: () => {
       if (typeof getFile !== "function") return null
@@ -158,6 +166,8 @@ export type ControlEndpointRegistrant = {
    * during this run is promised an id above it, and the engine learns every id already promised.
    */
   readonly noteTurnStarted: () => void
+  readonly noteTurnStarting: () => void
+  readonly noteTurnSettled: () => void
   /** Disposes the registration first - senpi's clean exit asks `isSessionReferenced` then - and the store last. */
   readonly stop: () => Promise<void>
   readonly currentDrain: () => InboxDrain | undefined
@@ -179,6 +189,7 @@ function drainEvent(event: SenpiWakeEvent): DrainWakeEvent {
 }
 
 type Active = {
+  readonly turn?: ReturnType<typeof tuiTurnPublisher>
   readonly durableId: string
   readonly incarnation: string
   readonly drain: InboxDrain
@@ -199,6 +210,7 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
   const shared = options.store ?? options._test?.store
   let store: GatewayStore | undefined = shared
   let active: Active | undefined
+  let turnPhase: "idle" | "starting" | "running" = "idle"
   let compacting = false
   const openQuestions = new Set<string>()
   let queue: Promise<unknown> = Promise.resolve()
@@ -213,6 +225,8 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
     const current = active
     active = undefined
     if (current === undefined) return
+    current.turn?.stop()
+    turnPhase = "idle"
     try {
       await current.dispose()
     } finally {
@@ -321,7 +335,11 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       return { status: "failed", reason }
     }
     recorded(true)
-    active = { durableId: session.durableId, incarnation, drain, retire, dispose: reply.dispose }
+    const turn = isTuiControlSocket(reply.socket) ? tuiTurnPublisher(reply.socket, session, log) : undefined
+    // session_start does not await registration. A first prompt may already be running.
+    if (turnPhase === "running") turn?.start()
+    else if (turnPhase === "starting") turn?.publish()
+    active = { turn, durableId: session.durableId, incarnation, drain, retire, dispose: reply.dispose }
     return { status: "registered", socket: reply.socket }
   }
 
@@ -334,7 +352,19 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
       if (waiting) openQuestions.add(id)
       else openQuestions.delete(id)
     },
+    // The engine can dispatch agent_start after the provider has entered its synchronous work.
+    // Publish once before that call. Only an actual agent_start arms recurring renewals.
+    noteTurnStarting: () => {
+      if (turnPhase === "idle") turnPhase = "starting"
+      active?.turn?.publish()
+    },
+    noteTurnSettled: () => {
+      turnPhase = "idle"
+      active?.turn?.stop()
+    },
     noteTurnStarted: () => {
+      turnPhase = "running"
+      active?.turn?.start()
       void active?.drain
         .drain({ reason: "inbox" })
         .catch((error: unknown) =>
