@@ -193,6 +193,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
         WRAPPER_RESULT: "skipped",
         VERIFY_RESULT: "skipped",
         ASSETS_RESULT: "skipped",
+        INSTALLER_RESULT: "skipped",
         CHANNEL_RESULT: "skipped",
         RUN_URL: "https://example.invalid/run/1",
         SHA: "b".repeat(40),
@@ -209,6 +210,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
         WRAPPER_RESULT: "skipped",
         VERIFY_RESULT: "skipped",
         ASSETS_RESULT: "skipped",
+        INSTALLER_RESULT: "skipped",
         CHANNEL_RESULT: "skipped",
         RUN_URL: "https://example.invalid/run/1",
         SHA: "b".repeat(40),
@@ -224,6 +226,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
         WRAPPER_RESULT: "success",
         VERIFY_RESULT: "success",
         ASSETS_RESULT: "success",
+        INSTALLER_RESULT: "success",
         CHANNEL_RESULT: "skipped",
         RUN_URL: "https://example.invalid/run/2",
         SHA: "c".repeat(40),
@@ -284,13 +287,14 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
     },
   )
 
-  const downstream = ["WRAPPER_RESULT", "VERIFY_RESULT", "ASSETS_RESULT", "CHANNEL_RESULT"] as const
+  const downstream = ["WRAPPER_RESULT", "VERIFY_RESULT", "ASSETS_RESULT", "INSTALLER_RESULT", "CHANNEL_RESULT"] as const
   const green = {
     RELEASE_RESULT: "success",
     WRAPPER_RESULT: "success",
     VERIFY_RESULT: "success",
     ASSETS_RESULT: "success",
     CHANNEL_RESULT: "skipped",
+    INSTALLER_RESULT: "success",
   }
   const openAlert = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in "issue list"*) printf '42\\n' ;; esac; }`
 
@@ -301,6 +305,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
         "publish-wrapper",
         "post-publish-verify",
         "installer-mirror-assets",
+        "installer-mirror",
         "installer-mirror-beta",
       ]),
     )

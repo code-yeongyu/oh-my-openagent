@@ -3526,7 +3526,7 @@ jobs:
 
   # #16562: a red beta alerts once; the next green beta closes the alert. Parent and child runs both report.
   beta-alert:
-    needs: [release-metadata, prepare-release-state, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror-beta]
+    needs: [release-metadata, prepare-release-state, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
     if: always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && (inputs.prepared_release_sha != '' || failure())
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3544,6 +3544,7 @@ jobs:
           WRAPPER_RESULT: ${{ needs.publish-wrapper.result }}
           VERIFY_RESULT: ${{ needs.post-publish-verify.result }}
           ASSETS_RESULT: ${{ needs.installer-mirror-assets.result }}
+          INSTALLER_RESULT: ${{ needs.installer-mirror.result }}
           CHANNEL_RESULT: ${{ needs.installer-mirror-beta.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ inputs.source_sha }}
@@ -3553,7 +3554,7 @@ jobs:
           # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
           OUTCOME=success
           for result in "$RELEASE_RESULT" "$WRAPPER_RESULT" "$VERIFY_RESULT"; do [ "$result" = success ] || OUTCOME=failure; done
-          for result in "$ASSETS_RESULT" "$CHANNEL_RESULT"; do case "$result" in success|skipped) ;; *) OUTCOME=failure ;; esac; done
+          for result in "$ASSETS_RESULT" "$INSTALLER_RESULT" "$CHANNEL_RESULT"; do case "$result" in success|skipped) ;; *) OUTCOME=failure ;; esac; done
           title="Beta publish is red"
           open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
           if [ "$OUTCOME" = success ]; then
