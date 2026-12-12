@@ -416,6 +416,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           env: options.env,
           loadProvenanceWorkspaces,
           onProvenanceWarning,
+          onReadFailure: warn,
           diskSessions: options.diskSessions,
           sessionsDirectory,
           ensureHost: options.ensureHost ?? ensureOperatorHost,

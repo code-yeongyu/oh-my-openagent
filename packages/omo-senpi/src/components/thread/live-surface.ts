@@ -35,6 +35,7 @@ import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from ".
 import type { SessionWatchHandlers, SessionWatchOutcome } from "./control/wait-settled"
 import type { JsonObject } from "./remote/ports"
 import { retireRefusalOf } from "./remote/holder-retire"
+import { localEntryPage } from "./local-entry-page"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
@@ -81,6 +82,12 @@ function dataRecord(frame: RpcFrame, command: unknown): Record<string, unknown> 
     (command === "set_session_name" || command === "set_thinking_level" || command === "set_session_archived")
   )
     return {}
+  if (!frame.success && (command === "get_entries" || command === "get_messages")) {
+    const code = frame.errorCode ?? frame.error
+    if (command === "get_entries" && (code === "unknown_command" || code === "unknown_type" || code === "unsupported"))
+      throw new Error("unsupported:get_entries")
+    throw Object.assign(new Error("Thread transcript RPC refused"), { code })
+  }
   if (!frame.success || !record(frame.data))
     throw new Error(`thread RPC request failed: ${JSON.stringify(frame.error ?? frame)}`)
   return frame.data
@@ -904,6 +911,14 @@ export function createLiveThreadSurface(
     socket: string | undefined,
     send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
+    readEntryPage: async (sessionId, read) => {
+      try {
+        return await localEntryPage((request) => send("get_entries", { ...request, sessionId }), read)
+      } catch (error) {
+        if (error instanceof Error && error.message === "unsupported:get_entries") return { kind: "unsupported" }
+        throw error
+      }
+    },
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
