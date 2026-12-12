@@ -33,7 +33,7 @@ const DISPATCH_STEP = {
   job: "dispatch-provenance-safe-publish",
   name: "Tag prepared source and dispatch provenance-safe publish",
 } as const
-const PRE_PUSH = { job: "prepare-release-state", name: "Publish prepared release state" } as const
+const PRE_PUSH = { job: "prepare-release-state", name: "Publish the release source" } as const
 const VERIFY_STAMP = "Verify pinned stamp before pushing"
 const RELEASE_STEP = { job: "release", name: "Create GitHub release" } as const
 const VERSION = "9.9.9"
@@ -61,10 +61,8 @@ function runThroughReleaseBranchPush(): string {
     job.findIndex((candidate) => candidate.name === PRE_PUSH.name),
   )
   const proof = beforePush.find((candidate) => candidate.name === VERIFY_STAMP)?.run ?? ":"
-  const end = push.indexOf("\nretry_gh()")
-  if (end < 0) throw new Error("missing boundary after the release-state branch push")
   // Preserve the real push but never install credentials or leave the scratch origin.
-  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\n${push.slice(0, end)}`
+  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\n${push}`
 }
 
 const STUBS = [
@@ -164,7 +162,7 @@ function runStep(input: Run, seed?: GitOrigin): Outcome {
       INDEPENDENT_CI_REQUIRED: String(input.independentProof !== undefined),
       EXACT_STAMP_CI:
         input.independentProof && input.independentProof !== "missing" ? fixture.sha[input.independentProof] : "",
-      RELEASE_BRANCH: "refs/heads/release/test-source-state",
+      BRANCH: "release/test",
       GH_TOKEN: "",
       SOURCE_SHA: input.pin ? fixture.sha[input.pin] : "",
       PIN_SUPPORTED: String(input.pinSupported ?? true),
@@ -182,9 +180,7 @@ function runStep(input: Run, seed?: GitOrigin): Outcome {
     sha: fixture.sha,
     originTag: (tag) => git(fixture, checkout, ["ls-remote", "origin", `refs/tags/${tag}`]).split(/\s+/)[0] ?? "",
     get releaseBranch() {
-      return (
-        git(fixture, checkout, ["ls-remote", "origin", "refs/heads/release/test-source-state"]).split(/\s+/)[0] ?? ""
-      )
+      return git(fixture, checkout, ["ls-remote", "origin", "refs/heads/release/test"]).split(/\s+/)[0] ?? ""
     },
   }
 }

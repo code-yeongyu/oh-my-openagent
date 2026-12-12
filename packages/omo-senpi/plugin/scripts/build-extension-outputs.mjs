@@ -1,14 +1,22 @@
 import { dirname, join } from "node:path"
 
 import {
+  COMPUTER_PRELUDE_ASSET_NAME,
+  COMPUTER_RUN_WASM_NAME,
+  COMPUTER_RUN_WORKER_NAME,
+  MEMORY_SYNC_ASSET_NAMES,
+} from "./build-extension-asset-sources.mjs"
+import {
   extensionBuildPaths,
   memorySyncRpcOutputPath,
   GATEWAY_STORE_WORKER_NAME,
   THREAD_SDK_RELATIVE_PATH,
 } from "./build-extension-locations.mjs"
+import { runtimePersonaSources } from "./persona-artifacts.mjs"
 import { sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 
 const {
+  repoRoot,
   outputPath,
   taskOutputPath,
   memberOutputPath,
@@ -48,7 +56,10 @@ export function resolveOutputs(options) {
   const output = options.outputPath ?? outputPath
   const sibling = (explicit, fallback, relativePath) =>
     explicit ?? (options.outputPath === undefined ? fallback : join(dirname(output), relativePath))
+  const memorySyncOutput = sibling(options.memorySyncOutputPath, memorySyncOutputPath, "omo-memory-sync.js")
+  const computerUseOutput = sibling(options.computerUseOutputPath, computerUseOutputPath, "omo-computer-use.js")
   return {
+    companionOutputs: companionOutputs(output, memorySyncOutput, computerUseOutput),
     output,
     taskOutput: sibling(options.taskOutputPath, taskOutputPath, "omo-task.js"),
     memberOutput: sibling(options.memberOutputPath, memberOutputPath, "omo-member.js"),
@@ -99,7 +110,7 @@ export function resolveOutputs(options) {
       "omo-telemetry-posthog.js",
     ),
     telemetryOtlpOutput: sibling(options.telemetryOtlpOutputPath, telemetryOtlpOutputPath, "omo-telemetry-otlp.js"),
-    memorySyncOutput: sibling(options.memorySyncOutputPath, memorySyncOutputPath, "omo-memory-sync.js"),
+    memorySyncOutput,
     memorySyncRpcOutput: sibling(options.memorySyncRpcOutputPath, memorySyncRpcOutputPath, "omo-memory-sync-rpc.js"),
     threadClientOutput: sibling(options.threadClientOutputPath, threadClientOutputPath, "omo-thread-client.js"),
     wakeOutput: sibling(options.wakeOutputPath, wakeOutputPath, "omo-wake.js"),
@@ -111,11 +122,27 @@ export function resolveOutputs(options) {
     feedbackOutput: sibling(options.feedbackOutputPath, feedbackOutputPath, "omo-feedback.js"),
     desktopToolkitOutput: sibling(options.desktopToolkitOutputPath, desktopToolkitOutputPath, "omo-desktop-toolkit.js"),
     claimReceiptOutput: sibling(options.claimReceiptOutputPath, claimReceiptOutputPath, "omo-claim-receipt.js"),
-    computerUseOutput: sibling(options.computerUseOutputPath, computerUseOutputPath, "omo-computer-use.js"),
+    computerUseOutput,
     gatewayStoreWorkerOutput: sibling(
       options.gatewayStoreWorkerOutputPath,
       gatewayStoreWorkerOutputPath,
       GATEWAY_STORE_WORKER_NAME,
     ),
   }
+}
+
+/**
+ * Files the build writes beside an entry instead of as an entry of their own, by file name, each in the directory of
+ * the output it ships with: the staged personas and the computer-use prelude beside the main entry, the sync sidecar's
+ * file-loader assets beside it, and the computer.run worker and its wasm beside omo-computer-use.js, which
+ * `senpi-desktop-service`'s sandbox resolves from its own module location. A relocated owner moves its companions, so
+ * the freshness check compares the copy the build actually wrote (#9568).
+ */
+function companionOutputs(output, memorySyncOutput, computerUseOutput) {
+  const beside = (owner, names) => names.map((name) => [name, join(dirname(owner), name)])
+  return Object.fromEntries([
+    ...beside(output, [...runtimePersonaSources(repoRoot).map(([name]) => name), COMPUTER_PRELUDE_ASSET_NAME]),
+    ...beside(memorySyncOutput, MEMORY_SYNC_ASSET_NAMES),
+    ...beside(computerUseOutput, [COMPUTER_RUN_WORKER_NAME, COMPUTER_RUN_WASM_NAME]),
+  ])
 }

@@ -47,6 +47,11 @@ on:
         description: "omo-ai version to stamp into release binaries (e.g., 3.0.0-0.beta.12)"
         required: true
         type: string
+      dry_run:
+        description: "Build and smoke-test every platform package; skip the npm publish"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -590,9 +595,12 @@ jobs:
       needs.desktop-engine.result == 'success' &&
       ((inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success') ||
        (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9945. Operator-built darwin legs only
-    # package the npm launcher, which needs no macOS.
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'ubuntu-24.04' }}
+    # Linux legs (and operator-built darwin legs, which only package the npm launcher and need no macOS) run on
+    # InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's ubuntu-24.04 image,
+    # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
+    # Only the publish workflows may use InstaBox, and this one never runs for a pull request
+    # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
+    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
     defaults:
       run:
         shell: bash
@@ -1118,7 +1126,9 @@ jobs:
 
   publish:
     needs: [build, smoke-linux-arm64]
-    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
+    # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
+    # dry_run input, so publish.yml's call always publishes.
+    if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
     strategy:
@@ -1131,6 +1141,16 @@ jobs:
       matrix:
         platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
     steps:
+      # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
+      # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/release-npm-publish.sh
+          sparse-checkout-cone-mode: false
+
       - name: Require the linux-arm64 smoke for arm64 legs
         env:
           ARM64_SMOKE_RESULT: ${{ needs.smoke-linux-arm64.result }}
@@ -1245,55 +1265,19 @@ jobs:
             fi
           done
 
-      # A failed publish must fail the job (no continue-on-error), or `gh run rerun --failed` never retries
-      # it and publish-main only finds the gap at its registry check. Only the TLOG 409 is retried (at most twice): Sigstore can
-      # store an entry, answer npm's first POST with a 5xx, then refuse the re-POST of the same signature with
-      # TLOG_CREATE_ENTRY_ERROR "(409) an equivalent entry already exists", which aborts before the upload. A fresh
-      # publish signs anew, so the retry keeps provenance; only a second 409 falls back to no provenance.
-      - name: Write npm publish helper
-        if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
-        run: |
-          cat > "$RUNNER_TEMP/npm-publish.sh" <<'HELPER'
-          set -uo pipefail
-          dist_tag="${1:-}"
-          args=(--access public --loglevel verbose)
-          if [ -n "$dist_tag" ]; then
-            args+=(--tag "$dist_tag")
-          fi
-          log="$(mktemp)"
-          trap 'rm -f "$log"' EXIT
-          is_tlog_409() {
-            grep -q "TLOG_CREATE_ENTRY_ERROR" "$log" && grep -q "equivalent entry already exists" "$log"
-          }
-          on_registry() {
-            local name version
-            name="$(node -p "require('./package.json').name")"
-            version="$(node -p "require('./package.json').version")"
-            [ "$(npm view "${name}@${version}" version 2>/dev/null)" = "$version" ]
-          }
-          NPM_CONFIG_PROVENANCE=true npm publish "${args[@]}" --provenance 2>&1 | tee "$log"
-          status=${PIPESTATUS[0]}
-          [ "$status" -eq 0 ] && exit 0
-          is_tlog_409 || exit "$status"
-          on_registry && { echo "already on the registry after the TLOG 409"; exit 0; }
-          echo "::warning::Sigstore refused a re-sent transparency-log entry (409); retrying once with a fresh provenance signature"
-          NPM_CONFIG_PROVENANCE=true npm publish "${args[@]}" --provenance 2>&1 | tee "$log"
-          status=${PIPESTATUS[0]}
-          [ "$status" -eq 0 ] && exit 0
-          is_tlog_409 || exit "$status"
-          on_registry && { echo "already on the registry after the TLOG 409"; exit 0; }
-          echo "::warning::the provenance retry hit the same TLOG 409; publishing once more without provenance"
-          NPM_CONFIG_PROVENANCE=false npm publish "${args[@]}" --provenance=false
-          exit $?
-          HELPER
-
+      # A failed publish must fail the job (no continue-on-error), or `gh run rerun --failed` never retries it and
+      # publish-main only finds the gap at its registry check. release_npm_publish retries a Sigstore transparency-log
+      # failure (a 5xx, or the 409 of a re-sent entry) with a fresh provenance signature; nothing is ever published
+      # unsigned (#16573).
       - name: Publish oh-my-opencode-${{ matrix.platform }}
         if: steps.check.outputs.skip_all != 'true' && steps.download.outcome == 'success'
         env:
           DIST_TAG: ${{ steps.validate.outputs.dist_tag }}
         run: |
           cd "packages/oh-my-opencode-${{ matrix.platform }}"
-          bash "$RUNNER_TEMP/npm-publish.sh" "$DIST_TAG"
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          export NPM_CONFIG_PROVENANCE=true
+          release_npm_publish --access public --loglevel verbose --provenance --tag "${DIST_TAG:-latest}"
         timeout-minutes: 15
 
       - name: Write job summary
