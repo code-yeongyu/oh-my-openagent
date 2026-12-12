@@ -12,7 +12,6 @@ import type { DagFileStore } from "./store"
 import type { DagNodeError, DagNodeId, DagRunId } from "./types"
 import {
   deferredSignal,
-  repeatableSignal,
   TERMINAL_NODE_STATES,
   type PendingTerminalResult,
   type SchedulerContext,
@@ -24,6 +23,7 @@ import { attachTaskSettlement, watchRevivedInScheduler, disposePromotionWatch } 
 import { disposeSelfResumeWatches, followCompletedNodeTasks } from "./scheduler-self-resume"
 import { createInfrastructureRetries, type RetrySchedule } from "./infrastructure-retry"
 import { followPendingRevivals, type AwaitingRevival } from "./scheduler-pending-revival"
+import { createSettlementMailbox } from "./scheduler-settlements"
 export { applyDagSchedulerEvent } from "./scheduler-projection"
 export { DAG_NODE_CONTROL_ERROR_CODES, DagNodeControlError } from "./node-control-context"
 export type { DagNodeControlErrorCode } from "./node-control-context"
@@ -120,9 +120,8 @@ export function createDagScheduler(options: DagSchedulerOptions): DagScheduler {
   const now = options.now ?? Date.now
   const pendingErrors = new Map<DagNodeId, DagNodeError>()
   const pendingTerminalResults = new Map<DagNodeId, PendingTerminalResult>()
-  const cancellationRequested = deferredSignal()
   const cancellationCompleted = deferredSignal()
-  const settlementChanged = repeatableSignal()
+  const settlements = createSettlementMailbox((task) => context.attachedTasks.get(task.nodeId) === task)
   const journal = createDagJournal<DagRunRecordV1>({
     store: options.store,
     runId: options.initialRecord.runId,
@@ -134,7 +133,7 @@ export function createDagScheduler(options: DagSchedulerOptions): DagScheduler {
     skipDuplicate: skipDuplicateTerminalTransition,
   })
   const context: SchedulerContext = {
-    infrastructureRetries: createInfrastructureRetries(options, journal, settlementChanged.resolve),
+    infrastructureRetries: createInfrastructureRetries(options, journal, settlements.changed),
     taskManager: options.taskManager,
     journal,
     definitionNodes: new Map(options.initialRecord.definition.nodes.map((node) => [node.id, node])),
@@ -147,10 +146,7 @@ export function createDagScheduler(options: DagSchedulerOptions): DagScheduler {
     pendingTerminalResults,
     attachedTaskIds: new Map(),
     attachedTasks: new Map(),
-    settlementChanged: settlementChanged.wait,
-    resolveSettlementChanged: settlementChanged.resolve,
-    cancellationRequested: cancellationRequested.promise,
-    resolveCancellationRequested: cancellationRequested.resolve,
+    settlements,
     cancellationCompleted: cancellationCompleted.promise,
     resolveCancellationCompleted: cancellationCompleted.resolve,
     cancellationStarted: false,
@@ -181,7 +177,7 @@ export function createDagScheduler(options: DagSchedulerOptions): DagScheduler {
       if (context.suspended) return
       if (event.type === "dag.node.transitioned" && TERMINAL_NODE_STATES.has(event.to)) {
         context.foreignSettlement = true
-        context.resolveSettlementChanged()
+        context.settlements.changed()
       }
     }
     const status = journal.snapshot().status
@@ -211,7 +207,7 @@ export function createDagScheduler(options: DagSchedulerOptions): DagScheduler {
     suspend: async () => {
       context.suspended = true
       context.infrastructureRetries.cancelPendingTimers()
-      context.resolveCancellationRequested()
+      context.settlements.cancel()
       unsubscribeCommits()
       for (const nodeId of [...context.promotionWatches.keys()]) disposePromotionWatch(context, nodeId)
       disposeSelfResumeWatches(context)

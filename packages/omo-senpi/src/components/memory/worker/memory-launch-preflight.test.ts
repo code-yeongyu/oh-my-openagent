@@ -4,7 +4,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { resolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
-import { resetModelPreflightCacheForTests } from "./model-preflight"
 import { reflectionRemediation } from "./remediation"
 import { MemoryModelExhaustedError, type MemoryModelChain } from "./memory-model-attempts"
 import type { ReflectionChildResult } from "./spawn"
@@ -19,7 +18,6 @@ const SUCCESSFUL_CHILD: ReflectionChildResult = {
 
 const roots: string[] = []
 afterEach(async () => {
-  resetModelPreflightCacheForTests()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 

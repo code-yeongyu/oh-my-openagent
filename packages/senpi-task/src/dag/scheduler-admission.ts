@@ -5,7 +5,7 @@ import { fenceStaleChildren, resolveAdmissionIdle, supersededChildren } from "./
 import { emitCompletedWaves, emitWaveAdmissions } from "./scheduler-frontier"
 import { stillAdmissible } from "./scheduler-self-resume"
 import { startSpec, owner, isRunnable } from "./scheduler-start"
-import { attachStarted, foldSettlement, nextOwnSettlement, settleOne } from "./scheduler-task-attachment"
+import { attachStarted, foldSettlement, settleOne } from "./scheduler-task-attachment"
 import { settleOwnerConflict, stopSupersededClaims, type SupersededStop } from "./scheduler-owner-conflict"
 import type { DagNodeId, DagNodeErrorCode } from "./types"
 
@@ -140,6 +140,7 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
             admitOne(nodeId, settled, stops)
           }, nodeId)
           if (committed instanceof Promise) await committed
+          context.settlements.started()
         })()
         // The start removes itself in the step that admits it; a later delete here would remove a
         // re-launched start's entry instead (#10057 review D4-H1).
@@ -163,12 +164,8 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
       })
       if (prepared instanceof Promise) await prepared
       while (inFlight.size > 0 && failure === undefined) {
-        const next = await Promise.race([
-          Promise.race(inFlight.values()).then(() => ({ kind: "start" as const })),
-          nextOwnSettlement(context).then((settled) => ({ kind: "settled" as const, settled })),
-          // A child attached (or a foreign commit) mid-batch re-arms the race above.
-          context.settlementChanged().then(() => ({ kind: "wake" as const })),
-        ])
+        // A child attached (or a foreign commit) mid-batch wakes the batch to admit what is ready.
+        const next = await context.settlements.next({ started: true, changed: true })
         if (context.suspended || context.cancellationStarted) break
         const handled = handle(() => {
           if (context.suspended || context.cancellationStarted) return
@@ -188,7 +185,7 @@ export async function admitFrontier(context: SchedulerContext): Promise<boolean>
               launch(retry)
             }
           }
-          if (next.kind !== "start") admitReady()
+          if (next.kind !== "started") admitReady()
         })
         if (handled instanceof Promise) await handled
       }
@@ -277,7 +274,7 @@ function attachOrFail(
   if (result.kind === "held") {
     context.journal.append({ type: "dag.run.paused", reason: "user_stop", pauseSeq: result.pauseSeq })
     context.suspended = true
-    context.resolveCancellationRequested()
+    context.settlements.cancel()
     return
   }
   if (result.kind === "owner_conflict") {
