@@ -295,7 +295,7 @@ describe("resolveVariantForModel", () => {
         "custom-agent": { category: "ultrabrain" },
       },
     } as OhMyOpenCodeConfig
-    const model = { providerID: "openai", modelID: "gpt-6.2-astra" }
+    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
 
     // when
     const variant = resolveVariantForModel(config, "custom-agent", model)

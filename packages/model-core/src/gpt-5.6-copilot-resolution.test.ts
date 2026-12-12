@@ -127,12 +127,12 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
     expect(copilotXhighEntries).toEqual([])
   })
 
-  test("momus takes native GPT-6.2 Astra xhigh and passes over GPT-6 Astra on every lane", () => {
+  test("momus takes native GPT-6.3 Astra xhigh and passes over GPT-6 Astra on every lane", () => {
     // given
     const availableModels = new Set([
       "chatgpt-subscription/gpt-6-astra",
       "github-copilot/gpt-6-astra",
-      "chatgpt-subscription/gpt-6.2-astra",
+      "chatgpt-subscription/gpt-6.3-astra",
     ])
 
     // when
@@ -144,7 +144,7 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
 
     // then
     expect(result).toEqual({
-      model: "chatgpt-subscription/gpt-6.2-astra",
+      model: "chatgpt-subscription/gpt-6.3-astra",
       source: "provider-fallback",
       variant: "xhigh",
     })
