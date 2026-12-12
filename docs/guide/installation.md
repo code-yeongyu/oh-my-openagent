@@ -269,7 +269,7 @@ Map their answer to:
    - **no** → `--claude=no`
 
 2. **Do you have an OpenAI/ChatGPT Plus Subscription?**
-   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep` (medium) categories run GPT-6.2 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.2 Astra (xhigh))
+   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep` (medium) categories run GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
    - **no** → `--openai=no` (default)
 
 3. **Will you integrate Gemini models?**
@@ -602,7 +602,7 @@ When OpenCode Zen is the best available provider, common examples:
 | --------------------- | ---------------------------------------------------- |
 | **plan-consultant**   | `opencode/claude-fable-5-2` (max)                    |
 | **plan-reviewer**     | `opencode/gpt-6.2-astra` (high)                      |
-| **deep** (category) | `opencode/gpt-6.2-astra` (medium)                 |
+| **deep** (category) | `opencode/gpt-6.3-astra` (medium)                 |
 | main agent (session)  | `opencode/claude-opus-5-5` or `opencode-go/kimi-k3.1-pro` |
 
 Run the installer with `--opencode-zen=yes` and select "Yes" for OpenCode Zen at the prompt. If your OpenCode environment prompts for provider authentication, follow the OpenCode provider flow for `opencode/` models.
@@ -633,7 +633,7 @@ Not all models behave the same way. Understanding "similar" families helps you m
 
 | Model             | Provider(s)                      | Notes                                                                                                       |
 | ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **GPT-6.2 Astra** | openai, chatgpt-subscription, opencode | OpenAI's most capable model and the recommended GPT flagship. Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature, 1.05M context. `gpt-6.2-astra-fast` is the Fast-mode variant. |
+| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
 | **GPT-6 Astra**   | openai, chatgpt-subscription, github-copilot, opencode | The previous flagship. No builtin chain or profile runs it anymore, so you get it only by naming it in `omo.json`. GitHub Copilot doesn't serve 6.2, so Copilot-only setups reach the plan reviewer through its Claude rung instead. `gpt-6-astra-fast` is the Fast-mode variant. |
 | **GPT-6 Sol**     | openai, chatgpt-subscription, github-copilot, opencode | The GPT-6 workhorse tier and the default for Hephaestus (medium), with GPT-5.6 Sol kept as its fallback rung. Accepts reasoning effort `none` through `max`, no temperature, 1.05M context. `gpt-6-sol-fast` is the Fast-mode variant. |
 | **GPT-6.2 Sol**   | openai, chatgpt-subscription | The `unspecified-low` GPT rung (medium). Its Fast tier is the first Sol rung on the Obsessive · Normal model profile, with plain GPT-6.2 Sol right behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature. |
