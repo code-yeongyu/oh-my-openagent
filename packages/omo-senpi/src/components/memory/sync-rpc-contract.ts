@@ -25,6 +25,14 @@ export function handleSyncVerbs(
     rpc.handle(`omo.memory.sync.${verb}`, (data, context) => dispatch(verb, data, context))
 }
 
+/**
+ * The engine's sync status as an observing read (#14456, senpi#7107): `omo sync status` asks it with
+ * `read_extension_state`, which attaches to no session and passes no request context. Its answer is the allow-list in
+ * sync-state-read.ts. The status is one per engine process (desktop-sync/hostSelection.ts), so it is registered
+ * device-scoped.
+ */
+export const SYNC_STATE_READ = "omo.memory.sync.state"
+
 export const syncRpcUntrusted = () =>
   ({ kind: "unavailable", reason: "A live trusted connection is required." }) as const
 export const syncRpcHandlerFailure = () =>

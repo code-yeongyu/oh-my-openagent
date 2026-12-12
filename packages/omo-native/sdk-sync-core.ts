@@ -33,7 +33,9 @@ import {
   pendingTarget,
 } from "./sdk-sync-approve"
 import { runItInAnAdmittedTerminal } from "./admitted-terminals"
-import { type EngineSyncRead, readEngineSyncStatus } from "./sync-engine-status"
+import type { EngineSyncRead } from "../omo-senpi/src/components/omo-sdk/sync-types"
+import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { loadPluginAccountRuntime } from "./sdk-config-runtime"
 import { type AccountMembers, accountMembers, type RowSync, rowSync } from "./sync-status-membership"
 
 // The sync namespace of the omo SDK root (first-party design 6.6, slice A2b): one body per call, which `omo sync`
@@ -788,7 +790,8 @@ export function createSyncCore(ports: SyncCorePorts): SyncCore {
 export const deviceSyncCore = (root: CoreContext): SyncCore =>
   createSyncCore({
     context: () => signedInSyncContext({ env: { ...root.env }, cwd: root.cwd }),
-    engineStatus: () => readEngineSyncStatus(root.env),
+    engineStatus: async () =>
+      (await loadPluginAccountRuntime()).readEngineSyncStatus(root.env, canonicalAgentDir({ ...root.env })),
     ownership: deviceOwnership(resolveMemoryRoot({ ...root.env }, root.cwd)),
     cwd: root.cwd,
     retiring: deviceRetiring(root.env, root.cwd),
