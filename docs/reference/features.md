@@ -142,7 +142,7 @@ See the **[Team Mode Guide](../guide/team-mode.md)** for configuration, team spe
 
 - **Feature modules**: `packages/omo-opencode/src/features/` has 23 modules.
 - **Tool system**: `packages/omo-opencode/src/tools/` has 14 tool-producing directories plus a shared helper directory. The registry exposes **12 to 38 tools** depending on config gates. The 9 LSP aliases are served by the built-in `lsp` MCP, not by the tool registry.
-- **Hook system**: the 5-tier composers define **58 slots** (Session 23 + Tool Guard 18 + Transform 8 + Continuation 7 + Skill 2). Default config activates about 50-51; the maximum is 62 when the 4 direct Team Mode event handlers are included.
+- **Hook system**: the 5-tier composers define **59 slots** (Session 23 + Tool Guard 18 + Transform 9 + Continuation 7 + Skill 2). Default config activates about 51-52; the maximum is 63 when the 4 direct Team Mode event handlers are included.
 - **MCP system**: 3 tiers: built-in MCPs with 3 remote servers (`websearch`, `context7`, `grep_app`) plus local stdio `lsp`, `.mcp.json` loader, and skill-embedded MCP from `SKILL.md` frontmatter.
 - **Managers and controllers**: startup creates TmuxSessionManager, BackgroundManager, SkillMcpManager, ConfigHandler, and ModelFallbackControllerAccessor fields, plus optional TuiStateMirror and MonitorManager fields.
 - **Config pipeline**: 6 phases in order: provider, plugin-components, agents, tools, MCPs, commands.
@@ -851,11 +851,11 @@ Current composition counts:
 
 - Session: 23
 - Tool Guard: 18 (17 non-Team slots plus `teamToolGating`)
-- Transform: 8
+- Transform: 9
 - Continuation: 7
 - Skill: 2
-- Total composed slots: 58
-- Default config leaves several slots null (gated by team_mode, hashline_edit, preemptive_compaction, etc.); the maximum is 62 when the 4 direct Team Mode event handlers are included
+- Total composed slots: 59
+- Default config leaves several slots null (gated by team_mode, hashline_edit, preemptive_compaction, etc.); the maximum is 63 when the 4 direct Team Mode event handlers are included
 
 ### Hook Events
 
