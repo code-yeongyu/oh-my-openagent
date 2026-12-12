@@ -26,6 +26,7 @@ export async function settleReservationRun(
   const current = parseReservationRunLedger(await readRunJson<unknown>(ledgerPath))
   if (current.runId !== inputLedger.runId) throw new Error("Finalization ledger run id changed")
   const finalizedAt = current.finalizedAt ?? new Date(context.now()).toISOString()
+  const allEntriesDropped = decision.outcome === "no_changes" && (decision.droppedCount ?? 0) > 0
   await updateRunLedger(ledgerPath, {
     finalizeOutcome: decision.outcome,
     ...(decision.reason === undefined ? {} : { finalizeReason: decision.reason }),
@@ -46,7 +47,13 @@ export async function settleReservationRun(
     const transition = await context.reservation.complete(
       current.runId,
       decision.outcome,
-      deferred ? { deferPending: true } : failure === undefined ? undefined : { failure },
+      deferred
+        ? { deferPending: true }
+        : allEntriesDropped
+          ? { allEntriesDropped }
+          : failure === undefined
+            ? undefined
+            : { failure },
     )
     if (transition.launch !== undefined) context.launch?.(transition.launch)
     launch = transition.launch
@@ -69,7 +76,11 @@ export async function settleReservationRun(
         decision,
         identity,
         finishedAt: finalizedAt,
-        consecutiveFailures: decision.outcome === "failed" ? (healthBefore?.streak ?? 0) + 1 : 0,
+        consecutiveFailures: allEntriesDropped
+          ? (healthBefore?.streak ?? 0)
+          : decision.outcome === "failed"
+            ? (healthBefore?.streak ?? 0) + 1
+            : 0,
       }),
     ))
   await updateRunLedger(ledgerPath, { finalizePhase: "settled" })
