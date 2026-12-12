@@ -1,0 +1,111 @@
+use omo_computer_core::params::ReportMode;
+use omo_computer_core::results::ExecReply;
+
+use super::super::record::{target_id, Record};
+use super::super::{Mutation, Refused};
+use super::{mint_call_id, Held};
+use crate::{Session, NOT_OPEN};
+
+impl Session {
+    /// Runs one mutating call through the funnel.
+    ///
+    /// # Errors
+    /// The gate's, the marker's or the backend's refusal; nothing is sent on any refusal
+    /// produced before the send.
+    pub(crate) fn mutate(&mut self, mutation: Mutation<'_>) -> Result<ExecReply, Refused> {
+        let (report_mode, tag, policy, ceiling) = {
+            let opened = self.opened.as_ref().ok_or(NOT_OPEN)?;
+            (
+                opened.report_mode,
+                opened.tag,
+                opened.settings.policy,
+                opened.settings.pause_ceiling_ms,
+            )
+        };
+        let object = report_mode == ReportMode::Object;
+        let hold_limits = self.hold_limits();
+        self.funnel.audit().admit()?;
+        let call_id = mutation.call_id.clone().unwrap_or_else(mint_call_id);
+        let target = target_id(&mutation.call.target);
+        let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
+        let record = Record::new(&self.funnel, &mutation, &call_id, secure);
+        // Review M1 of #13788: a route refused at the call site (a background call that names no
+        // window) is refused here, after NOT_OPEN and with its audit line and session stamp,
+        // before a plan is made for a route that does not exist.
+        let route = match mutation.route.clone() {
+            Ok(route) => route,
+            Err(refusal) => {
+                let stage = Some("Route".to_owned());
+                return Err(self.refuse_stamped(record, stage, refusal.into(), object));
+            }
+        };
+        self.reconcile_stop();
+        let mut epoch = self.guard.supervisor().stop_epoch();
+        let call = (mutation.method, &mutation.call.target, route.clone());
+        let mut plan = self.funnel.control.plan(self.backend.as_mut(), call, epoch);
+        let pausing = object.then_some(ceiling);
+        let admission = match self.admit_call(&mutation.call, route.clone(), plan.stages, pausing) {
+            Ok(admission) => admission,
+            Err(blocked) => {
+                let detail = match blocked.stage.as_str() {
+                    "Consent" => plan.consent_detail.clone(),
+                    "Lease" => plan.lease_detail.clone(),
+                    _ => None,
+                };
+                let mut refused = self.stamp(*blocked.refused, object);
+                refused.detail = detail.map(Box::new);
+                return Err(self.refuse(record, Some(blocked.stage), refused));
+            }
+        };
+        if let Some(frame) = mutation.frame_refusal {
+            return Err(self.refuse(record, Some("Frame".to_owned()), frame.refusal().into()));
+        }
+        // Review L5 of #13355: a null-mode call behaves as v1 and never waits on a busy target.
+        let busy = if object {
+            self.busy_before_send(target)
+        } else {
+            Ok(0)
+        };
+        let waited_ms = match busy {
+            Ok(waited_ms) => waited_ms,
+            Err(busy) => {
+                return Err(self.refuse_stamped(record, Some("Busy".to_owned()), busy, object));
+            }
+        };
+        // The busy wait let time pass after the gate: a stop, a lock or a lost permission
+        // during it must still refuse, so a wait that took time is admitted again before
+        // anything is taken or sent. A target that was not busy keeps the single gate pass.
+        if waited_ms > 0 {
+            // R70s(1), the fold: a stop during the wait ends the lease through the funnel, the
+            // epoch is read fresh, the plan (consent, lease, reservations) is made again, and the
+            // gate admits the call again on that new plan before anything is taken or sent.
+            match self.readmit(&mutation, &route) {
+                Ok(fresh) => (plan, epoch) = fresh,
+                Err(refused) => {
+                    let (stage, out) = *refused;
+                    return Err(self.refuse_stamped(record, Some(stage), out, object));
+                }
+            }
+        }
+        if let Err(out) = self
+            .funnel
+            .control
+            .commit(self.backend.as_mut(), &plan, epoch)
+        {
+            return Err(self.refuse(record, Some("Lease".to_owned()), out));
+        }
+        let held = Held {
+            admission,
+            policy,
+            object,
+            hold_limits,
+            target: target.map(str::to_owned),
+            binding: plan.audit_binding.clone(),
+            pausing,
+            route,
+        };
+        let result = self.admitted(mutation, record, (call_id, report_mode, tag), held);
+        self.funnel.control.reported(&plan);
+        result
+    }
+}
