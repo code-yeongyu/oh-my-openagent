@@ -10,6 +10,8 @@ export async function buildServiceAuth(check = false, out?: string): Promise<voi
     entrypoints: [`${root}packages/omo-native/launcher-commands.ts`],
     target: "node",
     format: "esm",
+    // The local thread pager loads the session projector on demand. The launcher already pins the engine at runtime.
+    external: ["@code-yeongyu/senpi"],
     minify: { whitespace: true, syntax: true, identifiers: true },
     plugins: [
       {

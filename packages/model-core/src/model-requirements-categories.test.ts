@@ -6,12 +6,11 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
     expect(CATEGORY_MODEL_REQUIREMENTS["writing"].requiresAnyModel).toBe(true)
   })
 
-  // #14155: each GPT deep lane is one exact-model rung with no older, Fast or other-family fallback, and
+  // #14155: each GPT lane is one exact-model rung with no older, Fast or other-family fallback, and
   // stays unavailable (requiresAnyModel) when no listed provider serves it.
   test.each([
     ["ultrabrain", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.2-astra", "max"],
-    ["deep-high", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.2-astra", "high"],
-    ["deep-low", ["openai", "chatgpt-subscription"], "gpt-6.2-sol", "medium"],
+    ["deep", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.2-astra", "medium"],
   ])("%s runs exactly one rung and requires it", (category, providers, model, variant) => {
     const requirement = CATEGORY_MODEL_REQUIREMENTS[category]
 
@@ -281,15 +280,13 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
     ])
   })
 
-  test("the deep lanes and artistry no longer hard-require primary models", () => {
+  test("deep and artistry no longer hard-require primary models", () => {
     // given
-    const deepLow = CATEGORY_MODEL_REQUIREMENTS["deep-low"]
-    const deepHigh = CATEGORY_MODEL_REQUIREMENTS["deep-high"]
+    const deep = CATEGORY_MODEL_REQUIREMENTS["deep"]
     const artistry = CATEGORY_MODEL_REQUIREMENTS["artistry"]
 
     // when / then
-    expect(deepLow.requiresModel).toBeUndefined()
-    expect(deepHigh.requiresModel).toBeUndefined()
+    expect(deep.requiresModel).toBeUndefined()
     expect(artistry.requiresModel).toBeUndefined()
   })
 })
