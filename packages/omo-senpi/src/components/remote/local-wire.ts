@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net"
 import { StringDecoder } from "node:string_decoder"
-import type { ThreadSocketConnect } from "../thread/live-surface"
+import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import { engineCode, nextActionFor, remoteFailure } from "./codes"
 import type { RemoteFailure } from "./types"
 

@@ -6,12 +6,9 @@ import { join } from "node:path"
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 
 import type { ThreadToolName, ThreadToolResult } from "./contracts"
-import {
-  createLiveThreadSurface,
-  parseHostStatusAll,
-  TUI_ENDPOINT_COMMANDS,
-  type HostEndpointReport,
-} from "./live-surface"
+import { createLiveThreadSurface } from "./live-surface"
+import { TUI_ENDPOINT_COMMANDS } from "./live-surface-dial"
+import { parseHostStatusAll, type HostEndpointReport } from "./live-surface-host-status"
 import { createGatewayStore } from "./gateway/store"
 import { createThreadTools } from "./tools"
 import { testBudgetSignal } from "../../../../../test-support/test-deadline"

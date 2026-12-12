@@ -1,5 +1,5 @@
 import type { SessionOpenRequest } from "../thread/control/session-host"
-import type { ThreadSocketConnect } from "../thread/live-surface"
+import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { ThreadHost } from "../thread/tools/ports"
 import { defaultLocalThreadHost, openOnThisDevice } from "./sessions-local"
 import { localSessionRows } from "./sessions-local-list"
