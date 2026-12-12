@@ -13,9 +13,11 @@
 	"types": "./src/index.ts",
 	"scripts": {
 		"typecheck": "bun check --no-script --all -p tsconfig.json",
-		"test": "vitest --run test"
+		"test": "vitest --run test",
+		"generate": "bun scripts/generate-assets.ts"
 	},
 	"devDependencies": {
+		"@oh-my-opencode/omo-computer-protocol": "workspace:*",
 		"@types/node": "26.6.2",
 		"vitest": "5.0.1"
 	}

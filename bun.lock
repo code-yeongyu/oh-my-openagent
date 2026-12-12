@@ -300,6 +300,7 @@
       "name": "@oh-my-opencode/omo-computer-prelude",
       "version": "0.1.0",
       "devDependencies": {
+        "@oh-my-opencode/omo-computer-protocol": "workspace:*",
         "@types/node": "26.6.2",
         "vitest": "5.0.1",
       },

@@ -62,6 +62,15 @@ export function renderProtocolModule(schemaText: string): string {
     ? schema.settingsTable.map((row) => record(row, "settings row"))
     : []
   const sha256 = createHash("sha256").update(schemaText).digest("hex")
+  const definitionByName = new Map(definitions)
+  const callIdMethods = methods
+    .filter(([, row]) => {
+      const ref = record(row.params, "params").$ref
+      const name = typeof ref === "string" ? ref.split("/").at(-1) : undefined
+      const properties = name === undefined ? undefined : record(definitionByName.get(name), name).properties
+      return typeof properties === "object" && properties !== null && "callId" in properties
+    })
+    .map(([name]) => name)
   const declarations = definitions.map(
     ([name, definition]) => `export type ${name} = ${typeText(schemaOf(definition, name))}`,
   )
@@ -81,6 +90,9 @@ export const ABI = ${JSON.stringify(text(schema.abi, "abi"))} as const
 export const METHODS = ${tableRows(methods, ["effect", "exposure"])} as const
 
 export type MethodName = (typeof METHODS)[number]["name"]
+
+/** The methods whose params carry \`callId\`, the tool call an audit record is tagged with. */
+export const CALL_ID_METHODS = ${JSON.stringify(callIdMethods)} as const
 
 /** The engine-to-host notifications. */
 export const NOTIFICATIONS = ${JSON.stringify(notifications.map(([name]) => name))} as const

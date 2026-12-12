@@ -8,9 +8,14 @@
       "entry": [
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
+        "scripts/generate-assets.ts",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "vitest.config.ts",
+      ],
+      "ignoreFiles": [
+        // a kernel-prelude template the generator reads as text and bakes into src/assets.generated.ts
+        "src/prelude.js",
       ],
     }
   },
