@@ -107,6 +107,10 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
 
 const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
 
+// The computer-use workflows are path-filtered to computer code and test OS backends, so a pull request that touches
+// them runs their macOS and Windows legs too: the native backends cannot be judged on Linux.
+const isComputerWorkflow = (file: string) => file.startsWith("computer-")
+
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
     .filter((file) => /\.ya?ml$/.test(file))
@@ -139,7 +143,9 @@ describe("#given every workflow a pull request triggers", () => {
     ["no label", []],
     ["the former opt-in label", ["ci:full-matrix"]],
   ])("#then a pull request with %s schedules no macOS or Windows runner", (_name, labels) => {
-    const scheduled = pullRequestWorkflows().flatMap((file) =>
+    const scheduled = pullRequestWorkflows()
+      .filter((file) => !isComputerWorkflow(file))
+      .flatMap((file) =>
       nonLinux(scheduledRunners(file, pullRequest(labels), "false")).map((runner) => `${file} ${runner}`),
     )
     expect(scheduled).toEqual([])
@@ -152,6 +158,23 @@ describe("#given every workflow a pull request triggers", () => {
         /ci:full-matrix|Platform-reason|pr-platform-decision/.test(readFileSync(new URL(file, workflowsDir), "utf8")),
       )
     expect(readers).toEqual([])
+  })
+})
+
+describe("#given a pull request that touches computer code", () => {
+  const dispatch = { ...push, event_name: "workflow_dispatch" }
+  const onDispatch = (file: string) => nonLinux(scheduledRunners(file, dispatch, "true")).sort()
+  const platformWorkflows = pullRequestWorkflows()
+    .filter(isComputerWorkflow)
+    .filter((file) => onDispatch(file).length > 0)
+
+  test("#then the native contract and fixture workflows are among them", () => {
+    expect(platformWorkflows).toContain("computer-engine.yml")
+    expect(platformWorkflows).toContain("computer-fixtures.yml")
+  })
+
+  test.each(platformWorkflows)("#then %s schedules the same macOS and Windows runners as a dispatch", (file) => {
+    expect(nonLinux(scheduledRunners(file, pullRequest(), "false")).sort()).toEqual(onDispatch(file))
   })
 })
 

@@ -22,8 +22,6 @@ concurrency:
 jobs:
   sentinel-selftest:
     name: computer sentinel self-test (${{ matrix.os }})
-    # macOS only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:

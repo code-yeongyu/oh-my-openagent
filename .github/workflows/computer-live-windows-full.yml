@@ -31,8 +31,6 @@ env:
 jobs:
   host:
     name: computer live windows-full (host)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -101,8 +99,6 @@ jobs:
 
   session:
     name: computer live windows-full (session)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

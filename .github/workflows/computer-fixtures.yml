@@ -1,7 +1,6 @@
 name: Computer conformance fixtures
 
 on:
-  # A pull request runs the Linux jobs only (#16077); the push run on dev runs macOS/Windows for every merge.
   push:
     branches: [master, dev]
     paths:
@@ -98,8 +97,6 @@ jobs:
 
   native-windows:
     name: fixture native-windows (windows-latest)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -251,8 +248,6 @@ jobs:
 
   electron-windows:
     name: fixture electron (windows-latest)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -403,8 +398,6 @@ jobs:
 
   native-macos:
     name: fixture native-macos (macos-15)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -448,8 +441,6 @@ jobs:
 
   electron-macos:
     name: fixture electron (macos-15)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -547,8 +538,6 @@ jobs:
 
   webview-macos:
     name: fixture webview (macos-15)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -619,8 +608,6 @@ jobs:
 
   webview-windows:
     name: fixture webview (windows-latest)
-    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
