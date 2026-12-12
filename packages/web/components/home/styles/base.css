@@ -109,6 +109,19 @@ main:focus {
   text-decoration-color: currentColor;
 }
 
+/* Touch widths: the skip link and the standalone caption links reach a 44 px hit area. Inline padding grows the
+   area a finger can hit without moving the line. */
+@media (max-width: 760px) {
+  .skip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .caption a {
+    padding-block: 14px;
+  }
+}
+
 figure {
   margin: 0;
 }

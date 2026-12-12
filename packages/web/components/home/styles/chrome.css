@@ -262,6 +262,28 @@
   color: var(--ink);
 }
 
+/* Touch widths: the brand marks, footer links and language links reach a 44 px hit area. Padding grows the area and
+   an equal negative margin keeps every line where it was. The language list is a nav too, so its rules carry the
+   extra .footer to win over .footer nav; its 19.2 px lines get 12.5 px above and below, and its rows sit 2 px
+   further apart than before so neighbouring areas stay clear of each other after pixel snapping. */
+@media (max-width: 760px) {
+  .brand {
+    padding-block: var(--space-2);
+    margin-block: calc(-1 * var(--space-2));
+  }
+  .footer nav a {
+    padding-block: 11px;
+    margin-block: -11px;
+  }
+  .footer .footer__langs {
+    row-gap: 26px;
+  }
+  .footer .footer__langs a {
+    padding-block: 12.5px;
+    margin-block: -12.5px;
+  }
+}
+
 /* The section links fit beside the brand, theme switch, stars and Install from 1000 px: the widest locales (es, fr)
    measured 962 px with the pill's 16 px inset, and the margin covers a longer star count (#12892). */
 @media (max-width: 999px) {
