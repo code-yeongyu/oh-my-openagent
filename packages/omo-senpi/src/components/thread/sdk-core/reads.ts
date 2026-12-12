@@ -17,6 +17,7 @@ import { listAcross } from "../remote/cross-device"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
 import { decodeTranscriptCursor, invalidReadCursor } from "../reader"
+import { localReadFailure } from "../local-read-failure"
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
@@ -162,7 +163,26 @@ async function readLocated(
     return readLive(createRelayControl(options.remote, reopened.row, options.waitTimers), value, signal)
   }
   if (located.kind === "ended") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
-  return withReadProof(readLive(located.control, value, signal), proof)
+  if (located.row !== undefined) return withReadProof(readLive(located.control, value, signal), proof)
+  const id = located.control.thread_id
+  const sessions = options.sessionsDirectory?.()
+  const retired = sessions === undefined ? undefined : retirementOf(sessions, id)
+  const result =
+    retired === undefined
+      ? await readLive(located.control, value, signal).catch((error: unknown) => ({
+          kind: "error" as const,
+          error: controlRefusalOf(error) ?? localReadFailure(error),
+        }))
+      : retiredFailure(id, retired)
+  if (result.kind === "error") {
+    try {
+      const line = `[thread-read] thread=${encodeURIComponent(id)} code=${result.error.code} reason=${result.error.details?.reason ?? result.error.code}`
+      void Promise.resolve(options.onReadFailure?.(line)).catch(() => undefined)
+    } catch {
+      // An unavailable diagnostic sink must not change the read.
+    }
+  }
+  return withReadProof(result, proof)
 }
 
 /** `thread_read` of a live thread through its control: the optional wait, then one bounded slice. */

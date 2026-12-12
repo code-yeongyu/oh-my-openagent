@@ -1,3 +1,4 @@
+import type { EntryPageRead, EntryRead } from "../paged-reader"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
 import type { InterruptRequest } from "../control/interrupt"
@@ -70,6 +71,7 @@ export type ThreadHostSession = {
 /** The per-session half of the host surface, bound to the ONE endpoint that holds the session. */
 export type ThreadSessionPort = Pick<
   ThreadHost,
+  | "readEntryPage"
   | "getMessages"
   | "getState"
   | "resumeGuarded"
@@ -132,6 +134,10 @@ export type ThreadHost = {
     /** An explicit reopen of a session its engine retired (senpi#7581). */
     readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
+  readonly readEntryPage?: (
+    sessionId: string,
+    read: EntryRead,
+  ) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
     sessionId: string,
@@ -228,6 +234,7 @@ export type ThreadHost = {
 }
 
 export type ThreadToolSurfaceOptions = {
+  readonly onReadFailure?: (line: string) => void
   readonly env?: Readonly<Record<string, string | undefined>>
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]

@@ -87,6 +87,7 @@ function writeSessionJsonl(path: string, durableId: string, text: string): void 
 type World = {
   readonly legacy: string
   readonly shard: string
+  readonly diagnostics: string[]
   readonly dialed: string[]
   readonly statusCalls: { count: number }
   readonly run: (name: ThreadToolName, args: unknown) => Promise<ThreadToolResult>
@@ -106,9 +107,11 @@ function world(options: { readonly reports: () => readonly HostEndpointReport[] 
   // closed before its directory is removed: win32 cannot delete the open database
   const store = createGatewayStore({ agentDir: stateDirectory })
   cleanups.push(() => store.dispose())
-  const tools = createThreadTools({ host: surface, store, stateDirectory, callerSessionId: () => "caller", callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd() })
+  const diagnostics: string[] = []
+  const tools = createThreadTools({ host: surface, onReadFailure: (line) => diagnostics.push(line), store, stateDirectory, callerSessionId: () => "caller", callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd() })
   let calls = 0
   return {
+    diagnostics,
     legacy: options.legacy,
     shard: options.shard,
     dialed,
@@ -483,10 +486,31 @@ describe("bounded local thread reads (#16630)", () => {
       } else {
         const reason = scenario === "response_too_large" ? "transcript_too_large" : scenario === "host_busy" ? "host_busy" : "host_read_failed"
         expect(result).toMatchObject({ kind: "error", error: { details: { reason } } })
-        expect(JSON.stringify(result)).not.toContain("private diagnostic")
+        expect(w.diagnostics).toHaveLength(1)
+        expect(w.diagnostics[0]).toContain("thread=dur-large")
+        expect(w.diagnostics[0]).toContain("reason=" + reason)
+        expect(JSON.stringify([result, w.diagnostics])).not.toContain("private diagnostic")
       }
       expect(frames.filter((frame) => frame.type === "get_entries")).toMatchObject([{ sessionId: "rpc-1", tail: 256, maxBytes: 524288 }])
       expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
     })
   }
+})
+
+test("a legacy host cannot fall back to get_messages for a large transcript (#16630)", async () => {
+  const dir = tempDir("thr-large-")
+  const legacy = join(dir, "rpc.sock")
+  const path = join(dir, "large.jsonl")
+  writeFileSync(path, "x".repeat(5 * 1024 * 1024))
+  const base = hostWith("dur-large", "large", path)
+  const { frames } = await endpoint(legacy, (frame) =>
+    frame.type === "get_entries" ? { success: false, error: "unsupported" } : base(frame),
+  )
+  const w = world({ legacy, shard: legacy, reports: () => [report(legacy, true)] })
+  for (const request of [{ limit: 1 }, { from_start: true }]) {
+    expect(await w.run("thread_read", { thread: "dur-large", ...request })).toMatchObject({
+      kind: "error", error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+  }
+  expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
 })
