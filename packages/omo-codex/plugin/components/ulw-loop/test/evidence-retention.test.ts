@@ -1,4 +1,13 @@
-import { existsSync, lutimesSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lutimesSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -139,6 +148,62 @@ describe("sweepExpiredEvidence", () => {
 		// then
 		expect(existsSync(ancient)).toBe(true);
 		expect(result).toEqual({ removed: [], failed: [] });
+	});
+
+	it("never sweeps the home directory, whose .omo is the OmO home rather than a project's", () => {
+		// given
+		const ancient = evidenceFolder("20200101-ancient", 2000);
+
+		// when
+		const result = sweepExpiredEvidence(repoRoot, { retentionDays: 30, now: NOW, homeDirs: [repoRoot] });
+
+		// then
+		expect(existsSync(ancient)).toBe(true);
+		expect(result).toEqual({ removed: [], failed: [] });
+	});
+
+	it("recognizes the home directory through a symlinked path form", () => {
+		// given
+		const ancient = evidenceFolder("20200101-ancient", 2000);
+		const linkedHome = join(sandbox, "linked-home");
+		symlinkSync(repoRoot, linkedHome, "dir");
+
+		// when
+		const viaLink = sweepExpiredEvidence(linkedHome, { retentionDays: 30, now: NOW, homeDirs: [repoRoot] });
+		const toLink = sweepExpiredEvidence(repoRoot, { retentionDays: 30, now: NOW, homeDirs: [linkedHome] });
+
+		// then
+		expect(existsSync(ancient)).toBe(true);
+		expect(viaLink).toEqual({ removed: [], failed: [] });
+		expect(toLink).toEqual({ removed: [], failed: [] });
+	});
+
+	it("never sweeps a directory that contains the home directory, such as the filesystem root", () => {
+		// given
+		const ancient = evidenceFolder("20200101-ancient", 2000);
+
+		// when
+		const result = sweepExpiredEvidence(repoRoot, {
+			retentionDays: 30,
+			now: NOW,
+			homeDirs: [join(repoRoot, "users", "me")],
+		});
+
+		// then
+		expect(existsSync(ancient)).toBe(true);
+		expect(result).toEqual({ removed: [], failed: [] });
+	});
+
+	it("still sweeps a project that lives under the home directory", () => {
+		// given
+		const old = evidenceFolder("20261001-old-change", 40);
+
+		// when
+		const result = sweepExpiredEvidence(repoRoot, { retentionDays: 30, now: NOW, homeDirs: [sandbox] });
+
+		// then
+		expect(existsSync(old)).toBe(false);
+		expect(result.removed).toEqual([".omo/evidence/20261001-old-change"]);
 	});
 
 	it("does nothing in a project without .omo/evidence", () => {

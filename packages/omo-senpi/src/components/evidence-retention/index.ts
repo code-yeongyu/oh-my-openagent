@@ -1,17 +1,18 @@
-import { resolveEvidenceRetentionDays } from "@oh-my-opencode/omo-config-core"
+import { loadOmoConfig, resolveEvidenceRetentionDays } from "@oh-my-opencode/omo-config-core"
 
 import { sweepExpiredEvidence } from "../../../../omo-codex/plugin/components/ulw-loop/src/evidence-retention.js"
 import { deferUntilAfterFirstPaint } from "../../extension/startup-deferral"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import { loadSenpiOmoConfig } from "../config-resolution"
 
 export interface EvidenceRetentionComponentOptions {
   readonly loadRetentionDays?: (cwd: string) => number
   readonly now?: () => number
 }
 
+// The plain load, not loadSenpiOmoConfig: its model-reference diagnostics say nothing about this setting and must
+// not stop the sweep. Any load failure throws, and the sweep is skipped.
 function defaultLoadRetentionDays(cwd: string): number {
-  return resolveEvidenceRetentionDays(loadSenpiOmoConfig({ cwd }).config)
+  return resolveEvidenceRetentionDays(loadOmoConfig({ cwd, harness: "senpi" }))
 }
 
 export function createEvidenceRetentionComponent(options: EvidenceRetentionComponentOptions = {}): OmoSenpiComponent {
@@ -33,6 +34,7 @@ export function createEvidenceRetentionComponent(options: EvidenceRetentionCompo
       retentionDays = loadRetentionDays(cwd)
     } catch (error) {
       ctx.logger.warn("omo-senpi evidence retention skipped: configuration unreadable", {
+        cwd,
         error: error instanceof Error ? error.message : String(error),
       })
       return

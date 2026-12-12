@@ -12,6 +12,8 @@ const DAY_MS = 86_400_000
 const NOW = Date.parse("2026-12-01T00:00:00.000Z")
 
 let repoRoot: string
+let homeDir: string
+let savedHome: string | undefined
 let logged: { message: string; details: unknown }[]
 
 function context(): ComponentContext {
@@ -31,22 +33,26 @@ function evidenceFolder(name: string, days: number): string {
   return dir
 }
 
-async function startSession(retentionDays: number): Promise<void> {
+async function startSession(retentionDays?: number, cwd: string = repoRoot): Promise<void> {
   const pi = new FakeExtensionAPI()
-  await createEvidenceRetentionComponent({ loadRetentionDays: () => retentionDays, now: () => NOW }).register(
-    pi,
-    context(),
-  )
-  await pi.dispatch("session_start", { type: "session_start" }, { cwd: repoRoot })
+  const loadRetentionDays = retentionDays === undefined ? {} : { loadRetentionDays: () => retentionDays }
+  await createEvidenceRetentionComponent({ ...loadRetentionDays, now: () => NOW }).register(pi, context())
+  await pi.dispatch("session_start", { type: "session_start" }, { cwd })
 }
 
 beforeEach(() => {
   repoRoot = mkdtempSync(join(tmpdir(), "omo-evidence-retention-"))
+  homeDir = mkdtempSync(join(tmpdir(), "omo-evidence-retention-home-"))
+  savedHome = process.env["HOME"]
+  process.env["HOME"] = homeDir
   logged = []
 })
 
 afterEach(() => {
+  if (savedHome === undefined) delete process.env["HOME"]
+  else process.env["HOME"] = savedHome
   rmSync(repoRoot, { recursive: true, force: true })
+  rmSync(homeDir, { recursive: true, force: true })
 })
 
 describe("evidence retention component", () => {
@@ -74,4 +80,37 @@ describe("evidence retention component", () => {
     expect(existsSync(old)).toBe(true)
     expect(logged).toEqual([])
   })
+
+  it.each([
+    ["a project config that cannot be parsed", () => writeProjectConfig(`{"evidence":{"retention_days":0},"task":`)],
+    ["an invalid retention value", () => writeProjectConfig(JSON.stringify({ evidence: { retention_days: -1 } }))],
+    ["a user config that cannot be read", () => mkdirSync(join(homeDir, ".omo", "omo.jsonc"), { recursive: true })],
+  ])("#given %s #when a session starts #then nothing is removed and the skip is reported", async (_case, arrange) => {
+    arrange()
+    const old = evidenceFolder("20250101-expired", 400)
+
+    await startSession()
+
+    expect(existsSync(old)).toBe(true)
+    expect(logged.map((entry) => entry.message)).toEqual([
+      "omo-senpi evidence retention skipped: configuration unreadable",
+    ])
+  })
+
+  it("#given a session started in the home directory #when it starts #then the home .omo/evidence is left untouched", async () => {
+    const homeEvidence = join(homeDir, ".omo", "evidence", "20250101-expired")
+    mkdirSync(homeEvidence, { recursive: true })
+    const at = new Date(NOW - 400 * DAY_MS)
+    utimesSync(homeEvidence, at, at)
+
+    await startSession(30, homeDir)
+
+    expect(existsSync(homeEvidence)).toBe(true)
+    expect(logged).toEqual([])
+  })
 })
+
+function writeProjectConfig(text: string): void {
+  mkdirSync(join(repoRoot, ".omo"), { recursive: true })
+  writeFileSync(join(repoRoot, ".omo", "omo.jsonc"), text)
+}

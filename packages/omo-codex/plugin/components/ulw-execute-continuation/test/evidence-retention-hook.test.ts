@@ -73,4 +73,56 @@ describe("ulw-execute continuation SessionStart evidence retention", () => {
 		expect(existsSync(expired)).toBe(true);
 		expect(result.stderr).toBe("");
 	});
+
+	it.each([
+		["cannot be parsed", `{"evidence":{"retention_days":0},"task":`],
+		["holds an invalid retention value", JSON.stringify({ evidence: { retention_days: -1 } })],
+	])(
+		"#given a project config that %s #when a session starts #then nothing is removed and the skip is reported",
+		(_case, text) => {
+			// given
+			const { home, cwd } = workspace();
+			writeFileSync(join(cwd, ".omo", "omo.jsonc"), text);
+			const expired = evidenceFolder(cwd, "20250101-expired", 400);
+
+			// when
+			const result = runSessionStart(home, cwd);
+
+			// then
+			expect(result.status).toBe(0);
+			expect(existsSync(expired)).toBe(true);
+			expect(result.stderr).toContain("evidence retention skipped");
+			expect(result.stderr).toContain(join(cwd, ".omo", "omo.jsonc"));
+		},
+	);
+
+	it("#given a user config that cannot be read #when a session starts #then nothing is removed and the skip is reported", () => {
+		// given
+		const { home, cwd } = workspace();
+		mkdirSync(join(home, ".omo", "omo.jsonc"), { recursive: true });
+		const expired = evidenceFolder(cwd, "20250101-expired", 400);
+
+		// when
+		const result = runSessionStart(home, cwd);
+
+		// then
+		expect(result.status).toBe(0);
+		expect(existsSync(expired)).toBe(true);
+		expect(result.stderr).toContain("evidence retention skipped");
+	});
+
+	it("#given a session started in the home directory #when it starts #then the home .omo/evidence is left untouched", () => {
+		// given
+		const { home } = workspace();
+		mkdirSync(join(home, ".omo", "evidence"), { recursive: true });
+		const expired = evidenceFolder(home, "20250101-expired", 400);
+
+		// when
+		const result = runSessionStart(home, home);
+
+		// then
+		expect(result.status).toBe(0);
+		expect(existsSync(expired)).toBe(true);
+		expect(result.stderr).toBe("");
+	});
 });

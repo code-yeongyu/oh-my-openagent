@@ -18,7 +18,8 @@ export function runEvidenceRetentionHook(input: unknown, deps: EvidenceRetention
 	}
 	const { removed, failed } = sweepExpiredEvidence(cwd, { retentionDays, now: deps.now() });
 	for (const path of removed) deps.log(`[omo] evidence retention removed ${path} (older than ${retentionDays} days)`);
-	for (const failure of failed) deps.log(`[omo] evidence retention could not remove ${failure.path}: ${failure.message}`);
+	for (const failure of failed)
+		deps.log(`[omo] evidence retention could not remove ${failure.path}: ${failure.message}`);
 }
 
 function sessionCwd(input: unknown): string | undefined {

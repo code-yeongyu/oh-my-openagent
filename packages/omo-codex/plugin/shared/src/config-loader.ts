@@ -67,9 +67,12 @@ export function isCodexTelemetryConfigEnabled(env: NodeJS.ProcessEnv = process.e
   }
 }
 
-/** `evidence.retention_days` for the project at `cwd`, read without the migration transaction (#10799). */
+/**
+ * `evidence.retention_days` for the project at `cwd`, read without the migration transaction (#10799). Throws when
+ * a config file or value could not be loaded, so the sweep is skipped rather than run on the default.
+ */
 export function codexEvidenceRetentionDays(cwd: string, env: NodeJS.ProcessEnv = process.env): number {
-  return resolveEvidenceRetentionDays(loadOmoConfig({ cwd, env, harness: "codex" }).config)
+  return resolveEvidenceRetentionDays(loadOmoConfig({ cwd, env, harness: "codex" }))
 }
 
 function migrationWarnings(result: CodexStartupMigrationResult): readonly string[] {

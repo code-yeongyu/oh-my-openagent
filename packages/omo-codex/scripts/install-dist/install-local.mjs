@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:a29a42eef03f6ca2547abb110894ab3a095aeca8120848af4bb0592245b414b7:d63f44d24dc8b50c59b6a68d97c78fa64edc8652bf3b81cdfee5b73bc875f0a5
+// omo-codex-install:be9bb8b870945b776d0b8433b7a9a0a6cf5a1e08ba88d6fffcf51d5146471efb:15e7354c997a0e028327d1053c3957b7954ff4f1f12b81809ccc18fd7d9a4326
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -6438,12 +6438,19 @@ var init_github_cli_reminder = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/evidence.ts
-var OmoEvidenceSettingsSchema;
+var OmoEvidenceSettingsSchema, POLICY_UNRELIABLE_KINDS;
 var init_evidence = __esm(() => {
   init_zod();
   OmoEvidenceSettingsSchema = object({
     retention_days: number2().int().min(0).optional()
   }).strict();
+  POLICY_UNRELIABLE_KINDS = new Set([
+    "invalid-value",
+    "parse",
+    "profile",
+    "read",
+    "validation"
+  ]);
 });
 
 // packages/omo-config-core/src/schema/harness.ts
