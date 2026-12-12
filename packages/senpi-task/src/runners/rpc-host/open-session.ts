@@ -36,6 +36,7 @@ export async function openTaskHostSession(input: {
       sessionPath: input.sessionPath,
       cwd: input.spec.cwd,
       ...(spawnedBy === undefined ? {} : { spawnedBy }),
+      ...(input.spec.requireAncestry === true ? { requireSpawnedBy: true as const } : {}),
       ...(model === undefined ? {} : { provider: model.provider, modelId: model.modelId }),
       ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       ...buildChildContext(input.spec),

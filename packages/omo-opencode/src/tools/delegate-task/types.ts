@@ -117,7 +117,9 @@ export interface DelegateTaskToolOptions {
   availableSkills?: AvailableSkill[]
   agentOverrides?: AgentOverrides
   /** Reload model-bearing config at task invocation time so edits are honored without rebuilding tools. */
-  loadCurrentModelConfig?: () => Pick<OhMyOpenCodeConfig, "agents" | "categories">
+  loadCurrentModelConfig?: () => Pick<OhMyOpenCodeConfig, "agents" | "categories" | "task">
+  /** omo.json `task.allowedProviders` at tool creation (omo#10378); `loadCurrentModelConfig` supersedes it per call. */
+  allowedProviders?: readonly string[]
   sisyphusAgentConfig?: SisyphusAgentConfig
   /** Mirrors `claude_code.agents`; when false, `.claude/agents` definitions are not read during subagent matching. */
   claudeCodeAgentsEnabled?: boolean

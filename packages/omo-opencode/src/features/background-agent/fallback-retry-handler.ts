@@ -14,6 +14,7 @@ import { transformModelForProvider } from "../../shared/provider-model-id-transf
 import { abortWithTimeout } from "./abort-with-timeout"
 import { ensureCurrentAttempt, scheduleRetryAttempt } from "./attempt-lifecycle"
 import { filterProvidersServingModel } from "./fallback-provider-model-filter"
+import { allowedFallbackChain, liveAllowedProviders } from "../../shared/delegation-allowed-providers"
 
 export class TeamModeFallbackError extends Error {
   constructor(message: string) {
@@ -105,9 +106,20 @@ export async function tryFallbackRetry(args: {
   let nextFallback: FallbackEntry | undefined
   let nextProviderID: string | undefined
   while (fallbackChain && selectedAttemptCount < fallbackChain.length) {
-    const candidate = deps.getNextFallback(fallbackChain, selectedAttemptCount)
-    if (!candidate) break
+    const chainEntry = deps.getNextFallback(fallbackChain, selectedAttemptCount)
+    if (!chainEntry) break
     selectedAttemptCount++
+    // omo#10378: a background child retries only on a provider task.allowedProviders lists now, not at launch.
+    const candidate = allowedFallbackChain([chainEntry], liveAllowedProviders())?.[0]
+    if (candidate === undefined) {
+      deps.log("[background-agent] Skipping fallback outside task.allowedProviders:", {
+        taskId: task.id,
+        source,
+        model: chainEntry.model,
+        providers: chainEntry.providers,
+      })
+      continue
+    }
     if (!isReachable(candidate)) {
       deps.log("[background-agent] Skipping unreachable fallback:", {
         taskId: task.id,

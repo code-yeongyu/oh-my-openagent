@@ -16,6 +16,7 @@ import {
   resolveTeamRuntimeDirs,
   teamStorageBaseDir,
   toTeamCoreConfig,
+  type EngineRefusalProbe,
   type LeadDeliveryJournal,
   type SkillLoader,
   type TaskSendTeamRouting,
@@ -53,6 +54,7 @@ import { createTaskStatusUi } from "./status-ui"
 import { missingTaskCapabilities } from "./surface"
 import { createTaskSkillLoader } from "./task-skill-loader"
 import { registerWorkpoolTool } from "./workpool-tool"
+import { registerDelegatedProviderGate } from "./delegated-provider-gate"
 
 const TASK_ENABLED_FLAG = "omo-task"
 
@@ -67,6 +69,9 @@ export interface TaskComponentOptions {
   readonly loadSkills?: SkillLoader
   readonly resolveCwd?: () => string
   readonly loadJobWidgetHost?: () => Promise<JobWidgetHostApi>
+  // Whether the engine refuses a provider request the task.allowedProviders gate throws on; absent, the loaded engine
+  // is asked at each request.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
 }
 
 export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenpiComponent {
@@ -74,6 +79,28 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
   return {
     name: "task",
     async register(pi: SenpiExtensionAPI, ctx: ComponentContext): Promise<void> {
+      const cwd = options.resolveCwd?.() ?? sessionCwd(pi)
+      const loaded = loadConfig({ cwd })
+      const getLiveOmoConfig = createLiveConfigProvider({
+        cwd,
+        loadConfig,
+        initialResult: loaded,
+        logger: ctx.logger,
+      })
+      // task.allowedProviders is read from the files at every provider request, never from the planner's cache above:
+      // a list narrowed inside that cache window applies to the very next request (omo#10378). It still keeps the last
+      // good config while a file is half-saved, seeded from the load above.
+      const getDispatchPolicy = createLiveConfigProvider({
+        cwd,
+        loadConfig,
+        initialResult: loaded,
+        logger: ctx.logger,
+        cacheTtlMs: 0,
+      })
+      // Before every gate below: a DAG child, a team member and a session with the task engine off are task
+      // children all the same, and task.allowedProviders holds each of their provider requests (omo#10378).
+      registerDelegatedProviderGate(pi, getDispatchPolicy, options.engineRefusesProviderRequests)
+
       // One extension set serves every session of the shared daemon, so the component gates itself
       // on what THIS session is. A DAG child never boots a task engine (parity with the per-child
       // launch, which drops omo's own `-e` entry for DAG-owned children) and a team member gets the
@@ -103,16 +130,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       // this bundle's dynamic import alive through minification and covers a standalone load.
       await loadPiTui()
 
-      const cwd = options.resolveCwd?.() ?? sessionCwd(pi)
-      const loaded = loadConfig({ cwd })
       const loadSkills = options.loadSkills ?? createTaskSkillLoader({ logger: ctx.logger })
-
-      const getLiveOmoConfig = createLiveConfigProvider({
-        cwd,
-        loadConfig,
-        initialResult: loaded,
-        logger: ctx.logger,
-      })
 
       const engine = composeTaskEngine({
         pi,
@@ -121,6 +139,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
         // reach the planner seam instead of pinning the register-time snapshot forever, while
         // caching within the plan window and retaining the last good config on diagnostics.
         getOmoConfig: getLiveOmoConfig,
+        allowedProviders: () => getDispatchPolicy().task?.allowedProviders,
         cwd,
         loadSkills,
         sharedParentTools: () => ctx.getCapturedTools?.() ?? [],

@@ -643,6 +643,7 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 | `model_concurrency` | record<string, non-negative int (0 = unlimited)> | unset |
 | `global_concurrency` | non-negative int (0 = unlimited) | effective default `max(8, availableParallelism() * 2)` |
 | `max_depth` | int >= 0 | `1` |
+| `allowedProviders` | string[] of provider ids | unset (every provider); see [`task.allowedProviders`](#taskallowedproviders) |
 | `residency_max_children` | non-negative int or `"unlimited"` (0 = unlimited) | `"unlimited"`: a parent keeps every child it started. Set a number to cap how many children one parent session keeps resident; at the cap the oldest finished idle child is evicted, and a spawn is refused only when every resident is still running. |
 | `ttl_ms` | positive int | `86400000` (24h) |
 | `state_dir` | string | unset (runtime uses `<agent dir>/projects/<folder>-<path hash>/senpi-task`) |
@@ -662,6 +663,25 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 `global_concurrency` caps how many tasks run at once per senpi process, across all model and provider lanes combined. It applies only to the senpi engine; OpenCode `background_task` is unaffected (parity is a follow-up). The cap is per process, not cross-process or machine-wide: two senpi processes each get their own budget. A task spills to a later entry in its fallback chain whenever admission cannot seat it in the preferred model's lane — the per-model/provider/default lane limit is reached or its queue is occupied (the common case), or this global cap is full — even though the preferred model never failed. That later entry can be a DIFFERENT provider, with different pricing and different data handling. If that matters to you, remove cross-provider entries from your fallback chains or use single-model chains. No new storage or telemetry is introduced by this setting.
 
 `state_dir` defaults to `<agent dir>/projects/<folder>-<path hash>/senpi-task` when unset, so task state never lands in the project's `git status`; a project that already has a `.omo/senpi-task` directory from an earlier release keeps using it (`packages/senpi-task/src/store/project-state-directory.ts`). Completion delivery is not configurable: every child completion is batched with any other ready notifications and steered into the parent's running turn at the next tool-call boundary; see the completion routing table in [`packages/senpi-task/AGENTS.md`](../../packages/senpi-task/AGENTS.md).
+
+
+#### `task.allowedProviders`
+
+An opt-in, fail-closed allowlist of the providers a delegated child may run on, in both editions (the Native task tool and the OpenCode `task` / `call_omo_agent` tools). Unset keeps today's behavior. When it is set, a child may run only on a model whose provider is listed. The provider is the text before the first `/`, so `opengateway/deepseek/deepseek-v4-pro` routes to `opengateway`, not `deepseek`.
+
+- A category or agent chain skips an unlisted provider the way it skips one without a login, and runs on the first listed model.
+- An explicit model (a pin on its own or on a subagent), a chain with no listed model, and a child with no resolved model at all are refused. A child with no model would ride an inherited or default route that cannot be proven. The error names the provider, the model and this setting.
+- Fallback chains keep only listed providers: the planned chain, a respawned or resumed child's recorded chain, process children, and the OpenCode runtime fallback of a delegated child. A respawned or resumed child whose recorded model is unlisted is refused.
+- Layers only narrow it: the effective list is the intersection of every layer, `[harness]` block and profile that sets it, so a project file cannot add a provider the user file leaves out. A value that is not a list of provider ids allows no provider until it is fixed, and is reported as a validation diagnostic. An empty list allows none.
+
+When a Native task starts, its result carries `route`: the provider, the model, the reasoning effort, and the `gateway`, which is the host of that provider's endpoint when the registry knows it.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "task": { "allowedProviders": ["opencodex"] }
+}
+```
 
 ### `teams`
 

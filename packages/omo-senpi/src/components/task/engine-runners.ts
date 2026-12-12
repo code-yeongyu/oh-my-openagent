@@ -8,9 +8,11 @@ import {
   createParentRegistrySessionContext,
   createRpcManagedRunner,
   parseExtensionEntries,
+  refuseChildWhenEngineCannotEnforce,
   selectPackageExtensionPaths,
   withoutExcludedFallbacks,
   withoutExcludedSelectors,
+  type EngineRefusalProbe,
   type KernelToolBindingRegistry,
   type ManagedRunner,
   type RpcChildHandle,
@@ -56,6 +58,12 @@ export interface RunnerBuildContext {
   // omo.json exclude_models: an in-process child respawned or resumed on an excluded model fails
   // model_unavailable instead of running it. Read at every launch, so a mid-session edit applies.
   readonly excludeModels?: () => readonly string[] | undefined
+  // omo.json task.allowedProviders (omo#10378): every provider request an in-process child sends is refused outside the
+  // list read at that request (a process child runs omo, whose own gate does the same), and fallback chains are cut
+  // to the listed providers at every launch so a child never falls back onto a refused one.
+  readonly allowedProviders?: () => readonly string[] | undefined
+  // Whether the engine refuses a provider request the allowedProviders gate throws on; absent, the loaded engine is asked.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
@@ -82,13 +90,21 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     depthPolicy: { maxDepth: Math.max(build.settings.max_depth + 1, 1) },
     ...(build.kernelToolBindings === undefined ? {} : { kernelToolBindings: build.kernelToolBindings }),
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
+    ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
+    ...(build.engineRefusesProviderRequests === undefined
+      ? {}
+      : { engineRefusesProviderRequests: build.engineRefusesProviderRequests }),
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
     () => build.runtime.projectTrusted(),
     () => build.excludeModels?.(),
   )
-  return withoutExcludedFallbacks(createInProcessManagedRunner(inProcess, context), build.excludeModels)
+  return withoutExcludedFallbacks(
+    createInProcessManagedRunner(inProcess, context),
+    build.excludeModels,
+    build.allowedProviders,
+  )
 }
 
 // Package discovery reads settings and stats every installed package root. On a stuck mount that
@@ -166,17 +182,26 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
-      if (filtered.extensions !== undefined) return runner.start(filtered)
-      return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
+      const admitted = await admitProcessLaunch(spec, build)
+      if (admitted.extensions !== undefined) return runner.start(admitted)
+      return runner.start({ ...admitted, extensions: await resolveInheritedExtensions() })
     },
   })
 }
 
-function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, excludeModels: readonly string[] | undefined): RpcRunnerSpec {
-  return spec.fallbackModels === undefined
-    ? spec
-    : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, excludeModels) }
+/**
+ * Every process launch, fresh or respawned, under omo.json task.allowedProviders (omo#10378): refused outright on an
+ * engine that cannot refuse a provider request; otherwise its fallback chain is cut to the listed providers and the
+ * launch demands the child's spawn ancestry, which the child's own gate keys on.
+ */
+async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext): Promise<RpcRunnerSpec> {
+  const allowed = build.allowedProviders?.()
+  await refuseChildWhenEngineCannotEnforce(allowed, build.engineRefusesProviderRequests)
+  const filtered =
+    spec.fallbackModels === undefined
+      ? spec
+      : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, build.excludeModels?.(), allowed) }
+  return allowed === undefined ? filtered : { ...filtered, requireAncestry: true }
 }
 
 /**
@@ -193,9 +218,9 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
-      const filtered = withoutExcludedRpcFallbacks(spec, build.excludeModels?.())
+      const admitted = await admitProcessLaunch(spec, build)
       return runner.start(
-        filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered,
+        admitted.extensions === undefined ? { ...admitted, extensions: await resolveInheritedExtensions() } : admitted,
       )
     },
   }

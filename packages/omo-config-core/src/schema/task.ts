@@ -112,6 +112,9 @@ export const OmoTaskSettingsSchema = z
     provider_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),
     model_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),
     max_depth: z.number().int().nonnegative().default(1),
+    // omo#10378: the providers a task child may run on (category, subagent, model override and every fallback).
+    // Unset keeps today's behavior; set, anything else is refused. Layers only narrow it (loader).
+    allowedProviders: z.array(z.string().trim().min(1)).optional(),
     residency_max_children: ResidencyMaxChildrenInputSchema.default(DEFAULT_RESIDENCY_MAX_CHILDREN),
     resident_idle_timeout_ms: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(900000),
     ttl_ms: z.number().int().positive().default(86400000),
@@ -177,6 +180,7 @@ export const OmoTaskSettingsLayerSchema = z
     provider_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),
     model_concurrency: z.record(z.string(), z.number().int().nonnegative()).optional(),
     max_depth: z.number().int().nonnegative().optional(),
+    allowedProviders: z.array(z.string().trim().min(1)).optional(),
     residency_max_children: ResidencyMaxChildrenInputSchema.optional(),
     resident_idle_timeout_ms: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     ttl_ms: z.number().int().positive().optional(),

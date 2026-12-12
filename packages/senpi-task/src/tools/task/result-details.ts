@@ -66,6 +66,7 @@ export function startedDetails(
     execution_mode: executionMode,
     model: params.model,
     resolved_model: started.resolved_model,
+    ...(started.route === undefined ? {} : { route: started.route }),
     effective_model: started.effective_model,
     run_in_background: params.run_in_background === true,
     queue_position: started.queue_position,

@@ -145,6 +145,7 @@ import { describeStartFailure } from "./start-failure"
 import { settledWithin } from "./settled-within"
 import { persistSpawnRefusal, spawnFailureMessage } from "./spawn-failure"
 import { failStrandedHandoff, type StrandedHandoffFailure } from "./fail-stranded-handoff"
+import { taskRoute } from "./task-route"
 
 type PreparedIsolation = Extract<IsolationPreparation, { readonly ok: true }>
 
@@ -465,12 +466,15 @@ class TaskManagerImpl implements TaskManager {
   }
 
   async start(spec: ManagerStartSpec): Promise<StartResult> {
-    return this.#startAdmissions.run(
+    const started = await this.#startAdmissions.run(
       spec,
       undefined,
       (admitted) => this.#startAdmitted(admitted),
       spec.resumeCredential,
     )
+    if (started.kind !== "started") return started
+    const route = taskRoute(started.resolved_model, this.#options.resolveRouteGateway)
+    return route === undefined ? started : { ...started, route }
   }
 
   async #startAdmitted(spec: ManagerStartSpec): Promise<StartResult> {
