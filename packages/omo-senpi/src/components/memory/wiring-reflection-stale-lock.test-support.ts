@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import {
   GitMemoryRepo,
+  InFlightReads,
   LockContentionError,
   ReflectionReservationStore,
   TranscriptJournal,
@@ -18,7 +19,7 @@ import {
 import { shutdownDeadlineAt } from "./shutdown-drain"
 import { createMemoryIdentityContext } from "./context"
 import { FactsExtractorRunner } from "./facts-runner"
-import type { MemoryIdentityRuntime } from "./identity-runtime"
+import type { IdentityReconcileOptions, MemoryIdentityRuntime } from "./identity-runtime"
 import {
   classifyActiveReflectionHolder,
   type ActiveHolderSeams,
@@ -84,6 +85,7 @@ function observeContention(
   store: ReservationStatePort,
   contention: SchedulerContention[],
   pass: number,
+  onRead: ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
 ): ReservationStatePort {
   async function observed<T>(
     read: SchedulerContention["read"],
@@ -91,6 +93,7 @@ function observeContention(
     site: string,
     operation: () => Promise<T>,
   ): Promise<T> {
+    onRead?.(read, waitTimeoutMs)
     try {
       return await operation()
     } catch (error) {
@@ -146,6 +149,8 @@ export async function staleLockFixture(
     errors: [] as Array<{ readonly pass: number; readonly error: string }>,
     // Called synchronously when a pass starts, after it took its number.
     onStart: undefined as ((pass: number) => void) | undefined,
+    // Called before a pass reads through the reservation port, with the lock wait the read asked for.
+    onRead: undefined as ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
   }
   const holders: Array<{ readonly runId: string; readonly pid: number; readonly hostname: string }> = []
   const launch = (run: ReservedRun): Promise<void> => {
@@ -157,16 +162,13 @@ export async function staleLockFixture(
     store,
     reservationPort: store,
     launch,
-    async reconcile(
-      _signal?: AbortSignal,
-      reconcileOptions?: { readonly waitPolicy?: "deadline" | "none" },
-    ): Promise<void> {
+    async reconcile(_signal?: AbortSignal, reconcileOptions?: IdentityReconcileOptions): Promise<void> {
       reconciles.count += 1
       // Passes are numbered from 1 (the count after this call); a mark holds the count before the step under test.
       const pass = reconciles.count
       reconciles.onStart?.(pass)
       if (options.reconcileReleases === false) return
-      const reservation = observeContention(store, reconciles.contention, pass)
+      const reservation = observeContention(store, reconciles.contention, pass, reconciles.onRead)
       try {
         reconciles.results.push({
           pass,
@@ -174,7 +176,7 @@ export async function staleLockFixture(
             identity: memoryIdentity,
             reservation,
             launch,
-            deferOnSchedulerContention: true,
+            deferOnSchedulerContention: reconcileOptions?.onSchedulerContention !== "wait",
             ...(reconcileOptions?.waitPolicy === undefined ? {} : { waitPolicy: reconcileOptions.waitPolicy }),
             ...options.reconcileSeams,
           }),
@@ -195,7 +197,10 @@ export async function staleLockFixture(
     binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
   })
   const settlements: Array<() => Promise<void>> = []
+  // The shutdown drain's tracker: a settle's identity reconcile runs detached from the turn and is tracked here.
+  const work = new InFlightReads()
   const wiring = createMemoryWiring({
+    work,
     sessions: new Map([[SESSION_ID, { context: identity }]]),
     loadConfig: () => loadedMemoryConfig(memorySettings()),
     cwd: () => root,
@@ -230,7 +235,7 @@ export async function staleLockFixture(
   const pi = new MemoryFakeExtensionAPI()
   wiring.registerStatic(pi, componentContext())
   await wiring.afterBind(pi, SESSION_ID, identity, eventCtx)
-  return { root, paths, memoryIdentity, repo, journal, store, launched, reconciles, holders, pi, eventCtx }
+  return { root, paths, memoryIdentity, repo, journal, store, launched, reconciles, holders, pi, eventCtx, work }
 }
 
 type Fixture = Awaited<ReturnType<typeof staleLockFixture>>
@@ -247,6 +252,8 @@ export async function settleTurn(item: Fixture): Promise<void> {
   )
   await item.pi.dispatch("agent_end", { aborted: false, willRetry: false }, item.eventCtx)
   await item.pi.dispatch("agent_settled", {}, item.eventCtx)
+  // The turn ends before its identity reconcile does; a settled turn here includes that pass's outcome.
+  await item.work.settled()
 }
 
 // The shape from #10377: the child finished and recorded its outcome, publish had claimed the run,

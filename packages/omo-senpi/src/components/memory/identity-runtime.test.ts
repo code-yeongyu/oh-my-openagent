@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { existsSync, realpathSync, statSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -724,4 +724,103 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
     // then
     expect(seen).toEqual([{ conversationIds: ["conversation-a"] }])
   }, 30_000)
+})
+
+// Review 4875313693: a completion temporary too fresh to remove is deferred work no runs/ or reservation write announces.
+test("#given a fresh completion temporary a pass had to keep #when it ages past the cleanup threshold #then a later skip-unchanged pass removes it", async () => {
+  // given
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-reconcile-latch-temp-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "agent-test",
+    identityPaths: buildIdentityPaths(root, "agent-test"),
+    binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+  })
+  const completions = join(identity.identityPaths.reflection, "completions")
+  await mkdir(join(identity.identityPaths.reflection, "runs"), { recursive: true })
+  await mkdir(completions, { recursive: true })
+  const temporary = join(completions, `completion.json.tmp-${crypto.randomUUID()}`)
+  await writeFile(temporary, "{}")
+  const runtime = createIdentityRuntime(identity, {
+    loadConfig: () => loadedMemoryConfig(memorySettings()),
+    cwd: () => root,
+    resolveModelRegistry: () => undefined,
+  })
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  expect(existsSync(temporary)).toBe(true)
+
+  // when
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  await utimes(temporary, twoDaysAgo, twoDaysAgo)
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(existsSync(temporary)).toBe(false)
+})
+
+test("#given a pass that left every run reconciled #when later passes may skip an unchanged identity #then only a new run directory starts another pass", async () => {
+  // given
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-reconcile-latch-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "agent-test",
+    identityPaths: buildIdentityPaths(root, "agent-test"),
+    binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+  })
+  const runsDir = join(identity.identityPaths.reflection, "runs")
+  await mkdir(runsDir, { recursive: true })
+  const runtime = createIdentityRuntime(identity, {
+    loadConfig: () => loadedMemoryConfig(memorySettings()),
+    cwd: () => root,
+    resolveModelRegistry: () => undefined,
+  })
+  const passes = spyOn(runtime.store, "readState")
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  const afterFirst = passes.mock.calls.length
+  expect(afterFirst).toBeGreaterThan(0)
+
+  // when
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(passes.mock.calls.length).toBe(afterFirst)
+
+  // when: a caller that needs a real pass, and then a new run directory
+  await runtime.reconcile()
+  const afterForced = passes.mock.calls.length
+  expect(afterForced).toBeGreaterThan(afterFirst)
+  await mkdir(join(runsDir, "run-new"))
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(passes.mock.calls.length).toBeGreaterThan(afterForced)
+
+  // when: the empty run directory goes away, the latch is set again, then another process reserves
+  await rm(join(runsDir, "run-new"), { recursive: true })
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  const latched = passes.mock.calls.length
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  expect(passes.mock.calls.length).toBe(latched)
+  // A reservation another process took and then died holding: no run directory was created.
+  await writeFile(join(identity.identityPaths.reflection, "pending.json"), "")
+  // The pass reads the reservation through these stubs (readState, and the lone-pending promotion prelaunch
+  // tries first), so the planted file is only the on-disk signal.
+  passes.mockImplementation(async () => ({}))
+  const promotes = spyOn(runtime.store, "promotePending").mockImplementation(async () => undefined)
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  await rm(join(identity.identityPaths.reflection, "pending.json"))
+
+  // then
+  expect(passes.mock.calls.length).toBeGreaterThan(latched)
+
+  // when: a pass ends while a reservation is held
+  await writeFile(join(identity.identityPaths.reflection, "active.lock"), "")
+  await runtime.reconcile()
+  const afterHeld = passes.mock.calls.length
+  await runtime.reconcile(undefined, { skipUnchanged: true }).catch(() => undefined)
+
+  // then: the latch was not set, so the next turn-end call runs a pass
+  expect(passes.mock.calls.length).toBeGreaterThan(afterHeld)
+  promotes.mockRestore()
+  passes.mockRestore()
 })

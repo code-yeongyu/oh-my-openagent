@@ -1,5 +1,5 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
-import { readdir } from "@oh-my-opencode/memory-core/fs"
+import { readdir, rm, stat } from "@oh-my-opencode/memory-core/fs"
 import { hostname as readHostname } from "node:os"
 import { join } from "node:path"
 
@@ -14,9 +14,9 @@ import {
   type ReservedRun,
 } from "@oh-my-opencode/memory-core"
 
-import { readRunJson } from "./run-artifacts"
+import { readRunJson, writeRunJsonAtomic } from "./run-artifacts"
 import type { ReservationRunResult, ReservationStatePort } from "./run-finalization"
-import { backfillRunReceipt } from "./run-receipt-backfill"
+import { backfillRunReceipt, runReceiptStamp } from "./run-receipt-backfill"
 import { reconcileRunOrQuarantine } from "./run-reconciliation-ledger"
 import { reconcilePrelaunch } from "./run-reconciliation-prelaunch"
 import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
@@ -52,7 +52,28 @@ export interface ReflectionRunReconciliationOptions {
   readonly waitPolicy?: "deadline" | "none"
   readonly receipts?: MemoryReceiptsPort
   readonly warn?: ReceiptWarn
+  /** Called when a pass completes, with how many run directories it could not mark reconciled. */
+  /**
+   * Called once per finished pass: `unsettledRuns` run directories still need a pass, and `keptCompletionTemporaries`
+   * completion temporaries were too fresh (or their owner too alive) to remove yet.
+   */
+  readonly onPassComplete?: (state: {
+    readonly unsettledRuns: number
+    readonly keptCompletionTemporaries: number
+  }) => void
 }
+
+/**
+ * Marks a terminal run directory whose receipt is backfilled and which holds no temporary, so later
+ * passes skip it. A terminal run never changes again; re-reading every one of them on every pass made
+ * a pass grow with every run the identity ever kept (#12355). The marker records each state file's
+ * publication fingerprint and is honoured only while every one is unchanged. Modification times alone
+ * cannot order a publication: an atomic rewrite renames a temporary that keeps the mtime it was written
+ * with, so a generation written before the marker and renamed after it still looks older. The rename
+ * publishes a new inode and moves its change time, which the fingerprint sees.
+ */
+const RUN_RECONCILED_MARKER = "reconciled.json"
+const RUN_STATE_FILES = ["ledger.json", "final.json", "abandoned.json", "quarantined.json"] as const
 
 export type ReconcileContext = Required<Pick<ReflectionRunReconciliationOptions, "now" | "hostname" | "machineId">> &
   ReflectionRunReconciliationOptions
@@ -72,12 +93,13 @@ export async function reconcileReflectionRuns(
     const prelaunch = await reconcilePrelaunch(context)
     context.signal?.throwIfAborted()
     if (prelaunch.result !== undefined) results.push(prelaunch.result)
-    await sweepStrandedRunTemporaries(
+    const keptCompletionTemporaries = await sweepStrandedRunTemporaries(
       join(options.identity.paths.reflection, "completions"),
       context.now(),
       context.getPidLiveness,
     )
     const runsDir = join(options.identity.paths.reflection, "runs")
+    let unsettledRuns = 0
     let reservation: ReservationState | undefined
     const reserved = async (): Promise<ReservationState> => {
       reservation ??= await context.reservation.readState(
@@ -89,14 +111,27 @@ export async function reconcileReflectionRuns(
       context.signal?.throwIfAborted()
       // A retired-generation dir shares the active reservation's id; settling it through the
       // normal path would complete the live reservation, so it waits for a later pass.
-      if (name === prelaunch.retiredRunId) continue
-      const runDir = join(runsDir, name)
-      await sweepStrandedRunTemporaries(runDir, context.now(), context.getPidLiveness)
-      context.signal?.throwIfAborted()
-      if (["final.json", "abandoned.json", "quarantined.json"].some((file) => existsSync(join(runDir, file)))) {
-        await backfillRunReceipt(options.identity.paths.runtime, runDir, options.receipts, options.warn)
+      if (name === prelaunch.retiredRunId) {
+        unsettledRuns += 1
         continue
       }
+      const runDir = join(runsDir, name)
+      if (await isReconciledRun(runDir)) continue
+      const keptTemporaries = await sweepStrandedRunTemporaries(runDir, context.now(), context.getPidLiveness)
+      context.signal?.throwIfAborted()
+      if (["final.json", "abandoned.json", "quarantined.json"].some((file) => existsSync(join(runDir, file)))) {
+        const backfilled = await backfillRunReceipt(
+          options.identity.paths.runtime,
+          runDir,
+          options.receipts,
+          options.warn,
+        )
+        const marked =
+          backfilled.written && keptTemporaries === 0 && (await markReconciled(runDir, name, backfilled.stamp))
+        if (!marked) unsettledRuns += 1
+        continue
+      }
+      unsettledRuns += 1
       const ledger = existsSync(join(runDir, "ledger.json")) ? await readLedgerOrUndefined(runDir) : undefined
       context.signal?.throwIfAborted()
       if (ledger === undefined) {
@@ -113,6 +148,7 @@ export async function reconcileReflectionRuns(
     }
     context.signal?.throwIfAborted()
     await sweepReflectionRunOrphans(context)
+    options.onPassComplete?.({ unsettledRuns, keptCompletionTemporaries })
     return results
   } catch (error) {
     if (context.deferOnSchedulerContention && error instanceof LockContentionError) return []
@@ -140,12 +176,70 @@ async function settleStrandedRun(
   return settled ? { runId, outcome: "failed" } : undefined
 }
 
+/**
+ * Publishes the reconciled marker for the generation the pass appended (`appended`), and only while the run still holds
+ * that generation: the state files are fingerprinted before the stamp is read, and the marker is removed when the stamp
+ * or a fingerprint moved by the time it is written. A publication after that changes a fingerprint, so a later pass
+ * rereads the run.
+ */
+async function markReconciled(runDir: string, runId: string, appended: string | undefined): Promise<boolean> {
+  const state = await stateFingerprints(runDir)
+  if ((await runReceiptStamp(runDir)) !== appended) return false
+  const marker = join(runDir, RUN_RECONCILED_MARKER)
+  await writeRunJsonAtomic(marker, {
+    version: 2,
+    runId,
+    ...(appended === undefined ? {} : { receipt: appended }),
+    state,
+  })
+  if ((await runReceiptStamp(runDir)) === appended && sameFingerprints(state, await stateFingerprints(runDir)))
+    return true
+  await rm(marker, { force: true })
+  return false
+}
+
 async function readLedgerOrUndefined(runDir: string): Promise<ReservationRunLedger | undefined> {
   try {
     return parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
   } catch {
     return undefined
   }
+}
+
+async function isReconciledRun(runDir: string): Promise<boolean> {
+  const markerPath = join(runDir, RUN_RECONCILED_MARKER)
+  if (!existsSync(markerPath)) return false
+  let recorded: { readonly state?: unknown }
+  try {
+    recorded = await readRunJson(markerPath)
+  } catch {
+    return false
+  }
+  // A marker without fingerprints (version 1) is reread once and replaced by the pass that settles the run.
+  if (typeof recorded.state !== "object" || recorded.state === null) return false
+  return sameFingerprints(recorded.state as StateFingerprints, await stateFingerprints(runDir))
+}
+
+type StateFingerprints = Readonly<Record<string, string | null>>
+
+// inode, size, and nanosecond modification and change times of each state file, or null when it is absent.
+async function stateFingerprints(runDir: string): Promise<StateFingerprints> {
+  const entries = await Promise.all(
+    RUN_STATE_FILES.map(async (file): Promise<readonly [string, string | null]> => {
+      try {
+        const info = await stat(join(runDir, file), { bigint: true })
+        return [file, `${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`]
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "ENOENT") return [file, null]
+        throw error
+      }
+    }),
+  )
+  return Object.fromEntries(entries)
+}
+
+function sameFingerprints(recorded: StateFingerprints, current: StateFingerprints): boolean {
+  return RUN_STATE_FILES.every((file) => (recorded[file] ?? null) === current[file])
 }
 
 async function directoryNames(path: string): Promise<readonly string[]> {

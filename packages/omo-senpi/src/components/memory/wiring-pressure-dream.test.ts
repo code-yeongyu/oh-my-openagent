@@ -272,7 +272,8 @@ describe("memory pressure dream wiring", () => {
         conversationIds: [],
         snapshots: [],
       })
-      expect(await awaitWithinTestBudget(settled, "the stalled settle to give up")).toBe(budget.signal.reason)
+      // The reconcile runs detached from the settle (#12355), so the settle ends without waiting on it.
+      expect(await awaitWithinTestBudget(settled, "the settle to end while its reconcile is parked")).toBeUndefined()
     } finally {
       reconcileParked.resolve()
       await wiring.onSessionShutdown({ reason: "reload", sessionId, deadlineAt: Date.now() + 10_000 })

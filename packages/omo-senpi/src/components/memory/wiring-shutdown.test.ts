@@ -24,6 +24,7 @@ function shutdownParts(shutdownDrain: ShutdownDrain, work = new InFlightReads())
     resolveContext: () => undefined,
     factsWiringFor: () => ({}),
     resetSession: () => {},
+    retireReconcile: () => undefined,
   }
 }
 
