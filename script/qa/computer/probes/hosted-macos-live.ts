@@ -21,10 +21,8 @@ import {
   countProbeRows,
   deleteProbeRows,
   grantedRows,
-  pidOf,
   run,
   SYSTEM_TCC_DB,
-  until,
 } from "./hosted-macos-live-host.ts"
 import {
   decideHostedMacosLive,
@@ -38,7 +36,9 @@ import {
   rerunCommand,
   unsupportedHostReason,
 } from "./hosted-macos-live-ledger.ts"
+import { openTextEdit, startFixture } from "./hosted-macos-live-apps.ts"
 import { askPidClick } from "./hosted-macos-live-click-question.ts"
+import { askPidRouteEcho, askPidRouteOffSpace, spiRow, writeMatrix } from "./hosted-macos-live-pid-route.ts"
 import {
   type Answer,
   askAxTree,
@@ -47,7 +47,6 @@ import {
   askTap,
   askTrusted,
   directInvoke,
-  type Fixture,
   type Probe,
 } from "./hosted-macos-live-questions.ts"
 
@@ -86,39 +85,30 @@ function recordFacts(out: string): void {
   process.stdout.write(text)
 }
 
-async function startFixture(binary: string, scratch: string): Promise<{ fixture: Fixture; kill: () => void }> {
-  const stateFile = join(scratch, "fixture.state")
-  const readyFile = join(scratch, "fixture.ready")
-  const eventFile = join(scratch, "fixture.events")
-  const child = Bun.spawn([binary, "fixture", stateFile, readyFile, eventFile], { stdout: "ignore", stderr: "ignore" })
-  const ready = await until(
-    () => run("/bin/cat", [readyFile]).stdout,
-    (text) => text !== "",
-    15_000,
-  )
-  if (ready === "") throw new Error("the fixture app wrote no ready file within 15 s")
-  const parsed: unknown = JSON.parse(ready)
-  const field = (key: string) => Number(typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : NaN)
-  const fixture = {
-    pid: field("pid"),
-    windowNumber: field("windowNumber"),
-    x: field("x"),
-    y: field("y"),
-    stateFile,
-    eventFile,
+async function pidRouteRunner(binary: string, scratch: string, out: string, image: string, link: string) {
+  const invoke = directInvoke(binary)
+  const otherPid = await openTextEdit(scratch)
+  const kills: (() => void)[] = []
+  try {
+    const onSpace = await startFixture(binary, scratch, ["240"], "echo")
+    kills.push(onSpace.kill)
+    const echo = await askPidRouteEcho({ invoke, fixture: onSpace.fixture, frame: onSpace.frame, otherPid })
+    const spaceFile = join(scratch, "space.order")
+    const offSpace = await startFixture(binary, scratch, ["640", spaceFile], "offspace")
+    kills.push(offSpace.kill)
+    const away = await askPidRouteOffSpace(
+      { invoke, fixture: offSpace.fixture, frame: offSpace.frame, otherPid },
+      spaceFile,
+    )
+    const major = image.replace("macos-", "")
+    const rows = [spiRow("post-to-pid-echo", major, echo.answer, link), spiRow("post-to-pid-off-space", major, away.answer, link)]
+    writeMatrix(out, image, { echo, offSpace: away })
+    const fragment = `${rows.join("\n")}\n`
+    writeFileSync(join(out, `macos-spi-p2.${image}.tsv`), fragment)
+    process.stdout.write(fragment)
+  } finally {
+    for (const kill of kills) kill()
   }
-  return { fixture, kill: () => child.kill() }
-}
-
-async function openTextEdit(scratch: string): Promise<number | null> {
-  const document = join(scratch, "probe-note.txt")
-  writeFileSync(document, "hosted macOS live probe\n")
-  run("/usr/bin/open", ["-g", "-F", "-a", "TextEdit", document, "--args", "-ApplePersistenceIgnoreState", "YES"])
-  return until(
-    () => pidOf("TextEdit"),
-    (pid) => pid !== null,
-    15_000,
-  )
 }
 
 async function answers(
@@ -169,6 +159,11 @@ async function probeRunner(args: readonly string[], image: string): Promise<numb
     recordFacts(out)
     build(binary, "dev.omo.computer.probe")
     build(subject, "dev.omo.computer.probe-subject")
+    const link = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`
+    if (args.includes("--pid-route")) {
+      await pidRouteRunner(binary, scratch, out, image, link)
+      return 0
+    }
     const started = await startFixture(binary, scratch)
     killFixture = started.kill
     const textEditPid = await openTextEdit(scratch)
@@ -178,7 +173,6 @@ async function probeRunner(args: readonly string[], image: string): Promise<numb
     const symbols = `${JSON.stringify(invoke(["symbols"]))}\n`
     writeFileSync(join(out, `cuv3-symbols.${image}.json`), symbols)
     process.stdout.write(`private symbol resolve (runner shell, public controls included): ${symbols}`)
-    const link = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`
     const rows: LedgerRow[] = [...results].map(([question, result]) => ({
       question,
       image,
