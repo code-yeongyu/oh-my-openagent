@@ -175,9 +175,9 @@ test("both parent dispatch and direct child tagging require successful exact-sta
   expect(jobs["verify-exact-pinned-stamp"]?.permissions).toEqual({ contents: "read" })
 })
 
-// Release contract (#16497): the release-state PR auto-merges into the base, so a pinned stamp's bytes are reproduced
-// before anything is pushed; 5.1.103 landed on dev and then failed this proof, declaring a version nothing published.
-test("a pinned stamp is reproduced before its landing or release-state PR is pushed", () => {
+// Release contract (#16497, #14818): a pinned stamp's bytes are reproduced before its release branch is pushed; 5.1.103
+// reached dev and then failed this proof, declaring a version nothing published.
+test("a pinned stamp is reproduced before its release branch is pushed", () => {
   const { jobs } = Bun.YAML.parse(
     readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8"),
   ) as { jobs: Record<string, { steps: { id?: string; if?: string; run?: string }[] }> }
@@ -185,8 +185,8 @@ test("a pinned stamp is reproduced before its landing or release-state PR is pus
   const index = (id: string) => steps.findIndex((step) => step.id === id)
   const proof = steps[index("verify_stamp")]
   expect(proof?.if).toBe("steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''")
-  for (const later of ["landing", "publish_state", "landing_r1", "publish_state_r1", "landing_r2", "publish_state_r2"])
-    expect(index("verify_stamp")).toBeLessThan(index(later))
+  expect(index("verify_stamp")).toBeGreaterThanOrEqual(0)
+  expect(index("verify_stamp")).toBeLessThan(index("release_branch"))
   const run = proof?.run ?? ""
   expect(run).toContain(`.jobs["verify-exact-pinned-stamp"].steps[] | select(.id == "verify") | .run`)
   expect(run).toContain("grep -qx 'independent_ci_required=true'")

@@ -6,7 +6,7 @@
 # env: SOURCE_SHA, LAZYCODEX_ONLY, PREPARED_RELEASE_SHA, GITHUB_SHA
 admit_release_source() {
   if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || [ "$LAZYCODEX_ONLY" = true ]; then
-    echo "::error::source_sha requires a full commit SHA, a version stamp, and hosted push CI."
+    echo "::error::An omo release needs source_sha: a full dev commit SHA with green CI (LazyCodex-only releases take none)."
     exit 1
   fi
   SOURCE_SHA="$(git rev-parse --verify "$SOURCE_SHA")"
@@ -18,12 +18,13 @@ admit_release_source() {
     echo "::error::Pinned source ${SOURCE_SHA} does not contain origin/master; refusing a release that cannot fast-forward the mirror."
     exit 1
   fi
+  # The prepared source is the stamp the parent published on release/v<version> and tagged: this run's own commit, with
+  # the pin as first parent. It never has to reach dev (#14818); the stamp proof judges its delta from the pin.
   if [ -n "$PREPARED_RELEASE_SHA" ] && {
     [ "$PREPARED_RELEASE_SHA" != "$GITHUB_SHA" ] ||
-    [ "$(git rev-parse HEAD^1)" != "$SOURCE_SHA" ] ||
-    ! git merge-base --is-ancestor "$PREPARED_RELEASE_SHA" origin/dev;
+    [ "$(git rev-parse "${PREPARED_RELEASE_SHA}^1")" != "$SOURCE_SHA" ];
   }; then
-    echo "::error::The prepared source must be a merged stamp whose first parent is ${SOURCE_SHA}."
+    echo "::error::The prepared source must be a stamp whose first parent is ${SOURCE_SHA}."
     exit 1
   fi
 }

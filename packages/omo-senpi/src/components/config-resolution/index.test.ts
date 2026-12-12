@@ -56,7 +56,7 @@ describe("loadSenpiOmoConfig", () => {
     writeConfig(home, {
       categories: {
         quick: { model: "kimi-coding/kimi-for-coding-highspeed-unlocked", reasoningEffort: "minimal" },
-        "deep-low": { fallback_models: ["chatgpt-subscription/gpt-5.6-terra"] },
+        deep: { fallback_models: ["chatgpt-subscription/gpt-5.6-terra"] },
       },
       agents: {
         explore: { model: "kimi-coding/kimi-for-coding-highspeed", models: ["chatgpt-subscription/gpt-5.6-luna-fast"] },
@@ -71,7 +71,7 @@ describe("loadSenpiOmoConfig", () => {
     expect(result.diagnostics).toEqual([])
     expect(result.config.categories).toEqual({
       quick: { model: "kimi-coding/kimi-for-coding-highspeed-unlocked", reasoning: "minimal" },
-      "deep-low": { fallback_models: ["chatgpt-subscription/gpt-5.6-terra"] },
+      deep: { fallback_models: ["chatgpt-subscription/gpt-5.6-terra"] },
     })
     expect(result.config.agents).toEqual({
       explore: { model: "kimi-coding/kimi-for-coding-highspeed", models: ["chatgpt-subscription/gpt-5.6-luna-fast"] },

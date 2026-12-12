@@ -16,9 +16,9 @@ describe("config.status routing", () => {
     expect(quick?.source).toBe("user")
     expect(quick?.chain[0]).toBe("openai/gpt-5.5")
     expect(Object.keys(quick ?? {}).sort()).toEqual(["chain", "name", "source"])
-    const deepLow = routing.categories.find((entry) => entry.name === "deep-low")
-    expect(deepLow?.source).toBe("builtin")
-    expect(deepLow?.chain.length).toBeGreaterThan(0)
+    const deep = routing.categories.find((entry) => entry.name === "deep")
+    expect(deep?.source).toBe("builtin")
+    expect(deep?.chain.length).toBeGreaterThan(0)
     expect(routing.agents.map((entry) => entry.name)).toEqual(
       expect.arrayContaining(["explore", "librarian", "plan-consultant", "plan-reviewer"]),
     )

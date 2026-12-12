@@ -150,7 +150,7 @@ describe("CI fast-path workflow wiring", () => {
   test("pull requests report the light required check identities", () => {
     const triggers = parseWorkflow(ciWorkflowPath)["on"]
     if (!isRecord(triggers)) throw new Error("workflow must define triggers")
-    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_dispatch"])
+    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_call", "workflow_dispatch"])
 
     const jobs = workflowJobs(ciWorkflowPath)
     const contexts: string[] = []

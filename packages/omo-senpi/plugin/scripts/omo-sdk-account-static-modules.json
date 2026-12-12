@@ -307,6 +307,7 @@
     "packages/memory-core/src/tools/patch-apply.ts",
     "packages/memory-core/src/tools/rollback-behind-lock.ts",
     "packages/model-core/src/latest-models.ts",
+    "packages/omo-config-core/src/schema/legacy-category-names.ts",
     "packages/omo-native/device-service-handoff.ts",
     "packages/omo-native/package.json",
     "packages/omo-senpi/src/components/memory/device-session/cli-account-operation.ts",
