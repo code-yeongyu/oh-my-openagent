@@ -58,10 +58,13 @@ function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, c
     owned.clear()
     post({ kind: "event", event })
   })
+  // The channel lives as long as the host and serves many Workers: each Worker's retire listener leaves it with the port.
+  const retired = () => post({ kind: "retired" })
   closed.addEventListener(
     "abort",
     () => {
       stopEvents()
+      channel.signal.removeEventListener("abort", retired)
       for (const handle of owned) {
         void channel
           .request({ op: "operationCancel", handle })
@@ -72,8 +75,8 @@ function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, c
     },
     { once: true },
   )
-  if (channel.signal.aborted) post({ kind: "retired" })
-  else channel.signal.addEventListener("abort", () => post({ kind: "retired" }), { once: true })
+  if (channel.signal.aborted) retired()
+  else channel.signal.addEventListener("abort", retired, { once: true })
   port.on("message", (raw: unknown) => {
     const parsed = WorkerToHost.safeParse(raw)
     if (!parsed.success) return
