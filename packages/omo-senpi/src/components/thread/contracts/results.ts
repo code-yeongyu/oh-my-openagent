@@ -355,7 +355,7 @@ export type ThreadReadResult =
       readonly verification?: "unverified"
       readonly hold?: ThreadResultSummary["hold"]
       /** Why a local terminal read used persisted messages. A timeout alone does not prove a running turn. */
-      readonly reason?: "host_busy" | "host_not_answering"
+      readonly reason?: "host_busy" | "host_not_answering" | "file_cursor"
       /** A JSONL read may lack messages the owner has not flushed. */
       readonly source_incomplete?: boolean
       readonly error_note?: string

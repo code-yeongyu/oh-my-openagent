@@ -149,7 +149,7 @@ export async function readSessionFile(
   title: string | undefined,
   path: string,
   value: ThreadReadInput,
-  reason?: "host_busy" | "host_not_answering",
+  reason?: "host_busy" | "host_not_answering" | "file_cursor",
   errorNote?: string,
 ): Promise<ThreadToolResult> {
   if (reason !== undefined) {
@@ -158,10 +158,7 @@ export async function readSessionFile(
     if ((value.from_start || direction === "forward" || direction === "older") && (await largeTranscript(path)))
       return { kind: "error", error: transcriptTooLarge() }
   }
-  const durable = readTranscript(
-    { kind: "jsonl", path, live_host_present: false, view: "messages" },
-    readWindow(value),
-  )
+  const durable = readTranscript({ kind: "jsonl", path, live_host_present: false, view: "messages" }, readWindow(value))
   if (durable.kind === "error") return { kind: "error", error: durable.error }
   return {
     kind: "ok",

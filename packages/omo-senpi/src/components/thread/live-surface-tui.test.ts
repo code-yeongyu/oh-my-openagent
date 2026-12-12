@@ -54,7 +54,7 @@ type TerminalControls = { model: { provider: string; id: string }; level: string
 
 async function tuiEndpoint(
   socketPath: string,
-  session: { id: string; path: string; name: string | null },
+  session: { id: string; path: string; name: string | null; readError?: string },
   controls?: TerminalControls,
 ): Promise<{ readonly frames: Frame[]; readonly rejected: { count: number } }> {
   writeFileSync(`${socketPath}.secret`, SECRET)
@@ -108,6 +108,7 @@ async function tuiEndpoint(
             },
           })
         case "get_messages":
+          if (session.readError) return reply({ success: false, error: session.readError })
           return reply({ success: true, data: { messages: [{ role: "assistant", content: "from the terminal" }] } })
         case "get_state":
           // senpi rpc-session-state.ts: a terminal with session controls reports its model and thinking level.
@@ -307,33 +308,35 @@ function threadsOf(result: ThreadToolResult): readonly ListedThread[] {
 }
 
 describe("thread tools over a terminal (tui) endpoint", () => {
-  test.skipIf(process.platform === "win32")(
-    "a blocked TUI turn stays live until its owner dies",
-    async () => {
-      const dir = tempDir("thr-blocked-")
-      const legacy = join(dir, "rpc.sock")
-      const tui = join(dir, "t-0123456789abcdef.sock")
-      const path = join(dir, "busy.jsonl")
-      writeFileSync(
-        path,
-        JSON.stringify({
-          type: "session",
-          version: 3,
-          id: "busy",
-          timestamp: "2026-12-12T04:00:00.000Z",
-          cwd: process.cwd(),
-        }) + "\n",
-      )
-      // A sparse file larger than the legacy RPC guard, with an unfinished write after the newest message.
-      truncateSync(path, 72 * 1024 * 1024)
-      appendFileSync(path, '\n{"type":"message","message":{"role":"user","content":"persisted"}}\n{"type":')
-      await hostEndpoint(legacy)
-      // A different event loop owns the terminal. Once the turn starts even its socket callbacks cannot run.
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          "-e",
-          `
+  test.skipIf(process.platform === "win32")("a blocked TUI turn stays live until its owner dies", async () => {
+    const dir = tempDir("thr-blocked-")
+    const legacy = join(dir, "rpc.sock")
+    const tui = join(dir, "t-0123456789abcdef.sock")
+    const path = join(dir, "busy.jsonl")
+    writeFileSync(
+      path,
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "busy",
+        timestamp: "2026-12-12T04:00:00.000Z",
+        cwd: process.cwd(),
+      }) + "\n",
+    )
+    // A sparse file larger than the legacy RPC guard, with an unfinished write after the newest message.
+    truncateSync(path, 72 * 1024 * 1024)
+    for (const content of ["earlier", "persisted"]) {
+      const message = { type: "message", message: { role: "user", content } }
+      appendFileSync(path, "\n" + JSON.stringify(message))
+    }
+    appendFileSync(path, '\n{"type":')
+    await hostEndpoint(legacy)
+    // A different event loop owns the terminal. Once the turn starts even its socket callbacks cannot run.
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `
       import { createServer } from "node:net"
       import { writeFileSync } from "node:fs"
       import { once } from "node:events"
@@ -358,42 +361,51 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       writeFileSync(1, "running")
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000)
     `,
-        ],
-        { cwd: import.meta.dir, stdout: "pipe", stderr: "inherit" },
-      )
-      const stop = async () => {
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
-        await child.exited
-      }
-      cleanups.push(stop)
-      const ready = await child.stdout.getReader().read()
-      expect(new TextDecoder().decode(ready.value)).toBe("running")
-      const w = surfaceFor(legacy, [{ socket: tui, reachable: true, endpoint_kind: "tui", session_paths: [path] }])
-      const list = async () =>
-        threadsOf(await w.run("thread_list", { all_scope: true })).find((r) => r.thread === "busy")
-      const proof = { state: "running", liveness: { kind: "running", activity: "running" } }
-      const [row, read] = await Promise.all([list(), w.run("thread_read", { thread: "busy", limit: 1 })])
-      expect(row).toMatchObject({ ...proof, status: "live", surface: "tui" })
-      expect(read).toMatchObject({
-        ...proof,
-        kind: "ok",
-        source: "session_jsonl",
-        source_incomplete: true,
-        reason: "host_busy",
-        items: [{ role: "user", content: '"persisted"' }],
-      })
-      expect(await w.run("thread_read", { thread: "busy", max_bytes: 1 })).toMatchObject({
-        kind: "ok", source: "session_jsonl", reason: "host_busy", items: [], truncated: true,
-      })
-      const target = await w.surface.listTarget("busy", { kind: "tui", socket: tui })
-      expect(target.sessions[0]).toMatchObject({ sessionId: "busy", row_evidence: proof.liveness })
-      await stop()
-      // SIGKILL leaves the socket, session file and even a recent heartbeat behind.
-      expect(await readTuiTurn(tui)).toBeUndefined()
-      expect(await list()).toMatchObject({ status: "resumable", state: "inactive", error_note: "dead" })
-    },
-    15000,
-  )
+      ],
+      { cwd: import.meta.dir, stdout: "pipe", stderr: "inherit" },
+    )
+    const stop = async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
+      await child.exited
+    }
+    cleanups.push(stop)
+    const ready = await child.stdout.getReader().read()
+    expect(new TextDecoder().decode(ready.value)).toBe("running")
+    const w = surfaceFor(legacy, [{ socket: tui, reachable: true, endpoint_kind: "tui", session_paths: [path] }])
+    const list = async () => threadsOf(await w.run("thread_list", { all_scope: true })).find((r) => r.thread === "busy")
+    const proof = { state: "running", liveness: { kind: "running", activity: "running" } }
+    const [row, read] = await Promise.all([list(), w.run("thread_read", { thread: "busy", limit: 1 })])
+    expect(row).toMatchObject({ ...proof, status: "live", surface: "tui" })
+    expect(read).toMatchObject({
+      ...proof,
+      kind: "ok",
+      source: "session_jsonl",
+      source_incomplete: true,
+      reason: "host_busy",
+      items: [{ role: "user", content: '"persisted"' }],
+    })
+    // Once the engine has probed the socket, the same heartbeat answers without another dial.
+    const probed = surfaceFor(legacy, [
+      {
+        socket: tui,
+        reachable: false,
+        alive: false,
+        reason: "live_unresponsive",
+        endpoint_kind: "tui",
+        session_paths: [path],
+      },
+    ])
+    expect(await probed.run("thread_read", { thread: "busy", from_start: true })).toMatchObject({
+      kind: "error",
+      error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+    const target = await probed.surface.listTarget("busy", { kind: "tui", socket: tui })
+    expect(target.sessions[0]).toMatchObject({ sessionId: "busy", row_evidence: proof.liveness })
+    await stop()
+    // SIGKILL leaves the socket, session file and even a recent heartbeat behind.
+    expect(await readTuiTurn(tui)).toBeUndefined()
+    expect(await list()).toMatchObject({ status: "resumable", state: "inactive", error_note: "dead" })
+  })
 
   test.skipIf(process.platform === "win32")(
     "only a fresh turn of this terminal overrides a negative probe",
@@ -585,6 +597,43 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     expect(state.level).toBe("high")
     expect(olderRefused).toMatchObject({ kind: "error", error: { code: "unsupported" } })
     expect(terminal.frames.filter((frame) => frame.type === "get_protocol_info")).toHaveLength(1)
+  })
+
+  test("a TUI that answers discovery but refuses a read falls back only for busy or timeout", async () => {
+    const dir = tempDir("thr-busy-")
+    const legacy = join(dir, "rpc.sock")
+    const tui = join(dir, "t-0123456789abcdef.sock")
+    const path = join(dir, "turn.jsonl")
+    const session = { id: "dur-tui", path, name: "terminal", readError: "host_busy" }
+    const lines = ["earlier", "persisted"].map((content) =>
+      JSON.stringify({ type: "message", message: { role: "user", content } }),
+    )
+    writeFileSync(path, lines.join("\n") + "\n")
+    await hostEndpoint(legacy)
+    await tuiEndpoint(tui, session)
+    const w = surfaceFor(legacy, [{ socket: tui, reachable: true, endpoint_kind: "tui", session_paths: [path] }])
+    const read = (cursor?: string) =>
+      w.run("thread_read", { thread: session.id, max_bytes: 1, ...(cursor && { cursor }) })
+    const first = await read()
+    expect(first).toMatchObject({
+      kind: "ok",
+      source: "session_jsonl",
+      reason: "host_busy",
+      items: [{ content: '"persisted"' }],
+      truncated: true,
+    })
+    if (first.kind !== "ok" || !("next_cursor" in first) || !first.next_cursor) throw new Error("missing file cursor")
+    expect(await read(first.next_cursor)).toMatchObject({
+      source: "session_jsonl",
+      items: [{ content: '"earlier"' }],
+      truncated: false,
+    })
+    session.readError = "host_not_answering"
+    expect(await read()).toMatchObject({ source: "session_jsonl", reason: "host_not_answering" })
+    session.readError = "session_retired"
+    expect(await read()).toMatchObject({ kind: "error", error: { code: "target_retired" } })
+    session.readError = ""
+    expect(await read()).toMatchObject({ source: "live_host", items: [{ content: '"from the terminal"' }] })
   })
 
   test("#given the engine reports a stopped terminal live_unresponsive #when thread_list runs #then the terminal is not dialed and its thread shows unknown, naming the terminal as the host that did not answer, with error_note live_unresponsive from disk", async () => {

@@ -24,7 +24,12 @@ import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
 import { readProof, withReadProof } from "../tools/read-liveness"
 import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools/read-window"
-import { type ThreadHostSession, type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
+import {
+  type ThreadHostSession,
+  type ThreadHostView,
+  type ThreadToolSurfaceOptions,
+  UNKNOWN_CALLER,
+} from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { narrowListing } from "../tools/list-narrowing"
 import { withEngineOutdated } from "../tools/engine-outdated"
@@ -204,12 +209,17 @@ async function readLive(
     }
   }
   const path = local?.endpoint_kind === "tui" ? local.sessionPath : undefined
-  const fallback = async (reason: "host_busy" | "host_not_answering", file: string) => {
+  const fallback = async (reason: "host_busy" | "host_not_answering" | "file_cursor", file: string) => {
     const read = await readSessionFile(control.thread_id, control.title, file, value, reason)
     return read.kind === "ok" && wait !== undefined ? { ...read, wait } : read
   }
   // Discovery already spent the socket budget. A fresh heartbeat proves ownership, not access to live messages.
   if (path && local?.busyTurn && wait === undefined) return fallback("host_busy", path)
+  // Continue a file window against its original revision even if the terminal has since recovered.
+  if (path && value.cursor) {
+    const cursor = decodeTranscriptCursor(value.cursor)
+    if (cursor?.direction === "file_tail" || cursor?.direction === "file_scan") return fallback("file_cursor", path)
+  }
   let result: ThreadToolResult
   try {
     result =
