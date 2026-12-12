@@ -72,6 +72,23 @@ jobs:
           workingDirectory: packages/web
           command: ${{ inputs.environment && format('deploy --env {0}', inputs.environment) || 'deploy' }}
 
+      # A deploy is not done until the live site serves live GitHub figures with a working token (#16590): a lapsed
+      # GITHUB_TOKEN secret once left every page on the fallback numbers through several green deploys.
+      - name: Verify live stats
+        if: ${{ !inputs.environment }}
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            body=$(curl -fsS "https://omo.dev/api/stats?deploy=${GITHUB_RUN_ID}-${attempt}" || true)
+            source=$(jq -r '.source // empty' <<<"$body" 2>/dev/null || true)
+            auth=$(jq -r '.githubAuth // empty' <<<"$body" 2>/dev/null || true)
+            echo "attempt ${attempt}: source=${source:-none} githubAuth=${auth:-none} stars=$(jq -r '.stars // empty' <<<"$body" 2>/dev/null || true)"
+            if [ "$source" = live ] && [ "$auth" = token ]; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::omo.dev /api/stats is not serving live stats with a working GITHUB_TOKEN (source=${source:-none}, githubAuth=${auth:-none}); check the Worker's GITHUB_TOKEN secret"
+          exit 1
+
       - name: Write job summary
         if: always()
         shell: bash

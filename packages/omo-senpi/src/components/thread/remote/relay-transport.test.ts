@@ -7,6 +7,7 @@ import type { OutboundDelivery } from "../gateway/transport"
 import { B_ROW, createRemoteThreadFixture, ENGINE } from "../thread-remote-fixture"
 import type { RemoteSessionRow } from "../remote/ports"
 import { createRelayTransport } from "./relay-transport"
+import { provenanceOf } from "../refusal-texts"
 import { commandWaitMs, withCallDeadline } from "../../call-budget/call-deadline"
 
 const { account, cleanup } = createRemoteThreadFixture()
@@ -715,26 +716,29 @@ describe("a listing row whose device left the roster is refused, never resolved 
 
 // #14358: b refuses the admission engine_capability_missing and names attach_required (the port already re-attached and
 // sent it once more): the send answers host_unavailable naming the cause, never "update omo and senpi".
+/** A relay whose b refuses every admission with `refusal`; every other record reaches the fixture. */
+function refusingAdmission(refusal: { readonly kind: "refused"; readonly reason: string; readonly detail?: string }) {
+  const a = account({ engine: { ...ENGINE, pending: 0 } })
+  const remote = {
+    ...a.remote,
+    sessions: {
+      ...a.remote.sessions,
+      sessionCommand: (...args: Parameters<typeof a.remote.sessions.sessionCommand>) =>
+        args[2]["type"] === "admit_external_message"
+          ? Promise.resolve(refusal)
+          : a.remote.sessions.sessionCommand(...args),
+    },
+  }
+  return transport(remote).relay
+}
+
 describe("an admission refused engine_capability_missing that names its cause", () => {
-  function refusing(detail: string | undefined) {
-    const a = account({ engine: { ...ENGINE, pending: 0 } })
-    const refusal = {
-      kind: "refused" as const,
+  const refusing = (detail: string | undefined) =>
+    refusingAdmission({
+      kind: "refused",
       reason: "engine_capability_missing",
       ...(detail === undefined ? {} : { detail }),
-    }
-    const remote = {
-      ...a.remote,
-      sessions: {
-        ...a.remote.sessions,
-        sessionCommand: (...args: Parameters<typeof a.remote.sessions.sessionCommand>) =>
-          args[2]["type"] === "admit_external_message"
-            ? Promise.resolve(refusal)
-            : a.remote.sessions.sessionCommand(...args),
-      },
-    }
-    return transport(remote).relay
-  }
+    })
 
   test("#given b refuses the admission naming attach_required #when a message is sent #then it answers host_unavailable naming the cause", async () => {
     const relay = refusing("attach_required")
@@ -756,4 +760,26 @@ describe("an admission refused engine_capability_missing that names its cause", 
     })
     relay.dispose()
   })
+})
+
+// #15887: b's engine refuses the admission for a reason that names no older build. A session with no model credential
+// there is answered with the sign-in remedy on that device, any other reason as b's own refusal; neither carries the
+// update remedy, which only a version or capability gap does.
+describe("an admission b's engine refuses for a reason that is not a version gap (#15887)", () => {
+  test.each([
+    ["provider_credentials_missing", "prompt_not_started", "relay.engine_no_credentials", "provider_sign_in"],
+    ["provider_credentials_expired", "prompt_not_started", "relay.engine_no_credentials", "provider_sign_in"],
+    ["admission_paused", "unsupported", "relay.engine_refused", undefined],
+  ] as const)(
+    "#given b refuses the admission %s #when a message is sent #then it answers %s from %s with remedy %s",
+    async (reason, code, template, remedy) => {
+      const relay = refusingAdmission({ kind: "refused", reason })
+      const sent = await relay.deliver(delivery("to a session b refuses", `nv-${reason}`))
+      expect(sent).toMatchObject({ kind: "error", error: { code, details: { device: "b", reason } } })
+      const error = sent.kind === "error" ? sent.error : undefined
+      expect(error?.details?.["remedy"]).toBe(remedy)
+      expect(error === undefined ? undefined : provenanceOf(error)?.id).toBe(template)
+      relay.dispose()
+    },
+  )
 })
