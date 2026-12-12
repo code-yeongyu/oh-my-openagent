@@ -22,7 +22,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
  * There is no alias, migration, or compatibility shim for retired ids (`capable`,
  * `deep-work`, `simple-work`). A stale `model_profile` value is `unknown`.
  *
- * Builtin GPT rungs rank providers exactly like the `deep-low` / `deep-high`
+ * Builtin GPT rungs rank providers exactly like the `deep`
  * category chains (#8737): the ChatGPT subscription first, then the `openai`
  * API/proxy lane, then Copilot and OpenCode where they serve the model. A user
  * overlay that names `openai/` is scoped to that provider.

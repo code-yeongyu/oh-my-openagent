@@ -24,7 +24,7 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
     ).toMatchObject({ model: "system/default" })
   })
 
-  test.each(["ultrabrain", "deep-high", "deep-low"])(
+  test.each(["ultrabrain", "deep"])(
     "%s takes no Copilot GPT rung, because Copilot does not serve its exact GPT-6.2 model",
     (category) => {
       const availableModels = new Set(["github-copilot/gpt-6-astra", "github-copilot/gpt-5.6-sol"])
@@ -172,8 +172,7 @@ describe("GitHub Copilot GPT-5.6 and GPT-6 Astra resolution", () => {
   const fallbackCases = [
     { name: "hephaestus", requirement: AGENT_MODEL_REQUIREMENTS.hephaestus },
     { name: "momus", requirement: AGENT_MODEL_REQUIREMENTS.momus },
-    { name: "deep-low", requirement: CATEGORY_MODEL_REQUIREMENTS["deep-low"] },
-    { name: "deep-high", requirement: CATEGORY_MODEL_REQUIREMENTS["deep-high"] },
+    { name: "deep", requirement: CATEGORY_MODEL_REQUIREMENTS["deep"] },
   ] as const
 
   for (const { name, requirement } of fallbackCases) {

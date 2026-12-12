@@ -4,14 +4,13 @@ import type { ExecutorContext } from "./executor-types"
 import * as connectedProvidersCache from "../../shared/connected-providers-cache"
 import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 
-// #14155: ultrabrain and deep-high run gpt-6.2-astra and deep-low runs gpt-6.2-sol, exactly. These drive
+// #14155: ultrabrain and deep run gpt-6.2-astra, exactly. These drive
 // the real delegate path (gate, then delegate-core resolution), which matches ids by substring.
 const SYSTEM_DEFAULT = "anthropic/claude-sonnet-5"
 
 const LANES = [
   { category: "ultrabrain", model: "gpt-6.2-astra", variant: "max" },
-  { category: "deep-high", model: "gpt-6.2-astra", variant: "high" },
-  { category: "deep-low", model: "gpt-6.2-sol", variant: "medium" },
+  { category: "deep", model: "gpt-6.2-astra", variant: "medium" },
 ] as const
 
 const spies: Array<{ mockRestore(): void }> = []

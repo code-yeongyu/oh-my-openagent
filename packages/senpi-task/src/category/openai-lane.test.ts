@@ -33,8 +33,7 @@ function expectResolved(
 
 const GPT_CATEGORY_CASES = [
   { category: "ultrabrain", modelId: "gpt-6.2-astra", variant: "max" },
-  { category: "deep-high", modelId: "gpt-6.2-astra", variant: "high" },
-  { category: "deep-low", modelId: "gpt-6.2-sol", variant: "medium" },
+  { category: "deep", modelId: "gpt-6.2-astra", variant: "medium" },
 ] as const
 
 describe("openai lane policy", () => {
@@ -68,15 +67,12 @@ describe("openai lane policy", () => {
       ])
 
       // when
-      const results = ["ultrabrain", "deep-high", "deep-low"].map((category) =>
-        expectResolved(resolveCategory(category, {}, models)),
-      )
+      const results = ["ultrabrain", "deep"].map((category) => expectResolved(resolveCategory(category, {}, models)))
 
       // then
       expect(results.map((result) => `${result.spec.provider}/${result.spec.modelId}`)).toEqual([
         "chatgpt-subscription/gpt-6.2-astra",
         "chatgpt-subscription/gpt-6.2-astra",
-        "chatgpt-subscription/gpt-6.2-sol",
       ])
       for (const result of results) expect(result.spec.fallback_models ?? []).toEqual([])
     })
@@ -101,12 +97,12 @@ describe("openai lane policy", () => {
   })
 
   describe("#given only chatgpt-subscription", () => {
-    test("#when deep-high resolves #then the subscription lane is the requested model", () => {
+    test("#when deep resolves #then the subscription lane is the requested model", () => {
       // given
       const models = registry([model("chatgpt-subscription", "gpt-6.2-astra")])
 
       // when
-      const result = expectResolved(resolveCategory("deep-high", {}, models))
+      const result = expectResolved(resolveCategory("deep", {}, models))
 
       // then
       expect(result.spec.provider).toBe("chatgpt-subscription")

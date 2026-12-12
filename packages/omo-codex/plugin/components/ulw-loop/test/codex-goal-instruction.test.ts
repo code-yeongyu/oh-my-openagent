@@ -105,7 +105,7 @@ describe("buildCodexGoalInstruction aggregate mode", () => {
 
 		expectTextToContainAll(text, [
 			"main-session",
-			'category: "deep-high"',
+			'category: "deep"',
 			"unspecified-high",
 			"unspecified-low",
 			"gateReview.by",

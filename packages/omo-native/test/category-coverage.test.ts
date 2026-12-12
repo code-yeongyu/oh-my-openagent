@@ -91,8 +91,7 @@ describe("category coverage from the engine's model list", () => {
       expect(coverage.unusable.map((gap) => gap.name)).toEqual([
         "architect",
         "artistry",
-        "deep-high",
-        "deep-low",
+        "deep",
         "ultrabrain",
         "visual-engineering",
         "writing",
@@ -114,7 +113,7 @@ describe("category coverage from the engine's model list", () => {
         "visual-engineering",
         "writing",
       ])
-      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep-high", "deep-low", "ultrabrain"])
+      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep", "ultrabrain"])
       expect(coverage.unusable.every((gap) => gap.providers.includes("openai"))).toBe(true)
     })
   })
@@ -298,7 +297,7 @@ describe("coverage rendering shape", () => {
         usable: ["quick"],
         unusable: [
           { name: "writing", providers: ["anthropic"] },
-          { name: "deep-high", providers: [] },
+          { name: "deep", providers: [] },
         ],
       }
       expect(formatDoctorCoverageLines(coverage)).toHaveLength(3)

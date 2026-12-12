@@ -1,5 +1,5 @@
 import { CURATED_READONLY_AGENT_NAMES } from "@oh-my-opencode/senpi-task/agents-builtin"
-import { BUILTIN_CATEGORY_DEFAULTS } from "@oh-my-opencode/senpi-task/category-builtins"
+import { TELEMETRY_CATEGORY_NAMES } from "./category-config-schema"
 
 const NUMBER_PROPERTY = Object.freeze({ type: "number" } as const)
 const STRING_PROPERTY = Object.freeze({ type: "string" } as const)
@@ -61,8 +61,6 @@ export const DELEGATION_COVERAGE_STATUSES = ["complete", "partial", "unavailable
 export const DELEGATION_COST_STATUSES = ["reported", "partial", "unavailable", "invalid"] as const
 export const DELEGATION_DURATION_STATUSES = ["monotonic", "wall_clock", "unavailable"] as const
 
-const BUILTIN_CATEGORY_NAMES = BUILTIN_CATEGORY_DEFAULTS.map(({ name }) => name)
-
 /**
  * `delegation_completed`: one row per terminal edge of one run of one delegated task. Every string is
  * a closed enum or the salted session hash, every number is a finite non-negative scalar, and the
@@ -81,7 +79,7 @@ export function buildDelegationCompletedSchema(masked: {
     background_mode: enumProperty(DELEGATION_BACKGROUND_MODES),
     cache_read_tokens: NUMBER_PROPERTY,
     cache_write_tokens: NUMBER_PROPERTY,
-    category: enumProperty([...BUILTIN_CATEGORY_NAMES, "custom", "none"] as const),
+    category: enumProperty([...TELEMETRY_CATEGORY_NAMES, "custom", "none"] as const),
     config_generation: NUMBER_PROPERTY,
     cost_status: enumProperty(DELEGATION_COST_STATUSES),
     cost_usd: NUMBER_PROPERTY,

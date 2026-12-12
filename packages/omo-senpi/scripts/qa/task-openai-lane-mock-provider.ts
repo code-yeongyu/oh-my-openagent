@@ -112,7 +112,7 @@ const EXPLORE_FALLBACK_FIXTURES: readonly {
   { provider: "anthropic", modelId: "claude-haiku-5-5", dies: false },
 ]
 const SCENARIO = process.env.OMO_OPENAI_LANE_SCENARIO ?? "both-lanes"
-const CATEGORY = process.env.OMO_OPENAI_LANE_CATEGORY ?? "deep-high"
+const CATEGORY = process.env.OMO_OPENAI_LANE_CATEGORY ?? "deep"
 let parentCalls = 0
 
 export default function registerOpenAiLaneMockProvider(pi: ExtensionAPI): void {

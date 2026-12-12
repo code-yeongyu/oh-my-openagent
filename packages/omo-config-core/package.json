@@ -12,6 +12,10 @@
     "./report-kinds": {
       "types": "./src/loader/report-kinds.ts",
       "import": "./src/loader/report-kinds.ts"
+    },
+    "./legacy-category-names": {
+      "types": "./src/schema/legacy-category-names.ts",
+      "import": "./src/schema/legacy-category-names.ts"
     }
   },
   "types": "./index.d.ts",

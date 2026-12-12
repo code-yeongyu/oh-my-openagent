@@ -167,11 +167,11 @@ describe("child task progress", () => {
 describe("child task progress before the first successful turn", () => {
   test("#given no events #when progress is composed #then the row reads starting with no turn token", () => {
     // given
-    const progress = createChildProgress("st_00000005", { category: "deep-low" }, 1_000, () => 2_000)
+    const progress = createChildProgress("st_00000005", { category: "deep" }, 1_000, () => 2_000)
 
     // when / then
     const details = progress.details()
-    expect(details.progress.activity).toBe("st_00000005 · category:deep-low · starting")
+    expect(details.progress.activity).toBe("st_00000005 · category:deep · starting")
     expect(details.turns).toBe(0)
     expect(details.failedTurns).toBeUndefined()
   })
@@ -214,7 +214,7 @@ describe("child task progress before the first successful turn", () => {
   test("#given failed assistant turns #when progress is composed #then the row counts failures and reads retrying", () => {
     // given
     let nowMs = 1_000
-    const progress = createChildProgress("st_00000006", { category: "deep-low" }, 1_000, () => nowMs)
+    const progress = createChildProgress("st_00000006", { category: "deep" }, 1_000, () => nowMs)
 
     // when — provider errors end two assistant turns without usable output
     nowMs = 9_000
@@ -227,7 +227,7 @@ describe("child task progress before the first successful turn", () => {
 
     // then
     const details = progress.details()
-    expect(details.progress.activity).toBe("st_00000006 · category:deep-low · failed 2 · retrying")
+    expect(details.progress.activity).toBe("st_00000006 · category:deep · failed 2 · retrying")
     expect(details.turns).toBe(0)
     expect(details.failedTurns).toBe(2)
   })
