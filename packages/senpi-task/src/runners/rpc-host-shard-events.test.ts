@@ -40,6 +40,7 @@ describe("RpcHostRunner shard events", () => {
     const lostGeneration = handle.hostSession.instanceId
 
     // when
+    host.crash()
     await host.restart()
     const reported = await seen.outcome
 
@@ -102,6 +103,7 @@ describe("RpcHostRunner shard events", () => {
     const second = await runner.start(childSpec({ task_id: "st_b" }))
 
     // when
+    host.crash()
     await host.restart()
     await bothSettled.promise
 
@@ -156,6 +158,7 @@ describe("RpcHostRunner shard events", () => {
     const handle = await runner.start(childSpec())
 
     // when
+    host.crash()
     await host.restart()
     await host.waitForCommand("prompt")
 

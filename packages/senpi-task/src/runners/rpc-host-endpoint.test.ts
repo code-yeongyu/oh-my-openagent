@@ -292,6 +292,7 @@ describe("transport recovery reattaches ONLY on the recorded socket", () => {
 
       // when
       const reprompted = host.waitForCommand("prompt")
+      host.crash()
       await host.restart()
       await reprompted
 
@@ -455,6 +456,7 @@ describe("the session's OWN endpoint is never ensured from inside it", () => {
 
       // when
       const reprompted = host.waitForCommand("prompt")
+      host.crash()
       await host.restart()
       await reprompted
 
