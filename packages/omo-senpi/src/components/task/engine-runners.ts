@@ -8,6 +8,7 @@ import {
   createParentRegistrySessionContext,
   createRpcManagedRunner,
   parseExtensionEntries,
+  refuseChildWhenEngineCannotEnforce,
   selectPackageExtensionPaths,
   withoutExcludedFallbacks,
   withoutExcludedSelectors,
@@ -175,6 +176,7 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
+      await refuseChildWhenEngineCannotEnforce(build.allowedProviders?.())
       const filtered = withoutExcludedRpcFallbacks(spec, build)
       if (filtered.extensions !== undefined) return runner.start(filtered)
       return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
@@ -209,6 +211,7 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
+      await refuseChildWhenEngineCannotEnforce(build.allowedProviders?.())
       const filtered = withoutExcludedRpcFallbacks(spec, build)
       return runner.start(
         filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered,

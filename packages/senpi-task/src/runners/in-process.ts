@@ -4,6 +4,7 @@ import type { ResolvedModelRecord } from "../state"
 import type { KernelToolBindingRegistry } from "../kernel-tools/bindings"
 import type { KernelToolGrant } from "../kernel-tools/resolve"
 import { loadSenpiBarrel } from "../lazy/senpi-barrel"
+import { refuseChildWhenEngineCannotEnforce } from "../provider-request-gate"
 import type { ChildDialogForwarder } from "./child-dialogs/forwarder"
 import { isWorkpoolYieldTool } from "../workpool/worker-tool-identity"
 import {
@@ -201,6 +202,7 @@ export class InProcessRunner {
         message: `Child depth ${spec.depth} exceeds max depth ${this.#depthPolicy.maxDepth}.`,
       })
     }
+    await refuseChildWhenEngineCannotEnforce(this.#allowedProviders?.())
 
     let session: ChildSession
     let createdSession: ChildSession | undefined
@@ -303,6 +305,7 @@ export class InProcessRunner {
   // never comes back with a WIDER tool surface than it had. The restored handle is IDLE; any
   // continuation nudge is manager-owned (todo 12), never sent here.
   async resume(spec: ChildSpec, sessionPath: string): Promise<ChildHandle> {
+    await refuseChildWhenEngineCannotEnforce(this.#allowedProviders?.())
     const yields = (spec.memberScopedTools ?? []).filter(isWorkpoolYieldTool)
     const memberScopedTools = resolveMemberScopedToolNames(spec.memberScopedToolNames ?? [], [
       ...this.#sharedParentTools.filter((tool) => tool.name !== "workpool"),
