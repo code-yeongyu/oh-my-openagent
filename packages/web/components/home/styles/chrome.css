@@ -58,10 +58,8 @@
   border-radius: var(--radius-xs);
   color: var(--ink-soft);
   text-decoration: none;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   transition: color var(--dur-ui) var(--ease-standard);
 }
 
@@ -355,9 +353,7 @@
   border-radius: var(--radius-xs);
   color: var(--ink-soft);
   text-decoration: none;
-  font-size: 0.8125rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.875rem;
 }
 .nav__sheet-link:hover {
   color: var(--ink);

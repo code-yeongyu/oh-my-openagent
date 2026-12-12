@@ -526,6 +526,7 @@
     "nav": {
       "primary": "주 메뉴",
       "skip": "본문으로 건너뛰기",
+      "howItWorks": "작동 방식",
       "ultrawork": "Ultrawork",
       "massUlw": "Mass ulw",
       "models": "모델",

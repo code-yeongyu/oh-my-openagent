@@ -526,6 +526,7 @@
     "nav": {
       "primary": "メインメニュー",
       "skip": "本文へスキップ",
+      "howItWorks": "仕組み",
       "ultrawork": "Ultrawork",
       "massUlw": "Mass ulw",
       "models": "モデル",

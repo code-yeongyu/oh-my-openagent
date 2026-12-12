@@ -526,6 +526,7 @@
     "nav": {
       "primary": "Principal",
       "skip": "Aller au contenu",
+      "howItWorks": "Comment ça marche",
       "ultrawork": "Ultrawork",
       "massUlw": "Mass ulw",
       "models": "Modèles",

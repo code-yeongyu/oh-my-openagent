@@ -32,10 +32,10 @@ function NavLink({
   )
 }
 
-const SECTIONS = ["ultrawork", "massUlw", "models", "skills"] as const
+/** The menu names what a visitor looks for; the coined section names stay in the index under the hero. */
+const SECTIONS = ["howItWorks", "models", "skills"] as const
 const ANCHORS: Readonly<Record<(typeof SECTIONS)[number], string>> = {
-  ultrawork: "#ultrawork",
-  massUlw: "#mass-ulw",
+  howItWorks: "#ultrawork",
   models: "#models",
   skills: "#skills",
 }
@@ -95,7 +95,6 @@ export async function HomeNav({
                 local: onHome,
               })),
               { label: t("docs"), href: "/docs", local: false },
-              { label: t("manifesto"), href: "/manifesto", local: false },
             ]}
             install={{
               label: t("install"),
