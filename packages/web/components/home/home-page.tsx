@@ -50,7 +50,7 @@ export async function HomePage(): Promise<JSX.Element> {
       </a>
       <HomeNav stars={stats.stars} />
       <main id="main" tabIndex={-1}>
-        <HeroSection />
+        <HeroSection stats={stats} />
         <IndexStrip stats={stats} />
         <UltraworkSection />
         <MassUlwSection />

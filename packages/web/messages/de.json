@@ -547,7 +547,7 @@
       "sub": "Mach aus deinen Tokens Ergebnisse, die zählen: Recherche über zehntausend Quellen, ein Deck, das die Leute wirklich verstehen, Backends, Frontends und Code.",
       "start": "Loslegen",
       "download": "Desktop-App herunterladen",
-      "makers": "Von <team>Sisyphus Labs</team>, den Machern von <dori>Dori</dori> und <term>doriterm</term>."
+      "proof": "{stars} GitHub-Stars · {downloads} Downloads"
     },
     "stats": {
       "label": "Live-Zahlen",

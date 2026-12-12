@@ -547,7 +547,7 @@
       "sub": "Convierte tus tokens en resultados que importan: investigación en diez mil fuentes, una presentación que la gente realmente entienda, backends, frontends y código.",
       "start": "Empezar",
       "download": "Descargar la app de escritorio",
-      "makers": "De <team>Sisyphus Labs</team>, los creadores de <dori>Dori</dori> y <term>doriterm</term>."
+      "proof": "{stars} estrellas en GitHub · {downloads} descargas"
     },
     "stats": {
       "label": "Cifras en tiempo real",

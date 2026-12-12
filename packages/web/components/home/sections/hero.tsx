@@ -2,17 +2,22 @@ import type { JSX } from "react"
 import { getTranslations } from "next-intl/server"
 
 import { Icon } from "@/components/home/icons"
-import { DORI_URL, DORITERM_URL } from "@/components/home/links"
 import { DagPanel } from "@/components/home/dag-panel"
+import { ProofLine } from "@/components/home/live-numbers"
 import { Link } from "@/i18n/routing"
 import { desktopDownloadEnabled, PUBLIC_DESKTOP_STABLE_URL } from "@/lib/desktop-download"
+import type { FormattedStatsData } from "@/lib/stats"
 
 /**
- * doriterm.com's live hero: centred two-tone headline over a static dot field, one solid button, the makers line,
- * then the workflow graph panel of the current omo.dev hero.
+ * doriterm.com's live hero: centred two-tone headline over a static dot field, one solid button, one proof line
+ * from the live numbers, then the workflow graph panel of the current omo.dev hero.
  * The headline is the LCP element, so the hero has no scroll reveal.
  */
-export async function HeroSection(): Promise<JSX.Element> {
+export async function HeroSection({
+  stats,
+}: {
+  readonly stats: FormattedStatsData
+}): Promise<JSX.Element> {
   const t = await getTranslations("home.hero")
 
   return (
@@ -45,13 +50,7 @@ export async function HeroSection(): Promise<JSX.Element> {
             </a>
           )}
         </div>
-        <p className="hero__makers">
-          {t.rich("makers", {
-            team: (chunks) => <a href="#makers">{chunks}</a>,
-            dori: (chunks) => <a href={DORI_URL}>{chunks}</a>,
-            term: (chunks) => <a href={DORITERM_URL}>{chunks}</a>,
-          })}
-        </p>
+        <ProofLine stats={stats} template={t.raw("proof") as string} />
         <div className="hero__graph">
           <DagPanel variant="panel" testId="hero-dag" />
         </div>

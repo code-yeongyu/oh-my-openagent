@@ -49,19 +49,8 @@
   text-wrap: pretty;
 }
 
-.hero__makers {
+.hero__proof {
   margin: var(--space-4) 0 0;
-  font-size: var(--text-xs);
-  letter-spacing: 0.02em;
+  font-size: var(--text-sm);
   color: var(--ink-soft);
-}
-
-.hero__makers a {
-  color: var(--ink);
-  text-underline-offset: 3px;
-  text-decoration-color: var(--line-strong);
-}
-
-.hero__makers a:hover {
-  text-decoration-color: currentColor;
 }

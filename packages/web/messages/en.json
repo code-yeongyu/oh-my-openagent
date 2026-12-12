@@ -547,7 +547,7 @@
       "sub": "Turn your tokens into results that matter: research across ten thousand sources, a deck people actually get, backends, frontends and code.",
       "start": "Get started",
       "download": "Download the desktop app",
-      "makers": "From <team>Sisyphus Labs</team>, the people who made <dori>Dori</dori> and <term>doriterm</term>."
+      "proof": "{stars} GitHub stars · {downloads} downloads"
     },
     "stats": {
       "label": "Live numbers",

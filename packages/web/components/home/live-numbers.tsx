@@ -12,6 +12,25 @@ export interface LiveNumberLabels {
   readonly monthly: string
 }
 
+/**
+ * One line of the same numbers under the hero buttons. `template` is the translated text with {stars} and
+ * {downloads} placeholders; the values refresh from /api/stats exactly like the numbers row.
+ */
+export function ProofLine({
+  stats,
+  template,
+}: {
+  readonly stats: FormattedStatsData
+  readonly template: string
+}): JSX.Element {
+  const live = useLiveStats(stats)
+  return (
+    <p className="hero__proof tabular" data-testid="hero-proof">
+      {template.replace("{stars}", live.stars).replace("{downloads}", live.totalDownloads)}
+    </p>
+  )
+}
+
 /** The server-rendered numbers, refreshed once from /api/stats (a fallback or zero answer keeps the cached value). */
 export function LiveNumbers({
   stats,
