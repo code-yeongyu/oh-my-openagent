@@ -45,7 +45,7 @@ const TEST_AVAILABLE_MODELS = new Set([
   "anthropic/claude-haiku-4-5",
   "google/gemini-3.1-pro",
   "google/gemini-3-flash",
-  "openai/gpt-6.2-astra",
+  "openai/gpt-6.3-astra",
   "openai/gpt-6.2-sol",
   "openai/gpt-6-luna-fast",
   "openai/gpt-5.6-sol",
@@ -160,7 +160,7 @@ describe("sisyphus-task", () => {
         anthropic: ["claude-opus-4-7", "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
         google: ["gemini-3.1-pro", "gemini-3-flash"],
         "kimi-for-coding": ["k3.1-pro", "kimi-for-coding-highspeed"],
-        openai: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-6-luna-fast", "gpt-5.5"],
+        openai: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.6-sol", "gpt-5.5", "gpt-6-luna-fast", "gpt-5.5"],
       },
       connected: ["anthropic", "google", "openai", "kimi-for-coding"],
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -191,7 +191,7 @@ describe("sisyphus-task", () => {
 
       // when / #then
       expect(category).toBeDefined()
-      expect(category.model).toBe("openai/gpt-6.2-astra")
+      expect(category.model).toBe("openai/gpt-6.3-astra")
       expect(category.variant).toBe("max")
     })
 
@@ -201,7 +201,7 @@ describe("sisyphus-task", () => {
 
       // when / #then
       expect(deep).toBeDefined()
-      expect(deep.model).toBe("openai/gpt-6.2-astra")
+      expect(deep.model).toBe("openai/gpt-6.3-astra")
       expect(deep.variant).toBe("medium")
       expect(DEFAULT_CATEGORIES["deep-low"]).toBeUndefined()
       expect(DEFAULT_CATEGORIES["deep-high"]).toBeUndefined()
@@ -921,7 +921,7 @@ describe("sisyphus-task", () => {
       expect(result?.model).toBe("anthropic/claude-fable-5-2")
     })
 
-    test("returns null for deep when gpt-6.2-astra is not available and no user config overrides it", () => {
+    test("returns null for deep when gpt-6.3-astra is not available and no user config overrides it", () => {
       // #given
       const categoryName = "deep"
       const availableModels = new Set<string>(["anthropic/claude-opus-4-7"])
@@ -936,10 +936,10 @@ describe("sisyphus-task", () => {
       expect(result).toBeNull()
     })
 
-    test.each([["openai/gpt-6.2-sol"], ["openai/gpt-6-sol"], ["openai/gpt-6.2-astra-fast"]])(
-      "gates deep closed on a model other than exact gpt-6.2-astra (%s)",
+    test.each([["openai/gpt-6.2-sol"], ["openai/gpt-6-sol"], ["openai/gpt-6.3-astra-fast"]])(
+      "gates deep closed on a model other than exact gpt-6.3-astra (%s)",
       (modelId: string) => {
-        // #given: deep runs exactly gpt-6.2-astra (#14155); Sol, a Fast tier or an older Astra never opens it
+        // #given: deep runs exactly gpt-6.3-astra (#14155); Sol, a Fast tier or an older Astra never opens it
         const availableModels = new Set<string>([modelId])
 
         // #when
@@ -950,11 +950,11 @@ describe("sisyphus-task", () => {
       },
     )
 
-    test("gates deep closed when only gpt-6-astra is present and opens it on gpt-6.2-astra", () => {
+    test("gates deep closed when only gpt-6-astra is present and opens it on gpt-6.3-astra", () => {
       // #given
       const categoryName = "deep"
       const olderOnly = new Set<string>(["openai/gpt-6-astra"])
-      const availableModels = new Set<string>(["openai/gpt-6.2-astra"])
+      const availableModels = new Set<string>(["openai/gpt-6.3-astra"])
 
       // #when
       const result = resolveCategoryConfig(categoryName, {
@@ -967,7 +967,7 @@ describe("sisyphus-task", () => {
         resolveCategoryConfig(categoryName, { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels: olderOnly }),
       ).toBeNull()
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("openai/gpt-6.2-astra")
+      expect(resolved.config.model).toBe("openai/gpt-6.3-astra")
       expect(resolved.config.variant).toBe("medium")
     })
 
@@ -4058,7 +4058,7 @@ describe("sisyphus-task", () => {
 
       // then - catalog model is used
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.config.model).toBe("openai/gpt-6.2-astra")
+      expect(category.config.model).toBe("openai/gpt-6.3-astra")
       expect(category.config.variant).toBe("max")
     })
 
@@ -4083,10 +4083,10 @@ describe("sisyphus-task", () => {
       // when
       const resolved = resolveCategoryConfig(categoryName, { inheritedModel, systemDefaultModel: SYSTEM_DEFAULT_MODEL })
 
-      // then - category's built-in model wins (ultrabrain uses gpt-6.2-astra)
+      // then - category's built-in model wins (ultrabrain uses gpt-6.3-astra)
       const category = expectResolvedCategoryConfig(resolved)
       const actualModel = category.config.model
-      expect(actualModel).toBe("openai/gpt-6.2-astra")
+      expect(actualModel).toBe("openai/gpt-6.3-astra")
     })
 
     test("when user defines model - modelInfo should report user-defined regardless of inheritedModel", () => {
@@ -4149,12 +4149,12 @@ describe("sisyphus-task", () => {
       const categoryName = "ultrabrain"
       const inheritedModel = "anthropic/claude-opus-4-7"
 
-      // when category has a built-in model (gpt-6.2-astra for ultrabrain)
+      // when category has a built-in model (gpt-6.3-astra for ultrabrain)
       const resolved = resolveCategoryConfig(categoryName, { inheritedModel, systemDefaultModel: SYSTEM_DEFAULT_MODEL })
 
       // then category's built-in model should be used, NOT inheritedModel
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.model).toBe("openai/gpt-6.2-astra")
+      expect(category.model).toBe("openai/gpt-6.3-astra")
     })
 
     test("FIXED: systemDefaultModel is used when no userConfig.model and no inheritedModel", () => {
