@@ -11,7 +11,9 @@ export const GATE_REVIEWER_AGENT: AgentDefinition = {
     "OmO Native final gate reviewer for ulw-loop. Re-audits executor, code review, and QA artifacts before final approval and writes the gate report.",
   mode: "subagent",
   executionMode: "in-process",
-  categories: ["deep-high", "unspecified-high"],
+  categories: ["deep", "unspecified-high"],
+  // deep runs at medium; the final gate keeps the high effort the former deep-high lane gave it.
+  variant: "high",
   prompt: `Role: final gate reviewer. Do not implement fixes; your only write is the gate report artifact.
 
 When the session routes bash through eval, run commands inside a JS eval cell with \`await tool.bash({ command: "..." })\`; otherwise use the direct bash tool.
