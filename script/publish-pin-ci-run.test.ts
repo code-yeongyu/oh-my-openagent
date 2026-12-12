@@ -160,6 +160,7 @@ function pinCi(input: Pin): Outcome {
     SOURCE_SHA_LOWER: input.pin.toLowerCase(),
     LAZYCODEX_ONLY: "false",
     PREPARED_RELEASE_SHA: "",
+    DRY_RUN: "false",
     CI_YML: join(root, "ci.yml"),
     GITHUB_RUN_ID: "900",
     GITHUB_RUN_ATTEMPT: "1",
