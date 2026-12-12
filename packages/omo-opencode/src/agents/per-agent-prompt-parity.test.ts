@@ -12,10 +12,11 @@ import { createMetisAgent } from "./metis"
 import { getPrometheusPrompt } from "./prometheus/system-prompt"
 import { adaptNativePrompt, reconcileNativeModelPrompts } from "./native-model-prompt"
 import { frameNativePrompt } from "./native-prompt-frame"
-import { REFUSAL_IS_FINAL_RULE } from "./refusal-rule"
+import { coreStatesRefusalRule, REFUSAL_IS_FINAL_RULE } from "./refusal-rule"
 import { createGrepTools } from "../tools/grep/tools"
 import { createGlobTools } from "../tools/glob/tools"
 
+const STANDALONE_PRESETS = new Set(["gpt-6.2", "gpt-6.3"])
 const toolContext = { directory: "/workspace" } as PluginInput
 const toolDefinitions = { ...createGrepTools(toolContext), ...createGlobTools(toolContext) }
 const toolSnippets = Object.fromEntries(Object.entries(toolDefinitions).map(([name, tool]) => [name, tool.description]))
@@ -106,11 +107,11 @@ describe("Native rendered-content parity (#9851)", () => {
           const body = [
             adaptNativePrompt(core, agent.useTaskSystem),
             // An agent that carries the refusal rule has it stated once in the frame: by the core, or right after it.
-            ...(agent.refusalRule && !core.includes(REFUSAL_IS_FINAL_RULE) ? [REFUSAL_IS_FINAL_RULE] : []),
+            ...(agent.refusalRule && !coreStatesRefusalRule(preset ?? { prompt: core }) ? [REFUSAL_IS_FINAL_RULE] : []),
             identity,
           ].join("\n\n")
-          // The Hephaestus role rides in the frame context, and a GPT-6.2 preset is rendered without it (#14186).
-          const standalone = agent.permits !== undefined && preset?.name === "gpt-6.2"
+          // The Hephaestus role rides in the frame context, and a GPT-6.2 or GPT-6.3 preset is rendered without it (#14186).
+          const standalone = agent.permits !== undefined && STANDALONE_PRESETS.has(preset?.name ?? "")
           const framed = frameNativePrompt(body, {
             model: id,
             tools: toolNames,
