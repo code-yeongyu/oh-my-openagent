@@ -63,9 +63,12 @@ describe("windowsPowerShellPath", () => {
       ["F:\\Windows"],
       POWERSHELL_UNDER("F:\\Windows"),
     ],
-  ] as const)("#given %s whose PowerShell exists #when resolving #then names that root's PowerShell", (_label, env, roots, expected) => {
-    expect(windowsPowerShellPath(env, disk(roots.map(POWERSHELL_UNDER)))).toBe(expected)
-  })
+  ] as const)(
+    "#given %s whose PowerShell exists #when resolving #then names that root's PowerShell",
+    (_label, env, roots, expected) => {
+      expect(windowsPowerShellPath(env, disk(roots.map(POWERSHELL_UNDER)))).toBe(expected)
+    },
+  )
 
   test.each([
     ["a root that climbs out with ..", { SystemRoot: "C:\\Windows\\..\\Users\\Public\\x" }],

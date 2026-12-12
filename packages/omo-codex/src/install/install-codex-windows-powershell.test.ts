@@ -27,14 +27,23 @@ test("#given a Windows install on another system root #when the installer finish
         env: { SystemRoot: "D:\\Win" },
         windowsPathFacts: { isFile: (path) => path === ROOT_POWERSHELL, realpath: (path) => path },
         astGrepInstaller: async () => ({ kind: "skipped" as const, reason: "test" }),
-        gitBashResolver: () => ({ found: true, path: "C:\\Program Files\\Git\\bin\\bash.exe", source: "program-files" }),
+        gitBashResolver: () => ({
+          found: true,
+          path: "C:\\Program Files\\Git\\bin\\bash.exe",
+          source: "program-files",
+        }),
         runCommand: async () => undefined,
       }),
     )
 
     // then - the hooks on disk carry the substituted launcher, and every trusted hash in config.toml is theirs
     const pluginRoot = result.installed[0]?.path ?? ""
-    const states = await trustedHookStatesForPlugin({ marketplaceName: "sisyphuslabs", platform: "win32", pluginName: "omo", pluginRoot })
+    const states = await trustedHookStatesForPlugin({
+      marketplaceName: "sisyphuslabs",
+      platform: "win32",
+      pluginName: "omo",
+      pluginRoot,
+    })
     const config = await readFile(result.configPath, "utf8")
     const plugin = JSON.parse(await readFile(`${pluginRoot}/.codex-plugin/plugin.json`, "utf8"))
     const hookFile = await readFile(`${pluginRoot}/${[plugin.hooks].flat()[0]}`, "utf8")
