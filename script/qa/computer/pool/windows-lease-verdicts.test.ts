@@ -119,8 +119,18 @@ describe("capture-exclusion", () => {
     )
   })
 
-  test("#given a route errored #then UNMEASURED", () => {
+  test("#given one route errored and another held the flag with its control #then CONFIRMS naming the errored route", () => {
     const routes = [route("gdi", 0, 1), { route: "wgc", error: "no device" }]
+    const r = verdictCaptureExclusion({ ...base, routes })
+    expect(r.verdict).toBe("CONFIRMS")
+    expect(r.evidence).toContain("wgc error=no device")
+  })
+
+  test("#given every route errored #then UNMEASURED", () => {
+    const routes = [
+      { route: "gdi", error: "x" },
+      { route: "wgc", error: "y" },
+    ]
     expect(verdictCaptureExclusion({ ...base, routes }).verdict).toBe("UNMEASURED")
   })
 

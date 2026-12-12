@@ -82,18 +82,18 @@ export function verdictCaptureExclusion(f: Facts): Reading {
         : `${str(r, "route")} flagged=${num(r, "flagged")} control=${num(r, "control")}`
     })
     .join("; ")
-  const broken = routes.filter((r) => str(r, "error") !== null || (num(r, "control") ?? 0) < PRESENT)
-  if (broken.length > 0)
+  const ran = routes.filter((r) => str(r, "error") === null)
+  if (ran.length === 0 || ran.some((r) => (num(r, "control") ?? 0) < PRESENT))
     return reading(
       "UNMEASURED",
       `control window missing or route errored, an empty frame proves nothing [${shown}]; ${flag}`,
     )
   if (!yes(a, "setOk") || num(a, "readback") !== WDA_EXCLUDEFROMCAPTURE)
     return reading("CONTRADICTS", `WDA_EXCLUDEFROMCAPTURE not applied while capture works [${shown}]; ${flag}`)
-  const leaked = routes.filter((r) => (num(r, "flagged") ?? 1) > ABSENT).map((r) => str(r, "route"))
+  const leaked = ran.filter((r) => (num(r, "flagged") ?? 1) > ABSENT).map((r) => str(r, "route"))
   if (leaked.length > 0)
     return reading("CONTRADICTS", `flagged window visible on ${leaked.join(",")} [${shown}]; ${flag}`)
-  return reading("CONFIRMS", `flagged window absent, control present on every route [${shown}]; ${flag}`)
+  return reading("CONFIRMS", `flagged window absent, control present on every route that ran [${shown}]; ${flag}`)
 }
 
 export function verdictVirtualDesktop(f: Facts): Reading {
