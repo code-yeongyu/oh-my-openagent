@@ -1,10 +1,10 @@
 const rawSisyphusLeadPattern = /^\s*"lead": \{ "kind": "subagent_type", "subagent_type": "sisyphus" \},\n/m
 
 const REFACTOR_ORACLE_PROSE = [
-  ["Consult oracle agent for help", "Consult a `deep-high` task for help"],
+  ["Consult oracle agent for help", "Consult a `deep` task for help"],
   [
     "- \\`oracle\\`: Read-only consultation for complex architectural decisions and debugging",
-    "- \\`deep-high\\` category: Read-only consultation for complex architectural decisions and debugging",
+    "- \\`deep\\` category: Read-only consultation for complex architectural decisions and debugging",
   ],
   [
     "Do not put \\`oracle\\` / \\`librarian\\` / a deep lane into the team spec: oracle/librarian are team-ineligible",
@@ -43,7 +43,7 @@ function dropRawSisyphusLead(content) {
 export function applySenpiSkillRosterOverlay(skillName, content) {
   if (skillName === "review-work") {
     // The shared skill dispatches its single gate reviewer as `oracle`; omo-senpi ships a purpose-built
-    // gate reviewer (category-routed deep-high -> unspecified-high), so hand the lane to it instead of
+    // gate reviewer (category-routed deep at high effort -> unspecified-high), so hand the lane to it instead of
     // a generic category worker.
     return renameNamedAgent(content, "oracle", "omo-native-gate-reviewer")
   }
@@ -52,12 +52,12 @@ export function applySenpiSkillRosterOverlay(skillName, content) {
   }
   if (skillName === "debugging") {
     // The oracle lane is a second opinion on a stuck hypothesis: the decision it settles is the one
-    // the investigation could not settle from evidence, which is the deep-high gate.
-    return dropRawSisyphusLead(routeNamedAgent(content, "oracle", "deep-high"))
+    // the investigation could not settle from evidence, which is the deep lane.
+    return dropRawSisyphusLead(routeNamedAgent(content, "oracle", "deep"))
   }
   if (skillName === "refactor") {
-    // Senpi has no `oracle` agent; the read-only consultation the shared prose describes is the deep-high lane.
-    return replaceExactly(dropRawSisyphusLead(routeNamedAgent(content, "plan", "deep-high")), REFACTOR_ORACLE_PROSE)
+    // Senpi has no `oracle` agent; the read-only consultation the shared prose describes is the deep lane.
+    return replaceExactly(dropRawSisyphusLead(routeNamedAgent(content, "plan", "deep")), REFACTOR_ORACLE_PROSE)
   }
   return content
 }
