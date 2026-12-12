@@ -62,6 +62,24 @@ describe("resolvePromptAppend", () => {
     })
   })
 
+  test.skipIf(process.platform !== "win32")(
+    "#given a user-layer value written with Windows separators into the engine's agent directory #when resolving #then the path is rejected",
+    () => {
+      // given
+      const value = "file://~\\.omo\\agent\\auth.json"
+
+      // when
+      const resolved = resolvePromptAppend(value, { projectDir, homeDir, scope: "user" })
+
+      // then
+      expect(resolved).toEqual({
+        ok: false,
+        reason: "path_rejected",
+        targetPath: join(homeDir, ".omo", "agent", "auth.json"),
+      })
+    },
+  )
+
   test.skipIf(process.platform === "win32")(
     "#given a FIFO in the project #when resolving #then it is refused without blocking the config load",
     () => {

@@ -46,8 +46,9 @@ export function resolvePromptAppend(
   let filePath: string
   try {
     const decoded = decodeURIComponent(encoded)
-    const expanded = decoded.startsWith("~/") ? decoded.replace(/^~\//, `${roots.homeDir}/`) : decoded
-    filePath = isAbsolute(expanded) ? expanded : resolve(roots.projectDir, expanded)
+    const homeRelative = decoded.startsWith("~/") || (sep === "\\" && decoded.startsWith("~\\"))
+    const expanded = homeRelative ? join(roots.homeDir, decoded.slice(2)) : decoded
+    filePath = resolve(roots.projectDir, expanded)
   } catch (error) {
     if (!(error instanceof Error)) throw error
     return { ok: false, reason: "malformed_uri" }
