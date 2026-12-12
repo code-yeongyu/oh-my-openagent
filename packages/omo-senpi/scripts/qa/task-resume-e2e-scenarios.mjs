@@ -74,10 +74,13 @@ export function cancelRun1Script(sentinel) {
   }
 }
 
+// The kill target follows the mid-turn route so the quit leaves it running + persisted_only: a child the session-start
+// revival would continue on its own (the happy lane's midchild) unless the record carries killed:true. A completed
+// target would prove nothing, since terminal children are never revived eagerly with or without the flag.
 export function killRun1Script(sentinel) {
   return {
     parentSteps: [
-      spawnBackground("finished-child external kill target", "killchild"),
+      spawnBackground("midturn-child external kill target", "killchild"),
       spawnBackground("finished-child kill witness", "killwitness"),
       holdUntilFile(sentinel),
       text("kill run settled, quitting"),

@@ -177,14 +177,27 @@ describe("taskSendRevived", () => {
   })
 })
 
-// Runs a hold step's cell the way the parent's eval kernel does: the code body of an async function.
+// Runs a hold step's cell the way the parent's eval kernel does: the code body of an async function. The cell's
+// `setTimeout` is shadowed so the test observes each poll wait: `polled(n)` settles when the cell parks on its
+// n-th poll timer, i.e. after it evaluated its release condition as false n + 1 times.
 function runHoldCell(step) {
   const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
-  let settled = false
-  const done = new AsyncFunction(step.arguments.code)().finally(() => {
-    settled = true
-  })
-  return { done, settled: () => settled }
+  const polls = []
+  const pollAt = (index) => (polls[index] ??= Promise.withResolvers())
+  let scheduled = 0
+  const pollTimer = (callback, ms) => {
+    pollAt(scheduled).resolve("polling")
+    scheduled += 1
+    return setTimeout(callback, ms)
+  }
+  const done = new AsyncFunction("setTimeout", step.arguments.code)(pollTimer)
+  return { done, polled: (index) => pollAt(index).promise }
+}
+
+// Blocked = the cell re-checked its condition after a wait and parked again, before it settled. A cell that never
+// polls settles first, so this fails instead of reading a pending promise.
+async function expectBlocked(cell) {
+  expect(await Promise.race([cell.polled(1), cell.done.then(() => "settled")])).toBe("polling")
 }
 
 describe("parent holds", () => {
@@ -195,8 +208,7 @@ describe("parent holds", () => {
       const step = holdUntilFile(sentinel)
       expect(step).toMatchObject({ type: "tool_call", name: "eval", arguments: { language: "js" } })
       const cell = runHoldCell(step)
-      await Promise.resolve()
-      expect(cell.settled()).toBe(false)
+      await expectBlocked(cell)
       writeFileSync(sentinel, "go\n")
       expect(await cell.done).toBe("released")
     } finally {
@@ -216,8 +228,7 @@ describe("parent holds", () => {
       const record = (status) => `${JSON.stringify({ task_id: "st_lru", name: "lruone", status })}\n`
       writeFileSync(join(tasksDir, "st_lru.json"), record("running"))
       const cell = runHoldCell(holdUntilRecordStatus(sandbox, "lruone", "completed"))
-      await Promise.resolve()
-      expect(cell.settled()).toBe(false)
+      await expectBlocked(cell)
       writeFileSync(join(tasksDir, "st_lru.json"), record("completed"))
       expect(await cell.done).toBe("released")
     } finally {
