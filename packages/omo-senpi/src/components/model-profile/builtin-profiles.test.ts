@@ -142,8 +142,9 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-normal as gpt-6.2-astra medium, then the GPT-6.2 and GPT-6.1 Sol tiers medium on the OpenAI lanes, then gpt-5.6-sol medium on every GPT lane, with no GPT-6 Astra rung", () => {
+  it("runs geeky-normal as the latest GPT Astra medium, then gpt-6.2-astra medium, then the GPT-6.2 and GPT-6.1 Sol tiers medium on the OpenAI lanes, then gpt-5.6-sol medium on every GPT lane, with no GPT-6 Astra rung", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-normal"]?.models).toEqual([
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol-fast", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" },
@@ -157,8 +158,9 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-heavy as gpt-6.2-astra high only, with the same provider ranking as deep", () => {
+  it("runs geeky-heavy as the latest GPT Astra high, then gpt-6.2-astra high, with the same provider ranking as deep", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-heavy"]?.models).toEqual([
+      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "high" },
       { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
     ])
   })
