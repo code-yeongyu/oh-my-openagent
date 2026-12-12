@@ -47,8 +47,6 @@
     "packages/memory-core/src/agreements/guard.ts": ["readAgreementsBody"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AGREEMENTS_DESCRIPTION, AGREEMENT_TEXT_MAX_CHARS, normalizeAgreementText, parseAgreementsLedger, serializeAgreementsLedger, applyAgreementRecords, describeAgreementsToolViolation, renderAgreementsSection, AgreementRecordValidationError, AGREEMENTS_NOTICE_WATERMARK_FILENAME
     "packages/memory-core/src/agreements/index.ts": ["AGREEMENTS_DESCRIPTION", "AGREEMENT_TEXT_MAX_CHARS", "normalizeAgreementText", "parseAgreementsLedger", "serializeAgreementsLedger", "applyAgreementRecords", "describeAgreementsToolViolation", "renderAgreementsSection", "AgreementRecordValidationError", "AGREEMENTS_NOTICE_WATERMARK_FILENAME"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) AGREEMENTS_NOTICE_WATERMARK_FILENAME
-    "packages/memory-core/src/agreements/notice-watermark.ts": ["AGREEMENTS_NOTICE_WATERMARK_FILENAME"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AgreementRecordValidationError
     "packages/memory-core/src/agreements/record.ts": ["AgreementRecordValidationError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MEMORY_TEMPLATE_STRUCTURE_VERSION, MEMORY_BLOCK_COMPILER_VERSION
@@ -136,8 +134,6 @@
     "packages/memory-core/src/reflection/park.ts": ["ReflectionParkStateError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) createRemindersState, generateReminders, reminderKindFor
     "packages/memory-core/src/reminders/index.ts": ["createRemindersState", "generateReminders", "reminderKindFor"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) SOUL_NOTICE_WATERMARK_FILENAME
-    "packages/memory-core/src/soul/watermark.ts": ["SOUL_NOTICE_WATERMARK_FILENAME"],
     // A3 recovery-phrase stack (#13335): isPhraseIntent is used only inside enable-phrase.ts; nothing imports the export
     "packages/memory-core/src/sync/account/enable-phrase.ts": ["isPhraseIntent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) hexOfB64url, spaceItems
