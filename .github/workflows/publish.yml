@@ -954,8 +954,12 @@ jobs:
             # version ever published, not the latest tag.
             # A version an in-flight release already reserved (its v<version> tag or release/v<version> branch) counts as
             # taken before npm shows it: a tagged child runs in another concurrency group than the next parent (#16577).
+            # Each source is read and checked on its own: a version picked from an incomplete ceiling can be one npm already has.
+            PUBLISHED=$(npm view oh-my-opencode versions --json) || { echo "::error::Could not read published versions from npm."; exit 1; }
+            PUBLISHED=$(jq -er 'if type == "array" then .[] else error("not a version list") end' <<< "$PUBLISHED") || { echo "::error::npm returned no version list."; exit 1; }
             RESERVED=$(git ls-remote origin 'refs/tags/v*' 'refs/heads/release/v*') || { echo "::error::Could not read reserved release versions."; exit 1; }
-            BASE=$({ npm view oh-my-opencode versions --json | jq -r '.[]'; sed -nE 's#.*refs/(tags/v|heads/release/v)([0-9]+\.[0-9]+\.[0-9]+)(-source-state)?$#\2#p' <<< "$RESERVED"; } \
+            RESERVED=$(sed -nE 's#.*refs/(tags/v|heads/release/v)([0-9]+\.[0-9]+\.[0-9]+)(-source-state)?$#\2#p' <<< "$RESERVED")
+            BASE=$(printf '%s\n%s\n' "$PUBLISHED" "$RESERVED" \
               | jq -Rrs '[split("\n")[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(split(".") | map(tonumber)) // "0.0.0"')
             IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
             case "$BUMP" in

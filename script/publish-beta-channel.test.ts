@@ -329,4 +329,19 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       expect(result.calls).not.toContain("issue close")
     },
   )
+
+  test("#given the npm version lookup fails and the reservation lookup succeeds #when a beta allocates #then the step stops", () => {
+    const failingNpm = NPM_STUB.replace(
+      '"view oh-my-opencode versions --json") printf',
+      '"view oh-my-opencode versions --json") return 42; printf',
+    )
+    const version = runStep(
+      step("release-metadata", "version").run,
+      { BUMP: "patch", CHANNEL: "beta", RAW_VERSION: "", RESERVED_REFS: "aaaa\trefs/tags/v5.1.107" },
+      failingNpm,
+      REPO_ROOT,
+    )
+    expect(version.status, version.text).not.toBe(0)
+    expect(version.outputs.version).toBeUndefined()
+  })
 })
