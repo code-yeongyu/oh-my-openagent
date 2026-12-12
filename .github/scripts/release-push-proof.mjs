@@ -106,7 +106,7 @@ function matrixRows(id, strategy) {
   return rows.length > 0 ? rows : unsupported(`job ${id} excludes every matrix combination`)
 }
 
-function jobName(id, base, row) {
+function jobName(id, base, row, caller = "") {
   let name
   if (base.includes("${{")) {
     if (row === null) unsupported(`job ${id} has an expression name without a matrix`)
@@ -117,7 +117,8 @@ function jobName(id, base, row) {
   } else {
     name = row === null ? base : `${base} (${Object.values(row).join(", ")})`
   }
-  return name.length > MAX_JOB_NAME ? `${name.slice(0, MAX_JOB_NAME - 3)}...` : name
+  const reported = caller + name
+  return reported.length > MAX_JOB_NAME ? `${reported.slice(0, MAX_JOB_NAME - 3)}...` : reported
 }
 
 function stepName(id, step, index) {
@@ -142,7 +143,7 @@ function stepName(id, step, index) {
  * Returns Map<job name, { steps: string[], actions: Set<string> }>; actions are the steps that may report a post entry.
  * Throws on any construct whose reported names it cannot predict.
  */
-export function materializeWorkflow(workflow) {
+export function materializeWorkflow(workflow, caller = "") {
   if (!isMapping(workflow) || !isMapping(workflow.jobs)) unsupported("ci.yml has no jobs mapping")
   const jobs = new Map()
   for (const [id, job] of Object.entries(workflow.jobs)) {
@@ -156,7 +157,7 @@ export function materializeWorkflow(workflow) {
     const actions = new Set(steps.filter((_, index) => job.steps[index].uses !== undefined))
     const needs = job.needs === undefined ? [] : [job.needs].flat()
     for (const row of matrixRows(id, job.strategy)) {
-      const name = jobName(id, base, row)
+      const name = jobName(id, base, row, caller)
       if (jobs.has(name)) unsupported(`ci.yml reports job name ${name} twice`)
       jobs.set(name, { id, needs, steps, actions })
     }
@@ -232,6 +233,7 @@ export function verifyPushValidation(
   table = PLATFORM_ADVISORY,
   advisory = [],
   digest = workflowSha256,
+  caller = "",
 ) {
   let declared
   try {
@@ -263,9 +265,20 @@ export function verifyPushValidation(
   ) {
     return ["the Jobs API answer is not a list of job pages"]
   }
-  const jobs = pages.flatMap((page) => page.jobs)
+  let jobs = pages.flatMap((page) => page.jobs)
   if (jobs.length !== pages[0].total_count) {
     return [`the Jobs API listed ${jobs.length} of ${pages[0].total_count} jobs`]
+  }
+  // A ci-platform.yml run calls ci.yml (#10362), so the Jobs API reports each job as "<caller> / <job>", truncated after
+  // the prefix. Its jobs are ci.yml's own at the same SHA, judged against the same contract under their own names.
+  if (caller !== "") {
+    const own = [...declared.keys()]
+    const called = new Map([...materializeWorkflow(workflow, caller).keys()].map((name, index) => [name, own[index]]))
+    for (const job of jobs) {
+      if (!called.has(job?.name))
+        problems.push(`the platform run reports job ${job?.name}, which is not a ci.yml job it calls`)
+    }
+    jobs = jobs.filter((job) => called.has(job?.name)).map((job) => ({ ...job, name: called.get(job.name) }))
   }
   const byName = new Map()
   for (const job of jobs) {
@@ -303,7 +316,7 @@ export function verifyPushValidation(
 }
 
 async function main() {
-  const [id, attempt, sha] = process.argv.slice(2)
+  const [id, attempt, sha, caller = ""] = process.argv.slice(2)
   const chunks = []
   for await (const chunk of process.stdin) chunks.push(chunk)
   let problems
@@ -321,6 +334,7 @@ async function main() {
       PLATFORM_ADVISORY,
       advisory,
       judged.workflowSha256,
+      caller,
     )
   } catch (error) {
     problems = [`cannot read ci.yml and jobs: ${error instanceof Error ? error.message : String(error)}`]
