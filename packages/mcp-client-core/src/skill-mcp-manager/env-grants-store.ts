@@ -295,8 +295,9 @@ async function lockGrantsFile(path: string): Promise<{ release: () => Promise<vo
       lost ??= error
     },
   })
-  // Residual (tracked in senpi#6431): a writer that stalls past the stale bound between the library's mkdir and this
-  // token write can still overwrite the next writer's token; the same suspend-class stall as the lockSync callers.
+  // Residual, accepted: a whole-process freeze of at least the 30 s stale bound between the library's mkdir
+  // and this token write can still overwrite the next writer's token. That is the same suspend class the lockSync
+  // callers accept; no token written after the mkdir can close it.
   try {
     const next = randomUUID()
     await writeFile(`${lockDir}.owner`, next, { mode: 0o600 })
