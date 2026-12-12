@@ -39,6 +39,9 @@ export interface OmoAgentClient {
   readonly model?: {
     readonly list?: () => Promise<unknown>
   }
+  readonly provider?: {
+    readonly list?: (options?: { readonly signal?: AbortSignal }) => Promise<unknown>
+  }
   readonly session: {
     readonly abort: (input: SessionPathInput) => Promise<unknown>
     readonly delete?: (input: SessionPathInput) => Promise<unknown>
