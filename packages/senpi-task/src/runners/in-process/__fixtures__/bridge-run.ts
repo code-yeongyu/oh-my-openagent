@@ -7,6 +7,7 @@ import {
   openBoundSession,
   watchHttpServers,
 } from "./builtin-child"
+import { markIdleStart, recordBridgeTimeline, timeline } from "./bridge-timeline"
 
 // #9413, run in its own process so no other test file's module state can hide the bridge: start an
 // in-process child that loads the builtin extensions (codemode included), note the bridge ports it
@@ -16,6 +17,7 @@ import {
 // Codemode starts its bridge server lazily, on the first cell of a subprocess (Python) kernel, so each
 // child runs one real Python eval cell through its own session before the teardown under test.
 const scenario = process.argv[2] === "ac3" ? "ac3" : "ac1"
+await recordBridgeTimeline()
 const watch = watchHttpServers()
 const machine = await createBuiltinChildMachine()
 const listening = (): number[] => watch.servers.filter((server) => server.listening).map(loopbackPort)
@@ -35,9 +37,12 @@ async function openSessionWithBridge(options: Parameters<typeof openBoundSession
 if (scenario === "ac1") {
   const runner = new InProcessRunner({ createSession: openSessionWithBridge })
   const handle = await runner.start(bridgeSpec("ac1-child"))
+  markIdleStart()
   await handle.waitForIdle()
   bridges = listening()
+  timeline(`waitForIdle end, listening bridges=${bridges.length}`)
   await handle.dispose()
+  timeline("dispose end")
 } else {
   const runner = new InProcessRunner({
     createSession: async (options): Promise<ChildSession> => {
