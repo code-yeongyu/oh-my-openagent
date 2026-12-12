@@ -14,6 +14,9 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
       ],
+      // generated bundle (script/build-codex-install.ts): it inlines vendored CommonJS (OpenTelemetry via
+      // telemetry-core/otlp) whose `exports.*` knip reports as unused; its source, src/install/**, is checked directly
+      "ignore": ["scripts/install-dist/install-local.mjs"],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/check-model-catalog-parity.mjs",
@@ -43,8 +46,6 @@
     }
   },
   "preExistingExports": {
-    // pre-existing at origin dev 4686e425b5: unused export(s) PASSTHROUGH_COMMANDS, buildDelegatedOmoInvocation, formatLazyCodexInstallHelp, installMarketplaceLocally, parseLazyCodexInstallCliArgs, resolveCodexInstallerBinDir, resolveDefaultRepoRoot, resolveDefaultRepoRootForEntrypoint, runDelegatedOmoCommand, runLazyCodexInstallLocalCli
-    "packages/omo-codex/scripts/install-dist/install-local.mjs": ["PASSTHROUGH_COMMANDS", "buildDelegatedOmoInvocation", "formatLazyCodexInstallHelp", "installMarketplaceLocally", "parseLazyCodexInstallCliArgs", "resolveCodexInstallerBinDir", "resolveDefaultRepoRoot", "resolveDefaultRepoRootForEntrypoint", "runDelegatedOmoCommand", "runLazyCodexInstallLocalCli"],
     // pre-existing at origin dev 4686e425b5: unused export(s) writePlugin
     "packages/omo-codex/scripts/install-test-fixtures.mjs": ["writePlugin"],
     // pre-existing at origin dev 4686e425b5: unused export(s) installedMarketplaceRoot
