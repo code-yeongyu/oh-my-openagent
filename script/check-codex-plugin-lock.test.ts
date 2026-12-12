@@ -12,6 +12,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+// Each npm-driven test runs real npm processes against an empty cache. A cold first npm start on a hosted Windows runner
+// took over 30 s (bun's default test timeout) where Linux takes under 1 s, so these tests carry their own budget, and
+// each npm call is bounded below it so a hung npm fails with its own message instead of the test timeout.
+const NPM_TEST_TIMEOUT_MS = 120_000
+const NPM_CALL_TIMEOUT_MS = 50_000
+
 // The real refresh, offline: the fixture's only dependency is a linked workspace package, so no registry read is needed.
 function offlineNpm(cache: string) {
   return (argv: readonly string[], cwd: string) => {
@@ -20,7 +26,9 @@ function offlineNpm(cache: string) {
       encoding: "utf8",
       env: { ...process.env, npm_config_cache: cache },
       shell: process.platform === "win32",
+      timeout: NPM_CALL_TIMEOUT_MS,
     })
+    if (result.error) throw new Error(`${argv.join(" ")} did not finish: ${result.error.message}`)
     if (result.status !== 0) throw new Error(`${argv.join(" ")} failed: ${result.stderr}`)
   }
 }
@@ -46,25 +54,33 @@ function fixture() {
   return { repo, run, lock: join(repo, "packages/omo-codex/plugin/package-lock.json") }
 }
 
-test("a lock in step with every linked manifest passes", () => {
-  const { repo, run } = fixture()
+test(
+  "a lock in step with every linked manifest passes",
+  () => {
+    const { repo, run } = fixture()
 
-  expect(codexPluginLockDrift(repo, run)).toBeNull()
-})
+    expect(codexPluginLockDrift(repo, run)).toBeNull()
+  },
+  NPM_TEST_TIMEOUT_MS,
+)
 
-test("a linked package's new dev dependencies are reported by entry, and the committed lock is left as it was", () => {
-  const { repo, run, lock } = fixture()
-  manifest(join(repo, "packages/lsp-core"), {
-    name: "@oh-my-opencode/lsp-core",
-    version: "0.1.0",
-    private: true,
-    devDependencies: { "typescript-language-server": "6.1.0" },
-  })
-  const committed = readFileSync(lock, "utf8")
+test(
+  "a linked package's new dev dependencies are reported by entry, and the committed lock is left as it was",
+  () => {
+    const { repo, run, lock } = fixture()
+    manifest(join(repo, "packages/lsp-core"), {
+      name: "@oh-my-opencode/lsp-core",
+      version: "0.1.0",
+      private: true,
+      devDependencies: { "typescript-language-server": "6.1.0" },
+    })
+    const committed = readFileSync(lock, "utf8")
 
-  expect(codexPluginLockDrift(repo, run)).toEqual(["packages[../../lsp-core]"])
-  expect(readFileSync(lock, "utf8")).toBe(committed)
-})
+    expect(codexPluginLockDrift(repo, run)).toEqual(["packages[../../lsp-core]"])
+    expect(readFileSync(lock, "utf8")).toBe(committed)
+  },
+  NPM_TEST_TIMEOUT_MS,
+)
 
 test("the check refreshes the lock with exactly the release stamp's npm command", () => {
   const stamp = readFileSync(join(root, ".github/scripts/release-state-stamp.sh"), "utf8")
