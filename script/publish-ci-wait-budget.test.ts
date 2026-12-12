@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
@@ -49,14 +49,12 @@ function sourcedHelpers(): string {
     .join("\n")
 }
 
-// CLOCK holds the fake epoch; `sleep N` advances it by N x SLEEP_SCALE, so a 15 s poll is 5 simulated minutes. GREEN_DURATIONS: one wall time in seconds per recent green run,
-// both timestamps derived from one epoch; HISTORY=unreadable fails that listing. ci.yml run 48868093135 (the stamp's)
+// CLOCK holds the fake epoch; `sleep N` advances it by N x SLEEP_SCALE, so a 15 s poll is 5 simulated minutes. GREEN_RUNS: the recent green runs as JSON (greenRuns); HISTORY=unreadable fails that listing. ci.yml run 48868093135 (the stamp's)
 // or, on the push path, push run 111 and ci-platform.yml run 222 at SHA: each in_progress until CI_DONE_AT, run 111 is
 // already green. Pending jobs: one per running run, plus one finished job that must never be named.
 const STUBS = [
   'date() { if [ "${1:-}" = +%s ]; then cat "$CLOCK"; else command date "$@"; fi; }',
   'sleep() { echo $(( $(cat "$CLOCK") + ${1%%.*} * SLEEP_SCALE )) > "$CLOCK"; }',
-  'iso() { command date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }',
   'running() { [ "$(cat "$CLOCK")" -lt "$CI_DONE_AT" ]; }',
   'state() { if running; then echo \'"status":"in_progress","conclusion":null\'; else echo \'"status":"completed","conclusion":"success"\'; fi; }',
   "gh() {",
@@ -68,9 +66,7 @@ const STUBS = [
   '    *"actions/runs/333 "*) printf \'{"id":333,"workflow_id":11,"run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","triggering_actor":{"login":"github-actions[bot]"},"created_at":"2026-12-11T20:22:22Z","status":"in_progress","conclusion":null}\' "$SHA" "$RELEASE_CI_REF" | jq -r "${filter:-.}" ;;',
   '    *"ci.yml/runs "*"status=success"*)',
   '      [ "${HISTORY:-}" = unreadable ] && return 1',
-  '      local runs="" d',
-  '      for d in $GREEN_DURATIONS; do runs="${runs:+$runs,}{\\"run_started_at\\":\\"$(iso 1764547200)\\",\\"updated_at\\":\\"$(iso $(( 1764547200 + d )))\\"}"; done',
-  '      printf \'{"workflow_runs":[%s]}\' "$runs" | jq -r "${filter:-.}" ;;',
+  '      printf \'%s\' "$GREEN_RUNS" | jq -r "${filter:-.}" ;;',
   '    *"ci-platform.yml/runs "*)',
   '      if [ "$GATE_PATH" = push ]; then',
   '        printf \'{"workflow_runs":[{"id":222,"run_attempt":1,"event":"push","path":".github/workflows/ci-platform.yml","head_sha":"%s",%s,"created_at":"2026-12-11T20:22:30Z","html_url":"u"}]}\' "$SHA" "$(state)" | jq -r "${filter:-.}"',
@@ -90,6 +86,18 @@ const STUBS = [
   "",
 ].join("\n")
 
+/** Recent green runs, both timestamps from one epoch; built here so no shell date flavour (GNU or BSD) is involved. */
+function greenRuns(durations: readonly number[]): string {
+  const start = Date.UTC(2025, 11, 1)
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z")
+  return JSON.stringify({
+    workflow_runs: durations.map((seconds) => ({
+      run_started_at: iso(start),
+      updated_at: iso(start + seconds * 1000),
+    })),
+  })
+}
+
 const scratch: string[] = []
 
 interface Gate {
@@ -104,6 +112,14 @@ function runGate(gate: Gate): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), "publish-ci-wait-"))
   scratch.push(root)
   writeFileSync(join(root, "clock"), String(START))
+  // macOS runners ship BSD date, which has no -d: put a BSD-like date first so Linux catches a GNU-only call too.
+  const bin = join(root, "bin")
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, "date"),
+    '#!/bin/sh\nfor a in "$@"; do case "$a" in -d|--date*) echo "date: illegal option -- d" >&2; exit 1 ;; esac; done\nexec /bin/date "$@"\n',
+    { mode: 0o755 },
+  )
   const script = join(root, "gate.sh")
   const proof = `source ${JSON.stringify(`${SCRIPTS}release-push-proof.sh`)}\n`
   writeFileSync(script, `${STUBS}${sourcedHelpers()}\n${proof}${gateFunctions()}\n${gate.call}\n`)
@@ -112,10 +128,11 @@ function runGate(gate: Gate): { status: number; output: string } {
     timeout: SPAWN_TIMEOUT_MS,
     env: {
       ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
       CLOCK: join(root, "clock"),
       SLEEP_SCALE: "20",
       CI_DONE_AT: String(START + (gate.ciDoneAfter ?? 10 * 24 * 60 * MINUTE)),
-      GREEN_DURATIONS: (gate.greenDurations ?? []).join(" "),
+      GREEN_RUNS: greenRuns(gate.greenDurations ?? []),
       HISTORY: gate.history ?? "",
       GATE_PATH: gate.path ?? "stamp",
       SHA,
