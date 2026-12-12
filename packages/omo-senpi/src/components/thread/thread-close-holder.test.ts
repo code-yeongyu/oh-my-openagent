@@ -198,5 +198,7 @@ test("#given a retired local seat still listed by its host #when listing and rea
   expect(await run("thread_read", { thread: "dur-local", limit: 1 })).toMatchObject(refused)
   const listed = await run("thread_list", { all_scope: true })
   expect(listed).toMatchObject({ kind: "ok" })
-  expect(listed).not.toMatchObject({ threads: expect.arrayContaining([expect.objectContaining({ thread: "dur-local" })]) })
+  expect(listed).not.toMatchObject({
+    threads: expect.arrayContaining([expect.objectContaining({ thread: "dur-local" })]),
+  })
 })
