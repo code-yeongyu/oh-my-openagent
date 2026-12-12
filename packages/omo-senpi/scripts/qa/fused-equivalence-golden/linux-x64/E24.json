@@ -6976,19 +6976,7 @@
       "type": "message_start",
       "message": {
        "role": "assistant",
-       "content": [
-        {
-         "type": "toolCall",
-         "id": "<id:14>",
-         "name": "write",
-         "arguments": {
-          "path": "eq-sample.ts",
-          "content": "// this function adds two numbers\nexport const eqValue: string = 1\n"
-         },
-         "partialArgs": "{\"path\":\"eq-sample.ts\",\"content\":\"// this function adds two numbers\\nexport const eqValue: string = 1\\n\"}",
-         "streamIndex": 0
-        }
-       ],
+       "content": [],
        "api": "openai-completions",
        "provider": "mock",
        "model": "mock-model",
@@ -8155,12 +8143,7 @@
       "type": "message_start",
       "message": {
        "role": "assistant",
-       "content": [
-        {
-         "type": "text",
-         "text": "E24-DONE"
-        }
-       ],
+       "content": [],
        "api": "openai-completions",
        "provider": "mock",
        "model": "mock-model",
@@ -9375,7 +9358,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.11",
+     "engineVersion": "2026.12.11-2",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"

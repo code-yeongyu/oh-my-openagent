@@ -162,13 +162,13 @@ describe("#given a push to dev", () => {
     expect(runners.some((runner) => runner.endsWith(": windows-latest"))).toBe(true)
   })
 
-  test("#then auto-revert.yml answers a red CI push run on dev and nothing else", () => {
+  test("#then auto-revert.yml answers a finished (red or green) CI or CI platform push run on dev and nothing else", () => {
     const triggers = workflow("auto-revert.yml")["on"]
     if (!isRecord(triggers) || !isRecord(triggers["workflow_run"]))
       throw new Error("auto-revert must run on workflow_run")
     expect(Object.keys(triggers)).toEqual(["workflow_run"])
     expect(triggers["workflow_run"]).toEqual({
-      workflows: [workflow("ci.yml")["name"]],
+      workflows: [workflow("ci.yml")["name"], workflow("ci-platform.yml")["name"]],
       types: ["completed"],
       branches: ["dev"],
     })
@@ -189,7 +189,8 @@ describe("#given a push to dev", () => {
         },
       })
     expect(runFor({})).toBe(true)
-    expect(runFor({ conclusion: "success" })).toBe(false)
+    // A green run settles a decision deferred while it was running (#16565 review).
+    expect(runFor({ conclusion: "success" })).toBe(true)
     expect(runFor({ conclusion: "cancelled" })).toBe(false)
     expect(runFor({ event: "pull_request" })).toBe(false)
     expect(runFor({ head_branch: "master" })).toBe(false)

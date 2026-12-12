@@ -15,8 +15,8 @@ function evaluate(
 ): string {
   return expression.replace(/\$\{\{ (.+?) \}\}/g, (_, body: string) => {
     const value = (name: string) => context[name.replace("github.", "") as keyof typeof context]
-    const ternary = /^(github\.\w+) == '(\w+)' && (github\.\w+) \|\| (github\.\w+)$/.exec(body)
-    if (ternary) return value(ternary[1]!) === ternary[2] ? value(ternary[3]!) : value(ternary[4]!)
+    const ternary = /^(github\.\w+) == '(\w+)' && (github\.\w+) \|\| '(\w+)'$/.exec(body)
+    if (ternary) return value(ternary[1]!) === ternary[2] ? value(ternary[3]!) : ternary[4]!
     const notEqual = /^(github\.\w+) != '(\w+)'$/.exec(body)
     if (notEqual) return String(value(notEqual[1]!) !== notEqual[2])
     return value(body)
@@ -28,11 +28,11 @@ describe("CI concurrency", () => {
   const group = ci.concurrency.group
   const cancel = String(ci.concurrency["cancel-in-progress"])
 
-  test("#given two pushes to dev #when the second starts #then they share the dev group and the running one is not cancelled", () => {
+  test("#given two pushes to dev #when the second starts #then each has its own group and neither is cancelled", () => {
     const first = { ...base, event_name: "push", sha: "a".repeat(40) }
     const second = { ...base, event_name: "push", sha: "b".repeat(40) }
-    // One group keeps at most one running and one pending dev run; no cancel-in-progress lets the running one finish.
-    expect(evaluate(group, first)).toBe(evaluate(group, second))
+    // A shared group would replace the pending first run (#10362); separate groups give every commit a verdict.
+    expect(evaluate(group, first)).not.toBe(evaluate(group, second))
     expect(evaluate(cancel, second)).toBe("false")
   })
 

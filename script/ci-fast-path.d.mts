@@ -10,6 +10,8 @@ export function isRuntimePath(path: string): boolean
 export function isPlatformSensitivePath(path: string): boolean
 export function classifyCiMode(input: {
   readonly eventName: string
+  readonly ref?: string
+  readonly platformRun?: boolean
   readonly headCommitMessage: string
   readonly changedPaths: readonly string[]
   readonly diffAvailable: boolean

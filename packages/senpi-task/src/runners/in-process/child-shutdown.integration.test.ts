@@ -16,6 +16,7 @@ import {
   type ServerWatch,
 } from "./__fixtures__/builtin-child"
 import { createRestoredChildHandle, type ChildSession } from "./child-handle"
+import { TIMELINE_PREFIX } from "./__fixtures__/bridge-timeline"
 
 // #9413: an in-process child loads senpi's builtin extensions, and codemode closes its per-session
 // bridge server only on session_shutdown. A bridge port that still accepts connections after
@@ -55,12 +56,22 @@ type BridgeRun = {
   readonly startError?: string
 }
 
+function bridgeTimeline(stderr: string): string {
+  return stderr
+    .split("\n")
+    .filter((line) => line.startsWith(TIMELINE_PREFIX))
+    .join("\n")
+}
+
 // AC1/AC3 run in a fresh process: a shared test process can already hold module state from other
 // files (an earlier codemode load), which hides the bridge from a listen hook armed later.
 async function bridgeRun(scenario: "ac1" | "ac3"): Promise<BridgeRun> {
   const run = await runFixtureScript(BRIDGE_RUN, scenario, PRINT_RUN_BOUND_MS)
   if (run.exit !== 0) throw new Error(`bridge run ${scenario} did not exit cleanly (${run.exit}): ${run.stderr}`)
-  return JSON.parse(run.stdout) as BridgeRun
+  const result = JSON.parse(run.stdout) as BridgeRun
+  if (result.bridges !== 1 || result.stillListening !== 0 || result.stillOpen !== 0)
+    console.error(`#16604 bridge timeline for ${scenario}:\n${bridgeTimeline(run.stderr)}`)
+  return result
 }
 
 function printRun(turn: "succeeds" | "fails"): Promise<BoundedRun> {

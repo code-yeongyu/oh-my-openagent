@@ -1,0 +1,24 @@
+name: CI platform
+
+# The macOS and Windows verdict of dev (#10362). ci.yml judges every dev commit on Linux; this workflow runs the full
+# matrix (ci.yml with platform_run) on the newest dev commit only. One group for dev without cancel-in-progress: the
+# running platform run always finishes, and GitHub keeps only the newest pending one, so a commit whose platform run was
+# replaced is covered by the next run that reaches a verdict (auto-revert reads the range between two judged heads).
+on:
+  push:
+    branches: [dev]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+# The most any ci.yml job asks for: draft-release writes contents, block-master-pr comments on pull requests.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  platform:
+    uses: ./.github/workflows/ci.yml
+    with:
+      platform_run: true
