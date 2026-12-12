@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:0f3a0ac223e47f2a7dbf7fa3753716a3f92a8ce5cc09db382f8cc82856fbd26f:78201e61b46974e28637e324b16e547c8e70f67fb23be52da21b01c419fd48f3
+// omo-codex-install:f98a702c4b473bd9f5d5f6cf7ff555a4d24bd0684dcca9123cfc37e4d21937f5:16c98c43fc4778e3290ef63159e3ed3d5407a94b136fac7fc8289339c1a7d505
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -24600,15 +24600,37 @@ async function removeGitBashHooksOffWindows(input) {
 }
 
 // packages/omo-codex/src/install/codex-windows-powershell.ts
+import { realpathSync as realpathSync3, statSync } from "node:fs";
 import { readFile as readFile25, writeFile as writeFile14 } from "node:fs/promises";
 import { join as join36 } from "node:path";
 var SHIPPED_WINDOWS_POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 var PLAIN_WINDOWS_ROOT = /^[A-Za-z]:(?:\\[A-Za-z0-9_.-]+)+$/;
-function windowsPowerShellPath(env) {
+var diskFacts = {
+  isFile: (path) => {
+    try {
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  },
+  realpath: (path) => realpathSync3.native(path)
+};
+function windowsPowerShellPath(env, facts = diskFacts) {
   for (const name of ["systemroot", "windir"]) {
     const value = Object.entries(env).find(([key]) => key.toLowerCase() === name)?.[1]?.replace(/\\+$/, "");
-    if (value !== undefined && PLAIN_WINDOWS_ROOT.test(value)) {
-      return `${value}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    if (value === undefined || !PLAIN_WINDOWS_ROOT.test(value) || value.split("\\").includes(".."))
+      continue;
+    const system32 = `${value}\\System32`;
+    const candidate = `${system32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    if (!facts.isFile(candidate))
+      continue;
+    try {
+      const real = facts.realpath(candidate).toLowerCase();
+      const realSystem32 = facts.realpath(system32).toLowerCase();
+      if (real.startsWith(`${realSystem32}\\`))
+        return candidate;
+    } catch {
+      continue;
     }
   }
   return SHIPPED_WINDOWS_POWERSHELL;
@@ -24616,7 +24638,7 @@ function windowsPowerShellPath(env) {
 async function pinWindowsPowerShellInHooks(input) {
   if (input.platform !== "win32")
     return;
-  const powershell = windowsPowerShellPath(input.env);
+  const powershell = windowsPowerShellPath(input.env, input.facts);
   if (powershell.toLowerCase() === SHIPPED_WINDOWS_POWERSHELL.toLowerCase())
     return;
   const manifest = JSON.parse(await readFile25(join36(input.pluginRoot, ".codex-plugin", "plugin.json"), "utf8"));
@@ -24902,7 +24924,12 @@ async function runCodexInstaller(options = {}) {
       await writeLazyCodexInstallSnapshot({ pluginRoot: plugin.path, distributionManifest });
       await writeInstalledCodexBinDir({ pluginRoot: plugin.path, binDir });
       await removeGitBashHooksOffWindows({ platform, pluginRoot: plugin.path });
-      await pinWindowsPowerShellInHooks({ env, platform, pluginRoot: plugin.path });
+      await pinWindowsPowerShellInHooks({
+        env,
+        platform,
+        pluginRoot: plugin.path,
+        ...options.windowsPathFacts === undefined ? {} : { facts: options.windowsPathFacts }
+      });
     }
     const links = await linkCachedPluginBins({ binDir, pluginRoot: plugin.path, platform });
     for (const link of links) {
