@@ -40,7 +40,7 @@ Conventions for human contributors and AI agents working on this repository.
 ## Build and Hooks
 
 - Build output goes to `dist/`.
-- `hooks/hooks.json` registers the Codex `Stop` hook.
+- `hooks/hooks.json` registers the Codex `Stop` hook and a `SessionStart` hook (`hook session-start`, `src/evidence-retention-hook.ts`) that runs ulw-loop's `.omo/evidence/` retention sweep with `evidence.retention_days` from the unified config (#10799) and logs each removal to stderr.
 - The hook command runs `node ${PLUGIN_ROOT}/components/ulw-execute-continuation/dist/cli.js hook stop`. The retained `hook subagent-stop` CLI subcommand is a compatibility no-op and is not registered.
 
 ## Constraints

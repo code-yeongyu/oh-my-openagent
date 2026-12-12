@@ -4,6 +4,7 @@ import {
   isOmoTelemetryEnabled,
   isTelemetrySwitchedOffInUserConfig,
   loadOmoConfig,
+  resolveEvidenceRetentionDays,
   type LoadOmoConfigOptions,
   type MigrationEnvironment,
   type MigrationFileSystem,
@@ -64,6 +65,11 @@ export function isCodexTelemetryConfigEnabled(env: NodeJS.ProcessEnv = process.e
   } catch {
     return true
   }
+}
+
+/** `evidence.retention_days` for the project at `cwd`, read without the migration transaction (#10799). */
+export function codexEvidenceRetentionDays(cwd: string, env: NodeJS.ProcessEnv = process.env): number {
+  return resolveEvidenceRetentionDays(loadOmoConfig({ cwd, env, harness: "codex" }).config)
 }
 
 function migrationWarnings(result: CodexStartupMigrationResult): readonly string[] {

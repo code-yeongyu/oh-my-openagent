@@ -2,7 +2,9 @@
 import { readFileSync } from "node:fs";
 import { stdin as processStdin, stdout as processStdout } from "node:process";
 
+import { codexEvidenceRetentionDays } from "../../../shared/src/config-loader.ts";
 import { runStopHook } from "./codex-hook.js";
+import { runEvidenceRetentionHook } from "./evidence-retention-hook.js";
 import type { ReadonlyFileSystem } from "./types.js";
 
 const nodeFileSystem: ReadonlyFileSystem = {
@@ -16,8 +18,10 @@ const subcommand = process.argv[3];
 
 if (command === "hook" && (subcommand === "stop" || subcommand === "subagent-stop")) {
 	await runHookCli();
+} else if (command === "hook" && subcommand === "session-start") {
+	await runSessionStartCli();
 } else {
-	process.stderr.write("Usage: omo-ulw-execute-continuation hook <stop|subagent-stop>\n");
+	process.stderr.write("Usage: omo-ulw-execute-continuation hook <stop|subagent-stop|session-start>\n");
 	process.exitCode = 1;
 }
 
@@ -27,6 +31,14 @@ async function runHookCli(): Promise<void> {
 	const parsed = parseHookInput(raw);
 	const output = runStopHook(parsed, nodeFileSystem);
 	if (output.length > 0) processStdout.write(output);
+}
+
+async function runSessionStartCli(): Promise<void> {
+	runEvidenceRetentionHook(parseHookInput(await readStdin()), {
+		loadRetentionDays: (cwd) => codexEvidenceRetentionDays(cwd),
+		now: Date.now,
+		log: (line) => process.stderr.write(`${line}\n`),
+	});
 }
 
 function parseHookInput(raw: string): unknown | undefined {

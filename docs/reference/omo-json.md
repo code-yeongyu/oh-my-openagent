@@ -114,6 +114,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
   "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
+  "evidence": { "retention_days": 30 }, // delete `.omo/evidence/` folders older than this at session start; 0 = keep (Native and Codex)
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -197,6 +198,17 @@ When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string
 // ~/.omo/omo.jsonc
 {
   "github_cli_reminder": { "enabled": false }
+}
+```
+
+### `evidence` (Native and Codex harnesses)
+
+QA evidence the agents capture lands under the project's `.omo/evidence/` (gitignored, never committed). At session start, a folder there whose newest file is older than `retention_days` days (default `30`) is deleted. Every top-level folder ages on its own, and so does each ulw-loop session folder under `.omo/evidence/ulw/`. Each removal is logged: OmO Native writes it to the extension log, the Codex edition to the SessionStart hook's stderr. Set `retention_days` to `0` to keep everything. The sweep only touches the current project's `.omo/evidence/`. It never follows a symlink: when `.omo` or `.omo/evidence` is a symlink nothing is swept, and a symlink inside a folder is removed as a link while its target stays.
+
+```jsonc
+// <project>/.omo/omo.jsonc
+{
+  "evidence": { "retention_days": 0 }
 }
 ```
 
