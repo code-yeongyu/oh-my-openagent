@@ -2794,6 +2794,17 @@
       },
       "additionalProperties": false
     },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "additionalProperties": false
+    },
     "exclude_models": {
       "type": "array",
       "items": {
@@ -5355,6 +5366,17 @@
           "properties": {
             "enabled": {
               "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "retention_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -7924,6 +7946,17 @@
           },
           "additionalProperties": false
         },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "retention_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
         "exclude_models": {
           "type": "array",
           "items": {
@@ -10485,6 +10518,17 @@
           "properties": {
             "enabled": {
               "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "retention_days": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -13060,6 +13104,17 @@
             },
             "additionalProperties": false
           },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "retention_days": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
           "exclude_models": {
             "type": "array",
             "items": {
@@ -15621,6 +15676,17 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "evidence": {
+                "type": "object",
+                "properties": {
+                  "retention_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -18190,6 +18256,17 @@
                 },
                 "additionalProperties": false
               },
+              "evidence": {
+                "type": "object",
+                "properties": {
+                  "retention_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
               "exclude_models": {
                 "type": "array",
                 "items": {
@@ -20751,6 +20828,17 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "evidence": {
+                "type": "object",
+                "properties": {
+                  "retention_days": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
