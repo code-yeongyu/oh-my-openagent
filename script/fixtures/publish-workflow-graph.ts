@@ -80,8 +80,9 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   },
 }
 
-/** Actions that only set up the runner or move artifacts inside the run. */
-const RUNNER_ACTIONS = /^(?:actions\/(?:checkout|setup-node|download-artifact|upload-artifact|cache)|oven-sh\/setup-bun)@/
+/** Actions that only set up the runner, move artifacts inside the run, or mint a token for a later step's call. */
+const RUNNER_ACTIONS =
+  /^(?:actions\/(?:checkout|setup-node|download-artifact|upload-artifact|cache|create-github-app-token)|oven-sh\/setup-bun)@/
 
 /** Every form publish.yml uses to write outside the runner. */
 const PUBLISH_FORMS: readonly RegExp[] = [

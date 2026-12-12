@@ -52,7 +52,7 @@ function stepRun(job: string, name: string): string {
 // DISPATCH: "no-id" answers without a run id; the ref then has one unknown queued run, 78. RUN_LIST: "error" fails listing it, "never" never lists it; RUN_VISIBLE_AFTER: lists before it shows up. RUN_READ / CANCEL: "error" fails that call. RUN_STATUS: the run's status.
 const GH_STUB = [
   "gh() {",
-  '  printf "%s\\n" "$*" >> "$GH_CALLS"',
+  '  printf "%s%s\\n" "${LOG_TOKEN:+token=$GH_TOKEN }" "$*" >> "$GH_CALLS"',
   '  local filter="" previous="" argument',
   '  for argument in "$@"; do [ "$previous" = --jq ] && filter="$argument"; previous="$argument"; done',
   '  case "$*" in',
@@ -93,6 +93,8 @@ interface Pin {
   readonly refPost?: "lost" | "fails"
   readonly dispatch?: "no-id"
   readonly refRead?: "error"
+  /** The release App's token the mint step passes as REF_TOKEN; the stub then logs the token each call uses. */
+  readonly refToken?: string
 }
 
 interface Cleanup {
@@ -171,6 +173,9 @@ function pinCi(input: Pin): Outcome {
     REUSE_CRLF: input.reuseCrlf ? "1" : "",
     PARENT_WORKFLOW: input.parentWorkflow ?? "",
     PARENT_CREATED: input.parentCreated ?? "",
+    GH_TOKEN: "workflow-token",
+    REF_TOKEN: input.refToken ?? "",
+    LOG_TOKEN: input.refToken === undefined ? "" : "1",
   })
   const outputs = Object.fromEntries(
     readFileSync(output, "utf8")
@@ -249,6 +254,29 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
     })
     expect(result.ghCalls).toContain(`repos/${REPO}/git/refs -f ref=refs/heads/${ref} -f sha=${fixture.sha.B}`)
     expect(result.ghCalls).toContain(`actions/workflows/ci.yml/dispatches -f ref=${ref} -F return_run_details=true`)
+  })
+
+  test("#given the release App's token #then only the ref POST uses it, and the dispatch keeps the workflow token", () => {
+    const result = pinCi({ pin: fixture.sha.B, refToken: "app-token" })
+    const ref = `release-ci/${fixture.sha.B}-900-1`
+    expect(result.status, result.output).toBe(0)
+    const calls = result.ghCalls.split("\n").filter((line) => line !== "")
+    expect(calls.filter((line) => line.startsWith("token=app-token"))).toEqual([
+      `token=app-token api --method POST repos/${REPO}/git/refs -f ref=refs/heads/${ref} -f sha=${fixture.sha.B}`,
+    ])
+    expect(calls.some((line) => line.startsWith("token=workflow-token") && line.includes("ci.yml/dispatches"))).toBe(
+      true,
+    )
+  })
+
+  test("#given the mint step #then it runs only when the App is configured and grants contents and workflows write", () => {
+    const steps = publish.jobs["pin-ci"]?.steps ?? []
+    const mint = steps.find((step) => step.name === "Mint the release App token for the pinned ref") as
+      (Record<string, unknown> & { with?: Record<string, string> }) | undefined
+    expect(mint?.["if"]).toBe("${{ vars.RELEASE_APP_ID != '' }}")
+    expect(mint?.with?.["permission-contents"]).toBe("write")
+    expect(mint?.with?.["permission-workflows"]).toBe("write")
+    expect(steps.findIndex((step) => step === mint)).toBeLessThan(steps.findIndex((step) => step.name === PIN_STEP))
   })
 
   // A ci.yml run listed for the source: by default the one an earlier publish.yml attempt (run 500) dispatched on its own
