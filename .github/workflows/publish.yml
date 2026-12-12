@@ -945,7 +945,11 @@ jobs:
           if [ -z "$VERSION" ]; then
             # Betas publish stable-shaped X.Y.Z on the beta tag (#16562), so the next number follows the highest stable
             # version ever published, not the latest tag.
-            BASE=$(npm view oh-my-opencode versions --json | jq -r '[.[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(split(".") | map(tonumber)) // "0.0.0"')
+            # A version an in-flight release already reserved (its v<version> tag or release/v<version> branch) counts as
+            # taken before npm shows it: a tagged child runs in another concurrency group than the next parent (#16577).
+            RESERVED=$(git ls-remote origin 'refs/tags/v*' 'refs/heads/release/v*') || { echo "::error::Could not read reserved release versions."; exit 1; }
+            BASE=$({ npm view oh-my-opencode versions --json | jq -r '.[]'; sed -nE 's#.*refs/(tags/v|heads/release/v)([0-9]+\.[0-9]+\.[0-9]+)(-source-state)?$#\2#p' <<< "$RESERVED"; } \
+              | jq -Rrs '[split("\n")[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))] | max_by(split(".") | map(tonumber)) // "0.0.0"')
             IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
             case "$BUMP" in
               major) VERSION="$((MAJOR+1)).0.0" ;;

@@ -109,6 +109,7 @@ const NPM_STUB = `npm() {
   esac
 }
 curl() { printf '404'; }
+git() { case "$*" in "ls-remote"*) printf '%s\n' "\${RESERVED_REFS:-}" ;; *) command git "$@" ;; esac; }
 node() { command node "$@"; }`
 
 describe("publish.yml beta channel (#16562)", () => {
@@ -225,5 +226,21 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       expect(needsOf(downstream)).toContain("promote")
       expect(job(downstream).if ?? "").not.toContain("always()")
     }
+  })
+
+  test("#given parent A reserved v5.1.108 but npm still reports 5.1.107 #when parent B allocates #then B takes 5.1.109", () => {
+    const version = runStep(
+      step("release-metadata", "version").run,
+      {
+        BUMP: "patch",
+        CHANNEL: "beta",
+        RAW_VERSION: "",
+        RESERVED_REFS: "aaaa\trefs/tags/v5.1.108\nbbbb\trefs/heads/release/v5.1.108-source-state",
+      },
+      NPM_STUB,
+      REPO_ROOT,
+    )
+    expect(version.status, version.text).toBe(0)
+    expect(version.outputs.version).toBe("5.1.109")
   })
 })
