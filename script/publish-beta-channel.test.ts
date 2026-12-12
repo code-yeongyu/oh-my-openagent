@@ -188,7 +188,15 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     const stubs = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in "issue list"*) printf '42\\n' ;; esac; }`
     const again = runStep(
       alert,
-      { OUTCOME: "failure", RUN_URL: "https://example.invalid/run/1", SHA: "b".repeat(40) },
+      {
+        RELEASE_RESULT: "failure",
+        WRAPPER_RESULT: "skipped",
+        VERIFY_RESULT: "skipped",
+        ASSETS_RESULT: "skipped",
+        CHANNEL_RESULT: "skipped",
+        RUN_URL: "https://example.invalid/run/1",
+        SHA: "b".repeat(40),
+      },
       stubs,
     )
     expect(again.status, again.text).toBe(0)
@@ -196,14 +204,30 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
 
     const first = runStep(
       alert,
-      { OUTCOME: "failure", RUN_URL: "https://example.invalid/run/1", SHA: "b".repeat(40) },
+      {
+        RELEASE_RESULT: "failure",
+        WRAPPER_RESULT: "skipped",
+        VERIFY_RESULT: "skipped",
+        ASSETS_RESULT: "skipped",
+        CHANNEL_RESULT: "skipped",
+        RUN_URL: "https://example.invalid/run/1",
+        SHA: "b".repeat(40),
+      },
       `gh() { printf '%s\\n' "$*" >> "$CALLS"; }`,
     )
     expect(first.calls).toContain("issue create")
 
     const green = runStep(
       alert,
-      { OUTCOME: "success", RUN_URL: "https://example.invalid/run/2", SHA: "c".repeat(40) },
+      {
+        RELEASE_RESULT: "success",
+        WRAPPER_RESULT: "success",
+        VERIFY_RESULT: "success",
+        ASSETS_RESULT: "success",
+        CHANNEL_RESULT: "skipped",
+        RUN_URL: "https://example.invalid/run/2",
+        SHA: "c".repeat(40),
+      },
       stubs,
     )
     expect(green.calls).toContain("issue close 42")
@@ -257,6 +281,47 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       )
       expect(result.status, result.text).toBe(0)
       expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
+    },
+  )
+
+  const downstream = ["WRAPPER_RESULT", "VERIFY_RESULT", "ASSETS_RESULT", "CHANNEL_RESULT"] as const
+  const green = {
+    RELEASE_RESULT: "success",
+    WRAPPER_RESULT: "success",
+    VERIFY_RESULT: "success",
+    ASSETS_RESULT: "success",
+    CHANNEL_RESULT: "skipped",
+  }
+  const openAlert = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in "issue list"*) printf '42\\n' ;; esac; }`
+
+  test("#then the beta alert waits for publication, verification and the installer", () => {
+    expect(needsOf("beta-alert")).toEqual(
+      expect.arrayContaining([
+        "release",
+        "publish-wrapper",
+        "post-publish-verify",
+        "installer-mirror-assets",
+        "installer-mirror-beta",
+      ]),
+    )
+  })
+
+  test("#given release and every downstream job succeeded (the installer channel skipped) #then the open alert closes", () => {
+    const result = runStep(step("beta-alert", "alert").run, { ...green, RUN_URL: "u", SHA: "e".repeat(40) }, openAlert)
+    expect(result.status, result.text).toBe(0)
+    expect(result.calls).toContain("issue close 42")
+  })
+
+  test.each(downstream)(
+    "#given release succeeded but %s failed #then the alert stays open and is not closed",
+    (name) => {
+      const result = runStep(
+        step("beta-alert", "alert").run,
+        { ...green, [name]: "failure", RUN_URL: "u", SHA: "e".repeat(40) },
+        openAlert,
+      )
+      expect(result.status, result.text).toBe(0)
+      expect(result.calls).not.toContain("issue close")
     },
   )
 })
