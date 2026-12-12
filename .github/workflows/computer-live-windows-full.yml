@@ -153,6 +153,58 @@ jobs:
         run: |
           GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # The UIA settle watcher's live leg: a WPF fixture raises each of the four change kinds (automation event,
+  # focus, property, structure) and the watcher must wake on each; with the structure handler left off, a
+  # structure change must time out while a property change still wakes. Each leg prints a `LEG uia-settle` line.
+  uia-settle:
+    name: computer live windows-full (uia settle, ${{ matrix.os }})
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rust_target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, rust_target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        shell: bash
+        run: |
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          rustup target add "${{ matrix.rust_target }}"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: computer-uia-${{ matrix.rust_target }}
+
+      - name: Runner image and architecture
+        shell: bash
+        run: |
+          echo "image=${ImageOS:-windows}-${ImageVersion:-unknown} arch=$(rustc -vV | sed -n 's/^host: //p')"
+
+      - name: Crate tests, then the live legs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-win32 --locked
+          cargo test -p omo-computer-backend-win32 --locked -- --ignored --nocapture --test-threads=1 uia_live 2>&1 | tee "$RUNNER_TEMP/uia-settle.log"
+
+      - name: Upload the leg log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: uia-settle-${{ matrix.rust_target }}
+          path: ${{ runner.temp }}/uia-settle.log
+          if-no-files-found: warn
+
   ledger:
     name: computer live windows-full (ledger and plan)
     needs: [host, session]
