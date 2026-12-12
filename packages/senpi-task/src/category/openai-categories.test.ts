@@ -105,8 +105,8 @@ describe("category prompt append resolvers", () => {
 
 describe("GPT builtin defaults and gates", () => {
   it("#given the builtin definitions #then ultrabrain runs Astra max and deep Astra medium, both on the chatgpt-subscription lane", () => {
-    expect(definition("ultrabrain").config).toEqual({ model: "chatgpt-subscription/gpt-6.2-astra", variant: "max" })
-    expect(definition("deep").config).toEqual({ model: "chatgpt-subscription/gpt-6.2-astra", variant: "medium" })
+    expect(definition("ultrabrain").config).toEqual({ model: "chatgpt-subscription/gpt-6.3-astra", variant: "max" })
+    expect(definition("deep").config).toEqual({ model: "chatgpt-subscription/gpt-6.3-astra", variant: "medium" })
     expect(OPENAI_CATEGORIES.map(({ name }) => name)).not.toContain("deep-low")
     expect(OPENAI_CATEGORIES.map(({ name }) => name)).not.toContain("deep-high")
   })
@@ -115,9 +115,9 @@ describe("GPT builtin defaults and gates", () => {
     expect(definition("unspecified-high").config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
   })
 
-  it("#given the gates #then ultrabrain and deep open on gpt-6.2-astra alone, unspecified-high is ungated", () => {
-    expect(definition("ultrabrain").requiresModel).toEqual(["gpt-6.2-astra"])
-    expect(definition("deep").requiresModel).toEqual(["gpt-6.2-astra"])
+  it("#given the gates #then ultrabrain and deep open on either exact Astra id, unspecified-high is ungated", () => {
+    expect(definition("ultrabrain").requiresModel).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"])
+    expect(definition("deep").requiresModel).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"])
     expect(definition("unspecified-high").requiresModel).toBeUndefined()
   })
 })
@@ -135,8 +135,8 @@ function servedModels(spec: SpecWithChain): readonly string[] {
 }
 
 describe("resolveCategory on GPT registries", () => {
-  const astraRegistry = registry([{ provider: "openai", id: "gpt-6.2-astra" }])
-  const codexAstraRegistry = registry([{ provider: "chatgpt-subscription", id: "gpt-6.2-astra" }])
+  const astraRegistry = registry([{ provider: "openai", id: "gpt-6.3-astra" }])
+  const codexAstraRegistry = registry([{ provider: "chatgpt-subscription", id: "gpt-6.3-astra" }])
   const solRegistry = registry([{ provider: "openai", id: "gpt-6.2-sol" }])
 
   const astraCases = [
@@ -145,25 +145,25 @@ describe("resolveCategory on GPT registries", () => {
   ] as const
 
   for (const { category, variant, append } of astraCases) {
-    it(`#given only the openai API lane serving gpt-6.2-astra #when ${category} resolves #then its listed rung gives Astra at ${variant} with its append`, () => {
+    it(`#given only the openai API lane serving gpt-6.3-astra #when ${category} resolves #then its listed rung gives Astra at ${variant} with its append`, () => {
       const result = resolveCategory(category, {}, astraRegistry)
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec).toMatchObject({
         provider: "openai",
-        modelId: "gpt-6.2-astra",
+        modelId: "gpt-6.3-astra",
         variant,
         prompt_append: append,
       })
     })
 
-    it(`#given only chatgpt-subscription/gpt-6.2-astra #when ${category} resolves #then the subscription default carries the same variant and append`, () => {
+    it(`#given only chatgpt-subscription/gpt-6.3-astra #when ${category} resolves #then the subscription default carries the same variant and append`, () => {
       const result = resolveCategory(category, {}, codexAstraRegistry)
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec).toMatchObject({
         provider: "chatgpt-subscription",
-        modelId: "gpt-6.2-astra",
+        modelId: "gpt-6.3-astra",
         variant,
         prompt_append: append,
       })
@@ -174,8 +174,8 @@ describe("resolveCategory on GPT registries", () => {
   // tier; the exact model sits on a later provider of the same rung. delegate-core's substring match
   // would take the Fast id off the preferred provider, so these pin the exact-id narrowing (#14155).
   const fastOnPreferredCases = [
-    { category: "deep", fast: "gpt-6.2-astra-fast", exact: "gpt-6.2-astra", secondary: "openai" },
-    { category: "ultrabrain", fast: "gpt-6.2-astra-fast", exact: "gpt-6.2-astra", secondary: "opencode" },
+    { category: "deep", fast: "gpt-6.3-astra-fast", exact: "gpt-6.3-astra", secondary: "openai" },
+    { category: "ultrabrain", fast: "gpt-6.3-astra-fast", exact: "gpt-6.3-astra", secondary: "opencode" },
   ] as const
   const configCases = [
     { label: "no omo.json entry", config: (_category: string) => ({}) },
@@ -254,7 +254,7 @@ describe("resolveCategory on GPT registries", () => {
     expect(result.modelSelection.source).toBe("user")
   })
 
-  it("#given only gpt-6.2-astra #when unspecified-high resolves #then it is model_unavailable, because its chain carries no GPT rung", () => {
+  it("#given only gpt-6.3-astra #when unspecified-high resolves #then it is model_unavailable, because its chain carries no GPT rung", () => {
     expect(resolveCategory("unspecified-high", {}, astraRegistry).kind).toBe("model_unavailable")
     expect(resolveCategory("unspecified-high", {}, codexAstraRegistry).kind).toBe("model_unavailable")
   })
@@ -281,7 +281,7 @@ describe("resolveCategory on GPT registries", () => {
       expect(result.kind, legacy).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.category, legacy).toBe("deep")
-      expect(result.spec, legacy).toMatchObject({ modelId: "gpt-6.2-astra", variant: "medium" })
+      expect(result.spec, legacy).toMatchObject({ modelId: "gpt-6.3-astra", variant: "medium" })
     }
   })
 
