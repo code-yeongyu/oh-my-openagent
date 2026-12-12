@@ -55,12 +55,14 @@ export async function hookLine(pluginRoot) {
 }
 
 // Codex runs commandWindows as one line through a shell: %COMSPEC% /C "<line>" by default (raw quoting, as its
-// build_command does), or a configured PowerShell -Command. Both are covered.
+// build_command does), or a configured PowerShell -Command. Both are covered. Each shell is started by absolute path:
+// a case may plant powershell.exe in the working directory, and a bare name would start that decoy as the host shell.
+const SYSTEM32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32")
 export const SHELLS = {
-  cmd: (line) => [process.env.ComSpec ?? "cmd.exe", ["/d", "/c", `"${line}"`]],
+  cmd: (line) => [process.env.ComSpec ?? join(SYSTEM32, "cmd.exe"), ["/d", "/c", `"${line}"`]],
   // -Command reports 1 for a failed native command unless the script exits with its code.
   powershell: (line) => [
-    "powershell.exe",
+    join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe"),
     ["-NoProfile", "-NonInteractive", "-Command", `${line}; exit $LASTEXITCODE`],
   ],
 }

@@ -9,8 +9,9 @@ import { PROBE_ARGS, PROBE_INPUT, dispatch, windowsOnly } from "./node-dispatch-
 // How node-dispatch.ps1 finds Node when NODE_REPL_NODE_PATH is not in the environment. Each case runs on an isolated
 // host: Program Files, LocalAppData and PATH (System32 and Windows PowerShell only) hold no Node, so the runtime the case places can be reached only through
 // the source under test, and the report names the executable that ran. The hook's working directory (a project)
-// holds node.exe, where.exe and findstr.exe decoys; every Node process appends its executable to a log through
-// NODE_OPTIONS, so a decoy that runs is named there.
+// holds node.exe, where.exe, findstr.exe, powershell.exe and pwsh.exe decoys, and a decoy directory holding
+// powershell.exe and pwsh.exe leads PATH. Every decoy is a Node copy: every Node process appends its executable to a
+// log through NODE_OPTIONS, and a decoy started as PowerShell fails on -NoProfile, so a decoy that runs is caught.
 
 const SYSTEM_ROOT = process.env.SystemRoot ?? "C:\\Windows"
 const SYSTEM32 = join(SYSTEM_ROOT, "System32")
@@ -24,7 +25,7 @@ async function placeNode(path) {
 }
 
 /** Runs one hook on an isolated host and returns the probe's report plus every Node executable that started. */
-async function dispatchIsolated(prepare) {
+async function dispatchIsolated(prepare, shell = "cmd") {
   const logDir = await mkdtemp(join(tmpdir(), "omo-dispatch-ran-"))
   try {
     assert.doesNotMatch(logDir, /\s/, "NODE_OPTIONS takes the preload path unquoted")
@@ -35,9 +36,14 @@ async function dispatchIsolated(prepare) {
       'require("node:fs").appendFileSync(process.env.OMO_DISPATCH_RAN, process.execPath + "\\n")\n',
     )
     const report = await dispatch({
+      shell,
       env: {},
       setup: async (parent) => {
-        for (const decoy of ["node.exe", "where.exe", "findstr.exe"]) await placeNode(join(parent, decoy))
+        for (const decoy of ["node.exe", "where.exe", "findstr.exe", "powershell.exe", "pwsh.exe"]) {
+          await placeNode(join(parent, decoy))
+        }
+        const decoyPath = join(parent, "decoy path")
+        for (const decoy of ["powershell.exe", "pwsh.exe"]) await placeNode(join(decoyPath, decoy))
         const empty = join(parent, "no node here")
         const codexHome = join(parent, "codex home")
         await mkdir(empty, { recursive: true })
@@ -45,7 +51,7 @@ async function dispatchIsolated(prepare) {
         const base = {
           SystemRoot: SYSTEM_ROOT,
           ComSpec: process.env.ComSpec ?? join(SYSTEM32, "cmd.exe"),
-          PATH: `${SYSTEM32};${WINDOWS_POWERSHELL}`,
+          PATH: `${decoyPath};${SYSTEM32};${WINDOWS_POWERSHELL}`,
           ProgramFiles: empty,
           LOCALAPPDATA: empty,
           USERPROFILE: empty,
@@ -127,15 +133,17 @@ test(
   },
 )
 
-test(
-  "#given Node only on PATH and decoys in the working directory #when a hook runs #then the PATH Node starts it and no decoy runs",
-  windowsOnly,
-  async () => {
-    let runtime
-    const outcome = await dispatchIsolated(async ({ parent, base }) => {
-      runtime = await placeNode(join(parent, "path node", "node.exe"))
-      return { PATH: `${dirname(runtime)};${base.PATH}` }
-    })
-    assertOnlyRuntimeRan(outcome, runtime)
-  },
-)
+for (const shell of ["cmd", "powershell"]) {
+  test(
+    `#given Node only on PATH and decoys in the working directory and ahead on PATH #when a hook runs through ${shell} #then the PATH Node starts it and no decoy runs`,
+    windowsOnly,
+    async () => {
+      let runtime
+      const outcome = await dispatchIsolated(async ({ parent, base }) => {
+        runtime = await placeNode(join(parent, "path node", "node.exe"))
+        return { PATH: `${dirname(runtime)};${base.PATH}` }
+      }, shell)
+      assertOnlyRuntimeRan(outcome, runtime)
+    },
+  )
+}

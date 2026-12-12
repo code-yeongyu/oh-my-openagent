@@ -1,5 +1,5 @@
 # Windows hook dispatcher: runs a plugin-relative Node target with the Node that Codex resolves.
-# Usage: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<plugin root>\components\bootstrap\scripts\node-dispatch.ps1" <plugin-relative target> [args...]
+# Usage: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<plugin root>\components\bootstrap\scripts\node-dispatch.ps1" <plugin-relative target> [args...]
 # Codex takes a hook's commandWindows as one shell line and puts the plugin root into it as text; it has no argv form.
 # The root therefore appears once on the line, as this file's quoted path, which the host shell (cmd /C or PowerShell
 # -Command) reads as a literal and PowerShell receives as one argument. From here on paths are values: the root comes
