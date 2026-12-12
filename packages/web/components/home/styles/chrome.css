@@ -2,12 +2,17 @@
 @import "./tokens.css";
 
 /* 3.1 Nav */
-/* A floating bar: one rounded shell over the page, solid so text under it never shows through. */
+/* A floating bar: one rounded shell over the page, solid so text under it never shows through. The nav itself is an
+   opaque band in the page colour around the pill, so headings scrolling under it never show beside or above it. The
+   negative margins keep the pill exactly where it sat before the band: at its natural spot at rest, --space-3 from the
+   top once stuck. */
 .nav {
   position: sticky;
-  top: var(--space-3);
+  top: 0;
   z-index: 50;
-  padding-inline: var(--gutter);
+  margin-block: calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  padding: var(--space-3) var(--gutter) var(--space-2);
+  background: var(--bg);
 }
 
 .nav__inner {
