@@ -34,7 +34,10 @@ export async function listCandidates(
   const book = addressBook(options, current, [...scanned.sessions, ...(claims ?? [])])
   const scoped = allScope === true ? [] : workspaceEntries(toThreadAddressEntries(book), root)
   const inScope = (id: string) => allScope === true || scoped.some((entry) => entry.thread_id === id)
-  const visible = current.sessions.filter((session) => inScope(session.durableSessionId ?? session.sessionId))
+  const visible = current.sessions.filter((session) => {
+    const id = session.durableSessionId ?? session.sessionId
+    return inScope(id) && (sessionsDirectory === undefined || retirementOf(sessionsDirectory, id) === undefined)
+  })
   const listed = new Set(visible.map((session) => session.durableSessionId ?? session.sessionId))
   const scannedIds = new Set(scanned.sessions.map((session) => session.durable_id))
   // A failed ownership read proves neither an unclaimed row nor a stopped former holder. Keep supported live rows.
