@@ -11,7 +11,22 @@
  * empty fragment set at release time is an error, never a silently partial changelog.
  */
 
+import { readdirSync } from "node:fs"
+
 export const FRAGMENT_DIR = "changes/unreleased"
+
+/**
+ * The entries of a fragment directory. A release stamp deletes the last fragment and git drops the empty directory
+ * (#16570), so a missing directory is the valid "no fragments" state, not an error.
+ */
+export function listFragmentNames(dir: URL): string[] {
+  try {
+    return readdirSync(dir)
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
+    throw error
+  }
+}
 
 /** Files allowed in the fragment directory besides `<pr>.md`. */
 const NON_PR_ALLOWLIST = new Set(["README.md"])
