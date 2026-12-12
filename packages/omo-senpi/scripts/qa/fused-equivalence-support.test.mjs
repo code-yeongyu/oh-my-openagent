@@ -307,8 +307,11 @@ describe("goldenHostLeaks", () => {
   })
 
   test("#given an omo.json text carrying an absolute home-directory path #when scanned #then it is a host leak", () => {
-    const text = (path) => `{\n  "computer": {\n    "engine_path": "${path}/cargo-target/release/senpi-desktop-engine"\n  }\n}\n`
-    const observations = { O5: { tree: { ".omo/omo.json": { text: text("/home/someone") }, "b.json": { text: text("/Users/someone") } } } }
+    const text = (path) =>
+      `{\n  "computer": {\n    "engine_path": "${path}/cargo-target/release/senpi-desktop-engine"\n  }\n}\n`
+    const observations = {
+      O5: { tree: { ".omo/omo.json": { text: text("/home/someone") }, "b.json": { text: text("/Users/someone") } } },
+    }
 
     expect(goldenHostLeaks(observations)).toEqual([
       { path: "$.O5.tree..omo/omo.json.text", reason: "home directory path" },
