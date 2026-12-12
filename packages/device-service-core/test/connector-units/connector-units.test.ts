@@ -7,6 +7,7 @@ import type { ColdWakeHost } from "../../src/cold-wake/index.ts"
 import { connectorLaunch, connectorLaunchdPlist, connectorSystemdUnitText } from "../../src/connector-units/launch.ts"
 import { parseConnectorRecord } from "../../src/connector-units/record.ts"
 import { registerConnectors, removeConnector } from "../../src/connector-units/register.ts"
+import { observeStartup, type Probe } from "../../src/connector-units/startup.ts"
 
 const KEY = `${"A".repeat(42)}Q`
 const dirs: string[] = []
@@ -28,6 +29,8 @@ type Behaviour = {
   readonly reject?: (argv: readonly string[]) => boolean
   /** Stopping this connector fails and its process keeps running. */
   readonly stopFails?: Set<string>
+  /** The manager cannot be asked about this connector (a bus that will not connect, an operation not permitted). */
+  readonly queryFails?: ReadonlySet<string>
 }
 
 /** A user service manager kept in memory: which connectors run, under which pid, and how the last one exited. */
@@ -62,6 +65,8 @@ function world(platform: "linux" | "darwin", behaviour: Behaviour = {}) {
     const [tool, verb] = argv[0] === "systemctl" ? [argv[0], argv[2]] : [argv[0], argv[1]]
     if (tool === "systemctl" && (verb === "start" || verb === "restart")) start(id)
     if (tool === "systemctl" && verb === "disable") return stop(id)
+    if (behaviour.queryFails?.has(id) && (verb === "is-active" || (tool === "launchctl" && verb === "print")))
+      return { exitCode: 1, output: "Failed to connect to bus: Operation not permitted" }
     if (tool === "systemctl" && verb === "is-active")
       return up.has(id) ? { exitCode: 0, output: "active" } : { exitCode: 3, output: "inactive" }
     if (tool === "systemctl" && verb === "show")
@@ -305,4 +310,55 @@ test("Linux: linger is asked for only when the owner allows it, and a refusal is
     linger: true,
   })
   expect(thrown.connectors).toEqual([{ id: "one", state: "failed", step: "linger", detail: "spawn systemctl ENOENT" }])
+})
+
+test("guard: when neither the stop nor the manager's answer confirms the connector is down, nothing is deleted", async () => {
+  for (const platform of ["linux", "darwin"] as const) {
+    const w = world(platform, { stopFails: new Set(["one"]), queryFails: new Set(["one"]) })
+    w.add("one")
+    await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
+    const unit =
+      platform === "linux"
+        ? join(w.home, ".config/systemd/user/omo-connector-one.service")
+        : join(w.home, "Library/LaunchAgents/ai.omo.connector.one.plist")
+    expect(await removeConnector(w.host, w.records, "one")).toMatchObject({ state: "failed", step: "stop" })
+    expect(w.up.has("one")).toBe(true)
+    expect(existsSync(unit)).toBe(true)
+    expect(existsSync(join(w.records, "one.json"))).toBe(true)
+  }
+})
+
+test("guard: a process up at the first probe but gone, or another pid, at the second is failed at start", async () => {
+  const w = world("linux")
+  const up = (pid: string): Probe => ({ running: true, pid, detail: "active/running" })
+  const gone: Probe = { running: false, pid: "0", detail: "activating/auto-restart" }
+  for (const [first, second] of [
+    [up("41"), gone],
+    [up("41"), up("42")],
+  ] as const) {
+    const probes = [first, second]
+    const outcome = await observeStartup(
+      w.host,
+      "flaky",
+      async () => probes.shift() ?? gone,
+      async () => "",
+    ).catch((error: unknown) => error)
+    expect(outcome).toMatchObject({ step: "start" })
+    expect(probes).toEqual([])
+  }
+})
+
+test("guard: an id that is not a connector id is refused before any file or command is touched", async () => {
+  const w = world("linux")
+  const outside = join(w.records, "..", "x.json")
+  writeFileSync(outside, "{}")
+  for (const id of ["../x", "a/b", "..", ""]) {
+    expect(await removeConnector(w.host, w.records, id)).toEqual({
+      state: "failed",
+      step: "id",
+      detail: "not a connector id",
+    })
+  }
+  expect(existsSync(outside)).toBe(true)
+  expect(w.runs).toEqual([])
 })

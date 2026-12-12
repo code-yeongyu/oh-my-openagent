@@ -9,6 +9,8 @@ import { type ConnectorState, failedAt, firstLine, type RemoveOutcome, step } fr
 const launchctl = (host: ColdWakeHost, name: string, args: readonly string[]) =>
   step(name, () => host.run(["launchctl", ...args]))
 
+const NOT_FOUND = 113
+
 const target = (host: ColdWakeHost, label: string): string => `gui/${host.uid}/${label}`
 
 async function probe(host: ColdWakeHost, label: string): Promise<Probe> {
@@ -49,7 +51,10 @@ export async function stopLaunchd(host: ColdWakeHost, id: string): Promise<Remov
   const present = existsSync(plist)
   const out = await launchctl(host, "stop", ["bootout", target(host, label)])
   const listed = await launchctl(host, "stop", ["print", target(host, label)])
-  if (listed.exitCode === 0) failedAt("stop", firstLine(out.output) || `${label} is still loaded`)
+  // Booted out only on launchd's own answer: print exits 113, "Could not find service". Any other failure of the query
+  // says nothing about the job, so nothing is deleted.
+  if (listed.exitCode !== NOT_FOUND)
+    failedAt("stop", firstLine(out.output) || firstLine(listed.output) || `${label} is still loaded`)
   if (!present) return { state: "absent" }
   await step("remove", () => removeIfPresent(plist))
   return { state: "removed" }

@@ -7,7 +7,7 @@ import { type ConnectorLaunch, connectorSystemdUnit, connectorSystemdUnitText } 
 import { observeStartup, type Probe } from "./startup.ts"
 import { type ConnectorState, failedAt, firstLine, type RemoveOutcome, step } from "./state.ts"
 
-const STILL_UP = new Set(["active", "activating", "deactivating", "reloading", "refreshing"])
+const DOWN = new Set(["inactive", "failed"])
 
 const systemctl = (host: ColdWakeHost, name: string, args: readonly string[]) =>
   step(name, () => host.run(["systemctl", "--user", ...args]))
@@ -67,8 +67,10 @@ export async function stopSystemd(host: ColdWakeHost, id: string): Promise<Remov
   const present = existsSync(path)
   const stopped = present ? await systemctl(host, "stop", ["disable", "--now", unit]) : undefined
   const state = await systemctl(host, "stop", ["is-active", unit])
-  if (STILL_UP.has(firstLine(state.output)))
-    failedAt("stop", firstLine(stopped?.output ?? "") || `${unit} is still ${firstLine(state.output)}`)
+  // Down only on the manager's own answer: is-active exits 3 with inactive or failed. A refused or unreachable query
+  // (a bus error, an operation not permitted) says nothing about the process, so nothing is deleted.
+  if (state.exitCode !== 3 || !DOWN.has(firstLine(state.output)))
+    failedAt("stop", firstLine(stopped?.output ?? "") || `${unit}: ${firstLine(state.output) || "state unknown"}`)
   if (!present) return { state: "absent" }
   await step("remove", () => removeIfPresent(path))
   await systemctl(host, "remove", ["daemon-reload"])
