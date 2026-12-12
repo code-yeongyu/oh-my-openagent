@@ -36,7 +36,7 @@
     "postinstall": "node bin/senpi-patch.mjs"
   },
   "dependencies": {
-    "@code-yeongyu/senpi": "2026.12.11"
+    "@code-yeongyu/senpi": "2026.12.11-2"
   },
   "repository": {
     "type": "git",
