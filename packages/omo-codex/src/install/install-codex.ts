@@ -103,7 +103,12 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
       // location from the environment later; record it while it is known.
       await writeInstalledCodexBinDir({ pluginRoot: plugin.path, binDir })
       await removeGitBashHooksOffWindows({ platform, pluginRoot: plugin.path })
-      await pinWindowsPowerShellInHooks({ env, platform, pluginRoot: plugin.path })
+      await pinWindowsPowerShellInHooks({
+        env,
+        platform,
+        pluginRoot: plugin.path,
+        ...(options.windowsPathFacts === undefined ? {} : { facts: options.windowsPathFacts }),
+      })
     }
 
     const links = await linkCachedPluginBins({ binDir, pluginRoot: plugin.path, platform })
