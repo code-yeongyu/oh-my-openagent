@@ -3,22 +3,22 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const FALLBACK_CATALOG = {
-  version: "fallback.gpt-6.2-astra-600k-high",
+  version: "fallback.gpt-6.3-astra-600k-high",
   current: {
-    model: "gpt-6.2-astra",
+    model: "gpt-6.3-astra",
     model_context_window: 600_000,
     model_reasoning_effort: "high",
     plan_mode_reasoning_effort: "xhigh",
   },
   roles: {
     default: {
-      model: "gpt-6.2-astra",
+      model: "gpt-6.3-astra",
       model_context_window: 600_000,
       model_reasoning_effort: "high",
       plan_mode_reasoning_effort: "xhigh",
     },
-    verifier: { model: "gpt-6.2-astra", model_reasoning_effort: "high" },
-    worker: { model: "gpt-6.2-astra", model_reasoning_effort: "high" },
+    verifier: { model: "gpt-6.3-astra", model_reasoning_effort: "high" },
+    worker: { model: "gpt-6.3-astra", model_reasoning_effort: "high" },
   },
   managedProfiles: [
     {
@@ -53,6 +53,15 @@ export const FALLBACK_CATALOG = {
       version: "legacy.gpt-6-astra-600k-high",
       match: {
         model: "gpt-6-astra",
+        model_context_window: 600_000,
+        model_reasoning_effort: "high",
+        plan_mode_reasoning_effort: "xhigh",
+      },
+    },
+    {
+      version: "legacy.gpt-6.2-astra-600k-high",
+      match: {
+        model: "gpt-6.2-astra",
         model_context_window: 600_000,
         model_reasoning_effort: "high",
         plan_mode_reasoning_effort: "xhigh",

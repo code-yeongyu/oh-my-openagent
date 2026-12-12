@@ -39,8 +39,8 @@ describe("OPENAI_CATEGORIES deep", () => {
     const highCat = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")
 
     //#then
-    expect(deep?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "medium" })
-    expect(deep?.requiresModel).toEqual(["gpt-6.2-astra"])
+    expect(deep?.config).toEqual({ model: "openai/gpt-6.3-astra", variant: "medium" })
+    expect(deep?.requiresModel).toEqual(["gpt-6.3-astra"])
     expect(deep?.resolvePromptAppend).toBe(resolveDeepCategoryPromptAppend)
     expect(OPENAI_CATEGORIES.some((c) => c.name === "deep-low" || c.name === "deep-high")).toBe(false)
     expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
@@ -54,8 +54,8 @@ describe("OPENAI_CATEGORIES deep", () => {
     //#then
     expect(ultraCat).toBeDefined()
     expect(ultraCat?.resolvePromptAppend).toBe(resolveUltrabrainCategoryPromptAppend)
-    expect(ultraCat?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
-    expect(ultraCat?.requiresModel).toEqual(["gpt-6.2-astra"])
+    expect(ultraCat?.config).toEqual({ model: "openai/gpt-6.3-astra", variant: "max" })
+    expect(ultraCat?.requiresModel).toEqual(["gpt-6.3-astra"])
   })
 
   test("quick category does not expose a resolvePromptAppend hook", () => {

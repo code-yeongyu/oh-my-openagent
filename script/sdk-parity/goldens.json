@@ -645,6 +645,7 @@
               "name": "deep",
               "source": "builtin",
               "chain": [
+                "gpt-6.3-astra",
                 "gpt-6.2-astra"
               ]
             },
@@ -667,6 +668,7 @@
               "name": "ultrabrain",
               "source": "builtin",
               "chain": [
+                "gpt-6.3-astra",
                 "gpt-6.2-astra"
               ]
             },
@@ -772,7 +774,7 @@
               "name": "plan-reviewer",
               "source": "builtin",
               "chain": [
-                "gpt-6.2-astra",
+                "gpt-6.3-astra",
                 "claude-opus-5-5",
                 "gemini-4-argon",
                 "gemini-3.1-pro",

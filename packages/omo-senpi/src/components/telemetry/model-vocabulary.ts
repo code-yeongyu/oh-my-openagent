@@ -79,6 +79,8 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6.2-astra-fast",
     "gpt-6.2-sol",
     "gpt-6.2-sol-fast",
+    "gpt-6.3-astra",
+    "gpt-6.3-astra-fast",
   ]),
   "claude-sdk-oauth": Object.freeze([
     "claude-fable-5",
@@ -153,6 +155,8 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6.2-astra-fast",
     "gpt-6.2-sol",
     "gpt-6.2-sol-fast",
+    "gpt-6.3-astra",
+    "gpt-6.3-astra-fast",
   ]),
   "openai-codex": Object.freeze([
     "gpt-5.6-luna-fast",
@@ -170,6 +174,8 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6.2-astra-fast",
     "gpt-6.2-sol",
     "gpt-6.2-sol-fast",
+    "gpt-6.3-astra",
+    "gpt-6.3-astra-fast",
   ]),
   opencode: Object.freeze([
     "claude-fable-5",
@@ -190,6 +196,7 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6-sol",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-6.3-astra",
     "grok-4.6",
     "kimi-k3",
   ]),
@@ -231,6 +238,7 @@ export const KNOWN_MODELS = Object.freeze({
     "gpt-6.1-sol",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-6.3-astra",
     "grok-4.6",
     "kimi-k3",
     "kimi-k3.1-pro",

@@ -53,8 +53,8 @@ describe("GPT-6.2 capabilities", () => {
 
 describe("GPT-6.2 lanes resolve only their exact model (#14155)", () => {
   test.each([
-    ["ultrabrain", "gpt-6.2-astra", "max"],
-    ["deep", "gpt-6.2-astra", "medium"],
+    ["ultrabrain", "gpt-6.3-astra", "max"],
+    ["deep", "gpt-6.3-astra", "medium"],
   ])("%s resolves %s at %s beside older and Fast tiers", (category, model, variant) => {
     const registry = [`chatgpt-subscription/${model}`, "chatgpt-subscription/gpt-6-astra", "openai/gpt-6.1-sol"]
 

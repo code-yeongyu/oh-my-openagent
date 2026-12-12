@@ -9,8 +9,8 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
   // #14155: each GPT lane is one exact-model rung with no older, Fast or other-family fallback, and
   // stays unavailable (requiresAnyModel) when no listed provider serves it.
   test.each([
-    ["ultrabrain", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.2-astra", "max"],
-    ["deep", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.2-astra", "medium"],
+    ["ultrabrain", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.3-astra", "max"],
+    ["deep", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.3-astra", "medium"],
   ])("%s runs exactly one rung and requires it", (category, providers, model, variant) => {
     const requirement = CATEGORY_MODEL_REQUIREMENTS[category]
 
