@@ -180,7 +180,7 @@ jobs:
   # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
   # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
   pin-ci:
-    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == '' && inputs.channel != 'beta' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == '' && inputs.channel != 'beta' && inputs.prepared_release_sha == '' && inputs.emergency_prs == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -680,6 +680,11 @@ jobs:
           if [ -n "$SOURCE_SHA" ]; then
             wait_for_ci "$SOURCE_SHA" "push"
             if [ -z "$PREPARED_RELEASE_SHA" ]; then exit 0; fi
+            # A LazyCodex-only release publishes its pin as-is (admission proved it): the pin's own run decides.
+            if [ "$PREPARED_RELEASE_SHA" = "$SOURCE_SHA" ]; then
+              echo "LazyCodex-only release of ${SOURCE_SHA}: proved by its own CI run." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             # Read the checker from the green basis, not from the delta it is judging.
             git checkout --detach "$SOURCE_SHA"
             if node script/release-state-paths.mjs --check-stamp "$SOURCE_SHA" "$PREPARED_RELEASE_SHA"; then
@@ -692,26 +697,10 @@ jobs:
             echo "exact_stamp_ci=${PREPARED_RELEASE_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # An unpinned release's prepared SHA has only its release-state pull request's run, which is Linux only. macOS and
-          # Windows are proven by the full-matrix push run of the dev head the stamp sits on, and only when the delta is the
-          # release stamp; anything else needs a pinned release (source_sha), which runs its own full-matrix CI.
-          wait_for_ci "$PREPARED_RELEASE_SHA"
-          # A prepared SHA that is itself a dev head (already stamped) has its own push run.
-          own_push="$(retry_gh "Read push CI runs" gh api --method GET "repos/${REPOSITORY}/actions/workflows/ci.yml/runs" \
-            -f event=push -f head_sha="$PREPARED_RELEASE_SHA" -f per_page=1 --jq .total_count)"
-          if [ "$own_push" != 0 ]; then
-            wait_for_ci "$PREPARED_RELEASE_SHA" "push"
-            exit 0
-          fi
-          stamp_base="$(git rev-parse "${PREPARED_RELEASE_SHA}^1")"
-          # Read the checker from the base, not from the delta it is judging.
-          git checkout --detach "$stamp_base"
-          if ! node script/release-state-paths.mjs --check-stamp "$stamp_base" "$PREPARED_RELEASE_SHA"; then
-            echo "::error::${PREPARED_RELEASE_SHA} changes more than the release stamp over ${stamp_base}; pin the release with source_sha so it runs its own full-matrix CI."
-            exit 1
-          fi
-          wait_for_ci "$stamp_base" "push"
-          echo "Platform validation for ${PREPARED_RELEASE_SHA}: push CI of its base ${stamp_base}." >> "$GITHUB_STEP_SUMMARY"
+          # Every release is pinned (#16412): a completed full run at the exact pin proves it. Another commit's dev push run
+          # never stands in, because only the newest dev commit gets a full run and older ones are superseded.
+          echo "::error::Prepared source ${PREPARED_RELEASE_SHA} has no source_sha; every release (LazyCodex-only too) must be pinned."
+          exit 1
 
       - name: Write job summary
         if: always()
@@ -1167,9 +1156,15 @@ jobs:
               echo "::error::lazycodex-ai@${VERSION} is already on npm; publishing a different tree under the same version is refused. Bump to an unused version."
               exit 1
             fi
-            echo "release_sha=${BASE_HEAD}" >> "$GITHUB_OUTPUT"
+            # Pinned like every release (#16412): the pin, whose own full CI run gate-reuse judged, not dev's moving head.
+            if [ -z "$SOURCE_SHA" ]; then
+              echo "::error::A LazyCodex-only release needs source_sha: a dev commit whose CI is green."
+              exit 1
+            fi
+            PIN_SHA="$(git rev-parse --verify "${SOURCE_SHA}^{commit}")"
+            echo "release_sha=${PIN_SHA}" >> "$GITHUB_OUTPUT"
             echo "needs_push=false" >> "$GITHUB_OUTPUT"
-            echo "LazyCodex-only release from origin/${BASE_REF} head ${BASE_HEAD}; no omo release state is stamped."
+            echo "LazyCodex-only release of pin ${PIN_SHA}; no omo release state is stamped."
             exit 0
           fi
 
@@ -1426,6 +1421,7 @@ jobs:
     if: >-
       always() &&
       inputs.source_sha != '' &&
+      inputs.lazycodex_only != true &&
       inputs.dry_run != true &&
       needs.prepare-release-state.result == 'success' &&
       needs.release-metadata.result == 'success'
@@ -1494,7 +1490,7 @@ jobs:
       inputs.dry_run != true &&
       inputs.operator_darwin_artifacts == '' &&
       inputs.operator_darwin_manifest_sha256 == '' &&
-      (needs.verify-exact-pinned-stamp.result == 'success' || (inputs.source_sha == '' && needs.verify-exact-pinned-stamp.result == 'skipped')) &&
+      (needs.verify-exact-pinned-stamp.result == 'success' || ((inputs.lazycodex_only == true && needs.verify-exact-pinned-stamp.result == 'skipped') || (inputs.emergency_prs != '' && needs.verify-exact-pinned-stamp.result == 'skipped'))) &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success'
     permissions:
@@ -1579,7 +1575,12 @@ jobs:
           fi
           if [ -n "$SOURCE_SHA" ]; then
             pin="$(git rev-parse --verify "$SOURCE_SHA")"
-            if [ "$(git rev-parse HEAD^1)" != "$pin" ]; then
+            if [ "${LAZYCODEX_ONLY:-}" = true ]; then
+              if [ "$(git rev-parse HEAD)" != "$pin" ]; then
+                echo "::error::Refusing to tag ${RELEASE_SHA}: a LazyCodex-only release publishes its pin ${SOURCE_SHA} as-is."
+                exit 1
+              fi
+            elif [ "$(git rev-parse HEAD^1)" != "$pin" ]; then
               echo "::error::Refusing to tag ${RELEASE_SHA}: its first parent is not ${SOURCE_SHA}."
               exit 1
             fi
@@ -1591,7 +1592,7 @@ jobs:
               git fetch --no-tags origin "$GITHUB_SHA"
               git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$proof_dir/dispatch.mjs"
             fi
-            if [ "${INDEPENDENT_CI_REQUIRED:-}" = true ] || ! node "$proof_dir/dispatch.mjs" --check-stamp "$pin" "$RELEASE_SHA"; then
+            if [ "${LAZYCODEX_ONLY:-}" != true ] && { [ "${INDEPENDENT_CI_REQUIRED:-}" = true ] || ! node "$proof_dir/dispatch.mjs" --check-stamp "$pin" "$RELEASE_SHA"; }; then
               # A reused stamp may already have exact push CI even though it cannot reuse the pin's CI.
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.sh" > "$proof_dir/release-push-proof.sh"
               git show "${GITHUB_SHA}:.github/scripts/release-push-proof.mjs" > "$proof_dir/release-push-proof.mjs"
@@ -1686,7 +1687,7 @@ jobs:
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       inputs.prepared_release_sha != '' &&
-      (needs.verify-exact-pinned-stamp.result == 'success' || (inputs.source_sha == '' && needs.verify-exact-pinned-stamp.result == 'skipped')) &&
+      (needs.verify-exact-pinned-stamp.result == 'success' || ((inputs.lazycodex_only == true && needs.verify-exact-pinned-stamp.result == 'skipped') || (inputs.emergency_prs != '' && needs.verify-exact-pinned-stamp.result == 'skipped'))) &&
       needs.gate-reuse.result == 'success' &&
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success' &&

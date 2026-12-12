@@ -518,3 +518,114 @@ esac
     expect(admitted.text).toContain("source_sha")
   })
 })
+
+/**
+ * #16412 / LEAD ruling: every release, LazyCodex-only included, proves its commit by a completed full CI run at that
+ * exact commit (pin-ci dispatches it). No route may prove platforms through another commit's dev push run.
+ */
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pins LazyCodex-only releases too (#16412)", () => {
+  const GATE_STUBS = [
+    'wait_for_ci() { echo "waited $*" >> "$CALLS"; }',
+    "retry_gh() { echo 1; }",
+    'node() { echo "node $*" >> "$CALLS"; }',
+    'git() { case "$1" in checkout) ;; rev-parse) echo "0000000000000000000000000000000000000001" ;; *) command git "$@" ;; esac; }',
+    "",
+  ].join("\n")
+
+  function gateTail(): string {
+    const body = stepRun("gate-reuse", "source_ci")
+    const anchor = body.indexOf('wait_for_ci "$SOURCE_SHA" "push"')
+    const start = body.lastIndexOf('if [ -n "$SOURCE_SHA" ]; then', anchor)
+    if (anchor < 0 || start < 0) throw new Error("gate-reuse source_ci no longer waits on the pin")
+    return GATE_STUBS + body.slice(start)
+  }
+
+  test("#then pin-ci dispatches the full run for LazyCodex-only too, and the stamp check skips it", () => {
+    expect(job("pin-ci").if ?? "").not.toContain("lazycodex_only")
+    expect(job("verify-exact-pinned-stamp").if ?? "").toContain("inputs.lazycodex_only != true")
+  })
+
+  test("#given a LazyCodex-only release with a source_sha on dev #when admitted #then it is admitted", () => {
+    const fixture = createFixture()
+    const admitted = runAdmission(fixture, { SOURCE_SHA: fixture.pin, LAZYCODEX_ONLY: "true" })
+    expect(admitted.status, admitted.text).toBe(0)
+    expect(admitted.outputs.admitted).toBe(fixture.pin)
+  })
+
+  test("#given a LazyCodex-only release without source_sha #when admitted #then it refuses", () => {
+    const fixture = createFixture()
+    const admitted = runAdmission(fixture, { SOURCE_SHA: "", LAZYCODEX_ONLY: "true" })
+    expect(admitted.status).not.toBe(0)
+    expect(admitted.text).toContain("source_sha")
+  })
+
+  test("#given a LazyCodex-only child #when its prepared source is the pin itself #then it is admitted, and any other commit is refused", () => {
+    const fixture = createFixture()
+    const moved = moveDev(fixture)
+    git(fixture, fixture.work, ["fetch", "-q", "origin"])
+    const ok = runAdmission(fixture, {
+      SOURCE_SHA: fixture.pin,
+      LAZYCODEX_ONLY: "true",
+      PREPARED_RELEASE_SHA: fixture.pin,
+      GITHUB_SHA: fixture.pin,
+    })
+    expect(ok.status, ok.text).toBe(0)
+    const other = runAdmission(fixture, {
+      SOURCE_SHA: fixture.pin,
+      LAZYCODEX_ONLY: "true",
+      PREPARED_RELEASE_SHA: moved,
+      GITHUB_SHA: moved,
+    })
+    expect(other.status).not.toBe(0)
+  })
+
+  test("#given dev moved past the pin #when a LazyCodex-only release is prepared #then it releases the pin, not dev's head", () => {
+    const fixture = createFixture()
+    moveDev(fixture)
+    const body = stepRun("prepare-release-state", "prepare")
+    const cut = body.indexOf("CURRENT_VERSION=")
+    const prepared = run(fixture, `curl() { printf '404'; }\n${body.slice(0, cut)}`, {
+      VERSION: "9.9.9",
+      OMO_AI_VERSION: "9.9.9",
+      SOURCE_SHA: fixture.pin,
+      PREPARED_RELEASE_SHA: "",
+      LAZYCODEX_ONLY: "true",
+      GITHUB_SHA: fixture.pin,
+    })
+    expect(prepared.status, prepared.text).toBe(0)
+    expect(prepared.outputs.release_sha).toBe(fixture.pin)
+  })
+
+  test("#given a child with no source_sha #when the gate judges its prepared source #then it refuses instead of trusting another commit's push run", () => {
+    const fixture = createFixture()
+    const calls = join(fixture.root, "calls")
+    writeFileSync(calls, "")
+    const result = run(fixture, gateTail(), {
+      SOURCE_SHA: "",
+      PREPARED_RELEASE_SHA: "a".repeat(40),
+      CALLS: calls,
+      REPOSITORY: "owner/repo",
+      GITHUB_STEP_SUMMARY: "/dev/null",
+    })
+    expect(result.status).not.toBe(0)
+    expect(readFileSync(calls, "utf8")).not.toContain("waited")
+  })
+
+  test("#given a LazyCodex-only child whose prepared source is its pin #when the gate judges it #then the pin's own full run decides and no stamp check runs", () => {
+    const fixture = createFixture()
+    const calls = join(fixture.root, "calls")
+    writeFileSync(calls, "")
+    const pin = "b".repeat(40)
+    const result = run(fixture, gateTail(), {
+      SOURCE_SHA: pin,
+      PREPARED_RELEASE_SHA: pin,
+      CALLS: calls,
+      REPOSITORY: "owner/repo",
+      GITHUB_STEP_SUMMARY: "/dev/null",
+    })
+    expect(result.status, result.text).toBe(0)
+    const log = readFileSync(calls, "utf8")
+    expect(log).toContain(`waited ${pin} push`)
+    expect(log).not.toContain("node")
+  })
+})
