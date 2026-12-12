@@ -10,9 +10,8 @@ import {
   factsQueuePaths,
 } from "@oh-my-opencode/memory-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike, SenpiModelPort } from "@oh-my-opencode/senpi-task"
-import { FactsExtractorRunner } from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
-import { enqueue, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 describe("facts launch ownership", () => {
   test("#given two independent runners #when they launch the same pending entry concurrently #then only one child claims it", async () => {

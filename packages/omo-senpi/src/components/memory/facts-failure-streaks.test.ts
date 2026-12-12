@@ -5,10 +5,9 @@ import { join } from "node:path"
 
 import { FactsFailureStore, factsQueuePaths } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner } from "./facts-runner"
 import { pruneTerminalFactsRuns } from "./facts-run-prune"
 import { seedTerminalRun } from "./facts-run-prune.test-support"
-import { fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import type { FactsFailurePort } from "./facts-failure-recording"
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 

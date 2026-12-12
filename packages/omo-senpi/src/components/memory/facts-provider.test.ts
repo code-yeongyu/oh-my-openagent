@@ -5,8 +5,7 @@ import { GitMemoryRepo, buildDefaultSeedFiles } from "@oh-my-opencode/memory-cor
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture } from "./facts-runner.test-support"
+import { enqueue, fixture, FactsExtractorRunner } from "./facts-runner.test-support"
 import { MemoryFakeExtensionAPI, componentContext, memorySettings } from "./memory.test-support"
 import { createMemoryWiring } from "./wiring"
 
