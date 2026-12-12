@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+
+# Admission of a pinned release source (source_sha). publish.yml runs it read-only before anything is written or
+# dispatched for that source (pin-ci) and again in gate-reuse, from the dispatch commit's checkout (full history), so
+# both judge the same canonical SHA. Exits the step on refusal; on success SOURCE_SHA holds the canonical lowercase SHA.
+# env: SOURCE_SHA, LAZYCODEX_ONLY, PREPARED_RELEASE_SHA, GITHUB_SHA
+admit_release_source() {
+  if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || [ "$LAZYCODEX_ONLY" = true ]; then
+    echo "::error::An omo release needs source_sha: a full dev commit SHA with green CI (LazyCodex-only releases take none)."
+    exit 1
+  fi
+  SOURCE_SHA="$(git rev-parse --verify "$SOURCE_SHA")"
+  if [ "$(git cat-file -t "$SOURCE_SHA")" != commit ] || ! git merge-base --is-ancestor "$SOURCE_SHA" origin/dev; then
+    echo "::error::source_sha ${SOURCE_SHA} is not on dev."
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor refs/remotes/origin/master "$SOURCE_SHA"; then
+    echo "::error::Pinned source ${SOURCE_SHA} does not contain origin/master; refusing a release that cannot fast-forward the mirror."
+    exit 1
+  fi
+  # The prepared source is the stamp the parent published on release/v<version> and tagged: this run's own commit, with
+  # the pin as first parent. It never has to reach dev (#14818); the stamp proof judges its delta from the pin.
+  if [ -n "$PREPARED_RELEASE_SHA" ] && {
+    [ "$PREPARED_RELEASE_SHA" != "$GITHUB_SHA" ] ||
+    [ "$(git rev-parse "${PREPARED_RELEASE_SHA}^1")" != "$SOURCE_SHA" ];
+  }; then
+    echo "::error::The prepared source must be a stamp whose first parent is ${SOURCE_SHA}."
+    exit 1
+  fi
+}
