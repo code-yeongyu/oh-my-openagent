@@ -146,20 +146,20 @@
   border-top: 1px solid var(--line);
   column-gap: var(--space-8);
 }
+/* Each row leads with what the skill gets done; its code name follows as a small label. */
 .rows li {
   display: flex;
-  gap: var(--space-4);
-  align-items: baseline;
+  flex-direction: column;
+  gap: var(--space-1);
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--line);
-  color: var(--ink-soft);
-  font-size: 0.9375rem;
+  color: var(--ink);
+  font-size: var(--text-body);
 }
 .rows code {
-  flex: none;
-  min-width: 9.5rem;
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--ink-soft);
+  font-family: var(--font-term);
+  font-size: var(--text-xs);
 }
 
 /* Kibitzer: two loops */
@@ -445,13 +445,6 @@
   }
   .stats span {
     font-size: var(--text-xs);
-  }
-  .rows code {
-    min-width: 0;
-  }
-  .rows li {
-    flex-direction: column;
-    gap: 2px;
   }
 }
 

@@ -23,8 +23,8 @@ export async function SkillsSection(): Promise<JSX.Element> {
         <ul className="rows rows--two rise">
           {SHIPPED_SKILLS.map((skill) => (
             <li key={skill.name}>
-              <code>{skill.name}</code>
               <span>{skill.blurb}</span>
+              <code>{skill.name}</code>
             </li>
           ))}
         </ul>
