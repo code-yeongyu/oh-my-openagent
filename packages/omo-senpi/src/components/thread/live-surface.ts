@@ -35,6 +35,7 @@ export { resolveThreadSocket, THREAD_SOCKET_ENV_NAMES, defaultThreadStateDirecto
 export { parseHostStatusAll, type HostEndpointReport, type HostStatusAllRunner } from "./live-surface-host-status"
 
 export type LiveThreadSurfaceOptions = {
+  readonly onTuiFailure?: (message: string) => void
   readonly keyRoot?: string
   /** Socket already resolved by a synchronous registrar before the runtime is loaded. */
   readonly socket?: string
@@ -110,7 +111,11 @@ export function createLiveThreadSurface(
     enumerations,
     kinds,
   })
-  const { listEndpoint, listView } = createEndpointLister(dialer, endpoints)
+  const { listEndpoint, listView } = createEndpointLister(dialer, endpoints, {
+    now,
+    readSecret,
+    reportTuiFailure: options.onTuiFailure ?? console.warn,
+  })
   const gateway = createGatewayPort(dialer, listEndpoint)
 
   return {

@@ -1,14 +1,16 @@
+import { createHash } from "node:crypto"
 import { resolve } from "node:path"
 import { readDiskSessionAsync, type AddressBookHost, type DiskSession } from "./address-book"
 import { acceptedControls, LEGACY_TUI_COMMANDS } from "./endpoint-controls"
 import { claimedSessionPaths } from "./endpoint-registry"
 import { engineVersionOf, HostGone, type SurfaceDialer } from "./live-surface-dial"
 import type { KnownEndpoint } from "./live-surface-enumeration"
-import { dataRecord, OBSERVE, record, TUI_REQUEST_TIMEOUT_MS } from "./live-surface-wire"
+import { dataRecord, OBSERVE, record, TUI_REQUEST_TIMEOUT_MS, type RpcFrame } from "./live-surface-wire"
 import type { ThreadHostSession } from "./tools"
 import type { ThreadHostView, ThreadHostViewRequest } from "./tools/ports"
 import { engineEvidence } from "./tools/row-liveness"
-import { isIdentityRefusal } from "./tools/session-error"
+import { isHostTimeout, isIdentityRefusal } from "./tools/session-error"
+import { readTuiTurn, TUI_TURN_TTL_MS } from "./tui-turn"
 
 /** Budget for one endpoint's `list_sessions` while enumerating: one hung shard must not stall every call. */
 export const ENDPOINT_LIST_TIMEOUT_MS = 10_000
@@ -31,19 +33,38 @@ function isConnectRefusal(error: unknown): boolean {
   return code === "ENOENT" || code === "ECONNREFUSED"
 }
 
+export type EndpointListerInput = {
+  readonly now: () => number
+  readonly readSecret: (socket: string) => Uint8Array
+  readonly reportTuiFailure: (message: string) => void
+}
+
 export function createEndpointLister(
   { legacy, platform, exists, tuiVersions, learnTuiCommands, callFrame }: SurfaceDialer,
   endpoints: () => Promise<readonly KnownEndpoint[]>,
+  { now, readSecret, reportTuiFailure }: EndpointListerInput,
 ) {
   // Session files each endpoint listed on its last answer: a host that stopped cleanly released its
   // claims, and this is then the only record of which threads it held.
   const lastListed = new Map<string, readonly string[]>()
+  const tuiFailures = new Map<string, string>()
 
   const degraded = async (
     endpoint: KnownEndpoint,
     error: unknown,
     reason: "live_unresponsive" | "dead" | "identity_unproven" | null,
   ): Promise<EndpointListing> => {
+    if (endpoint.kind === "tui" && reason !== null && tuiFailures.get(endpoint.socket) !== reason) {
+      tuiFailures.set(endpoint.socket, reason)
+      const host = createHash("sha256").update(endpoint.socket).digest("hex").slice(0, 16)
+      const verdict = reason === "live_unresponsive" ? "host_not_answering" : reason
+      const message = `thread tui: host=${host} verdict=${verdict} reason=${reason} probe_ms=${TUI_REQUEST_TIMEOUT_MS} turn_ttl_ms=${TUI_TURN_TTL_MS}`
+      try {
+        reportTuiFailure(message)
+      } catch {
+        // Diagnostics must not change a listing.
+      }
+    }
     // One file at a time for this endpoint, off the event loop: a host that died holding many claims costs time, not file
     // descriptors. listView lists endpoints concurrently, so open files are bounded by the endpoint count (#13579, #13584).
     const known = new Set(endpoint.paths)
@@ -72,46 +93,63 @@ export function createEndpointLister(
 
   const listEndpoint = async (endpoint: KnownEndpoint): Promise<EndpointListing> => {
     const tui = endpoint.kind === "tui"
-    // The engine already probed a terminal under its 1.5 s budget and found it not answering: a
-    // suspended or remote terminal is reported, never dialed again, reaped or reopened elsewhere.
-    if (tui && endpoint.verdict.alive === false)
-      return degraded(
-        endpoint,
-        new Error(endpoint.verdict.reason ?? "live_unresponsive"),
-        endpoint.verdict.reason ?? "live_unresponsive",
-      )
+    // A negative engine probe is already a full socket attempt. Only the independent turn
+    // proof can supersede a timeout, never an explicit dead or identity verdict.
+    const probed = tui && endpoint.verdict.alive === false
+    if (probed && endpoint.verdict.reason === "dead") return degraded(endpoint, new Error("dead"), "dead")
+    const terminalListing = async (): Promise<RpcFrame> => {
+      if (!probed) {
+        try {
+          return await callFrame(endpoint.socket, "list_sessions", {}, TUI_REQUEST_TIMEOUT_MS)
+        } catch (error) {
+          if (!isHostTimeout(error)) throw error
+        }
+      }
+      const turn = await readTuiTurn(endpoint.socket, now, readSecret)
+      if (turn === undefined) throw new Error("thread RPC request timed out")
+      return { success: true, data: { sessions: [{ ...turn, busyTurn: true }] } }
+    }
     try {
       // An rpc_host connection opens with get_protocol_info: this listing's own answer names the engine, at no extra call.
       let hostVersion: string | undefined
       let rowHold = false
       const [listed, commands] = await Promise.all([
-        callFrame(
-          endpoint.socket,
-          "list_sessions",
-          tui ? {} : LIST_HOST_SESSIONS,
-          tui ? TUI_REQUEST_TIMEOUT_MS : ENDPOINT_LIST_TIMEOUT_MS,
-          undefined,
-          undefined,
-          undefined,
-          (protocol) => {
-            hostVersion = engineVersionOf(protocol)
-            rowHold = Array.isArray(protocol.capabilities) && protocol.capabilities.includes("session_row_hold")
-          },
-        ),
-        tui ? learnTuiCommands(endpoint.socket).catch(() => LEGACY_TUI_COMMANDS) : Promise.resolve(undefined),
+        tui
+          ? terminalListing()
+          : callFrame(
+              endpoint.socket,
+              "list_sessions",
+              LIST_HOST_SESSIONS,
+              ENDPOINT_LIST_TIMEOUT_MS,
+              undefined,
+              undefined,
+              undefined,
+              (protocol) => {
+                hostVersion = engineVersionOf(protocol)
+                rowHold = Array.isArray(protocol.capabilities) && protocol.capabilities.includes("session_row_hold")
+              },
+            ),
+        tui && !probed
+          ? learnTuiCommands(endpoint.socket).catch(() => LEGACY_TUI_COMMANDS)
+          : Promise.resolve(undefined),
       ])
       const { sessions } = dataRecord(listed, "list_sessions") as { sessions: ThreadHostSession[] }
       const version = tui ? tuiVersions.get(resolve(endpoint.socket)) : hostVersion
       const controls = acceptedControls(endpoint.kind, commands)
       const tagged = sessions.map((session) => ({
         ...session,
-        row_evidence: engineEvidence(rowHold, session, Reflect.get(session, "hold")).row_evidence,
+        row_evidence: engineEvidence(
+          rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
+          session,
+          Reflect.get(session, "hold"),
+        ).row_evidence,
         socket: endpoint.socket,
         endpoint_kind: endpoint.kind,
         controls,
         ...(version === undefined ? {} : { engine_version: version }),
         ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
       }))
+      if (tui) tuiFailures.delete(endpoint.socket)
       lastListed.set(
         endpoint.socket,
         tagged.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
@@ -140,7 +178,7 @@ export function createEndpointLister(
       if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
         return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
-      const timedOut = error instanceof Error && error.message === "thread RPC request timed out"
+      const timedOut = isHostTimeout(error)
       return degraded(
         endpoint,
         error,
@@ -152,6 +190,8 @@ export function createEndpointLister(
   const listView = async (request: ThreadHostViewRequest = {}): Promise<ThreadHostView> => {
     const found = await endpoints()
     const listed = await Promise.all(found.map((endpoint) => listEndpoint(endpoint)))
+    for (const socket of tuiFailures.keys())
+      if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
     for (const socket of [...lastListed.keys()])
       if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -

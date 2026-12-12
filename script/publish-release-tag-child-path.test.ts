@@ -396,9 +396,11 @@ describe("publish.yml child path release tag", () => {
     (name) => {
       const guard = PRE_TAG_WRITERS[name]?.guard
       expect({ name, guard: typeof guard }).toEqual({ name, guard: "string" })
-      const writes = stepsOf(name).filter(
-        (s) => publishersOf({ jobs: { probe: { steps: [s] } } }).publishers.length > 0,
-      )
+      const caller = workflow.jobs[name]?.uses
+      const writes =
+        caller === undefined
+          ? stepsOf(name).filter((s) => publishersOf({ jobs: { probe: { steps: [s] } } }).publishers.length > 0)
+          : [{ name: caller }]
       expect(writes.length).toBeGreaterThan(0)
       for (const write of writes) {
         const guarded = [workflow.jobs[name]?.if, write.if].some(

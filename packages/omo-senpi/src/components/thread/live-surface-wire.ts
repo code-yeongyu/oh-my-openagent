@@ -35,6 +35,12 @@ export function dataRecord(frame: RpcFrame, command: unknown): Record<string, un
     (command === "set_session_name" || command === "set_thinking_level" || command === "set_session_archived")
   )
     return {}
+  if (!frame.success && (command === "get_entries" || command === "get_messages")) {
+    const code = frame.errorCode ?? frame.error
+    if (command === "get_entries" && (code === "unknown_command" || code === "unknown_type" || code === "unsupported"))
+      throw new Error("unsupported:get_entries")
+    throw Object.assign(new Error("Thread transcript RPC refused"), { code })
+  }
   if (!frame.success || !record(frame.data))
     throw new Error(`thread RPC request failed: ${JSON.stringify(frame.error ?? frame)}`)
   return frame.data

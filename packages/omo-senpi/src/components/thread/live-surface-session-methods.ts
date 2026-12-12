@@ -2,6 +2,7 @@ import { preparesMutation } from "../call-budget/call-deadline"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
 import { resumeLocalSocket } from "./control/resume"
 import { releaseReply, wakeReply } from "./gateway-replies"
+import { localEntryPage } from "./local-entry-page"
 import type { SurfaceDialer } from "./live-surface-dial"
 import { watchOn } from "./live-surface-watch"
 import type { ThreadHost, ThreadTranscriptEntry } from "./tools"
@@ -17,6 +18,14 @@ export const sessionMethods = (
 ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => {
   const { legacy, dialFor, keyRoot, callFrame, callOn } = dialer
   return {
+    readEntryPage: async (sessionId, read) => {
+      try {
+        return await localEntryPage((request) => send("get_entries", { ...request, sessionId }), read)
+      } catch (error) {
+        if (error instanceof Error && error.message === "unsupported:get_entries") return { kind: "unsupported" }
+        throw error
+      }
+    },
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
