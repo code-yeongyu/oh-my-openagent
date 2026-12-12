@@ -1340,13 +1340,29 @@ jobs:
       # first, read-only, and refuse here (#16566 review). Runs on dry runs too.
       - name: Check that the tagged child admits this stamp
         id: child_admission
-        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        # A LazyCodex-only release stamps nothing (needs_push=false) and tags its pin as-is, so its child runs the pin's own
+        # helper with the pin as prepared source; check that here too, before any tag exists (#16640 review).
+        if: inputs.source_sha != '' && (steps.prepare.outputs.needs_push == 'true' || inputs.lazycodex_only == true)
         env:
           PIN: ${{ inputs.source_sha }}
-          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+          STAMP: ${{ inputs.lazycodex_only == true && steps.prepare.outputs.release_sha || steps.prepare.outputs.stamp_sha }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
         run: |
           set -euo pipefail
           helper="$(mktemp "$RUNNER_TEMP/child-admission.XXXXXXXXXX")"
+          if [ "$LAZYCODEX_ONLY" = true ]; then
+            if ! git show "${PIN}:.github/scripts/release-source-admission.sh" > "$helper" || ! (
+              SOURCE_SHA="$PIN" LAZYCODEX_ONLY=true PREPARED_RELEASE_SHA="$STAMP" GITHUB_SHA="$STAMP"
+              # shellcheck source=/dev/null
+              source "$helper"
+              admit_release_source
+            ); then
+              echo "::error::Pin ${PIN} cannot admit a pinned LazyCodex-only release: its own admission helper (which the tagged child runs) predates #16640. Nothing was tagged. Pin a dev commit that includes #16640."
+              exit 1
+            fi
+            echo "The tagged LazyCodex-only child of ${PIN} admits it."
+            exit 0
+          fi
           if ! git show "${STAMP}:.github/scripts/release-source-admission.sh" > "$helper"; then
             echo "::error::Pin ${PIN} has no release-source-admission.sh, so its tagged child cannot admit a pinned stamp. Pin a dev commit that includes #16566."
             exit 1

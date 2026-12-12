@@ -36,6 +36,8 @@ const workflow = z.object({ jobs: z.record(z.string(), Job) }).parse(Bun.YAML.pa
 const admissionPath = new URL("../.github/scripts/release-source-admission.sh", import.meta.url).pathname
 const scriptsDir = new URL("../.github/scripts", import.meta.url).pathname
 const preChangeAdmissionPath = new URL("./fixtures/release-source-admission.before-14818.sh", import.meta.url).pathname
+const prePinnedLazycodexAdmissionPath = new URL("./fixtures/release-source-admission.before-16640.sh", import.meta.url)
+  .pathname
 
 function job(name: string): z.infer<typeof Job> {
   const found = workflow.jobs[name]
@@ -448,7 +450,11 @@ esac
   // #14818 requires the prepared source on dev and would refuse the stamp after the branch and tag exist, so the parent
   // runs that helper first. The fixture is the helper as it shipped at bbeb979cf0, verbatim.
   function runChildAdmission(fixture: Fixture, pin: string, stamped: string) {
-    return run(fixture, stepRun("prepare-release-state", "child_admission"), { PIN: pin, STAMP: stamped })
+    return run(fixture, stepRun("prepare-release-state", "child_admission"), {
+      PIN: pin,
+      STAMP: stamped,
+      LAZYCODEX_ONLY: "false",
+    })
   }
 
   function pinWithHelper(fixture: Fixture, helper: string): string {
@@ -481,6 +487,41 @@ esac
     git(fixture, fixture.work, ["fetch", "-q", "origin"])
 
     const checked = runChildAdmission(fixture, pin, stamped)
+
+    expect(checked.status, checked.text).toBe(0)
+  })
+
+  // #16640 review (P1): a LazyCodex-only release tags its pin as-is, and the child runs that pin's own helper. A pin from
+  // before #16640 ships a helper that refuses every LazyCodex-only call, so the parent must run it before any tag exists.
+  // The fixture is the helper as it shipped at e499403bd5, verbatim.
+  function runLazycodexChildAdmission(fixture: Fixture, pin: string) {
+    return run(fixture, stepRun("prepare-release-state", "child_admission"), {
+      PIN: pin,
+      STAMP: pin,
+      LAZYCODEX_ONLY: "true",
+    })
+  }
+
+  test("#then the child admission check also runs for a LazyCodex-only release, which prepares no stamp to push", () => {
+    const check = job("prepare-release-state").steps.find((step) => step.id === "child_admission")
+    expect(check?.if ?? "").toContain("inputs.lazycodex_only == true")
+  })
+
+  test("#given a LazyCodex-only pin whose own helper refuses pinned LazyCodex releases (before #16640) #when its child's admission is checked #then the parent refuses before any tag and names why", () => {
+    const fixture = createFixture()
+    const pin = pinWithHelper(fixture, readFileSync(prePinnedLazycodexAdmissionPath, "utf8"))
+
+    const checked = runLazycodexChildAdmission(fixture, pin)
+
+    expect(checked.status).not.toBe(0)
+    expect(checked.text).toContain("cannot admit a pinned LazyCodex-only release")
+  })
+
+  test("#given a LazyCodex-only pin whose helper admits pinned LazyCodex releases #when its child's admission is checked #then it passes", () => {
+    const fixture = createFixture()
+    const pin = pinWithHelper(fixture, readFileSync(admissionPath, "utf8"))
+
+    const checked = runLazycodexChildAdmission(fixture, pin)
 
     expect(checked.status, checked.text).toBe(0)
   })
