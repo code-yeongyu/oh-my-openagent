@@ -9,7 +9,7 @@ $VK = @{ Alt = 0x12; Ctrl = 0x11; Win = 0x5B; Left = 0x25; Right = 0x27; F4 = 0x
 function Lease-Base([string]$leg) {
 	$cpu = @(Get-CimInstance Win32_Processor)[0].Architecture
 	$arch = switch ($cpu) { 9 { 'AMD64' } 12 { 'ARM64' } default { "cpu-$cpu" } }
-	return @{ leg = $leg; run = $Run; runner = $Runner; image = "$env:ImageOS-$env:ImageVersion"; arch = $arch; processArch = $env:PROCESSOR_ARCHITECTURE; inputDesktop = [OmoHwl.Session]::InputDesktop() }
+	return @{ leg = $leg; run = $Run; runner = $Runner; image = "$env:ImageOS-$env:ImageVersion"; arch = $arch; processArch = $env:PROCESSOR_ARCHITECTURE; smoke = $env:OMO_HWL_SMOKE; inputDesktop = [OmoHwl.Session]::InputDesktop() }
 }
 
 function Wait-Until([scriptblock]$check, [int]$timeoutMs) {
@@ -160,7 +160,7 @@ function Capture-Wgc([string]$dir, $report) {
 		return @{ route = 'wgc'; error = "build failed: $tail" }
 	}
 	$out = (& $exe "$dir\wgc.raw" | Out-String).Trim() | ConvertFrom-Json
-	if ($out.PSObject.Properties.Name -contains 'error') { return @{ route = 'wgc'; error = $out.error; toolArch = $out.arch } }
+	if ($out.PSObject.Properties.Name -contains 'error') { return @{ route = 'wgc'; error = $out.error; stage = $out.stage; toolArch = $out.arch } }
 	$m = Measure-Frame ([IO.File]::ReadAllBytes("$dir\wgc.raw")) $out.width $out.height $out.stride $report
 	return @{ route = 'wgc'; flagged = $m.flagged; control = $m.control; width = $out.width; height = $out.height; toolArch = $out.arch }
 }

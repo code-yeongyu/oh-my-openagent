@@ -182,7 +182,11 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      # Recorded, not gating: each lease leg carries its own positive control, and a smoke that cannot take the
+      # foreground (as on windows-11-arm) is itself what foreground-acquire measures.
       - name: Interactive-desktop smoke
+        id: smoke
+        continue-on-error: true
         shell: powershell
         run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
 
@@ -193,6 +197,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hwl" | Out-Null
           $out = "$env:RUNNER_TEMP\hwl\lease-${{ matrix.runner }}.jsonl"
+          $env:OMO_HWL_SMOKE = '${{ steps.smoke.outcome }}'
           foreach ($leg in @('foreground-acquire', 'll-hooks', 'capture-exclusion', 'virtual-desktop')) {
             foreach ($run in 1, 2) {
               & $env:PROBE -Leg $leg -Run $run -Runner '${{ matrix.runner }}' -Out $out

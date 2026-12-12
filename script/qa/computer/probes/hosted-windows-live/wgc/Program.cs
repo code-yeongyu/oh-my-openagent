@@ -44,18 +44,25 @@ static class Program {
 
     static async Task<int> Main(string[] args) {
         var arch = RuntimeInformation.ProcessArchitecture.ToString();
+        var stage = "start";
         try {
             Native.SetProcessDpiAwarenessContext(new IntPtr(-4));
             if (!GraphicsCaptureSession.IsSupported()) throw new PlatformNotSupportedException("GraphicsCaptureSession.IsSupported() is false");
+            stage = "item";
             var monitor = Native.MonitorFromPoint(0, 1);
             var iid = ItemIid;
             var item = GraphicsCaptureItem.FromAbi(GraphicsCaptureItem.As<IGraphicsCaptureItemInterop>().CreateForMonitor(monitor, ref iid));
+            stage = "pool";
             using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(Device(), DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, item.Size);
+            stage = "session";
             using var session = pool.CreateCaptureSession(item);
+            stage = "cursor";
             session.IsCursorCaptureEnabled = false;
             var arrived = new TaskCompletionSource<Direct3D11CaptureFrame>();
             pool.FrameArrived += (p, _) => { var f = p.TryGetNextFrame(); if (f != null) arrived.TrySetResult(f); };
+            stage = "start-capture";
             session.StartCapture();
+            stage = "frame";
             if (await Task.WhenAny(arrived.Task, Task.Delay(10000)) != arrived.Task) throw new TimeoutException("no frame within 10 s");
             using var frame = arrived.Task.Result;
             using var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Premultiplied);
@@ -68,7 +75,7 @@ static class Program {
             return 0;
         } catch (Exception e) {
             var message = e.Message.Replace("\\", "\\\\").Replace("\"", "'").Replace("\r", " ").Replace("\n", " ");
-            Console.WriteLine($"{{\"error\":\"{e.GetType().Name}: {message}\",\"arch\":\"{arch}\"}}");
+            Console.WriteLine($"{{\"error\":\"{e.GetType().Name}: {message}\",\"stage\":\"{stage}\",\"arch\":\"{arch}\"}}");
             return 0;
         }
     }
