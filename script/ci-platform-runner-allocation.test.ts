@@ -235,6 +235,28 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
   )
 })
 
+describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {
+  // The newest-only mechanism: one concurrency group for every dev push and no cancel-in-progress, so GitHub supersedes
+  // a still-pending full run with the newer one and never cancels a full run that has started.
+  test("#then every dev push shares one group and a started run is never cancelled", () => {
+    const concurrency = workflow("ci-platform.yml")["concurrency"]
+    if (!isRecord(concurrency)) throw new Error("ci-platform.yml must define concurrency")
+    const group = (github: unknown) =>
+      String(concurrency["group"]).replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_match, body: string) =>
+        String(evaluate(body, { github })),
+      )
+    const pushAt = (sha: string) => ({
+      workflow: "CI platform",
+      event_name: "push",
+      event: {},
+      ref: "refs/heads/dev",
+      sha,
+    })
+    expect(group(pushAt("a".repeat(40)))).toBe(group(pushAt("b".repeat(40))))
+    expect(evaluate(String(concurrency["cancel-in-progress"]), { github: pushAt("a".repeat(40)) })).toBe(false)
+  })
+})
+
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {
   test.each([
     "computer-engine.yml",
