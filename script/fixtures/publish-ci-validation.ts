@@ -9,7 +9,7 @@ export const proofHelper: {
   RELEASE_PROOF_CONTRACT: Readonly<Record<string, readonly string[]>>
   ALLOWED_SKIPS: typeof contract.allowedSkips
   PLATFORM_ADVISORY: typeof contract.platformAdvisory
-  materializeWorkflow(workflow: unknown): Map<string, { readonly steps: readonly string[]; readonly actions: ReadonlySet<string> }>
+  materializeWorkflow(workflow: unknown, caller?: string): Map<string, { readonly steps: readonly string[]; readonly actions: ReadonlySet<string> }>
   verifyPushValidation(
     workflow: unknown,
     pages: unknown,
@@ -17,6 +17,8 @@ export const proofHelper: {
     allowedSkips?: unknown,
     table?: unknown,
     advisory?: string[],
+    digest?: string,
+    caller?: string,
   ): string[]
 } = await import(proofHelperUrl.href)
 const { materializeWorkflow, RELEASE_PROOF_CONTRACT } = proofHelper
