@@ -146,6 +146,52 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
   const { resolveContext, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
 
+  // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
+  // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
+  // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
+  // cancelled only when the session is rebound or shut down, and the shutdown drain's work settle awaits it.
+  const sessionReconciles = new Map<string, AbortController>()
+  const startSessionReconcile = (sessionId: string, identity: MemoryIdentityContext): void => {
+    if (sessionReconciles.has(sessionId)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    sessionReconciles.set(sessionId, controller)
+    const done = userActivity
+      .reconcileOnce(sessionId, async () => {
+        try {
+          await reconcileThroughStaleLockReaper({
+            runtimeDir: identity.identityPaths.runtime,
+            reconcile: () => runtimeFor(identity).reconcile(signal),
+            onLoadFailure: (error) => {
+              if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+            },
+            ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
+          })
+          signal.throwIfAborted()
+        } catch (error) {
+          signal.throwIfAborted()
+          if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
+        }
+      })
+      .catch((error: unknown) => {
+        // A retired session's pass is not a failure: the next bind or turn retries from durable state.
+        if (signal.aborted) return
+        options.logger?.warn("omo-senpi memory reflection reconciliation failed after a turn", {
+          error: describe(error),
+        })
+      })
+      .finally(() => {
+        if (sessionReconciles.get(sessionId) === controller) sessionReconciles.delete(sessionId)
+      })
+    void work.track(() => done)
+  }
+  const retireSessionReconcile = (sessionId: string): void => {
+    const controller = sessionReconciles.get(sessionId)
+    if (controller === undefined) return
+    sessionReconciles.delete(sessionId)
+    controller.abort(new DOMException("Memory session retired", "AbortError"))
+  }
+
   const nudgeWiring = createMemoryNudgeWiring({
     resolveContext,
     resolveSettings: (identity) => {
@@ -329,32 +375,18 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
             const reflectionSettle = async (): Promise<void> => {
               observer?.phase("onSettled.reflection.staleHolder")
               await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
-              observer?.phase("onSettled.reflection.reconcile")
-              await userActivity.reconcileOnce(sessionId, async () => {
-                try {
-                  await reconcileThroughStaleLockReaper({
-                    runtimeDir: identity.identityPaths.runtime,
-                    reconcile: () => runtimeFor(identity).reconcile(observer?.signal),
-                    onLoadFailure: (error) => {
-                      if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
-                    },
-                    ...(options.reflectionHolderSeams === undefined ? {} : { probe: options.reflectionHolderSeams }),
-                  })
-                  observer?.signal.throwIfAborted()
-                } catch (error) {
-                  observer?.signal.throwIfAborted()
-                  if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
-                }
-              })
             }
-            // The pressure check never depends on reconcile's outcome (#15915): a reconcile that fails, is aborted
-            // or stalls past the settle budget (the observer logs that stall with this phase) still lets the check
-            // run. The wait ends at the budget even when the reconcile ignores the abort.
+            // The pressure check never depends on the stale-holder check's outcome (#15915): one that fails, is
+            // aborted or stalls past the settle budget (the observer logs that stall with this phase) still lets the
+            // check run. The wait ends at the budget even when the check ignores the abort. The recovery pass is
+            // started here but never awaited (#12355).
             try {
               await untilAborted(reflectionSettle(), observer?.signal)
             } finally {
-              if (resolveContext(sessionId) === identity && userActivity.has(sessionId))
+              if (resolveContext(sessionId) === identity && userActivity.has(sessionId)) {
                 pressureDreamAdmission.checkAfterSettle(sessionId)
+                startSessionReconcile(sessionId, identity)
+              }
             }
           }
           observer?.phase("onSettled.status.sync")
@@ -375,6 +407,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           })
         })
       activeSession.current = sessionId
+      retireSessionReconcile(sessionId)
       userActivity.reset(sessionId)
       lastEventCtx.current = eventCtx
       reflectionLive.attach(sessionId)
@@ -393,6 +426,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     },
 
     onSessionShutdown(input: ShutdownDrainInput & { readonly eventCtx?: unknown }): Promise<void> {
+      // Cancel the detached recovery pass first; the drain's work settle lets an admitted transition finish.
+      retireSessionReconcile(input.sessionId)
       if (reflectionLive.retire(input.sessionId) && input.eventCtx !== undefined) {
         lastEventCtx.current = input.eventCtx
       }

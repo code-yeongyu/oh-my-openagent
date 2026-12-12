@@ -15,7 +15,7 @@ export interface MemorySessionShutdownParts {
   readonly corpusCache: Settles
   readonly promptCache: Settles
   readonly launches: Settles
-  /** Every memory hook, bind-time reconcile and detached dream request still running (hook-work.ts). */
+  /** Every memory hook, bind-time or post-turn reconcile and detached dream request still running (hook-work.ts). */
   readonly work: InFlightReads
   readonly sessions: MemoryWiringOptions["sessions"]
   readonly kibitzerRef: { readonly current?: { onSessionShutdown(sessionId: string): Promise<void> } }
