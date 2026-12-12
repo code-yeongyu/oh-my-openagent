@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "c8dd58e7a0c80230ab5ab7d414f251054aea646ffb48d1c984a62efb5b0ef7ac",
+  "workflowSha256": "3c1323f3c9f2818095e675dfa7c0f5dd2be5076d9acb02072b033cf7bc18a0a7",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -29,6 +29,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -44,6 +45,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -622,8 +624,9 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
       "steps": [
+        "Prepare the Python kernel for the in-process child tests",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
