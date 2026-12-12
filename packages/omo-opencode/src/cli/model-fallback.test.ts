@@ -36,14 +36,14 @@ function flattenConfiguredModels(result: ReturnType<typeof generateModelConfig>)
 }
 describe("generateModelConfig", () => {
   describe("exact GPT-6.2 lanes (#14155)", () => {
-    const EXACT_LANES = ["ultrabrain", "deep-high", "deep-low"]
+    const EXACT_LANES = ["ultrabrain", "deep"]
 
     test.each([
       ["no provider", {}],
       ["Copilot only", { hasCopilot: true }],
       ["Claude only", { hasClaude: true }],
     ] as const)(
-      "writes no entry for the three lanes with %s, so none becomes an explicit override",
+      "writes no entry for the two lanes with %s, so none becomes an explicit override",
       (_label, overrides) => {
         const result = generateModelConfig(createConfig(overrides))
 
@@ -55,8 +55,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(createConfig({ hasOpenAI: true }))
 
       expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
-      expect(result.categories?.["deep-high"]).toEqual({ model: "openai/gpt-6.2-astra", variant: "high" })
-      expect(result.categories?.["deep-low"]).toEqual({ model: "openai/gpt-6.2-sol", variant: "medium" })
+      expect(result.categories?.deep).toEqual({ model: "openai/gpt-6.2-astra", variant: "medium" })
     })
   })
 
