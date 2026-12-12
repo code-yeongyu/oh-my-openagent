@@ -23,6 +23,7 @@ import {
   cancelRun1Script,
   killRun1Script,
   lruRun1Script,
+  IN_PROCESS_CHILDREN,
   resumeOmoConfig,
   resumeProbeScript,
   ttlRun1Script,
@@ -41,7 +42,7 @@ export async function runTaskResumeFailureScenarios(ctx) {
 async function runCancelLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedResumeProject(sandbox, resumeOmoConfig(IN_PROCESS_CHILDREN))
   const sentinel1 = join(sandbox.root, "cancel-release-1")
   const run1 = startRun(ctx, sandbox, cancelRun1Script(sentinel1))
   const seeded = await pollUntil(
@@ -59,7 +60,12 @@ async function runCancelLane(ctx) {
   const cancelTask = findTaskByName(sandbox, "cancelchild")
   const logBefore = taskEventText(sandbox, cancelTask?.task_id ?? "")
   const sentinel2 = join(sandbox.root, "cancel-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(
+    ctx,
+    sandbox,
+    resumeProbeScript(sentinel2, "cancelwitness"),
+    sessionIdFromEvents(result1.events),
+  )
   const witnessUp = await pollUntil(
     () => witnessRevived(sandbox, "cancelwitness"),
     (v) => v === true,
@@ -82,7 +88,7 @@ async function runCancelLane(ctx) {
 async function runKillLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig())
+  seedResumeProject(sandbox, resumeOmoConfig(IN_PROCESS_CHILDREN))
   const sentinel1 = join(sandbox.root, "kill-release-1")
   const run1 = startRun(ctx, sandbox, killRun1Script(sentinel1))
   const seeded = await pollUntil(
@@ -108,7 +114,7 @@ async function runKillLane(ctx) {
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`)
   }
   const sentinel2 = join(sandbox.root, "kill-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2, "killwitness"), sessionIdFromEvents(result1.events))
   const witnessUp = await pollUntil(
     () => witnessRevived(sandbox, "killwitness"),
     (v) => v === true,
@@ -130,7 +136,7 @@ async function runKillLane(ctx) {
 async function runLruLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig({ residency_max_children: 1 }))
+  seedResumeProject(sandbox, resumeOmoConfig({ ...IN_PROCESS_CHILDREN, residency_max_children: 1 }))
   const sentinel1 = join(sandbox.root, "lru-release-1")
   const run1 = startRun(ctx, sandbox, lruRun1Script(sandbox, sentinel1))
   const seeded = await pollUntil(
@@ -150,7 +156,7 @@ async function runLruLane(ctx) {
   )
   const logBefore = taskEventText(sandbox, lruOne?.task_id ?? "")
   const sentinel2 = join(sandbox.root, "lru-release-2")
-  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2), sessionIdFromEvents(result1.events))
+  const run2 = startRun(ctx, sandbox, resumeProbeScript(sentinel2, "lrutwo"), sessionIdFromEvents(result1.events))
   const newestUp = await pollUntil(
     () => witnessRevived(sandbox, "lrutwo"),
     (v) => v === true,
@@ -170,7 +176,7 @@ async function runLruLane(ctx) {
 async function runTtlLane(ctx) {
   const sandbox = createSandbox()
   ctx.sandboxes.push(sandbox)
-  seedResumeProject(sandbox, resumeOmoConfig({ ttl_ms: 1 }))
+  seedResumeProject(sandbox, resumeOmoConfig({ ...IN_PROCESS_CHILDREN, ttl_ms: 1 }))
   const sentinel1 = join(sandbox.root, "ttl-release-1")
   const run1 = startRun(ctx, sandbox, ttlRun1Script(sandbox, sentinel1))
   const seeded = await pollUntil(

@@ -3,7 +3,7 @@
 // reuses the waits/polls). A run exits NATURALLY when its scripted turns settle: print mode's
 // finally disposes the runtime, which emits session_shutdown reason "quit" - the graceful quit
 // under test. kill() is only a backstop for a wedged run. No timing sleeps: every wait polls a
-// condition on the store/session files, and the AGENT-side bash waits block on driver-written
+// condition on the store/session files, and the parent's scripted holds block on driver-written
 // sentinel files so the driver alone decides when a run may finish.
 import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -128,19 +128,46 @@ export async function pollUntil(readValue, accepted, timeoutMs) {
   return value
 }
 
-// AGENT-side bash command blocking until the driver writes `path` (bounded; exits 1 on the bound
-// so a wedged drive fails the scenario instead of hanging the run).
-export function waitForFileCommand(path) {
-  const script = `const fs=require('fs');const p=process.argv[1];const until=Date.now()+60000;(function poll(){if(fs.existsSync(p))process.exit(0);if(Date.now()>until){console.error('timed out waiting for '+p);process.exit(1)}setTimeout(poll,50)})()`
-  return `node -e "${script}" ${JSON.stringify(path)}`
+// A scripted parent step that keeps the parent's turn open until `released` (a JS expression over
+// `fs`, `path` and `args`) holds. It is an `eval` cell because senpi runs bash only inside eval: a
+// bare `bash` tool call is refused at once, so the parent would quit while its children are still
+// starting. Bounded, so a wedged drive fails its scenario instead of hanging the run.
+function holdStep(summary, args, released) {
+  const code = [
+    `const fs = await import("node:fs"), path = await import("node:path"), args = ${JSON.stringify(args)}`,
+    "const until = Date.now() + 60_000",
+    `while (!(${released})) {`,
+    `  if (Date.now() > until) throw new Error(${JSON.stringify(`timed out: ${summary}`)})`,
+    "  await new Promise((resolve) => setTimeout(resolve, 50))",
+    "}",
+    'return "released"',
+  ].join("\n")
+  return { type: "tool_call", name: "eval", arguments: { language: "js", summary, code } }
 }
 
-// AGENT-side bash command blocking until a store record named `name` reaches `status` (the LRU
-// lane uses it to guarantee the first child is a terminal idle resident before the second spawn).
-export function waitForRecordStatusCommand(sandbox, name, status) {
-  const dir = join(taskStateDir(sandbox), "tasks")
-  const script = `const fs=require('fs'),path=require('path');const dir=process.argv[1],name=process.argv[2],want=process.argv[3];const until=Date.now()+60000;function hit(){if(!fs.existsSync(dir))return false;for(const f of fs.readdirSync(dir)){if(!f.endsWith('.json'))continue;try{const r=JSON.parse(fs.readFileSync(path.join(dir,f),'utf8'));if(r.name===name&&r.status===want)return true}catch(e){/* mid-write record file: skip and retry on next poll */}}return false}(function poll(){if(hit())process.exit(0);if(Date.now()>until){console.error('timed out waiting for record '+name+' status '+want);process.exit(1)}setTimeout(poll,50)})()`
-  return `node -e "${script}" ${JSON.stringify(dir)} ${JSON.stringify(name)} ${JSON.stringify(status)}`
+// Holds the parent until the driver writes `path`.
+export function holdUntilFile(path) {
+  return holdStep(`wait for ${path}`, { path }, "fs.existsSync(args.path)")
+}
+
+// Holds the parent until a store record named `name` reaches `status` (the LRU lane uses it to
+// guarantee the first child is a terminal idle resident before the second spawn). A record file
+// caught mid-write is skipped and read again on the next poll.
+export function holdUntilRecordStatus(sandbox, name, status) {
+  const released = `fs.existsSync(args.dir) && fs.readdirSync(args.dir).some((file) => {
+    if (!file.endsWith(".json")) return false
+    try {
+      const record = JSON.parse(fs.readFileSync(path.join(args.dir, file), "utf8"))
+      return record.name === args.name && record.status === args.status
+    } catch {
+      return false
+    }
+  })`
+  return holdStep(
+    `wait for task ${name} to be ${status}`,
+    { dir: join(taskStateDir(sandbox), "tasks"), name, status },
+    released,
+  )
 }
 
 // Where the engine of a run started by startResumeRun keeps this sandbox's task state: every child

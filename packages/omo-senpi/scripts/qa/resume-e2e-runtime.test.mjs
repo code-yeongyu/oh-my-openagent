@@ -9,16 +9,29 @@ import {
   revivedAfterSuspend,
   sessionIdFromEvents,
   taskStateDir,
-  waitForFileCommand,
-  waitForRecordStatusCommand,
+  holdUntilFile,
+  holdUntilRecordStatus,
 } from "./resume-e2e-runtime.mjs"
 import { taskSendRevived } from "./task-resume-e2e.mjs"
-import { CONTINUATION_MARKER, MIDTURN_CONTINUED_TOKEN, PING_TOKEN, PONG_TOKEN } from "./task-resume-e2e-scenarios.mjs"
+import {
+  CONTINUATION_MARKER,
+  MIDTURN_CONTINUED_TOKEN,
+  PING_TOKEN,
+  PONG_TOKEN,
+  cancelRun1Script,
+  happyRun1Script,
+  happyRun2Script,
+  killRun1Script,
+  lruRun1Script,
+  resumeProbeScript,
+  ttlRun1Script,
+} from "./task-resume-e2e-scenarios.mjs"
 import {
   CONTINUATION_MARKER as PROVIDER_CONTINUATION_MARKER,
   MIDTURN_CONTINUED_TOKEN as PROVIDER_MIDTURN_CONTINUED_TOKEN,
   PING_TOKEN as PROVIDER_PING_TOKEN,
   PONG_TOKEN as PROVIDER_PONG_TOKEN,
+  isChild,
   routeChildStep,
 } from "./task-resume-e2e-mock-provider.ts"
 
@@ -28,6 +41,18 @@ describe("token contract", () => {
     expect(MIDTURN_CONTINUED_TOKEN).toBe(PROVIDER_MIDTURN_CONTINUED_TOKEN)
     expect(PING_TOKEN).toBe(PROVIDER_PING_TOKEN)
     expect(PONG_TOKEN).toBe(PROVIDER_PONG_TOKEN)
+  })
+})
+
+describe("isChild", () => {
+  const thread = { messages: [{ role: "user", content: "midturn-child first unit" }] }
+
+  test("#given a turn in the task host's rpc process #when the thread has no identity line #then it is a child turn", () => {
+    expect(isChild(thread, ["bun", "cli.js", "--mode", "rpc"])).toBe(true)
+  })
+
+  test("#given the print-mode parent #when the thread has no identity line #then it is a parent turn", () => {
+    expect(isChild(thread, ["bun", "cli.js", "-p", "--mode", "json"])).toBe(false)
   })
 })
 
@@ -152,24 +177,72 @@ describe("taskSendRevived", () => {
   })
 })
 
-describe("agent-side wait commands", () => {
-  test("#given a sentinel path #when building the wait command #then the path is embedded and no sleep is asserted", () => {
-    const command = waitForFileCommand("/tmp/release-1")
-    expect(command).toContain("node -e")
-    expect(command).toContain('"/tmp/release-1"')
-    expect(command).toContain("existsSync")
+// Runs a hold step's cell the way the parent's eval kernel does: the code body of an async function.
+function runHoldCell(step) {
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+  let settled = false
+  const done = new AsyncFunction(step.arguments.code)().finally(() => {
+    settled = true
+  })
+  return { done, settled: () => settled }
+}
+
+describe("parent holds", () => {
+  test("#given a release file #when the hold step runs #then it is an eval cell that returns only once the file exists", async () => {
+    const root = mkdtempSync(join(tmpdir(), "resume-e2e-hold-"))
+    try {
+      const sentinel = join(root, "release-1")
+      const step = holdUntilFile(sentinel)
+      expect(step).toMatchObject({ type: "tool_call", name: "eval", arguments: { language: "js" } })
+      const cell = runHoldCell(step)
+      await Promise.resolve()
+      expect(cell.settled()).toBe(false)
+      writeFileSync(sentinel, "go\n")
+      expect(await cell.done).toBe("released")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
-  test("#given a record wait #when building the command #then name and status are argv", () => {
+  test("#given a record wait #when the record reaches the status #then the hold returns", async () => {
+    const root = mkdtempSync(join(tmpdir(), "resume-e2e-hold-"))
+    try {
+      const sandbox = { cwd: join(root, "project"), agentDir: join(root, "agent") }
+      const tasksDir = join(taskStateDir(sandbox), "tasks")
+      // The engine resolves the agent dir, so on Windows the root gains a drive letter: compare resolved paths.
+      const insideProjects = relative(resolve(sandbox.agentDir, "projects"), tasksDir)
+      expect(isAbsolute(insideProjects) || insideProjects.split(sep)[0] === "..").toBe(false)
+      mkdirSync(tasksDir, { recursive: true })
+      const record = (status) => `${JSON.stringify({ task_id: "st_lru", name: "lruone", status })}\n`
+      writeFileSync(join(tasksDir, "st_lru.json"), record("running"))
+      const cell = runHoldCell(holdUntilRecordStatus(sandbox, "lruone", "completed"))
+      await Promise.resolve()
+      expect(cell.settled()).toBe(false)
+      writeFileSync(join(tasksDir, "st_lru.json"), record("completed"))
+      expect(await cell.done).toBe("released")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  // senpi runs bash inside eval cells only: a scripted parent `bash` call answers "Tool bash not found" at once, so the
+  // parent never holds, quits while its children are still starting, and every quit->resume check reads a dead child.
+  test("#given every quit-resume parent script #when listing its tool calls #then none calls bash directly", () => {
     const sandbox = { cwd: "/tmp/project", agentDir: "/tmp/agent" }
-    const command = waitForRecordStatusCommand(sandbox, "lruone", "completed")
-    expect(command).toContain('"lruone"')
-    expect(command).toContain('"completed"')
-    const tasksDir = join(taskStateDir(sandbox), "tasks")
-    // The engine resolves the agent dir, so on Windows `/tmp/agent` becomes `<drive>:\tmp\agent`: compare resolved paths.
-    const insideProjects = relative(resolve("/tmp/agent", "projects"), tasksDir)
-    expect(isAbsolute(insideProjects) || insideProjects.split(sep)[0] === "..").toBe(false)
-    expect(command).toContain(JSON.stringify(tasksDir))
+    const scripts = [
+      happyRun1Script("/tmp/s"),
+      happyRun2Script("/tmp/s"),
+      cancelRun1Script("/tmp/s"),
+      killRun1Script("/tmp/s"),
+      lruRun1Script(sandbox, "/tmp/s"),
+      ttlRun1Script(sandbox, "/tmp/s"),
+      resumeProbeScript("/tmp/s"),
+    ]
+    const names = scripts.flatMap((script) =>
+      script.parentSteps.filter((step) => step.type === "tool_call").map((step) => step.name),
+    )
+    expect(names).toContain("eval")
+    expect(names).not.toContain("bash")
   })
 })
 
