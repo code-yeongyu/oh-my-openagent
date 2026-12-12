@@ -2,8 +2,10 @@
 //! watcher must wake on each; with one handler left off, that handler's kind must time out
 //! while another kind still wakes. Run with `--ignored` on an interactive Windows desktop.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
@@ -14,32 +16,38 @@ use crate::uia::handlers::{Handler, HandlerSet};
 use crate::uia::seam::UiaServer;
 use crate::uia::WinUia;
 
+static FIXTURES: AtomicU32 = AtomicU32::new(0);
 const FIXTURE: &str = include_str!("uia-settle-fixture.ps1");
 const WAKE_MS: u64 = 5_000;
 const SILENT_MS: u64 = 2_000;
 
 struct Fixture {
     child: Child,
-    stdin: ChildStdin,
     lines: Receiver<String>,
-    script: std::path::PathBuf,
+    dir: PathBuf,
+    next: u32,
     hwnd: u32,
 }
 
 impl Fixture {
     fn start() -> Self {
-        let script =
-            std::env::temp_dir().join(format!("omo-uia-fixture-{}.ps1", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "omo-uia-fixture-{}-{}",
+            std::process::id(),
+            FIXTURES.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).expect("fixture dir");
+        let script = dir.join("fixture.ps1");
         std::fs::write(&script, FIXTURE).expect("fixture script");
         let mut child = Command::new("powershell.exe")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-File"])
             .arg(&script)
-            .stdin(Stdio::piped())
+            .arg(&dir)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .expect("fixture starts");
-        let stdin = child.stdin.take().expect("stdin");
         let stdout = child.stdout.take().expect("stdout");
         let stderr = child.stderr.take().expect("stderr");
         std::thread::spawn(move || {
@@ -69,15 +77,24 @@ impl Fixture {
             .expect("HWND line");
         Self {
             child,
-            stdin,
             lines,
-            script,
+            dir,
+            next: 1,
             hwnd,
         }
     }
 
+    /// Writes the next numbered command file; the fixture picks it up on its timer.
+    fn post(&mut self, command: &str) {
+        let staged = self.dir.join(format!("{}.tmp", self.next));
+        std::fs::write(&staged, command).expect("command staged");
+        std::fs::rename(&staged, self.dir.join(format!("{}.cmd", self.next)))
+            .expect("command posted");
+        self.next += 1;
+    }
+
     fn send(&mut self, command: &str) {
-        writeln!(self.stdin, "{command}").expect("command written");
+        self.post(command);
         let done = self
             .lines
             .recv_timeout(Duration::from_secs(10))
@@ -88,10 +105,10 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "quit");
+        self.post("quit");
         let _ = self.child.kill();
         let _ = self.child.wait();
-        let _ = std::fs::remove_file(&self.script);
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

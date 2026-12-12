@@ -1,6 +1,8 @@
 # The settle watcher's live fixture: a WPF window whose provider raises one UIA change per
-# command read from stdin (automation, property, structure, focus). Prints "HWND <n>" once
-# shown and "DONE <command>" after each change; exits on "quit" or end of input.
+# command (automation, property, structure, focus). Commands arrive as numbered files
+# <dir>\<n>.cmd (dir = first argument). Prints "HWND <n>" once shown and "DONE <command>"
+# after each change; exits on "quit".
+param([Parameter(Mandatory = $true)][string]$CommandDir)
 $ErrorActionPreference = 'Stop'
 [Console]::Error.WriteLine('fixture: loading assemblies')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, UIAutomationTypes, UIAutomationProvider
@@ -22,9 +24,7 @@ $window.Content = $panel
 $peers = [System.Windows.Automation.Peers.UIElementAutomationPeer]
 $events = [System.Windows.Automation.Peers.AutomationEvents]
 $script:added = 0
-# [Console]::In is a synchronized reader whose ReadLineAsync blocks; read the raw stream instead.
-$script:input = New-Object System.IO.StreamReader([Console]::OpenStandardInput())
-$script:line = $null
+$script:next = 1
 
 function Invoke-Command([string]$command) {
     switch ($command) {
@@ -55,20 +55,21 @@ function Invoke-Command([string]$command) {
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(20)
 $timer.Add_Tick({
-    if ($null -eq $script:line -or -not $script:line.IsCompleted) { return }
-    $command = $script:line.Result
-    if ($null -eq $command -or $command -eq 'quit') { $window.Close(); return }
-    Invoke-Command $command.Trim()
-    [Console]::Out.WriteLine("DONE $($command.Trim())")
+    $file = Join-Path $CommandDir "$script:next.cmd"
+    if (-not (Test-Path $file)) { return }
+    $command = (Get-Content -Raw $file).Trim()
+    Remove-Item $file
+    $script:next += 1
+    if ($command -eq 'quit') { $window.Close(); return }
+    Invoke-Command $command
+    [Console]::Out.WriteLine("DONE $command")
     [Console]::Out.Flush()
-    $script:line = $script:input.ReadLineAsync()
 })
 $window.Add_Loaded({
     [Console]::Error.WriteLine('fixture: loaded')
     $handle = (New-Object System.Windows.Interop.WindowInteropHelper $window).EnsureHandle()
     [Console]::Out.WriteLine("HWND $handle")
     [Console]::Out.Flush()
-    $script:line = $script:input.ReadLineAsync()
     $timer.Start()
 })
 [Console]::Error.WriteLine('fixture: showing')
