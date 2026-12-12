@@ -63,7 +63,9 @@ describe("omo.modelRouting.resolve rows match resolveCategory for every builtin 
       .filter((candidate) => candidate.kind === "category")
       .map((candidate) => candidate.name)
     expect(names).toEqual([...CATEGORY_NAMES].sort())
-    expect(names).toEqual(expect.arrayContaining(["deep-low", "deep-high"]))
+    expect(names).toContain("deep")
+    expect(names).not.toContain("deep-low")
+    expect(names).not.toContain("deep-high")
   })
 
   for (const name of CATEGORY_NAMES) {
