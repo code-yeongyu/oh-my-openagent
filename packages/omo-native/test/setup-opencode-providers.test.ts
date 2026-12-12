@@ -17,9 +17,8 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { ModelConfig } from "../../../node_modules/@code-yeongyu/senpi/dist/core/model-config.js"
-import { composeModelProvider } from "../../../node_modules/@code-yeongyu/senpi/dist/core/provider-composer.js"
-import { resolveConfigValue } from "../../../node_modules/@code-yeongyu/senpi/dist/core/resolve-config-value.js"
+import { composeModelProvider, ModelConfig } from "@code-yeongyu/senpi/model-config"
+import { resolveConfigValue } from "@code-yeongyu/senpi"
 import { readAuthStore, writeAuthStore } from "../bin/lib/auth-store.js"
 import { planOpencodeProviders } from "../bin/lib/setup-opencode-providers.js"
 import { teardownRoots } from "./teardown.test-support"
@@ -653,6 +652,68 @@ describe("omo setup opencode catalog provider import (#10158)", () => {
         expect(models.map((model: any) => [model.id, model.baseUrl, model.contextWindow, model.reasoning])).toEqual([
           ["kimi-k2.5", "https://proxy.example/v1", 262144, true],
         ])
+      })
+    })
+  })
+})
+
+describe("omo setup opencode catalog notices (#10172)", () => {
+  describe("#given a provider block with its own endpoint but no models, and a catalog cache that cannot be parsed", () => {
+    describe("#when setup is accepted", () => {
+      test("#then the broken-cache warning is shown, because the block still takes its models from the catalog", async () => {
+        const item = fixture()
+        opencode(item, {
+          provider: { proxied: { options: { baseURL: "https://proxy.example/v1", apiKey: "proxy-key" } } },
+        })
+        write(join(item.home, ".cache", "opencode", "models.json"), "{ not json")
+
+        const result = await run(item, ["setup", "--yes"])
+
+        expect(result.status).toBe(0)
+        expect(result.stdout).toContain("could not parse its models.dev catalog cache")
+        expect(result.stdout).toContain("custom provider proxied declares no models omo can use")
+      })
+    })
+  })
+
+  describe("#given a provider block with its own endpoint and its own models, and a catalog cache that cannot be parsed", () => {
+    describe("#when setup is accepted", () => {
+      test("#then no broken-cache warning is shown and the provider is imported from its own block", async () => {
+        const item = fixture()
+        opencode(item, {
+          provider: {
+            selfcontained: { options: { baseURL: "https://self.example/v1", apiKey: "self-key" }, models: { m: {} } },
+          },
+        })
+        write(join(item.home, ".cache", "opencode", "models.json"), "{ not json")
+
+        const result = await run(item, ["setup", "--yes"])
+
+        expect(result.status).toBe(0)
+        expect(result.stdout).not.toContain("could not parse its models.dev catalog cache")
+        expect(result.stdout).toContain("providers-imported: selfcontained")
+      })
+    })
+  })
+
+  describe("#given an opencode api key for an id the catalog was read for but has no entry for, and no config block for it", () => {
+    describe("#when setup runs", () => {
+      test("#then the provider stage says the id is not in the catalog, instead of the credential stage's generic unmapped line", async () => {
+        const item = fixture()
+        opencode(item, {}, { ghost: { type: "api", key: "ghost-key" } })
+        write(join(item.home, ".cache", "opencode", "models.json"), JSON.stringify(NEURALWATT_CATALOG))
+
+        const result = await run(item, ["setup", "--yes"])
+
+        expect(result.status).toBe(0)
+        expect(result.stdout).toContain("provider ghost is not in OpenCode's models.dev catalog")
+        expect(result.stdout).not.toContain("providers omo does not serve (ghost)")
+        expect(
+          planOpencodeProviders({
+            home: item.home,
+            env: { XDG_CONFIG_HOME: item.configHome, XDG_DATA_HOME: item.dataHome },
+          }).skipped,
+        ).toEqual(["ghost"])
       })
     })
   })

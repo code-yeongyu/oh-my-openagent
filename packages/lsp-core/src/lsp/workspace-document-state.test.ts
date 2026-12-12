@@ -47,15 +47,22 @@ describe("WorkspaceDocumentState published diagnostics under a re-encoded uri", 
     const documents = makeDocuments()
     const source = makeSourceFile("(marketing)")
     await documents.openFile(source)
-    const snapshot = documents.captureDiagnosticSnapshot(source)
+    const snapshot = documents.diagnostics.captureDiagnosticSnapshot(source)
     expect(snapshot).not.toBeNull()
     const publishedUri = snapshot!.uri.replaceAll("(", "%28").replaceAll(")", "%29")
     expect(publishedUri).not.toBe(snapshot!.uri)
 
-    documents.recordPublishedDiagnostics({ uri: publishedUri, diagnostics: [diagnostic], version: snapshot!.version })
+    documents.diagnostics.recordPublishedDiagnostics({
+      uri: publishedUri,
+      diagnostics: [diagnostic],
+      version: snapshot!.version,
+    })
 
-    expect(documents.getStoredDiagnostics(snapshot!.uri)).toEqual([diagnostic])
-    expect(documents.resolvePushDiagnostics(snapshot!)).toEqual({ status: "ready", diagnostics: [diagnostic] })
+    expect(documents.diagnostics.getStoredDiagnostics(snapshot!.uri)).toEqual([diagnostic])
+    expect(documents.diagnostics.resolvePushDiagnostics(snapshot!)).toEqual({
+      status: "ready",
+      diagnostics: [diagnostic],
+    })
   })
 
   it.skipIf(process.platform !== "win32")(
@@ -64,7 +71,7 @@ describe("WorkspaceDocumentState published diagnostics under a re-encoded uri", 
       const documents = makeDocuments()
       const source = makeSourceFile("routes")
       await documents.openFile(source)
-      const snapshot = documents.captureDiagnosticSnapshot(source)
+      const snapshot = documents.diagnostics.captureDiagnosticSnapshot(source)
       expect(snapshot).not.toBeNull()
       const publishedUri = snapshot!.uri.replace(
         /^file:\/\/\/([A-Za-z]):/,
@@ -72,10 +79,17 @@ describe("WorkspaceDocumentState published diagnostics under a re-encoded uri", 
       )
       expect(publishedUri).not.toBe(snapshot!.uri)
 
-      documents.recordPublishedDiagnostics({ uri: publishedUri, diagnostics: [diagnostic], version: snapshot!.version })
+      documents.diagnostics.recordPublishedDiagnostics({
+        uri: publishedUri,
+        diagnostics: [diagnostic],
+        version: snapshot!.version,
+      })
 
-      expect(documents.getStoredDiagnostics(snapshot!.uri)).toEqual([diagnostic])
-      expect(documents.resolvePushDiagnostics(snapshot!)).toEqual({ status: "ready", diagnostics: [diagnostic] })
+      expect(documents.diagnostics.getStoredDiagnostics(snapshot!.uri)).toEqual([diagnostic])
+      expect(documents.diagnostics.resolvePushDiagnostics(snapshot!)).toEqual({
+        status: "ready",
+        diagnostics: [diagnostic],
+      })
     },
   )
 
@@ -83,7 +97,7 @@ describe("WorkspaceDocumentState published diagnostics under a re-encoded uri", 
     const documents = makeDocuments()
     const source = makeSourceFile("plain")
     await documents.openFile(source)
-    const snapshot = documents.captureDiagnosticSnapshot(source)
+    const snapshot = documents.diagnostics.captureDiagnosticSnapshot(source)
 
     expect(snapshot?.uri).toBe(pathToFileURL(source).href)
   })

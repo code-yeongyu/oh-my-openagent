@@ -19,6 +19,19 @@ type MigrationReport = {
   readonly transform?: Readonly<Record<string, unknown>>
 }
 
+/**
+ * The preview shows which keys a migration writes, never their values: a legacy
+ * config can hold provider keys and tokens, and this output lands in terminals,
+ * CI logs and pasted bug reports (#10975). The values are in the target file.
+ */
+function redactLeaves(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((entry) => redactLeaves(entry))
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactLeaves(entry)]))
+  }
+  return "[redacted]"
+}
+
 function reports(result: ReturnType<typeof runOpenCodeStartupMigration>): readonly MigrationReport[] {
   return result.results.map((entry) => ({
     diagnostics: entry.diagnostics,
@@ -27,7 +40,10 @@ function reports(result: ReturnType<typeof runOpenCodeStartupMigration>): readon
     ...(entry.targetBackupPath === undefined ? {} : { targetBackupPath: entry.targetBackupPath }),
     ...(entry.preview === undefined
       ? {}
-      : { targetPath: entry.preview.targetPath, transform: entry.preview.transform }),
+      : {
+          targetPath: entry.preview.targetPath,
+          transform: redactLeaves(entry.preview.transform) as Readonly<Record<string, unknown>>,
+        }),
   }))
 }
 
@@ -38,7 +54,8 @@ function printText(report: readonly MigrationReport[], output: (line: string) =>
     if (entry.targetBackupPath !== undefined) output(`backup: ${entry.targetBackupPath}`)
     if (entry.transform !== undefined) output(`transform: ${JSON.stringify(entry.transform, null, 2)}`)
     if (entry.movePlan.length > 0) output(`move-plan: ${JSON.stringify(entry.movePlan, null, 2)}`)
-    for (const diagnostic of entry.diagnostics) output(`conflict: ${diagnostic}`)
+    for (const diagnostic of entry.diagnostics)
+      output(diagnostic.startsWith("not imported: ") ? diagnostic : `conflict: ${diagnostic}`)
   }
 }
 

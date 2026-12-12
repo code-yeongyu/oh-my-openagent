@@ -110,7 +110,7 @@ export function createClaimReceiptComponent(
         const ended = state.agentEnd
         state.agentEnd = undefined
         if (readAgentEndOutcome(ended).blockedBy !== null) return undefined
-        const branch = callManager(eventCtx, "getBranch")
+        const branch: unknown = await callManager(eventCtx, "getBranch")
         if (!Array.isArray(branch)) return undefined
         const answerAt = lastAssistantIndex(branch)
         const answerEntry: unknown = branch[answerAt]
@@ -130,7 +130,8 @@ export function createClaimReceiptComponent(
           loadFailureReported = true
           return undefined
         }
-        const evaluated = runtime.evaluateAnswer(branch, answerAt, content)
+        const cwd = isRecord(eventCtx) && typeof eventCtx["cwd"] === "string" ? eventCtx["cwd"] : process.cwd()
+        const evaluated = runtime.evaluateAnswer(branch, answerAt, content, cwd)
         if (evaluated === undefined) return undefined
         const { verdicts, flagged } = evaluated
         const current = state.epoch === epoch

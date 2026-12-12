@@ -6,7 +6,7 @@ export type { OperationMetadata } from "../../protocol/src/op-id.ts";
 export type { DirectRoute, Route, SshRoute } from "../../protocol/src/routes.ts";
 export type { AttachBunshinMachinesOptions, AttachedBunshinNode, BunshinNode, BunshinNodeRegistry, BunshinToolDescriptor, } from "./bunshin-nodes.ts";
 export { attachBunshinMachinesAsNodes } from "./bunshin-nodes.ts";
-export { LedgerMismatchError, MachineHubConnectError, TaskContextRequiredError, TreeTransferUnsupportedError, } from "./client-errors.ts";
+export { LedgerMismatchError, MachineHubConnectError, TaskContextRequiredError } from "./client-errors.ts";
 export type { CommandExit, CommandHandle, CommandState, CommandStatus, CommandWaitOptions, CommandWaitResult, CommandWriteOptions, CommandWriteResult, SpawnOptions, StdinEffect, TerminalLifecycle, } from "./command-handle.ts";
 export { CommandHandleLostError, CommandKilledError, StdinActivityTimeoutError, TerminalLifecycleUnsupportedError, } from "./command-handle.ts";
 export type { BunshinConnectOptions } from "./connect.ts";

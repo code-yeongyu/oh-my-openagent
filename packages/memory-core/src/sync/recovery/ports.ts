@@ -1,5 +1,6 @@
 import type { KeyringBody, KeyringEntry, SyncAuthor, VerifiedWrap, WrapEntry } from "../crypto/entry.ts"
 import type { Principal, RecoveryKey } from "../crypto/parse.ts"
+import type { PhraseKeyBlocker } from "../genesis/phrase-gate.ts"
 import type { SyncOperationOptions } from "../operation-authority.ts"
 import type { PhraseEnrollBridgeRequest } from "./bridge-enroll-phrase.ts"
 import type { PhraseRecoverBeginRequest } from "./bridge-recover-phrase.ts"
@@ -144,17 +145,27 @@ export type RecoverFinishRequest = {
 /** The next step a person sees for an expired, used or unknown recovery handle. */
 export const RECOVER_AGAIN = "start recovery again" as const
 
-export type RecoverRefusal =
-  | "cancelled"
-  | "no-prf"
-  | "no-user-verification"
-  | "not-enrolled"
-  | "history-incomplete"
-  | "key-mismatch"
-  | "countersign-mismatch"
-  | "wrap-refused"
-  | "wrap-unbound"
-  | "recovery-expired"
+/**
+ * Every refusal a recovery bridge (the reference bridge or desktop main) may send for begin or finish. The engine's
+ * channel proxy to desktop main decodes main's replies against exactly this list; main sends `rp-mismatch` from its
+ * passkey bridge and `too-many-attempts` from its phrase window's local lockout (D12 sections 1 and 6).
+ */
+export const RECOVER_REFUSALS = [
+  "cancelled",
+  "no-prf",
+  "no-user-verification",
+  "not-enrolled",
+  "history-incomplete",
+  "key-mismatch",
+  "countersign-mismatch",
+  "wrap-refused",
+  "wrap-unbound",
+  "recovery-expired",
+  "unavailable",
+  "rp-mismatch",
+  "too-many-attempts",
+] as const
+export type RecoverRefusal = (typeof RECOVER_REFUSALS)[number]
 
 export type SignedJoin = {
   readonly body: KeyringBody
@@ -192,6 +203,12 @@ export interface RecoveryBridge {
   enrollPhrase?(request: PhraseEnrollBridgeRequest): Promise<EnrollBridgeResult>
 }
 
+/** The bridge members recovery on a fresh device drives; a channel proxy to desktop main implements only these. */
+export type RecoverySessionBridge = Pick<
+  RecoveryBridge,
+  "prfSupported" | "recoverBegin" | "recoverFinish" | "recoverAbort" | "recoverBeginWithPhrase"
+>
+
 /** A row of `GET /v1/sync/entries`: ciphertext-free chain metadata. */
 export type ChainRow = {
   readonly seq: number
@@ -228,7 +245,13 @@ export type KeyringAppendRequest = {
 export type TransportRefusal = "stale_base" | "rate_limited" | "not_found" | "refused" | "phrase_keys_not_accepted"
 
 export type AppendResult =
-  { readonly ok: true; readonly seq: number } | { readonly ok: false; readonly reason: TransportRefusal }
+  | { readonly ok: true; readonly seq: number }
+  | {
+      readonly ok: false
+      readonly reason: TransportRefusal
+      /** Set on `phrase_keys_not_accepted` when the service names the devices to update first (per-account phrase gate). */
+      readonly devices?: ReadonlyArray<PhraseKeyBlocker>
+    }
 
 /** The signed-in account's sync routes this module uses (contract 1.17.0 bootstrap reads and appends). */
 export interface RecoveryTransport {

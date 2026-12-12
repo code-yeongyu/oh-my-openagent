@@ -41,6 +41,9 @@ export type SenpiStartupMigrationOptions = {
 export type SenpiStartupMigrationResult = {
   readonly error?: string
   readonly journalResumed: boolean
+  // A live peer host (e.g. a warmed spare starting beside the primary) holds the migration lock and
+  // is migrating this same home, so this host has nothing to report (#12115). Never a warning.
+  readonly peerMigrating?: true
   readonly migratedFrom: readonly string[]
   readonly results: readonly MigrationRunResult[]
 }
@@ -119,7 +122,7 @@ export function runSenpiStartupMigration(options: SenpiStartupMigrationOptions):
       ],
     })
     return {
-      ...(batch.status === "locked" ? { error: "Configuration migration is already running" } : {}),
+      ...(batch.status === "locked" ? { peerMigrating: true as const } : {}),
       journalResumed: batch.journalResumed,
       migratedFrom: migratedSources(batch.results),
       results: batch.results,
@@ -158,6 +161,8 @@ export function createConfigStartupComponent(options: ConfigStartupComponentOpti
       if (isMetadataOnlyLaunch(argv)) return
       const cwd = resolveCwd()
       const migration = runMigration({ cwd })
+      if (migration.peerMigrating === true)
+        ctx.logger.debug?.("OmO Native: configuration migration skipped; another host holds the migration lock")
       const config = loadConfig({ cwd })
       const notices = notificationMessages(migration, config)
       let reported = false
@@ -175,6 +180,8 @@ export type StartupNotice = {
   readonly type: "info" | "warning"
 }
 
+const NOT_IMPORTED_PREFIX = "not imported: "
+
 export function notificationMessages(
   migration: SenpiStartupMigrationResult,
   config: SenpiOmoConfigResult,
@@ -189,12 +196,31 @@ export function notificationMessages(
     })
   else if (migration.journalResumed)
     messages.push({ message: "OmO Native: recovered an interrupted configuration migration", type: "info" })
-  const migrationDiagnostics = migration.results.flatMap((result) => result.diagnostics)
-  if (migrationDiagnostics.length > 0)
+  // A key both the user and the project legacy config carry is dropped by each transform; name it once.
+  const migrationDiagnostics = migration.results
+    .flatMap((result) => result.diagnostics)
+    .filter(
+      (diagnostic, index, all) => !diagnostic.startsWith(NOT_IMPORTED_PREFIX) || all.indexOf(diagnostic) === index,
+    )
+  if (migrationDiagnostics.length > 0) {
+    // The keys the transform dropped still live in the migrated sources' backups; name that place
+    // once so a dropped setting has an address to recover from (#10974).
+    const droppedKeys = migrationDiagnostics.some((diagnostic) => diagnostic.startsWith(NOT_IMPORTED_PREFIX))
+    const backups = droppedKeys
+      ? [
+          ...new Set(
+            migration.results.flatMap((result) =>
+              result.status === "migrated" ? (result.preview?.backupMoves.map((move) => move.to) ?? []) : [],
+            ),
+          ),
+        ].sort()
+      : []
+    const backupSuffix = backups.length > 0 ? `; backup: ${backups.join(", ")}` : ""
     messages.push({
-      message: `OmO Native: configuration migration: ${migrationDiagnostics.join("; ")}`,
+      message: `OmO Native: configuration migration: ${migrationDiagnostics.join("; ")}${backupSuffix}`,
       type: "warning",
     })
+  }
   if (config.diagnostics.length > 0)
     messages.push({
       message: `OmO Native: configuration diagnostics: ${config.diagnostics.map((diagnostic) => diagnostic.message).join("; ")}`,

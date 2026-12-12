@@ -75,7 +75,7 @@ export function eventContext(entries: readonly BranchEntry[], sessionId = SESSIO
   return {
     sessionManager: {
       getSessionId: () => sessionId,
-      getBranch: () => entries,
+      getBranch: async () => entries,
     },
   }
 }

@@ -39,7 +39,8 @@ function eventContext(sessionId: string, entries: readonly SessionEntryFixture[]
   return {
     sessionManager: {
       getSessionId: () => sessionId,
-      getEntries: () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
     },
   }
 }
@@ -406,6 +407,30 @@ describe("createMemoryNudgeWiring", () => {
       claim: { source: "inferred" },
     })
   }, 30_000)
+
+  test("#given a session with recorded turns and an input awaiting its disposition #when the session shuts down #then its accounting is dropped and a late disposition does not revive it (code-yeongyu/senpi#8168)", async () => {
+    // given
+    const { context } = await fixture()
+    const pi = new MemoryFakeExtensionAPI()
+    const wiring = createMemoryNudgeWiring({
+      resolveContext: () => context,
+      resolveSettings: () => ({ enabled: true, everyUserTurns: 2 }),
+    })
+    wiring.register(pi)
+    const ctx = eventContext("session-closing")
+    await pi.dispatch("session_start", {}, ctx)
+    await pi.dispatch("input", input("accepted"), ctx)
+    await pi.dispatch("input_disposition", disposition("accepted", "started"), ctx)
+    await pi.dispatch("input", input("in-flight"), ctx)
+    expect(wiring.provenance("session-closing")).toEqual({ sessionId: "session-closing", userTurns: 1 })
+
+    // when
+    await pi.dispatch("session_shutdown", { type: "session_shutdown" }, ctx)
+    await pi.dispatch("input_disposition", disposition("in-flight", "started"), ctx)
+
+    // then
+    expect(wiring.provenance("session-closing")).toBeUndefined()
+  })
 })
 
 const BOLD = "\u001b[1m"

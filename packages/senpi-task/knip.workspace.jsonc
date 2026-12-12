@@ -11,6 +11,8 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        // run by path by src/runners/in-process/cancel-active-turn.integration.test.ts (Bun.spawn), one fresh process per case (#15191)
+        "src/runners/in-process/__fixtures__/cancel-run.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -125,14 +127,10 @@
     "packages/senpi-task/src/manager/index.ts": ["TaskConcurrency", "decideDepthPolicy", "NameRegistry", "AUTO_HOST_CAPABILITIES", "adaptInProcessHandle", "adaptRpcHandle", "TASK_AWAITING_INPUT_EVENT", "TRANSCRIPT_ASSISTANT_EVENT", "TRANSCRIPT_TOOL_EVENT", "logTranscriptEvent", "subscribeTranscriptLog"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readObservedModel, observeChildEffectiveModel
     "packages/senpi-task/src/manager/observed-model.ts": ["readObservedModel", "observeChildEffectiveModel"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) PausedChildLostError, PausedChildOwnedElsewhereError
-    "packages/senpi-task/src/manager/paused-restore.ts": ["PausedChildLostError", "PausedChildOwnedElsewhereError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) UNEXPECTED_EXIT_CONFIRMATION_MS
     "packages/senpi-task/src/manager/provisional-exit.ts": ["UNEXPECTED_EXIT_CONFIRMATION_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) spillCandidates
     "packages/senpi-task/src/manager/spill-admission.ts": ["spillCandidates"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) NativeResumeRefusedError
-    "packages/senpi-task/src/pause/native-child-pause.ts": ["NativeResumeRefusedError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) tokensPerSecond
     "packages/senpi-task/src/run-stats.ts": ["tokensPerSecond"],
     // pre-existing at origin dev 4686e425b5: unused export(s) makeSessionDir
@@ -221,8 +219,6 @@
     "packages/senpi-task/src/team/messaging/session-start-reconcile.ts": ["DEFAULT_STALE_RESERVATION_TTL_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) clampWaitTimeout, finalResponseHead, isTerminalStatus, MemberScopedTaskSendParams, TaskSendParams, TaskCancelParams
     "packages/senpi-task/src/tools/control/index.ts": ["clampWaitTimeout", "finalResponseHead", "isTerminalStatus", "MemberScopedTaskSendParams", "TaskSendParams", "TaskCancelParams"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) scopeDenied
-    "packages/senpi-task/src/tools/control/send-results.ts": ["scopeDenied"],
     // pre-existing at origin dev 4686e425b5: unused export(s) isTerminalStatus, finalResponseHead
     "packages/senpi-task/src/tools/control/tool-result.ts": ["isTerminalStatus", "finalResponseHead"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TaskOutputParams, TRANSCRIPT_MAX_CHARS, TRANSCRIPT_ASSISTANT_EVENT, TRANSCRIPT_TOOL_EVENT, childSessionDir, parseSessionTranscript, readEventLogTranscript, readSessionDirTranscript

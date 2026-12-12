@@ -4,6 +4,8 @@ import { tmpdir } from "node:os"
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "../fs/resilient"
 import { join } from "node:path"
 
+import { systemCommand } from "./win32-executable"
+
 // Opt-in evidence for a git that outlives its timeout (omo #10821): on Windows CI one `git add` stalls
 // past 30 s and its repository stays locked long after the kill, and no run has reproduced it on
 // demand. When this variable names a directory, the timeout records the live process table (with
@@ -35,7 +37,9 @@ function snapshotCommand(pid: number): readonly [string, readonly string[]] {
 // and a host running thousands of processes overflows any fixed cap, which lost the whole table to
 // ENOBUFS (omo #12801). A file has no such cap, so both platforms write their output to one.
 function processSnapshot(pid: number): string {
-  const [file, args] = snapshotCommand(pid)
+  const [name, args] = snapshotCommand(pid)
+  const file = systemCommand(name)
+  if (file === null) return `process snapshot failed: ${name} is not on PATH`
   const output = join(tmpdir(), `omo-git-timeout-snapshot-${process.pid}-${randomUUID()}.txt`)
   let fd: number | undefined
   try {

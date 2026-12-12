@@ -1,4 +1,7 @@
 /// <reference types="bun-types" />
+// First: the guards resolve this machine's own device-service dir and credential store before installHermeticHome()
+// replaces HOME and installs the hermetic in-memory store.
+import "./test-support/real-account-test-guard.preload"
 import { afterEach, beforeEach, mock, setDefaultTimeout } from "bun:test"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
@@ -32,6 +35,8 @@ await ensureVendoredLspDaemonBuilt({
 const { loadPiTui } = await import("./packages/senpi-task/src/lazy/pi-tui")
 const { loadSenpiBarrel } = await import("./packages/senpi-task/src/lazy/senpi-barrel")
 await Promise.all([loadPiTui(), loadSenpiBarrel()])
+// The thread refusal templates load from the thread client sidecar before each call in production (#15812).
+await import("./packages/omo-senpi/test-support/refusal-texts.preload")
 
 // This raises the floor for the FIRST test file of a sequential run only: Bun (1.4.0/1.4.1) resets
 // the default to its built-in 5000ms for every later file, and only the CLI flag reaches all of them
@@ -45,6 +50,15 @@ setDefaultTimeout(process.platform === "win32" ? 30_000 : 20_000)
 // back to os.homedir(). Both point at one per-process temp home; see test-hermetic-home.ts.
 installHermeticHome()
 delete process.env.OPENCODE_SERVER_PASSWORD
+// An agent-launched shell exports senpi's OSC 7577 resume token. The compiled entry's first import is senpi's resume
+// startup, which re-execs the running image in the same pid when it sees the token: in a test process that replaces the
+// `bun test` runner mid-run, and every later file then fails to load ('Cannot use describe outside of the test runner'),
+// so a whole run silently stops after the first file that imports compile-entry.ts.
+delete process.env.OSC7577_TOKEN
+// A compiled omo exports the installed launcher's path to the engine it runs (#15673). Under it, the thread tools ask that
+// launcher for the installed engine (#15901) and tag rows of an older engine, so a run inside an omo session would differ
+// from CI. Tests inject the installed version they need.
+delete process.env.OMO_INSTALLED_LAUNCHER
 // A runner may export git config or repository redirection: a hermetic gate's GIT_CONFIG_COUNT pair sets
 // core.hooksPath=/dev/null, so every git a test started skipped the hooks its own fixture installed (#12354).
 // Tests own their git config (GIT_CONFIG_GLOBAL above), so the names memory git drops are dropped for the run,
@@ -54,6 +68,9 @@ const testGitEnvironment = memoryGitEnvironment(process.env)
 for (const name of Object.keys(process.env)) {
   if (!Object.hasOwn(testGitEnvironment, name) || INJECTED_GIT_CONFIG.test(name.toUpperCase())) delete process.env[name]
 }
+// The filter above drops the test-run mark installHermeticHome set; a process this test starts needs it, or the keychain
+// helper guard would not hold there (account-core keychain-helper/test-preload.ts TEST_RUN_MARK).
+process.env.OMO_TEST_RUN = "1"
 
 let isGlobalMockCleanup = false
 const { restoreModuleMocks } = installModuleMockLifecycle(mock, {

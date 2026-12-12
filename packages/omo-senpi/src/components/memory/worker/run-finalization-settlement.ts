@@ -6,6 +6,8 @@ import { emitMemoryReceipt, runOutcomeReceipt } from "../receipts-port"
 import { ensureReflectionCompletion, readReflectionCompletion } from "./completion"
 import { classifyReflectionFailure } from "./failure-policy"
 import { readReflectionHealth } from "./health"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
+import { ledgerCompletionRecord, resolveCompletionIdentity } from "./run-completion-record"
 import { readRunJson, updateRunLedger, writeRunJsonAtomic } from "./run-artifacts"
 import type {
   DurableFinalizationDecision,
@@ -36,23 +38,22 @@ export async function settleReservationRun(
   const active = (await context.reservation.readState()).active
   const completionsDir = join(context.identity.paths.reflection, "completions")
   const existing = await readReflectionCompletion(completionsDir, current.runId)
-  const category = current.category ?? existing?.category
-  const conversationIds =
-    current.conversationIds ??
-    (active?.runId === current.runId ? active.request.conversationIds : undefined) ??
-    existing?.conversationIds ??
-    (await readLegacyConversationIds(runDir))
-  if (category === undefined || conversationIds === undefined) {
-    throw new Error(`Reflection completion identity unavailable for ${current.runId}`)
-  }
+  const identity = await resolveCompletionIdentity(runDir, current, active, existing)
   let launch
   let park
   if (active?.runId === current.runId) {
-    const failure = classifyReflectionFailure(decision)
+    const deferred = decision.reason === REFLECTION_HOST_STOPPING
+    const failure = deferred ? undefined : classifyReflectionFailure(decision)
     const transition = await context.reservation.complete(
       current.runId,
       decision.outcome,
-      allEntriesDropped ? { allEntriesDropped } : failure === undefined ? undefined : { failure },
+      deferred
+        ? { deferPending: true }
+        : allEntriesDropped
+          ? { allEntriesDropped }
+          : failure === undefined
+            ? undefined
+            : { failure },
     )
     if (transition.launch !== undefined) context.launch?.(transition.launch)
     launch = transition.launch
@@ -67,36 +68,21 @@ export async function settleReservationRun(
   const healthBefore = existing === null ? await readReflectionHealth(completionsDir) : undefined
   const completion =
     existing ??
-    (await ensureReflectionCompletion(completionsDir, {
-      schemaVersion: 1,
-      runId: current.runId,
-      identity: context.identity.id,
-      category,
-      ...(current.model === undefined ? {} : { model: current.model }),
-      ...(current.thinking === undefined ? {} : { thinking: current.thinking }),
-      conversationIds,
-      trigger: current.trigger,
-      ...(current.origin === undefined ? {} : { origin: current.origin }),
-      outcome: decision.outcome,
-      ...(decision.reason === undefined ? {} : { reason: decision.reason }),
-      ...(decision.detail === undefined ? {} : { detail: decision.detail }),
-      startedAt: current.startedAt,
-      finishedAt: finalizedAt,
-      durationMs: Math.max(0, Date.parse(finalizedAt) - Date.parse(current.startedAt)),
-      ...(decision.outcome === "merged" && decision.integrationSha !== undefined
-        ? { mergedCommitSha: decision.integrationSha }
-        : {}),
-      ...(current.validatedChangedPaths === undefined ? {} : { filesChanged: current.validatedChangedPaths.length }),
-      ...(decision.droppedCount === undefined ? {} : { droppedCount: decision.droppedCount }),
-      ...(decision.dropReason === undefined ? {} : { dropReason: decision.dropReason }),
-      consecutiveFailures: allEntriesDropped
-        ? (healthBefore?.streak ?? 0)
-        : decision.outcome === "failed"
-          ? (healthBefore?.streak ?? 0) + 1
-          : 0,
-      ...(current.launcher === undefined ? {} : { launcher: current.launcher }),
-      delivery: { status: "pending" },
-    }))
+    (await ensureReflectionCompletion(
+      completionsDir,
+      ledgerCompletionRecord({
+        context,
+        current,
+        decision,
+        identity,
+        finishedAt: finalizedAt,
+        consecutiveFailures: allEntriesDropped
+          ? (healthBefore?.streak ?? 0)
+          : decision.outcome === "failed"
+            ? (healthBefore?.streak ?? 0) + 1
+            : 0,
+      }),
+    ))
   await updateRunLedger(ledgerPath, { finalizePhase: "settled" })
   await writeRunJsonAtomic(join(runDir, "final.json"), {
     version: 1,
@@ -123,18 +109,5 @@ export async function settleReservationRun(
     completion,
     ...(launch === undefined ? {} : { launch }),
     ...(park === undefined ? {} : { park }),
-  }
-}
-
-async function readLegacyConversationIds(runDir: string): Promise<readonly string[] | undefined> {
-  try {
-    const payload = await readRunJson<Record<string, unknown>>(join(runDir, "transcript-payload.json"))
-    const request = payload.request
-    if (request === null || typeof request !== "object" || Array.isArray(request)) return undefined
-    const ids = (request as Record<string, unknown>).conversationIds
-    return Array.isArray(ids) && ids.every((id) => typeof id === "string") ? ids : undefined
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
-    throw error
   }
 }
