@@ -11,7 +11,7 @@ export const connectorSystemdUnit = (id: string): string => `omo-connector-${id}
 export const connectorLaunchdLabel = (id: string): string => `ai.omo.connector.${id}`
 
 /** The only variables a connector starts with; anything else in the service manager's environment is not passed. */
-export const CONNECTOR_ENV_ALLOWLIST = ["HOME", "PATH", "LANG", "TMPDIR", "OMO_CODING_AGENT_DIR"] as const
+const CONNECTOR_ENV_ALLOWLIST = ["HOME", "PATH", "LANG", "TMPDIR", "OMO_CODING_AGENT_DIR"] as const
 
 export type ConnectorLaunch = {
   readonly id: string
@@ -19,7 +19,7 @@ export type ConnectorLaunch = {
   readonly env: readonly (readonly [string, string])[]
 }
 
-export class ConnectorUnitError extends Error {}
+class ConnectorUnitError extends Error {}
 
 const plain = (name: string, value: string): string => {
   if (value === "" || /[\u0000-\u001f\u007f]/.test(value))

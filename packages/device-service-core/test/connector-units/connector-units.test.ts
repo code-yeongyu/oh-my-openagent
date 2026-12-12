@@ -19,20 +19,81 @@ const temp = (prefix: string) => {
   return dir
 }
 
-function world(platform: "linux" | "darwin", refuse: (argv: readonly string[]) => boolean = () => false) {
+type Behaviour = {
+  /** The connector's process exits as soon as it starts (an unreadable bundle, a crash at load). */
+  readonly exits?: ReadonlySet<string>
+  /** The manager refuses this command (exit 1). */
+  readonly refuse?: (argv: readonly string[]) => boolean
+  /** The command cannot be run at all (the host's run rejects). */
+  readonly reject?: (argv: readonly string[]) => boolean
+  /** Stopping this connector fails and its process keeps running. */
+  readonly stopFails?: Set<string>
+}
+
+/** A user service manager kept in memory: which connectors run, under which pid, and how the last one exited. */
+function world(platform: "linux" | "darwin", behaviour: Behaviour = {}) {
   const home = temp("cu-home-")
   const records = join(home, "records")
   const bundles = join(home, "bundles")
   mkdirSync(records, { recursive: true })
   mkdirSync(bundles, { recursive: true })
   const runs: string[] = []
+  const up = new Map<string, number>()
+  const exited = new Set<string>()
+  let pids = 100
+  const idOf = (argv: readonly string[]) =>
+    argv
+      .map((arg) => /(?:omo-connector-|ai\.omo\.connector\.)([a-z0-9._-]+?)(?:\.service|\.plist)?$/.exec(arg)?.[1])
+      .find((id) => id !== undefined) ?? ""
+  const start = (id: string) => {
+    if (behaviour.exits?.has(id)) {
+      up.delete(id)
+      exited.add(id)
+    } else up.set(id, pids++)
+  }
+  const stop = (id: string) => {
+    if (behaviour.stopFails?.has(id)) return { exitCode: 1, output: "Failed to stop: Access denied" }
+    up.delete(id)
+    exited.delete(id)
+    return { exitCode: 0, output: "" }
+  }
+  const answer = (argv: readonly string[]): { exitCode: number; output: string } => {
+    const id = idOf(argv)
+    const [tool, verb] = argv[0] === "systemctl" ? [argv[0], argv[2]] : [argv[0], argv[1]]
+    if (tool === "systemctl" && (verb === "start" || verb === "restart")) start(id)
+    if (tool === "systemctl" && verb === "disable") return stop(id)
+    if (tool === "systemctl" && verb === "is-active")
+      return up.has(id) ? { exitCode: 0, output: "active" } : { exitCode: 3, output: "inactive" }
+    if (tool === "systemctl" && verb === "show")
+      return up.has(id)
+        ? {
+            exitCode: 0,
+            output: `ActiveState=active\nSubState=running\nMainPID=${up.get(id)}\nExecMainStatus=0\nResult=success`,
+          }
+        : {
+            exitCode: 0,
+            output: `ActiveState=${exited.has(id) ? "activating" : "inactive"}\nSubState=${exited.has(id) ? "auto-restart" : "dead"}\nMainPID=0\nExecMainStatus=1\nResult=exit-code`,
+          }
+    if (tool === "journalctl") return { exitCode: 0, output: "error: Cannot read bundle\nmore" }
+    if (tool === "launchctl" && verb === "bootstrap") start(idOf([argv[3] ?? ""]))
+    if (tool === "launchctl" && verb === "bootout")
+      return up.has(id) || exited.has(id) ? stop(id) : { exitCode: 3, output: "No such process" }
+    if (tool === "launchctl" && verb === "print") {
+      if (up.has(id)) return { exitCode: 0, output: `\tstate = running\n\tpid = ${up.get(id)}\n` }
+      if (exited.has(id)) return { exitCode: 0, output: "\tstate = not running\n\tlast exit code = 1\n" }
+      return { exitCode: 113, output: "Could not find service" }
+    }
+    return { exitCode: 0, output: "" }
+  }
   const host: ColdWakeHost = {
     platform,
     home,
     uid: 501,
     run: async (argv) => {
       runs.push(argv.join(" "))
-      return refuse(argv) ? { exitCode: 1, output: "Failed to start\nmore" } : { exitCode: 0, output: "" }
+      if (behaviour.reject?.(argv)) throw new Error("spawn systemctl ENOENT")
+      if (behaviour.refuse?.(argv)) return { exitCode: 1, output: "Failed to start\nmore" }
+      return answer(argv)
     },
     pause: async () => {},
   }
@@ -42,10 +103,16 @@ function world(platform: "linux" | "darwin", refuse: (argv: readonly string[]) =
     writeFileSync(join(records, `${id}.json`), JSON.stringify({ v: 1, id, key: KEY, bundle, ...extra }))
     return bundle
   }
-  return { home, records, host, runs, add }
+  return { home, records, host, runs, add, up }
 }
 
-const ENV = { HOME: "/h", PATH: "/usr/bin", SECRET_TOKEN: "leak", BUN_CONFIG_PRELOAD: "x", LANG: "C" }
+const ENV = {
+  HOME: "/h",
+  PATH: "/usr/bin",
+  SECRET_TOKEN: "leak",
+  BUN_CONFIG_PRELOAD: "x",
+  LANG: "C",
+}
 
 test("a connector runs from /, with bun's config, .env and auto-install off and only allowlisted variables", () => {
   const launch = connectorLaunch({ id: "slack-browser", key: KEY, bundle: "/b/c.js" }, { bun: "/opt/bun", env: ENV })
@@ -107,7 +174,9 @@ test("guard (acceptance 4): a stray or malformed file stops nothing", async () =
 })
 
 test("guard (acceptance 2): a missing bundle or a refused start is that connector's state, never a throw", async () => {
-  const w = world("linux", (argv) => argv.includes("omo-connector-two.service") && argv.includes("restart"))
+  const w = world("linux", {
+    refuse: (argv) => argv.includes("omo-connector-two.service") && argv.includes("restart"),
+  })
   w.add("one")
   const missing = w.add("gone")
   rmSync(missing)
@@ -120,29 +189,99 @@ test("guard (acceptance 2): a missing bundle or a refused start is that connecto
   ])
 })
 
+test("guard (acceptance 2): a started unit whose process exits is failed with its exit, not running", async () => {
+  for (const platform of ["linux", "darwin"] as const) {
+    const w = world(platform, { exits: new Set(["bad"]) })
+    w.add("bad")
+    w.add("good")
+    const outcome = await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
+    expect(outcome.connectors).toEqual([
+      {
+        id: "bad",
+        state: "failed",
+        step: "start",
+        detail:
+          platform === "linux"
+            ? "activating/auto-restart, exit status 1 (exit-code): error: Cannot read bundle"
+            : "not running, last exit code 1",
+      },
+      { id: "good", state: "running" },
+    ])
+  }
+})
+
+test("guard (acceptance 2): an install step that throws or cannot run fails only its own connector", async () => {
+  const fs = world("linux")
+  fs.add("one")
+  fs.add("two")
+  mkdirSync(join(fs.home, ".config/systemd/user/omo-connector-one.service"), { recursive: true })
+  const faulted = await registerConnectors(fs.host, fs.records, { bun: "/opt/bun", env: ENV })
+  expect(faulted.connectors[0]).toMatchObject({ id: "one", state: "failed", step: "write" })
+  expect(faulted.connectors[1]).toEqual({ id: "two", state: "running" })
+  const rejected = world("darwin", {
+    reject: (argv) => argv[1] === "bootstrap" && argv[3]?.includes("one") === true,
+  })
+  rejected.add("one")
+  rejected.add("two")
+  const outcome = await registerConnectors(rejected.host, rejected.records, {
+    bun: "/opt/bun",
+    env: ENV,
+  })
+  expect(outcome.connectors).toEqual([
+    { id: "one", state: "failed", step: "bootstrap", detail: "spawn systemctl ENOENT" },
+    { id: "two", state: "running" },
+  ])
+})
+
 test("macOS: a LaunchAgent per connector, bootstrapped into the user's GUI domain; an unchanged running one is left", async () => {
-  const w = world("darwin", (argv) => argv[1] === "print")
+  const w = world("darwin")
   w.add("one")
   await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
   const plist = join(w.home, "Library/LaunchAgents/ai.omo.connector.one.plist")
   expect(readFileSync(plist, "utf8")).toContain("<string>ai.omo.connector.one</string>")
   expect(w.runs).toContain(`launchctl bootstrap gui/501 ${plist}`)
-  const again = world("darwin")
-  again.add("one")
-  await registerConnectors(again.host, again.records, { bun: "/opt/bun", env: ENV })
-  again.runs.length = 0
-  await registerConnectors(again.host, again.records, { bun: "/opt/bun", env: ENV })
-  expect(again.runs).toEqual(["launchctl print gui/501/ai.omo.connector.one"])
+  w.runs.length = 0
+  expect((await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })).connectors).toEqual([
+    { id: "one", state: "running" },
+  ])
+  expect(w.runs.every((run) => run === "launchctl print gui/501/ai.omo.connector.one")).toBe(true)
 })
 
-test("removing a connector stops its unit and deletes it", async () => {
-  const w = world("linux")
-  w.add("one")
-  await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
-  expect(await removeConnector(w.host, "one")).toBe(true)
-  expect(existsSync(join(w.home, ".config/systemd/user/omo-connector-one.service"))).toBe(false)
-  expect(w.runs).toContain("systemctl --user disable --now omo-connector-one.service")
-  expect(await removeConnector(w.host, "one")).toBe(false)
+test("removing a connector stops it, deletes its unit and its record, and the next pass leaves it removed", async () => {
+  for (const platform of ["linux", "darwin"] as const) {
+    const w = world(platform)
+    w.add("one")
+    await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
+    expect(await removeConnector(w.host, w.records, "one")).toEqual({ state: "removed" })
+    expect(w.up.has("one")).toBe(false)
+    expect(existsSync(join(w.records, "one.json"))).toBe(false)
+    expect((await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })).connectors).toEqual([])
+    expect(await removeConnector(w.host, w.records, "one")).toEqual({ state: "absent" })
+  }
+})
+
+test("guard: a stop that fails keeps the unit and the record, says so, and a retry stops it", async () => {
+  for (const platform of ["linux", "darwin"] as const) {
+    const stopFails = new Set(["one"])
+    const w = world(platform, { stopFails })
+    w.add("one")
+    await registerConnectors(w.host, w.records, { bun: "/opt/bun", env: ENV })
+    const unit =
+      platform === "linux"
+        ? join(w.home, ".config/systemd/user/omo-connector-one.service")
+        : join(w.home, "Library/LaunchAgents/ai.omo.connector.one.plist")
+    expect(await removeConnector(w.host, w.records, "one")).toEqual({
+      state: "failed",
+      step: "stop",
+      detail: "Failed to stop: Access denied",
+    })
+    expect(w.up.has("one")).toBe(true)
+    expect(existsSync(unit)).toBe(true)
+    expect(existsSync(join(w.records, "one.json"))).toBe(true)
+    stopFails.clear()
+    expect(await removeConnector(w.host, w.records, "one")).toEqual({ state: "removed" })
+    expect(existsSync(unit)).toBe(false)
+  }
 })
 
 test("Linux: linger is asked for only when the owner allows it, and a refusal is every connector's state", async () => {
@@ -150,8 +289,20 @@ test("Linux: linger is asked for only when the owner allows it, and a refusal is
   off.add("one")
   await registerConnectors(off.host, off.records, { bun: "/opt/bun", env: ENV })
   expect(off.runs).not.toContain("loginctl enable-linger")
-  const refused = world("linux", (argv) => argv[0] === "loginctl")
+  const refused = world("linux", { refuse: (argv) => argv[0] === "loginctl" })
   refused.add("one")
-  const outcome = await registerConnectors(refused.host, refused.records, { bun: "/opt/bun", env: ENV, linger: true })
+  const outcome = await registerConnectors(refused.host, refused.records, {
+    bun: "/opt/bun",
+    env: ENV,
+    linger: true,
+  })
   expect(outcome.connectors).toEqual([{ id: "one", state: "failed", step: "linger", detail: "Failed to start" }])
+  const rejected = world("linux", { reject: (argv) => argv[0] === "loginctl" })
+  rejected.add("one")
+  const thrown = await registerConnectors(rejected.host, rejected.records, {
+    bun: "/opt/bun",
+    env: ENV,
+    linger: true,
+  })
+  expect(thrown.connectors).toEqual([{ id: "one", state: "failed", step: "linger", detail: "spawn systemctl ENOENT" }])
 })
