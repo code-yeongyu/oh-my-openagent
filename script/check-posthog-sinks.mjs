@@ -61,7 +61,11 @@ function configHasKeyOrHost(path, source) {
 }
 
 function hasKeyOrHost(source) {
-  return /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) || /\bphc_[a-zA-Z0-9_]+/.test(source)
+  return (
+    /\b[a-z0-9-]+\.i\.posthog\.com\b/i.test(source) ||
+    /\b(?:us|eu|app)\.posthog\.com(?=[:/"'`?#]|$)(?!\/api\/projects\/[^\s"'`]+\/query\/?["'`])/i.test(source) ||
+    /\bphc_[a-zA-Z0-9_]+/.test(source)
+  )
 }
 
 // A name that sets a PostHog project key or ingest host (POSTHOG_KEY, POSTHOG_API_KEY, POSTHOG_HOST,
