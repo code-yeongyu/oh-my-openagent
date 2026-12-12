@@ -78,7 +78,8 @@ async function runCell(rig: PidRouteRig, recipe: string, focus: Focus, tag: numb
     String(top),
   ])
   const fresh = await newLines(fixture.eventFile, before, tag)
-  return { recipe, focus, tag, lines: fresh, note: `${setup}; post ${short(post)}` }
+  const alive = run("/bin/kill", ["-0", String(fixture.pid)]).code === 0
+  return { recipe, focus, tag, lines: fresh, note: `${setup}; post ${short(post)}; fixture alive=${alive}` }
 }
 
 async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
@@ -93,8 +94,9 @@ async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
 async function matrix(rig: PidRouteRig, focuses: readonly Focus[], firstTag: number): Promise<Cell[]> {
   const cells: Cell[] = []
   let tag = firstTag
-  for (const recipe of RECIPES)
-    for (const focus of focuses) {
+  const order = [...focuses.filter((focus) => focus !== "back-primed"), ...focuses.filter((focus) => focus === "back-primed")]
+  for (const focus of order)
+    for (const recipe of RECIPES) {
       cells.push(await runCell(rig, recipe, focus, tag))
       tag += 10
     }
