@@ -27,7 +27,7 @@ CLI: `hook session-start` | `worker [--codex-home <dir>] [--once] [--only <step>
 | `src/environment.ts` | `CODEX_HOME` resolution (env, then 6-level walk-up for `config.toml`, then `~/.codex`); install-flow detection (npx-local vs marketplace via `lazycodex-install.json` + marketplace source); lock/state paths |
 | `hooks/hooks.json` | SessionStart wiring, `commandWindows` PowerShell branch |
 | `scripts/bootstrap.ps1` | Windows PowerShell 5.1 hook (see NOTES) |
-| `scripts/node-dispatch.ps1` | Generic Windows Node resolver/dispatcher for hook targets; exit 127 when Node unresolved |
+| `scripts/node-dispatch.ps1` | Generic Windows Node resolver/dispatcher for plugin-relative hook targets, started with `powershell -File` so paths reach it as arguments, never as shell text; exit 127 when Node unresolved |
 | `manifests/node.json` | Pinned Node LTS (win32-x64 zip URL + sha256) |
 | `scripts/generate-manifests.mjs` | Regenerates `manifests/node.json`; the ONLY network-touching code here |
 | `scripts/build.mjs` | `bun x esbuild` bundle to `dist/cli.js`; keeps a prebuilt dist when esbuild is unavailable |

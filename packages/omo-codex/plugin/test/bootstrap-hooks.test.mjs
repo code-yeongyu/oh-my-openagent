@@ -16,8 +16,15 @@ const SKIPPED_DIRECTORY_NAMES = new Set([".git", "node_modules"])
 const EXPECTED_BOOTSTRAP_COMMAND = 'node "${PLUGIN_ROOT}/components/bootstrap/dist/cli.js" hook session-start'
 const EXPECTED_BOOTSTRAP_COMMAND_WINDOWS =
   'powershell -NoProfile -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\bootstrap.ps1"'
+// Codex takes commandWindows as one shell line and puts the plugin root into it as text. The root appears once, as the
+// quoted -File path: the host shell reads it as a literal and PowerShell receives it as one argument, never as command
+// text for a second shell (node-dispatch.windows.test.mjs runs roots named like `R&D`, `a^b`, `x(y)`). The target
+// is plugin-relative, resolved by node-dispatch.ps1 against its own location.
 const EXPECTED_NODE_DISPATCH_PREFIX =
-  'powershell -NoProfile -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1"'
+  'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1" '
+const POSIX_NODE_COMMAND = /^node "\$\{PLUGIN_ROOT\}\/([^"]+)"(.*)$/
+// One plain token each, never starting with `-` (PowerShell -File would bind it as a parameter name).
+const TOKEN_SHAPED_ARGUMENTS = /^( [\w.:][\w.:-]*)*$/
 
 async function pathExists(absolutePath) {
   try {
@@ -202,6 +209,48 @@ test("#given non-bootstrap aggregate hook manifests #when commandWindows entries
     offenders,
     [],
     `Non-bootstrap aggregate hooks must use node-dispatch.ps1 on Windows:\n${offenders.join("\n")}`,
+  )
+})
+
+test("#given non-bootstrap aggregate hook manifests #when both platform commands are compared #then Windows runs the same target and arguments", async () => {
+  // given
+  const aggregateHooks = await readAggregateHookManifests()
+
+  // when
+  const mismatches = []
+  for (const manifest of aggregateHooks) {
+    for (const { handler } of collectCommandHooks(manifest.hooks, manifest.source)) {
+      if (handler.command === EXPECTED_BOOTSTRAP_COMMAND) continue
+      const posix = POSIX_NODE_COMMAND.exec(handler.command)
+      const expected =
+        posix === null ? null : `${EXPECTED_NODE_DISPATCH_PREFIX}${posix[1].replaceAll("/", "\\")}${posix[2]}`
+      if (handler.commandWindows !== expected) mismatches.push(`${manifest.source}: ${handler.commandWindows}`)
+    }
+  }
+
+  // then
+  assert.deepEqual(mismatches, [], "commandWindows must dispatch the target the POSIX command runs, with its arguments")
+})
+
+test("#given non-bootstrap aggregate hook manifests #when hook arguments are read #then each is one token node-dispatch.ps1 forwards as written", async () => {
+  // given
+  const aggregateHooks = await readAggregateHookManifests()
+
+  // when
+  const offenders = []
+  for (const manifest of aggregateHooks) {
+    for (const { handler } of collectCommandHooks(manifest.hooks, manifest.source)) {
+      if (handler.command === EXPECTED_BOOTSTRAP_COMMAND) continue
+      const posix = POSIX_NODE_COMMAND.exec(handler.command)
+      if (posix !== null && !TOKEN_SHAPED_ARGUMENTS.test(posix[2])) offenders.push(`${manifest.source}: ${posix[2]}`)
+    }
+  }
+
+  // then
+  assert.deepEqual(
+    offenders,
+    [],
+    "hook arguments must be single plain tokens that do not start with -: node-dispatch.ps1 forwards them as written",
   )
 })
 
