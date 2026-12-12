@@ -214,11 +214,15 @@ async function update(path: string, mutate: (grants: Record<string, Grant>) => v
  * directory right after acquiring, and its removal goes ahead only while that token is still its own; otherwise it
  * removes nothing and the lock reads as lost. Before the token exists (the library's own takeover of a stale lock)
  * removal is plain, after the stale token. The library's exit-time removal (rmdirSync, an exit handler cannot await) is
- * checked the same way.
+ * checked the same way. Once this writer has a token, removal needs a successful, matching read: a read that fails
+ * with anything but ENOENT proves nothing about the holder, so the lock stays and the read error is surfaced (the lock
+ * goes stale and is taken over at the stale bound, never removed out from under a writer that may hold it).
  */
 function ownerCheckedFs(ownToken: () => string | undefined, onForeign: () => void): typeof nodeFs {
   const foreign = (token: string, current: string | undefined, readError: NodeJS.ErrnoException | null): boolean =>
     readError?.code === "ENOENT" || (readError === null && current !== token)
+  const unverified = (readError: NodeJS.ErrnoException | null): readError is NodeJS.ErrnoException =>
+    readError !== null && readError.code !== "ENOENT"
   const rmdir = (lockDir: string, callback: (error: NodeJS.ErrnoException | null) => void): void => {
     const token = ownToken()
     if (token === undefined) {
@@ -226,6 +230,10 @@ function ownerCheckedFs(ownToken: () => string | undefined, onForeign: () => voi
       return
     }
     nodeFs.readFile(`${lockDir}.owner`, "utf8", (readError, current) => {
+      if (unverified(readError)) {
+        callback(readError)
+        return
+      }
       if (foreign(token, current, readError)) {
         onForeign()
         callback(null)
@@ -244,6 +252,7 @@ function ownerCheckedFs(ownToken: () => string | undefined, onForeign: () => voi
       } catch (error) {
         readError = error as NodeJS.ErrnoException
       }
+      if (unverified(readError)) throw readError
       if (foreign(token, current, readError)) {
         onForeign()
         return

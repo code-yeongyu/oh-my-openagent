@@ -209,6 +209,93 @@ test("a writer's own lock and owner token are both gone after a normal write", a
   expect(fs.readdirSync(root)).toEqual(["mcp-env-grants.json"])
 })
 
+// A failed owner-token read other than ENOENT proves nothing about who holds the lock, so neither removal path may go
+// ahead on it: release keeps the lock and surfaces the error, and the exit-time removal keeps it too.
+const unreadable = () => Object.assign(new Error("synthetic owner read failure"), { code: "EIO" })
+
+function failOwnerReads(error: () => NodeJS.ErrnoException | undefined) {
+  const realReadFile = fs.readFile
+  const realReadFileSync = fs.readFileSync
+  const readFile = spyOn(fs, "readFile").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const failure = error()
+    if (failure === undefined || !String(file).endsWith(".lock.owner"))
+      return (realReadFile as (...args: unknown[]) => void)(file, ...rest)
+    const callback = rest.at(-1) as (error: NodeJS.ErrnoException) => void
+    queueMicrotask(() => callback(failure))
+  }) as typeof fs.readFile)
+  const readFileSync = spyOn(fs, "readFileSync").mockImplementation(((
+    file: fs.PathOrFileDescriptor,
+    ...rest: unknown[]
+  ) => {
+    const failure = error()
+    if (failure !== undefined && String(file).endsWith(".lock.owner")) throw failure
+    return (realReadFileSync as (...args: unknown[]) => unknown)(file, ...rest)
+  }) as typeof fs.readFileSync)
+  restorers.push(
+    () => readFile.mockRestore(),
+    () => readFileSync.mockRestore(),
+  )
+}
+
+test("keeps the lock and surfaces the error when the owner token cannot be read at release", async () => {
+  // given: the owner-token read starts failing with EIO while the writer holds the lock
+  const path = resolveGrantsStorePath(root)
+  const lockDir = `${path}.lock`
+  const error = unreadable()
+  let failure: NodeJS.ErrnoException | undefined
+  failOwnerReads(() => failure)
+  const realRename = fsPromises.rename
+  const rename = spyOn(fsPromises, "rename").mockImplementationOnce(async (from, to) => {
+    failure = error
+    return realRename(from, to)
+  })
+  restorers.push(() => rename.mockRestore())
+  // when / then
+  await expect(addGrant(path, identity, label, ["ODD_DSN"])).rejects.toBe(error)
+  expect(fs.statSync(lockDir).isDirectory()).toBe(true)
+  expect(fs.existsSync(`${lockDir}.owner`)).toBe(true)
+})
+
+test("keeps the lock when the owner token cannot be read at exit-time removal", async () => {
+  // given: the library's exit handler (rmdirSync on every held lock) runs while the owner-token read fails with EIO
+  const path = resolveGrantsStorePath(root)
+  const lockDir = `${path}.lock`
+  const error = unreadable()
+  let failure: NodeJS.ErrnoException | undefined
+  failOwnerReads(() => failure)
+  const realLock = lockfile.lock
+  let lockFs: typeof fs | undefined
+  const lock = spyOn(lockfile, "lock").mockImplementation(async (file, options) => {
+    lockFs = unsafeTestValue<{ fs?: typeof fs } | undefined>(options)?.fs
+    return realLock(file, options)
+  })
+  let exitRemoval: unknown
+  let keptDuringExit = false
+  const realRename = fsPromises.rename
+  const rename = spyOn(fsPromises, "rename").mockImplementationOnce(async (from, to) => {
+    failure = error
+    try {
+      lockFs?.rmdirSync(lockDir)
+    } catch (thrown) {
+      exitRemoval = thrown
+    }
+    keptDuringExit = fs.statSync(lockDir).isDirectory() && fs.existsSync(`${lockDir}.owner`)
+    failure = undefined
+    return realRename(from, to)
+  })
+  restorers.push(
+    () => lock.mockRestore(),
+    () => rename.mockRestore(),
+  )
+  // when
+  await addGrant(path, identity, label, ["ODD_DSN"])
+  // then
+  expect(lockFs).toBeDefined()
+  expect(exitRemoval).toBe(error)
+  expect(keptDuringExit).toBe(true)
+  expect(fs.readdirSync(root)).toEqual(["mcp-env-grants.json"])
+})
+
 // The lock is checked before EVERY replace attempt: a loss during a Windows backoff refuses the next attempt.
 test("refuses the next Windows replace attempt once the lock is lost during a backoff", async () => {
   // given
