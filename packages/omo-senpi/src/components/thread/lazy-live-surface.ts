@@ -34,6 +34,10 @@ export function createLazyLiveThreadSurface(
       return endpoint === undefined ? host : host.endpoint(endpoint)
     }
     return {
+      readEntryPage: async (sessionId, read) => {
+        const port = await target()
+        return port.readEntryPage?.(sessionId, read) ?? { kind: "unsupported" }
+      },
       getMessages: async (sessionId) => {
         const port = await target()
         return await port.getMessages(sessionId)
