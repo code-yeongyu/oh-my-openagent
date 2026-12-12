@@ -1,5 +1,5 @@
 name: publish
-run-name: "${{ format('release {0}{1}', inputs.version || inputs.bump, inputs.emergency_prs && ' emergency' || '') }}"
+run-name: "${{ format('release {0}{1}{2}', inputs.version || inputs.bump, inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
   workflow_dispatch:
@@ -21,6 +21,11 @@ on:
         description: "Stamp this full commit SHA instead of the dispatch branch head. Requires an ancestor of dev with green push CI."
         required: false
         type: string
+      dry_run:
+        description: "Stamp the pin, reproduce its bytes and rebuild its dev landing, then stop: no branch, tag, PR, CI dispatch or package is written."
+        required: false
+        type: boolean
+        default: false
       skip_platform:
         description: "Skip platform binary packages"
         required: false
@@ -102,7 +107,7 @@ jobs:
   # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
   # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
   pin-ci:
-    if: inputs.source_sha != '' && inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
+    if: inputs.prepared_release_sha == '' && inputs.lazycodex_only != true && inputs.emergency_prs == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -129,6 +134,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           source .github/scripts/release-source-admission.sh
@@ -152,6 +158,11 @@ jobs:
             echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
             echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
             echo "Reusing ci.yml run ${run_id} on ${ref}: it already finished green for ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A dry run writes no ref and dispatches nothing (#16566 review): gate-reuse judges the pin's own green push run.
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: no release-ci ref or dispatch; gate-reuse judges the dev push run of ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           ref="release-ci/${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -280,7 +291,7 @@ jobs:
             echo "- Reason: ${EMERGENCY_REASON}"
             echo "- Incident: ${EMERGENCY_INCIDENT}"
             echo "- Base and picks: $(grep -E '^(base_tag|picks)=' "$GITHUB_OUTPUT" | tr '\n' ' ')"
-            echo "- Skipped before publish: the release's own full-matrix CI, the release-state PR merge into dev, the stamp reproduction. The full matrix runs on hotfix/v<version> after the publish (emergency-verify), and the stamp lands on dev through a merge-back PR (emergency-land)."
+            echo "- Skipped before publish: the release's own full-matrix CI, the release-state PR merge into dev, the stamp reproduction. The full matrix runs on hotfix/v<version> after the publish (emergency-verify), and the stamp lands on dev through a merge-back PR (land-release-state)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Operator-built darwin artifacts (#13921) replace the hosted macOS legs only for a maintainer on the
@@ -451,6 +462,18 @@ jobs:
           # The pinned source also counts the one run pin-ci dispatched for it (#15094), by run id, never any other dispatch:
           # the parent release's own (exact ref), or in the tagged child the parent's, carried as source_ci_run and checked
           # again here (dispatched by this repository's workflow token, at the source, on a release-ci ref for it).
+          # The ci-platform.yml push runs of a SHA added to a ci.yml runs answer ($2). A repository without ci-platform.yml
+          # (before #10362) adds none, and the ci.yml runs decide alone.
+          platform_runs_with() {
+            local platform
+            if ! platform="$(gh api --method GET "repos/${REPOSITORY}/actions/workflows/ci-platform.yml/runs" \
+              -f event=push -f head_sha="$1" -f per_page=100 2>/dev/null)"; then
+              echo "::notice::No ci-platform.yml runs readable for $1; judging ci.yml runs only." >&2
+              platform='{"workflow_runs":[]}'
+            fi
+            jq -s '{workflow_runs: (.[0].workflow_runs + .[1].workflow_runs)}' <<< "$2$platform"
+          }
+
           wait_for_ci() {
             local sha="$1" event="${2:-}" push_run owned="" owned_status="" owned_conclusion="" unproven_push="" owned_verified=""
             if [ "$event" = "push" ]; then set -- -f "event=push"; else set --; fi
@@ -470,6 +493,11 @@ jobs:
               RUNS="$(retry_gh "Read CI workflow runs" gh api --method GET \
                 "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
                 -f head_sha="$sha" "$@" -f per_page=100)"
+              # A dev push runs ci.yml's Linux legs; its full matrix is the ci-platform.yml run of the same SHA (#10362).
+              # select_green_push reads both workflows as one verdict and judges the platform run when there is one.
+              if [ "$event" = "push" ]; then
+                RUNS="$(platform_runs_with "$sha" "$RUNS")"
+              fi
 
               if [ "$event" = "push" ]; then
                 push_run="$(select_green_push "$sha" <<< "$RUNS")"
@@ -821,6 +849,19 @@ jobs:
             exit 1
           fi
 
+      # A tagged child (prepared_release_sha set) tags and publishes, and none of its writing jobs reads dry_run, so a
+      # hand-dispatched child with dry_run would publish (#16566 security read, N2). Every writing job needs this job.
+      - name: Refuse a dry run of a tagged child
+        id: dry_run_child
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+        run: |
+          if [ "$DRY_RUN" = true ] && [ -n "$PREPARED_RELEASE_SHA" ]; then
+            echo "::error::dry_run cannot be combined with prepared_release_sha: a tagged child tags and publishes. Dry-run the parent (source_sha) instead."
+            exit 1
+          fi
+
       - name: Calculate version
         id: version
         env:
@@ -925,11 +966,11 @@ jobs:
       needs.gate-reuse.result == 'success' &&
       needs.preflight-trust.result == 'success' &&
       needs.release-metadata.result == 'success'
+    timeout-minutes: 60
     permissions:
       contents: write
-      pull-requests: write
     outputs:
-      release_sha: ${{ steps.emergency_push.outputs.release_sha || steps.publish_state_r2.outputs.release_sha || steps.publish_state_r1.outputs.release_sha || steps.publish_state.outputs.release_sha || steps.prepare.outputs.release_sha }}
+      release_sha: ${{ steps.release_branch.outputs.release_sha || steps.prepare.outputs.release_sha }}
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
@@ -1046,48 +1087,43 @@ jobs:
             exit 1
           fi
 
-          # An unpinned retry must include the current base's tree (#7779). For a pin
-          # it is the original parent, not the moving dev tree, that must match.
+          # Every omo release is pinned (#14818): the stamp sits on the pin, never on a moving base.
+          if [ -z "$SOURCE_SHA" ]; then
+            echo "::error::An omo release needs source_sha: a dev commit whose CI is green."
+            exit 1
+          fi
+
+          # A retry reuses the stamp an earlier attempt published, wherever dev has moved since: its release tag or its
+          # release/v<version> branch, accepted only while the pin is its first parent.
           reuse_or_refuse() {
             local candidate="$1" origin_desc="$2"
-            local rev='^{tree}' expected="${BASE_HEAD}^{tree}"
-            if [ -n "$SOURCE_SHA" ]; then
-              rev='^1'
-              expected="$SOURCE_SHA"
-            fi
-            if git merge-base --is-ancestor "$candidate" "$BASE_HEAD" &&
-              [ "$(git rev-parse "${candidate}${rev}")" = "$(git rev-parse "$expected")" ]; then
+            if [ "$(git rev-parse -q --verify "${candidate}^1" || true)" = "$SOURCE_SHA" ]; then
               echo "release_sha=${candidate}" >> "$GITHUB_OUTPUT"
               echo "needs_push=false" >> "$GITHUB_OUTPUT"
               echo "Reusing ${origin_desc} at ${candidate}."
               exit 0
             fi
-            echo "::error::${origin_desc} (${candidate}) is stale or unrelated to origin/${BASE_REF} (${BASE_HEAD}). Bump to an unused version so a fresh release commit is stamped on the current head."
+            echo "::error::${origin_desc} (${candidate}) is not a stamp of ${SOURCE_SHA}. Bump to an unused version."
             exit 1
           }
 
           if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
             reuse_or_refuse "$(git rev-list --max-count=1 "refs/tags/v${VERSION}")" "Release tag v${VERSION}"
           fi
+          for branch in release hotfix; do
+            published="$(git ls-remote origin "refs/heads/${branch}/v${VERSION}" | cut -f1)"
+            if [ -n "$published" ]; then
+              git fetch -q origin "$published"
+              reuse_or_refuse "$published" "${branch}/v${VERSION}"
+            fi
+          done
 
-          RELEASE_SHA="$(git rev-list --no-merges --max-count=1 --grep="^release: v${VERSION}$" "origin/${BASE_REF}" 2>/dev/null || true)"
-          if [ -n "$RELEASE_SHA" ]; then
-            reuse_or_refuse "$RELEASE_SHA" "Release commit for v${VERSION}"
-          fi
-
-          git checkout -B "$RELEASE_BRANCH" "${SOURCE_SHA:-$BASE_HEAD}"
+          git checkout -B "$RELEASE_BRANCH" "$SOURCE_SHA"
 
           CURRENT_VERSION="$(node -p "require('./package.json').version")"
           if [ "$CURRENT_VERSION" = "$VERSION" ]; then
-            if [ -n "$SOURCE_SHA" ]; then
-              echo "::error::The pinned source already carries ${VERSION}; choose an unused version to stamp."
-              exit 1
-            fi
-            RELEASE_SHA="$(git rev-parse HEAD)"
-            echo "release_sha=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
-            echo "needs_push=false" >> "$GITHUB_OUTPUT"
-            echo "origin/${BASE_REF} is already stamped as v${VERSION}: ${RELEASE_SHA}"
-            exit 0
+            echo "::error::The pinned source already carries ${VERSION}; choose an unused version to stamp."
+            exit 1
           fi
 
           # Assemble the changes/unreleased fragments into this release's CHANGELOG section and
@@ -1110,11 +1146,9 @@ jobs:
 
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          if [ -n "$SOURCE_SHA" ]; then
-            # A historical pin may predate the path checker. Use the dispatch workflow's
-            # checker without staging it in the stamp or changing the published tree.
-            git restore --source="$GITHUB_SHA" --worktree -- script/release-state-paths.mjs
-          fi
+          # A historical pin may predate the path checker. Use the dispatch workflow's
+          # checker without staging it in the stamp or changing the published tree.
+          git restore --source="$GITHUB_SHA" --worktree -- script/release-state-paths.mjs
           # The stamp may change only RELEASE_STATE_PATHS: gate-reuse proves an unpinned release's macOS/Windows by its
           # base's push run only for a stamp inside that list (--check-stamp), so a stamp outside it must stop here.
           git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check
@@ -1190,317 +1224,7 @@ jobs:
             exit 1
           fi
 
-      # Pinned releases land their stamp on the CURRENT base (#15513, #14818). The stamp above stays the published source:
-      # the pin plus a proven release stamp (stamp^1 == pin), which the tagged child's gate-reuse admits on the pin's own CI
-      # (`--check-stamp $SOURCE_SHA $PREPARED_RELEASE_SHA`) and verify-exact-pinned-stamp reproduces byte for byte. Its PR,
-      # though, merges into a base that kept moving while the pin's CI ran, and a stamp computed on the pin's tree collides
-      # with every later base edit to a file the stamp regenerates (bundles, lockfiles, manifests): the PR conflicts, or
-      # merges bundles that are stale for the base's inputs and fails their freshness checks. So the PR is headed by a
-      # landing: a merge whose first parent is the current base and whose second parent is the stamp, the shape of the
-      # manual landing #14818 judges. Its regenerated stamp paths are rebuilt on the base by the same stamp procedure
-      # (never resolved by hand) and only the stamp's release notes are merged; a release-notes conflict refuses. The base
-      # thus gains exactly a release stamp (`--check-stamp base landing`), the stamp reaches it as the landing's second
-      # parent, and the published tree never contains base commits the pin's CI did not test: publishing the landing
-      # instead would ship the moving base under a pinned release, so it is never tagged. Generation only, no credential.
-      - name: Land pinned stamp on the current base (generation)
-        id: landing
-        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
-        env:
-          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
-        run: |
-          set -euo pipefail
-
-          BASE_REF="${RELEASE_REF:-dev}"
-          stamp="$(git rev-parse --verify "${STAMP_SHA}^{commit}")"
-          pin="$(git rev-parse "${stamp}^1")"
-          git fetch -q origin "$BASE_REF"
-          base="$(git rev-parse "origin/${BASE_REF}")"
-          work="$(mktemp -d "$RUNNER_TEMP/release-landing.XXXXXXXXXX")"
-          trap 'rm -rf "$work"' EXIT
-          # Node's canonical module path, so the checker's CLI entry point runs. Both files come from the dispatch commit.
-          work="$(cd "$work" && pwd -P)"
-          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$work/release-state-paths.mjs"
-          git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$work/release-state-stamp.sh"
-
-          git checkout -q --force --detach "$base"
-          # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
-          # Exact renames only (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
-          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
-          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
-          # Not -X no-renames: the ort strategy of git 2.43 (ubuntu-24.04) ignores it and still pairs similar files.
-          git merge --no-ff --no-commit -X find-renames=100% "$stamp" > "$work/merge.log" 2>&1 || true
-          if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
-            cat "$work/merge.log"
-            echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
-            exit 1
-          fi
-          # Every regenerated path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt below.
-          git diff --no-renames --name-only -z "$pin" "$stamp" |
-            node "$work/release-state-paths.mjs" --select-regenerated > "$work/regenerated"
-          while IFS= read -r -d '' path; do
-            if git cat-file -e "${base}:${path}" 2> /dev/null; then
-              git checkout -q "$base" -- "$path"
-            else
-              git rm -q --force --ignore-unmatch -- "$path"
-            fi
-          done < "$work/regenerated"
-          unmerged="$(git diff --name-only --diff-filter=U)"
-          if [ -n "$unmerged" ]; then
-            echo "::error::Stamp ${stamp} conflicts with ${BASE_REF} ${base} in release notes it assembled: $(tr '\n' ' ' <<< "$unmerged"). They are never resolved by hand; land the stamp manually (#14818) or re-dispatch."
-            exit 1
-          fi
-
-          # shellcheck source=/dev/null
-          source "$work/release-state-stamp.sh"
-          install_release_dependencies
-          apply_release_stamp
-          git commit -q --no-verify -m "Land release v${VERSION} on ${BASE_REF}" \
-            -m "First parent: ${BASE_REF} ${base}. Second parent: the published release stamp ${stamp} (pinned source ${pin})."
-
-          landing="$(git rev-parse HEAD)"
-          if [ "$(git rev-parse "${landing}^1")" != "$base" ] || [ "$(git rev-parse "${landing}^2")" != "$stamp" ] ||
-            ! node "$work/release-state-paths.mjs" --check-stamp "$base" "$landing" ||
-            ! node "$work/release-state-paths.mjs" --check-versions "$base" "$landing" "$VERSION" "$OMO_AI_VERSION"; then
-            echo "::error::Landing ${landing} is not exactly a release stamp over ${BASE_REF} ${base}; refusing to push it."
-            exit 1
-          fi
-          echo "landing_sha=${landing}" >> "$GITHUB_OUTPUT"
-          echo "landing_base=${base}" >> "$GITHUB_OUTPUT"
-          echo "Landed stamp ${stamp} on ${BASE_REF} ${base} as ${landing}."
-
-      - name: Publish prepared release state
-        id: publish_state
-        if: steps.prepare.outputs.needs_push == 'true' && inputs.emergency_prs == ''
-        # The only credential-bearing step: git push + gh PR operations. It runs
-        # no repo-controlled generation scripts. The PAT is injected into the
-        # git remote URL just for the push and removed immediately after.
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
-          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
-          LANDING_BASE: ${{ steps.landing.outputs.landing_base }}
-          REFRESH_ALLOWED: "true"
-        run: |
-          set -euo pipefail
-
-          BASE_REF="${RELEASE_REF:-dev}"
-
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
-          # HEAD is the pinned landing (detached) or the unpinned stamp; a refresh round force-updates the same branch.
-          git push --force-with-lease origin "HEAD:refs/heads/${RELEASE_BRANCH}"
-          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
-
-          retry_gh() {
-            local description="$1"
-            shift
-            local output=""
-            for api_retry in 1 2 3 4 5; do
-              if output="$("$@" 2>&1)"; then
-                printf '%s' "$output"
-                return 0
-              fi
-              echo "${description}: retry ${api_retry}/5" >&2
-              echo "$output" >&2
-              if [ "$api_retry" != "5" ]; then sleep 5; fi
-            done
-            echo "::error::${description} failed after 5 retries; GitHub API may be down." >&2
-            return 1
-          }
-
-          create_release_pr() {
-            local pr_url=""
-            local recovered_number=""
-            for api_retry in 1 2 3 4 5; do
-              if pr_url="$(gh pr create --base "$BASE_REF" --head "$RELEASE_BRANCH" --title "release: v${VERSION}" --body "Automated release-state PR for v${VERSION}. This must merge before npm publication starts so protected-branch push failures cannot create a half-published release." 2>&1)"; then
-                printf '%s' "${pr_url##*/}"
-                return 0
-              fi
-              echo "Create release-state PR: retry ${api_retry}/5" >&2
-              echo "$pr_url" >&2
-              recovered_number="$(retry_gh "Recover created release-state PR" gh pr list --head "$RELEASE_BRANCH" --base "$BASE_REF" --state open --json number --jq '.[0].number // empty')"
-              if [ -n "$recovered_number" ]; then
-                printf '%s' "$recovered_number"
-                return 0
-              fi
-              if [ "$api_retry" != "5" ]; then sleep 5; fi
-            done
-            echo "::error::Create release-state PR failed after 5 retries." >&2
-            return 1
-          }
-
-          enable_release_auto_merge() {
-            local output=""
-            local enabled=""
-            for api_retry in 1 2 3 4 5; do
-              if output="$(gh pr merge "$PR_NUMBER" --merge --auto --delete-branch=false 2>&1)"; then
-                printf '%s' "$output"
-                return 0
-              fi
-              echo "Enable release-state PR auto-merge: retry ${api_retry}/5" >&2
-              echo "$output" >&2
-              enabled="$(retry_gh "Read release-state PR auto-merge" gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest != null')"
-              if [ "$enabled" = "true" ]; then
-                return 0
-              fi
-              if [ "$api_retry" != "5" ]; then sleep 5; fi
-            done
-            echo "::error::Enable release-state PR auto-merge failed after 5 retries." >&2
-            return 1
-          }
-
-          # Once its PR exists, every failed exit of this step disarms it: auto-merge waits only on the required checks, so an
-          # armed stamp would land a version on the base that nothing published (#15126, 5.1.84's #15124). Best-effort; it
-          # reports one snapshot of the PR (state and auto-merge read together) and never masks the original failure.
-          # Turns auto-merge off and reads the PR back once settled; leaves snapshot, state and armed for the caller.
-          disable_release_auto_merge() {
-            snapshot="" state="" armed=""
-            for api_retry in 1 2 3 4 5; do
-              gh pr merge "$PR_NUMBER" --disable-auto >/dev/null 2>&1 || true
-              snapshot="$(gh pr view "$PR_NUMBER" --json state,autoMergeRequest --jq '"\(.state) \(.autoMergeRequest != null)"' 2>/dev/null)" || snapshot=""
-              read -r state armed <<< "$snapshot" || true
-              if [ -n "$state" ] && { [ "$state" != OPEN ] || [ "$armed" = false ]; }; then break; fi
-              if [ "$api_retry" != "5" ]; then sleep 5; fi
-            done
-          }
-
-          disarm_release_pr() {
-            disable_release_auto_merge
-            case "$state $armed" in
-              "OPEN false") echo "Disabled auto-merge on release-state PR #${PR_NUMBER}; it stays open and unmerged for a maintainer." ;;
-              "CLOSED "*) echo "Release-state PR #${PR_NUMBER} is closed; nothing was merged." ;;
-              "MERGED "*)
-                echo "::error::Release-state PR #${PR_NUMBER} merged into ${BASE_REF} before its auto-merge was disabled: ${BASE_REF} now declares v${VERSION}, which this run did not publish."
-                if [ -n "${SOURCE_SHA:-}" ]; then
-                  echo "::error::Recover by re-dispatching publish.yml with version=${VERSION} and source_sha=${SOURCE_SHA}: it reuses the merged stamp while that stamp is on ${BASE_REF} with ${SOURCE_SHA} as its first parent."
-                else
-                  echo "::error::Recover by re-dispatching publish.yml on ${BASE_REF} with version=${VERSION}: it reuses the merged stamp only while ${BASE_REF}'s tree still equals it; otherwise publish an unused version."
-                fi
-                ;;
-              *) echo "::error::Could not confirm that auto-merge is off on release-state PR #${PR_NUMBER} (last read: '${snapshot:-none}'); disable it by hand before it merges." ;;
-            esac
-          }
-
-          # A pinned landing that went stale while waiting is regenerated, not refused (#15513): the base moved past the
-          # commit the landing was built on, so a conflict or a failing (freshness) check judges the base's new edits, not
-          # the release. The PR is disarmed first, so a stale landing can never merge, and the next round (the following
-          # landing and publish steps) rebuilds the landing on the new base head and re-arms it; the stamp, and so the
-          # published tree, never changes. The job declares a fixed number of rounds and the last one sets
-          # REFRESH_ALLOWED=false, which refuses here instead. Returns 1 when the landing is not stale (the caller
-          # refuses: an unmoved base means the failure is the release's own), 0 when the PR merged while being disarmed
-          # (the caller polls again and verifies that merge), and exits otherwise. Unpinned releases have no landing:
-          # their published tree must equal the merged tree, so they keep refusing on the first stale poll.
-          refresh_stale_landing() {
-            local reason="$1" base_head=""
-            if [ -z "${LANDING_BASE:-}" ]; then return 1; fi
-            if ! base_head="$(retry_gh "Read ${BASE_REF} head" gh api "repos/${GITHUB_REPOSITORY}/branches/${BASE_REF}" --jq '.commit.sha')"; then
-              echo "::error::Could not read the ${BASE_REF} head to judge whether release-state PR #${PR_NUMBER} went stale; refusing to publish npm packages."
-              exit 1
-            fi
-            if [ "$base_head" = "$LANDING_BASE" ]; then return 1; fi
-            if [ "${REFRESH_ALLOWED:-false}" != true ]; then
-              echo "::error::Release-state PR #${PR_NUMBER} ${reason} and went stale again: ${BASE_REF} moved from ${LANDING_BASE} to ${base_head} after the last regeneration this run allows; refusing to publish npm packages. Re-dispatch publish.yml with the same version and source_sha."
-              exit 1
-            fi
-            disable_release_auto_merge
-            case "$state $armed" in
-              "OPEN false") ;;
-              "MERGED "*) return 0 ;;
-              *)
-                echo "::error::Could not disarm release-state PR #${PR_NUMBER} before regenerating it (last read: '${snapshot:-none}'); refusing to publish npm packages."
-                exit 1
-                ;;
-            esac
-            echo "Release-state PR #${PR_NUMBER} ${reason}, and ${BASE_REF} moved from ${LANDING_BASE} to ${base_head}: disarmed it; the next round regenerates its landing on the new head."
-            release_pr_settled=true
-            echo "refresh=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          }
-
-          PR_NUMBER="$(retry_gh "List release-state PR" gh pr list --head "$RELEASE_BRANCH" --base "$BASE_REF" --state open --json number --jq '.[0].number // empty')"
-          if [ -z "$PR_NUMBER" ]; then
-            PR_NUMBER="$(create_release_pr)"
-          fi
-
-          release_pr_settled=false
-          trap 'status=$?; git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git" || true; if [ "$status" != 0 ] && [ "$release_pr_settled" != true ]; then disarm_release_pr; fi; exit "$status"' EXIT
-
-          enable_release_auto_merge
-
-          # 120 polls x 30 s = 60 minutes. The release-state test sets a few, so its timeout case does not run all 120
-          # polls through its gh/jq stubs (over 30 s on Windows Git Bash, #15231).
-          MERGE_WAIT_ATTEMPTS="${RELEASE_STATE_MERGE_WAIT_ATTEMPTS:-120}"
-          if ! [[ "$MERGE_WAIT_ATTEMPTS" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::warning::RELEASE_STATE_MERGE_WAIT_ATTEMPTS='${MERGE_WAIT_ATTEMPTS}' is not a positive integer; waiting the default 120 polls."
-            MERGE_WAIT_ATTEMPTS=120
-          fi
-          for attempt in $(seq 1 "$MERGE_WAIT_ATTEMPTS"); do
-            PR_STATE="$(retry_gh "Read release-state PR state" gh pr view "$PR_NUMBER" --json state --jq '.state')"
-            if [ "$PR_STATE" = "MERGED" ]; then
-              release_pr_settled=true
-              MERGE_SHA="$(retry_gh "Read release-state PR merge SHA" gh pr view "$PR_NUMBER" --json mergeCommit --jq '.mergeCommit.oid')"
-              RELEASE_SHA="$(retry_gh "Read release-state PR source SHA" gh pr view "$PR_NUMBER" --json headRefOid --jq '.headRefOid')"
-              git fetch origin "$MERGE_SHA" "$RELEASE_SHA"
-              if [ -n "$SOURCE_SHA" ]; then
-                # The PR head is this round's landing, whose second parent is the stamp: the stamp is what publishes.
-                if [ "$RELEASE_SHA" != "$(git rev-parse HEAD)" ] ||
-                  [ "$RELEASE_SHA" != "$(git rev-parse "${MERGE_SHA}^2")" ] ||
-                  [ "$(git rev-parse "${RELEASE_SHA}^2")" != "$STAMP_SHA" ]; then
-                  echo "::error::The release-state PR did not merge the generated landing of stamp ${STAMP_SHA}."
-                  exit 1
-                fi
-                RELEASE_SHA="$STAMP_SHA"
-              elif ! git merge-base --is-ancestor "$RELEASE_SHA" "$MERGE_SHA" ||
-                [ "$(git rev-parse "${RELEASE_SHA}^{tree}")" != "$(git rev-parse "${MERGE_SHA}^{tree}")" ]; then
-                echo "::error::Merged release tree differs from its prepared source; refusing publication."
-                exit 1
-              fi
-              echo "release_sha=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
-              echo "Release-state PR #${PR_NUMBER} merged at ${MERGE_SHA}; publishing stamped source ${RELEASE_SHA}"
-              exit 0
-            fi
-
-            # A closed or conflicting stamp PR can never merge, and a conflict also keeps its CI from starting, so stop now
-            # instead of polling it for the whole wait (run 46118333194 polled the conflicting #15385 for 51 min, #15400).
-            # UNKNOWN is GitHub still computing mergeability: keep waiting.
-            if [ "$PR_STATE" = "CLOSED" ]; then
-              echo "::error::Release-state PR #${PR_NUMBER} was closed without merging; refusing to publish npm packages."
-              exit 1
-            fi
-            MERGEABLE="$(retry_gh "Read release-state PR mergeability" gh pr view "$PR_NUMBER" --json mergeable --jq '.mergeable')"
-            if [ "$MERGEABLE" = "CONFLICTING" ]; then
-              if refresh_stale_landing "conflicts with ${BASE_REF}"; then continue; fi
-              echo "::error::Release-state PR #${PR_NUMBER} conflicts with ${BASE_REF}, so it cannot merge and its checks cannot start; refusing to publish npm packages. Re-dispatch publish.yml so it regenerates the stamp on the current ${BASE_REF}."
-              exit 1
-            fi
-
-            FAILURES="$(retry_gh "Read release-state PR checks" gh pr view "$PR_NUMBER" --json statusCheckRollup --jq '[.statusCheckRollup[] | select(.conclusion == "FAILURE" or .conclusion == "CANCELLED" or .conclusion == "TIMED_OUT")] | length')"
-            if [ "$FAILURES" != "0" ]; then
-              if refresh_stale_landing "has failing checks"; then continue; fi
-              echo "::error::Release-state PR #${PR_NUMBER} has failing checks; refusing to publish npm packages."
-              retry_gh "Read failing release-state PR checks" gh pr view "$PR_NUMBER" --json url,statusCheckRollup --jq '{url, statusCheckRollup}' || true
-              exit 1
-            fi
-
-            echo "Waiting for release-state PR #${PR_NUMBER} to merge (attempt ${attempt}/${MERGE_WAIT_ATTEMPTS})"
-            sleep 30
-          done
-
-          echo "::error::Timed out waiting for release-state PR #${PR_NUMBER} to merge; refusing to publish npm packages."
-          exit 1
-
-      # Bounded regeneration (#15513): each round below runs only when the previous publish step found its landing stale
-      # on a moved base, rebuilds the landing on the new base head from the SAME stamp (the published source never
-      # changes), and force-updates the PR. The rounds are separate steps, not a loop inside the publish step, so the
-      # repo-controlled generation never shares a process with the release PAT. Each round runs the script of step
-      # `landing` or `publish_state` exactly as the dispatch commit's publish.yml declares it (read with yq; actionlint
-      # 1.7.x rejects YAML aliases), so there is one copy of each. The last round refuses instead of asking for another
-      # (REFRESH_ALLOWED=false): three landings in total, then a named refusal.
-      # #15779: an emergency stamp publishes from hotfix/v<version> without a release-state PR; its delta is scanned for
-      # secrets first (the picked PRs already passed the hosted scan; this covers the stamp and the tooling copy).
+      # #15779: an emergency stamp's delta is scanned for secrets before it is published.
       - name: Scan the emergency delta for secrets
         if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
         env:
@@ -1521,12 +1245,44 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish the emergency source
-        id: emergency_push
-        if: steps.emergency.outputs.source_sha != '' && steps.prepare.outputs.needs_push == 'true'
+      # The tagged child runs the workflow and helpers of its own tree, which are the pin's. A pin older than #14818 ships an
+      # admission helper that requires the prepared source on dev, so its child would refuse this stamp after the branch and
+      # tag already exist; retrying that child keeps the same code. Run the stamp's own helper with the child's inputs
+      # first, read-only, and refuse here (#16566 review). Runs on dry runs too.
+      - name: Check that the tagged child admits this stamp
+        id: child_admission
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          PIN: ${{ inputs.source_sha }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+        run: |
+          set -euo pipefail
+          helper="$(mktemp "$RUNNER_TEMP/child-admission.XXXXXXXXXX")"
+          if ! git show "${STAMP}:.github/scripts/release-source-admission.sh" > "$helper"; then
+            echo "::error::Pin ${PIN} has no release-source-admission.sh, so its tagged child cannot admit a pinned stamp. Pin a dev commit that includes #16566."
+            exit 1
+          fi
+          if ! (
+            SOURCE_SHA="$PIN" LAZYCODEX_ONLY=false PREPARED_RELEASE_SHA="$STAMP" GITHUB_SHA="$STAMP"
+            # shellcheck source=/dev/null
+            source "$helper"
+            admit_release_source
+          ); then
+            echo "::error::Pin ${PIN} is too old for a pinned release: its tagged child would refuse this stamp (its admission requires the prepared source on dev). Nothing was written. Pin a dev commit that includes #16566."
+            exit 1
+          fi
+          echo "The tagged child of ${STAMP} admits it from pin ${PIN}."
+
+      # The published source is the stamp itself, on its own branch (#14818): release/v<version>, or hotfix/v<version> for
+      # the emergency route. The branch is create-only, so a version maps to one stamp, and the tag pushed next points
+      # there. Nothing here reads or merges into dev: the stamp returns to dev after the release (land-release-state), so a
+      # merge to dev during this run cannot change or stop what publishes. The only credential-bearing step.
+      - name: Publish the release source
+        id: release_branch
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
-          BRANCH: hotfix/v${{ needs.release-metadata.outputs.version }}
+          BRANCH: ${{ inputs.emergency_prs != '' && 'hotfix' || 'release' }}/v${{ needs.release-metadata.outputs.version }}
         run: |
           set -euo pipefail
           stamp="$(git rev-parse HEAD)"
@@ -1539,97 +1295,35 @@ jobs:
           trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
           [ -n "$existing" ] || git push origin "HEAD:refs/heads/${BRANCH}"
           echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
-          echo "Emergency stamp ${stamp} published as ${BRANCH}; no release-state PR before the publish."
+          echo "Release stamp ${stamp} published as ${BRANCH}."
 
-      - name: Land pinned stamp on the moved base, round 2 (generation)
-        id: landing_r1
-        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
+      # A dry run proves the stamp still reaches the dev that moved past its pin: the landing land-release-state runs after a
+      # real release, generated here on the current dev tip and never pushed.
+      - name: Dry run - land the stamp on the current dev (generation)
+        if: inputs.dry_run == true && steps.prepare.outputs.needs_push == 'true'
         env:
           STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
         run: |
           set -euo pipefail
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
+          landing="$(mktemp "$RUNNER_TEMP/landing.XXXXXXXXXX")"
           git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
-          if ! [ -s "$round" ]; then
-            echo "::error::The dispatch commit's publish.yml declares no step landing to repeat."
-            exit 1
-          fi
-          bash "$round"
-
-      - name: Publish refreshed release state, round 2
-        id: publish_state_r1
-        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state.outputs.refresh == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
-          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
-          LANDING_BASE: ${{ steps.landing_r1.outputs.landing_base }}
-          REFRESH_ALLOWED: "true"
-        run: |
-          set -euo pipefail
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
-          if ! [ -s "$round" ]; then
-            echo "::error::The dispatch commit's publish.yml declares no step publish_state to repeat."
-            exit 1
-          fi
-          bash "$round"
-
-      - name: Land pinned stamp on the moved base, round 3 (generation)
-        id: landing_r2
-        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state_r1.outputs.refresh == 'true'
-        env:
-          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
-        run: |
-          set -euo pipefail
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
-          if ! [ -s "$round" ]; then
-            echo "::error::The dispatch commit's publish.yml declares no step landing to repeat."
-            exit 1
-          fi
-          bash "$round"
-
-      - name: Publish refreshed release state, round 3
-        id: publish_state_r2
-        if: steps.prepare.outputs.needs_push == 'true' && steps.publish_state_r1.outputs.refresh == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          RELEASE_BRANCH: ${{ steps.prepare.outputs.release_branch }}
-          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
-          LANDING_BASE: ${{ steps.landing_r2.outputs.landing_base }}
-          REFRESH_ALLOWED: "false"
-        run: |
-          set -euo pipefail
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
-          if ! [ -s "$round" ]; then
-            echo "::error::The dispatch commit's publish.yml declares no step publish_state to repeat."
-            exit 1
-          fi
-          bash "$round"
+            yq '.jobs["land-release-state"].steps[] | select(.id == "landing") | .run' > "$landing"
+          [ -s "$landing" ] || { echo "::error::The dispatch commit's publish.yml declares no landing step."; exit 1; }
+          RELEASE_REF=dev bash "$landing"
+          echo "Dry run: stamp ${STAMP_SHA} of v${VERSION} reproduces and lands on dev $(git rev-parse HEAD^1); nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
         shell: bash
         env:
-          JOB_SUMMARY_TITLE: Release source-state gate
+          JOB_SUMMARY_TITLE: Release source
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Ensures the `release: v${{ needs.release-metadata.outputs.version }}` source-state commit exists on the release branch before npm publish starts.
-            - Creates and auto-merges a release-state PR when source manifests need stamping. A pinned release heads it with a landing of its stamp on the current base, regenerated there and rebuilt when the base moves (at most three landings); the stamp itself is what publishes.
-            - Refuses to publish packages if protected-branch rules or required checks prevent that PR from merging.
-          JOB_SUMMARY_NEXT: If this fails, merge the release-state PR or fix its checks before rerunning publish.
+            - Stamps `release: v${{ needs.release-metadata.outputs.version }}` on the pinned source and publishes it as release/v<version> (hotfix/v<version> for the emergency route), or reuses the stamp an earlier attempt published there.
+            - Never reads, merges into or waits on dev; the stamp lands on dev after the release (land-release-state).
+          JOB_SUMMARY_NEXT: If this fails, read the stamp or proof error above; a branch or tag that holds another stamp needs an unused version.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   verify-exact-pinned-stamp:
@@ -1639,6 +1333,7 @@ jobs:
     if: >-
       always() &&
       inputs.source_sha != '' &&
+      inputs.dry_run != true &&
       needs.prepare-release-state.result == 'success' &&
       needs.release-metadata.result == 'success'
     runs-on: ubuntu-24.04
@@ -1703,6 +1398,7 @@ jobs:
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       inputs.prepared_release_sha == '' &&
+      inputs.dry_run != true &&
       inputs.operator_darwin_artifacts == '' &&
       inputs.operator_darwin_manifest_sha256 == '' &&
       (needs.verify-exact-pinned-stamp.result == 'success' || (inputs.source_sha == '' && needs.verify-exact-pinned-stamp.result == 'skipped')) &&
@@ -1810,6 +1506,11 @@ jobs:
               source "$proof_dir/release-push-proof.sh"
               runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
                 -f event=push -f "head_sha=${RELEASE_SHA}" -f status=success -f per_page=100)"
+              # A dev stamp's full matrix is its ci-platform.yml run (#10362); judged in preference to the Linux-only ci.yml run.
+              if platform="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-platform.yml/runs" \
+                -f event=push -f "head_sha=${RELEASE_SHA}" -f per_page=100 2>/dev/null)"; then
+                runs="$(jq -s '{workflow_runs: (.[0].workflow_runs + .[1].workflow_runs)}' <<< "$runs$platform")"
+              fi
               push_run="$(select_green_push "$RELEASE_SHA" <<< "$runs")"
               if [ -z "$push_run" ]; then
                 echo "::error::No exact push CI for release stamp ${RELEASE_SHA}; refusing to tag or dispatch."
@@ -2201,11 +1902,8 @@ jobs:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
           NPM_CONFIG_PROVENANCE: true
         run: |
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Publish lazycodex-ai
         if: inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -2228,11 +1926,8 @@ jobs:
 
           node script/verify-npm-payload.mjs
 
-          if [ -n "$DIST_TAG" ]; then
-            npm publish --ignore-scripts --access public --provenance --tag "$DIST_TAG" --loglevel verbose
-          else
-            npm publish --ignore-scripts --access public --provenance --tag latest --loglevel verbose
-          fi
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Strip token auth before omo-ai publish
         if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
@@ -2250,7 +1945,9 @@ jobs:
         working-directory: packages/omo-native
         env:
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
-        run: npm publish --ignore-scripts --access public --provenance --tag "$OMO_AI_DIST_TAG"
+        run: |
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "$OMO_AI_DIST_TAG"
 
       - name: Restore package.json after lazycodex-ai publish attempt
         if: always() && inputs.publish_lazycodex == true && steps.check-lazycodex.outputs.skip != 'true'
@@ -2353,7 +2050,9 @@ jobs:
         env:
           DIST_TAG: ${{ needs.release-metadata.outputs.dist_tag }}
           NPM_CONFIG_PROVENANCE: true
-        run: npm publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
+        run: |
+          source "$GITHUB_WORKSPACE/.github/scripts/release-npm-publish.sh"
+          release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Write job summary
         if: always()
@@ -3383,25 +3082,25 @@ jobs:
           JOB_SUMMARY_NEXT: Investigate the failing registry probe; the release itself already exists.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # #15779: after an emergency release, its stamp lands on dev through the same landing the pinned route uses: a merge
-  # whose first parent is dev and whose second parent is the published stamp, regenerated stamp paths rebuilt on dev,
-  # opened as the release-state PR with auto-merge armed (the dispatch commit's own landing and publish_state scripts,
-  # read with yq like the refresh rounds). It runs after the release and never blocks or fails what was published; a
-  # failure files an issue so the landing is finished by hand (#14818).
-  emergency-land:
+  # The stamp returns to dev after the release (#14818), as an ordinary pull request nothing waits on: a merge whose first
+  # parent is the current dev tip and whose second parent is the published stamp. The stamp's regenerated paths are rebuilt
+  # on dev by the same stamp procedure (never resolved by hand) and only its release notes are merged; a release-notes
+  # conflict refuses. dev thus gains exactly a release stamp (`--check-stamp dev landing`) while the published tree never
+  # contains dev commits the pin's CI did not test. It runs after the release, for the pinned and the emergency route
+  # alike, and never blocks or fails what was published; a failure files an issue so the landing is finished by hand.
+  land-release-state:
     needs: [release-metadata, release]
     if: >-
       always() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       inputs.prepared_release_sha != '' &&
-      inputs.emergency_prs != '' &&
+      inputs.lazycodex_only != true &&
       needs.release.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    # The checkout and the push use GH_PAT; this job's GITHUB_TOKEN writes nothing (landing-alert files the issue).
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
     env:
       RELEASE_REF: dev
     steps:
@@ -3419,7 +3118,8 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Land the emergency stamp on dev (generation)
+      # Generation only, no credential. The tooling is the published stamp's own (this run's GITHUB_SHA).
+      - name: Land the published stamp on the current dev (generation)
         id: landing
         env:
           STAMP_SHA: ${{ inputs.prepared_release_sha }}
@@ -3429,55 +3129,141 @@ jobs:
           set -euo pipefail
           git config --global user.email "code.yeon.gyu@gmail.com"
           git config --global user.name "YeonGyu-Kim"
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "landing") | .run' > "$round"
-          [ -s "$round" ] || { echo "::error::The dispatch commit's publish.yml declares no step landing."; exit 1; }
-          bash "$round"
 
-      - name: Open and merge the merge-back pull request
+          BASE_REF="${RELEASE_REF:-dev}"
+          stamp="$(git rev-parse --verify "${STAMP_SHA}^{commit}")"
+          pin="$(git rev-parse "${stamp}^1")"
+          git fetch -q origin "$BASE_REF"
+          base="$(git rev-parse "origin/${BASE_REF}")"
+          work="$(mktemp -d "$RUNNER_TEMP/release-landing.XXXXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          # Node's canonical module path, so the checker's CLI entry point runs. Both files come from the dispatch commit.
+          work="$(cd "$work" && pwd -P)"
+          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$work/release-state-paths.mjs"
+          git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$work/release-state-stamp.sh"
+
+          git checkout -q --force --detach "$base"
+          # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
+          # Exact renames only (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
+          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
+          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
+          # Not -X no-renames: the ort strategy of git 2.43 (ubuntu-24.04) ignores it and still pairs similar files.
+          git merge --no-ff --no-commit -X find-renames=100% "$stamp" > "$work/merge.log" 2>&1 || true
+          if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
+            cat "$work/merge.log"
+            echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
+            exit 1
+          fi
+          # Every regenerated path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt below.
+          git diff --no-renames --name-only -z "$pin" "$stamp" |
+            node "$work/release-state-paths.mjs" --select-regenerated > "$work/regenerated"
+          while IFS= read -r -d '' path; do
+            if git cat-file -e "${base}:${path}" 2> /dev/null; then
+              git checkout -q "$base" -- "$path"
+            else
+              git rm -q --force --ignore-unmatch -- "$path"
+            fi
+          done < "$work/regenerated"
+          unmerged="$(git diff --name-only --diff-filter=U)"
+          if [ -n "$unmerged" ]; then
+            echo "::error::Stamp ${stamp} conflicts with ${BASE_REF} ${base} in release notes it assembled: $(tr '\n' ' ' <<< "$unmerged"). They are never resolved by hand; land the stamp manually (#14818) or re-dispatch."
+            exit 1
+          fi
+
+          # shellcheck source=/dev/null
+          source "$work/release-state-stamp.sh"
+          install_release_dependencies
+          apply_release_stamp
+          git commit -q --no-verify -m "Land release v${VERSION} on ${BASE_REF}" \
+            -m "First parent: ${BASE_REF} ${base}. Second parent: the published release stamp ${stamp} (pinned source ${pin})."
+
+          landing="$(git rev-parse HEAD)"
+          if [ "$(git rev-parse "${landing}^1")" != "$base" ] || [ "$(git rev-parse "${landing}^2")" != "$stamp" ] ||
+            ! node "$work/release-state-paths.mjs" --check-stamp "$base" "$landing" ||
+            ! node "$work/release-state-paths.mjs" --check-versions "$base" "$landing" "$VERSION" "$OMO_AI_VERSION"; then
+            echo "::error::Landing ${landing} is not exactly a release stamp over ${BASE_REF} ${base}; refusing to push it."
+            exit 1
+          fi
+          echo "landing_sha=${landing}" >> "$GITHUB_OUTPUT"
+          echo "landing_base=${base}" >> "$GITHUB_OUTPUT"
+          echo "Landed stamp ${stamp} on ${BASE_REF} ${base} as ${landing}."
+
+      # The release-state PR keeps the shape ci.yml recognises (script/release-pr-marker.ts): branch
+      # release/v<version>-source-state, title `release: v<version>`, body opening `Automated release-state PR for v<version>.`
+      - name: Open the release-state pull request
+        id: open_landing
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
-          RELEASE_BRANCH: release/v${{ needs.release-metadata.outputs.version }}-source-state
-          STAMP_SHA: ${{ inputs.prepared_release_sha }}
-          LANDING_BASE: ${{ steps.landing.outputs.landing_base }}
-          REFRESH_ALLOWED: "false"
+          LANDING_SHA: ${{ steps.landing.outputs.landing_sha }}
         run: |
           set -euo pipefail
-          round="$(mktemp "$RUNNER_TEMP/release-round.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["prepare-release-state"].steps[] | select(.id == "publish_state") | .run' > "$round"
-          [ -s "$round" ] || { echo "::error::The dispatch commit's publish.yml declares no step publish_state."; exit 1; }
-          # The landing's second parent is the stamp, whose first parent is the emergency source: the pinned shape the
-          # step verifies after the merge (SOURCE_SHA set means "judge the landing").
-          SOURCE_SHA="$(git rev-parse "${STAMP_SHA}^1")" bash "$round"
-
-      - name: File an issue when the merge-back did not land
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          INCIDENT: ${{ inputs.emergency_incident }}
-        run: |
-          gh issue create --title "Emergency v${VERSION}: merge-back to dev did not land" --body "v${VERSION} was published by the emergency route (incident: ${INCIDENT}), but its stamp did not land on dev: ${RUN_URL}
-
-          Land it by hand: merge hotfix/v${VERSION} into dev with the stamp's regenerated paths rebuilt on dev (#14818). Until then dev still declares the previous version, so the next release must pick a version above v${VERSION}."
-
-  # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
-  # publish. A red run files an issue naming it; the published release is judged there, never blocked.
+          branch="release/v${VERSION}-source-state"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
+          git push --force origin "${LANDING_SHA}:refs/heads/${branch}"
+          number="$(gh pr list --head "$branch" --base dev --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            gh pr create --base dev --head "$branch" --title "release: v${VERSION}" \
+              --body "Automated release-state PR for v${VERSION}. v${VERSION} is already published from tag v${VERSION}; this lands its stamp on dev, regenerated on the current dev tip. Nothing waits on it."
+            number="$(gh pr list --head "$branch" --base dev --state open --json number --jq '.[0].number')"
+          fi
+          gh pr merge "$number" --merge --auto --delete-branch=false
+          echo "Release-state PR #${number} lands v${VERSION} on dev with auto-merge armed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
         shell: bash
         env:
-          JOB_SUMMARY_TITLE: Emergency merge-back to dev
+          JOB_SUMMARY_TITLE: Release-state landing on dev
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Lands the published emergency stamp on dev as the release-state PR (the pinned-release landing) and arms auto-merge; never gates the published release.
+            - Rebuilds the published stamp on the current dev tip and opens the release-state PR with auto-merge armed; never gates the published release.
           JOB_SUMMARY_NEXT: "If this failed, the issue it filed names the run; land the stamp by hand (#14818)."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
+  # publish. A red run files an issue naming it; the published release is judged there, never blocked.
+  # Every end of land-release-state other than success (a failed step, a timeout, a cancelled run) files one issue
+  # (#16566 security read, N3/N4): until the stamp lands, dev does not contain master, so the next pinned release is
+  # refused at admission. Nothing waits on this job; it only reports.
+  landing-alert:
+    needs: [release-metadata, land-release-state]
+    if: always() && (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: File an issue when the stamp did not reach dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RESULT: ${{ needs.land-release-state.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "v${VERSION} is published (tag v${VERSION}), but its stamp did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
+
+          Until it lands, dev does not contain master (the v${VERSION} tag), so every later pinned release is refused at admission. Land it by hand (docs/reference/release-process.md, 'Landing a release by hand'): rerun land-release-state, or merge the tag into dev with the stamp's regenerated paths rebuilt on dev (#14818)."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release-state landing alert
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Files one issue when land-release-state ends without success (failed, timed out or cancelled), because the next pinned release is refused until the stamp lands on dev.
+          JOB_SUMMARY_NEXT: Land the stamp by hand as the issue says, then dispatch the next release.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   emergency-verify:
@@ -3495,6 +3281,16 @@ jobs:
       contents: read
       issues: write
     steps:
+      # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
+      # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
       - name: Run the full matrix on the published source
         id: matrix
         env:

@@ -9,13 +9,20 @@ on:
   # publish.yml dispatches CI on a release-ci/<sha>-<run>-<attempt> ref at a pinned release source, so the release owns a run that no
   # later dev merge can cancel while it is pending (#15094). A dispatched run runs every leg.
   workflow_dispatch:
+  # ci-platform.yml calls this workflow on the newest dev commit with platform_run, so macOS and Windows judge dev
+  # without a full matrix per commit (#10362).
+  workflow_call:
+    inputs:
+      platform_run:
+        type: boolean
+        default: false
 
 concurrency:
-  # Queue refs are unique per group, so unrelated groups never cancel each other. One group per ref: a push to
-  # master/dev is never cancelled, so the running dev run always finishes (the baseline PR failures are judged
-  # against), and GitHub keeps only the newest pending push run, so at most two dev runs exist at a time. PR runs
-  # still cancel their superseded run on the same ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
+  # so a per-ref group cancelled every dev push that was still queued when the next merge landed. Each push now has
+  # its own group, runs to a verdict and gives auto-revert a judged head per commit. PR runs share one group per ref
+  # and still cancel their superseded run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
@@ -65,7 +72,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -76,9 +83,11 @@ jobs:
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runner of the heavy Linux jobs: GitHub-hosted for every event. This repository is public; only its publish
-      # workflows may use InstaBox runners (#15898).
-      linux_runner: ${{ '"ubuntu-26.04"' }}
+      # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
+      # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
+      # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
+      linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,6 +99,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+          PLATFORM_RUN: ${{ inputs.platform_run == true }}
         run: |
           set -euo pipefail
 
@@ -106,6 +116,8 @@ jobs:
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
           MODE_JSON="$(node script/ci-fast-path.mjs \
             --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" \
+            --platform-run "$PLATFORM_RUN" \
             --message "$HEAD_COMMIT_MESSAGE" \
             --diff-available "$DIFF_AVAILABLE" \
             --merge-parents "$MERGE_PARENTS" \
@@ -148,7 +160,7 @@ jobs:
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for every push and dispatch; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
           JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -611,7 +623,7 @@ jobs:
   macos-combined-1:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -701,7 +713,7 @@ jobs:
   macos-combined-2:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 64
@@ -769,7 +781,7 @@ jobs:
   macos-combined-3:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 42
@@ -2149,7 +2161,8 @@ jobs:
       github.ref == 'refs/heads/dev' &&
       needs.ci-mode.outputs.generated_release_push == 'false' &&
       needs.ci-mode.outputs.web_only == 'false' &&
-      needs.ci-mode.outputs.run_heavy == 'true'
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true'
     permissions:
       contents: write
     steps:

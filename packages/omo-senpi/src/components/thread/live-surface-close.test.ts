@@ -95,7 +95,7 @@ describe("thread_close on this device's host: the session ends for every client 
 
   test("#given a session that already left the host #when it is closed #then nothing was live and nothing is mutated", async () => {
     await withContractHost({ auth: true, attachRefusal: "unknown_session" }, async (host) => {
-      expect(await close(host)).toBe("not_live")
+      expect(await close(host)).toBe("already_closed")
       expect(host.mutations).toEqual([])
     })
   })
