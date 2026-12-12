@@ -58,7 +58,8 @@ control socket misses the 1.5-second probe, a heartbeat less than 15 seconds old
 socket keeps the thread `live` and `running`. In that case, or when the terminal explicitly reports it is busy,
 `thread_read` returns persisted messages with `source: "session_jsonl"`, `source_incomplete: true` and
 `reason: "host_busy"`. A timeout without that proof reports `reason: "host_not_answering"`.
-The file can lag the live turn. Tail reads scan at most 1 MiB and honor the requested limit and byte budget.
+The file can lag the live turn. Tail reads scan at most 1 MiB and use the usual limit and byte budget.
+A file cursor continues on the same revision after recovery with `reason: "file_cursor"`.
 Terminals started before this change need a restart to publish heartbeats.
 
 `omo thread` does not create or resume sessions: session lifecycle belongs to the engine's host

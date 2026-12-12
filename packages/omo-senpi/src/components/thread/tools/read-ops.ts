@@ -1,4 +1,4 @@
-import type { ThreadReadInput, ThreadState, ThreadToolResult } from "../contracts"
+import type { ThreadFileReadReason, ThreadReadInput, ThreadState, ThreadToolResult } from "../contracts"
 import type { listCandidates } from "../remote/lazy-ops"
 import { largeTranscript, transcriptTooLarge } from "../local-read-failure"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
@@ -146,10 +146,10 @@ export async function readDegraded(
 /** Reuse the bounded file windows. Legacy forward pages load the whole file and need the same guard as get_messages. */
 export async function readSessionFile(
   threadId: string,
-  title: string | undefined,
+  title: string | null | undefined,
   path: string,
   value: ThreadReadInput,
-  reason?: "host_busy" | "host_not_answering" | "file_cursor",
+  reason?: ThreadFileReadReason,
   errorNote?: string,
 ): Promise<ThreadToolResult> {
   if (reason !== undefined) {

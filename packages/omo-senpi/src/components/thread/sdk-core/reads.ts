@@ -4,6 +4,7 @@ import { addressReads } from "./resolution"
 import { targetSession } from "../tools/internals"
 import { liveReadResult, liveItems, readDegraded, readSessionFile, listResult, withBacklog } from "../tools/read-ops"
 import {
+  type ThreadFileReadReason,
   type ThreadReadInput,
   type ThreadToolResult,
   type ThreadWaitOutcome,
@@ -145,7 +146,7 @@ export async function readThread(
   if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
   const { wait_ms: _zero, ...now } = value
   const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
-  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
+  return read.kind === "ok" && "items" in read ? { ...read, wait: NOT_WAITED } : read
 }
 
 async function readLocated(
@@ -209,9 +210,9 @@ async function readLive(
     }
   }
   const path = local?.endpoint_kind === "tui" ? local.sessionPath : undefined
-  const fallback = async (reason: "host_busy" | "host_not_answering" | "file_cursor", file: string) => {
+  const fallback = async (reason: ThreadFileReadReason, file: string) => {
     const read = await readSessionFile(control.thread_id, control.title, file, value, reason)
-    return read.kind === "ok" && wait !== undefined ? { ...read, wait } : read
+    return read.kind === "ok" && "items" in read && wait !== undefined ? { ...read, wait } : read
   }
   // Discovery already spent the socket budget. A fresh heartbeat proves ownership, not access to live messages.
   if (path && local?.busyTurn && wait === undefined) return fallback("host_busy", path)

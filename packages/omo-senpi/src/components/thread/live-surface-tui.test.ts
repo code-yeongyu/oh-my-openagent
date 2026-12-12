@@ -623,7 +623,9 @@ describe("thread tools over a terminal (tui) endpoint", () => {
       truncated: true,
     })
     if (first.kind !== "ok" || !("next_cursor" in first) || !first.next_cursor) throw new Error("missing file cursor")
+    session.readError = ""
     expect(await read(first.next_cursor)).toMatchObject({
+      reason: "file_cursor",
       source: "session_jsonl",
       items: [{ content: '"earlier"' }],
       truncated: false,
