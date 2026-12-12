@@ -133,14 +133,14 @@ describe("agent clicks and card", () => {
   })
 
   test("#given a category this panel never heard of #when the card is built #then it passes through verbatim", () => {
-    // given omo split `deep` into `deep-low` / `deep-high` after this panel shipped. The column
+    // given a category name invented after this panel shipped. The column
     // keeps `category` as an opaque string exactly so a vocabulary change upstream is not a code
     // change here; this pins that, because the tempting "fix" is a lookup table that would have to
     // be edited for every new category and would blank the row for the ones it missed.
-    const texts = buildAgentCardRows({ ...child, category: "deep-high" }, 60_000).map((row) => row.text)
+    const texts = buildAgentCardRows({ ...child, category: "future-lane" }, 60_000).map((row) => row.text)
 
     // then
-    expect(texts.some((text) => text.startsWith("category") && text.includes("deep-high"))).toBe(true)
+    expect(texts.some((text) => text.startsWith("category") && text.includes("future-lane"))).toBe(true)
   })
 
   test("#given a child with a category and a model #when the card is built #then the model sits right after the category", () => {
