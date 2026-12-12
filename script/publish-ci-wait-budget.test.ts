@@ -21,7 +21,7 @@ const STEP = "Require successful CI for prepared release source"
 const SCRIPTS = new URL("../.github/scripts/", import.meta.url).pathname
 const MINUTE = 60
 const START = 1765484348
-const TEST_TIMEOUT_MS = 60_000
+const SPAWN_TIMEOUT_MS = 4_500
 
 interface Workflow {
   readonly jobs: Record<string, { readonly steps: Array<{ name?: string; run?: string }> }>
@@ -49,13 +49,13 @@ function sourcedHelpers(): string {
     .join("\n")
 }
 
-// CLOCK holds the fake epoch; `sleep N` advances it. GREEN_DURATIONS: one wall time in seconds per recent green run,
+// CLOCK holds the fake epoch; `sleep N` advances it by N x SLEEP_SCALE, so a 15 s poll is 5 simulated minutes. GREEN_DURATIONS: one wall time in seconds per recent green run,
 // both timestamps derived from one epoch; HISTORY=unreadable fails that listing. ci.yml run 48868093135 (the stamp's)
 // or, on the push path, push run 111 and ci-platform.yml run 222 at SHA: each in_progress until CI_DONE_AT, run 111 is
 // already green. Pending jobs: one per running run, plus one finished job that must never be named.
 const STUBS = [
   'date() { if [ "${1:-}" = +%s ]; then cat "$CLOCK"; else command date "$@"; fi; }',
-  'sleep() { echo $(( $(cat "$CLOCK") + ${1%%.*} )) > "$CLOCK"; }',
+  'sleep() { echo $(( $(cat "$CLOCK") + ${1%%.*} * SLEEP_SCALE )) > "$CLOCK"; }',
   'iso() { command date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }',
   'running() { [ "$(cat "$CLOCK")" -lt "$CI_DONE_AT" ]; }',
   'state() { if running; then echo \'"status":"in_progress","conclusion":null\'; else echo \'"status":"completed","conclusion":"success"\'; fi; }',
@@ -105,10 +105,11 @@ function runGate(gate: Gate): { status: number; output: string } {
   writeFileSync(script, `${STUBS}${sourcedHelpers()}\n${proof}${gateFunctions()}\n${gate.call}\n`)
   const result = spawnSync("bash", ["-eo", "pipefail", script], {
     encoding: "utf8",
-    timeout: TEST_TIMEOUT_MS - 1_000,
+    timeout: SPAWN_TIMEOUT_MS,
     env: {
       ...process.env,
       CLOCK: join(root, "clock"),
+      SLEEP_SCALE: "20",
       CI_DONE_AT: String(START + (gate.ciDoneAfter ?? 10 * 24 * 60 * MINUTE)),
       GREEN_DURATIONS: (gate.greenDurations ?? []).join(" "),
       HISTORY: gate.history ?? "",
@@ -135,66 +136,50 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml gate wait budget (#16603)", ()
     for (const dir of scratch.splice(0)) removeTreeSync(dir, { maxRetries: 10, retryDelay: 200 })
   })
 
-  test(
-    "#given 5.1.107's stamp CI took 69 minutes and recent green runs took 62-75 #when the gate waits #then it waits their p90 plus half and outlasts the run",
-    () => {
-      // given: the gate started 16m46s into the stamp CI (20:39:08Z); that CI went green at 21:31:42Z
-      const greenDurations = [62, 64, 66, 67, 68, 69, 70, 71, 72, 75].map((m) => m * MINUTE)
+  test("#given 5.1.107's stamp CI took 69 minutes and recent green runs took 62-75 #when the gate waits #then it waits their p90 plus half and outlasts the run", () => {
+    // given: the gate started 16m46s into the stamp CI (20:39:08Z); that CI went green at 21:31:42Z
+    const greenDurations = [62, 64, 66, 67, 68, 69, 70, 71, 72, 75].map((m) => m * MINUTE)
 
-      // when
-      const result = runGate({ call: 'wait_for_ci "$SHA"', ciDoneAfter: 52 * MINUTE + 34, greenDurations })
+    // when
+    const result = runGate({ call: 'wait_for_ci "$SHA"', ciDoneAfter: 52 * MINUTE + 34, greenDurations })
 
-      // then: p90 of those ten runs is 72 minutes, so the gate waits 108
-      expect(result.output).toContain("Waiting up to 108 minutes for successful CI")
-      expect(result.status, result.output).toBe(0)
-      expect(result.output).toContain("CI workflow run 48868093135 succeeded")
-    },
-    TEST_TIMEOUT_MS,
-  )
+    // then: p90 of those ten runs is 72 minutes, so the gate waits 108
+    expect(result.output).toContain("Waiting up to 108 minutes for successful CI")
+    expect(result.status, result.output).toBe(0)
+    expect(result.output).toContain("CI workflow run 48868093135 succeeded")
+  })
 
   test.each([
     ["recent green runs were short", { greenDurations: [20 * MINUTE, 25 * MINUTE] }, 90],
     ["recent green runs were very long", { greenDurations: [200 * MINUTE, 210 * MINUTE] }, 240],
     ["the run history cannot be read", { history: "unreadable" as const }, 240],
     ["no green run is on record", { greenDurations: [] }, 240],
-  ] as const)(
-    "#given %s #then the budget is %d minutes",
-    (_name, gate, minutes) => {
-      expect(budgetMinutes(gate)).toBe(minutes)
-    },
-    TEST_TIMEOUT_MS,
-  )
+  ] as const)("#given %s #then the budget is %d minutes", (_name, gate, minutes) => {
+    expect(budgetMinutes(gate)).toBe(minutes)
+  })
 
-  test(
-    "#given the stamp CI never finishes #when the gate gives up #then it names the pending run and its unfinished jobs",
-    () => {
-      // when
-      const result = runGate({ call: 'wait_for_ci "$SHA"', greenDurations: [20 * MINUTE] })
+  test("#given the stamp CI never finishes #when the gate gives up #then it names the pending run and its unfinished jobs", () => {
+    // when
+    const result = runGate({ call: 'wait_for_ci "$SHA"', greenDurations: [20 * MINUTE] })
 
-      // then
-      expect(result.status).not.toBe(0)
-      expect(result.output).toContain("Timed out waiting for successful CI")
-      expect(result.output).toContain("48868093135")
-      expect(result.output).toContain("test (macos-latest, 1/2)")
-      expect(result.output).not.toContain("senpi-eq")
-    },
-    TEST_TIMEOUT_MS,
-  )
+    // then
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain("Timed out waiting for successful CI")
+    expect(result.output).toContain("48868093135")
+    expect(result.output).toContain("test (macos-latest, 1/2)")
+    expect(result.output).not.toContain("senpi-eq")
+  })
 
-  test(
-    "#given a green ci.yml push run and a ci-platform.yml run that never finishes #when the push gate gives up #then it names the platform run and its unfinished jobs",
-    () => {
-      // when
-      const result = runGate({ call: 'wait_for_ci "$SHA" push', path: "push", greenDurations: [20 * MINUTE] })
+  test("#given a green ci.yml push run and a ci-platform.yml run that never finishes #when the push gate gives up #then it names the platform run and its unfinished jobs", () => {
+    // when
+    const result = runGate({ call: 'wait_for_ci "$SHA" push', path: "push", greenDurations: [20 * MINUTE] })
 
-      // then
-      expect(result.status).not.toBe(0)
-      expect(result.output).toContain("Timed out waiting for successful CI")
-      expect(result.output).toContain("CI run 222")
-      expect(result.output).toContain("platform / test (windows-latest, 2/2)")
-      expect(result.output).not.toContain("platform / senpi-eq")
-      expect(result.output).not.toContain("No CI run at")
-    },
-    TEST_TIMEOUT_MS,
-  )
+    // then
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain("Timed out waiting for successful CI")
+    expect(result.output).toContain("CI run 222")
+    expect(result.output).toContain("platform / test (windows-latest, 2/2)")
+    expect(result.output).not.toContain("platform / senpi-eq")
+    expect(result.output).not.toContain("No CI run at")
+  })
 })
