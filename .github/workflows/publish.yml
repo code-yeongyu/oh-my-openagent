@@ -3213,6 +3213,14 @@ jobs:
     permissions:
       issues: write
     steps:
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
       - name: File an issue when the stamp did not reach dev
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
