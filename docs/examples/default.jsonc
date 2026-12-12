@@ -26,7 +26,7 @@
     "writing": { "model": "anthropic/claude-opus-5-5", "reasoning": "low" },
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
     "architect": { "model": "anthropic/claude-fable-5-2", "reasoning": "xhigh" },
-    "deep": { "model": "openai/gpt-6.2-astra", "reasoning": "medium" },
-    "ultrabrain": { "model": "openai/gpt-6.2-astra", "reasoning": "max" },
+    "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
+    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
   },
 }
