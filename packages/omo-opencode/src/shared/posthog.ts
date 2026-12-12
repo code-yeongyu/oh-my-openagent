@@ -1,6 +1,6 @@
 import { isTelemetrySwitchedOffInUserConfig } from "@oh-my-opencode/omo-config-core"
+import { createDailyActiveCollectorTransport } from "@oh-my-opencode/telemetry-core/otlp"
 import {
-  createDefaultPostHogTransport,
   createTelemetryClient,
   getDefaultTelemetryOsProvider,
   getTelemetryInstallDistinctId,
@@ -10,7 +10,6 @@ import type {
   TelemetryDiagnosticInput,
   TelemetryEnv,
   TelemetryOsProvider,
-  TelemetryProductConfig,
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
 import { getPostHogActivityCaptureState, getPostHogActivityStateDir } from "./posthog-activity-state"
@@ -30,8 +29,21 @@ function resolveOsProvider(): TelemetryOsProvider {
   return osProviderOverride ?? getDefaultTelemetryOsProvider()
 }
 
-function resolveTransportFactory(): TelemetryTransportFactory {
-  return transportFactoryOverride ?? createDefaultPostHogTransport
+/** The collector is the only destination (#15976): the daily-active ping goes to t.omo.dev, never to PostHog. */
+function collectorTransportFactory(env: TelemetryEnv): TelemetryTransportFactory {
+  return () =>
+    createDailyActiveCollectorTransport({
+      product: "omo-opencode",
+      event: "omo_daily_active",
+      productEnvPrefix: "OMO",
+      root: getPostHogActivityStateDir(),
+      env,
+      diagnostics: logTelemetryDiagnostic,
+    })
+}
+
+function resolveTransportFactory(env: TelemetryEnv): TelemetryTransportFactory {
+  return transportFactoryOverride ?? collectorTransportFactory(env)
 }
 
 /** @internal test-only */
@@ -74,10 +86,6 @@ export type PostHogClient = {
 type CreatePostHogOptions = {
   readonly configEnabled?: boolean
 }
-
-// Plugin load queues one event and flushes it explicitly. With the core default flushAt of 1,
-// capture() starts a background flush whose failure posthog-node prints via console.error into the TUI.
-const PLUGIN_TRANSPORT_OPTIONS = { flushAt: 20 }
 
 type RecordPluginTelemetryInput = {
   readonly configEnabled?: boolean
@@ -129,31 +137,20 @@ function logTelemetryDiagnostic(input: TelemetryDiagnosticInput): void {
   })
 }
 
-function createProductConfig(source: PostHogSource): TelemetryProductConfig {
-  const product = createOpencodeTelemetryProductConfig()
-  if (source !== "plugin") {
-    return product
-  }
-
-  return {
-    ...product,
-    transportOptions: { ...product.transportOptions, ...PLUGIN_TRANSPORT_OPTIONS },
-  }
-}
-
 function createPostHogClient(source: PostHogSource, options: CreatePostHogOptions = {}): PostHogClient {
   const env = process.env
   if (shouldDisablePostHog(env, options.configEnabled)) {
     return NO_OP_POSTHOG
   }
 
+  const telemetryEnv = createCoreCompatibleTelemetryEnv(env)
   const client = createTelemetryClient({
     diagnostics: logTelemetryDiagnostic,
-    env: createCoreCompatibleTelemetryEnv(env),
+    env: telemetryEnv,
     osProvider: resolveOsProvider(),
-    product: createProductConfig(source),
+    product: createOpencodeTelemetryProductConfig(),
     source,
-    transportFactory: resolveTransportFactory(),
+    transportFactory: resolveTransportFactory(telemetryEnv),
   })
 
   if (!client.enabled) {

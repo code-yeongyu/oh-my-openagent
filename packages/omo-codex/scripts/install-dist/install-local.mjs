@@ -1,5 +1,39 @@
 #!/usr/bin/env node
-// omo-codex-install:077fba9de3d54f9e073aa33683967da874dc5fac02917cce8215206957d3d702:e4066edd58398b0b4c9e98b8593c619c9a8eb0046237f94faca6b5f7068430ac
+// omo-codex-install:897ab34138bcd97df6f2c1933ebaf3972e0ebd239f9bf44a3e5af14f8056082e:51dba58b8212a90f82727f2a9c425b0f2e5e319d965d5673fd7e00f2ea78353d
+import { createRequire } from "node:module";
+var __create = Object.create;
+var __getProtoOf = Object.getPrototypeOf;
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+function __accessProp(key) {
+  return this[key];
+}
+var __toESMCache_node;
+var __toESMCache_esm;
+var __toESM = (mod, isNodeMode, target) => {
+  var canCache = mod != null && typeof mod === "object";
+  if (canCache) {
+    var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
+    var cached = cache.get(mod);
+    if (cached)
+      return cached;
+  }
+  target = mod != null ? __create(__getProtoOf(mod)) : {};
+  const to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
+  if (mod && typeof mod === "object" || typeof mod === "function") {
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: true
+        });
+  }
+  if (canCache)
+    cache.set(mod, to);
+  return to;
+};
+var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -11,6 +45,7 @@ var __esm = (fn, res, err) => () => {
     throw err[0];
   return res;
 };
+var __require = /* @__PURE__ */ createRequire(import.meta.url);
 
 // packages/telemetry-core/src/constants.ts
 var DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com", DEFAULT_POSTHOG_API_KEY = "phc_CFJhj5HyvA62QPhvyaUCtaq23aUfznnijg5VaaGkNk74", UNCONFIGURED_POSTHOG_API_KEY = "phc_REPLACE_ME_OMO_NATIVE";
@@ -69,8 +104,22 @@ var init_env = __esm(() => {
 });
 
 // packages/telemetry-core/src/otlp-config.ts
+function resolveOtlpEndpoint(env, configured) {
+  const override = env["OMO_TELEMETRY_ENDPOINT"]?.trim();
+  const base = override !== undefined && override.length > 0 ? override : configured ?? DEFAULT_OTLP_ENDPOINT;
+  return base.replace(/\/+$/, "");
+}
+function isOtlpTelemetryEnabled(input) {
+  if (input.env["OTEL_SDK_DISABLED"]?.trim().toLowerCase() === "true")
+    return false;
+  return !shouldDisableTelemetry({ env: input.env, productEnvPrefix: input.productEnvPrefix });
+}
+function isWireAttributeKey(key) {
+  return !RESOURCE_OR_RELAY_KEYS.has(key) && !key.startsWith("$");
+}
 var DEFAULT_OTLP_ENDPOINT = "https://t.omo.dev", RESOURCE_OR_RELAY_KEYS;
 var init_otlp_config = __esm(() => {
+  init_env();
   RESOURCE_OR_RELAY_KEYS = new Set([
     "$os",
     "$os_version",
@@ -5134,15 +5183,15 @@ var _installedErrorProtos, initializer2 = (inst, issues) => {
   if (_installedErrorProtos.has(proto))
     return;
   _installedErrorProtos.add(proto);
-  _lazyMethod(proto, "format", (self) => (mapper) => formatError(self, mapper));
-  _lazyMethod(proto, "flatten", (self) => (mapper) => flattenError(self, mapper));
-  _lazyMethod(proto, "addIssue", (self) => (issue) => {
-    self.issues.push(issue);
-    self.message = JSON.stringify(self.issues, jsonStringifyReplacer, 2);
+  _lazyMethod(proto, "format", (self2) => (mapper) => formatError(self2, mapper));
+  _lazyMethod(proto, "flatten", (self2) => (mapper) => flattenError(self2, mapper));
+  _lazyMethod(proto, "addIssue", (self2) => (issue) => {
+    self2.issues.push(issue);
+    self2.message = JSON.stringify(self2.issues, jsonStringifyReplacer, 2);
   });
-  _lazyMethod(proto, "addIssues", (self) => (issues) => {
-    self.issues.push(...issues);
-    self.message = JSON.stringify(self.issues, jsonStringifyReplacer, 2);
+  _lazyMethod(proto, "addIssues", (self2) => (issues) => {
+    self2.issues.push(...issues);
+    self2.message = JSON.stringify(self2.issues, jsonStringifyReplacer, 2);
   });
   Object.defineProperty(proto, "isEmpty", {
     configurable: true,
@@ -5882,7 +5931,7 @@ var init_schemas2 = __esm(() => {
     $ZodObjectJIT.init(inst, def);
     ZodType.init(inst, def);
     inst._zod.processJSONSchema = (ctx, json, params) => objectProcessor(inst, ctx, json, params);
-    installLazyProp(inst, "shape", (self) => self._zod.def.shape, false);
+    installLazyProp(inst, "shape", (self2) => self2._zod.def.shape, false);
   }, {
     keyof() {
       return _enum(Object.keys(this._zod.def.shape));
@@ -14150,12 +14199,12 @@ class PostHogMetrics {
   drainWindow() {
     if (this._series.size === 0)
       return null;
-    const window = this._series;
+    const window2 = this._series;
     this._series = new Map;
     this._seriesCapWarned = false;
     this._typeByName = new Map;
     this._typeCollisionWarned = new Set;
-    return this._buildPayload(window);
+    return this._buildPayload(window2);
   }
   reset() {
     this._generation++;
@@ -14285,13 +14334,13 @@ class PostHogMetrics {
     this._flushTimer.clear();
     if (this._series.size === 0)
       return;
-    const window = this._series;
+    const window2 = this._series;
     this._series = new Map;
     this._seriesCapWarned = false;
     this._typeByName = new Map;
     this._typeCollisionWarned = new Set;
     const generation = this._generation;
-    const outcome = await this._instance._sendMetricsBatch(this._buildPayload(window));
+    const outcome = await this._instance._sendMetricsBatch(this._buildPayload(window2));
     if (generation !== this._generation)
       return;
     this._retryAfter.record(outcome);
@@ -14308,7 +14357,7 @@ class PostHogMetrics {
       case "ok":
         return;
       case "retry-later":
-        this._mergeWindowBack(window);
+        this._mergeWindowBack(window2);
         this._flushTimer.armNoEarlierThan(this._nextFlushDelay());
         return;
       case "too-large":
@@ -14319,13 +14368,13 @@ class PostHogMetrics {
         return;
     }
   }
-  _buildPayload(window) {
-    return buildOtlpMetricsPayload(this._buildMetrics(window), buildMetricsResourceAttributes(this._config, this._instance.getLibraryId(), this._instance.getLibraryVersion()), this._instance.getLibraryId(), this._instance.getLibraryVersion());
+  _buildPayload(window2) {
+    return buildOtlpMetricsPayload(this._buildMetrics(window2), buildMetricsResourceAttributes(this._config, this._instance.getLibraryId(), this._instance.getLibraryVersion()), this._instance.getLibraryId(), this._instance.getLibraryVersion());
   }
-  _buildMetrics(window) {
+  _buildMetrics(window2) {
     const nowNano = msToUnixNano(Date.now());
     const byMetric = new Map;
-    for (const state of window.values()) {
+    for (const state of window2.values()) {
       const metricKey = seriesKey(state.type, state.name, state.unit, undefined);
       let metric = byMetric.get(metricKey);
       if (!metric) {
@@ -14386,8 +14435,8 @@ class PostHogMetrics {
     }
     return Array.from(byMetric.values());
   }
-  _mergeWindowBack(window) {
-    for (const [key, old] of window) {
+  _mergeWindowBack(window2) {
+    for (const [key, old] of window2) {
       const current = this._series.get(key);
       if (!current) {
         if (this._admitNewSeries())
@@ -19369,9 +19418,13 @@ var init_posthog_client = __esm(() => {
 var init_record_daily_active = () => {};
 
 // packages/telemetry-core/src/turn-trace-bridge.ts
-var REGISTRY;
+function isTraceparent(value) {
+  return typeof value === "string" && TRACEPARENT.test(value);
+}
+var REGISTRY, TRACEPARENT;
 var init_turn_trace_bridge = __esm(() => {
   REGISTRY = Symbol.for("omo.telemetry.turn-traceparent.v1");
+  TRACEPARENT = /^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$/u;
 });
 
 // packages/telemetry-core/src/index.ts
@@ -19443,8 +19496,6 @@ function getProductVersion() {
 function createCodexTelemetryProductConfig(packageVersion = getProductVersion(), additionalProperties) {
   const product = {
     cacheDirName: CACHE_DIR_NAME,
-    defaultApiKey: DEFAULT_POSTHOG_API_KEY,
-    defaultHost: DEFAULT_POSTHOG_HOST,
     eventName: EVENT_NAME,
     packageName: PACKAGE_NAME,
     packageVersion,
@@ -19462,7 +19513,6 @@ function createCodexTelemetryProductConfig(packageVersion = getProductVersion(),
 }
 var PRODUCT_NAME = "omo-codex", PACKAGE_NAME = "@oh-my-opencode/omo-codex", CACHE_DIR_NAME = "omo-codex", EVENT_NAME = "omo_codex_daily_active", PRODUCT_ENV_PREFIX = "OMO_CODEX";
 var init_product_identity = __esm(() => {
-  init_src2();
   init_package();
 });
 
@@ -19519,6 +19569,10672 @@ var init_posthog_activity_state = __esm(() => {
   init_diagnostics2();
 });
 
+// packages/telemetry-core/src/otlp-ingest-key.ts
+import { randomBytes as randomBytes2 } from "node:crypto";
+import { chmodSync, mkdirSync as mkdirSync7, readFileSync as readFileSync7, renameSync as renameSync3, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname13, join as join42 } from "node:path";
+function cachePath(root, product) {
+  return join42(root, product, "otlp-ingest-key.json");
+}
+function validKey(key, hash, product) {
+  return typeof key === "string" && key.startsWith(`v1.${product}.${hash}.`) && new RegExp(`^v1\\.${product}\\.[a-f0-9]{64}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$`, "u").test(key);
+}
+function readCache(path) {
+  try {
+    const value = JSON.parse(readFileSync7(path, "utf8"));
+    return typeof value === "object" && value !== null ? value : {};
+  } catch {
+    return {};
+  }
+}
+function writeCache(path, value) {
+  mkdirSync7(dirname13(path), { recursive: true, mode: 448 });
+  const temporary = `${path}.${process.pid}.${randomBytes2(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync4(temporary, JSON.stringify(value), { mode: 384, flag: "wx" });
+    renameSync3(temporary, path);
+  } finally {
+    rmSync3(temporary, { force: true });
+  }
+}
+async function resolveInstallIngestKey(input) {
+  const now = input.now ?? Date.now;
+  const path = cachePath(input.root, input.product);
+  if (!/^[a-f0-9]{64}$/u.test(input.hash))
+    return REFUSED;
+  let endpoint;
+  try {
+    const base = new URL(resolveOtlpEndpoint(input.env));
+    endpoint = `${base.origin}${base.pathname.replace(/\/+$/u, "")}`;
+  } catch {
+    return REFUSED;
+  }
+  let entry = keys.get(path);
+  if (entry === undefined) {
+    if (now() < (retries.get(path)?.at ?? 0))
+      return PENDING;
+    const pending = register(input, path, endpoint, now);
+    entry = { endpoint, pending };
+    keys.set(path, entry);
+    pending.then((result) => settle2(path, entry, result, now));
+  }
+  if (entry.endpoint !== endpoint)
+    return REFUSED;
+  const result = await entry.pending;
+  return result.kind === "key" && !validKey(result.key, input.hash, input.product) ? REFUSED : result;
+}
+function settle2(path, entry, result, now) {
+  if (result.kind !== "pending") {
+    retries.delete(path);
+    return;
+  }
+  if (keys.get(path) === entry)
+    keys.delete(path);
+  const previous = retries.get(path)?.delayMs;
+  const delayMs = previous === undefined ? DEFAULT_BACKOFF_MS : Math.min(previous * 2, MAX_RETRY_BACKOFF_MS);
+  retries.set(path, { at: now() + delayMs, delayMs });
+}
+async function register(input, path, endpoint, now) {
+  try {
+    const cached = readCache(path);
+    if (cached.endpoint === endpoint) {
+      if (validKey(cached.key, input.hash, input.product)) {
+        chmodSync(path, 384);
+        return { kind: "key", key: cached.key };
+      }
+      if (typeof cached.notBefore === "number" && cached.notBefore > now())
+        return PENDING;
+    }
+    if (!input.consent())
+      return PENDING;
+    const response = await fetch(`${endpoint}/v1/register`, {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ product: input.product, install_hash: input.hash }),
+      signal: AbortSignal.timeout(REGISTRATION_TIMEOUT_MS)
+    });
+    if (!input.consent())
+      return PENDING;
+    if (response.status === 429 || response.status === 503) {
+      writeCache(path, { endpoint, notBefore: notBeforeOf(response.headers.get("retry-after"), now()) });
+      return PENDING;
+    }
+    if (response.status >= 500)
+      return PENDING;
+    if (response.status !== 200)
+      return REFUSED;
+    const value = await response.json();
+    if (typeof value !== "object" || value === null || !("key" in value) || !validKey(value.key, input.hash, input.product))
+      return REFUSED;
+    if (!input.consent())
+      return PENDING;
+    writeCache(path, { endpoint, key: value.key });
+    return { kind: "key", key: value.key };
+  } catch {
+    return PENDING;
+  }
+}
+function notBeforeOf(retryAfter, now) {
+  const seconds = retryAfter === null || retryAfter.trim() === "" ? NaN : Number(retryAfter);
+  const at = Number.isFinite(seconds) ? now + seconds * 1000 : Date.parse(retryAfter ?? "");
+  return Math.min(now + MAX_BACKOFF_MS, Math.max(now + DEFAULT_BACKOFF_MS, Number.isFinite(at) ? at : 0));
+}
+function invalidateInstallIngestKey(root, product, key) {
+  const path = cachePath(root, product);
+  keys.set(path, { endpoint: "", pending: Promise.resolve(REFUSED) });
+  retries.delete(path);
+  try {
+    if (readCache(path).key === key)
+      rmSync3(path, { force: true });
+  } catch {
+    return;
+  }
+}
+var PENDING, REFUSED, keys, retries, REGISTRATION_TIMEOUT_MS = 1e4, DEFAULT_BACKOFF_MS = 60000, MAX_RETRY_BACKOFF_MS, MAX_BACKOFF_MS;
+var init_otlp_ingest_key = __esm(() => {
+  init_otlp_config();
+  PENDING = { kind: "pending" };
+  REFUSED = { kind: "refused" };
+  keys = new Map;
+  retries = new Map;
+  MAX_RETRY_BACKOFF_MS = 30 * 60 * 1000;
+  MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
+});
+
+// packages/telemetry-core/src/otlp-gate.ts
+function isOtlpTransportAllowed(input) {
+  if (!isOtlpTelemetryEnabled({ env: input.env ?? process.env, productEnvPrefix: input.productEnvPrefix }))
+    return false;
+  return safeConsent(input)();
+}
+function safeConsent(input) {
+  const consent = input.consent;
+  if (consent === undefined)
+    return () => true;
+  return () => {
+    try {
+      return consent();
+    } catch (error) {
+      input.diagnostics?.({
+        event: "telemetry_consent_failed",
+        source: input.source ?? "otlp",
+        error,
+        errorKind: error instanceof Error ? "error" : "non_error"
+      });
+      return false;
+    }
+  };
+}
+var init_otlp_gate = __esm(() => {
+  init_otlp_config();
+});
+
+// packages/telemetry-core/src/otlp-pid-alive.ts
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
+// packages/telemetry-core/src/otlp-spool-names.ts
+function signalOf(value) {
+  return value === "traces" ? "traces" : "logs";
+}
+function parseSpoolName(name) {
+  const active = ACTIVE.exec(name);
+  if (active !== null) {
+    return { kind: "active", name, signal: signalOf(active[1]), pid: Number(active[2]), bootId: active[3] ?? "" };
+  }
+  const owner = OWNER.exec(name);
+  if (owner !== null) {
+    return { kind: "owner", name, signal: signalOf(owner[1]), pid: Number(owner[2]), bootId: owner[3] ?? "" };
+  }
+  const batch = BATCH.exec(name);
+  if (batch !== null)
+    return { kind: "batch", name, signal: signalOf(batch[1]), batchId: batch[2] ?? "" };
+  const sending = SENDING.exec(name);
+  if (sending !== null) {
+    return {
+      kind: "sending",
+      name,
+      signal: signalOf(sending[1]),
+      batchId: sending[2] ?? "",
+      claimer: sending[3] ?? "",
+      leaseExpiresMs: Number(sending[4])
+    };
+  }
+  if (name.endsWith(LOCK_SUFFIX)) {
+    const target = name.slice(0, -LOCK_SUFFIX.length);
+    const kind = parseSpoolName(target).kind;
+    if (kind !== "other" && kind !== "lock")
+      return { kind: "lock", name, target };
+  }
+  return { kind: "other", name };
+}
+var QUARANTINE_DIR = "quarantine", ACTIVE, OWNER, BATCH, SENDING, LOCK_SUFFIX = ".lock", isSpoolFileName = (name) => parseSpoolName(name).kind !== "other", activeName = (signal, pid, bootId) => `active-${signal}-${pid}-${bootId}.otlp`, ownersDir = (spoolDir) => `${spoolDir}.owners`, ownerName = (signal, pid, bootId) => `owner-${signal}-${pid}-${bootId}`, batchName = (signal, batchId) => `batch-${signal}-${batchId}.otlp`, sendingName = (signal, batchId, bootId, leaseExpiresMs) => `batch-${signal}-${batchId}.sending-${bootId}-${leaseExpiresMs}`, lockName = (target) => `${target}${LOCK_SUFFIX}`;
+var init_otlp_spool_names = __esm(() => {
+  ACTIVE = /^active-(logs|traces)-([0-9]+)-([0-9a-f]{32})\.otlp$/;
+  OWNER = /^owner-(logs|traces)-([0-9]+)-([0-9a-f]{32})$/;
+  BATCH = /^batch-(logs|traces)-([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12})\.otlp$/;
+  SENDING = /^batch-(logs|traces)-([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12})\.sending-([0-9a-f]{32})-([0-9]+)$/;
+});
+
+// packages/telemetry-core/src/otlp-spool-purge.ts
+import { lstatSync as lstatSync3, readdirSync as readdirSync3, realpathSync as realpathSync3, rmdirSync, unlinkSync as unlinkSync3 } from "node:fs";
+import { isAbsolute as isAbsolute9, join as join43, relative as relative6 } from "node:path";
+function purgeOnOptOut(input) {
+  const source = input.source ?? "otlp";
+  try {
+    if (purgeSpool(input.spoolDir, input.spoolRoot, purgeReport(input.diagnostics, source)) === "refused") {
+      input.diagnostics?.({ event: "telemetry_spool_purge_refused", source });
+    }
+  } catch (error) {
+    input.diagnostics?.({
+      event: "telemetry_spool_sweep_failed",
+      source,
+      error,
+      errorKind: error instanceof Error ? "error" : "non_error"
+    });
+  }
+}
+function errorCode(error) {
+  return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : undefined;
+}
+function hasCode(error, codes) {
+  const code = errorCode(error);
+  return code !== undefined && codes.includes(code);
+}
+function ownerCheck(ownerOf) {
+  return (path, stat) => typeof process.getuid !== "function" || (ownerOf ? ownerOf(path, stat.uid) : stat.uid) === process.getuid();
+}
+function realDirectory(path, owned) {
+  try {
+    const stat = lstatSync3(path);
+    return stat.isDirectory() && !stat.isSymbolicLink() && owned(path, stat) ? "dir" : "other";
+  } catch (error) {
+    if (hasCode(error, ["ENOENT"]))
+      return "missing";
+    throw error;
+  }
+}
+function isStrictlyInside(root, dir) {
+  let realRoot;
+  try {
+    realRoot = realpathSync3(root);
+  } catch (error) {
+    if (hasCode(error, ["ENOENT", "ENOTDIR"]))
+      return false;
+    throw error;
+  }
+  const rel = relative6(realRoot, realpathSync3(dir));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute9(rel);
+}
+function lstatOrGone(path) {
+  try {
+    return lstatSync3(path);
+  } catch (error) {
+    if (hasCode(error, ["ENOENT"]))
+      return "gone";
+    throw error;
+  }
+}
+function checkEntry(path, owned) {
+  const stat = lstatOrGone(path);
+  if (stat === "gone")
+    return "gone";
+  if (stat.isSymbolicLink())
+    return "symlink";
+  if (stat.isDirectory())
+    return "directory";
+  if (!stat.isFile())
+    return "other";
+  return owned(path, stat) ? stat : "foreign_owner";
+}
+function afterFailedUnlink(path, checked) {
+  const now = lstatOrGone(path);
+  if (now === "gone")
+    return "gone";
+  return now.isFile() && now.dev === checked.dev && now.ino === checked.ino ? "same" : "swapped";
+}
+function unlinkChecked(path, checked, sweep) {
+  try {
+    sweep.unlink(path);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT")
+      return;
+    if (code === undefined || !DENIED_OR_SWAPPED.includes(code))
+      throw error;
+    const state = afterFailedUnlink(path, checked);
+    if (state === "swapped")
+      sweep.report.onSkipped("other");
+    if (state !== "same")
+      return;
+    sweep.failed += 1;
+    sweep.report.onFailed(code);
+  }
+}
+function unlinkOwned(dir, names, sweep) {
+  for (const name of names) {
+    if (!isSpoolFileName(name))
+      continue;
+    const path = join43(dir, name);
+    const checked = checkEntry(path, sweep.owned);
+    if (checked === "gone")
+      continue;
+    if (typeof checked === "string")
+      sweep.report.onSkipped(checked);
+    else
+      unlinkChecked(path, checked, sweep);
+  }
+}
+function removeIfEmpty(dir) {
+  try {
+    rmdirSync(dir);
+  } catch (error) {
+    if (!hasCode(error, ["ENOENT", "ENOTEMPTY", "EEXIST"]))
+      throw error;
+  }
+}
+function purgeSpool(dir, root, report, seams = {}) {
+  const owned = ownerCheck(seams.ownerOf);
+  const kind = realDirectory(dir, owned);
+  if (kind === "missing")
+    return "absent";
+  if (kind === "other" || !isStrictlyInside(root, dir))
+    return "refused";
+  const quarantine = join43(dir, QUARANTINE_DIR);
+  if (realDirectory(quarantine, owned) === "other")
+    return "refused";
+  const sweep = { owned, unlink: seams.unlink ?? unlinkSync3, report, failed: 0 };
+  unlinkOwned(dir, readdirSync3(dir), sweep);
+  try {
+    unlinkOwned(quarantine, readdirSync3(quarantine), sweep);
+  } catch (error) {
+    if (!hasCode(error, ["ENOENT"]))
+      throw error;
+  }
+  removeIfEmpty(quarantine);
+  removeIfEmpty(dir);
+  return sweep.failed > 0 ? "incomplete" : "purged";
+}
+function purgeReport(diagnostics, source) {
+  return {
+    onSkipped: (entryKind) => diagnostics?.({ event: "telemetry_spool_purge_skipped", source, entryKind }),
+    onFailed: (errorCode) => diagnostics?.({ event: "telemetry_spool_purge_failed", source, errorCode })
+  };
+}
+var DENIED_OR_SWAPPED;
+var init_otlp_spool_purge = __esm(() => {
+  init_otlp_spool_names();
+  DENIED_OR_SWAPPED = ["EPERM", "EACCES", "EBUSY", "EISDIR", "ENOTDIR"];
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/version.js
+var require_version = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.VERSION = undefined;
+  exports.VERSION = "1.9.1";
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/internal/semver.js
+var require_semver = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.isCompatible = exports._makeCompatibilityCheck = undefined;
+  var version_1 = require_version();
+  var re = /^(\d+)\.(\d+)\.(\d+)(-(.+))?$/;
+  function _makeCompatibilityCheck(ownVersion) {
+    const acceptedVersions = new Set([ownVersion]);
+    const rejectedVersions = new Set;
+    const myVersionMatch = ownVersion.match(re);
+    if (!myVersionMatch) {
+      return () => false;
+    }
+    const ownVersionParsed = {
+      major: +myVersionMatch[1],
+      minor: +myVersionMatch[2],
+      patch: +myVersionMatch[3],
+      prerelease: myVersionMatch[4]
+    };
+    if (ownVersionParsed.prerelease != null) {
+      return function isExactmatch(globalVersion) {
+        return globalVersion === ownVersion;
+      };
+    }
+    function _reject(v) {
+      rejectedVersions.add(v);
+      return false;
+    }
+    function _accept(v) {
+      acceptedVersions.add(v);
+      return true;
+    }
+    return function isCompatible(globalVersion) {
+      if (acceptedVersions.has(globalVersion)) {
+        return true;
+      }
+      if (rejectedVersions.has(globalVersion)) {
+        return false;
+      }
+      const globalVersionMatch = globalVersion.match(re);
+      if (!globalVersionMatch) {
+        return _reject(globalVersion);
+      }
+      const globalVersionParsed = {
+        major: +globalVersionMatch[1],
+        minor: +globalVersionMatch[2],
+        patch: +globalVersionMatch[3],
+        prerelease: globalVersionMatch[4]
+      };
+      if (globalVersionParsed.prerelease != null) {
+        return _reject(globalVersion);
+      }
+      if (ownVersionParsed.major !== globalVersionParsed.major) {
+        return _reject(globalVersion);
+      }
+      if (ownVersionParsed.major === 0) {
+        if (ownVersionParsed.minor === globalVersionParsed.minor && ownVersionParsed.patch <= globalVersionParsed.patch) {
+          return _accept(globalVersion);
+        }
+        return _reject(globalVersion);
+      }
+      if (ownVersionParsed.minor <= globalVersionParsed.minor) {
+        return _accept(globalVersion);
+      }
+      return _reject(globalVersion);
+    };
+  }
+  exports._makeCompatibilityCheck = _makeCompatibilityCheck;
+  exports.isCompatible = _makeCompatibilityCheck(version_1.VERSION);
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/internal/global-utils.js
+var require_global_utils = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.unregisterGlobal = exports.getGlobal = exports.registerGlobal = undefined;
+  var version_1 = require_version();
+  var semver_1 = require_semver();
+  var major = version_1.VERSION.split(".")[0];
+  var GLOBAL_OPENTELEMETRY_API_KEY = Symbol.for(`opentelemetry.js.api.${major}`);
+  var _global = typeof globalThis === "object" ? globalThis : typeof self === "object" ? self : typeof window === "object" ? window : typeof global === "object" ? global : {};
+  function registerGlobal(type, instance, diag, allowOverride = false) {
+    var _a;
+    const api = _global[GLOBAL_OPENTELEMETRY_API_KEY] = (_a = _global[GLOBAL_OPENTELEMETRY_API_KEY]) !== null && _a !== undefined ? _a : {
+      version: version_1.VERSION
+    };
+    if (!allowOverride && api[type]) {
+      const err = new Error(`@opentelemetry/api: Attempted duplicate registration of API: ${type}`);
+      diag.error(err.stack || err.message);
+      return false;
+    }
+    if (api.version !== version_1.VERSION) {
+      const err = new Error(`@opentelemetry/api: Registration of version v${api.version} for ${type} does not match previously registered API v${version_1.VERSION}`);
+      diag.error(err.stack || err.message);
+      return false;
+    }
+    api[type] = instance;
+    diag.debug(`@opentelemetry/api: Registered a global for ${type} v${version_1.VERSION}.`);
+    return true;
+  }
+  exports.registerGlobal = registerGlobal;
+  function getGlobal(type) {
+    var _a, _b;
+    const globalVersion = (_a = _global[GLOBAL_OPENTELEMETRY_API_KEY]) === null || _a === undefined ? undefined : _a.version;
+    if (!globalVersion || !(0, semver_1.isCompatible)(globalVersion)) {
+      return;
+    }
+    return (_b = _global[GLOBAL_OPENTELEMETRY_API_KEY]) === null || _b === undefined ? undefined : _b[type];
+  }
+  exports.getGlobal = getGlobal;
+  function unregisterGlobal(type, diag) {
+    diag.debug(`@opentelemetry/api: Unregistering a global for ${type} v${version_1.VERSION}.`);
+    const api = _global[GLOBAL_OPENTELEMETRY_API_KEY];
+    if (api) {
+      delete api[type];
+    }
+  }
+  exports.unregisterGlobal = unregisterGlobal;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/diag/ComponentLogger.js
+var require_ComponentLogger = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.DiagComponentLogger = undefined;
+  var global_utils_1 = require_global_utils();
+
+  class DiagComponentLogger {
+    constructor(props) {
+      this._namespace = props.namespace || "DiagComponentLogger";
+    }
+    debug(...args) {
+      return logProxy("debug", this._namespace, args);
+    }
+    error(...args) {
+      return logProxy("error", this._namespace, args);
+    }
+    info(...args) {
+      return logProxy("info", this._namespace, args);
+    }
+    warn(...args) {
+      return logProxy("warn", this._namespace, args);
+    }
+    verbose(...args) {
+      return logProxy("verbose", this._namespace, args);
+    }
+  }
+  exports.DiagComponentLogger = DiagComponentLogger;
+  function logProxy(funcName, namespace, args) {
+    const logger = (0, global_utils_1.getGlobal)("diag");
+    if (!logger) {
+      return;
+    }
+    return logger[funcName](namespace, ...args);
+  }
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/diag/types.js
+var require_types = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.DiagLogLevel = undefined;
+  var DiagLogLevel;
+  (function(DiagLogLevel) {
+    DiagLogLevel[DiagLogLevel["NONE"] = 0] = "NONE";
+    DiagLogLevel[DiagLogLevel["ERROR"] = 30] = "ERROR";
+    DiagLogLevel[DiagLogLevel["WARN"] = 50] = "WARN";
+    DiagLogLevel[DiagLogLevel["INFO"] = 60] = "INFO";
+    DiagLogLevel[DiagLogLevel["DEBUG"] = 70] = "DEBUG";
+    DiagLogLevel[DiagLogLevel["VERBOSE"] = 80] = "VERBOSE";
+    DiagLogLevel[DiagLogLevel["ALL"] = 9999] = "ALL";
+  })(DiagLogLevel = exports.DiagLogLevel || (exports.DiagLogLevel = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/diag/internal/logLevelLogger.js
+var require_logLevelLogger = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.createLogLevelDiagLogger = undefined;
+  var types_1 = require_types();
+  function createLogLevelDiagLogger(maxLevel, logger) {
+    if (maxLevel < types_1.DiagLogLevel.NONE) {
+      maxLevel = types_1.DiagLogLevel.NONE;
+    } else if (maxLevel > types_1.DiagLogLevel.ALL) {
+      maxLevel = types_1.DiagLogLevel.ALL;
+    }
+    logger = logger || {};
+    function _filterFunc(funcName, theLevel) {
+      const theFunc = logger[funcName];
+      if (typeof theFunc === "function" && maxLevel >= theLevel) {
+        return theFunc.bind(logger);
+      }
+      return function() {};
+    }
+    return {
+      error: _filterFunc("error", types_1.DiagLogLevel.ERROR),
+      warn: _filterFunc("warn", types_1.DiagLogLevel.WARN),
+      info: _filterFunc("info", types_1.DiagLogLevel.INFO),
+      debug: _filterFunc("debug", types_1.DiagLogLevel.DEBUG),
+      verbose: _filterFunc("verbose", types_1.DiagLogLevel.VERBOSE)
+    };
+  }
+  exports.createLogLevelDiagLogger = createLogLevelDiagLogger;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/api/diag.js
+var require_diag = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.DiagAPI = undefined;
+  var ComponentLogger_1 = require_ComponentLogger();
+  var logLevelLogger_1 = require_logLevelLogger();
+  var types_1 = require_types();
+  var global_utils_1 = require_global_utils();
+  var API_NAME = "diag";
+
+  class DiagAPI {
+    static instance() {
+      if (!this._instance) {
+        this._instance = new DiagAPI;
+      }
+      return this._instance;
+    }
+    constructor() {
+      function _logProxy(funcName) {
+        return function(...args) {
+          const logger = (0, global_utils_1.getGlobal)("diag");
+          if (!logger)
+            return;
+          return logger[funcName](...args);
+        };
+      }
+      const self2 = this;
+      const setLogger = (logger, optionsOrLogLevel = { logLevel: types_1.DiagLogLevel.INFO }) => {
+        var _a, _b, _c;
+        if (logger === self2) {
+          const err = new Error("Cannot use diag as the logger for itself. Please use a DiagLogger implementation like ConsoleDiagLogger or a custom implementation");
+          self2.error((_a = err.stack) !== null && _a !== undefined ? _a : err.message);
+          return false;
+        }
+        if (typeof optionsOrLogLevel === "number") {
+          optionsOrLogLevel = {
+            logLevel: optionsOrLogLevel
+          };
+        }
+        const oldLogger = (0, global_utils_1.getGlobal)("diag");
+        const newLogger = (0, logLevelLogger_1.createLogLevelDiagLogger)((_b = optionsOrLogLevel.logLevel) !== null && _b !== undefined ? _b : types_1.DiagLogLevel.INFO, logger);
+        if (oldLogger && !optionsOrLogLevel.suppressOverrideMessage) {
+          const stack = (_c = new Error().stack) !== null && _c !== undefined ? _c : "<failed to generate stacktrace>";
+          oldLogger.warn(`Current logger will be overwritten from ${stack}`);
+          newLogger.warn(`Current logger will overwrite one already registered from ${stack}`);
+        }
+        return (0, global_utils_1.registerGlobal)("diag", newLogger, self2, true);
+      };
+      self2.setLogger = setLogger;
+      self2.disable = () => {
+        (0, global_utils_1.unregisterGlobal)(API_NAME, self2);
+      };
+      self2.createComponentLogger = (options) => {
+        return new ComponentLogger_1.DiagComponentLogger(options);
+      };
+      self2.verbose = _logProxy("verbose");
+      self2.debug = _logProxy("debug");
+      self2.info = _logProxy("info");
+      self2.warn = _logProxy("warn");
+      self2.error = _logProxy("error");
+    }
+  }
+  exports.DiagAPI = DiagAPI;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/baggage/internal/baggage-impl.js
+var require_baggage_impl = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.BaggageImpl = undefined;
+
+  class BaggageImpl {
+    constructor(entries) {
+      this._entries = entries ? new Map(entries) : new Map;
+    }
+    getEntry(key) {
+      const entry = this._entries.get(key);
+      if (!entry) {
+        return;
+      }
+      return Object.assign({}, entry);
+    }
+    getAllEntries() {
+      return Array.from(this._entries.entries());
+    }
+    setEntry(key, entry) {
+      const newBaggage = new BaggageImpl(this._entries);
+      newBaggage._entries.set(key, entry);
+      return newBaggage;
+    }
+    removeEntry(key) {
+      const newBaggage = new BaggageImpl(this._entries);
+      newBaggage._entries.delete(key);
+      return newBaggage;
+    }
+    removeEntries(...keys) {
+      const newBaggage = new BaggageImpl(this._entries);
+      for (const key of keys) {
+        newBaggage._entries.delete(key);
+      }
+      return newBaggage;
+    }
+    clear() {
+      return new BaggageImpl;
+    }
+  }
+  exports.BaggageImpl = BaggageImpl;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/baggage/internal/symbol.js
+var require_symbol = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.baggageEntryMetadataSymbol = undefined;
+  exports.baggageEntryMetadataSymbol = Symbol("BaggageEntryMetadata");
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/baggage/utils.js
+var require_utils = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.baggageEntryMetadataFromString = exports.createBaggage = undefined;
+  var diag_1 = require_diag();
+  var baggage_impl_1 = require_baggage_impl();
+  var symbol_1 = require_symbol();
+  var diag = diag_1.DiagAPI.instance();
+  function createBaggage(entries = {}) {
+    return new baggage_impl_1.BaggageImpl(new Map(Object.entries(entries)));
+  }
+  exports.createBaggage = createBaggage;
+  function baggageEntryMetadataFromString(str) {
+    if (typeof str !== "string") {
+      diag.error(`Cannot create baggage metadata from unknown type: ${typeof str}`);
+      str = "";
+    }
+    return {
+      __TYPE__: symbol_1.baggageEntryMetadataSymbol,
+      toString() {
+        return str;
+      }
+    };
+  }
+  exports.baggageEntryMetadataFromString = baggageEntryMetadataFromString;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/context/context.js
+var require_context = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ROOT_CONTEXT = exports.createContextKey = undefined;
+  function createContextKey(description) {
+    return Symbol.for(description);
+  }
+  exports.createContextKey = createContextKey;
+
+  class BaseContext {
+    constructor(parentContext) {
+      const self2 = this;
+      self2._currentContext = parentContext ? new Map(parentContext) : new Map;
+      self2.getValue = (key) => self2._currentContext.get(key);
+      self2.setValue = (key, value) => {
+        const context = new BaseContext(self2._currentContext);
+        context._currentContext.set(key, value);
+        return context;
+      };
+      self2.deleteValue = (key) => {
+        const context = new BaseContext(self2._currentContext);
+        context._currentContext.delete(key);
+        return context;
+      };
+    }
+  }
+  exports.ROOT_CONTEXT = new BaseContext;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/diag/consoleLogger.js
+var require_consoleLogger = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.DiagConsoleLogger = exports._originalConsoleMethods = undefined;
+  var consoleMap = [
+    { n: "error", c: "error" },
+    { n: "warn", c: "warn" },
+    { n: "info", c: "info" },
+    { n: "debug", c: "debug" },
+    { n: "verbose", c: "trace" }
+  ];
+  exports._originalConsoleMethods = {};
+  if (typeof console !== "undefined") {
+    const keys = [
+      "error",
+      "warn",
+      "info",
+      "debug",
+      "trace",
+      "log"
+    ];
+    for (const key of keys) {
+      if (typeof console[key] === "function") {
+        exports._originalConsoleMethods[key] = console[key];
+      }
+    }
+  }
+
+  class DiagConsoleLogger {
+    constructor() {
+      function _consoleFunc(funcName) {
+        return function(...args) {
+          let theFunc = exports._originalConsoleMethods[funcName];
+          if (typeof theFunc !== "function") {
+            theFunc = exports._originalConsoleMethods["log"];
+          }
+          if (typeof theFunc !== "function" && console) {
+            theFunc = console[funcName];
+            if (typeof theFunc !== "function") {
+              theFunc = console.log;
+            }
+          }
+          if (typeof theFunc === "function") {
+            return theFunc.apply(console, args);
+          }
+        };
+      }
+      for (let i = 0;i < consoleMap.length; i++) {
+        this[consoleMap[i].n] = _consoleFunc(consoleMap[i].c);
+      }
+    }
+  }
+  exports.DiagConsoleLogger = DiagConsoleLogger;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/metrics/NoopMeter.js
+var require_NoopMeter = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.createNoopMeter = exports.NOOP_OBSERVABLE_UP_DOWN_COUNTER_METRIC = exports.NOOP_OBSERVABLE_GAUGE_METRIC = exports.NOOP_OBSERVABLE_COUNTER_METRIC = exports.NOOP_UP_DOWN_COUNTER_METRIC = exports.NOOP_HISTOGRAM_METRIC = exports.NOOP_GAUGE_METRIC = exports.NOOP_COUNTER_METRIC = exports.NOOP_METER = exports.NoopObservableUpDownCounterMetric = exports.NoopObservableGaugeMetric = exports.NoopObservableCounterMetric = exports.NoopObservableMetric = exports.NoopHistogramMetric = exports.NoopGaugeMetric = exports.NoopUpDownCounterMetric = exports.NoopCounterMetric = exports.NoopMetric = exports.NoopMeter = undefined;
+
+  class NoopMeter {
+    constructor() {}
+    createGauge(_name, _options) {
+      return exports.NOOP_GAUGE_METRIC;
+    }
+    createHistogram(_name, _options) {
+      return exports.NOOP_HISTOGRAM_METRIC;
+    }
+    createCounter(_name, _options) {
+      return exports.NOOP_COUNTER_METRIC;
+    }
+    createUpDownCounter(_name, _options) {
+      return exports.NOOP_UP_DOWN_COUNTER_METRIC;
+    }
+    createObservableGauge(_name, _options) {
+      return exports.NOOP_OBSERVABLE_GAUGE_METRIC;
+    }
+    createObservableCounter(_name, _options) {
+      return exports.NOOP_OBSERVABLE_COUNTER_METRIC;
+    }
+    createObservableUpDownCounter(_name, _options) {
+      return exports.NOOP_OBSERVABLE_UP_DOWN_COUNTER_METRIC;
+    }
+    addBatchObservableCallback(_callback, _observables) {}
+    removeBatchObservableCallback(_callback) {}
+  }
+  exports.NoopMeter = NoopMeter;
+
+  class NoopMetric {
+  }
+  exports.NoopMetric = NoopMetric;
+
+  class NoopCounterMetric extends NoopMetric {
+    add(_value, _attributes) {}
+  }
+  exports.NoopCounterMetric = NoopCounterMetric;
+
+  class NoopUpDownCounterMetric extends NoopMetric {
+    add(_value, _attributes) {}
+  }
+  exports.NoopUpDownCounterMetric = NoopUpDownCounterMetric;
+
+  class NoopGaugeMetric extends NoopMetric {
+    record(_value, _attributes) {}
+  }
+  exports.NoopGaugeMetric = NoopGaugeMetric;
+
+  class NoopHistogramMetric extends NoopMetric {
+    record(_value, _attributes) {}
+  }
+  exports.NoopHistogramMetric = NoopHistogramMetric;
+
+  class NoopObservableMetric {
+    addCallback(_callback) {}
+    removeCallback(_callback) {}
+  }
+  exports.NoopObservableMetric = NoopObservableMetric;
+
+  class NoopObservableCounterMetric extends NoopObservableMetric {
+  }
+  exports.NoopObservableCounterMetric = NoopObservableCounterMetric;
+
+  class NoopObservableGaugeMetric extends NoopObservableMetric {
+  }
+  exports.NoopObservableGaugeMetric = NoopObservableGaugeMetric;
+
+  class NoopObservableUpDownCounterMetric extends NoopObservableMetric {
+  }
+  exports.NoopObservableUpDownCounterMetric = NoopObservableUpDownCounterMetric;
+  exports.NOOP_METER = new NoopMeter;
+  exports.NOOP_COUNTER_METRIC = new NoopCounterMetric;
+  exports.NOOP_GAUGE_METRIC = new NoopGaugeMetric;
+  exports.NOOP_HISTOGRAM_METRIC = new NoopHistogramMetric;
+  exports.NOOP_UP_DOWN_COUNTER_METRIC = new NoopUpDownCounterMetric;
+  exports.NOOP_OBSERVABLE_COUNTER_METRIC = new NoopObservableCounterMetric;
+  exports.NOOP_OBSERVABLE_GAUGE_METRIC = new NoopObservableGaugeMetric;
+  exports.NOOP_OBSERVABLE_UP_DOWN_COUNTER_METRIC = new NoopObservableUpDownCounterMetric;
+  function createNoopMeter() {
+    return exports.NOOP_METER;
+  }
+  exports.createNoopMeter = createNoopMeter;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/metrics/Metric.js
+var require_Metric = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ValueType = undefined;
+  var ValueType;
+  (function(ValueType) {
+    ValueType[ValueType["INT"] = 0] = "INT";
+    ValueType[ValueType["DOUBLE"] = 1] = "DOUBLE";
+  })(ValueType = exports.ValueType || (exports.ValueType = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/propagation/TextMapPropagator.js
+var require_TextMapPropagator = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.defaultTextMapSetter = exports.defaultTextMapGetter = undefined;
+  exports.defaultTextMapGetter = {
+    get(carrier, key) {
+      if (carrier == null) {
+        return;
+      }
+      return carrier[key];
+    },
+    keys(carrier) {
+      if (carrier == null) {
+        return [];
+      }
+      return Object.keys(carrier);
+    }
+  };
+  exports.defaultTextMapSetter = {
+    set(carrier, key, value) {
+      if (carrier == null) {
+        return;
+      }
+      carrier[key] = value;
+    }
+  };
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/context/NoopContextManager.js
+var require_NoopContextManager = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NoopContextManager = undefined;
+  var context_1 = require_context();
+
+  class NoopContextManager {
+    active() {
+      return context_1.ROOT_CONTEXT;
+    }
+    with(_context, fn, thisArg, ...args) {
+      return fn.call(thisArg, ...args);
+    }
+    bind(_context, target) {
+      return target;
+    }
+    enable() {
+      return this;
+    }
+    disable() {
+      return this;
+    }
+  }
+  exports.NoopContextManager = NoopContextManager;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/api/context.js
+var require_context2 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ContextAPI = undefined;
+  var NoopContextManager_1 = require_NoopContextManager();
+  var global_utils_1 = require_global_utils();
+  var diag_1 = require_diag();
+  var API_NAME = "context";
+  var NOOP_CONTEXT_MANAGER = new NoopContextManager_1.NoopContextManager;
+
+  class ContextAPI {
+    constructor() {}
+    static getInstance() {
+      if (!this._instance) {
+        this._instance = new ContextAPI;
+      }
+      return this._instance;
+    }
+    setGlobalContextManager(contextManager) {
+      return (0, global_utils_1.registerGlobal)(API_NAME, contextManager, diag_1.DiagAPI.instance());
+    }
+    active() {
+      return this._getContextManager().active();
+    }
+    with(context, fn, thisArg, ...args) {
+      return this._getContextManager().with(context, fn, thisArg, ...args);
+    }
+    bind(context, target) {
+      return this._getContextManager().bind(context, target);
+    }
+    _getContextManager() {
+      return (0, global_utils_1.getGlobal)(API_NAME) || NOOP_CONTEXT_MANAGER;
+    }
+    disable() {
+      this._getContextManager().disable();
+      (0, global_utils_1.unregisterGlobal)(API_NAME, diag_1.DiagAPI.instance());
+    }
+  }
+  exports.ContextAPI = ContextAPI;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/trace_flags.js
+var require_trace_flags = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.TraceFlags = undefined;
+  var TraceFlags;
+  (function(TraceFlags) {
+    TraceFlags[TraceFlags["NONE"] = 0] = "NONE";
+    TraceFlags[TraceFlags["SAMPLED"] = 1] = "SAMPLED";
+  })(TraceFlags = exports.TraceFlags || (exports.TraceFlags = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/invalid-span-constants.js
+var require_invalid_span_constants = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.INVALID_SPAN_CONTEXT = exports.INVALID_TRACEID = exports.INVALID_SPANID = undefined;
+  var trace_flags_1 = require_trace_flags();
+  exports.INVALID_SPANID = "0000000000000000";
+  exports.INVALID_TRACEID = "00000000000000000000000000000000";
+  exports.INVALID_SPAN_CONTEXT = {
+    traceId: exports.INVALID_TRACEID,
+    spanId: exports.INVALID_SPANID,
+    traceFlags: trace_flags_1.TraceFlags.NONE
+  };
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/NonRecordingSpan.js
+var require_NonRecordingSpan = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NonRecordingSpan = undefined;
+  var invalid_span_constants_1 = require_invalid_span_constants();
+
+  class NonRecordingSpan {
+    constructor(spanContext = invalid_span_constants_1.INVALID_SPAN_CONTEXT) {
+      this._spanContext = spanContext;
+    }
+    spanContext() {
+      return this._spanContext;
+    }
+    setAttribute(_key, _value) {
+      return this;
+    }
+    setAttributes(_attributes) {
+      return this;
+    }
+    addEvent(_name, _attributes) {
+      return this;
+    }
+    addLink(_link) {
+      return this;
+    }
+    addLinks(_links) {
+      return this;
+    }
+    setStatus(_status) {
+      return this;
+    }
+    updateName(_name) {
+      return this;
+    }
+    end(_endTime) {}
+    isRecording() {
+      return false;
+    }
+    recordException(_exception, _time) {}
+  }
+  exports.NonRecordingSpan = NonRecordingSpan;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/context-utils.js
+var require_context_utils = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.getSpanContext = exports.setSpanContext = exports.deleteSpan = exports.setSpan = exports.getActiveSpan = exports.getSpan = undefined;
+  var context_1 = require_context();
+  var NonRecordingSpan_1 = require_NonRecordingSpan();
+  var context_2 = require_context2();
+  var SPAN_KEY = (0, context_1.createContextKey)("OpenTelemetry Context Key SPAN");
+  function getSpan(context) {
+    return context.getValue(SPAN_KEY) || undefined;
+  }
+  exports.getSpan = getSpan;
+  function getActiveSpan() {
+    return getSpan(context_2.ContextAPI.getInstance().active());
+  }
+  exports.getActiveSpan = getActiveSpan;
+  function setSpan(context, span) {
+    return context.setValue(SPAN_KEY, span);
+  }
+  exports.setSpan = setSpan;
+  function deleteSpan(context) {
+    return context.deleteValue(SPAN_KEY);
+  }
+  exports.deleteSpan = deleteSpan;
+  function setSpanContext(context, spanContext) {
+    return setSpan(context, new NonRecordingSpan_1.NonRecordingSpan(spanContext));
+  }
+  exports.setSpanContext = setSpanContext;
+  function getSpanContext(context) {
+    var _a;
+    return (_a = getSpan(context)) === null || _a === undefined ? undefined : _a.spanContext();
+  }
+  exports.getSpanContext = getSpanContext;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/spancontext-utils.js
+var require_spancontext_utils = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.wrapSpanContext = exports.isSpanContextValid = exports.isValidSpanId = exports.isValidTraceId = undefined;
+  var invalid_span_constants_1 = require_invalid_span_constants();
+  var NonRecordingSpan_1 = require_NonRecordingSpan();
+  var isHex = new Uint8Array([
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ]);
+  function isValidHex(id, length) {
+    if (typeof id !== "string" || id.length !== length)
+      return false;
+    let r = 0;
+    for (let i = 0;i < id.length; i += 4) {
+      r += (isHex[id.charCodeAt(i)] | 0) + (isHex[id.charCodeAt(i + 1)] | 0) + (isHex[id.charCodeAt(i + 2)] | 0) + (isHex[id.charCodeAt(i + 3)] | 0);
+    }
+    return r === length;
+  }
+  function isValidTraceId(traceId) {
+    return isValidHex(traceId, 32) && traceId !== invalid_span_constants_1.INVALID_TRACEID;
+  }
+  exports.isValidTraceId = isValidTraceId;
+  function isValidSpanId(spanId) {
+    return isValidHex(spanId, 16) && spanId !== invalid_span_constants_1.INVALID_SPANID;
+  }
+  exports.isValidSpanId = isValidSpanId;
+  function isSpanContextValid(spanContext) {
+    return isValidTraceId(spanContext.traceId) && isValidSpanId(spanContext.spanId);
+  }
+  exports.isSpanContextValid = isSpanContextValid;
+  function wrapSpanContext(spanContext) {
+    return new NonRecordingSpan_1.NonRecordingSpan(spanContext);
+  }
+  exports.wrapSpanContext = wrapSpanContext;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/NoopTracer.js
+var require_NoopTracer = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NoopTracer = undefined;
+  var context_1 = require_context2();
+  var context_utils_1 = require_context_utils();
+  var NonRecordingSpan_1 = require_NonRecordingSpan();
+  var spancontext_utils_1 = require_spancontext_utils();
+  var contextApi = context_1.ContextAPI.getInstance();
+
+  class NoopTracer {
+    startSpan(name, options, context = contextApi.active()) {
+      const root = Boolean(options === null || options === undefined ? undefined : options.root);
+      if (root) {
+        return new NonRecordingSpan_1.NonRecordingSpan;
+      }
+      const parentFromContext = context && (0, context_utils_1.getSpanContext)(context);
+      if (isSpanContext(parentFromContext) && (0, spancontext_utils_1.isSpanContextValid)(parentFromContext)) {
+        return new NonRecordingSpan_1.NonRecordingSpan(parentFromContext);
+      } else {
+        return new NonRecordingSpan_1.NonRecordingSpan;
+      }
+    }
+    startActiveSpan(name, arg2, arg3, arg4) {
+      let opts;
+      let ctx;
+      let fn;
+      if (arguments.length < 2) {
+        return;
+      } else if (arguments.length === 2) {
+        fn = arg2;
+      } else if (arguments.length === 3) {
+        opts = arg2;
+        fn = arg3;
+      } else {
+        opts = arg2;
+        ctx = arg3;
+        fn = arg4;
+      }
+      const parentContext = ctx !== null && ctx !== undefined ? ctx : contextApi.active();
+      const span = this.startSpan(name, opts, parentContext);
+      const contextWithSpanSet = (0, context_utils_1.setSpan)(parentContext, span);
+      return contextApi.with(contextWithSpanSet, fn, undefined, span);
+    }
+  }
+  exports.NoopTracer = NoopTracer;
+  function isSpanContext(spanContext) {
+    return spanContext !== null && typeof spanContext === "object" && "spanId" in spanContext && typeof spanContext["spanId"] === "string" && "traceId" in spanContext && typeof spanContext["traceId"] === "string" && "traceFlags" in spanContext && typeof spanContext["traceFlags"] === "number";
+  }
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/ProxyTracer.js
+var require_ProxyTracer = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ProxyTracer = undefined;
+  var NoopTracer_1 = require_NoopTracer();
+  var NOOP_TRACER = new NoopTracer_1.NoopTracer;
+
+  class ProxyTracer {
+    constructor(provider, name, version, options) {
+      this._provider = provider;
+      this.name = name;
+      this.version = version;
+      this.options = options;
+    }
+    startSpan(name, options, context) {
+      return this._getTracer().startSpan(name, options, context);
+    }
+    startActiveSpan(_name, _options, _context, _fn) {
+      const tracer = this._getTracer();
+      return Reflect.apply(tracer.startActiveSpan, tracer, arguments);
+    }
+    _getTracer() {
+      if (this._delegate) {
+        return this._delegate;
+      }
+      const tracer = this._provider.getDelegateTracer(this.name, this.version, this.options);
+      if (!tracer) {
+        return NOOP_TRACER;
+      }
+      this._delegate = tracer;
+      return this._delegate;
+    }
+  }
+  exports.ProxyTracer = ProxyTracer;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/NoopTracerProvider.js
+var require_NoopTracerProvider = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NoopTracerProvider = undefined;
+  var NoopTracer_1 = require_NoopTracer();
+
+  class NoopTracerProvider {
+    getTracer(_name, _version, _options) {
+      return new NoopTracer_1.NoopTracer;
+    }
+  }
+  exports.NoopTracerProvider = NoopTracerProvider;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/ProxyTracerProvider.js
+var require_ProxyTracerProvider = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ProxyTracerProvider = undefined;
+  var ProxyTracer_1 = require_ProxyTracer();
+  var NoopTracerProvider_1 = require_NoopTracerProvider();
+  var NOOP_TRACER_PROVIDER = new NoopTracerProvider_1.NoopTracerProvider;
+
+  class ProxyTracerProvider {
+    getTracer(name, version, options) {
+      var _a;
+      return (_a = this.getDelegateTracer(name, version, options)) !== null && _a !== undefined ? _a : new ProxyTracer_1.ProxyTracer(this, name, version, options);
+    }
+    getDelegate() {
+      var _a;
+      return (_a = this._delegate) !== null && _a !== undefined ? _a : NOOP_TRACER_PROVIDER;
+    }
+    setDelegate(delegate) {
+      this._delegate = delegate;
+    }
+    getDelegateTracer(name, version, options) {
+      var _a;
+      return (_a = this._delegate) === null || _a === undefined ? undefined : _a.getTracer(name, version, options);
+    }
+  }
+  exports.ProxyTracerProvider = ProxyTracerProvider;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/SamplingResult.js
+var require_SamplingResult = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SamplingDecision = undefined;
+  var SamplingDecision;
+  (function(SamplingDecision) {
+    SamplingDecision[SamplingDecision["NOT_RECORD"] = 0] = "NOT_RECORD";
+    SamplingDecision[SamplingDecision["RECORD"] = 1] = "RECORD";
+    SamplingDecision[SamplingDecision["RECORD_AND_SAMPLED"] = 2] = "RECORD_AND_SAMPLED";
+  })(SamplingDecision = exports.SamplingDecision || (exports.SamplingDecision = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/span_kind.js
+var require_span_kind = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SpanKind = undefined;
+  var SpanKind;
+  (function(SpanKind) {
+    SpanKind[SpanKind["INTERNAL"] = 0] = "INTERNAL";
+    SpanKind[SpanKind["SERVER"] = 1] = "SERVER";
+    SpanKind[SpanKind["CLIENT"] = 2] = "CLIENT";
+    SpanKind[SpanKind["PRODUCER"] = 3] = "PRODUCER";
+    SpanKind[SpanKind["CONSUMER"] = 4] = "CONSUMER";
+  })(SpanKind = exports.SpanKind || (exports.SpanKind = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/status.js
+var require_status = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SpanStatusCode = undefined;
+  var SpanStatusCode;
+  (function(SpanStatusCode) {
+    SpanStatusCode[SpanStatusCode["UNSET"] = 0] = "UNSET";
+    SpanStatusCode[SpanStatusCode["OK"] = 1] = "OK";
+    SpanStatusCode[SpanStatusCode["ERROR"] = 2] = "ERROR";
+  })(SpanStatusCode = exports.SpanStatusCode || (exports.SpanStatusCode = {}));
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/internal/tracestate-validators.js
+var require_tracestate_validators = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.validateValue = exports.validateKey = undefined;
+  var VALID_KEY_CHAR_RANGE = "[_0-9a-z-*/]";
+  var VALID_KEY = `[a-z]${VALID_KEY_CHAR_RANGE}{0,255}`;
+  var VALID_VENDOR_KEY = `[a-z0-9]${VALID_KEY_CHAR_RANGE}{0,240}@[a-z]${VALID_KEY_CHAR_RANGE}{0,13}`;
+  var VALID_KEY_REGEX = new RegExp(`^(?:${VALID_KEY}|${VALID_VENDOR_KEY})$`);
+  var VALID_VALUE_BASE_REGEX = /^[ -~]{0,255}[!-~]$/;
+  var INVALID_VALUE_COMMA_EQUAL_REGEX = /,|=/;
+  function validateKey(key) {
+    return VALID_KEY_REGEX.test(key);
+  }
+  exports.validateKey = validateKey;
+  function validateValue(value) {
+    return VALID_VALUE_BASE_REGEX.test(value) && !INVALID_VALUE_COMMA_EQUAL_REGEX.test(value);
+  }
+  exports.validateValue = validateValue;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/internal/tracestate-impl.js
+var require_tracestate_impl = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.TraceStateImpl = undefined;
+  var tracestate_validators_1 = require_tracestate_validators();
+  var MAX_TRACE_STATE_ITEMS = 32;
+  var MAX_TRACE_STATE_LEN = 512;
+  var LIST_MEMBERS_SEPARATOR = ",";
+  var LIST_MEMBER_KEY_VALUE_SPLITTER = "=";
+
+  class TraceStateImpl {
+    constructor(rawTraceState) {
+      this._internalState = new Map;
+      if (rawTraceState)
+        this._parse(rawTraceState);
+    }
+    set(key, value) {
+      const traceState = this._clone();
+      if (traceState._internalState.has(key)) {
+        traceState._internalState.delete(key);
+      }
+      traceState._internalState.set(key, value);
+      return traceState;
+    }
+    unset(key) {
+      const traceState = this._clone();
+      traceState._internalState.delete(key);
+      return traceState;
+    }
+    get(key) {
+      return this._internalState.get(key);
+    }
+    serialize() {
+      return Array.from(this._internalState.keys()).reduceRight((agg, key) => {
+        agg.push(key + LIST_MEMBER_KEY_VALUE_SPLITTER + this.get(key));
+        return agg;
+      }, []).join(LIST_MEMBERS_SEPARATOR);
+    }
+    _parse(rawTraceState) {
+      if (rawTraceState.length > MAX_TRACE_STATE_LEN)
+        return;
+      this._internalState = rawTraceState.split(LIST_MEMBERS_SEPARATOR).reduceRight((agg, part) => {
+        const listMember = part.trim();
+        const i = listMember.indexOf(LIST_MEMBER_KEY_VALUE_SPLITTER);
+        if (i !== -1) {
+          const key = listMember.slice(0, i);
+          const value = listMember.slice(i + 1, part.length);
+          if ((0, tracestate_validators_1.validateKey)(key) && (0, tracestate_validators_1.validateValue)(value)) {
+            agg.set(key, value);
+          }
+        }
+        return agg;
+      }, new Map);
+      if (this._internalState.size > MAX_TRACE_STATE_ITEMS) {
+        this._internalState = new Map(Array.from(this._internalState.entries()).reverse().slice(0, MAX_TRACE_STATE_ITEMS));
+      }
+    }
+    _keys() {
+      return Array.from(this._internalState.keys()).reverse();
+    }
+    _clone() {
+      const traceState = new TraceStateImpl;
+      traceState._internalState = new Map(this._internalState);
+      return traceState;
+    }
+  }
+  exports.TraceStateImpl = TraceStateImpl;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace/internal/utils.js
+var require_utils2 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.createTraceState = undefined;
+  var tracestate_impl_1 = require_tracestate_impl();
+  function createTraceState(rawTraceState) {
+    return new tracestate_impl_1.TraceStateImpl(rawTraceState);
+  }
+  exports.createTraceState = createTraceState;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/context-api.js
+var require_context_api = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.context = undefined;
+  var context_1 = require_context2();
+  exports.context = context_1.ContextAPI.getInstance();
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/diag-api.js
+var require_diag_api = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.diag = undefined;
+  var diag_1 = require_diag();
+  exports.diag = diag_1.DiagAPI.instance();
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/metrics/NoopMeterProvider.js
+var require_NoopMeterProvider = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NOOP_METER_PROVIDER = exports.NoopMeterProvider = undefined;
+  var NoopMeter_1 = require_NoopMeter();
+
+  class NoopMeterProvider {
+    getMeter(_name, _version, _options) {
+      return NoopMeter_1.NOOP_METER;
+    }
+  }
+  exports.NoopMeterProvider = NoopMeterProvider;
+  exports.NOOP_METER_PROVIDER = new NoopMeterProvider;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/api/metrics.js
+var require_metrics = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.MetricsAPI = undefined;
+  var NoopMeterProvider_1 = require_NoopMeterProvider();
+  var global_utils_1 = require_global_utils();
+  var diag_1 = require_diag();
+  var API_NAME = "metrics";
+
+  class MetricsAPI {
+    constructor() {}
+    static getInstance() {
+      if (!this._instance) {
+        this._instance = new MetricsAPI;
+      }
+      return this._instance;
+    }
+    setGlobalMeterProvider(provider) {
+      return (0, global_utils_1.registerGlobal)(API_NAME, provider, diag_1.DiagAPI.instance());
+    }
+    getMeterProvider() {
+      return (0, global_utils_1.getGlobal)(API_NAME) || NoopMeterProvider_1.NOOP_METER_PROVIDER;
+    }
+    getMeter(name, version, options) {
+      return this.getMeterProvider().getMeter(name, version, options);
+    }
+    disable() {
+      (0, global_utils_1.unregisterGlobal)(API_NAME, diag_1.DiagAPI.instance());
+    }
+  }
+  exports.MetricsAPI = MetricsAPI;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/metrics-api.js
+var require_metrics_api = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.metrics = undefined;
+  var metrics_1 = require_metrics();
+  exports.metrics = metrics_1.MetricsAPI.getInstance();
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/propagation/NoopTextMapPropagator.js
+var require_NoopTextMapPropagator = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.NoopTextMapPropagator = undefined;
+
+  class NoopTextMapPropagator {
+    inject(_context, _carrier) {}
+    extract(context, _carrier) {
+      return context;
+    }
+    fields() {
+      return [];
+    }
+  }
+  exports.NoopTextMapPropagator = NoopTextMapPropagator;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/baggage/context-helpers.js
+var require_context_helpers = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.deleteBaggage = exports.setBaggage = exports.getActiveBaggage = exports.getBaggage = undefined;
+  var context_1 = require_context2();
+  var context_2 = require_context();
+  var BAGGAGE_KEY = (0, context_2.createContextKey)("OpenTelemetry Baggage Key");
+  function getBaggage(context) {
+    return context.getValue(BAGGAGE_KEY) || undefined;
+  }
+  exports.getBaggage = getBaggage;
+  function getActiveBaggage() {
+    return getBaggage(context_1.ContextAPI.getInstance().active());
+  }
+  exports.getActiveBaggage = getActiveBaggage;
+  function setBaggage(context, baggage) {
+    return context.setValue(BAGGAGE_KEY, baggage);
+  }
+  exports.setBaggage = setBaggage;
+  function deleteBaggage(context) {
+    return context.deleteValue(BAGGAGE_KEY);
+  }
+  exports.deleteBaggage = deleteBaggage;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/api/propagation.js
+var require_propagation = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.PropagationAPI = undefined;
+  var global_utils_1 = require_global_utils();
+  var NoopTextMapPropagator_1 = require_NoopTextMapPropagator();
+  var TextMapPropagator_1 = require_TextMapPropagator();
+  var context_helpers_1 = require_context_helpers();
+  var utils_1 = require_utils();
+  var diag_1 = require_diag();
+  var API_NAME = "propagation";
+  var NOOP_TEXT_MAP_PROPAGATOR = new NoopTextMapPropagator_1.NoopTextMapPropagator;
+
+  class PropagationAPI {
+    constructor() {
+      this.createBaggage = utils_1.createBaggage;
+      this.getBaggage = context_helpers_1.getBaggage;
+      this.getActiveBaggage = context_helpers_1.getActiveBaggage;
+      this.setBaggage = context_helpers_1.setBaggage;
+      this.deleteBaggage = context_helpers_1.deleteBaggage;
+    }
+    static getInstance() {
+      if (!this._instance) {
+        this._instance = new PropagationAPI;
+      }
+      return this._instance;
+    }
+    setGlobalPropagator(propagator) {
+      return (0, global_utils_1.registerGlobal)(API_NAME, propagator, diag_1.DiagAPI.instance());
+    }
+    inject(context, carrier, setter = TextMapPropagator_1.defaultTextMapSetter) {
+      return this._getGlobalPropagator().inject(context, carrier, setter);
+    }
+    extract(context, carrier, getter = TextMapPropagator_1.defaultTextMapGetter) {
+      return this._getGlobalPropagator().extract(context, carrier, getter);
+    }
+    fields() {
+      return this._getGlobalPropagator().fields();
+    }
+    disable() {
+      (0, global_utils_1.unregisterGlobal)(API_NAME, diag_1.DiagAPI.instance());
+    }
+    _getGlobalPropagator() {
+      return (0, global_utils_1.getGlobal)(API_NAME) || NOOP_TEXT_MAP_PROPAGATOR;
+    }
+  }
+  exports.PropagationAPI = PropagationAPI;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/propagation-api.js
+var require_propagation_api = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.propagation = undefined;
+  var propagation_1 = require_propagation();
+  exports.propagation = propagation_1.PropagationAPI.getInstance();
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/api/trace.js
+var require_trace = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.TraceAPI = undefined;
+  var global_utils_1 = require_global_utils();
+  var ProxyTracerProvider_1 = require_ProxyTracerProvider();
+  var spancontext_utils_1 = require_spancontext_utils();
+  var context_utils_1 = require_context_utils();
+  var diag_1 = require_diag();
+  var API_NAME = "trace";
+
+  class TraceAPI {
+    constructor() {
+      this._proxyTracerProvider = new ProxyTracerProvider_1.ProxyTracerProvider;
+      this.wrapSpanContext = spancontext_utils_1.wrapSpanContext;
+      this.isSpanContextValid = spancontext_utils_1.isSpanContextValid;
+      this.deleteSpan = context_utils_1.deleteSpan;
+      this.getSpan = context_utils_1.getSpan;
+      this.getActiveSpan = context_utils_1.getActiveSpan;
+      this.getSpanContext = context_utils_1.getSpanContext;
+      this.setSpan = context_utils_1.setSpan;
+      this.setSpanContext = context_utils_1.setSpanContext;
+    }
+    static getInstance() {
+      if (!this._instance) {
+        this._instance = new TraceAPI;
+      }
+      return this._instance;
+    }
+    setGlobalTracerProvider(provider) {
+      const success = (0, global_utils_1.registerGlobal)(API_NAME, this._proxyTracerProvider, diag_1.DiagAPI.instance());
+      if (success) {
+        this._proxyTracerProvider.setDelegate(provider);
+      }
+      return success;
+    }
+    getTracerProvider() {
+      return (0, global_utils_1.getGlobal)(API_NAME) || this._proxyTracerProvider;
+    }
+    getTracer(name, version) {
+      return this.getTracerProvider().getTracer(name, version);
+    }
+    disable() {
+      (0, global_utils_1.unregisterGlobal)(API_NAME, diag_1.DiagAPI.instance());
+      this._proxyTracerProvider = new ProxyTracerProvider_1.ProxyTracerProvider;
+    }
+  }
+  exports.TraceAPI = TraceAPI;
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/trace-api.js
+var require_trace_api = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.trace = undefined;
+  var trace_1 = require_trace();
+  exports.trace = trace_1.TraceAPI.getInstance();
+});
+
+// node_modules/.bun/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api/build/src/index.js
+var require_src = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.trace = exports.propagation = exports.metrics = exports.diag = exports.context = exports.INVALID_SPAN_CONTEXT = exports.INVALID_TRACEID = exports.INVALID_SPANID = exports.isValidSpanId = exports.isValidTraceId = exports.isSpanContextValid = exports.createTraceState = exports.TraceFlags = exports.SpanStatusCode = exports.SpanKind = exports.SamplingDecision = exports.ProxyTracerProvider = exports.ProxyTracer = exports.defaultTextMapSetter = exports.defaultTextMapGetter = exports.ValueType = exports.createNoopMeter = exports.DiagLogLevel = exports.DiagConsoleLogger = exports.ROOT_CONTEXT = exports.createContextKey = exports.baggageEntryMetadataFromString = undefined;
+  var utils_1 = require_utils();
+  Object.defineProperty(exports, "baggageEntryMetadataFromString", { enumerable: true, get: function() {
+    return utils_1.baggageEntryMetadataFromString;
+  } });
+  var context_1 = require_context();
+  Object.defineProperty(exports, "createContextKey", { enumerable: true, get: function() {
+    return context_1.createContextKey;
+  } });
+  Object.defineProperty(exports, "ROOT_CONTEXT", { enumerable: true, get: function() {
+    return context_1.ROOT_CONTEXT;
+  } });
+  var consoleLogger_1 = require_consoleLogger();
+  Object.defineProperty(exports, "DiagConsoleLogger", { enumerable: true, get: function() {
+    return consoleLogger_1.DiagConsoleLogger;
+  } });
+  var types_1 = require_types();
+  Object.defineProperty(exports, "DiagLogLevel", { enumerable: true, get: function() {
+    return types_1.DiagLogLevel;
+  } });
+  var NoopMeter_1 = require_NoopMeter();
+  Object.defineProperty(exports, "createNoopMeter", { enumerable: true, get: function() {
+    return NoopMeter_1.createNoopMeter;
+  } });
+  var Metric_1 = require_Metric();
+  Object.defineProperty(exports, "ValueType", { enumerable: true, get: function() {
+    return Metric_1.ValueType;
+  } });
+  var TextMapPropagator_1 = require_TextMapPropagator();
+  Object.defineProperty(exports, "defaultTextMapGetter", { enumerable: true, get: function() {
+    return TextMapPropagator_1.defaultTextMapGetter;
+  } });
+  Object.defineProperty(exports, "defaultTextMapSetter", { enumerable: true, get: function() {
+    return TextMapPropagator_1.defaultTextMapSetter;
+  } });
+  var ProxyTracer_1 = require_ProxyTracer();
+  Object.defineProperty(exports, "ProxyTracer", { enumerable: true, get: function() {
+    return ProxyTracer_1.ProxyTracer;
+  } });
+  var ProxyTracerProvider_1 = require_ProxyTracerProvider();
+  Object.defineProperty(exports, "ProxyTracerProvider", { enumerable: true, get: function() {
+    return ProxyTracerProvider_1.ProxyTracerProvider;
+  } });
+  var SamplingResult_1 = require_SamplingResult();
+  Object.defineProperty(exports, "SamplingDecision", { enumerable: true, get: function() {
+    return SamplingResult_1.SamplingDecision;
+  } });
+  var span_kind_1 = require_span_kind();
+  Object.defineProperty(exports, "SpanKind", { enumerable: true, get: function() {
+    return span_kind_1.SpanKind;
+  } });
+  var status_1 = require_status();
+  Object.defineProperty(exports, "SpanStatusCode", { enumerable: true, get: function() {
+    return status_1.SpanStatusCode;
+  } });
+  var trace_flags_1 = require_trace_flags();
+  Object.defineProperty(exports, "TraceFlags", { enumerable: true, get: function() {
+    return trace_flags_1.TraceFlags;
+  } });
+  var utils_2 = require_utils2();
+  Object.defineProperty(exports, "createTraceState", { enumerable: true, get: function() {
+    return utils_2.createTraceState;
+  } });
+  var spancontext_utils_1 = require_spancontext_utils();
+  Object.defineProperty(exports, "isSpanContextValid", { enumerable: true, get: function() {
+    return spancontext_utils_1.isSpanContextValid;
+  } });
+  Object.defineProperty(exports, "isValidTraceId", { enumerable: true, get: function() {
+    return spancontext_utils_1.isValidTraceId;
+  } });
+  Object.defineProperty(exports, "isValidSpanId", { enumerable: true, get: function() {
+    return spancontext_utils_1.isValidSpanId;
+  } });
+  var invalid_span_constants_1 = require_invalid_span_constants();
+  Object.defineProperty(exports, "INVALID_SPANID", { enumerable: true, get: function() {
+    return invalid_span_constants_1.INVALID_SPANID;
+  } });
+  Object.defineProperty(exports, "INVALID_TRACEID", { enumerable: true, get: function() {
+    return invalid_span_constants_1.INVALID_TRACEID;
+  } });
+  Object.defineProperty(exports, "INVALID_SPAN_CONTEXT", { enumerable: true, get: function() {
+    return invalid_span_constants_1.INVALID_SPAN_CONTEXT;
+  } });
+  var context_api_1 = require_context_api();
+  Object.defineProperty(exports, "context", { enumerable: true, get: function() {
+    return context_api_1.context;
+  } });
+  var diag_api_1 = require_diag_api();
+  Object.defineProperty(exports, "diag", { enumerable: true, get: function() {
+    return diag_api_1.diag;
+  } });
+  var metrics_api_1 = require_metrics_api();
+  Object.defineProperty(exports, "metrics", { enumerable: true, get: function() {
+    return metrics_api_1.metrics;
+  } });
+  var propagation_api_1 = require_propagation_api();
+  Object.defineProperty(exports, "propagation", { enumerable: true, get: function() {
+    return propagation_api_1.propagation;
+  } });
+  var trace_api_1 = require_trace_api();
+  Object.defineProperty(exports, "trace", { enumerable: true, get: function() {
+    return trace_api_1.trace;
+  } });
+  exports.default = {
+    context: context_api_1.context,
+    diag: diag_api_1.diag,
+    metrics: metrics_api_1.metrics,
+    propagation: propagation_api_1.propagation,
+    trace: trace_api_1.trace
+  };
+});
+
+// node_modules/.bun/@opentelemetry+context-async-hooks@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/context-async-hooks/build/src/AbstractAsyncHooksContextManager.js
+var require_AbstractAsyncHooksContextManager = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.AbstractAsyncHooksContextManager = undefined;
+  var events_1 = __require("node:events");
+  var ADD_LISTENER_METHODS = [
+    "addListener",
+    "on",
+    "once",
+    "prependListener",
+    "prependOnceListener"
+  ];
+
+  class AbstractAsyncHooksContextManager {
+    bind(context, target) {
+      if (target instanceof events_1.EventEmitter) {
+        return this._bindEventEmitter(context, target);
+      }
+      if (typeof target === "function") {
+        return this._bindFunction(context, target);
+      }
+      return target;
+    }
+    _bindFunction(context, target) {
+      const manager = this;
+      const contextWrapper = function(...args) {
+        return manager.with(context, () => target.apply(this, args));
+      };
+      Object.defineProperty(contextWrapper, "length", {
+        enumerable: false,
+        configurable: true,
+        writable: false,
+        value: target.length
+      });
+      return contextWrapper;
+    }
+    _bindEventEmitter(context, ee) {
+      const map = this._getPatchMap(ee);
+      if (map !== undefined)
+        return ee;
+      this._createPatchMap(ee);
+      ADD_LISTENER_METHODS.forEach((methodName) => {
+        if (ee[methodName] === undefined)
+          return;
+        ee[methodName] = this._patchAddListener(ee, ee[methodName], context);
+      });
+      if (typeof ee.removeListener === "function") {
+        ee.removeListener = this._patchRemoveListener(ee, ee.removeListener);
+      }
+      if (typeof ee.off === "function") {
+        ee.off = this._patchRemoveListener(ee, ee.off);
+      }
+      if (typeof ee.removeAllListeners === "function") {
+        ee.removeAllListeners = this._patchRemoveAllListeners(ee, ee.removeAllListeners);
+      }
+      return ee;
+    }
+    _patchRemoveListener(ee, original) {
+      const contextManager = this;
+      return function(event, listener) {
+        const events = contextManager._getPatchMap(ee)?.[event];
+        if (events === undefined) {
+          return original.call(this, event, listener);
+        }
+        const patchedListener = events.get(listener);
+        return original.call(this, event, patchedListener || listener);
+      };
+    }
+    _patchRemoveAllListeners(ee, original) {
+      const contextManager = this;
+      return function(event) {
+        const map = contextManager._getPatchMap(ee);
+        if (map !== undefined) {
+          if (arguments.length === 0) {
+            contextManager._createPatchMap(ee);
+          } else if (map[event] !== undefined) {
+            delete map[event];
+          }
+        }
+        return original.apply(this, arguments);
+      };
+    }
+    _patchAddListener(ee, original, context) {
+      const contextManager = this;
+      return function(event, listener) {
+        if (contextManager._wrapped) {
+          return original.call(this, event, listener);
+        }
+        let map = contextManager._getPatchMap(ee);
+        if (map === undefined) {
+          map = contextManager._createPatchMap(ee);
+        }
+        let listeners = map[event];
+        if (listeners === undefined) {
+          listeners = new WeakMap;
+          map[event] = listeners;
+        }
+        const patchedListener = contextManager.bind(context, listener);
+        listeners.set(listener, patchedListener);
+        contextManager._wrapped = true;
+        try {
+          return original.call(this, event, patchedListener);
+        } finally {
+          contextManager._wrapped = false;
+        }
+      };
+    }
+    _createPatchMap(ee) {
+      const map = Object.create(null);
+      ee[this._kOtListeners] = map;
+      return map;
+    }
+    _getPatchMap(ee) {
+      return ee[this._kOtListeners];
+    }
+    _kOtListeners = Symbol("OtListeners");
+    _wrapped = false;
+  }
+  exports.AbstractAsyncHooksContextManager = AbstractAsyncHooksContextManager;
+});
+
+// node_modules/.bun/@opentelemetry+context-async-hooks@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncHooksContextManager.js
+var require_AsyncHooksContextManager = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.AsyncHooksContextManager = undefined;
+  var api_1 = require_src();
+  var asyncHooks = __require("node:async_hooks");
+  var AbstractAsyncHooksContextManager_1 = require_AbstractAsyncHooksContextManager();
+
+  class AsyncHooksContextManager extends AbstractAsyncHooksContextManager_1.AbstractAsyncHooksContextManager {
+    _asyncHook;
+    _contexts = new Map;
+    _stack = [];
+    constructor() {
+      super();
+      this._asyncHook = asyncHooks.createHook({
+        init: this._init.bind(this),
+        before: this._before.bind(this),
+        after: this._after.bind(this),
+        destroy: this._destroy.bind(this),
+        promiseResolve: this._destroy.bind(this)
+      });
+    }
+    active() {
+      return this._stack[this._stack.length - 1] ?? api_1.ROOT_CONTEXT;
+    }
+    with(context, fn, thisArg, ...args) {
+      this._enterContext(context);
+      try {
+        return fn.call(thisArg, ...args);
+      } finally {
+        this._exitContext();
+      }
+    }
+    enable() {
+      this._asyncHook.enable();
+      return this;
+    }
+    disable() {
+      this._asyncHook.disable();
+      this._contexts.clear();
+      this._stack = [];
+      return this;
+    }
+    _init(uid, type) {
+      if (type === "TIMERWRAP")
+        return;
+      const context = this._stack[this._stack.length - 1];
+      if (context !== undefined) {
+        this._contexts.set(uid, context);
+      }
+    }
+    _destroy(uid) {
+      this._contexts.delete(uid);
+    }
+    _before(uid) {
+      const context = this._contexts.get(uid);
+      if (context !== undefined) {
+        this._enterContext(context);
+      }
+    }
+    _after() {
+      this._exitContext();
+    }
+    _enterContext(context) {
+      this._stack.push(context);
+    }
+    _exitContext() {
+      this._stack.pop();
+    }
+  }
+  exports.AsyncHooksContextManager = AsyncHooksContextManager;
+});
+
+// node_modules/.bun/@opentelemetry+context-async-hooks@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/context-async-hooks/build/src/AsyncLocalStorageContextManager.js
+var require_AsyncLocalStorageContextManager = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.AsyncLocalStorageContextManager = undefined;
+  var api_1 = require_src();
+  var async_hooks_1 = __require("node:async_hooks");
+  var AbstractAsyncHooksContextManager_1 = require_AbstractAsyncHooksContextManager();
+
+  class DisposeOnceToken {
+    _isDisposed = false;
+    _previousContext;
+    _asyncLocalStorage;
+    constructor(previousContext, asyncLocalStorage) {
+      this._previousContext = previousContext;
+      this._asyncLocalStorage = asyncLocalStorage;
+    }
+    dispose() {
+      if (this._isDisposed) {
+        return;
+      }
+      this._asyncLocalStorage.enterWith(this._previousContext);
+      this._isDisposed = true;
+    }
+  }
+
+  class AsyncLocalStorageContextManager extends AbstractAsyncHooksContextManager_1.AbstractAsyncHooksContextManager {
+    _asyncLocalStorage;
+    constructor() {
+      super();
+      this._asyncLocalStorage = new async_hooks_1.AsyncLocalStorage;
+    }
+    active() {
+      return this._asyncLocalStorage.getStore() ?? api_1.ROOT_CONTEXT;
+    }
+    with(context, fn, thisArg, ...args) {
+      const cb = thisArg == null ? fn : fn.bind(thisArg);
+      return this._asyncLocalStorage.run(context, cb, ...args);
+    }
+    enable() {
+      return this;
+    }
+    disable() {
+      this._asyncLocalStorage.disable();
+      return this;
+    }
+    attach(context) {
+      const withScope = this._asyncLocalStorage.withScope;
+      if (withScope) {
+        return withScope.call(this._asyncLocalStorage, context);
+      }
+      const previousContext = this.active();
+      this._asyncLocalStorage.enterWith(context);
+      return new DisposeOnceToken(previousContext, this._asyncLocalStorage);
+    }
+  }
+  exports.AsyncLocalStorageContextManager = AsyncLocalStorageContextManager;
+});
+
+// node_modules/.bun/@opentelemetry+context-async-hooks@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/context-async-hooks/build/src/index.js
+var require_src2 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.AsyncLocalStorageContextManager = exports.AsyncHooksContextManager = undefined;
+  var AsyncHooksContextManager_1 = require_AsyncHooksContextManager();
+  Object.defineProperty(exports, "AsyncHooksContextManager", { enumerable: true, get: function() {
+    return AsyncHooksContextManager_1.AsyncHooksContextManager;
+  } });
+  var AsyncLocalStorageContextManager_1 = require_AsyncLocalStorageContextManager();
+  Object.defineProperty(exports, "AsyncLocalStorageContextManager", { enumerable: true, get: function() {
+    return AsyncLocalStorageContextManager_1.AsyncLocalStorageContextManager;
+  } });
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/trace/suppress-tracing.js
+var require_suppress_tracing = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.isTracingSuppressed = exports.unsuppressTracing = exports.suppressTracing = undefined;
+  var api_1 = require_src();
+  var SUPPRESS_TRACING_KEY = (0, api_1.createContextKey)("OpenTelemetry SDK Context Key SUPPRESS_TRACING");
+  function suppressTracing(context) {
+    return context.setValue(SUPPRESS_TRACING_KEY, true);
+  }
+  exports.suppressTracing = suppressTracing;
+  function unsuppressTracing(context) {
+    return context.deleteValue(SUPPRESS_TRACING_KEY);
+  }
+  exports.unsuppressTracing = unsuppressTracing;
+  function isTracingSuppressed(context) {
+    return context.getValue(SUPPRESS_TRACING_KEY) === true;
+  }
+  exports.isTracingSuppressed = isTracingSuppressed;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/baggage/constants.js
+var require_constants = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.BAGGAGE_MAX_TOTAL_LENGTH = exports.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS = exports.BAGGAGE_MAX_NAME_VALUE_PAIRS = exports.BAGGAGE_HEADER = exports.BAGGAGE_ITEMS_SEPARATOR = exports.BAGGAGE_PROPERTIES_SEPARATOR = exports.BAGGAGE_KEY_PAIR_SEPARATOR = undefined;
+  exports.BAGGAGE_KEY_PAIR_SEPARATOR = "=";
+  exports.BAGGAGE_PROPERTIES_SEPARATOR = ";";
+  exports.BAGGAGE_ITEMS_SEPARATOR = ",";
+  exports.BAGGAGE_HEADER = "baggage";
+  exports.BAGGAGE_MAX_NAME_VALUE_PAIRS = 180;
+  exports.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS = 4096;
+  exports.BAGGAGE_MAX_TOTAL_LENGTH = 8192;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/baggage/utils.js
+var require_utils3 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.parseKeyPairsIntoRecord = exports.parseBaggageHeaderString = exports.parsePairKeyValue = exports.getKeyPairs = exports.serializeKeyPairs = undefined;
+  var api_1 = require_src();
+  var constants_1 = require_constants();
+  function serializeKeyPairs(keyPairs) {
+    return keyPairs.reduce((hValue, current) => {
+      const value = `${hValue}${hValue !== "" ? constants_1.BAGGAGE_ITEMS_SEPARATOR : ""}${current}`;
+      return value.length > constants_1.BAGGAGE_MAX_TOTAL_LENGTH ? hValue : value;
+    }, "");
+  }
+  exports.serializeKeyPairs = serializeKeyPairs;
+  function getKeyPairs(baggage) {
+    return baggage.getAllEntries().map(([key, value]) => {
+      let entry = `${encodeURIComponent(key)}=${encodeURIComponent(value.value)}`;
+      if (value.metadata !== undefined) {
+        entry += constants_1.BAGGAGE_PROPERTIES_SEPARATOR + value.metadata.toString();
+      }
+      return entry;
+    });
+  }
+  exports.getKeyPairs = getKeyPairs;
+  function parsePairKeyValue(entry) {
+    if (!entry)
+      return;
+    const metadataSeparatorIndex = entry.indexOf(constants_1.BAGGAGE_PROPERTIES_SEPARATOR);
+    const keyPairPart = metadataSeparatorIndex === -1 ? entry : entry.substring(0, metadataSeparatorIndex);
+    const separatorIndex = keyPairPart.indexOf(constants_1.BAGGAGE_KEY_PAIR_SEPARATOR);
+    if (separatorIndex <= 0)
+      return;
+    const rawKey = keyPairPart.substring(0, separatorIndex).trim();
+    const rawValue = keyPairPart.substring(separatorIndex + 1).trim();
+    if (!rawKey || !rawValue)
+      return;
+    let key;
+    let value;
+    try {
+      key = decodeURIComponent(rawKey);
+      value = decodeURIComponent(rawValue);
+    } catch {
+      return;
+    }
+    let metadata;
+    if (metadataSeparatorIndex !== -1 && metadataSeparatorIndex < entry.length - 1) {
+      const metadataString = entry.substring(metadataSeparatorIndex + 1);
+      metadata = (0, api_1.baggageEntryMetadataFromString)(metadataString);
+    }
+    return { key, value, metadata };
+  }
+  exports.parsePairKeyValue = parsePairKeyValue;
+  function parseBaggageHeaderString(value, baggage, count, totalSize) {
+    let start = 0;
+    while (start < value.length && count < constants_1.BAGGAGE_MAX_NAME_VALUE_PAIRS) {
+      const end = value.indexOf(constants_1.BAGGAGE_ITEMS_SEPARATOR, start);
+      const entryEnd = end === -1 ? value.length : end;
+      const entryLength = entryEnd - start;
+      if (entryLength <= constants_1.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS) {
+        const keyPair = parsePairKeyValue(value.substring(start, entryEnd));
+        if (keyPair) {
+          const entrySize = (count === 0 ? 0 : 1) + entryLength;
+          if (totalSize + entrySize > constants_1.BAGGAGE_MAX_TOTAL_LENGTH)
+            break;
+          baggage[keyPair.key] = keyPair.metadata ? { value: keyPair.value, metadata: keyPair.metadata } : { value: keyPair.value };
+          count++;
+          totalSize += entrySize;
+        }
+      }
+      if (end === -1)
+        break;
+      start = end + 1;
+    }
+    return [count, totalSize];
+  }
+  exports.parseBaggageHeaderString = parseBaggageHeaderString;
+  function parseKeyPairsIntoRecord(value) {
+    const result = {};
+    if (typeof value === "string" && value.length > 0) {
+      value.split(constants_1.BAGGAGE_ITEMS_SEPARATOR).forEach((entry) => {
+        const keyPair = parsePairKeyValue(entry);
+        if (keyPair !== undefined && keyPair.value.length > 0) {
+          result[keyPair.key] = keyPair.value;
+        }
+      });
+    }
+    return result;
+  }
+  exports.parseKeyPairsIntoRecord = parseKeyPairsIntoRecord;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/baggage/propagation/W3CBaggagePropagator.js
+var require_W3CBaggagePropagator = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.W3CBaggagePropagator = undefined;
+  var api_1 = require_src();
+  var suppress_tracing_1 = require_suppress_tracing();
+  var constants_1 = require_constants();
+  var utils_1 = require_utils3();
+
+  class W3CBaggagePropagator {
+    inject(context, carrier, setter) {
+      const baggage = api_1.propagation.getBaggage(context);
+      if (!baggage || (0, suppress_tracing_1.isTracingSuppressed)(context))
+        return;
+      const keyPairs = (0, utils_1.getKeyPairs)(baggage).filter((pair) => {
+        return pair.length <= constants_1.BAGGAGE_MAX_PER_NAME_VALUE_PAIRS;
+      }).slice(0, constants_1.BAGGAGE_MAX_NAME_VALUE_PAIRS);
+      const headerValue = (0, utils_1.serializeKeyPairs)(keyPairs);
+      if (headerValue.length > 0) {
+        setter.set(carrier, constants_1.BAGGAGE_HEADER, headerValue);
+      }
+    }
+    extract(context, carrier, getter) {
+      const headerValue = getter.get(carrier, constants_1.BAGGAGE_HEADER);
+      if (!headerValue) {
+        return context;
+      }
+      const baggage = {};
+      let count = 0;
+      let totalSize = 0;
+      if (Array.isArray(headerValue)) {
+        for (let i = 0;i < headerValue.length; i++) {
+          [count, totalSize] = (0, utils_1.parseBaggageHeaderString)(headerValue[i], baggage, count, totalSize);
+        }
+      } else {
+        [count] = (0, utils_1.parseBaggageHeaderString)(headerValue, baggage, count, totalSize);
+      }
+      if (count === 0) {
+        return context;
+      }
+      return api_1.propagation.setBaggage(context, api_1.propagation.createBaggage(baggage));
+    }
+    fields() {
+      return [constants_1.BAGGAGE_HEADER];
+    }
+  }
+  exports.W3CBaggagePropagator = W3CBaggagePropagator;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/anchored-clock.js
+var require_anchored_clock = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.AnchoredClock = undefined;
+
+  class AnchoredClock {
+    _monotonicClock;
+    _epochMillis;
+    _performanceMillis;
+    constructor(systemClock, monotonicClock) {
+      this._monotonicClock = monotonicClock;
+      this._epochMillis = systemClock.now();
+      this._performanceMillis = monotonicClock.now();
+    }
+    now() {
+      const delta = this._monotonicClock.now() - this._performanceMillis;
+      return this._epochMillis + delta;
+    }
+  }
+  exports.AnchoredClock = AnchoredClock;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/attributes.js
+var require_attributes = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.isAttributeValue = exports.isAttributeKey = exports.sanitizeAttributes = undefined;
+  var api_1 = require_src();
+  function sanitizeAttributes(attributes) {
+    const out = {};
+    if (typeof attributes !== "object" || attributes == null) {
+      return out;
+    }
+    for (const key in attributes) {
+      if (!Object.prototype.hasOwnProperty.call(attributes, key)) {
+        continue;
+      }
+      if (!isAttributeKey(key)) {
+        api_1.diag.warn(`Invalid attribute key: ${key}`);
+        continue;
+      }
+      const val = attributes[key];
+      if (!isAttributeValue(val)) {
+        api_1.diag.warn(`Invalid attribute value set for key: ${key}`);
+        continue;
+      }
+      if (Array.isArray(val)) {
+        out[key] = val.slice();
+      } else {
+        out[key] = val;
+      }
+    }
+    return out;
+  }
+  exports.sanitizeAttributes = sanitizeAttributes;
+  function isAttributeKey(key) {
+    return typeof key === "string" && key !== "";
+  }
+  exports.isAttributeKey = isAttributeKey;
+  function isAttributeValue(val) {
+    if (val == null) {
+      return true;
+    }
+    if (Array.isArray(val)) {
+      return isHomogeneousAttributeValueArray(val);
+    }
+    return isValidPrimitiveAttributeValueType(typeof val);
+  }
+  exports.isAttributeValue = isAttributeValue;
+  function isHomogeneousAttributeValueArray(arr) {
+    let type;
+    for (const element of arr) {
+      if (element == null)
+        continue;
+      const elementType = typeof element;
+      if (elementType === type) {
+        continue;
+      }
+      if (!type) {
+        if (isValidPrimitiveAttributeValueType(elementType)) {
+          type = elementType;
+          continue;
+        }
+        return false;
+      }
+      return false;
+    }
+    return true;
+  }
+  function isValidPrimitiveAttributeValueType(valType) {
+    switch (valType) {
+      case "number":
+      case "boolean":
+      case "string":
+        return true;
+    }
+    return false;
+  }
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/logging-error-handler.js
+var require_logging_error_handler = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.loggingErrorHandler = undefined;
+  var api_1 = require_src();
+  function loggingErrorHandler() {
+    return (ex) => {
+      api_1.diag.error(stringifyException(ex));
+    };
+  }
+  exports.loggingErrorHandler = loggingErrorHandler;
+  function stringifyException(ex) {
+    if (typeof ex === "string") {
+      return ex;
+    } else {
+      return JSON.stringify(flattenException(ex));
+    }
+  }
+  function flattenException(ex) {
+    const result = {};
+    let current = ex;
+    while (current !== null) {
+      Object.getOwnPropertyNames(current).forEach((propertyName) => {
+        if (result[propertyName])
+          return;
+        const value = current[propertyName];
+        if (value) {
+          result[propertyName] = String(value);
+        }
+      });
+      current = Object.getPrototypeOf(current);
+    }
+    return result;
+  }
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/global-error-handler.js
+var require_global_error_handler = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.globalErrorHandler = exports.setGlobalErrorHandler = undefined;
+  var logging_error_handler_1 = require_logging_error_handler();
+  var delegateHandler = (0, logging_error_handler_1.loggingErrorHandler)();
+  function setGlobalErrorHandler(handler) {
+    delegateHandler = handler;
+  }
+  exports.setGlobalErrorHandler = setGlobalErrorHandler;
+  function globalErrorHandler(ex) {
+    try {
+      delegateHandler(ex);
+    } catch {}
+  }
+  exports.globalErrorHandler = globalErrorHandler;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/platform/node/environment.js
+var require_environment = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.getStringListFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = exports.getNumberFromEnv = undefined;
+  var api_1 = require_src();
+  var util_1 = __require("node:util");
+  function getNumberFromEnv(key) {
+    const raw = process.env[key];
+    if (raw == null || raw.trim() === "") {
+      return;
+    }
+    const value = Number(raw);
+    if (isNaN(value)) {
+      api_1.diag.warn(`Unknown value ${(0, util_1.inspect)(raw)} for ${key}, expected a number, using defaults`);
+      return;
+    }
+    return value;
+  }
+  exports.getNumberFromEnv = getNumberFromEnv;
+  function getStringFromEnv(key) {
+    const raw = process.env[key];
+    if (raw == null || raw.trim() === "") {
+      return;
+    }
+    return raw;
+  }
+  exports.getStringFromEnv = getStringFromEnv;
+  function getBooleanFromEnv(key) {
+    const raw = process.env[key]?.trim().toLowerCase();
+    if (raw == null || raw === "") {
+      return false;
+    }
+    if (raw === "true") {
+      return true;
+    } else if (raw === "false") {
+      return false;
+    } else {
+      api_1.diag.warn(`Unknown value ${(0, util_1.inspect)(raw)} for ${key}, expected 'true' or 'false', falling back to 'false' (default)`);
+      return false;
+    }
+  }
+  exports.getBooleanFromEnv = getBooleanFromEnv;
+  function getStringListFromEnv(key) {
+    return getStringFromEnv(key)?.split(",").map((v) => v.trim()).filter((s) => s !== "");
+  }
+  exports.getStringListFromEnv = getStringListFromEnv;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/globalThis.js
+var require_globalThis = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports._globalThis = undefined;
+  exports._globalThis = globalThis;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/version.js
+var require_version2 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.VERSION = undefined;
+  exports.VERSION = "2.12.0";
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/internal/utils.js
+var require_utils4 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.createConstMap = undefined;
+  function createConstMap(values) {
+    let res = {};
+    const len = values.length;
+    for (let lp = 0;lp < len; lp++) {
+      const val = values[lp];
+      if (val) {
+        res[String(val).toUpperCase().replace(/[-.]/g, "_")] = val;
+      }
+    }
+    return res;
+  }
+  exports.createConstMap = createConstMap;
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/trace/SemanticAttributes.js
+var require_SemanticAttributes = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SEMATTRS_NET_HOST_CARRIER_ICC = exports.SEMATTRS_NET_HOST_CARRIER_MNC = exports.SEMATTRS_NET_HOST_CARRIER_MCC = exports.SEMATTRS_NET_HOST_CARRIER_NAME = exports.SEMATTRS_NET_HOST_CONNECTION_SUBTYPE = exports.SEMATTRS_NET_HOST_CONNECTION_TYPE = exports.SEMATTRS_NET_HOST_NAME = exports.SEMATTRS_NET_HOST_PORT = exports.SEMATTRS_NET_HOST_IP = exports.SEMATTRS_NET_PEER_NAME = exports.SEMATTRS_NET_PEER_PORT = exports.SEMATTRS_NET_PEER_IP = exports.SEMATTRS_NET_TRANSPORT = exports.SEMATTRS_FAAS_INVOKED_REGION = exports.SEMATTRS_FAAS_INVOKED_PROVIDER = exports.SEMATTRS_FAAS_INVOKED_NAME = exports.SEMATTRS_FAAS_COLDSTART = exports.SEMATTRS_FAAS_CRON = exports.SEMATTRS_FAAS_TIME = exports.SEMATTRS_FAAS_DOCUMENT_NAME = exports.SEMATTRS_FAAS_DOCUMENT_TIME = exports.SEMATTRS_FAAS_DOCUMENT_OPERATION = exports.SEMATTRS_FAAS_DOCUMENT_COLLECTION = exports.SEMATTRS_FAAS_EXECUTION = exports.SEMATTRS_FAAS_TRIGGER = exports.SEMATTRS_EXCEPTION_ESCAPED = exports.SEMATTRS_EXCEPTION_STACKTRACE = exports.SEMATTRS_EXCEPTION_MESSAGE = exports.SEMATTRS_EXCEPTION_TYPE = exports.SEMATTRS_DB_SQL_TABLE = exports.SEMATTRS_DB_MONGODB_COLLECTION = exports.SEMATTRS_DB_REDIS_DATABASE_INDEX = exports.SEMATTRS_DB_HBASE_NAMESPACE = exports.SEMATTRS_DB_CASSANDRA_COORDINATOR_DC = exports.SEMATTRS_DB_CASSANDRA_COORDINATOR_ID = exports.SEMATTRS_DB_CASSANDRA_SPECULATIVE_EXECUTION_COUNT = exports.SEMATTRS_DB_CASSANDRA_IDEMPOTENCE = exports.SEMATTRS_DB_CASSANDRA_TABLE = exports.SEMATTRS_DB_CASSANDRA_CONSISTENCY_LEVEL = exports.SEMATTRS_DB_CASSANDRA_PAGE_SIZE = exports.SEMATTRS_DB_CASSANDRA_KEYSPACE = exports.SEMATTRS_DB_MSSQL_INSTANCE_NAME = exports.SEMATTRS_DB_OPERATION = exports.SEMATTRS_DB_STATEMENT = exports.SEMATTRS_DB_NAME = exports.SEMATTRS_DB_JDBC_DRIVER_CLASSNAME = exports.SEMATTRS_DB_USER = exports.SEMATTRS_DB_CONNECTION_STRING = exports.SEMATTRS_DB_SYSTEM = exports.SEMATTRS_AWS_LAMBDA_INVOKED_ARN = undefined;
+  exports.SEMATTRS_MESSAGING_DESTINATION_KIND = exports.SEMATTRS_MESSAGING_DESTINATION = exports.SEMATTRS_MESSAGING_SYSTEM = exports.SEMATTRS_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEX_UPDATES = exports.SEMATTRS_AWS_DYNAMODB_ATTRIBUTE_DEFINITIONS = exports.SEMATTRS_AWS_DYNAMODB_SCANNED_COUNT = exports.SEMATTRS_AWS_DYNAMODB_COUNT = exports.SEMATTRS_AWS_DYNAMODB_TOTAL_SEGMENTS = exports.SEMATTRS_AWS_DYNAMODB_SEGMENT = exports.SEMATTRS_AWS_DYNAMODB_SCAN_FORWARD = exports.SEMATTRS_AWS_DYNAMODB_TABLE_COUNT = exports.SEMATTRS_AWS_DYNAMODB_EXCLUSIVE_START_TABLE = exports.SEMATTRS_AWS_DYNAMODB_LOCAL_SECONDARY_INDEXES = exports.SEMATTRS_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEXES = exports.SEMATTRS_AWS_DYNAMODB_SELECT = exports.SEMATTRS_AWS_DYNAMODB_INDEX_NAME = exports.SEMATTRS_AWS_DYNAMODB_ATTRIBUTES_TO_GET = exports.SEMATTRS_AWS_DYNAMODB_LIMIT = exports.SEMATTRS_AWS_DYNAMODB_PROJECTION = exports.SEMATTRS_AWS_DYNAMODB_CONSISTENT_READ = exports.SEMATTRS_AWS_DYNAMODB_PROVISIONED_WRITE_CAPACITY = exports.SEMATTRS_AWS_DYNAMODB_PROVISIONED_READ_CAPACITY = exports.SEMATTRS_AWS_DYNAMODB_ITEM_COLLECTION_METRICS = exports.SEMATTRS_AWS_DYNAMODB_CONSUMED_CAPACITY = exports.SEMATTRS_AWS_DYNAMODB_TABLE_NAMES = exports.SEMATTRS_HTTP_CLIENT_IP = exports.SEMATTRS_HTTP_ROUTE = exports.SEMATTRS_HTTP_SERVER_NAME = exports.SEMATTRS_HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED = exports.SEMATTRS_HTTP_RESPONSE_CONTENT_LENGTH = exports.SEMATTRS_HTTP_REQUEST_CONTENT_LENGTH_UNCOMPRESSED = exports.SEMATTRS_HTTP_REQUEST_CONTENT_LENGTH = exports.SEMATTRS_HTTP_USER_AGENT = exports.SEMATTRS_HTTP_FLAVOR = exports.SEMATTRS_HTTP_STATUS_CODE = exports.SEMATTRS_HTTP_SCHEME = exports.SEMATTRS_HTTP_HOST = exports.SEMATTRS_HTTP_TARGET = exports.SEMATTRS_HTTP_URL = exports.SEMATTRS_HTTP_METHOD = exports.SEMATTRS_CODE_LINENO = exports.SEMATTRS_CODE_FILEPATH = exports.SEMATTRS_CODE_NAMESPACE = exports.SEMATTRS_CODE_FUNCTION = exports.SEMATTRS_THREAD_NAME = exports.SEMATTRS_THREAD_ID = exports.SEMATTRS_ENDUSER_SCOPE = exports.SEMATTRS_ENDUSER_ROLE = exports.SEMATTRS_ENDUSER_ID = exports.SEMATTRS_PEER_SERVICE = undefined;
+  exports.DBSYSTEMVALUES_FILEMAKER = exports.DBSYSTEMVALUES_DERBY = exports.DBSYSTEMVALUES_FIREBIRD = exports.DBSYSTEMVALUES_ADABAS = exports.DBSYSTEMVALUES_CACHE = exports.DBSYSTEMVALUES_EDB = exports.DBSYSTEMVALUES_FIRSTSQL = exports.DBSYSTEMVALUES_INGRES = exports.DBSYSTEMVALUES_HANADB = exports.DBSYSTEMVALUES_MAXDB = exports.DBSYSTEMVALUES_PROGRESS = exports.DBSYSTEMVALUES_HSQLDB = exports.DBSYSTEMVALUES_CLOUDSCAPE = exports.DBSYSTEMVALUES_HIVE = exports.DBSYSTEMVALUES_REDSHIFT = exports.DBSYSTEMVALUES_POSTGRESQL = exports.DBSYSTEMVALUES_DB2 = exports.DBSYSTEMVALUES_ORACLE = exports.DBSYSTEMVALUES_MYSQL = exports.DBSYSTEMVALUES_MSSQL = exports.DBSYSTEMVALUES_OTHER_SQL = exports.SemanticAttributes = exports.SEMATTRS_MESSAGE_UNCOMPRESSED_SIZE = exports.SEMATTRS_MESSAGE_COMPRESSED_SIZE = exports.SEMATTRS_MESSAGE_ID = exports.SEMATTRS_MESSAGE_TYPE = exports.SEMATTRS_RPC_JSONRPC_ERROR_MESSAGE = exports.SEMATTRS_RPC_JSONRPC_ERROR_CODE = exports.SEMATTRS_RPC_JSONRPC_REQUEST_ID = exports.SEMATTRS_RPC_JSONRPC_VERSION = exports.SEMATTRS_RPC_GRPC_STATUS_CODE = exports.SEMATTRS_RPC_METHOD = exports.SEMATTRS_RPC_SERVICE = exports.SEMATTRS_RPC_SYSTEM = exports.SEMATTRS_MESSAGING_KAFKA_TOMBSTONE = exports.SEMATTRS_MESSAGING_KAFKA_PARTITION = exports.SEMATTRS_MESSAGING_KAFKA_CLIENT_ID = exports.SEMATTRS_MESSAGING_KAFKA_CONSUMER_GROUP = exports.SEMATTRS_MESSAGING_KAFKA_MESSAGE_KEY = exports.SEMATTRS_MESSAGING_RABBITMQ_ROUTING_KEY = exports.SEMATTRS_MESSAGING_CONSUMER_ID = exports.SEMATTRS_MESSAGING_OPERATION = exports.SEMATTRS_MESSAGING_MESSAGE_PAYLOAD_COMPRESSED_SIZE_BYTES = exports.SEMATTRS_MESSAGING_MESSAGE_PAYLOAD_SIZE_BYTES = exports.SEMATTRS_MESSAGING_CONVERSATION_ID = exports.SEMATTRS_MESSAGING_MESSAGE_ID = exports.SEMATTRS_MESSAGING_URL = exports.SEMATTRS_MESSAGING_PROTOCOL_VERSION = exports.SEMATTRS_MESSAGING_PROTOCOL = exports.SEMATTRS_MESSAGING_TEMP_DESTINATION = undefined;
+  exports.FAASINVOKEDPROVIDERVALUES_ALIBABA_CLOUD = exports.FaasDocumentOperationValues = exports.FAASDOCUMENTOPERATIONVALUES_DELETE = exports.FAASDOCUMENTOPERATIONVALUES_EDIT = exports.FAASDOCUMENTOPERATIONVALUES_INSERT = exports.FaasTriggerValues = exports.FAASTRIGGERVALUES_OTHER = exports.FAASTRIGGERVALUES_TIMER = exports.FAASTRIGGERVALUES_PUBSUB = exports.FAASTRIGGERVALUES_HTTP = exports.FAASTRIGGERVALUES_DATASOURCE = exports.DbCassandraConsistencyLevelValues = exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_SERIAL = exports.DBCASSANDRACONSISTENCYLEVELVALUES_SERIAL = exports.DBCASSANDRACONSISTENCYLEVELVALUES_ANY = exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_ONE = exports.DBCASSANDRACONSISTENCYLEVELVALUES_THREE = exports.DBCASSANDRACONSISTENCYLEVELVALUES_TWO = exports.DBCASSANDRACONSISTENCYLEVELVALUES_ONE = exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_QUORUM = exports.DBCASSANDRACONSISTENCYLEVELVALUES_QUORUM = exports.DBCASSANDRACONSISTENCYLEVELVALUES_EACH_QUORUM = exports.DBCASSANDRACONSISTENCYLEVELVALUES_ALL = exports.DbSystemValues = exports.DBSYSTEMVALUES_COCKROACHDB = exports.DBSYSTEMVALUES_MEMCACHED = exports.DBSYSTEMVALUES_ELASTICSEARCH = exports.DBSYSTEMVALUES_GEODE = exports.DBSYSTEMVALUES_NEO4J = exports.DBSYSTEMVALUES_DYNAMODB = exports.DBSYSTEMVALUES_COSMOSDB = exports.DBSYSTEMVALUES_COUCHDB = exports.DBSYSTEMVALUES_COUCHBASE = exports.DBSYSTEMVALUES_REDIS = exports.DBSYSTEMVALUES_MONGODB = exports.DBSYSTEMVALUES_HBASE = exports.DBSYSTEMVALUES_CASSANDRA = exports.DBSYSTEMVALUES_COLDFUSION = exports.DBSYSTEMVALUES_H2 = exports.DBSYSTEMVALUES_VERTICA = exports.DBSYSTEMVALUES_TERADATA = exports.DBSYSTEMVALUES_SYBASE = exports.DBSYSTEMVALUES_SQLITE = exports.DBSYSTEMVALUES_POINTBASE = exports.DBSYSTEMVALUES_PERVASIVE = exports.DBSYSTEMVALUES_NETEZZA = exports.DBSYSTEMVALUES_MARIADB = exports.DBSYSTEMVALUES_INTERBASE = exports.DBSYSTEMVALUES_INSTANTDB = exports.DBSYSTEMVALUES_INFORMIX = undefined;
+  exports.MESSAGINGOPERATIONVALUES_RECEIVE = exports.MessagingDestinationKindValues = exports.MESSAGINGDESTINATIONKINDVALUES_TOPIC = exports.MESSAGINGDESTINATIONKINDVALUES_QUEUE = exports.HttpFlavorValues = exports.HTTPFLAVORVALUES_QUIC = exports.HTTPFLAVORVALUES_SPDY = exports.HTTPFLAVORVALUES_HTTP_2_0 = exports.HTTPFLAVORVALUES_HTTP_1_1 = exports.HTTPFLAVORVALUES_HTTP_1_0 = exports.NetHostConnectionSubtypeValues = exports.NETHOSTCONNECTIONSUBTYPEVALUES_LTE_CA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_NRNSA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_NR = exports.NETHOSTCONNECTIONSUBTYPEVALUES_IWLAN = exports.NETHOSTCONNECTIONSUBTYPEVALUES_TD_SCDMA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_GSM = exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSPAP = exports.NETHOSTCONNECTIONSUBTYPEVALUES_EHRPD = exports.NETHOSTCONNECTIONSUBTYPEVALUES_LTE = exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_B = exports.NETHOSTCONNECTIONSUBTYPEVALUES_IDEN = exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSPA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSUPA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSDPA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_CDMA2000_1XRTT = exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_A = exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_0 = exports.NETHOSTCONNECTIONSUBTYPEVALUES_CDMA = exports.NETHOSTCONNECTIONSUBTYPEVALUES_UMTS = exports.NETHOSTCONNECTIONSUBTYPEVALUES_EDGE = exports.NETHOSTCONNECTIONSUBTYPEVALUES_GPRS = exports.NetHostConnectionTypeValues = exports.NETHOSTCONNECTIONTYPEVALUES_UNKNOWN = exports.NETHOSTCONNECTIONTYPEVALUES_UNAVAILABLE = exports.NETHOSTCONNECTIONTYPEVALUES_CELL = exports.NETHOSTCONNECTIONTYPEVALUES_WIRED = exports.NETHOSTCONNECTIONTYPEVALUES_WIFI = exports.NetTransportValues = exports.NETTRANSPORTVALUES_OTHER = exports.NETTRANSPORTVALUES_INPROC = exports.NETTRANSPORTVALUES_PIPE = exports.NETTRANSPORTVALUES_UNIX = exports.NETTRANSPORTVALUES_IP = exports.NETTRANSPORTVALUES_IP_UDP = exports.NETTRANSPORTVALUES_IP_TCP = exports.FaasInvokedProviderValues = exports.FAASINVOKEDPROVIDERVALUES_GCP = exports.FAASINVOKEDPROVIDERVALUES_AZURE = exports.FAASINVOKEDPROVIDERVALUES_AWS = undefined;
+  exports.MessageTypeValues = exports.MESSAGETYPEVALUES_RECEIVED = exports.MESSAGETYPEVALUES_SENT = exports.RpcGrpcStatusCodeValues = exports.RPCGRPCSTATUSCODEVALUES_UNAUTHENTICATED = exports.RPCGRPCSTATUSCODEVALUES_DATA_LOSS = exports.RPCGRPCSTATUSCODEVALUES_UNAVAILABLE = exports.RPCGRPCSTATUSCODEVALUES_INTERNAL = exports.RPCGRPCSTATUSCODEVALUES_UNIMPLEMENTED = exports.RPCGRPCSTATUSCODEVALUES_OUT_OF_RANGE = exports.RPCGRPCSTATUSCODEVALUES_ABORTED = exports.RPCGRPCSTATUSCODEVALUES_FAILED_PRECONDITION = exports.RPCGRPCSTATUSCODEVALUES_RESOURCE_EXHAUSTED = exports.RPCGRPCSTATUSCODEVALUES_PERMISSION_DENIED = exports.RPCGRPCSTATUSCODEVALUES_ALREADY_EXISTS = exports.RPCGRPCSTATUSCODEVALUES_NOT_FOUND = exports.RPCGRPCSTATUSCODEVALUES_DEADLINE_EXCEEDED = exports.RPCGRPCSTATUSCODEVALUES_INVALID_ARGUMENT = exports.RPCGRPCSTATUSCODEVALUES_UNKNOWN = exports.RPCGRPCSTATUSCODEVALUES_CANCELLED = exports.RPCGRPCSTATUSCODEVALUES_OK = exports.MessagingOperationValues = exports.MESSAGINGOPERATIONVALUES_PROCESS = undefined;
+  var utils_1 = require_utils4();
+  var TMP_AWS_LAMBDA_INVOKED_ARN = "aws.lambda.invoked_arn";
+  var TMP_DB_SYSTEM = "db.system";
+  var TMP_DB_CONNECTION_STRING = "db.connection_string";
+  var TMP_DB_USER = "db.user";
+  var TMP_DB_JDBC_DRIVER_CLASSNAME = "db.jdbc.driver_classname";
+  var TMP_DB_NAME = "db.name";
+  var TMP_DB_STATEMENT = "db.statement";
+  var TMP_DB_OPERATION = "db.operation";
+  var TMP_DB_MSSQL_INSTANCE_NAME = "db.mssql.instance_name";
+  var TMP_DB_CASSANDRA_KEYSPACE = "db.cassandra.keyspace";
+  var TMP_DB_CASSANDRA_PAGE_SIZE = "db.cassandra.page_size";
+  var TMP_DB_CASSANDRA_CONSISTENCY_LEVEL = "db.cassandra.consistency_level";
+  var TMP_DB_CASSANDRA_TABLE = "db.cassandra.table";
+  var TMP_DB_CASSANDRA_IDEMPOTENCE = "db.cassandra.idempotence";
+  var TMP_DB_CASSANDRA_SPECULATIVE_EXECUTION_COUNT = "db.cassandra.speculative_execution_count";
+  var TMP_DB_CASSANDRA_COORDINATOR_ID = "db.cassandra.coordinator.id";
+  var TMP_DB_CASSANDRA_COORDINATOR_DC = "db.cassandra.coordinator.dc";
+  var TMP_DB_HBASE_NAMESPACE = "db.hbase.namespace";
+  var TMP_DB_REDIS_DATABASE_INDEX = "db.redis.database_index";
+  var TMP_DB_MONGODB_COLLECTION = "db.mongodb.collection";
+  var TMP_DB_SQL_TABLE = "db.sql.table";
+  var TMP_EXCEPTION_TYPE = "exception.type";
+  var TMP_EXCEPTION_MESSAGE = "exception.message";
+  var TMP_EXCEPTION_STACKTRACE = "exception.stacktrace";
+  var TMP_EXCEPTION_ESCAPED = "exception.escaped";
+  var TMP_FAAS_TRIGGER = "faas.trigger";
+  var TMP_FAAS_EXECUTION = "faas.execution";
+  var TMP_FAAS_DOCUMENT_COLLECTION = "faas.document.collection";
+  var TMP_FAAS_DOCUMENT_OPERATION = "faas.document.operation";
+  var TMP_FAAS_DOCUMENT_TIME = "faas.document.time";
+  var TMP_FAAS_DOCUMENT_NAME = "faas.document.name";
+  var TMP_FAAS_TIME = "faas.time";
+  var TMP_FAAS_CRON = "faas.cron";
+  var TMP_FAAS_COLDSTART = "faas.coldstart";
+  var TMP_FAAS_INVOKED_NAME = "faas.invoked_name";
+  var TMP_FAAS_INVOKED_PROVIDER = "faas.invoked_provider";
+  var TMP_FAAS_INVOKED_REGION = "faas.invoked_region";
+  var TMP_NET_TRANSPORT = "net.transport";
+  var TMP_NET_PEER_IP = "net.peer.ip";
+  var TMP_NET_PEER_PORT = "net.peer.port";
+  var TMP_NET_PEER_NAME = "net.peer.name";
+  var TMP_NET_HOST_IP = "net.host.ip";
+  var TMP_NET_HOST_PORT = "net.host.port";
+  var TMP_NET_HOST_NAME = "net.host.name";
+  var TMP_NET_HOST_CONNECTION_TYPE = "net.host.connection.type";
+  var TMP_NET_HOST_CONNECTION_SUBTYPE = "net.host.connection.subtype";
+  var TMP_NET_HOST_CARRIER_NAME = "net.host.carrier.name";
+  var TMP_NET_HOST_CARRIER_MCC = "net.host.carrier.mcc";
+  var TMP_NET_HOST_CARRIER_MNC = "net.host.carrier.mnc";
+  var TMP_NET_HOST_CARRIER_ICC = "net.host.carrier.icc";
+  var TMP_PEER_SERVICE = "peer.service";
+  var TMP_ENDUSER_ID = "enduser.id";
+  var TMP_ENDUSER_ROLE = "enduser.role";
+  var TMP_ENDUSER_SCOPE = "enduser.scope";
+  var TMP_THREAD_ID = "thread.id";
+  var TMP_THREAD_NAME = "thread.name";
+  var TMP_CODE_FUNCTION = "code.function";
+  var TMP_CODE_NAMESPACE = "code.namespace";
+  var TMP_CODE_FILEPATH = "code.filepath";
+  var TMP_CODE_LINENO = "code.lineno";
+  var TMP_HTTP_METHOD = "http.method";
+  var TMP_HTTP_URL = "http.url";
+  var TMP_HTTP_TARGET = "http.target";
+  var TMP_HTTP_HOST = "http.host";
+  var TMP_HTTP_SCHEME = "http.scheme";
+  var TMP_HTTP_STATUS_CODE = "http.status_code";
+  var TMP_HTTP_FLAVOR = "http.flavor";
+  var TMP_HTTP_USER_AGENT = "http.user_agent";
+  var TMP_HTTP_REQUEST_CONTENT_LENGTH = "http.request_content_length";
+  var TMP_HTTP_REQUEST_CONTENT_LENGTH_UNCOMPRESSED = "http.request_content_length_uncompressed";
+  var TMP_HTTP_RESPONSE_CONTENT_LENGTH = "http.response_content_length";
+  var TMP_HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED = "http.response_content_length_uncompressed";
+  var TMP_HTTP_SERVER_NAME = "http.server_name";
+  var TMP_HTTP_ROUTE = "http.route";
+  var TMP_HTTP_CLIENT_IP = "http.client_ip";
+  var TMP_AWS_DYNAMODB_TABLE_NAMES = "aws.dynamodb.table_names";
+  var TMP_AWS_DYNAMODB_CONSUMED_CAPACITY = "aws.dynamodb.consumed_capacity";
+  var TMP_AWS_DYNAMODB_ITEM_COLLECTION_METRICS = "aws.dynamodb.item_collection_metrics";
+  var TMP_AWS_DYNAMODB_PROVISIONED_READ_CAPACITY = "aws.dynamodb.provisioned_read_capacity";
+  var TMP_AWS_DYNAMODB_PROVISIONED_WRITE_CAPACITY = "aws.dynamodb.provisioned_write_capacity";
+  var TMP_AWS_DYNAMODB_CONSISTENT_READ = "aws.dynamodb.consistent_read";
+  var TMP_AWS_DYNAMODB_PROJECTION = "aws.dynamodb.projection";
+  var TMP_AWS_DYNAMODB_LIMIT = "aws.dynamodb.limit";
+  var TMP_AWS_DYNAMODB_ATTRIBUTES_TO_GET = "aws.dynamodb.attributes_to_get";
+  var TMP_AWS_DYNAMODB_INDEX_NAME = "aws.dynamodb.index_name";
+  var TMP_AWS_DYNAMODB_SELECT = "aws.dynamodb.select";
+  var TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEXES = "aws.dynamodb.global_secondary_indexes";
+  var TMP_AWS_DYNAMODB_LOCAL_SECONDARY_INDEXES = "aws.dynamodb.local_secondary_indexes";
+  var TMP_AWS_DYNAMODB_EXCLUSIVE_START_TABLE = "aws.dynamodb.exclusive_start_table";
+  var TMP_AWS_DYNAMODB_TABLE_COUNT = "aws.dynamodb.table_count";
+  var TMP_AWS_DYNAMODB_SCAN_FORWARD = "aws.dynamodb.scan_forward";
+  var TMP_AWS_DYNAMODB_SEGMENT = "aws.dynamodb.segment";
+  var TMP_AWS_DYNAMODB_TOTAL_SEGMENTS = "aws.dynamodb.total_segments";
+  var TMP_AWS_DYNAMODB_COUNT = "aws.dynamodb.count";
+  var TMP_AWS_DYNAMODB_SCANNED_COUNT = "aws.dynamodb.scanned_count";
+  var TMP_AWS_DYNAMODB_ATTRIBUTE_DEFINITIONS = "aws.dynamodb.attribute_definitions";
+  var TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEX_UPDATES = "aws.dynamodb.global_secondary_index_updates";
+  var TMP_MESSAGING_SYSTEM = "messaging.system";
+  var TMP_MESSAGING_DESTINATION = "messaging.destination";
+  var TMP_MESSAGING_DESTINATION_KIND = "messaging.destination_kind";
+  var TMP_MESSAGING_TEMP_DESTINATION = "messaging.temp_destination";
+  var TMP_MESSAGING_PROTOCOL = "messaging.protocol";
+  var TMP_MESSAGING_PROTOCOL_VERSION = "messaging.protocol_version";
+  var TMP_MESSAGING_URL = "messaging.url";
+  var TMP_MESSAGING_MESSAGE_ID = "messaging.message_id";
+  var TMP_MESSAGING_CONVERSATION_ID = "messaging.conversation_id";
+  var TMP_MESSAGING_MESSAGE_PAYLOAD_SIZE_BYTES = "messaging.message_payload_size_bytes";
+  var TMP_MESSAGING_MESSAGE_PAYLOAD_COMPRESSED_SIZE_BYTES = "messaging.message_payload_compressed_size_bytes";
+  var TMP_MESSAGING_OPERATION = "messaging.operation";
+  var TMP_MESSAGING_CONSUMER_ID = "messaging.consumer_id";
+  var TMP_MESSAGING_RABBITMQ_ROUTING_KEY = "messaging.rabbitmq.routing_key";
+  var TMP_MESSAGING_KAFKA_MESSAGE_KEY = "messaging.kafka.message_key";
+  var TMP_MESSAGING_KAFKA_CONSUMER_GROUP = "messaging.kafka.consumer_group";
+  var TMP_MESSAGING_KAFKA_CLIENT_ID = "messaging.kafka.client_id";
+  var TMP_MESSAGING_KAFKA_PARTITION = "messaging.kafka.partition";
+  var TMP_MESSAGING_KAFKA_TOMBSTONE = "messaging.kafka.tombstone";
+  var TMP_RPC_SYSTEM = "rpc.system";
+  var TMP_RPC_SERVICE = "rpc.service";
+  var TMP_RPC_METHOD = "rpc.method";
+  var TMP_RPC_GRPC_STATUS_CODE = "rpc.grpc.status_code";
+  var TMP_RPC_JSONRPC_VERSION = "rpc.jsonrpc.version";
+  var TMP_RPC_JSONRPC_REQUEST_ID = "rpc.jsonrpc.request_id";
+  var TMP_RPC_JSONRPC_ERROR_CODE = "rpc.jsonrpc.error_code";
+  var TMP_RPC_JSONRPC_ERROR_MESSAGE = "rpc.jsonrpc.error_message";
+  var TMP_MESSAGE_TYPE = "message.type";
+  var TMP_MESSAGE_ID = "message.id";
+  var TMP_MESSAGE_COMPRESSED_SIZE = "message.compressed_size";
+  var TMP_MESSAGE_UNCOMPRESSED_SIZE = "message.uncompressed_size";
+  exports.SEMATTRS_AWS_LAMBDA_INVOKED_ARN = TMP_AWS_LAMBDA_INVOKED_ARN;
+  exports.SEMATTRS_DB_SYSTEM = TMP_DB_SYSTEM;
+  exports.SEMATTRS_DB_CONNECTION_STRING = TMP_DB_CONNECTION_STRING;
+  exports.SEMATTRS_DB_USER = TMP_DB_USER;
+  exports.SEMATTRS_DB_JDBC_DRIVER_CLASSNAME = TMP_DB_JDBC_DRIVER_CLASSNAME;
+  exports.SEMATTRS_DB_NAME = TMP_DB_NAME;
+  exports.SEMATTRS_DB_STATEMENT = TMP_DB_STATEMENT;
+  exports.SEMATTRS_DB_OPERATION = TMP_DB_OPERATION;
+  exports.SEMATTRS_DB_MSSQL_INSTANCE_NAME = TMP_DB_MSSQL_INSTANCE_NAME;
+  exports.SEMATTRS_DB_CASSANDRA_KEYSPACE = TMP_DB_CASSANDRA_KEYSPACE;
+  exports.SEMATTRS_DB_CASSANDRA_PAGE_SIZE = TMP_DB_CASSANDRA_PAGE_SIZE;
+  exports.SEMATTRS_DB_CASSANDRA_CONSISTENCY_LEVEL = TMP_DB_CASSANDRA_CONSISTENCY_LEVEL;
+  exports.SEMATTRS_DB_CASSANDRA_TABLE = TMP_DB_CASSANDRA_TABLE;
+  exports.SEMATTRS_DB_CASSANDRA_IDEMPOTENCE = TMP_DB_CASSANDRA_IDEMPOTENCE;
+  exports.SEMATTRS_DB_CASSANDRA_SPECULATIVE_EXECUTION_COUNT = TMP_DB_CASSANDRA_SPECULATIVE_EXECUTION_COUNT;
+  exports.SEMATTRS_DB_CASSANDRA_COORDINATOR_ID = TMP_DB_CASSANDRA_COORDINATOR_ID;
+  exports.SEMATTRS_DB_CASSANDRA_COORDINATOR_DC = TMP_DB_CASSANDRA_COORDINATOR_DC;
+  exports.SEMATTRS_DB_HBASE_NAMESPACE = TMP_DB_HBASE_NAMESPACE;
+  exports.SEMATTRS_DB_REDIS_DATABASE_INDEX = TMP_DB_REDIS_DATABASE_INDEX;
+  exports.SEMATTRS_DB_MONGODB_COLLECTION = TMP_DB_MONGODB_COLLECTION;
+  exports.SEMATTRS_DB_SQL_TABLE = TMP_DB_SQL_TABLE;
+  exports.SEMATTRS_EXCEPTION_TYPE = TMP_EXCEPTION_TYPE;
+  exports.SEMATTRS_EXCEPTION_MESSAGE = TMP_EXCEPTION_MESSAGE;
+  exports.SEMATTRS_EXCEPTION_STACKTRACE = TMP_EXCEPTION_STACKTRACE;
+  exports.SEMATTRS_EXCEPTION_ESCAPED = TMP_EXCEPTION_ESCAPED;
+  exports.SEMATTRS_FAAS_TRIGGER = TMP_FAAS_TRIGGER;
+  exports.SEMATTRS_FAAS_EXECUTION = TMP_FAAS_EXECUTION;
+  exports.SEMATTRS_FAAS_DOCUMENT_COLLECTION = TMP_FAAS_DOCUMENT_COLLECTION;
+  exports.SEMATTRS_FAAS_DOCUMENT_OPERATION = TMP_FAAS_DOCUMENT_OPERATION;
+  exports.SEMATTRS_FAAS_DOCUMENT_TIME = TMP_FAAS_DOCUMENT_TIME;
+  exports.SEMATTRS_FAAS_DOCUMENT_NAME = TMP_FAAS_DOCUMENT_NAME;
+  exports.SEMATTRS_FAAS_TIME = TMP_FAAS_TIME;
+  exports.SEMATTRS_FAAS_CRON = TMP_FAAS_CRON;
+  exports.SEMATTRS_FAAS_COLDSTART = TMP_FAAS_COLDSTART;
+  exports.SEMATTRS_FAAS_INVOKED_NAME = TMP_FAAS_INVOKED_NAME;
+  exports.SEMATTRS_FAAS_INVOKED_PROVIDER = TMP_FAAS_INVOKED_PROVIDER;
+  exports.SEMATTRS_FAAS_INVOKED_REGION = TMP_FAAS_INVOKED_REGION;
+  exports.SEMATTRS_NET_TRANSPORT = TMP_NET_TRANSPORT;
+  exports.SEMATTRS_NET_PEER_IP = TMP_NET_PEER_IP;
+  exports.SEMATTRS_NET_PEER_PORT = TMP_NET_PEER_PORT;
+  exports.SEMATTRS_NET_PEER_NAME = TMP_NET_PEER_NAME;
+  exports.SEMATTRS_NET_HOST_IP = TMP_NET_HOST_IP;
+  exports.SEMATTRS_NET_HOST_PORT = TMP_NET_HOST_PORT;
+  exports.SEMATTRS_NET_HOST_NAME = TMP_NET_HOST_NAME;
+  exports.SEMATTRS_NET_HOST_CONNECTION_TYPE = TMP_NET_HOST_CONNECTION_TYPE;
+  exports.SEMATTRS_NET_HOST_CONNECTION_SUBTYPE = TMP_NET_HOST_CONNECTION_SUBTYPE;
+  exports.SEMATTRS_NET_HOST_CARRIER_NAME = TMP_NET_HOST_CARRIER_NAME;
+  exports.SEMATTRS_NET_HOST_CARRIER_MCC = TMP_NET_HOST_CARRIER_MCC;
+  exports.SEMATTRS_NET_HOST_CARRIER_MNC = TMP_NET_HOST_CARRIER_MNC;
+  exports.SEMATTRS_NET_HOST_CARRIER_ICC = TMP_NET_HOST_CARRIER_ICC;
+  exports.SEMATTRS_PEER_SERVICE = TMP_PEER_SERVICE;
+  exports.SEMATTRS_ENDUSER_ID = TMP_ENDUSER_ID;
+  exports.SEMATTRS_ENDUSER_ROLE = TMP_ENDUSER_ROLE;
+  exports.SEMATTRS_ENDUSER_SCOPE = TMP_ENDUSER_SCOPE;
+  exports.SEMATTRS_THREAD_ID = TMP_THREAD_ID;
+  exports.SEMATTRS_THREAD_NAME = TMP_THREAD_NAME;
+  exports.SEMATTRS_CODE_FUNCTION = TMP_CODE_FUNCTION;
+  exports.SEMATTRS_CODE_NAMESPACE = TMP_CODE_NAMESPACE;
+  exports.SEMATTRS_CODE_FILEPATH = TMP_CODE_FILEPATH;
+  exports.SEMATTRS_CODE_LINENO = TMP_CODE_LINENO;
+  exports.SEMATTRS_HTTP_METHOD = TMP_HTTP_METHOD;
+  exports.SEMATTRS_HTTP_URL = TMP_HTTP_URL;
+  exports.SEMATTRS_HTTP_TARGET = TMP_HTTP_TARGET;
+  exports.SEMATTRS_HTTP_HOST = TMP_HTTP_HOST;
+  exports.SEMATTRS_HTTP_SCHEME = TMP_HTTP_SCHEME;
+  exports.SEMATTRS_HTTP_STATUS_CODE = TMP_HTTP_STATUS_CODE;
+  exports.SEMATTRS_HTTP_FLAVOR = TMP_HTTP_FLAVOR;
+  exports.SEMATTRS_HTTP_USER_AGENT = TMP_HTTP_USER_AGENT;
+  exports.SEMATTRS_HTTP_REQUEST_CONTENT_LENGTH = TMP_HTTP_REQUEST_CONTENT_LENGTH;
+  exports.SEMATTRS_HTTP_REQUEST_CONTENT_LENGTH_UNCOMPRESSED = TMP_HTTP_REQUEST_CONTENT_LENGTH_UNCOMPRESSED;
+  exports.SEMATTRS_HTTP_RESPONSE_CONTENT_LENGTH = TMP_HTTP_RESPONSE_CONTENT_LENGTH;
+  exports.SEMATTRS_HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED = TMP_HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED;
+  exports.SEMATTRS_HTTP_SERVER_NAME = TMP_HTTP_SERVER_NAME;
+  exports.SEMATTRS_HTTP_ROUTE = TMP_HTTP_ROUTE;
+  exports.SEMATTRS_HTTP_CLIENT_IP = TMP_HTTP_CLIENT_IP;
+  exports.SEMATTRS_AWS_DYNAMODB_TABLE_NAMES = TMP_AWS_DYNAMODB_TABLE_NAMES;
+  exports.SEMATTRS_AWS_DYNAMODB_CONSUMED_CAPACITY = TMP_AWS_DYNAMODB_CONSUMED_CAPACITY;
+  exports.SEMATTRS_AWS_DYNAMODB_ITEM_COLLECTION_METRICS = TMP_AWS_DYNAMODB_ITEM_COLLECTION_METRICS;
+  exports.SEMATTRS_AWS_DYNAMODB_PROVISIONED_READ_CAPACITY = TMP_AWS_DYNAMODB_PROVISIONED_READ_CAPACITY;
+  exports.SEMATTRS_AWS_DYNAMODB_PROVISIONED_WRITE_CAPACITY = TMP_AWS_DYNAMODB_PROVISIONED_WRITE_CAPACITY;
+  exports.SEMATTRS_AWS_DYNAMODB_CONSISTENT_READ = TMP_AWS_DYNAMODB_CONSISTENT_READ;
+  exports.SEMATTRS_AWS_DYNAMODB_PROJECTION = TMP_AWS_DYNAMODB_PROJECTION;
+  exports.SEMATTRS_AWS_DYNAMODB_LIMIT = TMP_AWS_DYNAMODB_LIMIT;
+  exports.SEMATTRS_AWS_DYNAMODB_ATTRIBUTES_TO_GET = TMP_AWS_DYNAMODB_ATTRIBUTES_TO_GET;
+  exports.SEMATTRS_AWS_DYNAMODB_INDEX_NAME = TMP_AWS_DYNAMODB_INDEX_NAME;
+  exports.SEMATTRS_AWS_DYNAMODB_SELECT = TMP_AWS_DYNAMODB_SELECT;
+  exports.SEMATTRS_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEXES = TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEXES;
+  exports.SEMATTRS_AWS_DYNAMODB_LOCAL_SECONDARY_INDEXES = TMP_AWS_DYNAMODB_LOCAL_SECONDARY_INDEXES;
+  exports.SEMATTRS_AWS_DYNAMODB_EXCLUSIVE_START_TABLE = TMP_AWS_DYNAMODB_EXCLUSIVE_START_TABLE;
+  exports.SEMATTRS_AWS_DYNAMODB_TABLE_COUNT = TMP_AWS_DYNAMODB_TABLE_COUNT;
+  exports.SEMATTRS_AWS_DYNAMODB_SCAN_FORWARD = TMP_AWS_DYNAMODB_SCAN_FORWARD;
+  exports.SEMATTRS_AWS_DYNAMODB_SEGMENT = TMP_AWS_DYNAMODB_SEGMENT;
+  exports.SEMATTRS_AWS_DYNAMODB_TOTAL_SEGMENTS = TMP_AWS_DYNAMODB_TOTAL_SEGMENTS;
+  exports.SEMATTRS_AWS_DYNAMODB_COUNT = TMP_AWS_DYNAMODB_COUNT;
+  exports.SEMATTRS_AWS_DYNAMODB_SCANNED_COUNT = TMP_AWS_DYNAMODB_SCANNED_COUNT;
+  exports.SEMATTRS_AWS_DYNAMODB_ATTRIBUTE_DEFINITIONS = TMP_AWS_DYNAMODB_ATTRIBUTE_DEFINITIONS;
+  exports.SEMATTRS_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEX_UPDATES = TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEX_UPDATES;
+  exports.SEMATTRS_MESSAGING_SYSTEM = TMP_MESSAGING_SYSTEM;
+  exports.SEMATTRS_MESSAGING_DESTINATION = TMP_MESSAGING_DESTINATION;
+  exports.SEMATTRS_MESSAGING_DESTINATION_KIND = TMP_MESSAGING_DESTINATION_KIND;
+  exports.SEMATTRS_MESSAGING_TEMP_DESTINATION = TMP_MESSAGING_TEMP_DESTINATION;
+  exports.SEMATTRS_MESSAGING_PROTOCOL = TMP_MESSAGING_PROTOCOL;
+  exports.SEMATTRS_MESSAGING_PROTOCOL_VERSION = TMP_MESSAGING_PROTOCOL_VERSION;
+  exports.SEMATTRS_MESSAGING_URL = TMP_MESSAGING_URL;
+  exports.SEMATTRS_MESSAGING_MESSAGE_ID = TMP_MESSAGING_MESSAGE_ID;
+  exports.SEMATTRS_MESSAGING_CONVERSATION_ID = TMP_MESSAGING_CONVERSATION_ID;
+  exports.SEMATTRS_MESSAGING_MESSAGE_PAYLOAD_SIZE_BYTES = TMP_MESSAGING_MESSAGE_PAYLOAD_SIZE_BYTES;
+  exports.SEMATTRS_MESSAGING_MESSAGE_PAYLOAD_COMPRESSED_SIZE_BYTES = TMP_MESSAGING_MESSAGE_PAYLOAD_COMPRESSED_SIZE_BYTES;
+  exports.SEMATTRS_MESSAGING_OPERATION = TMP_MESSAGING_OPERATION;
+  exports.SEMATTRS_MESSAGING_CONSUMER_ID = TMP_MESSAGING_CONSUMER_ID;
+  exports.SEMATTRS_MESSAGING_RABBITMQ_ROUTING_KEY = TMP_MESSAGING_RABBITMQ_ROUTING_KEY;
+  exports.SEMATTRS_MESSAGING_KAFKA_MESSAGE_KEY = TMP_MESSAGING_KAFKA_MESSAGE_KEY;
+  exports.SEMATTRS_MESSAGING_KAFKA_CONSUMER_GROUP = TMP_MESSAGING_KAFKA_CONSUMER_GROUP;
+  exports.SEMATTRS_MESSAGING_KAFKA_CLIENT_ID = TMP_MESSAGING_KAFKA_CLIENT_ID;
+  exports.SEMATTRS_MESSAGING_KAFKA_PARTITION = TMP_MESSAGING_KAFKA_PARTITION;
+  exports.SEMATTRS_MESSAGING_KAFKA_TOMBSTONE = TMP_MESSAGING_KAFKA_TOMBSTONE;
+  exports.SEMATTRS_RPC_SYSTEM = TMP_RPC_SYSTEM;
+  exports.SEMATTRS_RPC_SERVICE = TMP_RPC_SERVICE;
+  exports.SEMATTRS_RPC_METHOD = TMP_RPC_METHOD;
+  exports.SEMATTRS_RPC_GRPC_STATUS_CODE = TMP_RPC_GRPC_STATUS_CODE;
+  exports.SEMATTRS_RPC_JSONRPC_VERSION = TMP_RPC_JSONRPC_VERSION;
+  exports.SEMATTRS_RPC_JSONRPC_REQUEST_ID = TMP_RPC_JSONRPC_REQUEST_ID;
+  exports.SEMATTRS_RPC_JSONRPC_ERROR_CODE = TMP_RPC_JSONRPC_ERROR_CODE;
+  exports.SEMATTRS_RPC_JSONRPC_ERROR_MESSAGE = TMP_RPC_JSONRPC_ERROR_MESSAGE;
+  exports.SEMATTRS_MESSAGE_TYPE = TMP_MESSAGE_TYPE;
+  exports.SEMATTRS_MESSAGE_ID = TMP_MESSAGE_ID;
+  exports.SEMATTRS_MESSAGE_COMPRESSED_SIZE = TMP_MESSAGE_COMPRESSED_SIZE;
+  exports.SEMATTRS_MESSAGE_UNCOMPRESSED_SIZE = TMP_MESSAGE_UNCOMPRESSED_SIZE;
+  exports.SemanticAttributes = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_AWS_LAMBDA_INVOKED_ARN,
+    TMP_DB_SYSTEM,
+    TMP_DB_CONNECTION_STRING,
+    TMP_DB_USER,
+    TMP_DB_JDBC_DRIVER_CLASSNAME,
+    TMP_DB_NAME,
+    TMP_DB_STATEMENT,
+    TMP_DB_OPERATION,
+    TMP_DB_MSSQL_INSTANCE_NAME,
+    TMP_DB_CASSANDRA_KEYSPACE,
+    TMP_DB_CASSANDRA_PAGE_SIZE,
+    TMP_DB_CASSANDRA_CONSISTENCY_LEVEL,
+    TMP_DB_CASSANDRA_TABLE,
+    TMP_DB_CASSANDRA_IDEMPOTENCE,
+    TMP_DB_CASSANDRA_SPECULATIVE_EXECUTION_COUNT,
+    TMP_DB_CASSANDRA_COORDINATOR_ID,
+    TMP_DB_CASSANDRA_COORDINATOR_DC,
+    TMP_DB_HBASE_NAMESPACE,
+    TMP_DB_REDIS_DATABASE_INDEX,
+    TMP_DB_MONGODB_COLLECTION,
+    TMP_DB_SQL_TABLE,
+    TMP_EXCEPTION_TYPE,
+    TMP_EXCEPTION_MESSAGE,
+    TMP_EXCEPTION_STACKTRACE,
+    TMP_EXCEPTION_ESCAPED,
+    TMP_FAAS_TRIGGER,
+    TMP_FAAS_EXECUTION,
+    TMP_FAAS_DOCUMENT_COLLECTION,
+    TMP_FAAS_DOCUMENT_OPERATION,
+    TMP_FAAS_DOCUMENT_TIME,
+    TMP_FAAS_DOCUMENT_NAME,
+    TMP_FAAS_TIME,
+    TMP_FAAS_CRON,
+    TMP_FAAS_COLDSTART,
+    TMP_FAAS_INVOKED_NAME,
+    TMP_FAAS_INVOKED_PROVIDER,
+    TMP_FAAS_INVOKED_REGION,
+    TMP_NET_TRANSPORT,
+    TMP_NET_PEER_IP,
+    TMP_NET_PEER_PORT,
+    TMP_NET_PEER_NAME,
+    TMP_NET_HOST_IP,
+    TMP_NET_HOST_PORT,
+    TMP_NET_HOST_NAME,
+    TMP_NET_HOST_CONNECTION_TYPE,
+    TMP_NET_HOST_CONNECTION_SUBTYPE,
+    TMP_NET_HOST_CARRIER_NAME,
+    TMP_NET_HOST_CARRIER_MCC,
+    TMP_NET_HOST_CARRIER_MNC,
+    TMP_NET_HOST_CARRIER_ICC,
+    TMP_PEER_SERVICE,
+    TMP_ENDUSER_ID,
+    TMP_ENDUSER_ROLE,
+    TMP_ENDUSER_SCOPE,
+    TMP_THREAD_ID,
+    TMP_THREAD_NAME,
+    TMP_CODE_FUNCTION,
+    TMP_CODE_NAMESPACE,
+    TMP_CODE_FILEPATH,
+    TMP_CODE_LINENO,
+    TMP_HTTP_METHOD,
+    TMP_HTTP_URL,
+    TMP_HTTP_TARGET,
+    TMP_HTTP_HOST,
+    TMP_HTTP_SCHEME,
+    TMP_HTTP_STATUS_CODE,
+    TMP_HTTP_FLAVOR,
+    TMP_HTTP_USER_AGENT,
+    TMP_HTTP_REQUEST_CONTENT_LENGTH,
+    TMP_HTTP_REQUEST_CONTENT_LENGTH_UNCOMPRESSED,
+    TMP_HTTP_RESPONSE_CONTENT_LENGTH,
+    TMP_HTTP_RESPONSE_CONTENT_LENGTH_UNCOMPRESSED,
+    TMP_HTTP_SERVER_NAME,
+    TMP_HTTP_ROUTE,
+    TMP_HTTP_CLIENT_IP,
+    TMP_AWS_DYNAMODB_TABLE_NAMES,
+    TMP_AWS_DYNAMODB_CONSUMED_CAPACITY,
+    TMP_AWS_DYNAMODB_ITEM_COLLECTION_METRICS,
+    TMP_AWS_DYNAMODB_PROVISIONED_READ_CAPACITY,
+    TMP_AWS_DYNAMODB_PROVISIONED_WRITE_CAPACITY,
+    TMP_AWS_DYNAMODB_CONSISTENT_READ,
+    TMP_AWS_DYNAMODB_PROJECTION,
+    TMP_AWS_DYNAMODB_LIMIT,
+    TMP_AWS_DYNAMODB_ATTRIBUTES_TO_GET,
+    TMP_AWS_DYNAMODB_INDEX_NAME,
+    TMP_AWS_DYNAMODB_SELECT,
+    TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEXES,
+    TMP_AWS_DYNAMODB_LOCAL_SECONDARY_INDEXES,
+    TMP_AWS_DYNAMODB_EXCLUSIVE_START_TABLE,
+    TMP_AWS_DYNAMODB_TABLE_COUNT,
+    TMP_AWS_DYNAMODB_SCAN_FORWARD,
+    TMP_AWS_DYNAMODB_SEGMENT,
+    TMP_AWS_DYNAMODB_TOTAL_SEGMENTS,
+    TMP_AWS_DYNAMODB_COUNT,
+    TMP_AWS_DYNAMODB_SCANNED_COUNT,
+    TMP_AWS_DYNAMODB_ATTRIBUTE_DEFINITIONS,
+    TMP_AWS_DYNAMODB_GLOBAL_SECONDARY_INDEX_UPDATES,
+    TMP_MESSAGING_SYSTEM,
+    TMP_MESSAGING_DESTINATION,
+    TMP_MESSAGING_DESTINATION_KIND,
+    TMP_MESSAGING_TEMP_DESTINATION,
+    TMP_MESSAGING_PROTOCOL,
+    TMP_MESSAGING_PROTOCOL_VERSION,
+    TMP_MESSAGING_URL,
+    TMP_MESSAGING_MESSAGE_ID,
+    TMP_MESSAGING_CONVERSATION_ID,
+    TMP_MESSAGING_MESSAGE_PAYLOAD_SIZE_BYTES,
+    TMP_MESSAGING_MESSAGE_PAYLOAD_COMPRESSED_SIZE_BYTES,
+    TMP_MESSAGING_OPERATION,
+    TMP_MESSAGING_CONSUMER_ID,
+    TMP_MESSAGING_RABBITMQ_ROUTING_KEY,
+    TMP_MESSAGING_KAFKA_MESSAGE_KEY,
+    TMP_MESSAGING_KAFKA_CONSUMER_GROUP,
+    TMP_MESSAGING_KAFKA_CLIENT_ID,
+    TMP_MESSAGING_KAFKA_PARTITION,
+    TMP_MESSAGING_KAFKA_TOMBSTONE,
+    TMP_RPC_SYSTEM,
+    TMP_RPC_SERVICE,
+    TMP_RPC_METHOD,
+    TMP_RPC_GRPC_STATUS_CODE,
+    TMP_RPC_JSONRPC_VERSION,
+    TMP_RPC_JSONRPC_REQUEST_ID,
+    TMP_RPC_JSONRPC_ERROR_CODE,
+    TMP_RPC_JSONRPC_ERROR_MESSAGE,
+    TMP_MESSAGE_TYPE,
+    TMP_MESSAGE_ID,
+    TMP_MESSAGE_COMPRESSED_SIZE,
+    TMP_MESSAGE_UNCOMPRESSED_SIZE
+  ]);
+  var TMP_DBSYSTEMVALUES_OTHER_SQL = "other_sql";
+  var TMP_DBSYSTEMVALUES_MSSQL = "mssql";
+  var TMP_DBSYSTEMVALUES_MYSQL = "mysql";
+  var TMP_DBSYSTEMVALUES_ORACLE = "oracle";
+  var TMP_DBSYSTEMVALUES_DB2 = "db2";
+  var TMP_DBSYSTEMVALUES_POSTGRESQL = "postgresql";
+  var TMP_DBSYSTEMVALUES_REDSHIFT = "redshift";
+  var TMP_DBSYSTEMVALUES_HIVE = "hive";
+  var TMP_DBSYSTEMVALUES_CLOUDSCAPE = "cloudscape";
+  var TMP_DBSYSTEMVALUES_HSQLDB = "hsqldb";
+  var TMP_DBSYSTEMVALUES_PROGRESS = "progress";
+  var TMP_DBSYSTEMVALUES_MAXDB = "maxdb";
+  var TMP_DBSYSTEMVALUES_HANADB = "hanadb";
+  var TMP_DBSYSTEMVALUES_INGRES = "ingres";
+  var TMP_DBSYSTEMVALUES_FIRSTSQL = "firstsql";
+  var TMP_DBSYSTEMVALUES_EDB = "edb";
+  var TMP_DBSYSTEMVALUES_CACHE = "cache";
+  var TMP_DBSYSTEMVALUES_ADABAS = "adabas";
+  var TMP_DBSYSTEMVALUES_FIREBIRD = "firebird";
+  var TMP_DBSYSTEMVALUES_DERBY = "derby";
+  var TMP_DBSYSTEMVALUES_FILEMAKER = "filemaker";
+  var TMP_DBSYSTEMVALUES_INFORMIX = "informix";
+  var TMP_DBSYSTEMVALUES_INSTANTDB = "instantdb";
+  var TMP_DBSYSTEMVALUES_INTERBASE = "interbase";
+  var TMP_DBSYSTEMVALUES_MARIADB = "mariadb";
+  var TMP_DBSYSTEMVALUES_NETEZZA = "netezza";
+  var TMP_DBSYSTEMVALUES_PERVASIVE = "pervasive";
+  var TMP_DBSYSTEMVALUES_POINTBASE = "pointbase";
+  var TMP_DBSYSTEMVALUES_SQLITE = "sqlite";
+  var TMP_DBSYSTEMVALUES_SYBASE = "sybase";
+  var TMP_DBSYSTEMVALUES_TERADATA = "teradata";
+  var TMP_DBSYSTEMVALUES_VERTICA = "vertica";
+  var TMP_DBSYSTEMVALUES_H2 = "h2";
+  var TMP_DBSYSTEMVALUES_COLDFUSION = "coldfusion";
+  var TMP_DBSYSTEMVALUES_CASSANDRA = "cassandra";
+  var TMP_DBSYSTEMVALUES_HBASE = "hbase";
+  var TMP_DBSYSTEMVALUES_MONGODB = "mongodb";
+  var TMP_DBSYSTEMVALUES_REDIS = "redis";
+  var TMP_DBSYSTEMVALUES_COUCHBASE = "couchbase";
+  var TMP_DBSYSTEMVALUES_COUCHDB = "couchdb";
+  var TMP_DBSYSTEMVALUES_COSMOSDB = "cosmosdb";
+  var TMP_DBSYSTEMVALUES_DYNAMODB = "dynamodb";
+  var TMP_DBSYSTEMVALUES_NEO4J = "neo4j";
+  var TMP_DBSYSTEMVALUES_GEODE = "geode";
+  var TMP_DBSYSTEMVALUES_ELASTICSEARCH = "elasticsearch";
+  var TMP_DBSYSTEMVALUES_MEMCACHED = "memcached";
+  var TMP_DBSYSTEMVALUES_COCKROACHDB = "cockroachdb";
+  exports.DBSYSTEMVALUES_OTHER_SQL = TMP_DBSYSTEMVALUES_OTHER_SQL;
+  exports.DBSYSTEMVALUES_MSSQL = TMP_DBSYSTEMVALUES_MSSQL;
+  exports.DBSYSTEMVALUES_MYSQL = TMP_DBSYSTEMVALUES_MYSQL;
+  exports.DBSYSTEMVALUES_ORACLE = TMP_DBSYSTEMVALUES_ORACLE;
+  exports.DBSYSTEMVALUES_DB2 = TMP_DBSYSTEMVALUES_DB2;
+  exports.DBSYSTEMVALUES_POSTGRESQL = TMP_DBSYSTEMVALUES_POSTGRESQL;
+  exports.DBSYSTEMVALUES_REDSHIFT = TMP_DBSYSTEMVALUES_REDSHIFT;
+  exports.DBSYSTEMVALUES_HIVE = TMP_DBSYSTEMVALUES_HIVE;
+  exports.DBSYSTEMVALUES_CLOUDSCAPE = TMP_DBSYSTEMVALUES_CLOUDSCAPE;
+  exports.DBSYSTEMVALUES_HSQLDB = TMP_DBSYSTEMVALUES_HSQLDB;
+  exports.DBSYSTEMVALUES_PROGRESS = TMP_DBSYSTEMVALUES_PROGRESS;
+  exports.DBSYSTEMVALUES_MAXDB = TMP_DBSYSTEMVALUES_MAXDB;
+  exports.DBSYSTEMVALUES_HANADB = TMP_DBSYSTEMVALUES_HANADB;
+  exports.DBSYSTEMVALUES_INGRES = TMP_DBSYSTEMVALUES_INGRES;
+  exports.DBSYSTEMVALUES_FIRSTSQL = TMP_DBSYSTEMVALUES_FIRSTSQL;
+  exports.DBSYSTEMVALUES_EDB = TMP_DBSYSTEMVALUES_EDB;
+  exports.DBSYSTEMVALUES_CACHE = TMP_DBSYSTEMVALUES_CACHE;
+  exports.DBSYSTEMVALUES_ADABAS = TMP_DBSYSTEMVALUES_ADABAS;
+  exports.DBSYSTEMVALUES_FIREBIRD = TMP_DBSYSTEMVALUES_FIREBIRD;
+  exports.DBSYSTEMVALUES_DERBY = TMP_DBSYSTEMVALUES_DERBY;
+  exports.DBSYSTEMVALUES_FILEMAKER = TMP_DBSYSTEMVALUES_FILEMAKER;
+  exports.DBSYSTEMVALUES_INFORMIX = TMP_DBSYSTEMVALUES_INFORMIX;
+  exports.DBSYSTEMVALUES_INSTANTDB = TMP_DBSYSTEMVALUES_INSTANTDB;
+  exports.DBSYSTEMVALUES_INTERBASE = TMP_DBSYSTEMVALUES_INTERBASE;
+  exports.DBSYSTEMVALUES_MARIADB = TMP_DBSYSTEMVALUES_MARIADB;
+  exports.DBSYSTEMVALUES_NETEZZA = TMP_DBSYSTEMVALUES_NETEZZA;
+  exports.DBSYSTEMVALUES_PERVASIVE = TMP_DBSYSTEMVALUES_PERVASIVE;
+  exports.DBSYSTEMVALUES_POINTBASE = TMP_DBSYSTEMVALUES_POINTBASE;
+  exports.DBSYSTEMVALUES_SQLITE = TMP_DBSYSTEMVALUES_SQLITE;
+  exports.DBSYSTEMVALUES_SYBASE = TMP_DBSYSTEMVALUES_SYBASE;
+  exports.DBSYSTEMVALUES_TERADATA = TMP_DBSYSTEMVALUES_TERADATA;
+  exports.DBSYSTEMVALUES_VERTICA = TMP_DBSYSTEMVALUES_VERTICA;
+  exports.DBSYSTEMVALUES_H2 = TMP_DBSYSTEMVALUES_H2;
+  exports.DBSYSTEMVALUES_COLDFUSION = TMP_DBSYSTEMVALUES_COLDFUSION;
+  exports.DBSYSTEMVALUES_CASSANDRA = TMP_DBSYSTEMVALUES_CASSANDRA;
+  exports.DBSYSTEMVALUES_HBASE = TMP_DBSYSTEMVALUES_HBASE;
+  exports.DBSYSTEMVALUES_MONGODB = TMP_DBSYSTEMVALUES_MONGODB;
+  exports.DBSYSTEMVALUES_REDIS = TMP_DBSYSTEMVALUES_REDIS;
+  exports.DBSYSTEMVALUES_COUCHBASE = TMP_DBSYSTEMVALUES_COUCHBASE;
+  exports.DBSYSTEMVALUES_COUCHDB = TMP_DBSYSTEMVALUES_COUCHDB;
+  exports.DBSYSTEMVALUES_COSMOSDB = TMP_DBSYSTEMVALUES_COSMOSDB;
+  exports.DBSYSTEMVALUES_DYNAMODB = TMP_DBSYSTEMVALUES_DYNAMODB;
+  exports.DBSYSTEMVALUES_NEO4J = TMP_DBSYSTEMVALUES_NEO4J;
+  exports.DBSYSTEMVALUES_GEODE = TMP_DBSYSTEMVALUES_GEODE;
+  exports.DBSYSTEMVALUES_ELASTICSEARCH = TMP_DBSYSTEMVALUES_ELASTICSEARCH;
+  exports.DBSYSTEMVALUES_MEMCACHED = TMP_DBSYSTEMVALUES_MEMCACHED;
+  exports.DBSYSTEMVALUES_COCKROACHDB = TMP_DBSYSTEMVALUES_COCKROACHDB;
+  exports.DbSystemValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_DBSYSTEMVALUES_OTHER_SQL,
+    TMP_DBSYSTEMVALUES_MSSQL,
+    TMP_DBSYSTEMVALUES_MYSQL,
+    TMP_DBSYSTEMVALUES_ORACLE,
+    TMP_DBSYSTEMVALUES_DB2,
+    TMP_DBSYSTEMVALUES_POSTGRESQL,
+    TMP_DBSYSTEMVALUES_REDSHIFT,
+    TMP_DBSYSTEMVALUES_HIVE,
+    TMP_DBSYSTEMVALUES_CLOUDSCAPE,
+    TMP_DBSYSTEMVALUES_HSQLDB,
+    TMP_DBSYSTEMVALUES_PROGRESS,
+    TMP_DBSYSTEMVALUES_MAXDB,
+    TMP_DBSYSTEMVALUES_HANADB,
+    TMP_DBSYSTEMVALUES_INGRES,
+    TMP_DBSYSTEMVALUES_FIRSTSQL,
+    TMP_DBSYSTEMVALUES_EDB,
+    TMP_DBSYSTEMVALUES_CACHE,
+    TMP_DBSYSTEMVALUES_ADABAS,
+    TMP_DBSYSTEMVALUES_FIREBIRD,
+    TMP_DBSYSTEMVALUES_DERBY,
+    TMP_DBSYSTEMVALUES_FILEMAKER,
+    TMP_DBSYSTEMVALUES_INFORMIX,
+    TMP_DBSYSTEMVALUES_INSTANTDB,
+    TMP_DBSYSTEMVALUES_INTERBASE,
+    TMP_DBSYSTEMVALUES_MARIADB,
+    TMP_DBSYSTEMVALUES_NETEZZA,
+    TMP_DBSYSTEMVALUES_PERVASIVE,
+    TMP_DBSYSTEMVALUES_POINTBASE,
+    TMP_DBSYSTEMVALUES_SQLITE,
+    TMP_DBSYSTEMVALUES_SYBASE,
+    TMP_DBSYSTEMVALUES_TERADATA,
+    TMP_DBSYSTEMVALUES_VERTICA,
+    TMP_DBSYSTEMVALUES_H2,
+    TMP_DBSYSTEMVALUES_COLDFUSION,
+    TMP_DBSYSTEMVALUES_CASSANDRA,
+    TMP_DBSYSTEMVALUES_HBASE,
+    TMP_DBSYSTEMVALUES_MONGODB,
+    TMP_DBSYSTEMVALUES_REDIS,
+    TMP_DBSYSTEMVALUES_COUCHBASE,
+    TMP_DBSYSTEMVALUES_COUCHDB,
+    TMP_DBSYSTEMVALUES_COSMOSDB,
+    TMP_DBSYSTEMVALUES_DYNAMODB,
+    TMP_DBSYSTEMVALUES_NEO4J,
+    TMP_DBSYSTEMVALUES_GEODE,
+    TMP_DBSYSTEMVALUES_ELASTICSEARCH,
+    TMP_DBSYSTEMVALUES_MEMCACHED,
+    TMP_DBSYSTEMVALUES_COCKROACHDB
+  ]);
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ALL = "all";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_EACH_QUORUM = "each_quorum";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_QUORUM = "quorum";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_QUORUM = "local_quorum";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ONE = "one";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_TWO = "two";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_THREE = "three";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_ONE = "local_one";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ANY = "any";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_SERIAL = "serial";
+  var TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_SERIAL = "local_serial";
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_ALL = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ALL;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_EACH_QUORUM = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_EACH_QUORUM;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_QUORUM = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_QUORUM;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_QUORUM = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_QUORUM;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_ONE = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ONE;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_TWO = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_TWO;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_THREE = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_THREE;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_ONE = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_ONE;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_ANY = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ANY;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_SERIAL = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_SERIAL;
+  exports.DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_SERIAL = TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_SERIAL;
+  exports.DbCassandraConsistencyLevelValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ALL,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_EACH_QUORUM,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_QUORUM,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_QUORUM,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ONE,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_TWO,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_THREE,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_ONE,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_ANY,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_SERIAL,
+    TMP_DBCASSANDRACONSISTENCYLEVELVALUES_LOCAL_SERIAL
+  ]);
+  var TMP_FAASTRIGGERVALUES_DATASOURCE = "datasource";
+  var TMP_FAASTRIGGERVALUES_HTTP = "http";
+  var TMP_FAASTRIGGERVALUES_PUBSUB = "pubsub";
+  var TMP_FAASTRIGGERVALUES_TIMER = "timer";
+  var TMP_FAASTRIGGERVALUES_OTHER = "other";
+  exports.FAASTRIGGERVALUES_DATASOURCE = TMP_FAASTRIGGERVALUES_DATASOURCE;
+  exports.FAASTRIGGERVALUES_HTTP = TMP_FAASTRIGGERVALUES_HTTP;
+  exports.FAASTRIGGERVALUES_PUBSUB = TMP_FAASTRIGGERVALUES_PUBSUB;
+  exports.FAASTRIGGERVALUES_TIMER = TMP_FAASTRIGGERVALUES_TIMER;
+  exports.FAASTRIGGERVALUES_OTHER = TMP_FAASTRIGGERVALUES_OTHER;
+  exports.FaasTriggerValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_FAASTRIGGERVALUES_DATASOURCE,
+    TMP_FAASTRIGGERVALUES_HTTP,
+    TMP_FAASTRIGGERVALUES_PUBSUB,
+    TMP_FAASTRIGGERVALUES_TIMER,
+    TMP_FAASTRIGGERVALUES_OTHER
+  ]);
+  var TMP_FAASDOCUMENTOPERATIONVALUES_INSERT = "insert";
+  var TMP_FAASDOCUMENTOPERATIONVALUES_EDIT = "edit";
+  var TMP_FAASDOCUMENTOPERATIONVALUES_DELETE = "delete";
+  exports.FAASDOCUMENTOPERATIONVALUES_INSERT = TMP_FAASDOCUMENTOPERATIONVALUES_INSERT;
+  exports.FAASDOCUMENTOPERATIONVALUES_EDIT = TMP_FAASDOCUMENTOPERATIONVALUES_EDIT;
+  exports.FAASDOCUMENTOPERATIONVALUES_DELETE = TMP_FAASDOCUMENTOPERATIONVALUES_DELETE;
+  exports.FaasDocumentOperationValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_FAASDOCUMENTOPERATIONVALUES_INSERT,
+    TMP_FAASDOCUMENTOPERATIONVALUES_EDIT,
+    TMP_FAASDOCUMENTOPERATIONVALUES_DELETE
+  ]);
+  var TMP_FAASINVOKEDPROVIDERVALUES_ALIBABA_CLOUD = "alibaba_cloud";
+  var TMP_FAASINVOKEDPROVIDERVALUES_AWS = "aws";
+  var TMP_FAASINVOKEDPROVIDERVALUES_AZURE = "azure";
+  var TMP_FAASINVOKEDPROVIDERVALUES_GCP = "gcp";
+  exports.FAASINVOKEDPROVIDERVALUES_ALIBABA_CLOUD = TMP_FAASINVOKEDPROVIDERVALUES_ALIBABA_CLOUD;
+  exports.FAASINVOKEDPROVIDERVALUES_AWS = TMP_FAASINVOKEDPROVIDERVALUES_AWS;
+  exports.FAASINVOKEDPROVIDERVALUES_AZURE = TMP_FAASINVOKEDPROVIDERVALUES_AZURE;
+  exports.FAASINVOKEDPROVIDERVALUES_GCP = TMP_FAASINVOKEDPROVIDERVALUES_GCP;
+  exports.FaasInvokedProviderValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_FAASINVOKEDPROVIDERVALUES_ALIBABA_CLOUD,
+    TMP_FAASINVOKEDPROVIDERVALUES_AWS,
+    TMP_FAASINVOKEDPROVIDERVALUES_AZURE,
+    TMP_FAASINVOKEDPROVIDERVALUES_GCP
+  ]);
+  var TMP_NETTRANSPORTVALUES_IP_TCP = "ip_tcp";
+  var TMP_NETTRANSPORTVALUES_IP_UDP = "ip_udp";
+  var TMP_NETTRANSPORTVALUES_IP = "ip";
+  var TMP_NETTRANSPORTVALUES_UNIX = "unix";
+  var TMP_NETTRANSPORTVALUES_PIPE = "pipe";
+  var TMP_NETTRANSPORTVALUES_INPROC = "inproc";
+  var TMP_NETTRANSPORTVALUES_OTHER = "other";
+  exports.NETTRANSPORTVALUES_IP_TCP = TMP_NETTRANSPORTVALUES_IP_TCP;
+  exports.NETTRANSPORTVALUES_IP_UDP = TMP_NETTRANSPORTVALUES_IP_UDP;
+  exports.NETTRANSPORTVALUES_IP = TMP_NETTRANSPORTVALUES_IP;
+  exports.NETTRANSPORTVALUES_UNIX = TMP_NETTRANSPORTVALUES_UNIX;
+  exports.NETTRANSPORTVALUES_PIPE = TMP_NETTRANSPORTVALUES_PIPE;
+  exports.NETTRANSPORTVALUES_INPROC = TMP_NETTRANSPORTVALUES_INPROC;
+  exports.NETTRANSPORTVALUES_OTHER = TMP_NETTRANSPORTVALUES_OTHER;
+  exports.NetTransportValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_NETTRANSPORTVALUES_IP_TCP,
+    TMP_NETTRANSPORTVALUES_IP_UDP,
+    TMP_NETTRANSPORTVALUES_IP,
+    TMP_NETTRANSPORTVALUES_UNIX,
+    TMP_NETTRANSPORTVALUES_PIPE,
+    TMP_NETTRANSPORTVALUES_INPROC,
+    TMP_NETTRANSPORTVALUES_OTHER
+  ]);
+  var TMP_NETHOSTCONNECTIONTYPEVALUES_WIFI = "wifi";
+  var TMP_NETHOSTCONNECTIONTYPEVALUES_WIRED = "wired";
+  var TMP_NETHOSTCONNECTIONTYPEVALUES_CELL = "cell";
+  var TMP_NETHOSTCONNECTIONTYPEVALUES_UNAVAILABLE = "unavailable";
+  var TMP_NETHOSTCONNECTIONTYPEVALUES_UNKNOWN = "unknown";
+  exports.NETHOSTCONNECTIONTYPEVALUES_WIFI = TMP_NETHOSTCONNECTIONTYPEVALUES_WIFI;
+  exports.NETHOSTCONNECTIONTYPEVALUES_WIRED = TMP_NETHOSTCONNECTIONTYPEVALUES_WIRED;
+  exports.NETHOSTCONNECTIONTYPEVALUES_CELL = TMP_NETHOSTCONNECTIONTYPEVALUES_CELL;
+  exports.NETHOSTCONNECTIONTYPEVALUES_UNAVAILABLE = TMP_NETHOSTCONNECTIONTYPEVALUES_UNAVAILABLE;
+  exports.NETHOSTCONNECTIONTYPEVALUES_UNKNOWN = TMP_NETHOSTCONNECTIONTYPEVALUES_UNKNOWN;
+  exports.NetHostConnectionTypeValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_NETHOSTCONNECTIONTYPEVALUES_WIFI,
+    TMP_NETHOSTCONNECTIONTYPEVALUES_WIRED,
+    TMP_NETHOSTCONNECTIONTYPEVALUES_CELL,
+    TMP_NETHOSTCONNECTIONTYPEVALUES_UNAVAILABLE,
+    TMP_NETHOSTCONNECTIONTYPEVALUES_UNKNOWN
+  ]);
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GPRS = "gprs";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EDGE = "edge";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_UMTS = "umts";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA = "cdma";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_0 = "evdo_0";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_A = "evdo_a";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA2000_1XRTT = "cdma2000_1xrtt";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSDPA = "hsdpa";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSUPA = "hsupa";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPA = "hspa";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IDEN = "iden";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_B = "evdo_b";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE = "lte";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EHRPD = "ehrpd";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPAP = "hspap";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GSM = "gsm";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_TD_SCDMA = "td_scdma";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IWLAN = "iwlan";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NR = "nr";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NRNSA = "nrnsa";
+  var TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE_CA = "lte_ca";
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_GPRS = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GPRS;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_EDGE = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EDGE;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_UMTS = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_UMTS;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_CDMA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_0 = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_0;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_A = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_A;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_CDMA2000_1XRTT = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA2000_1XRTT;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSDPA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSDPA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSUPA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSUPA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSPA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_IDEN = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IDEN;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_B = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_B;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_LTE = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_EHRPD = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EHRPD;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_HSPAP = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPAP;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_GSM = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GSM;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_TD_SCDMA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_TD_SCDMA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_IWLAN = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IWLAN;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_NR = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NR;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_NRNSA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NRNSA;
+  exports.NETHOSTCONNECTIONSUBTYPEVALUES_LTE_CA = TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE_CA;
+  exports.NetHostConnectionSubtypeValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GPRS,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EDGE,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_UMTS,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_0,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_A,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_CDMA2000_1XRTT,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSDPA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSUPA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IDEN,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EVDO_B,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_EHRPD,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_HSPAP,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_GSM,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_TD_SCDMA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_IWLAN,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NR,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_NRNSA,
+    TMP_NETHOSTCONNECTIONSUBTYPEVALUES_LTE_CA
+  ]);
+  var TMP_HTTPFLAVORVALUES_HTTP_1_0 = "1.0";
+  var TMP_HTTPFLAVORVALUES_HTTP_1_1 = "1.1";
+  var TMP_HTTPFLAVORVALUES_HTTP_2_0 = "2.0";
+  var TMP_HTTPFLAVORVALUES_SPDY = "SPDY";
+  var TMP_HTTPFLAVORVALUES_QUIC = "QUIC";
+  exports.HTTPFLAVORVALUES_HTTP_1_0 = TMP_HTTPFLAVORVALUES_HTTP_1_0;
+  exports.HTTPFLAVORVALUES_HTTP_1_1 = TMP_HTTPFLAVORVALUES_HTTP_1_1;
+  exports.HTTPFLAVORVALUES_HTTP_2_0 = TMP_HTTPFLAVORVALUES_HTTP_2_0;
+  exports.HTTPFLAVORVALUES_SPDY = TMP_HTTPFLAVORVALUES_SPDY;
+  exports.HTTPFLAVORVALUES_QUIC = TMP_HTTPFLAVORVALUES_QUIC;
+  exports.HttpFlavorValues = {
+    HTTP_1_0: TMP_HTTPFLAVORVALUES_HTTP_1_0,
+    HTTP_1_1: TMP_HTTPFLAVORVALUES_HTTP_1_1,
+    HTTP_2_0: TMP_HTTPFLAVORVALUES_HTTP_2_0,
+    SPDY: TMP_HTTPFLAVORVALUES_SPDY,
+    QUIC: TMP_HTTPFLAVORVALUES_QUIC
+  };
+  var TMP_MESSAGINGDESTINATIONKINDVALUES_QUEUE = "queue";
+  var TMP_MESSAGINGDESTINATIONKINDVALUES_TOPIC = "topic";
+  exports.MESSAGINGDESTINATIONKINDVALUES_QUEUE = TMP_MESSAGINGDESTINATIONKINDVALUES_QUEUE;
+  exports.MESSAGINGDESTINATIONKINDVALUES_TOPIC = TMP_MESSAGINGDESTINATIONKINDVALUES_TOPIC;
+  exports.MessagingDestinationKindValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_MESSAGINGDESTINATIONKINDVALUES_QUEUE,
+    TMP_MESSAGINGDESTINATIONKINDVALUES_TOPIC
+  ]);
+  var TMP_MESSAGINGOPERATIONVALUES_RECEIVE = "receive";
+  var TMP_MESSAGINGOPERATIONVALUES_PROCESS = "process";
+  exports.MESSAGINGOPERATIONVALUES_RECEIVE = TMP_MESSAGINGOPERATIONVALUES_RECEIVE;
+  exports.MESSAGINGOPERATIONVALUES_PROCESS = TMP_MESSAGINGOPERATIONVALUES_PROCESS;
+  exports.MessagingOperationValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_MESSAGINGOPERATIONVALUES_RECEIVE,
+    TMP_MESSAGINGOPERATIONVALUES_PROCESS
+  ]);
+  var TMP_RPCGRPCSTATUSCODEVALUES_OK = 0;
+  var TMP_RPCGRPCSTATUSCODEVALUES_CANCELLED = 1;
+  var TMP_RPCGRPCSTATUSCODEVALUES_UNKNOWN = 2;
+  var TMP_RPCGRPCSTATUSCODEVALUES_INVALID_ARGUMENT = 3;
+  var TMP_RPCGRPCSTATUSCODEVALUES_DEADLINE_EXCEEDED = 4;
+  var TMP_RPCGRPCSTATUSCODEVALUES_NOT_FOUND = 5;
+  var TMP_RPCGRPCSTATUSCODEVALUES_ALREADY_EXISTS = 6;
+  var TMP_RPCGRPCSTATUSCODEVALUES_PERMISSION_DENIED = 7;
+  var TMP_RPCGRPCSTATUSCODEVALUES_RESOURCE_EXHAUSTED = 8;
+  var TMP_RPCGRPCSTATUSCODEVALUES_FAILED_PRECONDITION = 9;
+  var TMP_RPCGRPCSTATUSCODEVALUES_ABORTED = 10;
+  var TMP_RPCGRPCSTATUSCODEVALUES_OUT_OF_RANGE = 11;
+  var TMP_RPCGRPCSTATUSCODEVALUES_UNIMPLEMENTED = 12;
+  var TMP_RPCGRPCSTATUSCODEVALUES_INTERNAL = 13;
+  var TMP_RPCGRPCSTATUSCODEVALUES_UNAVAILABLE = 14;
+  var TMP_RPCGRPCSTATUSCODEVALUES_DATA_LOSS = 15;
+  var TMP_RPCGRPCSTATUSCODEVALUES_UNAUTHENTICATED = 16;
+  exports.RPCGRPCSTATUSCODEVALUES_OK = TMP_RPCGRPCSTATUSCODEVALUES_OK;
+  exports.RPCGRPCSTATUSCODEVALUES_CANCELLED = TMP_RPCGRPCSTATUSCODEVALUES_CANCELLED;
+  exports.RPCGRPCSTATUSCODEVALUES_UNKNOWN = TMP_RPCGRPCSTATUSCODEVALUES_UNKNOWN;
+  exports.RPCGRPCSTATUSCODEVALUES_INVALID_ARGUMENT = TMP_RPCGRPCSTATUSCODEVALUES_INVALID_ARGUMENT;
+  exports.RPCGRPCSTATUSCODEVALUES_DEADLINE_EXCEEDED = TMP_RPCGRPCSTATUSCODEVALUES_DEADLINE_EXCEEDED;
+  exports.RPCGRPCSTATUSCODEVALUES_NOT_FOUND = TMP_RPCGRPCSTATUSCODEVALUES_NOT_FOUND;
+  exports.RPCGRPCSTATUSCODEVALUES_ALREADY_EXISTS = TMP_RPCGRPCSTATUSCODEVALUES_ALREADY_EXISTS;
+  exports.RPCGRPCSTATUSCODEVALUES_PERMISSION_DENIED = TMP_RPCGRPCSTATUSCODEVALUES_PERMISSION_DENIED;
+  exports.RPCGRPCSTATUSCODEVALUES_RESOURCE_EXHAUSTED = TMP_RPCGRPCSTATUSCODEVALUES_RESOURCE_EXHAUSTED;
+  exports.RPCGRPCSTATUSCODEVALUES_FAILED_PRECONDITION = TMP_RPCGRPCSTATUSCODEVALUES_FAILED_PRECONDITION;
+  exports.RPCGRPCSTATUSCODEVALUES_ABORTED = TMP_RPCGRPCSTATUSCODEVALUES_ABORTED;
+  exports.RPCGRPCSTATUSCODEVALUES_OUT_OF_RANGE = TMP_RPCGRPCSTATUSCODEVALUES_OUT_OF_RANGE;
+  exports.RPCGRPCSTATUSCODEVALUES_UNIMPLEMENTED = TMP_RPCGRPCSTATUSCODEVALUES_UNIMPLEMENTED;
+  exports.RPCGRPCSTATUSCODEVALUES_INTERNAL = TMP_RPCGRPCSTATUSCODEVALUES_INTERNAL;
+  exports.RPCGRPCSTATUSCODEVALUES_UNAVAILABLE = TMP_RPCGRPCSTATUSCODEVALUES_UNAVAILABLE;
+  exports.RPCGRPCSTATUSCODEVALUES_DATA_LOSS = TMP_RPCGRPCSTATUSCODEVALUES_DATA_LOSS;
+  exports.RPCGRPCSTATUSCODEVALUES_UNAUTHENTICATED = TMP_RPCGRPCSTATUSCODEVALUES_UNAUTHENTICATED;
+  exports.RpcGrpcStatusCodeValues = {
+    OK: TMP_RPCGRPCSTATUSCODEVALUES_OK,
+    CANCELLED: TMP_RPCGRPCSTATUSCODEVALUES_CANCELLED,
+    UNKNOWN: TMP_RPCGRPCSTATUSCODEVALUES_UNKNOWN,
+    INVALID_ARGUMENT: TMP_RPCGRPCSTATUSCODEVALUES_INVALID_ARGUMENT,
+    DEADLINE_EXCEEDED: TMP_RPCGRPCSTATUSCODEVALUES_DEADLINE_EXCEEDED,
+    NOT_FOUND: TMP_RPCGRPCSTATUSCODEVALUES_NOT_FOUND,
+    ALREADY_EXISTS: TMP_RPCGRPCSTATUSCODEVALUES_ALREADY_EXISTS,
+    PERMISSION_DENIED: TMP_RPCGRPCSTATUSCODEVALUES_PERMISSION_DENIED,
+    RESOURCE_EXHAUSTED: TMP_RPCGRPCSTATUSCODEVALUES_RESOURCE_EXHAUSTED,
+    FAILED_PRECONDITION: TMP_RPCGRPCSTATUSCODEVALUES_FAILED_PRECONDITION,
+    ABORTED: TMP_RPCGRPCSTATUSCODEVALUES_ABORTED,
+    OUT_OF_RANGE: TMP_RPCGRPCSTATUSCODEVALUES_OUT_OF_RANGE,
+    UNIMPLEMENTED: TMP_RPCGRPCSTATUSCODEVALUES_UNIMPLEMENTED,
+    INTERNAL: TMP_RPCGRPCSTATUSCODEVALUES_INTERNAL,
+    UNAVAILABLE: TMP_RPCGRPCSTATUSCODEVALUES_UNAVAILABLE,
+    DATA_LOSS: TMP_RPCGRPCSTATUSCODEVALUES_DATA_LOSS,
+    UNAUTHENTICATED: TMP_RPCGRPCSTATUSCODEVALUES_UNAUTHENTICATED
+  };
+  var TMP_MESSAGETYPEVALUES_SENT = "SENT";
+  var TMP_MESSAGETYPEVALUES_RECEIVED = "RECEIVED";
+  exports.MESSAGETYPEVALUES_SENT = TMP_MESSAGETYPEVALUES_SENT;
+  exports.MESSAGETYPEVALUES_RECEIVED = TMP_MESSAGETYPEVALUES_RECEIVED;
+  exports.MessageTypeValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_MESSAGETYPEVALUES_SENT,
+    TMP_MESSAGETYPEVALUES_RECEIVED
+  ]);
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/trace/index.js
+var require_trace2 = __commonJS(function(exports) {
+  var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() {
+        return m[k];
+      } };
+    }
+    Object.defineProperty(o, k2, desc);
+  } : function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    o[k2] = m[k];
+  });
+  var __exportStar = exports && exports.__exportStar || function(m, exports2) {
+    for (var p in m)
+      if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p))
+        __createBinding(exports2, m, p);
+  };
+  Object.defineProperty(exports, "__esModule", { value: true });
+  __exportStar(require_SemanticAttributes(), exports);
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/resource/SemanticResourceAttributes.js
+var require_SemanticResourceAttributes = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SEMRESATTRS_K8S_STATEFULSET_NAME = exports.SEMRESATTRS_K8S_STATEFULSET_UID = exports.SEMRESATTRS_K8S_DEPLOYMENT_NAME = exports.SEMRESATTRS_K8S_DEPLOYMENT_UID = exports.SEMRESATTRS_K8S_REPLICASET_NAME = exports.SEMRESATTRS_K8S_REPLICASET_UID = exports.SEMRESATTRS_K8S_CONTAINER_NAME = exports.SEMRESATTRS_K8S_POD_NAME = exports.SEMRESATTRS_K8S_POD_UID = exports.SEMRESATTRS_K8S_NAMESPACE_NAME = exports.SEMRESATTRS_K8S_NODE_UID = exports.SEMRESATTRS_K8S_NODE_NAME = exports.SEMRESATTRS_K8S_CLUSTER_NAME = exports.SEMRESATTRS_HOST_IMAGE_VERSION = exports.SEMRESATTRS_HOST_IMAGE_ID = exports.SEMRESATTRS_HOST_IMAGE_NAME = exports.SEMRESATTRS_HOST_ARCH = exports.SEMRESATTRS_HOST_TYPE = exports.SEMRESATTRS_HOST_NAME = exports.SEMRESATTRS_HOST_ID = exports.SEMRESATTRS_FAAS_MAX_MEMORY = exports.SEMRESATTRS_FAAS_INSTANCE = exports.SEMRESATTRS_FAAS_VERSION = exports.SEMRESATTRS_FAAS_ID = exports.SEMRESATTRS_FAAS_NAME = exports.SEMRESATTRS_DEVICE_MODEL_NAME = exports.SEMRESATTRS_DEVICE_MODEL_IDENTIFIER = exports.SEMRESATTRS_DEVICE_ID = exports.SEMRESATTRS_DEPLOYMENT_ENVIRONMENT = exports.SEMRESATTRS_CONTAINER_IMAGE_TAG = exports.SEMRESATTRS_CONTAINER_IMAGE_NAME = exports.SEMRESATTRS_CONTAINER_RUNTIME = exports.SEMRESATTRS_CONTAINER_ID = exports.SEMRESATTRS_CONTAINER_NAME = exports.SEMRESATTRS_AWS_LOG_STREAM_ARNS = exports.SEMRESATTRS_AWS_LOG_STREAM_NAMES = exports.SEMRESATTRS_AWS_LOG_GROUP_ARNS = exports.SEMRESATTRS_AWS_LOG_GROUP_NAMES = exports.SEMRESATTRS_AWS_EKS_CLUSTER_ARN = exports.SEMRESATTRS_AWS_ECS_TASK_REVISION = exports.SEMRESATTRS_AWS_ECS_TASK_FAMILY = exports.SEMRESATTRS_AWS_ECS_TASK_ARN = exports.SEMRESATTRS_AWS_ECS_LAUNCHTYPE = exports.SEMRESATTRS_AWS_ECS_CLUSTER_ARN = exports.SEMRESATTRS_AWS_ECS_CONTAINER_ARN = exports.SEMRESATTRS_CLOUD_PLATFORM = exports.SEMRESATTRS_CLOUD_AVAILABILITY_ZONE = exports.SEMRESATTRS_CLOUD_REGION = exports.SEMRESATTRS_CLOUD_ACCOUNT_ID = exports.SEMRESATTRS_CLOUD_PROVIDER = undefined;
+  exports.CLOUDPLATFORMVALUES_GCP_COMPUTE_ENGINE = exports.CLOUDPLATFORMVALUES_AZURE_APP_SERVICE = exports.CLOUDPLATFORMVALUES_AZURE_FUNCTIONS = exports.CLOUDPLATFORMVALUES_AZURE_AKS = exports.CLOUDPLATFORMVALUES_AZURE_CONTAINER_INSTANCES = exports.CLOUDPLATFORMVALUES_AZURE_VM = exports.CLOUDPLATFORMVALUES_AWS_ELASTIC_BEANSTALK = exports.CLOUDPLATFORMVALUES_AWS_LAMBDA = exports.CLOUDPLATFORMVALUES_AWS_EKS = exports.CLOUDPLATFORMVALUES_AWS_ECS = exports.CLOUDPLATFORMVALUES_AWS_EC2 = exports.CLOUDPLATFORMVALUES_ALIBABA_CLOUD_FC = exports.CLOUDPLATFORMVALUES_ALIBABA_CLOUD_ECS = exports.CloudProviderValues = exports.CLOUDPROVIDERVALUES_GCP = exports.CLOUDPROVIDERVALUES_AZURE = exports.CLOUDPROVIDERVALUES_AWS = exports.CLOUDPROVIDERVALUES_ALIBABA_CLOUD = exports.SemanticResourceAttributes = exports.SEMRESATTRS_WEBENGINE_DESCRIPTION = exports.SEMRESATTRS_WEBENGINE_VERSION = exports.SEMRESATTRS_WEBENGINE_NAME = exports.SEMRESATTRS_TELEMETRY_AUTO_VERSION = exports.SEMRESATTRS_TELEMETRY_SDK_VERSION = exports.SEMRESATTRS_TELEMETRY_SDK_LANGUAGE = exports.SEMRESATTRS_TELEMETRY_SDK_NAME = exports.SEMRESATTRS_SERVICE_VERSION = exports.SEMRESATTRS_SERVICE_INSTANCE_ID = exports.SEMRESATTRS_SERVICE_NAMESPACE = exports.SEMRESATTRS_SERVICE_NAME = exports.SEMRESATTRS_PROCESS_RUNTIME_DESCRIPTION = exports.SEMRESATTRS_PROCESS_RUNTIME_VERSION = exports.SEMRESATTRS_PROCESS_RUNTIME_NAME = exports.SEMRESATTRS_PROCESS_OWNER = exports.SEMRESATTRS_PROCESS_COMMAND_ARGS = exports.SEMRESATTRS_PROCESS_COMMAND_LINE = exports.SEMRESATTRS_PROCESS_COMMAND = exports.SEMRESATTRS_PROCESS_EXECUTABLE_PATH = exports.SEMRESATTRS_PROCESS_EXECUTABLE_NAME = exports.SEMRESATTRS_PROCESS_PID = exports.SEMRESATTRS_OS_VERSION = exports.SEMRESATTRS_OS_NAME = exports.SEMRESATTRS_OS_DESCRIPTION = exports.SEMRESATTRS_OS_TYPE = exports.SEMRESATTRS_K8S_CRONJOB_NAME = exports.SEMRESATTRS_K8S_CRONJOB_UID = exports.SEMRESATTRS_K8S_JOB_NAME = exports.SEMRESATTRS_K8S_JOB_UID = exports.SEMRESATTRS_K8S_DAEMONSET_NAME = exports.SEMRESATTRS_K8S_DAEMONSET_UID = undefined;
+  exports.TelemetrySdkLanguageValues = exports.TELEMETRYSDKLANGUAGEVALUES_WEBJS = exports.TELEMETRYSDKLANGUAGEVALUES_RUBY = exports.TELEMETRYSDKLANGUAGEVALUES_PYTHON = exports.TELEMETRYSDKLANGUAGEVALUES_PHP = exports.TELEMETRYSDKLANGUAGEVALUES_NODEJS = exports.TELEMETRYSDKLANGUAGEVALUES_JAVA = exports.TELEMETRYSDKLANGUAGEVALUES_GO = exports.TELEMETRYSDKLANGUAGEVALUES_ERLANG = exports.TELEMETRYSDKLANGUAGEVALUES_DOTNET = exports.TELEMETRYSDKLANGUAGEVALUES_CPP = exports.OsTypeValues = exports.OSTYPEVALUES_Z_OS = exports.OSTYPEVALUES_SOLARIS = exports.OSTYPEVALUES_AIX = exports.OSTYPEVALUES_HPUX = exports.OSTYPEVALUES_DRAGONFLYBSD = exports.OSTYPEVALUES_OPENBSD = exports.OSTYPEVALUES_NETBSD = exports.OSTYPEVALUES_FREEBSD = exports.OSTYPEVALUES_DARWIN = exports.OSTYPEVALUES_LINUX = exports.OSTYPEVALUES_WINDOWS = exports.HostArchValues = exports.HOSTARCHVALUES_X86 = exports.HOSTARCHVALUES_PPC64 = exports.HOSTARCHVALUES_PPC32 = exports.HOSTARCHVALUES_IA64 = exports.HOSTARCHVALUES_ARM64 = exports.HOSTARCHVALUES_ARM32 = exports.HOSTARCHVALUES_AMD64 = exports.AwsEcsLaunchtypeValues = exports.AWSECSLAUNCHTYPEVALUES_FARGATE = exports.AWSECSLAUNCHTYPEVALUES_EC2 = exports.CloudPlatformValues = exports.CLOUDPLATFORMVALUES_GCP_APP_ENGINE = exports.CLOUDPLATFORMVALUES_GCP_CLOUD_FUNCTIONS = exports.CLOUDPLATFORMVALUES_GCP_KUBERNETES_ENGINE = exports.CLOUDPLATFORMVALUES_GCP_CLOUD_RUN = undefined;
+  var utils_1 = require_utils4();
+  var TMP_CLOUD_PROVIDER = "cloud.provider";
+  var TMP_CLOUD_ACCOUNT_ID = "cloud.account.id";
+  var TMP_CLOUD_REGION = "cloud.region";
+  var TMP_CLOUD_AVAILABILITY_ZONE = "cloud.availability_zone";
+  var TMP_CLOUD_PLATFORM = "cloud.platform";
+  var TMP_AWS_ECS_CONTAINER_ARN = "aws.ecs.container.arn";
+  var TMP_AWS_ECS_CLUSTER_ARN = "aws.ecs.cluster.arn";
+  var TMP_AWS_ECS_LAUNCHTYPE = "aws.ecs.launchtype";
+  var TMP_AWS_ECS_TASK_ARN = "aws.ecs.task.arn";
+  var TMP_AWS_ECS_TASK_FAMILY = "aws.ecs.task.family";
+  var TMP_AWS_ECS_TASK_REVISION = "aws.ecs.task.revision";
+  var TMP_AWS_EKS_CLUSTER_ARN = "aws.eks.cluster.arn";
+  var TMP_AWS_LOG_GROUP_NAMES = "aws.log.group.names";
+  var TMP_AWS_LOG_GROUP_ARNS = "aws.log.group.arns";
+  var TMP_AWS_LOG_STREAM_NAMES = "aws.log.stream.names";
+  var TMP_AWS_LOG_STREAM_ARNS = "aws.log.stream.arns";
+  var TMP_CONTAINER_NAME = "container.name";
+  var TMP_CONTAINER_ID = "container.id";
+  var TMP_CONTAINER_RUNTIME = "container.runtime";
+  var TMP_CONTAINER_IMAGE_NAME = "container.image.name";
+  var TMP_CONTAINER_IMAGE_TAG = "container.image.tag";
+  var TMP_DEPLOYMENT_ENVIRONMENT = "deployment.environment";
+  var TMP_DEVICE_ID = "device.id";
+  var TMP_DEVICE_MODEL_IDENTIFIER = "device.model.identifier";
+  var TMP_DEVICE_MODEL_NAME = "device.model.name";
+  var TMP_FAAS_NAME = "faas.name";
+  var TMP_FAAS_ID = "faas.id";
+  var TMP_FAAS_VERSION = "faas.version";
+  var TMP_FAAS_INSTANCE = "faas.instance";
+  var TMP_FAAS_MAX_MEMORY = "faas.max_memory";
+  var TMP_HOST_ID = "host.id";
+  var TMP_HOST_NAME = "host.name";
+  var TMP_HOST_TYPE = "host.type";
+  var TMP_HOST_ARCH = "host.arch";
+  var TMP_HOST_IMAGE_NAME = "host.image.name";
+  var TMP_HOST_IMAGE_ID = "host.image.id";
+  var TMP_HOST_IMAGE_VERSION = "host.image.version";
+  var TMP_K8S_CLUSTER_NAME = "k8s.cluster.name";
+  var TMP_K8S_NODE_NAME = "k8s.node.name";
+  var TMP_K8S_NODE_UID = "k8s.node.uid";
+  var TMP_K8S_NAMESPACE_NAME = "k8s.namespace.name";
+  var TMP_K8S_POD_UID = "k8s.pod.uid";
+  var TMP_K8S_POD_NAME = "k8s.pod.name";
+  var TMP_K8S_CONTAINER_NAME = "k8s.container.name";
+  var TMP_K8S_REPLICASET_UID = "k8s.replicaset.uid";
+  var TMP_K8S_REPLICASET_NAME = "k8s.replicaset.name";
+  var TMP_K8S_DEPLOYMENT_UID = "k8s.deployment.uid";
+  var TMP_K8S_DEPLOYMENT_NAME = "k8s.deployment.name";
+  var TMP_K8S_STATEFULSET_UID = "k8s.statefulset.uid";
+  var TMP_K8S_STATEFULSET_NAME = "k8s.statefulset.name";
+  var TMP_K8S_DAEMONSET_UID = "k8s.daemonset.uid";
+  var TMP_K8S_DAEMONSET_NAME = "k8s.daemonset.name";
+  var TMP_K8S_JOB_UID = "k8s.job.uid";
+  var TMP_K8S_JOB_NAME = "k8s.job.name";
+  var TMP_K8S_CRONJOB_UID = "k8s.cronjob.uid";
+  var TMP_K8S_CRONJOB_NAME = "k8s.cronjob.name";
+  var TMP_OS_TYPE = "os.type";
+  var TMP_OS_DESCRIPTION = "os.description";
+  var TMP_OS_NAME = "os.name";
+  var TMP_OS_VERSION = "os.version";
+  var TMP_PROCESS_PID = "process.pid";
+  var TMP_PROCESS_EXECUTABLE_NAME = "process.executable.name";
+  var TMP_PROCESS_EXECUTABLE_PATH = "process.executable.path";
+  var TMP_PROCESS_COMMAND = "process.command";
+  var TMP_PROCESS_COMMAND_LINE = "process.command_line";
+  var TMP_PROCESS_COMMAND_ARGS = "process.command_args";
+  var TMP_PROCESS_OWNER = "process.owner";
+  var TMP_PROCESS_RUNTIME_NAME = "process.runtime.name";
+  var TMP_PROCESS_RUNTIME_VERSION = "process.runtime.version";
+  var TMP_PROCESS_RUNTIME_DESCRIPTION = "process.runtime.description";
+  var TMP_SERVICE_NAME = "service.name";
+  var TMP_SERVICE_NAMESPACE = "service.namespace";
+  var TMP_SERVICE_INSTANCE_ID = "service.instance.id";
+  var TMP_SERVICE_VERSION = "service.version";
+  var TMP_TELEMETRY_SDK_NAME = "telemetry.sdk.name";
+  var TMP_TELEMETRY_SDK_LANGUAGE = "telemetry.sdk.language";
+  var TMP_TELEMETRY_SDK_VERSION = "telemetry.sdk.version";
+  var TMP_TELEMETRY_AUTO_VERSION = "telemetry.auto.version";
+  var TMP_WEBENGINE_NAME = "webengine.name";
+  var TMP_WEBENGINE_VERSION = "webengine.version";
+  var TMP_WEBENGINE_DESCRIPTION = "webengine.description";
+  exports.SEMRESATTRS_CLOUD_PROVIDER = TMP_CLOUD_PROVIDER;
+  exports.SEMRESATTRS_CLOUD_ACCOUNT_ID = TMP_CLOUD_ACCOUNT_ID;
+  exports.SEMRESATTRS_CLOUD_REGION = TMP_CLOUD_REGION;
+  exports.SEMRESATTRS_CLOUD_AVAILABILITY_ZONE = TMP_CLOUD_AVAILABILITY_ZONE;
+  exports.SEMRESATTRS_CLOUD_PLATFORM = TMP_CLOUD_PLATFORM;
+  exports.SEMRESATTRS_AWS_ECS_CONTAINER_ARN = TMP_AWS_ECS_CONTAINER_ARN;
+  exports.SEMRESATTRS_AWS_ECS_CLUSTER_ARN = TMP_AWS_ECS_CLUSTER_ARN;
+  exports.SEMRESATTRS_AWS_ECS_LAUNCHTYPE = TMP_AWS_ECS_LAUNCHTYPE;
+  exports.SEMRESATTRS_AWS_ECS_TASK_ARN = TMP_AWS_ECS_TASK_ARN;
+  exports.SEMRESATTRS_AWS_ECS_TASK_FAMILY = TMP_AWS_ECS_TASK_FAMILY;
+  exports.SEMRESATTRS_AWS_ECS_TASK_REVISION = TMP_AWS_ECS_TASK_REVISION;
+  exports.SEMRESATTRS_AWS_EKS_CLUSTER_ARN = TMP_AWS_EKS_CLUSTER_ARN;
+  exports.SEMRESATTRS_AWS_LOG_GROUP_NAMES = TMP_AWS_LOG_GROUP_NAMES;
+  exports.SEMRESATTRS_AWS_LOG_GROUP_ARNS = TMP_AWS_LOG_GROUP_ARNS;
+  exports.SEMRESATTRS_AWS_LOG_STREAM_NAMES = TMP_AWS_LOG_STREAM_NAMES;
+  exports.SEMRESATTRS_AWS_LOG_STREAM_ARNS = TMP_AWS_LOG_STREAM_ARNS;
+  exports.SEMRESATTRS_CONTAINER_NAME = TMP_CONTAINER_NAME;
+  exports.SEMRESATTRS_CONTAINER_ID = TMP_CONTAINER_ID;
+  exports.SEMRESATTRS_CONTAINER_RUNTIME = TMP_CONTAINER_RUNTIME;
+  exports.SEMRESATTRS_CONTAINER_IMAGE_NAME = TMP_CONTAINER_IMAGE_NAME;
+  exports.SEMRESATTRS_CONTAINER_IMAGE_TAG = TMP_CONTAINER_IMAGE_TAG;
+  exports.SEMRESATTRS_DEPLOYMENT_ENVIRONMENT = TMP_DEPLOYMENT_ENVIRONMENT;
+  exports.SEMRESATTRS_DEVICE_ID = TMP_DEVICE_ID;
+  exports.SEMRESATTRS_DEVICE_MODEL_IDENTIFIER = TMP_DEVICE_MODEL_IDENTIFIER;
+  exports.SEMRESATTRS_DEVICE_MODEL_NAME = TMP_DEVICE_MODEL_NAME;
+  exports.SEMRESATTRS_FAAS_NAME = TMP_FAAS_NAME;
+  exports.SEMRESATTRS_FAAS_ID = TMP_FAAS_ID;
+  exports.SEMRESATTRS_FAAS_VERSION = TMP_FAAS_VERSION;
+  exports.SEMRESATTRS_FAAS_INSTANCE = TMP_FAAS_INSTANCE;
+  exports.SEMRESATTRS_FAAS_MAX_MEMORY = TMP_FAAS_MAX_MEMORY;
+  exports.SEMRESATTRS_HOST_ID = TMP_HOST_ID;
+  exports.SEMRESATTRS_HOST_NAME = TMP_HOST_NAME;
+  exports.SEMRESATTRS_HOST_TYPE = TMP_HOST_TYPE;
+  exports.SEMRESATTRS_HOST_ARCH = TMP_HOST_ARCH;
+  exports.SEMRESATTRS_HOST_IMAGE_NAME = TMP_HOST_IMAGE_NAME;
+  exports.SEMRESATTRS_HOST_IMAGE_ID = TMP_HOST_IMAGE_ID;
+  exports.SEMRESATTRS_HOST_IMAGE_VERSION = TMP_HOST_IMAGE_VERSION;
+  exports.SEMRESATTRS_K8S_CLUSTER_NAME = TMP_K8S_CLUSTER_NAME;
+  exports.SEMRESATTRS_K8S_NODE_NAME = TMP_K8S_NODE_NAME;
+  exports.SEMRESATTRS_K8S_NODE_UID = TMP_K8S_NODE_UID;
+  exports.SEMRESATTRS_K8S_NAMESPACE_NAME = TMP_K8S_NAMESPACE_NAME;
+  exports.SEMRESATTRS_K8S_POD_UID = TMP_K8S_POD_UID;
+  exports.SEMRESATTRS_K8S_POD_NAME = TMP_K8S_POD_NAME;
+  exports.SEMRESATTRS_K8S_CONTAINER_NAME = TMP_K8S_CONTAINER_NAME;
+  exports.SEMRESATTRS_K8S_REPLICASET_UID = TMP_K8S_REPLICASET_UID;
+  exports.SEMRESATTRS_K8S_REPLICASET_NAME = TMP_K8S_REPLICASET_NAME;
+  exports.SEMRESATTRS_K8S_DEPLOYMENT_UID = TMP_K8S_DEPLOYMENT_UID;
+  exports.SEMRESATTRS_K8S_DEPLOYMENT_NAME = TMP_K8S_DEPLOYMENT_NAME;
+  exports.SEMRESATTRS_K8S_STATEFULSET_UID = TMP_K8S_STATEFULSET_UID;
+  exports.SEMRESATTRS_K8S_STATEFULSET_NAME = TMP_K8S_STATEFULSET_NAME;
+  exports.SEMRESATTRS_K8S_DAEMONSET_UID = TMP_K8S_DAEMONSET_UID;
+  exports.SEMRESATTRS_K8S_DAEMONSET_NAME = TMP_K8S_DAEMONSET_NAME;
+  exports.SEMRESATTRS_K8S_JOB_UID = TMP_K8S_JOB_UID;
+  exports.SEMRESATTRS_K8S_JOB_NAME = TMP_K8S_JOB_NAME;
+  exports.SEMRESATTRS_K8S_CRONJOB_UID = TMP_K8S_CRONJOB_UID;
+  exports.SEMRESATTRS_K8S_CRONJOB_NAME = TMP_K8S_CRONJOB_NAME;
+  exports.SEMRESATTRS_OS_TYPE = TMP_OS_TYPE;
+  exports.SEMRESATTRS_OS_DESCRIPTION = TMP_OS_DESCRIPTION;
+  exports.SEMRESATTRS_OS_NAME = TMP_OS_NAME;
+  exports.SEMRESATTRS_OS_VERSION = TMP_OS_VERSION;
+  exports.SEMRESATTRS_PROCESS_PID = TMP_PROCESS_PID;
+  exports.SEMRESATTRS_PROCESS_EXECUTABLE_NAME = TMP_PROCESS_EXECUTABLE_NAME;
+  exports.SEMRESATTRS_PROCESS_EXECUTABLE_PATH = TMP_PROCESS_EXECUTABLE_PATH;
+  exports.SEMRESATTRS_PROCESS_COMMAND = TMP_PROCESS_COMMAND;
+  exports.SEMRESATTRS_PROCESS_COMMAND_LINE = TMP_PROCESS_COMMAND_LINE;
+  exports.SEMRESATTRS_PROCESS_COMMAND_ARGS = TMP_PROCESS_COMMAND_ARGS;
+  exports.SEMRESATTRS_PROCESS_OWNER = TMP_PROCESS_OWNER;
+  exports.SEMRESATTRS_PROCESS_RUNTIME_NAME = TMP_PROCESS_RUNTIME_NAME;
+  exports.SEMRESATTRS_PROCESS_RUNTIME_VERSION = TMP_PROCESS_RUNTIME_VERSION;
+  exports.SEMRESATTRS_PROCESS_RUNTIME_DESCRIPTION = TMP_PROCESS_RUNTIME_DESCRIPTION;
+  exports.SEMRESATTRS_SERVICE_NAME = TMP_SERVICE_NAME;
+  exports.SEMRESATTRS_SERVICE_NAMESPACE = TMP_SERVICE_NAMESPACE;
+  exports.SEMRESATTRS_SERVICE_INSTANCE_ID = TMP_SERVICE_INSTANCE_ID;
+  exports.SEMRESATTRS_SERVICE_VERSION = TMP_SERVICE_VERSION;
+  exports.SEMRESATTRS_TELEMETRY_SDK_NAME = TMP_TELEMETRY_SDK_NAME;
+  exports.SEMRESATTRS_TELEMETRY_SDK_LANGUAGE = TMP_TELEMETRY_SDK_LANGUAGE;
+  exports.SEMRESATTRS_TELEMETRY_SDK_VERSION = TMP_TELEMETRY_SDK_VERSION;
+  exports.SEMRESATTRS_TELEMETRY_AUTO_VERSION = TMP_TELEMETRY_AUTO_VERSION;
+  exports.SEMRESATTRS_WEBENGINE_NAME = TMP_WEBENGINE_NAME;
+  exports.SEMRESATTRS_WEBENGINE_VERSION = TMP_WEBENGINE_VERSION;
+  exports.SEMRESATTRS_WEBENGINE_DESCRIPTION = TMP_WEBENGINE_DESCRIPTION;
+  exports.SemanticResourceAttributes = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_CLOUD_PROVIDER,
+    TMP_CLOUD_ACCOUNT_ID,
+    TMP_CLOUD_REGION,
+    TMP_CLOUD_AVAILABILITY_ZONE,
+    TMP_CLOUD_PLATFORM,
+    TMP_AWS_ECS_CONTAINER_ARN,
+    TMP_AWS_ECS_CLUSTER_ARN,
+    TMP_AWS_ECS_LAUNCHTYPE,
+    TMP_AWS_ECS_TASK_ARN,
+    TMP_AWS_ECS_TASK_FAMILY,
+    TMP_AWS_ECS_TASK_REVISION,
+    TMP_AWS_EKS_CLUSTER_ARN,
+    TMP_AWS_LOG_GROUP_NAMES,
+    TMP_AWS_LOG_GROUP_ARNS,
+    TMP_AWS_LOG_STREAM_NAMES,
+    TMP_AWS_LOG_STREAM_ARNS,
+    TMP_CONTAINER_NAME,
+    TMP_CONTAINER_ID,
+    TMP_CONTAINER_RUNTIME,
+    TMP_CONTAINER_IMAGE_NAME,
+    TMP_CONTAINER_IMAGE_TAG,
+    TMP_DEPLOYMENT_ENVIRONMENT,
+    TMP_DEVICE_ID,
+    TMP_DEVICE_MODEL_IDENTIFIER,
+    TMP_DEVICE_MODEL_NAME,
+    TMP_FAAS_NAME,
+    TMP_FAAS_ID,
+    TMP_FAAS_VERSION,
+    TMP_FAAS_INSTANCE,
+    TMP_FAAS_MAX_MEMORY,
+    TMP_HOST_ID,
+    TMP_HOST_NAME,
+    TMP_HOST_TYPE,
+    TMP_HOST_ARCH,
+    TMP_HOST_IMAGE_NAME,
+    TMP_HOST_IMAGE_ID,
+    TMP_HOST_IMAGE_VERSION,
+    TMP_K8S_CLUSTER_NAME,
+    TMP_K8S_NODE_NAME,
+    TMP_K8S_NODE_UID,
+    TMP_K8S_NAMESPACE_NAME,
+    TMP_K8S_POD_UID,
+    TMP_K8S_POD_NAME,
+    TMP_K8S_CONTAINER_NAME,
+    TMP_K8S_REPLICASET_UID,
+    TMP_K8S_REPLICASET_NAME,
+    TMP_K8S_DEPLOYMENT_UID,
+    TMP_K8S_DEPLOYMENT_NAME,
+    TMP_K8S_STATEFULSET_UID,
+    TMP_K8S_STATEFULSET_NAME,
+    TMP_K8S_DAEMONSET_UID,
+    TMP_K8S_DAEMONSET_NAME,
+    TMP_K8S_JOB_UID,
+    TMP_K8S_JOB_NAME,
+    TMP_K8S_CRONJOB_UID,
+    TMP_K8S_CRONJOB_NAME,
+    TMP_OS_TYPE,
+    TMP_OS_DESCRIPTION,
+    TMP_OS_NAME,
+    TMP_OS_VERSION,
+    TMP_PROCESS_PID,
+    TMP_PROCESS_EXECUTABLE_NAME,
+    TMP_PROCESS_EXECUTABLE_PATH,
+    TMP_PROCESS_COMMAND,
+    TMP_PROCESS_COMMAND_LINE,
+    TMP_PROCESS_COMMAND_ARGS,
+    TMP_PROCESS_OWNER,
+    TMP_PROCESS_RUNTIME_NAME,
+    TMP_PROCESS_RUNTIME_VERSION,
+    TMP_PROCESS_RUNTIME_DESCRIPTION,
+    TMP_SERVICE_NAME,
+    TMP_SERVICE_NAMESPACE,
+    TMP_SERVICE_INSTANCE_ID,
+    TMP_SERVICE_VERSION,
+    TMP_TELEMETRY_SDK_NAME,
+    TMP_TELEMETRY_SDK_LANGUAGE,
+    TMP_TELEMETRY_SDK_VERSION,
+    TMP_TELEMETRY_AUTO_VERSION,
+    TMP_WEBENGINE_NAME,
+    TMP_WEBENGINE_VERSION,
+    TMP_WEBENGINE_DESCRIPTION
+  ]);
+  var TMP_CLOUDPROVIDERVALUES_ALIBABA_CLOUD = "alibaba_cloud";
+  var TMP_CLOUDPROVIDERVALUES_AWS = "aws";
+  var TMP_CLOUDPROVIDERVALUES_AZURE = "azure";
+  var TMP_CLOUDPROVIDERVALUES_GCP = "gcp";
+  exports.CLOUDPROVIDERVALUES_ALIBABA_CLOUD = TMP_CLOUDPROVIDERVALUES_ALIBABA_CLOUD;
+  exports.CLOUDPROVIDERVALUES_AWS = TMP_CLOUDPROVIDERVALUES_AWS;
+  exports.CLOUDPROVIDERVALUES_AZURE = TMP_CLOUDPROVIDERVALUES_AZURE;
+  exports.CLOUDPROVIDERVALUES_GCP = TMP_CLOUDPROVIDERVALUES_GCP;
+  exports.CloudProviderValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_CLOUDPROVIDERVALUES_ALIBABA_CLOUD,
+    TMP_CLOUDPROVIDERVALUES_AWS,
+    TMP_CLOUDPROVIDERVALUES_AZURE,
+    TMP_CLOUDPROVIDERVALUES_GCP
+  ]);
+  var TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_ECS = "alibaba_cloud_ecs";
+  var TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_FC = "alibaba_cloud_fc";
+  var TMP_CLOUDPLATFORMVALUES_AWS_EC2 = "aws_ec2";
+  var TMP_CLOUDPLATFORMVALUES_AWS_ECS = "aws_ecs";
+  var TMP_CLOUDPLATFORMVALUES_AWS_EKS = "aws_eks";
+  var TMP_CLOUDPLATFORMVALUES_AWS_LAMBDA = "aws_lambda";
+  var TMP_CLOUDPLATFORMVALUES_AWS_ELASTIC_BEANSTALK = "aws_elastic_beanstalk";
+  var TMP_CLOUDPLATFORMVALUES_AZURE_VM = "azure_vm";
+  var TMP_CLOUDPLATFORMVALUES_AZURE_CONTAINER_INSTANCES = "azure_container_instances";
+  var TMP_CLOUDPLATFORMVALUES_AZURE_AKS = "azure_aks";
+  var TMP_CLOUDPLATFORMVALUES_AZURE_FUNCTIONS = "azure_functions";
+  var TMP_CLOUDPLATFORMVALUES_AZURE_APP_SERVICE = "azure_app_service";
+  var TMP_CLOUDPLATFORMVALUES_GCP_COMPUTE_ENGINE = "gcp_compute_engine";
+  var TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_RUN = "gcp_cloud_run";
+  var TMP_CLOUDPLATFORMVALUES_GCP_KUBERNETES_ENGINE = "gcp_kubernetes_engine";
+  var TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_FUNCTIONS = "gcp_cloud_functions";
+  var TMP_CLOUDPLATFORMVALUES_GCP_APP_ENGINE = "gcp_app_engine";
+  exports.CLOUDPLATFORMVALUES_ALIBABA_CLOUD_ECS = TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_ECS;
+  exports.CLOUDPLATFORMVALUES_ALIBABA_CLOUD_FC = TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_FC;
+  exports.CLOUDPLATFORMVALUES_AWS_EC2 = TMP_CLOUDPLATFORMVALUES_AWS_EC2;
+  exports.CLOUDPLATFORMVALUES_AWS_ECS = TMP_CLOUDPLATFORMVALUES_AWS_ECS;
+  exports.CLOUDPLATFORMVALUES_AWS_EKS = TMP_CLOUDPLATFORMVALUES_AWS_EKS;
+  exports.CLOUDPLATFORMVALUES_AWS_LAMBDA = TMP_CLOUDPLATFORMVALUES_AWS_LAMBDA;
+  exports.CLOUDPLATFORMVALUES_AWS_ELASTIC_BEANSTALK = TMP_CLOUDPLATFORMVALUES_AWS_ELASTIC_BEANSTALK;
+  exports.CLOUDPLATFORMVALUES_AZURE_VM = TMP_CLOUDPLATFORMVALUES_AZURE_VM;
+  exports.CLOUDPLATFORMVALUES_AZURE_CONTAINER_INSTANCES = TMP_CLOUDPLATFORMVALUES_AZURE_CONTAINER_INSTANCES;
+  exports.CLOUDPLATFORMVALUES_AZURE_AKS = TMP_CLOUDPLATFORMVALUES_AZURE_AKS;
+  exports.CLOUDPLATFORMVALUES_AZURE_FUNCTIONS = TMP_CLOUDPLATFORMVALUES_AZURE_FUNCTIONS;
+  exports.CLOUDPLATFORMVALUES_AZURE_APP_SERVICE = TMP_CLOUDPLATFORMVALUES_AZURE_APP_SERVICE;
+  exports.CLOUDPLATFORMVALUES_GCP_COMPUTE_ENGINE = TMP_CLOUDPLATFORMVALUES_GCP_COMPUTE_ENGINE;
+  exports.CLOUDPLATFORMVALUES_GCP_CLOUD_RUN = TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_RUN;
+  exports.CLOUDPLATFORMVALUES_GCP_KUBERNETES_ENGINE = TMP_CLOUDPLATFORMVALUES_GCP_KUBERNETES_ENGINE;
+  exports.CLOUDPLATFORMVALUES_GCP_CLOUD_FUNCTIONS = TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_FUNCTIONS;
+  exports.CLOUDPLATFORMVALUES_GCP_APP_ENGINE = TMP_CLOUDPLATFORMVALUES_GCP_APP_ENGINE;
+  exports.CloudPlatformValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_ECS,
+    TMP_CLOUDPLATFORMVALUES_ALIBABA_CLOUD_FC,
+    TMP_CLOUDPLATFORMVALUES_AWS_EC2,
+    TMP_CLOUDPLATFORMVALUES_AWS_ECS,
+    TMP_CLOUDPLATFORMVALUES_AWS_EKS,
+    TMP_CLOUDPLATFORMVALUES_AWS_LAMBDA,
+    TMP_CLOUDPLATFORMVALUES_AWS_ELASTIC_BEANSTALK,
+    TMP_CLOUDPLATFORMVALUES_AZURE_VM,
+    TMP_CLOUDPLATFORMVALUES_AZURE_CONTAINER_INSTANCES,
+    TMP_CLOUDPLATFORMVALUES_AZURE_AKS,
+    TMP_CLOUDPLATFORMVALUES_AZURE_FUNCTIONS,
+    TMP_CLOUDPLATFORMVALUES_AZURE_APP_SERVICE,
+    TMP_CLOUDPLATFORMVALUES_GCP_COMPUTE_ENGINE,
+    TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_RUN,
+    TMP_CLOUDPLATFORMVALUES_GCP_KUBERNETES_ENGINE,
+    TMP_CLOUDPLATFORMVALUES_GCP_CLOUD_FUNCTIONS,
+    TMP_CLOUDPLATFORMVALUES_GCP_APP_ENGINE
+  ]);
+  var TMP_AWSECSLAUNCHTYPEVALUES_EC2 = "ec2";
+  var TMP_AWSECSLAUNCHTYPEVALUES_FARGATE = "fargate";
+  exports.AWSECSLAUNCHTYPEVALUES_EC2 = TMP_AWSECSLAUNCHTYPEVALUES_EC2;
+  exports.AWSECSLAUNCHTYPEVALUES_FARGATE = TMP_AWSECSLAUNCHTYPEVALUES_FARGATE;
+  exports.AwsEcsLaunchtypeValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_AWSECSLAUNCHTYPEVALUES_EC2,
+    TMP_AWSECSLAUNCHTYPEVALUES_FARGATE
+  ]);
+  var TMP_HOSTARCHVALUES_AMD64 = "amd64";
+  var TMP_HOSTARCHVALUES_ARM32 = "arm32";
+  var TMP_HOSTARCHVALUES_ARM64 = "arm64";
+  var TMP_HOSTARCHVALUES_IA64 = "ia64";
+  var TMP_HOSTARCHVALUES_PPC32 = "ppc32";
+  var TMP_HOSTARCHVALUES_PPC64 = "ppc64";
+  var TMP_HOSTARCHVALUES_X86 = "x86";
+  exports.HOSTARCHVALUES_AMD64 = TMP_HOSTARCHVALUES_AMD64;
+  exports.HOSTARCHVALUES_ARM32 = TMP_HOSTARCHVALUES_ARM32;
+  exports.HOSTARCHVALUES_ARM64 = TMP_HOSTARCHVALUES_ARM64;
+  exports.HOSTARCHVALUES_IA64 = TMP_HOSTARCHVALUES_IA64;
+  exports.HOSTARCHVALUES_PPC32 = TMP_HOSTARCHVALUES_PPC32;
+  exports.HOSTARCHVALUES_PPC64 = TMP_HOSTARCHVALUES_PPC64;
+  exports.HOSTARCHVALUES_X86 = TMP_HOSTARCHVALUES_X86;
+  exports.HostArchValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_HOSTARCHVALUES_AMD64,
+    TMP_HOSTARCHVALUES_ARM32,
+    TMP_HOSTARCHVALUES_ARM64,
+    TMP_HOSTARCHVALUES_IA64,
+    TMP_HOSTARCHVALUES_PPC32,
+    TMP_HOSTARCHVALUES_PPC64,
+    TMP_HOSTARCHVALUES_X86
+  ]);
+  var TMP_OSTYPEVALUES_WINDOWS = "windows";
+  var TMP_OSTYPEVALUES_LINUX = "linux";
+  var TMP_OSTYPEVALUES_DARWIN = "darwin";
+  var TMP_OSTYPEVALUES_FREEBSD = "freebsd";
+  var TMP_OSTYPEVALUES_NETBSD = "netbsd";
+  var TMP_OSTYPEVALUES_OPENBSD = "openbsd";
+  var TMP_OSTYPEVALUES_DRAGONFLYBSD = "dragonflybsd";
+  var TMP_OSTYPEVALUES_HPUX = "hpux";
+  var TMP_OSTYPEVALUES_AIX = "aix";
+  var TMP_OSTYPEVALUES_SOLARIS = "solaris";
+  var TMP_OSTYPEVALUES_Z_OS = "z_os";
+  exports.OSTYPEVALUES_WINDOWS = TMP_OSTYPEVALUES_WINDOWS;
+  exports.OSTYPEVALUES_LINUX = TMP_OSTYPEVALUES_LINUX;
+  exports.OSTYPEVALUES_DARWIN = TMP_OSTYPEVALUES_DARWIN;
+  exports.OSTYPEVALUES_FREEBSD = TMP_OSTYPEVALUES_FREEBSD;
+  exports.OSTYPEVALUES_NETBSD = TMP_OSTYPEVALUES_NETBSD;
+  exports.OSTYPEVALUES_OPENBSD = TMP_OSTYPEVALUES_OPENBSD;
+  exports.OSTYPEVALUES_DRAGONFLYBSD = TMP_OSTYPEVALUES_DRAGONFLYBSD;
+  exports.OSTYPEVALUES_HPUX = TMP_OSTYPEVALUES_HPUX;
+  exports.OSTYPEVALUES_AIX = TMP_OSTYPEVALUES_AIX;
+  exports.OSTYPEVALUES_SOLARIS = TMP_OSTYPEVALUES_SOLARIS;
+  exports.OSTYPEVALUES_Z_OS = TMP_OSTYPEVALUES_Z_OS;
+  exports.OsTypeValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_OSTYPEVALUES_WINDOWS,
+    TMP_OSTYPEVALUES_LINUX,
+    TMP_OSTYPEVALUES_DARWIN,
+    TMP_OSTYPEVALUES_FREEBSD,
+    TMP_OSTYPEVALUES_NETBSD,
+    TMP_OSTYPEVALUES_OPENBSD,
+    TMP_OSTYPEVALUES_DRAGONFLYBSD,
+    TMP_OSTYPEVALUES_HPUX,
+    TMP_OSTYPEVALUES_AIX,
+    TMP_OSTYPEVALUES_SOLARIS,
+    TMP_OSTYPEVALUES_Z_OS
+  ]);
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_CPP = "cpp";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_DOTNET = "dotnet";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_ERLANG = "erlang";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_GO = "go";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_JAVA = "java";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_NODEJS = "nodejs";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_PHP = "php";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_PYTHON = "python";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_RUBY = "ruby";
+  var TMP_TELEMETRYSDKLANGUAGEVALUES_WEBJS = "webjs";
+  exports.TELEMETRYSDKLANGUAGEVALUES_CPP = TMP_TELEMETRYSDKLANGUAGEVALUES_CPP;
+  exports.TELEMETRYSDKLANGUAGEVALUES_DOTNET = TMP_TELEMETRYSDKLANGUAGEVALUES_DOTNET;
+  exports.TELEMETRYSDKLANGUAGEVALUES_ERLANG = TMP_TELEMETRYSDKLANGUAGEVALUES_ERLANG;
+  exports.TELEMETRYSDKLANGUAGEVALUES_GO = TMP_TELEMETRYSDKLANGUAGEVALUES_GO;
+  exports.TELEMETRYSDKLANGUAGEVALUES_JAVA = TMP_TELEMETRYSDKLANGUAGEVALUES_JAVA;
+  exports.TELEMETRYSDKLANGUAGEVALUES_NODEJS = TMP_TELEMETRYSDKLANGUAGEVALUES_NODEJS;
+  exports.TELEMETRYSDKLANGUAGEVALUES_PHP = TMP_TELEMETRYSDKLANGUAGEVALUES_PHP;
+  exports.TELEMETRYSDKLANGUAGEVALUES_PYTHON = TMP_TELEMETRYSDKLANGUAGEVALUES_PYTHON;
+  exports.TELEMETRYSDKLANGUAGEVALUES_RUBY = TMP_TELEMETRYSDKLANGUAGEVALUES_RUBY;
+  exports.TELEMETRYSDKLANGUAGEVALUES_WEBJS = TMP_TELEMETRYSDKLANGUAGEVALUES_WEBJS;
+  exports.TelemetrySdkLanguageValues = /* @__PURE__ */ (0, utils_1.createConstMap)([
+    TMP_TELEMETRYSDKLANGUAGEVALUES_CPP,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_DOTNET,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_ERLANG,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_GO,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_JAVA,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_NODEJS,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_PHP,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_PYTHON,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_RUBY,
+    TMP_TELEMETRYSDKLANGUAGEVALUES_WEBJS
+  ]);
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/resource/index.js
+var require_resource = __commonJS(function(exports) {
+  var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() {
+        return m[k];
+      } };
+    }
+    Object.defineProperty(o, k2, desc);
+  } : function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    o[k2] = m[k];
+  });
+  var __exportStar = exports && exports.__exportStar || function(m, exports2) {
+    for (var p in m)
+      if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p))
+        __createBinding(exports2, m, p);
+  };
+  Object.defineProperty(exports, "__esModule", { value: true });
+  __exportStar(require_SemanticResourceAttributes(), exports);
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/stable_attributes.js
+var require_stable_attributes = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN1 = exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN0 = exports.ATTR_DOTNET_GC_HEAP_GENERATION = exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_TEST = exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_STAGING = exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_PRODUCTION = exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_DEVELOPMENT = exports.ATTR_DEPLOYMENT_ENVIRONMENT_NAME = exports.DB_SYSTEM_NAME_VALUE_POSTGRESQL = exports.DB_SYSTEM_NAME_VALUE_MYSQL = exports.DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER = exports.DB_SYSTEM_NAME_VALUE_MARIADB = exports.ATTR_DB_SYSTEM_NAME = exports.ATTR_DB_STORED_PROCEDURE_NAME = exports.ATTR_DB_RESPONSE_STATUS_CODE = exports.ATTR_DB_QUERY_TEXT = exports.ATTR_DB_QUERY_SUMMARY = exports.ATTR_DB_OPERATION_NAME = exports.ATTR_DB_OPERATION_BATCH_SIZE = exports.ATTR_DB_NAMESPACE = exports.ATTR_DB_COLLECTION_NAME = exports.ATTR_CONTAINER_IMAGE_TAGS = exports.ATTR_CONTAINER_IMAGE_REPO_DIGESTS = exports.ATTR_CONTAINER_IMAGE_NAME = exports.ATTR_CONTAINER_ID = exports.ATTR_CODE_STACKTRACE = exports.ATTR_CODE_LINE_NUMBER = exports.ATTR_CODE_FUNCTION_NAME = exports.ATTR_CODE_FILE_PATH = exports.ATTR_CODE_COLUMN_NUMBER = exports.ATTR_CLIENT_PORT = exports.ATTR_CLIENT_ADDRESS = exports.ATTR_ASPNETCORE_USER_IS_AUTHENTICATED = exports.ASPNETCORE_ROUTING_MATCH_STATUS_VALUE_SUCCESS = exports.ASPNETCORE_ROUTING_MATCH_STATUS_VALUE_FAILURE = exports.ATTR_ASPNETCORE_ROUTING_MATCH_STATUS = exports.ATTR_ASPNETCORE_ROUTING_IS_FALLBACK = exports.ATTR_ASPNETCORE_REQUEST_IS_UNHANDLED = exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_REQUEST_CANCELED = exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_GLOBAL_LIMITER = exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_ENDPOINT_LIMITER = exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_ACQUIRED = exports.ATTR_ASPNETCORE_RATE_LIMITING_RESULT = exports.ATTR_ASPNETCORE_RATE_LIMITING_POLICY = exports.ATTR_ASPNETCORE_DIAGNOSTICS_HANDLER_TYPE = exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_UNHANDLED = exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_SKIPPED = exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_HANDLED = exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_ABORTED = exports.ATTR_ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT = undefined;
+  exports.ATTR_K8S_DAEMONSET_LABEL = exports.ATTR_K8S_DAEMONSET_ANNOTATION = exports.ATTR_K8S_CRONJOB_UID = exports.ATTR_K8S_CRONJOB_NAME = exports.ATTR_K8S_CRONJOB_LABEL = exports.ATTR_K8S_CRONJOB_ANNOTATION = exports.ATTR_K8S_CONTAINER_RESTART_COUNT = exports.ATTR_K8S_CONTAINER_NAME = exports.ATTR_K8S_CLUSTER_UID = exports.ATTR_K8S_CLUSTER_NAME = exports.JVM_THREAD_STATE_VALUE_WAITING = exports.JVM_THREAD_STATE_VALUE_TIMED_WAITING = exports.JVM_THREAD_STATE_VALUE_TERMINATED = exports.JVM_THREAD_STATE_VALUE_RUNNABLE = exports.JVM_THREAD_STATE_VALUE_NEW = exports.JVM_THREAD_STATE_VALUE_BLOCKED = exports.ATTR_JVM_THREAD_STATE = exports.ATTR_JVM_THREAD_DAEMON = exports.JVM_MEMORY_TYPE_VALUE_NON_HEAP = exports.JVM_MEMORY_TYPE_VALUE_HEAP = exports.ATTR_JVM_MEMORY_TYPE = exports.ATTR_JVM_MEMORY_POOL_NAME = exports.ATTR_JVM_GC_NAME = exports.ATTR_JVM_GC_ACTION = exports.ATTR_HTTP_ROUTE = exports.ATTR_HTTP_RESPONSE_STATUS_CODE = exports.ATTR_HTTP_RESPONSE_HEADER = exports.ATTR_HTTP_REQUEST_RESEND_COUNT = exports.ATTR_HTTP_REQUEST_METHOD_ORIGINAL = exports.HTTP_REQUEST_METHOD_VALUE_TRACE = exports.HTTP_REQUEST_METHOD_VALUE_PUT = exports.HTTP_REQUEST_METHOD_VALUE_POST = exports.HTTP_REQUEST_METHOD_VALUE_PATCH = exports.HTTP_REQUEST_METHOD_VALUE_OPTIONS = exports.HTTP_REQUEST_METHOD_VALUE_HEAD = exports.HTTP_REQUEST_METHOD_VALUE_GET = exports.HTTP_REQUEST_METHOD_VALUE_DELETE = exports.HTTP_REQUEST_METHOD_VALUE_CONNECT = exports.HTTP_REQUEST_METHOD_VALUE_OTHER = exports.ATTR_HTTP_REQUEST_METHOD = exports.ATTR_HTTP_REQUEST_HEADER = exports.ATTR_EXCEPTION_TYPE = exports.ATTR_EXCEPTION_STACKTRACE = exports.ATTR_EXCEPTION_MESSAGE = exports.ATTR_EXCEPTION_ESCAPED = exports.ERROR_TYPE_VALUE_OTHER = exports.ATTR_ERROR_TYPE = exports.DOTNET_GC_HEAP_GENERATION_VALUE_POH = exports.DOTNET_GC_HEAP_GENERATION_VALUE_LOH = exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN2 = undefined;
+  exports.ATTR_OTEL_SCOPE_VERSION = exports.ATTR_OTEL_SCOPE_NAME = exports.ATTR_OTEL_EVENT_NAME = exports.NETWORK_TYPE_VALUE_IPV6 = exports.NETWORK_TYPE_VALUE_IPV4 = exports.ATTR_NETWORK_TYPE = exports.NETWORK_TRANSPORT_VALUE_UNIX = exports.NETWORK_TRANSPORT_VALUE_UDP = exports.NETWORK_TRANSPORT_VALUE_TCP = exports.NETWORK_TRANSPORT_VALUE_QUIC = exports.NETWORK_TRANSPORT_VALUE_PIPE = exports.ATTR_NETWORK_TRANSPORT = exports.ATTR_NETWORK_PROTOCOL_VERSION = exports.ATTR_NETWORK_PROTOCOL_NAME = exports.ATTR_NETWORK_PEER_PORT = exports.ATTR_NETWORK_PEER_ADDRESS = exports.ATTR_NETWORK_LOCAL_PORT = exports.ATTR_NETWORK_LOCAL_ADDRESS = exports.ATTR_K8S_STATEFULSET_UID = exports.ATTR_K8S_STATEFULSET_NAME = exports.ATTR_K8S_STATEFULSET_LABEL = exports.ATTR_K8S_STATEFULSET_ANNOTATION = exports.ATTR_K8S_REPLICASET_UID = exports.ATTR_K8S_REPLICASET_NAME = exports.ATTR_K8S_REPLICASET_LABEL = exports.ATTR_K8S_REPLICASET_ANNOTATION = exports.ATTR_K8S_POD_UID = exports.ATTR_K8S_POD_START_TIME = exports.ATTR_K8S_POD_NAME = exports.ATTR_K8S_POD_LABEL = exports.ATTR_K8S_POD_IP = exports.ATTR_K8S_POD_HOSTNAME = exports.ATTR_K8S_POD_ANNOTATION = exports.ATTR_K8S_NODE_UID = exports.ATTR_K8S_NODE_NAME = exports.ATTR_K8S_NODE_LABEL = exports.ATTR_K8S_NODE_ANNOTATION = exports.ATTR_K8S_NAMESPACE_NAME = exports.ATTR_K8S_NAMESPACE_LABEL = exports.ATTR_K8S_NAMESPACE_ANNOTATION = exports.ATTR_K8S_JOB_UID = exports.ATTR_K8S_JOB_NAME = exports.ATTR_K8S_JOB_LABEL = exports.ATTR_K8S_JOB_ANNOTATION = exports.ATTR_K8S_DEPLOYMENT_UID = exports.ATTR_K8S_DEPLOYMENT_NAME = exports.ATTR_K8S_DEPLOYMENT_LABEL = exports.ATTR_K8S_DEPLOYMENT_ANNOTATION = exports.ATTR_K8S_DAEMONSET_UID = exports.ATTR_K8S_DAEMONSET_NAME = undefined;
+  exports.ATTR_USER_AGENT_ORIGINAL = exports.ATTR_URL_SCHEME = exports.ATTR_URL_QUERY = exports.ATTR_URL_PATH = exports.ATTR_URL_FULL = exports.ATTR_URL_FRAGMENT = exports.ATTR_TELEMETRY_SDK_VERSION = exports.ATTR_TELEMETRY_SDK_NAME = exports.TELEMETRY_SDK_LANGUAGE_VALUE_WEBJS = exports.TELEMETRY_SDK_LANGUAGE_VALUE_SWIFT = exports.TELEMETRY_SDK_LANGUAGE_VALUE_RUST = exports.TELEMETRY_SDK_LANGUAGE_VALUE_RUBY = exports.TELEMETRY_SDK_LANGUAGE_VALUE_PYTHON = exports.TELEMETRY_SDK_LANGUAGE_VALUE_PHP = exports.TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS = exports.TELEMETRY_SDK_LANGUAGE_VALUE_KOTLIN = exports.TELEMETRY_SDK_LANGUAGE_VALUE_JAVA = exports.TELEMETRY_SDK_LANGUAGE_VALUE_GO = exports.TELEMETRY_SDK_LANGUAGE_VALUE_ERLANG = exports.TELEMETRY_SDK_LANGUAGE_VALUE_DOTNET = exports.TELEMETRY_SDK_LANGUAGE_VALUE_CPP = exports.ATTR_TELEMETRY_SDK_LANGUAGE = exports.ATTR_TELEMETRY_DISTRO_VERSION = exports.ATTR_TELEMETRY_DISTRO_NAME = exports.SIGNALR_TRANSPORT_VALUE_WEB_SOCKETS = exports.SIGNALR_TRANSPORT_VALUE_SERVER_SENT_EVENTS = exports.SIGNALR_TRANSPORT_VALUE_LONG_POLLING = exports.ATTR_SIGNALR_TRANSPORT = exports.SIGNALR_CONNECTION_STATUS_VALUE_TIMEOUT = exports.SIGNALR_CONNECTION_STATUS_VALUE_NORMAL_CLOSURE = exports.SIGNALR_CONNECTION_STATUS_VALUE_APP_SHUTDOWN = exports.ATTR_SIGNALR_CONNECTION_STATUS = exports.ATTR_SERVICE_VERSION = exports.ATTR_SERVICE_NAMESPACE = exports.ATTR_SERVICE_NAME = exports.ATTR_SERVICE_INSTANCE_ID = exports.ATTR_SERVER_PORT = exports.ATTR_SERVER_ADDRESS = exports.ATTR_OTEL_STATUS_DESCRIPTION = exports.OTEL_STATUS_CODE_VALUE_OK = exports.OTEL_STATUS_CODE_VALUE_ERROR = exports.ATTR_OTEL_STATUS_CODE = undefined;
+  exports.ATTR_ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT = "aspnetcore.diagnostics.exception.result";
+  exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_ABORTED = "aborted";
+  exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_HANDLED = "handled";
+  exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_SKIPPED = "skipped";
+  exports.ASPNETCORE_DIAGNOSTICS_EXCEPTION_RESULT_VALUE_UNHANDLED = "unhandled";
+  exports.ATTR_ASPNETCORE_DIAGNOSTICS_HANDLER_TYPE = "aspnetcore.diagnostics.handler.type";
+  exports.ATTR_ASPNETCORE_RATE_LIMITING_POLICY = "aspnetcore.rate_limiting.policy";
+  exports.ATTR_ASPNETCORE_RATE_LIMITING_RESULT = "aspnetcore.rate_limiting.result";
+  exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_ACQUIRED = "acquired";
+  exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_ENDPOINT_LIMITER = "endpoint_limiter";
+  exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_GLOBAL_LIMITER = "global_limiter";
+  exports.ASPNETCORE_RATE_LIMITING_RESULT_VALUE_REQUEST_CANCELED = "request_canceled";
+  exports.ATTR_ASPNETCORE_REQUEST_IS_UNHANDLED = "aspnetcore.request.is_unhandled";
+  exports.ATTR_ASPNETCORE_ROUTING_IS_FALLBACK = "aspnetcore.routing.is_fallback";
+  exports.ATTR_ASPNETCORE_ROUTING_MATCH_STATUS = "aspnetcore.routing.match_status";
+  exports.ASPNETCORE_ROUTING_MATCH_STATUS_VALUE_FAILURE = "failure";
+  exports.ASPNETCORE_ROUTING_MATCH_STATUS_VALUE_SUCCESS = "success";
+  exports.ATTR_ASPNETCORE_USER_IS_AUTHENTICATED = "aspnetcore.user.is_authenticated";
+  exports.ATTR_CLIENT_ADDRESS = "client.address";
+  exports.ATTR_CLIENT_PORT = "client.port";
+  exports.ATTR_CODE_COLUMN_NUMBER = "code.column.number";
+  exports.ATTR_CODE_FILE_PATH = "code.file.path";
+  exports.ATTR_CODE_FUNCTION_NAME = "code.function.name";
+  exports.ATTR_CODE_LINE_NUMBER = "code.line.number";
+  exports.ATTR_CODE_STACKTRACE = "code.stacktrace";
+  exports.ATTR_CONTAINER_ID = "container.id";
+  exports.ATTR_CONTAINER_IMAGE_NAME = "container.image.name";
+  exports.ATTR_CONTAINER_IMAGE_REPO_DIGESTS = "container.image.repo_digests";
+  exports.ATTR_CONTAINER_IMAGE_TAGS = "container.image.tags";
+  exports.ATTR_DB_COLLECTION_NAME = "db.collection.name";
+  exports.ATTR_DB_NAMESPACE = "db.namespace";
+  exports.ATTR_DB_OPERATION_BATCH_SIZE = "db.operation.batch.size";
+  exports.ATTR_DB_OPERATION_NAME = "db.operation.name";
+  exports.ATTR_DB_QUERY_SUMMARY = "db.query.summary";
+  exports.ATTR_DB_QUERY_TEXT = "db.query.text";
+  exports.ATTR_DB_RESPONSE_STATUS_CODE = "db.response.status_code";
+  exports.ATTR_DB_STORED_PROCEDURE_NAME = "db.stored_procedure.name";
+  exports.ATTR_DB_SYSTEM_NAME = "db.system.name";
+  exports.DB_SYSTEM_NAME_VALUE_MARIADB = "mariadb";
+  exports.DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER = "microsoft.sql_server";
+  exports.DB_SYSTEM_NAME_VALUE_MYSQL = "mysql";
+  exports.DB_SYSTEM_NAME_VALUE_POSTGRESQL = "postgresql";
+  exports.ATTR_DEPLOYMENT_ENVIRONMENT_NAME = "deployment.environment.name";
+  exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_DEVELOPMENT = "development";
+  exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_PRODUCTION = "production";
+  exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_STAGING = "staging";
+  exports.DEPLOYMENT_ENVIRONMENT_NAME_VALUE_TEST = "test";
+  exports.ATTR_DOTNET_GC_HEAP_GENERATION = "dotnet.gc.heap.generation";
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN0 = "gen0";
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN1 = "gen1";
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_GEN2 = "gen2";
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_LOH = "loh";
+  exports.DOTNET_GC_HEAP_GENERATION_VALUE_POH = "poh";
+  exports.ATTR_ERROR_TYPE = "error.type";
+  exports.ERROR_TYPE_VALUE_OTHER = "_OTHER";
+  exports.ATTR_EXCEPTION_ESCAPED = "exception.escaped";
+  exports.ATTR_EXCEPTION_MESSAGE = "exception.message";
+  exports.ATTR_EXCEPTION_STACKTRACE = "exception.stacktrace";
+  exports.ATTR_EXCEPTION_TYPE = "exception.type";
+  var ATTR_HTTP_REQUEST_HEADER = (key) => `http.request.header.${key}`;
+  exports.ATTR_HTTP_REQUEST_HEADER = ATTR_HTTP_REQUEST_HEADER;
+  exports.ATTR_HTTP_REQUEST_METHOD = "http.request.method";
+  exports.HTTP_REQUEST_METHOD_VALUE_OTHER = "_OTHER";
+  exports.HTTP_REQUEST_METHOD_VALUE_CONNECT = "CONNECT";
+  exports.HTTP_REQUEST_METHOD_VALUE_DELETE = "DELETE";
+  exports.HTTP_REQUEST_METHOD_VALUE_GET = "GET";
+  exports.HTTP_REQUEST_METHOD_VALUE_HEAD = "HEAD";
+  exports.HTTP_REQUEST_METHOD_VALUE_OPTIONS = "OPTIONS";
+  exports.HTTP_REQUEST_METHOD_VALUE_PATCH = "PATCH";
+  exports.HTTP_REQUEST_METHOD_VALUE_POST = "POST";
+  exports.HTTP_REQUEST_METHOD_VALUE_PUT = "PUT";
+  exports.HTTP_REQUEST_METHOD_VALUE_TRACE = "TRACE";
+  exports.ATTR_HTTP_REQUEST_METHOD_ORIGINAL = "http.request.method_original";
+  exports.ATTR_HTTP_REQUEST_RESEND_COUNT = "http.request.resend_count";
+  var ATTR_HTTP_RESPONSE_HEADER = (key) => `http.response.header.${key}`;
+  exports.ATTR_HTTP_RESPONSE_HEADER = ATTR_HTTP_RESPONSE_HEADER;
+  exports.ATTR_HTTP_RESPONSE_STATUS_CODE = "http.response.status_code";
+  exports.ATTR_HTTP_ROUTE = "http.route";
+  exports.ATTR_JVM_GC_ACTION = "jvm.gc.action";
+  exports.ATTR_JVM_GC_NAME = "jvm.gc.name";
+  exports.ATTR_JVM_MEMORY_POOL_NAME = "jvm.memory.pool.name";
+  exports.ATTR_JVM_MEMORY_TYPE = "jvm.memory.type";
+  exports.JVM_MEMORY_TYPE_VALUE_HEAP = "heap";
+  exports.JVM_MEMORY_TYPE_VALUE_NON_HEAP = "non_heap";
+  exports.ATTR_JVM_THREAD_DAEMON = "jvm.thread.daemon";
+  exports.ATTR_JVM_THREAD_STATE = "jvm.thread.state";
+  exports.JVM_THREAD_STATE_VALUE_BLOCKED = "blocked";
+  exports.JVM_THREAD_STATE_VALUE_NEW = "new";
+  exports.JVM_THREAD_STATE_VALUE_RUNNABLE = "runnable";
+  exports.JVM_THREAD_STATE_VALUE_TERMINATED = "terminated";
+  exports.JVM_THREAD_STATE_VALUE_TIMED_WAITING = "timed_waiting";
+  exports.JVM_THREAD_STATE_VALUE_WAITING = "waiting";
+  exports.ATTR_K8S_CLUSTER_NAME = "k8s.cluster.name";
+  exports.ATTR_K8S_CLUSTER_UID = "k8s.cluster.uid";
+  exports.ATTR_K8S_CONTAINER_NAME = "k8s.container.name";
+  exports.ATTR_K8S_CONTAINER_RESTART_COUNT = "k8s.container.restart_count";
+  var ATTR_K8S_CRONJOB_ANNOTATION = (key) => `k8s.cronjob.annotation.${key}`;
+  exports.ATTR_K8S_CRONJOB_ANNOTATION = ATTR_K8S_CRONJOB_ANNOTATION;
+  var ATTR_K8S_CRONJOB_LABEL = (key) => `k8s.cronjob.label.${key}`;
+  exports.ATTR_K8S_CRONJOB_LABEL = ATTR_K8S_CRONJOB_LABEL;
+  exports.ATTR_K8S_CRONJOB_NAME = "k8s.cronjob.name";
+  exports.ATTR_K8S_CRONJOB_UID = "k8s.cronjob.uid";
+  var ATTR_K8S_DAEMONSET_ANNOTATION = (key) => `k8s.daemonset.annotation.${key}`;
+  exports.ATTR_K8S_DAEMONSET_ANNOTATION = ATTR_K8S_DAEMONSET_ANNOTATION;
+  var ATTR_K8S_DAEMONSET_LABEL = (key) => `k8s.daemonset.label.${key}`;
+  exports.ATTR_K8S_DAEMONSET_LABEL = ATTR_K8S_DAEMONSET_LABEL;
+  exports.ATTR_K8S_DAEMONSET_NAME = "k8s.daemonset.name";
+  exports.ATTR_K8S_DAEMONSET_UID = "k8s.daemonset.uid";
+  var ATTR_K8S_DEPLOYMENT_ANNOTATION = (key) => `k8s.deployment.annotation.${key}`;
+  exports.ATTR_K8S_DEPLOYMENT_ANNOTATION = ATTR_K8S_DEPLOYMENT_ANNOTATION;
+  var ATTR_K8S_DEPLOYMENT_LABEL = (key) => `k8s.deployment.label.${key}`;
+  exports.ATTR_K8S_DEPLOYMENT_LABEL = ATTR_K8S_DEPLOYMENT_LABEL;
+  exports.ATTR_K8S_DEPLOYMENT_NAME = "k8s.deployment.name";
+  exports.ATTR_K8S_DEPLOYMENT_UID = "k8s.deployment.uid";
+  var ATTR_K8S_JOB_ANNOTATION = (key) => `k8s.job.annotation.${key}`;
+  exports.ATTR_K8S_JOB_ANNOTATION = ATTR_K8S_JOB_ANNOTATION;
+  var ATTR_K8S_JOB_LABEL = (key) => `k8s.job.label.${key}`;
+  exports.ATTR_K8S_JOB_LABEL = ATTR_K8S_JOB_LABEL;
+  exports.ATTR_K8S_JOB_NAME = "k8s.job.name";
+  exports.ATTR_K8S_JOB_UID = "k8s.job.uid";
+  var ATTR_K8S_NAMESPACE_ANNOTATION = (key) => `k8s.namespace.annotation.${key}`;
+  exports.ATTR_K8S_NAMESPACE_ANNOTATION = ATTR_K8S_NAMESPACE_ANNOTATION;
+  var ATTR_K8S_NAMESPACE_LABEL = (key) => `k8s.namespace.label.${key}`;
+  exports.ATTR_K8S_NAMESPACE_LABEL = ATTR_K8S_NAMESPACE_LABEL;
+  exports.ATTR_K8S_NAMESPACE_NAME = "k8s.namespace.name";
+  var ATTR_K8S_NODE_ANNOTATION = (key) => `k8s.node.annotation.${key}`;
+  exports.ATTR_K8S_NODE_ANNOTATION = ATTR_K8S_NODE_ANNOTATION;
+  var ATTR_K8S_NODE_LABEL = (key) => `k8s.node.label.${key}`;
+  exports.ATTR_K8S_NODE_LABEL = ATTR_K8S_NODE_LABEL;
+  exports.ATTR_K8S_NODE_NAME = "k8s.node.name";
+  exports.ATTR_K8S_NODE_UID = "k8s.node.uid";
+  var ATTR_K8S_POD_ANNOTATION = (key) => `k8s.pod.annotation.${key}`;
+  exports.ATTR_K8S_POD_ANNOTATION = ATTR_K8S_POD_ANNOTATION;
+  exports.ATTR_K8S_POD_HOSTNAME = "k8s.pod.hostname";
+  exports.ATTR_K8S_POD_IP = "k8s.pod.ip";
+  var ATTR_K8S_POD_LABEL = (key) => `k8s.pod.label.${key}`;
+  exports.ATTR_K8S_POD_LABEL = ATTR_K8S_POD_LABEL;
+  exports.ATTR_K8S_POD_NAME = "k8s.pod.name";
+  exports.ATTR_K8S_POD_START_TIME = "k8s.pod.start_time";
+  exports.ATTR_K8S_POD_UID = "k8s.pod.uid";
+  var ATTR_K8S_REPLICASET_ANNOTATION = (key) => `k8s.replicaset.annotation.${key}`;
+  exports.ATTR_K8S_REPLICASET_ANNOTATION = ATTR_K8S_REPLICASET_ANNOTATION;
+  var ATTR_K8S_REPLICASET_LABEL = (key) => `k8s.replicaset.label.${key}`;
+  exports.ATTR_K8S_REPLICASET_LABEL = ATTR_K8S_REPLICASET_LABEL;
+  exports.ATTR_K8S_REPLICASET_NAME = "k8s.replicaset.name";
+  exports.ATTR_K8S_REPLICASET_UID = "k8s.replicaset.uid";
+  var ATTR_K8S_STATEFULSET_ANNOTATION = (key) => `k8s.statefulset.annotation.${key}`;
+  exports.ATTR_K8S_STATEFULSET_ANNOTATION = ATTR_K8S_STATEFULSET_ANNOTATION;
+  var ATTR_K8S_STATEFULSET_LABEL = (key) => `k8s.statefulset.label.${key}`;
+  exports.ATTR_K8S_STATEFULSET_LABEL = ATTR_K8S_STATEFULSET_LABEL;
+  exports.ATTR_K8S_STATEFULSET_NAME = "k8s.statefulset.name";
+  exports.ATTR_K8S_STATEFULSET_UID = "k8s.statefulset.uid";
+  exports.ATTR_NETWORK_LOCAL_ADDRESS = "network.local.address";
+  exports.ATTR_NETWORK_LOCAL_PORT = "network.local.port";
+  exports.ATTR_NETWORK_PEER_ADDRESS = "network.peer.address";
+  exports.ATTR_NETWORK_PEER_PORT = "network.peer.port";
+  exports.ATTR_NETWORK_PROTOCOL_NAME = "network.protocol.name";
+  exports.ATTR_NETWORK_PROTOCOL_VERSION = "network.protocol.version";
+  exports.ATTR_NETWORK_TRANSPORT = "network.transport";
+  exports.NETWORK_TRANSPORT_VALUE_PIPE = "pipe";
+  exports.NETWORK_TRANSPORT_VALUE_QUIC = "quic";
+  exports.NETWORK_TRANSPORT_VALUE_TCP = "tcp";
+  exports.NETWORK_TRANSPORT_VALUE_UDP = "udp";
+  exports.NETWORK_TRANSPORT_VALUE_UNIX = "unix";
+  exports.ATTR_NETWORK_TYPE = "network.type";
+  exports.NETWORK_TYPE_VALUE_IPV4 = "ipv4";
+  exports.NETWORK_TYPE_VALUE_IPV6 = "ipv6";
+  exports.ATTR_OTEL_EVENT_NAME = "otel.event.name";
+  exports.ATTR_OTEL_SCOPE_NAME = "otel.scope.name";
+  exports.ATTR_OTEL_SCOPE_VERSION = "otel.scope.version";
+  exports.ATTR_OTEL_STATUS_CODE = "otel.status_code";
+  exports.OTEL_STATUS_CODE_VALUE_ERROR = "ERROR";
+  exports.OTEL_STATUS_CODE_VALUE_OK = "OK";
+  exports.ATTR_OTEL_STATUS_DESCRIPTION = "otel.status_description";
+  exports.ATTR_SERVER_ADDRESS = "server.address";
+  exports.ATTR_SERVER_PORT = "server.port";
+  exports.ATTR_SERVICE_INSTANCE_ID = "service.instance.id";
+  exports.ATTR_SERVICE_NAME = "service.name";
+  exports.ATTR_SERVICE_NAMESPACE = "service.namespace";
+  exports.ATTR_SERVICE_VERSION = "service.version";
+  exports.ATTR_SIGNALR_CONNECTION_STATUS = "signalr.connection.status";
+  exports.SIGNALR_CONNECTION_STATUS_VALUE_APP_SHUTDOWN = "app_shutdown";
+  exports.SIGNALR_CONNECTION_STATUS_VALUE_NORMAL_CLOSURE = "normal_closure";
+  exports.SIGNALR_CONNECTION_STATUS_VALUE_TIMEOUT = "timeout";
+  exports.ATTR_SIGNALR_TRANSPORT = "signalr.transport";
+  exports.SIGNALR_TRANSPORT_VALUE_LONG_POLLING = "long_polling";
+  exports.SIGNALR_TRANSPORT_VALUE_SERVER_SENT_EVENTS = "server_sent_events";
+  exports.SIGNALR_TRANSPORT_VALUE_WEB_SOCKETS = "web_sockets";
+  exports.ATTR_TELEMETRY_DISTRO_NAME = "telemetry.distro.name";
+  exports.ATTR_TELEMETRY_DISTRO_VERSION = "telemetry.distro.version";
+  exports.ATTR_TELEMETRY_SDK_LANGUAGE = "telemetry.sdk.language";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_CPP = "cpp";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_DOTNET = "dotnet";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_ERLANG = "erlang";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_GO = "go";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_JAVA = "java";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_KOTLIN = "kotlin";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS = "nodejs";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_PHP = "php";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_PYTHON = "python";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_RUBY = "ruby";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_RUST = "rust";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_SWIFT = "swift";
+  exports.TELEMETRY_SDK_LANGUAGE_VALUE_WEBJS = "webjs";
+  exports.ATTR_TELEMETRY_SDK_NAME = "telemetry.sdk.name";
+  exports.ATTR_TELEMETRY_SDK_VERSION = "telemetry.sdk.version";
+  exports.ATTR_URL_FRAGMENT = "url.fragment";
+  exports.ATTR_URL_FULL = "url.full";
+  exports.ATTR_URL_PATH = "url.path";
+  exports.ATTR_URL_QUERY = "url.query";
+  exports.ATTR_URL_SCHEME = "url.scheme";
+  exports.ATTR_USER_AGENT_ORIGINAL = "user_agent.original";
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/stable_metrics.js
+var require_stable_metrics = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.METRIC_SIGNALR_SERVER_ACTIVE_CONNECTIONS = exports.METRIC_KESTREL_UPGRADED_CONNECTIONS = exports.METRIC_KESTREL_TLS_HANDSHAKE_DURATION = exports.METRIC_KESTREL_REJECTED_CONNECTIONS = exports.METRIC_KESTREL_QUEUED_REQUESTS = exports.METRIC_KESTREL_QUEUED_CONNECTIONS = exports.METRIC_KESTREL_CONNECTION_DURATION = exports.METRIC_KESTREL_ACTIVE_TLS_HANDSHAKES = exports.METRIC_KESTREL_ACTIVE_CONNECTIONS = exports.METRIC_JVM_THREAD_COUNT = exports.METRIC_JVM_MEMORY_USED_AFTER_LAST_GC = exports.METRIC_JVM_MEMORY_USED = exports.METRIC_JVM_MEMORY_LIMIT = exports.METRIC_JVM_MEMORY_COMMITTED = exports.METRIC_JVM_GC_DURATION = exports.METRIC_JVM_CPU_TIME = exports.METRIC_JVM_CPU_RECENT_UTILIZATION = exports.METRIC_JVM_CPU_COUNT = exports.METRIC_JVM_CLASS_UNLOADED = exports.METRIC_JVM_CLASS_LOADED = exports.METRIC_JVM_CLASS_COUNT = exports.METRIC_HTTP_SERVER_REQUEST_DURATION = exports.METRIC_HTTP_CLIENT_REQUEST_DURATION = exports.METRIC_DOTNET_TIMER_COUNT = exports.METRIC_DOTNET_THREAD_POOL_WORK_ITEM_COUNT = exports.METRIC_DOTNET_THREAD_POOL_THREAD_COUNT = exports.METRIC_DOTNET_THREAD_POOL_QUEUE_LENGTH = exports.METRIC_DOTNET_PROCESS_MEMORY_WORKING_SET = exports.METRIC_DOTNET_PROCESS_CPU_TIME = exports.METRIC_DOTNET_PROCESS_CPU_COUNT = exports.METRIC_DOTNET_MONITOR_LOCK_CONTENTIONS = exports.METRIC_DOTNET_JIT_COMPILED_METHODS = exports.METRIC_DOTNET_JIT_COMPILED_IL_SIZE = exports.METRIC_DOTNET_JIT_COMPILATION_TIME = exports.METRIC_DOTNET_GC_PAUSE_TIME = exports.METRIC_DOTNET_GC_LAST_COLLECTION_MEMORY_COMMITTED_SIZE = exports.METRIC_DOTNET_GC_LAST_COLLECTION_HEAP_SIZE = exports.METRIC_DOTNET_GC_LAST_COLLECTION_HEAP_FRAGMENTATION_SIZE = exports.METRIC_DOTNET_GC_HEAP_TOTAL_ALLOCATED = exports.METRIC_DOTNET_GC_COLLECTIONS = exports.METRIC_DOTNET_EXCEPTIONS = exports.METRIC_DOTNET_ASSEMBLY_COUNT = exports.METRIC_DB_CLIENT_OPERATION_DURATION = exports.METRIC_ASPNETCORE_ROUTING_MATCH_ATTEMPTS = exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUESTS = exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUEST_LEASE_DURATION = exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUEST_TIME_IN_QUEUE = exports.METRIC_ASPNETCORE_RATE_LIMITING_QUEUED_REQUESTS = exports.METRIC_ASPNETCORE_RATE_LIMITING_ACTIVE_REQUEST_LEASES = exports.METRIC_ASPNETCORE_DIAGNOSTICS_EXCEPTIONS = undefined;
+  exports.METRIC_SIGNALR_SERVER_CONNECTION_DURATION = undefined;
+  exports.METRIC_ASPNETCORE_DIAGNOSTICS_EXCEPTIONS = "aspnetcore.diagnostics.exceptions";
+  exports.METRIC_ASPNETCORE_RATE_LIMITING_ACTIVE_REQUEST_LEASES = "aspnetcore.rate_limiting.active_request_leases";
+  exports.METRIC_ASPNETCORE_RATE_LIMITING_QUEUED_REQUESTS = "aspnetcore.rate_limiting.queued_requests";
+  exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUEST_TIME_IN_QUEUE = "aspnetcore.rate_limiting.request.time_in_queue";
+  exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUEST_LEASE_DURATION = "aspnetcore.rate_limiting.request_lease.duration";
+  exports.METRIC_ASPNETCORE_RATE_LIMITING_REQUESTS = "aspnetcore.rate_limiting.requests";
+  exports.METRIC_ASPNETCORE_ROUTING_MATCH_ATTEMPTS = "aspnetcore.routing.match_attempts";
+  exports.METRIC_DB_CLIENT_OPERATION_DURATION = "db.client.operation.duration";
+  exports.METRIC_DOTNET_ASSEMBLY_COUNT = "dotnet.assembly.count";
+  exports.METRIC_DOTNET_EXCEPTIONS = "dotnet.exceptions";
+  exports.METRIC_DOTNET_GC_COLLECTIONS = "dotnet.gc.collections";
+  exports.METRIC_DOTNET_GC_HEAP_TOTAL_ALLOCATED = "dotnet.gc.heap.total_allocated";
+  exports.METRIC_DOTNET_GC_LAST_COLLECTION_HEAP_FRAGMENTATION_SIZE = "dotnet.gc.last_collection.heap.fragmentation.size";
+  exports.METRIC_DOTNET_GC_LAST_COLLECTION_HEAP_SIZE = "dotnet.gc.last_collection.heap.size";
+  exports.METRIC_DOTNET_GC_LAST_COLLECTION_MEMORY_COMMITTED_SIZE = "dotnet.gc.last_collection.memory.committed_size";
+  exports.METRIC_DOTNET_GC_PAUSE_TIME = "dotnet.gc.pause.time";
+  exports.METRIC_DOTNET_JIT_COMPILATION_TIME = "dotnet.jit.compilation.time";
+  exports.METRIC_DOTNET_JIT_COMPILED_IL_SIZE = "dotnet.jit.compiled_il.size";
+  exports.METRIC_DOTNET_JIT_COMPILED_METHODS = "dotnet.jit.compiled_methods";
+  exports.METRIC_DOTNET_MONITOR_LOCK_CONTENTIONS = "dotnet.monitor.lock_contentions";
+  exports.METRIC_DOTNET_PROCESS_CPU_COUNT = "dotnet.process.cpu.count";
+  exports.METRIC_DOTNET_PROCESS_CPU_TIME = "dotnet.process.cpu.time";
+  exports.METRIC_DOTNET_PROCESS_MEMORY_WORKING_SET = "dotnet.process.memory.working_set";
+  exports.METRIC_DOTNET_THREAD_POOL_QUEUE_LENGTH = "dotnet.thread_pool.queue.length";
+  exports.METRIC_DOTNET_THREAD_POOL_THREAD_COUNT = "dotnet.thread_pool.thread.count";
+  exports.METRIC_DOTNET_THREAD_POOL_WORK_ITEM_COUNT = "dotnet.thread_pool.work_item.count";
+  exports.METRIC_DOTNET_TIMER_COUNT = "dotnet.timer.count";
+  exports.METRIC_HTTP_CLIENT_REQUEST_DURATION = "http.client.request.duration";
+  exports.METRIC_HTTP_SERVER_REQUEST_DURATION = "http.server.request.duration";
+  exports.METRIC_JVM_CLASS_COUNT = "jvm.class.count";
+  exports.METRIC_JVM_CLASS_LOADED = "jvm.class.loaded";
+  exports.METRIC_JVM_CLASS_UNLOADED = "jvm.class.unloaded";
+  exports.METRIC_JVM_CPU_COUNT = "jvm.cpu.count";
+  exports.METRIC_JVM_CPU_RECENT_UTILIZATION = "jvm.cpu.recent_utilization";
+  exports.METRIC_JVM_CPU_TIME = "jvm.cpu.time";
+  exports.METRIC_JVM_GC_DURATION = "jvm.gc.duration";
+  exports.METRIC_JVM_MEMORY_COMMITTED = "jvm.memory.committed";
+  exports.METRIC_JVM_MEMORY_LIMIT = "jvm.memory.limit";
+  exports.METRIC_JVM_MEMORY_USED = "jvm.memory.used";
+  exports.METRIC_JVM_MEMORY_USED_AFTER_LAST_GC = "jvm.memory.used_after_last_gc";
+  exports.METRIC_JVM_THREAD_COUNT = "jvm.thread.count";
+  exports.METRIC_KESTREL_ACTIVE_CONNECTIONS = "kestrel.active_connections";
+  exports.METRIC_KESTREL_ACTIVE_TLS_HANDSHAKES = "kestrel.active_tls_handshakes";
+  exports.METRIC_KESTREL_CONNECTION_DURATION = "kestrel.connection.duration";
+  exports.METRIC_KESTREL_QUEUED_CONNECTIONS = "kestrel.queued_connections";
+  exports.METRIC_KESTREL_QUEUED_REQUESTS = "kestrel.queued_requests";
+  exports.METRIC_KESTREL_REJECTED_CONNECTIONS = "kestrel.rejected_connections";
+  exports.METRIC_KESTREL_TLS_HANDSHAKE_DURATION = "kestrel.tls_handshake.duration";
+  exports.METRIC_KESTREL_UPGRADED_CONNECTIONS = "kestrel.upgraded_connections";
+  exports.METRIC_SIGNALR_SERVER_ACTIVE_CONNECTIONS = "signalr.server.active_connections";
+  exports.METRIC_SIGNALR_SERVER_CONNECTION_DURATION = "signalr.server.connection.duration";
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/stable_events.js
+var require_stable_events = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.EVENT_EXCEPTION = undefined;
+  exports.EVENT_EXCEPTION = "exception";
+});
+
+// node_modules/.bun/@opentelemetry+semantic-conventions@1.43.0/node_modules/@opentelemetry/semantic-conventions/build/src/index.js
+var require_src3 = __commonJS(function(exports) {
+  var __createBinding = exports && exports.__createBinding || (Object.create ? function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() {
+        return m[k];
+      } };
+    }
+    Object.defineProperty(o, k2, desc);
+  } : function(o, m, k, k2) {
+    if (k2 === undefined)
+      k2 = k;
+    o[k2] = m[k];
+  });
+  var __exportStar = exports && exports.__exportStar || function(m, exports2) {
+    for (var p in m)
+      if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p))
+        __createBinding(exports2, m, p);
+  };
+  Object.defineProperty(exports, "__esModule", { value: true });
+  __exportStar(require_trace2(), exports);
+  __exportStar(require_resource(), exports);
+  __exportStar(require_stable_attributes(), exports);
+  __exportStar(require_stable_metrics(), exports);
+  __exportStar(require_stable_events(), exports);
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/semconv.js
+var require_semconv = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ATTR_PROCESS_RUNTIME_NAME = undefined;
+  exports.ATTR_PROCESS_RUNTIME_NAME = "process.runtime.name";
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/platform/node/sdk-info.js
+var require_sdk_info = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.SDK_INFO = undefined;
+  var version_1 = require_version2();
+  var semantic_conventions_1 = require_src3();
+  var semconv_1 = require_semconv();
+  exports.SDK_INFO = {
+    [semantic_conventions_1.ATTR_TELEMETRY_SDK_NAME]: "opentelemetry",
+    [semconv_1.ATTR_PROCESS_RUNTIME_NAME]: "node",
+    [semantic_conventions_1.ATTR_TELEMETRY_SDK_LANGUAGE]: semantic_conventions_1.TELEMETRY_SDK_LANGUAGE_VALUE_NODEJS,
+    [semantic_conventions_1.ATTR_TELEMETRY_SDK_VERSION]: version_1.VERSION
+  };
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/platform/node/index.js
+var require_node = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.otperformance = exports.SDK_INFO = exports._globalThis = exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = undefined;
+  var environment_1 = require_environment();
+  Object.defineProperty(exports, "getStringFromEnv", { enumerable: true, get: function() {
+    return environment_1.getStringFromEnv;
+  } });
+  Object.defineProperty(exports, "getBooleanFromEnv", { enumerable: true, get: function() {
+    return environment_1.getBooleanFromEnv;
+  } });
+  Object.defineProperty(exports, "getNumberFromEnv", { enumerable: true, get: function() {
+    return environment_1.getNumberFromEnv;
+  } });
+  Object.defineProperty(exports, "getStringListFromEnv", { enumerable: true, get: function() {
+    return environment_1.getStringListFromEnv;
+  } });
+  var globalThis_1 = require_globalThis();
+  Object.defineProperty(exports, "_globalThis", { enumerable: true, get: function() {
+    return globalThis_1._globalThis;
+  } });
+  var sdk_info_1 = require_sdk_info();
+  Object.defineProperty(exports, "SDK_INFO", { enumerable: true, get: function() {
+    return sdk_info_1.SDK_INFO;
+  } });
+  exports.otperformance = performance;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/platform/index.js
+var require_platform = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getStringFromEnv = exports.getBooleanFromEnv = exports.otperformance = exports._globalThis = exports.SDK_INFO = undefined;
+  var node_1 = require_node();
+  Object.defineProperty(exports, "SDK_INFO", { enumerable: true, get: function() {
+    return node_1.SDK_INFO;
+  } });
+  Object.defineProperty(exports, "_globalThis", { enumerable: true, get: function() {
+    return node_1._globalThis;
+  } });
+  Object.defineProperty(exports, "otperformance", { enumerable: true, get: function() {
+    return node_1.otperformance;
+  } });
+  Object.defineProperty(exports, "getBooleanFromEnv", { enumerable: true, get: function() {
+    return node_1.getBooleanFromEnv;
+  } });
+  Object.defineProperty(exports, "getStringFromEnv", { enumerable: true, get: function() {
+    return node_1.getStringFromEnv;
+  } });
+  Object.defineProperty(exports, "getNumberFromEnv", { enumerable: true, get: function() {
+    return node_1.getNumberFromEnv;
+  } });
+  Object.defineProperty(exports, "getStringListFromEnv", { enumerable: true, get: function() {
+    return node_1.getStringListFromEnv;
+  } });
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/time.js
+var require_time = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.addHrTimes = exports.isTimeInput = exports.isTimeInputHrTime = exports.hrTimeToSeconds = exports.hrTimeToMilliseconds = exports.hrTimeToMicroseconds = exports.hrTimeToNanoseconds = exports.hrTimeToTimeStamp = exports.hrTimeDuration = exports.timeInputToHrTime = exports.hrTime = exports.getTimeOrigin = exports.millisToHrTime = undefined;
+  var platform_1 = require_platform();
+  var NANOSECOND_DIGITS = 9;
+  var NANOSECOND_DIGITS_IN_MILLIS = 6;
+  var MILLISECONDS_TO_NANOSECONDS = Math.pow(10, NANOSECOND_DIGITS_IN_MILLIS);
+  var SECOND_TO_NANOSECONDS = Math.pow(10, NANOSECOND_DIGITS);
+  function millisToHrTime(epochMillis) {
+    const epochSeconds = epochMillis / 1000;
+    const seconds = Math.trunc(epochSeconds);
+    const nanos = Math.round(epochMillis % 1000 * MILLISECONDS_TO_NANOSECONDS);
+    return [seconds, nanos];
+  }
+  exports.millisToHrTime = millisToHrTime;
+  function getTimeOrigin() {
+    return platform_1.otperformance.timeOrigin;
+  }
+  exports.getTimeOrigin = getTimeOrigin;
+  function hrTime(performanceNow) {
+    const timeOrigin = millisToHrTime(platform_1.otperformance.timeOrigin);
+    const now = millisToHrTime(typeof performanceNow === "number" ? performanceNow : platform_1.otperformance.now());
+    return addHrTimes(timeOrigin, now);
+  }
+  exports.hrTime = hrTime;
+  function timeInputToHrTime(time) {
+    if (isTimeInputHrTime(time)) {
+      return time;
+    } else if (typeof time === "number") {
+      if (time < platform_1.otperformance.timeOrigin / 2) {
+        return hrTime(time);
+      } else {
+        return millisToHrTime(time);
+      }
+    } else if (time instanceof Date) {
+      return millisToHrTime(time.getTime());
+    } else {
+      throw TypeError("Invalid input type");
+    }
+  }
+  exports.timeInputToHrTime = timeInputToHrTime;
+  function hrTimeDuration(startTime, endTime) {
+    let seconds = endTime[0] - startTime[0];
+    let nanos = endTime[1] - startTime[1];
+    if (nanos < 0) {
+      seconds -= 1;
+      nanos += SECOND_TO_NANOSECONDS;
+    }
+    return [seconds, nanos];
+  }
+  exports.hrTimeDuration = hrTimeDuration;
+  function hrTimeToTimeStamp(time) {
+    const precision = NANOSECOND_DIGITS;
+    const tmp = `${"0".repeat(precision)}${time[1]}Z`;
+    const nanoString = tmp.substring(tmp.length - precision - 1);
+    const date = new Date(time[0] * 1000).toISOString();
+    return date.replace("000Z", nanoString);
+  }
+  exports.hrTimeToTimeStamp = hrTimeToTimeStamp;
+  function hrTimeToNanoseconds(time) {
+    return time[0] * SECOND_TO_NANOSECONDS + time[1];
+  }
+  exports.hrTimeToNanoseconds = hrTimeToNanoseconds;
+  function hrTimeToMicroseconds(time) {
+    return time[0] * 1e6 + time[1] / 1000;
+  }
+  exports.hrTimeToMicroseconds = hrTimeToMicroseconds;
+  function hrTimeToMilliseconds(time) {
+    return time[0] * 1000 + time[1] / 1e6;
+  }
+  exports.hrTimeToMilliseconds = hrTimeToMilliseconds;
+  function hrTimeToSeconds(time) {
+    return time[0] + time[1] / SECOND_TO_NANOSECONDS;
+  }
+  exports.hrTimeToSeconds = hrTimeToSeconds;
+  function isTimeInputHrTime(value) {
+    return Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number";
+  }
+  exports.isTimeInputHrTime = isTimeInputHrTime;
+  function isTimeInput(value) {
+    return isTimeInputHrTime(value) || typeof value === "number" || value instanceof Date;
+  }
+  exports.isTimeInput = isTimeInput;
+  function addHrTimes(time1, time2) {
+    const out = [time1[0] + time2[0], time1[1] + time2[1]];
+    if (out[1] >= SECOND_TO_NANOSECONDS) {
+      out[1] -= SECOND_TO_NANOSECONDS;
+      out[0] += 1;
+    }
+    return out;
+  }
+  exports.addHrTimes = addHrTimes;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/common/timer-util.js
+var require_timer_util = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.unrefTimer = undefined;
+  function unrefTimer(timer) {
+    if (typeof timer !== "number") {
+      timer.unref();
+    }
+  }
+  exports.unrefTimer = unrefTimer;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/ExportResult.js
+var require_ExportResult = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.ExportResultCode = undefined;
+  var ExportResultCode;
+  (function(ExportResultCode) {
+    ExportResultCode[ExportResultCode["SUCCESS"] = 0] = "SUCCESS";
+    ExportResultCode[ExportResultCode["FAILED"] = 1] = "FAILED";
+  })(ExportResultCode || (exports.ExportResultCode = ExportResultCode = {}));
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/propagation/composite.js
+var require_composite = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.CompositePropagator = undefined;
+  var api_1 = require_src();
+
+  class CompositePropagator {
+    _propagators;
+    _fields;
+    constructor(config = {}) {
+      this._propagators = config.propagators ?? [];
+      const fields = new Set;
+      for (const propagator of this._propagators) {
+        const propagatorFields = typeof propagator.fields === "function" ? propagator.fields() : [];
+        for (const field of propagatorFields) {
+          fields.add(field);
+        }
+      }
+      this._fields = Array.from(fields);
+    }
+    inject(context, carrier, setter) {
+      for (const propagator of this._propagators) {
+        try {
+          propagator.inject(context, carrier, setter);
+        } catch (err) {
+          api_1.diag.warn(`Failed to inject with ${propagator.constructor.name}. Err: ${err.message}`);
+        }
+      }
+    }
+    extract(context, carrier, getter) {
+      return this._propagators.reduce((ctx, propagator) => {
+        try {
+          return propagator.extract(ctx, carrier, getter);
+        } catch (err) {
+          api_1.diag.warn(`Failed to extract with ${propagator.constructor.name}. Err: ${err.message}`);
+        }
+        return ctx;
+      }, context);
+    }
+    fields() {
+      return this._fields.slice();
+    }
+  }
+  exports.CompositePropagator = CompositePropagator;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/internal/validators.js
+var require_validators = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.validateValue = exports.validateKey = undefined;
+  var VALID_KEY_CHAR_RANGE = "[_0-9a-z-*/]";
+  var VALID_KEY = `[a-z]${VALID_KEY_CHAR_RANGE}{0,255}`;
+  var VALID_VENDOR_KEY = `[a-z0-9]${VALID_KEY_CHAR_RANGE}{0,240}@[a-z]${VALID_KEY_CHAR_RANGE}{0,13}`;
+  var VALID_KEY_REGEX = new RegExp(`^(?:${VALID_KEY}|${VALID_VENDOR_KEY})$`);
+  var VALID_VALUE_BASE_REGEX = /^[ -~]{0,255}[!-~]$/;
+  var INVALID_VALUE_COMMA_EQUAL_REGEX = /,|=/;
+  function validateKey(key) {
+    return VALID_KEY_REGEX.test(key);
+  }
+  exports.validateKey = validateKey;
+  function validateValue(value) {
+    return VALID_VALUE_BASE_REGEX.test(value) && !INVALID_VALUE_COMMA_EQUAL_REGEX.test(value);
+  }
+  exports.validateValue = validateValue;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/trace/TraceState.js
+var require_TraceState = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.TraceState = undefined;
+  var validators_1 = require_validators();
+  var MAX_TRACE_STATE_ITEMS = 32;
+  var MAX_TRACE_STATE_LEN = 512;
+  var LIST_MEMBERS_SEPARATOR = ",";
+  var LIST_MEMBER_KEY_VALUE_SPLITTER = "=";
+
+  class TraceState {
+    _length;
+    _rawTraceState;
+    _internalState;
+    constructor(rawTraceState) {
+      this._rawTraceState = typeof rawTraceState === "string" ? rawTraceState : "";
+      this._length = this._rawTraceState.length;
+    }
+    set(key, value) {
+      if (!(0, validators_1.validateKey)(key) || !(0, validators_1.validateValue)(value)) {
+        return this;
+      }
+      const currState = this._getState();
+      const currValue = currState.get(key);
+      let newLength = this._length;
+      if (typeof currValue === "string") {
+        newLength += value.length - currValue.length;
+      } else {
+        newLength += key.length + value.length + (currState.size > 0 ? 2 : 1);
+      }
+      if (newLength > MAX_TRACE_STATE_LEN) {
+        return this;
+      }
+      const newState = new Map(currState);
+      newState.delete(key);
+      newState.set(key, value);
+      return this._fromState(newState, newLength);
+    }
+    unset(key) {
+      const currState = this._getState();
+      const currValue = currState.get(key);
+      if (typeof currValue !== "string") {
+        return this;
+      }
+      let newLength = this._length - (key.length + currValue.length + 1);
+      if (currState.size > 1) {
+        newLength = newLength - 1;
+      }
+      const newState = new Map(currState);
+      newState.delete(key);
+      return this._fromState(newState, newLength);
+    }
+    get(key) {
+      const currState = this._getState();
+      return currState.get(key);
+    }
+    serialize() {
+      let serialized = "";
+      let index = 0;
+      for (const entry of this._getState()) {
+        if (index > 0) {
+          serialized = LIST_MEMBERS_SEPARATOR + serialized;
+        }
+        serialized = `${entry[0]}${LIST_MEMBER_KEY_VALUE_SPLITTER}${entry[1]}` + serialized;
+        index++;
+      }
+      return serialized;
+    }
+    _getState() {
+      if (this._internalState) {
+        return this._internalState;
+      }
+      const vendorMembers = this._rawTraceState.split(LIST_MEMBERS_SEPARATOR);
+      const vendorEntries = new Map;
+      let currentLength = 0;
+      for (const member of vendorMembers) {
+        const m = member.trim();
+        const idx = m.indexOf(LIST_MEMBER_KEY_VALUE_SPLITTER);
+        if (idx === -1) {
+          continue;
+        }
+        const key = m.slice(0, idx);
+        const value = m.slice(idx + 1);
+        if (!(0, validators_1.validateKey)(key) || !(0, validators_1.validateValue)(value)) {
+          continue;
+        }
+        const futureLength = currentLength + m.length + (vendorEntries.size > 0 ? 1 : 0);
+        if (futureLength > MAX_TRACE_STATE_LEN) {
+          continue;
+        }
+        vendorEntries.set(key, value);
+        currentLength = futureLength;
+        if (vendorEntries.size >= MAX_TRACE_STATE_ITEMS) {
+          break;
+        }
+      }
+      this._length = currentLength;
+      this._internalState = new Map(Array.from(vendorEntries.entries()).reverse());
+      return this._internalState;
+    }
+    _fromState(state, length) {
+      const traceState = Object.create(TraceState.prototype);
+      traceState._internalState = state;
+      traceState._length = length;
+      return traceState;
+    }
+  }
+  exports.TraceState = TraceState;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/trace/W3CTraceContextPropagator.js
+var require_W3CTraceContextPropagator = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.W3CTraceContextPropagator = exports.parseTraceParent = exports.TRACE_STATE_HEADER = exports.TRACE_PARENT_HEADER = undefined;
+  var api_1 = require_src();
+  var suppress_tracing_1 = require_suppress_tracing();
+  var TraceState_1 = require_TraceState();
+  exports.TRACE_PARENT_HEADER = "traceparent";
+  exports.TRACE_STATE_HEADER = "tracestate";
+  var VERSION = "00";
+  var VERSION_PART = "(?!ff)[\\da-f]{2}";
+  var TRACE_ID_PART = "(?![0]{32})[\\da-f]{32}";
+  var PARENT_ID_PART = "(?![0]{16})[\\da-f]{16}";
+  var FLAGS_PART = "[\\da-f]{2}";
+  var TRACE_PARENT_REGEX = new RegExp(`^\\s?(${VERSION_PART})-(${TRACE_ID_PART})-(${PARENT_ID_PART})-(${FLAGS_PART})(-.*)?\\s?$`);
+  function parseTraceParent(traceParent) {
+    const match = TRACE_PARENT_REGEX.exec(traceParent);
+    if (!match)
+      return null;
+    if (match[1] === "00" && match[5])
+      return null;
+    return {
+      traceId: match[2],
+      spanId: match[3],
+      traceFlags: parseInt(match[4], 16)
+    };
+  }
+  exports.parseTraceParent = parseTraceParent;
+
+  class W3CTraceContextPropagator {
+    inject(context, carrier, setter) {
+      const spanContext = api_1.trace.getSpanContext(context);
+      if (!spanContext || (0, suppress_tracing_1.isTracingSuppressed)(context) || !(0, api_1.isSpanContextValid)(spanContext))
+        return;
+      const traceParent = `${VERSION}-${spanContext.traceId}-${spanContext.spanId}-0${Number(spanContext.traceFlags || api_1.TraceFlags.NONE).toString(16)}`;
+      setter.set(carrier, exports.TRACE_PARENT_HEADER, traceParent);
+      if (spanContext.traceState) {
+        setter.set(carrier, exports.TRACE_STATE_HEADER, spanContext.traceState.serialize());
+      }
+    }
+    extract(context, carrier, getter) {
+      const traceParentHeader = getter.get(carrier, exports.TRACE_PARENT_HEADER);
+      if (!traceParentHeader)
+        return context;
+      const traceParent = Array.isArray(traceParentHeader) ? traceParentHeader[0] : traceParentHeader;
+      if (typeof traceParent !== "string")
+        return context;
+      const spanContext = parseTraceParent(traceParent);
+      if (!spanContext)
+        return context;
+      spanContext.isRemote = true;
+      const traceStateHeader = getter.get(carrier, exports.TRACE_STATE_HEADER);
+      if (traceStateHeader) {
+        const state = Array.isArray(traceStateHeader) ? traceStateHeader.join(",") : traceStateHeader;
+        spanContext.traceState = new TraceState_1.TraceState(typeof state === "string" ? state : undefined);
+      }
+      return api_1.trace.setSpanContext(context, spanContext);
+    }
+    fields() {
+      return [exports.TRACE_PARENT_HEADER, exports.TRACE_STATE_HEADER];
+    }
+  }
+  exports.W3CTraceContextPropagator = W3CTraceContextPropagator;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/trace/rpc-metadata.js
+var require_rpc_metadata = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.getRPCMetadata = exports.deleteRPCMetadata = exports.setRPCMetadata = exports.RPCType = undefined;
+  var api_1 = require_src();
+  var RPC_METADATA_KEY = (0, api_1.createContextKey)("OpenTelemetry SDK Context Key RPC_METADATA");
+  var RPCType;
+  (function(RPCType) {
+    RPCType["HTTP"] = "http";
+  })(RPCType || (exports.RPCType = RPCType = {}));
+  function setRPCMetadata(context, meta) {
+    return context.setValue(RPC_METADATA_KEY, meta);
+  }
+  exports.setRPCMetadata = setRPCMetadata;
+  function deleteRPCMetadata(context) {
+    return context.deleteValue(RPC_METADATA_KEY);
+  }
+  exports.deleteRPCMetadata = deleteRPCMetadata;
+  function getRPCMetadata(context) {
+    return context.getValue(RPC_METADATA_KEY);
+  }
+  exports.getRPCMetadata = getRPCMetadata;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/lodash.merge.js
+var require_lodash_merge = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.isPlainObject = undefined;
+  var objectTag = "[object Object]";
+  var nullTag = "[object Null]";
+  var undefinedTag = "[object Undefined]";
+  var funcProto = Function.prototype;
+  var funcToString = funcProto.toString;
+  var objectCtorString = funcToString.call(Object);
+  var getPrototypeOf = Object.getPrototypeOf;
+  var objectProto = Object.prototype;
+  var hasOwnProperty = objectProto.hasOwnProperty;
+  var symToStringTag = Symbol ? Symbol.toStringTag : undefined;
+  var nativeObjectToString = objectProto.toString;
+  function isPlainObject(value) {
+    if (!isObjectLike(value) || baseGetTag(value) !== objectTag) {
+      return false;
+    }
+    const proto = getPrototypeOf(value);
+    if (proto === null) {
+      return true;
+    }
+    const Ctor = hasOwnProperty.call(proto, "constructor") && proto.constructor;
+    return typeof Ctor == "function" && Ctor instanceof Ctor && funcToString.call(Ctor) === objectCtorString;
+  }
+  exports.isPlainObject = isPlainObject;
+  function isObjectLike(value) {
+    return value != null && typeof value == "object";
+  }
+  function baseGetTag(value) {
+    if (value == null) {
+      return value === undefined ? undefinedTag : nullTag;
+    }
+    return symToStringTag && symToStringTag in Object(value) ? getRawTag(value) : objectToString(value);
+  }
+  function getRawTag(value) {
+    const isOwn = hasOwnProperty.call(value, symToStringTag), tag = value[symToStringTag];
+    let unmasked = false;
+    try {
+      value[symToStringTag] = undefined;
+      unmasked = true;
+    } catch {}
+    const result = nativeObjectToString.call(value);
+    if (unmasked) {
+      if (isOwn) {
+        value[symToStringTag] = tag;
+      } else {
+        delete value[symToStringTag];
+      }
+    }
+    return result;
+  }
+  function objectToString(value) {
+    return nativeObjectToString.call(value);
+  }
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/merge.js
+var require_merge = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.merge = undefined;
+  var lodash_merge_1 = require_lodash_merge();
+  var MAX_LEVEL = 20;
+  function merge(...args) {
+    let result = args.shift();
+    const objects = new WeakMap;
+    while (args.length > 0) {
+      result = mergeTwoObjects(result, args.shift(), 0, objects);
+    }
+    return result;
+  }
+  exports.merge = merge;
+  function takeValue(value) {
+    if (isArray(value)) {
+      return value.slice();
+    }
+    return value;
+  }
+  function mergeTwoObjects(one, two, level = 0, objects) {
+    let result;
+    if (level > MAX_LEVEL) {
+      return;
+    }
+    level++;
+    if (isPrimitive(one) || isPrimitive(two) || isFunction(two)) {
+      result = takeValue(two);
+    } else if (isArray(one)) {
+      result = one.slice();
+      if (isArray(two)) {
+        for (let i = 0, j = two.length;i < j; i++) {
+          result.push(takeValue(two[i]));
+        }
+      } else if (isObject(two)) {
+        const keys = Object.keys(two);
+        for (let i = 0, j = keys.length;i < j; i++) {
+          const key = keys[i];
+          if (key === "__proto__" || key === "constructor" || key === "prototype") {
+            continue;
+          }
+          result[key] = takeValue(two[key]);
+        }
+      }
+    } else if (isObject(one)) {
+      if (isObject(two)) {
+        if (!shouldMerge(one, two)) {
+          return two;
+        }
+        result = Object.assign({}, one);
+        const keys = Object.keys(two);
+        for (let i = 0, j = keys.length;i < j; i++) {
+          const key = keys[i];
+          if (key === "__proto__" || key === "constructor" || key === "prototype") {
+            continue;
+          }
+          const twoValue = two[key];
+          if (isPrimitive(twoValue)) {
+            if (typeof twoValue === "undefined") {
+              delete result[key];
+            } else {
+              result[key] = twoValue;
+            }
+          } else {
+            const obj1 = result[key];
+            const obj2 = twoValue;
+            if (wasObjectReferenced(one, key, objects) || wasObjectReferenced(two, key, objects)) {
+              delete result[key];
+            } else {
+              if (isObject(obj1) && isObject(obj2)) {
+                const arr1 = objects.get(obj1) || [];
+                const arr2 = objects.get(obj2) || [];
+                arr1.push({ obj: one, key });
+                arr2.push({ obj: two, key });
+                objects.set(obj1, arr1);
+                objects.set(obj2, arr2);
+              }
+              result[key] = mergeTwoObjects(result[key], twoValue, level, objects);
+            }
+          }
+        }
+      } else {
+        result = two;
+      }
+    }
+    return result;
+  }
+  function wasObjectReferenced(obj, key, objects) {
+    const arr = objects.get(obj[key]) || [];
+    for (let i = 0, j = arr.length;i < j; i++) {
+      const info = arr[i];
+      if (info.key === key && info.obj === obj) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function isArray(value) {
+    return Array.isArray(value);
+  }
+  function isFunction(value) {
+    return typeof value === "function";
+  }
+  function isObject(value) {
+    return !isPrimitive(value) && !isArray(value) && !isFunction(value) && typeof value === "object";
+  }
+  function isPrimitive(value) {
+    return typeof value === "string" || typeof value === "number" || typeof value === "boolean" || typeof value === "undefined" || value instanceof Date || value instanceof RegExp || value === null;
+  }
+  function shouldMerge(one, two) {
+    if (!(0, lodash_merge_1.isPlainObject)(one) || !(0, lodash_merge_1.isPlainObject)(two)) {
+      return false;
+    }
+    return true;
+  }
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/timeout.js
+var require_timeout = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.callWithTimeout = exports.TimeoutError = undefined;
+
+  class TimeoutError extends Error {
+    constructor(message) {
+      super(message);
+      Object.setPrototypeOf(this, TimeoutError.prototype);
+    }
+  }
+  exports.TimeoutError = TimeoutError;
+  function callWithTimeout(promise, timeout) {
+    let timeoutHandle;
+    const timeoutPromise = new Promise(function timeoutFunction(_resolve, reject) {
+      timeoutHandle = setTimeout(function timeoutHandler() {
+        reject(new TimeoutError("Operation timed out."));
+      }, timeout);
+    });
+    return Promise.race([promise, timeoutPromise]).then((result) => {
+      clearTimeout(timeoutHandle);
+      return result;
+    }, (reason) => {
+      clearTimeout(timeoutHandle);
+      throw reason;
+    });
+  }
+  exports.callWithTimeout = callWithTimeout;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/url.js
+var require_url = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.isUrlIgnored = exports.urlMatches = undefined;
+  function urlMatches(url, urlToMatch) {
+    if (typeof urlToMatch === "string") {
+      return url === urlToMatch;
+    } else {
+      return !!url.match(urlToMatch);
+    }
+  }
+  exports.urlMatches = urlMatches;
+  function isUrlIgnored(url, ignoredUrls) {
+    if (!ignoredUrls) {
+      return false;
+    }
+    for (const ignoreUrl of ignoredUrls) {
+      if (urlMatches(url, ignoreUrl)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  exports.isUrlIgnored = isUrlIgnored;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/promise.js
+var require_promise = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.Deferred = undefined;
+
+  class Deferred {
+    _promise;
+    _resolve;
+    _reject;
+    constructor() {
+      this._promise = new Promise((resolve, reject) => {
+        this._resolve = resolve;
+        this._reject = reject;
+      });
+    }
+    get promise() {
+      return this._promise;
+    }
+    resolve(val) {
+      this._resolve(val);
+    }
+    reject(err) {
+      this._reject(err);
+    }
+  }
+  exports.Deferred = Deferred;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/callback.js
+var require_callback = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.BindOnceFuture = undefined;
+  var promise_1 = require_promise();
+
+  class BindOnceFuture {
+    _isCalled = false;
+    _deferred = new promise_1.Deferred;
+    _callback;
+    _that;
+    constructor(callback, that) {
+      this._callback = callback;
+      this._that = that;
+    }
+    get isCalled() {
+      return this._isCalled;
+    }
+    get promise() {
+      return this._deferred.promise;
+    }
+    call(...args) {
+      if (!this._isCalled) {
+        this._isCalled = true;
+        try {
+          Promise.resolve(this._callback.call(this._that, ...args)).then((val) => this._deferred.resolve(val), (err) => this._deferred.reject(err));
+        } catch (err) {
+          this._deferred.reject(err);
+        }
+      }
+      return this._deferred.promise;
+    }
+  }
+  exports.BindOnceFuture = BindOnceFuture;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/utils/configuration.js
+var require_configuration = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.diagLogLevelFromString = undefined;
+  var api_1 = require_src();
+  var logLevelMap = {
+    ALL: api_1.DiagLogLevel.ALL,
+    VERBOSE: api_1.DiagLogLevel.VERBOSE,
+    DEBUG: api_1.DiagLogLevel.DEBUG,
+    INFO: api_1.DiagLogLevel.INFO,
+    WARN: api_1.DiagLogLevel.WARN,
+    ERROR: api_1.DiagLogLevel.ERROR,
+    NONE: api_1.DiagLogLevel.NONE
+  };
+  function diagLogLevelFromString(value) {
+    if (value == null) {
+      return;
+    }
+    const resolvedLogLevel = logLevelMap[value.toUpperCase()];
+    if (resolvedLogLevel == null) {
+      api_1.diag.warn(`Unknown log level "${value}", expected one of ${Object.keys(logLevelMap)}, using default`);
+      return api_1.DiagLogLevel.INFO;
+    }
+    return resolvedLogLevel;
+  }
+  exports.diagLogLevelFromString = diagLogLevelFromString;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/internal/exporter.js
+var require_exporter = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports._export = undefined;
+  var api_1 = require_src();
+  var suppress_tracing_1 = require_suppress_tracing();
+  function _export(exporter, arg) {
+    return new Promise((resolve) => {
+      api_1.context.with((0, suppress_tracing_1.suppressTracing)(api_1.context.active()), () => {
+        exporter.export(arg, resolve);
+      });
+    });
+  }
+  exports._export = _export;
+});
+
+// node_modules/.bun/@opentelemetry+core@2.12.0+e40b0dfdd726a224/node_modules/@opentelemetry/core/build/src/index.js
+var require_src4 = __commonJS(function(exports) {
+  Object.defineProperty(exports, "__esModule", { value: true });
+  exports.diagLogLevelFromString = exports.BindOnceFuture = exports.urlMatches = exports.isUrlIgnored = exports.callWithTimeout = exports.TimeoutError = exports.merge = exports.TraceState = exports.unsuppressTracing = exports.suppressTracing = exports.isTracingSuppressed = exports.setRPCMetadata = exports.getRPCMetadata = exports.deleteRPCMetadata = exports.RPCType = exports.parseTraceParent = exports.W3CTraceContextPropagator = exports.TRACE_STATE_HEADER = exports.TRACE_PARENT_HEADER = exports.CompositePropagator = exports.otperformance = exports.getStringListFromEnv = exports.getNumberFromEnv = exports.getBooleanFromEnv = exports.getStringFromEnv = exports._globalThis = exports.SDK_INFO = exports.parseKeyPairsIntoRecord = exports.ExportResultCode = exports.unrefTimer = exports.timeInputToHrTime = exports.millisToHrTime = exports.isTimeInputHrTime = exports.isTimeInput = exports.hrTimeToTimeStamp = exports.hrTimeToSeconds = exports.hrTimeToNanoseconds = exports.hrTimeToMilliseconds = exports.hrTimeToMicroseconds = exports.hrTimeDuration = exports.hrTime = exports.getTimeOrigin = exports.addHrTimes = exports.loggingErrorHandler = exports.setGlobalErrorHandler = exports.globalErrorHandler = exports.sanitizeAttributes = exports.isAttributeValue = exports.AnchoredClock = exports.W3CBaggagePropagator = undefined;
+  exports.internal = undefined;
+  var W3CBaggagePropagator_1 = require_W3CBaggagePropagator();
+  Object.defineProperty(exports, "W3CBaggagePropagator", { enumerable: true, get: function() {
+    return W3CBaggagePropagator_1.W3CBaggagePropagator;
+  } });
+  var anchored_clock_1 = require_anchored_clock();
+  Object.defineProperty(exports, "AnchoredClock", { enumerable: true, get: function() {
+    return anchored_clock_1.AnchoredClock;
+  } });
+  var attributes_1 = require_attributes();
+  Object.defineProperty(exports, "isAttributeValue", { enumerable: true, get: function() {
+    return attributes_1.isAttributeValue;
+  } });
+  Object.defineProperty(exports, "sanitizeAttributes", { enumerable: true, get: function() {
+    return attributes_1.sanitizeAttributes;
+  } });
+  var global_error_handler_1 = require_global_error_handler();
+  Object.defineProperty(exports, "globalErrorHandler", { enumerable: true, get: function() {
+    return global_error_handler_1.globalErrorHandler;
+  } });
+  Object.defineProperty(exports, "setGlobalErrorHandler", { enumerable: true, get: function() {
+    return global_error_handler_1.setGlobalErrorHandler;
+  } });
+  var logging_error_handler_1 = require_logging_error_handler();
+  Object.defineProperty(exports, "loggingErrorHandler", { enumerable: true, get: function() {
+    return logging_error_handler_1.loggingErrorHandler;
+  } });
+  var time_1 = require_time();
+  Object.defineProperty(exports, "addHrTimes", { enumerable: true, get: function() {
+    return time_1.addHrTimes;
+  } });
+  Object.defineProperty(exports, "getTimeOrigin", { enumerable: true, get: function() {
+    return time_1.getTimeOrigin;
+  } });
+  Object.defineProperty(exports, "hrTime", { enumerable: true, get: function() {
+    return time_1.hrTime;
+  } });
+  Object.defineProperty(exports, "hrTimeDuration", { enumerable: true, get: function() {
+    return time_1.hrTimeDuration;
+  } });
+  Object.defineProperty(exports, "hrTimeToMicroseconds", { enumerable: true, get: function() {
+    return time_1.hrTimeToMicroseconds;
+  } });
+  Object.defineProperty(exports, "hrTimeToMilliseconds", { enumerable: true, get: function() {
+    return time_1.hrTimeToMilliseconds;
+  } });
+  Object.defineProperty(exports, "hrTimeToNanoseconds", { enumerable: true, get: function() {
+    return time_1.hrTimeToNanoseconds;
+  } });
+  Object.defineProperty(exports, "hrTimeToSeconds", { enumerable: true, get: function() {
+    return time_1.hrTimeToSeconds;
+  } });
+  Object.defineProperty(exports, "hrTimeToTimeStamp", { enumerable: true, get: function() {
+    return time_1.hrTimeToTimeStamp;
+  } });
+  Object.defineProperty(exports, "isTimeInput", { enumerable: true, get: function() {
+    return time_1.isTimeInput;
+  } });
+  Object.defineProperty(exports, "isTimeInputHrTime", { enumerable: true, get: function() {
+    return time_1.isTimeInputHrTime;
+  } });
+  Object.defineProperty(exports, "millisToHrTime", { enumerable: true, get: function() {
+    return time_1.millisToHrTime;
+  } });
+  Object.defineProperty(exports, "timeInputToHrTime", { enumerable: true, get: function() {
+    return time_1.timeInputToHrTime;
+  } });
+  var timer_util_1 = require_timer_util();
+  Object.defineProperty(exports, "unrefTimer", { enumerable: true, get: function() {
+    return timer_util_1.unrefTimer;
+  } });
+  var ExportResult_1 = require_ExportResult();
+  Object.defineProperty(exports, "ExportResultCode", { enumerable: true, get: function() {
+    return ExportResult_1.ExportResultCode;
+  } });
+  var utils_1 = require_utils3();
+  Object.defineProperty(exports, "parseKeyPairsIntoRecord", { enumerable: true, get: function() {
+    return utils_1.parseKeyPairsIntoRecord;
+  } });
+  var platform_1 = require_platform();
+  Object.defineProperty(exports, "SDK_INFO", { enumerable: true, get: function() {
+    return platform_1.SDK_INFO;
+  } });
+  Object.defineProperty(exports, "_globalThis", { enumerable: true, get: function() {
+    return platform_1._globalThis;
+  } });
+  Object.defineProperty(exports, "getStringFromEnv", { enumerable: true, get: function() {
+    return platform_1.getStringFromEnv;
+  } });
+  Object.defineProperty(exports, "getBooleanFromEnv", { enumerable: true, get: function() {
+    return platform_1.getBooleanFromEnv;
+  } });
+  Object.defineProperty(exports, "getNumberFromEnv", { enumerable: true, get: function() {
+    return platform_1.getNumberFromEnv;
+  } });
+  Object.defineProperty(exports, "getStringListFromEnv", { enumerable: true, get: function() {
+    return platform_1.getStringListFromEnv;
+  } });
+  Object.defineProperty(exports, "otperformance", { enumerable: true, get: function() {
+    return platform_1.otperformance;
+  } });
+  var composite_1 = require_composite();
+  Object.defineProperty(exports, "CompositePropagator", { enumerable: true, get: function() {
+    return composite_1.CompositePropagator;
+  } });
+  var W3CTraceContextPropagator_1 = require_W3CTraceContextPropagator();
+  Object.defineProperty(exports, "TRACE_PARENT_HEADER", { enumerable: true, get: function() {
+    return W3CTraceContextPropagator_1.TRACE_PARENT_HEADER;
+  } });
+  Object.defineProperty(exports, "TRACE_STATE_HEADER", { enumerable: true, get: function() {
+    return W3CTraceContextPropagator_1.TRACE_STATE_HEADER;
+  } });
+  Object.defineProperty(exports, "W3CTraceContextPropagator", { enumerable: true, get: function() {
+    return W3CTraceContextPropagator_1.W3CTraceContextPropagator;
+  } });
+  Object.defineProperty(exports, "parseTraceParent", { enumerable: true, get: function() {
+    return W3CTraceContextPropagator_1.parseTraceParent;
+  } });
+  var rpc_metadata_1 = require_rpc_metadata();
+  Object.defineProperty(exports, "RPCType", { enumerable: true, get: function() {
+    return rpc_metadata_1.RPCType;
+  } });
+  Object.defineProperty(exports, "deleteRPCMetadata", { enumerable: true, get: function() {
+    return rpc_metadata_1.deleteRPCMetadata;
+  } });
+  Object.defineProperty(exports, "getRPCMetadata", { enumerable: true, get: function() {
+    return rpc_metadata_1.getRPCMetadata;
+  } });
+  Object.defineProperty(exports, "setRPCMetadata", { enumerable: true, get: function() {
+    return rpc_metadata_1.setRPCMetadata;
+  } });
+  var suppress_tracing_1 = require_suppress_tracing();
+  Object.defineProperty(exports, "isTracingSuppressed", { enumerable: true, get: function() {
+    return suppress_tracing_1.isTracingSuppressed;
+  } });
+  Object.defineProperty(exports, "suppressTracing", { enumerable: true, get: function() {
+    return suppress_tracing_1.suppressTracing;
+  } });
+  Object.defineProperty(exports, "unsuppressTracing", { enumerable: true, get: function() {
+    return suppress_tracing_1.unsuppressTracing;
+  } });
+  var TraceState_1 = require_TraceState();
+  Object.defineProperty(exports, "TraceState", { enumerable: true, get: function() {
+    return TraceState_1.TraceState;
+  } });
+  var merge_1 = require_merge();
+  Object.defineProperty(exports, "merge", { enumerable: true, get: function() {
+    return merge_1.merge;
+  } });
+  var timeout_1 = require_timeout();
+  Object.defineProperty(exports, "TimeoutError", { enumerable: true, get: function() {
+    return timeout_1.TimeoutError;
+  } });
+  Object.defineProperty(exports, "callWithTimeout", { enumerable: true, get: function() {
+    return timeout_1.callWithTimeout;
+  } });
+  var url_1 = require_url();
+  Object.defineProperty(exports, "isUrlIgnored", { enumerable: true, get: function() {
+    return url_1.isUrlIgnored;
+  } });
+  Object.defineProperty(exports, "urlMatches", { enumerable: true, get: function() {
+    return url_1.urlMatches;
+  } });
+  var callback_1 = require_callback();
+  Object.defineProperty(exports, "BindOnceFuture", { enumerable: true, get: function() {
+    return callback_1.BindOnceFuture;
+  } });
+  var configuration_1 = require_configuration();
+  Object.defineProperty(exports, "diagLogLevelFromString", { enumerable: true, get: function() {
+    return configuration_1.diagLogLevelFromString;
+  } });
+  var exporter_1 = require_exporter();
+  exports.internal = {
+    _export: exporter_1._export
+  };
+});
+
+// packages/telemetry-core/src/otel-time.ts
+function toUnixNanos(input, clock) {
+  if (input === undefined)
+    return clock();
+  if (input instanceof Date)
+    return BigInt(input.getTime()) * 1000000n;
+  if (typeof input === "number")
+    return BigInt(Math.round(input * 1000)) * 1000n;
+  const [seconds, nanos] = input;
+  return BigInt(seconds) * 1000000000n + BigInt(nanos);
+}
+var OTEL_SDK_NAME = "omo-otel-minimal", OTEL_SDK_VERSION = "1.0.0", OTEL_SDK_LANGUAGE = "nodejs", MAX_ATTRIBUTES = 128, systemClock = () => BigInt(Math.round((performance.timeOrigin + performance.now()) * 1000)) * 1000n;
+
+// packages/telemetry-core/src/otel-minimal-logs.ts
+class MinimalLogger {
+  #provider;
+  constructor(provider) {
+    this.#provider = provider;
+  }
+  emit(record) {
+    if (this.#provider.isShutdown)
+      return;
+    const clock = this.#provider.clock;
+    const spanContext = import_api.trace.getSpanContext(record.context ?? import_api.context.active());
+    const attributes = {};
+    let dropped = 0;
+    for (const [key, value] of Object.entries(record.attributes ?? {})) {
+      if (value === undefined)
+        continue;
+      if (Object.keys(attributes).length >= MAX_ATTRIBUTES) {
+        dropped += 1;
+        continue;
+      }
+      attributes[key] = value;
+    }
+    this.#provider.processor.onEmit({
+      timeUnixNano: toUnixNanos(record.timestamp, clock),
+      observedTimeUnixNano: toUnixNanos(record.observedTimestamp, clock),
+      eventName: record.eventName ?? "",
+      severityNumber: record.severityNumber ?? 0,
+      severityText: record.severityText ?? "",
+      body: record.body,
+      attributes,
+      droppedAttributesCount: dropped,
+      spanContext: spanContext !== undefined && import_api.isSpanContextValid(spanContext) ? spanContext : undefined
+    });
+  }
+  enabled() {
+    return !this.#provider.isShutdown;
+  }
+}
+
+class MinimalLoggerProvider {
+  processor;
+  clock;
+  #logger;
+  isShutdown = false;
+  constructor(input) {
+    this.processor = input.processor;
+    this.clock = input.clock ?? systemClock;
+    this.#logger = new MinimalLogger(this);
+  }
+  getLogger(_name, _version) {
+    return this.#logger;
+  }
+  shutdown() {
+    if (this.isShutdown)
+      return;
+    this.isShutdown = true;
+    this.processor.shutdown();
+  }
+}
+var import_api;
+var init_otel_minimal_logs = __esm(() => {
+  import_api = __toESM(require_src(), 1);
+});
+
+// packages/telemetry-core/src/otel-minimal-trace.ts
+function randomHexId2(bytes) {
+  const buffer = new Uint8Array(bytes);
+  do {
+    crypto.getRandomValues(buffer);
+  } while (buffer.every((byte) => byte === 0));
+  let out = "";
+  for (const byte of buffer)
+    out += HEX[byte];
+  return out;
+}
+function isAttributeValue(value) {
+  if (typeof value === "string" || typeof value === "boolean")
+    return true;
+  if (typeof value === "number")
+    return Number.isFinite(value);
+  return Array.isArray(value);
+}
+
+class MinimalSpan {
+  #processor;
+  #clock;
+  #spanContext;
+  #parentSpanId;
+  #kind;
+  #start;
+  #attributes = {};
+  #name;
+  #dropped = 0;
+  #status = import_api2.SpanStatusCode.UNSET;
+  #ended = false;
+  constructor(input) {
+    this.#processor = input.processor;
+    this.#clock = input.clock;
+    this.#name = input.name;
+    this.#spanContext = input.spanContext;
+    this.#parentSpanId = input.parentSpanId;
+    this.#kind = input.kind;
+    this.#start = input.start;
+    if (input.attributes !== undefined)
+      this.setAttributes(input.attributes);
+  }
+  spanContext() {
+    return this.#spanContext;
+  }
+  setAttribute(key, value) {
+    if (this.#ended || !isAttributeValue(value))
+      return this;
+    if (!(key in this.#attributes) && Object.keys(this.#attributes).length >= MAX_ATTRIBUTES) {
+      this.#dropped += 1;
+      return this;
+    }
+    this.#attributes[key] = value;
+    return this;
+  }
+  setAttributes(attributes) {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (value !== undefined)
+        this.setAttribute(key, value);
+    }
+    return this;
+  }
+  addEvent(_name, _attributesOrStartTime, _startTime) {
+    return this;
+  }
+  addLink(_link) {
+    return this;
+  }
+  addLinks(_links) {
+    return this;
+  }
+  recordException(_exception, _time) {}
+  setStatus(status) {
+    if (!this.#ended)
+      this.#status = status.code;
+    return this;
+  }
+  updateName(name) {
+    if (!this.#ended)
+      this.#name = name;
+    return this;
+  }
+  end(endTime) {
+    if (this.#ended)
+      return;
+    this.#ended = true;
+    this.#processor.onEnd({
+      name: this.#name,
+      kind: this.#kind,
+      spanContext: this.#spanContext,
+      parentSpanId: this.#parentSpanId,
+      startTimeUnixNano: this.#start,
+      endTimeUnixNano: toUnixNanos(endTime, this.#clock),
+      attributes: { ...this.#attributes },
+      droppedAttributesCount: this.#dropped,
+      statusCode: this.#status
+    });
+  }
+  isRecording() {
+    return !this.#ended;
+  }
+}
+
+class MinimalTracer {
+  #provider;
+  constructor(provider) {
+    this.#provider = provider;
+  }
+  startSpan(name, options = {}, context = import_api2.context.active()) {
+    if (this.#provider.isShutdown)
+      return import_api2.trace.wrapSpanContext(import_api2.INVALID_SPAN_CONTEXT);
+    const parent = options.root === true ? undefined : import_api2.trace.getSpanContext(context);
+    const hasParent = parent !== undefined && import_api2.isSpanContextValid(parent);
+    const spanContext = {
+      traceId: hasParent ? parent.traceId : randomHexId2(16),
+      spanId: randomHexId2(8),
+      traceFlags: import_api2.TraceFlags.SAMPLED
+    };
+    return new MinimalSpan({
+      processor: this.#provider.processor,
+      clock: this.#provider.clock,
+      name,
+      spanContext,
+      parentSpanId: hasParent ? parent.spanId : undefined,
+      kind: options.kind ?? import_api2.SpanKind.INTERNAL,
+      start: toUnixNanos(options.startTime, this.#provider.clock),
+      attributes: options.attributes
+    });
+  }
+  startActiveSpan(name, second, third, fourth) {
+    const fn = fourth ?? (typeof third === "function" ? third : second);
+    const options = typeof second === "function" ? {} : second;
+    const parent = typeof third === "object" ? third : import_api2.context.active();
+    const span = this.startSpan(name, options, parent);
+    return import_api2.context.with(import_api2.trace.setSpan(parent, span), () => fn(span));
+  }
+}
+
+class MinimalTracerProvider {
+  processor;
+  clock;
+  #tracer;
+  isShutdown = false;
+  constructor(input) {
+    this.processor = input.processor;
+    this.clock = input.clock ?? systemClock;
+    this.#tracer = new MinimalTracer(this);
+  }
+  getTracer(_name, _version) {
+    return this.#tracer;
+  }
+  shutdown() {
+    if (this.isShutdown)
+      return;
+    this.isShutdown = true;
+    this.processor.shutdown();
+  }
+}
+var import_api2, HEX;
+var init_otel_minimal_trace = __esm(() => {
+  import_api2 = __toESM(require_src(), 1);
+  HEX = Array.from({ length: 256 }, (_, index) => index.toString(16).padStart(2, "0"));
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/types.js
+var init_types7 = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/is-message.js
+function isMessage(arg, schema) {
+  const isMessage = arg !== null && typeof arg == "object" && "$typeName" in arg && typeof arg.$typeName == "string";
+  if (!isMessage) {
+    return false;
+  }
+  if (schema === undefined) {
+    return true;
+  }
+  return schema.typeName === arg.$typeName;
+}
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/descriptors.js
+var ScalarType;
+var init_descriptors = __esm(() => {
+  (function(ScalarType) {
+    ScalarType[ScalarType["DOUBLE"] = 1] = "DOUBLE";
+    ScalarType[ScalarType["FLOAT"] = 2] = "FLOAT";
+    ScalarType[ScalarType["INT64"] = 3] = "INT64";
+    ScalarType[ScalarType["UINT64"] = 4] = "UINT64";
+    ScalarType[ScalarType["INT32"] = 5] = "INT32";
+    ScalarType[ScalarType["FIXED64"] = 6] = "FIXED64";
+    ScalarType[ScalarType["FIXED32"] = 7] = "FIXED32";
+    ScalarType[ScalarType["BOOL"] = 8] = "BOOL";
+    ScalarType[ScalarType["STRING"] = 9] = "STRING";
+    ScalarType[ScalarType["BYTES"] = 12] = "BYTES";
+    ScalarType[ScalarType["UINT32"] = 13] = "UINT32";
+    ScalarType[ScalarType["SFIXED32"] = 15] = "SFIXED32";
+    ScalarType[ScalarType["SFIXED64"] = 16] = "SFIXED64";
+    ScalarType[ScalarType["SINT32"] = 17] = "SINT32";
+    ScalarType[ScalarType["SINT64"] = 18] = "SINT64";
+  })(ScalarType || (ScalarType = {}));
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/varint.js
+function varint64read() {
+  const buf = this.buf;
+  let pos = this.pos;
+  let lo = 0;
+  let hi = 0;
+  for (let shift = 0;shift < 28; shift += 7) {
+    const b = buf[pos++];
+    lo |= (b & 127) << shift;
+    if ((b & 128) == 0) {
+      this.pos = pos;
+      this.assertBounds();
+      this.varint64Lo = lo;
+      this.varint64Hi = hi;
+      return;
+    }
+  }
+  const middleByte = buf[pos++];
+  lo |= (middleByte & 15) << 28;
+  hi = (middleByte & 112) >> 4;
+  if ((middleByte & 128) == 0) {
+    this.pos = pos;
+    this.assertBounds();
+    this.varint64Lo = lo;
+    this.varint64Hi = hi;
+    return;
+  }
+  for (let shift = 3;shift <= 31; shift += 7) {
+    const b = buf[pos++];
+    hi |= (b & 127) << shift;
+    if ((b & 128) == 0) {
+      this.pos = pos;
+      this.assertBounds();
+      this.varint64Lo = lo;
+      this.varint64Hi = hi;
+      return;
+    }
+  }
+  throw new Error("invalid varint");
+}
+function int64FromString(dec) {
+  const minus = dec[0] === "-";
+  if (minus) {
+    dec = dec.slice(1);
+  }
+  const base = 1e6;
+  let lowBits = 0;
+  let highBits = 0;
+  function add1e6digit(begin, end) {
+    const digit1e6 = Number(dec.slice(begin, end));
+    highBits *= base;
+    lowBits = lowBits * base + digit1e6;
+    if (lowBits >= TWO_PWR_32_DBL) {
+      highBits = highBits + (lowBits / TWO_PWR_32_DBL | 0);
+      lowBits = lowBits % TWO_PWR_32_DBL;
+    }
+  }
+  add1e6digit(-24, -18);
+  add1e6digit(-18, -12);
+  add1e6digit(-12, -6);
+  add1e6digit(-6);
+  return minus ? negate(lowBits, highBits) : newBits(lowBits, highBits);
+}
+function int64ToString(lo, hi) {
+  let bits = newBits(lo, hi);
+  const negative = bits.hi & 2147483648;
+  if (negative) {
+    bits = negate(bits.lo, bits.hi);
+  }
+  const result = uInt64ToString(bits.lo, bits.hi);
+  return negative ? "-" + result : result;
+}
+function uInt64ToString(lo, hi) {
+  ({ lo, hi } = toUnsigned(lo, hi));
+  if (hi <= 2097151) {
+    return String(TWO_PWR_32_DBL * hi + lo);
+  }
+  const low = lo & 16777215;
+  const mid = (lo >>> 24 | hi << 8) & 16777215;
+  const high = hi >> 16 & 65535;
+  let digitA = low + mid * 6777216 + high * 6710656;
+  let digitB = mid + high * 8147497;
+  let digitC = high * 2;
+  const base = 1e7;
+  if (digitA >= base) {
+    digitB += Math.floor(digitA / base);
+    digitA %= base;
+  }
+  if (digitB >= base) {
+    digitC += Math.floor(digitB / base);
+    digitB %= base;
+  }
+  return digitC.toString() + decimalFrom1e7WithLeadingZeros(digitB) + decimalFrom1e7WithLeadingZeros(digitA);
+}
+function toUnsigned(lo, hi) {
+  return { lo: lo >>> 0, hi: hi >>> 0 };
+}
+function newBits(lo, hi) {
+  return { lo: lo | 0, hi: hi | 0 };
+}
+function negate(lowBits, highBits) {
+  highBits = ~highBits;
+  if (lowBits) {
+    lowBits = ~lowBits + 1;
+  } else {
+    highBits += 1;
+  }
+  return newBits(lowBits, highBits);
+}
+function varint32write(value, bytes) {
+  if (value >>> 0 < 128) {
+    bytes.push(value);
+    return;
+  }
+  if (value >= 0) {
+    while (value > 127) {
+      bytes.push(value & 127 | 128);
+      value = value >>> 7;
+    }
+    bytes.push(value);
+  } else {
+    for (let i = 0;i < 9; i++) {
+      bytes.push(value & 127 | 128);
+      value = value >> 7;
+    }
+    bytes.push(1);
+  }
+}
+function varint32read() {
+  let b = this.buf[this.pos++];
+  if ((b & 128) === 0) {
+    this.assertBounds();
+    return b;
+  }
+  let result = b & 127;
+  b = this.buf[this.pos++];
+  result |= (b & 127) << 7;
+  if ((b & 128) === 0) {
+    this.assertBounds();
+    return result;
+  }
+  b = this.buf[this.pos++];
+  result |= (b & 127) << 14;
+  if ((b & 128) === 0) {
+    this.assertBounds();
+    return result;
+  }
+  b = this.buf[this.pos++];
+  result |= (b & 127) << 21;
+  if ((b & 128) === 0) {
+    this.assertBounds();
+    return result;
+  }
+  b = this.buf[this.pos++];
+  result |= (b & 15) << 28;
+  for (let readBytes = 5;(b & 128) !== 0 && readBytes < 10; readBytes++)
+    b = this.buf[this.pos++];
+  if ((b & 128) !== 0)
+    throw new Error("invalid varint");
+  this.assertBounds();
+  return result >>> 0;
+}
+var TWO_PWR_32_DBL = 4294967296, decimalFrom1e7WithLeadingZeros = (digit1e7) => {
+  const partial = String(digit1e7);
+  return "0000000".slice(partial.length) + partial;
+};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/proto-int64.js
+function makeInt64Support() {
+  const dv = new DataView(new ArrayBuffer(8));
+  const ok = typeof BigInt === "function" && typeof dv.getBigInt64 === "function" && typeof dv.getBigUint64 === "function" && typeof dv.setBigInt64 === "function" && typeof dv.setBigUint64 === "function" && (!!globalThis.Deno || !!globalThis.Bun || typeof process != "object" || typeof process.env != "object" || process.env.BUF_BIGINT_DISABLE !== "1");
+  if (ok) {
+    const MIN = BigInt("-9223372036854775808");
+    const MAX = BigInt("9223372036854775807");
+    const UMIN = BigInt("0");
+    const UMAX = BigInt("18446744073709551615");
+    return {
+      zero: BigInt(0),
+      supported: true,
+      parse(value) {
+        const bi = typeof value == "bigint" ? value : BigInt(value);
+        if (bi > MAX || bi < MIN) {
+          throw new Error(`invalid int64: ${value}`);
+        }
+        return bi;
+      },
+      uParse(value) {
+        const bi = typeof value == "bigint" ? value : BigInt(value);
+        if (bi > UMAX || bi < UMIN) {
+          throw new Error(`invalid uint64: ${value}`);
+        }
+        return bi;
+      },
+      enc(value) {
+        dv.setBigInt64(0, this.parse(value), true);
+        return {
+          lo: dv.getInt32(0, true),
+          hi: dv.getInt32(4, true)
+        };
+      },
+      uEnc(value) {
+        dv.setBigInt64(0, this.uParse(value), true);
+        return {
+          lo: dv.getInt32(0, true),
+          hi: dv.getInt32(4, true)
+        };
+      },
+      dec(lo, hi) {
+        dv.setInt32(0, lo, true);
+        dv.setInt32(4, hi, true);
+        return dv.getBigInt64(0, true);
+      },
+      uDec(lo, hi) {
+        dv.setInt32(0, lo, true);
+        dv.setInt32(4, hi, true);
+        return dv.getBigUint64(0, true);
+      }
+    };
+  }
+  return {
+    zero: "0",
+    supported: false,
+    parse(value) {
+      if (typeof value != "string") {
+        value = value.toString();
+      }
+      assertInt64String(value);
+      return value;
+    },
+    uParse(value) {
+      if (typeof value != "string") {
+        value = value.toString();
+      }
+      assertUInt64String(value);
+      return value;
+    },
+    enc(value) {
+      if (typeof value != "string") {
+        value = value.toString();
+      }
+      assertInt64String(value);
+      return int64FromString(value);
+    },
+    uEnc(value) {
+      if (typeof value != "string") {
+        value = value.toString();
+      }
+      assertUInt64String(value);
+      return int64FromString(value);
+    },
+    dec(lo, hi) {
+      return int64ToString(lo, hi);
+    },
+    uDec(lo, hi) {
+      return uInt64ToString(lo, hi);
+    }
+  };
+}
+function assertInt64String(value) {
+  if (!/^-?[0-9]+$/.test(value)) {
+    throw new Error("invalid int64: " + value);
+  }
+}
+function assertUInt64String(value) {
+  if (!/^[0-9]+$/.test(value)) {
+    throw new Error("invalid uint64: " + value);
+  }
+}
+var protoInt64;
+var init_proto_int64 = __esm(() => {
+  protoInt64 = /* @__PURE__ */ makeInt64Support();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/scalar.js
+function scalarZeroValue(type, longAsString) {
+  switch (type) {
+    case ScalarType.STRING:
+      return "";
+    case ScalarType.BOOL:
+      return false;
+    case ScalarType.DOUBLE:
+    case ScalarType.FLOAT:
+      return 0;
+    case ScalarType.INT64:
+    case ScalarType.UINT64:
+    case ScalarType.SFIXED64:
+    case ScalarType.FIXED64:
+    case ScalarType.SINT64:
+      return longAsString ? "0" : protoInt64.zero;
+    case ScalarType.BYTES:
+      return new Uint8Array(0);
+    default:
+      return 0;
+  }
+}
+var init_scalar = __esm(() => {
+  init_proto_int64();
+  init_descriptors();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/unsafe.js
+function unsafeIsSetExplicit(target, localName) {
+  return Object.prototype.hasOwnProperty.call(target, localName) && target[localName] !== undefined;
+}
+function setOwn(obj, key, value) {
+  if (key === "__proto__") {
+    Object.defineProperty(obj, "__proto__", {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  } else {
+    obj[key] = value;
+  }
+}
+var unsafeLocal;
+var init_unsafe = __esm(() => {
+  unsafeLocal = Symbol.for("reflect unsafe local");
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/guard.js
+function isObject3(arg) {
+  return arg !== null && typeof arg == "object" && !Array.isArray(arg);
+}
+var init_guard = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/wrappers.js
+function isWrapperDesc(messageDesc) {
+  const f = messageDesc.fields[0];
+  return isWrapperTypeName(messageDesc.typeName) && f !== undefined && f.fieldKind == "scalar" && f.name == "value" && f.number == 1;
+}
+function isWrapperTypeName(name) {
+  return wrapperTypeNames.has(name);
+}
+var wrapperTypeNames;
+var init_wrappers = __esm(() => {
+  wrapperTypeNames = /* @__PURE__ */ new Set([
+    "google.protobuf.DoubleValue",
+    "google.protobuf.FloatValue",
+    "google.protobuf.Int64Value",
+    "google.protobuf.UInt64Value",
+    "google.protobuf.Int32Value",
+    "google.protobuf.UInt32Value",
+    "google.protobuf.BoolValue",
+    "google.protobuf.StringValue",
+    "google.protobuf.BytesValue"
+  ]);
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/create.js
+function create(schema, init) {
+  if (isMessage(init, schema)) {
+    return init;
+  }
+  return compiledCreate(schema)(init);
+}
+function compiledCreate(desc) {
+  let compiled = compiledCreates.get(desc);
+  if (compiled === undefined) {
+    compiled = compileCreate(desc);
+    compiledCreates.set(desc, compiled);
+  }
+  return compiled;
+}
+function compileCreate(desc) {
+  const typeName = desc.typeName;
+  const { properties, prototype } = compileInitMessage(desc);
+  return (init) => {
+    let message;
+    if (prototype !== undefined) {
+      message = Object.create(prototype);
+      message.$typeName = typeName;
+    } else {
+      message = { $typeName: typeName };
+    }
+    for (let i = 0;i < properties.length; i++) {
+      const property = properties[i];
+      const name = property.name;
+      const initValue = init === null || init === undefined ? undefined : init[name];
+      switch (property.kind) {
+        case INIT_SINGULAR:
+          if (initValue != null) {
+            message[name] = property.convert !== undefined ? property.convert(initValue) : initValue;
+          } else if (property.constant !== undefined) {
+            message[name] = property.constant;
+          }
+          break;
+        case INIT_LIST:
+          message[name] = property.convert !== undefined && Array.isArray(initValue) ? initValue.map(property.convert) : initValue !== null && initValue !== undefined ? initValue : [];
+          break;
+        case INIT_MAP:
+          if (property.convert === undefined || !isObject3(initValue)) {
+            message[name] = initValue !== null && initValue !== undefined ? initValue : {};
+          } else {
+            const converted = {};
+            const keys = Object.keys(initValue);
+            for (let k = 0;k < keys.length; k++) {
+              setOwn(converted, keys[k], property.convert(initValue[keys[k]]));
+            }
+            message[name] = converted;
+          }
+          break;
+        case INIT_ONEOF: {
+          const oneofValue = initValue;
+          if ((oneofValue === null || oneofValue === undefined ? undefined : oneofValue.case) != null) {
+            const convert = property.convert.get(oneofValue.case);
+            if (convert !== undefined) {
+              message[name] = {
+                case: oneofValue.case,
+                value: convert(oneofValue.value)
+              };
+              break;
+            }
+          }
+          message[name] = { case: undefined };
+          break;
+        }
+      }
+    }
+    return message;
+  };
+}
+function compileInitMessage(desc) {
+  var _a, _b;
+  const properties = [];
+  const prototype = {};
+  const usePrototype = needsPrototypeChain(desc);
+  for (const member of desc.members) {
+    const name = member.localName;
+    if (member.kind == "oneof") {
+      properties.push({
+        name,
+        kind: INIT_ONEOF,
+        constant: undefined,
+        convert: compileConvertOneof(member)
+      });
+      continue;
+    }
+    switch (member.fieldKind) {
+      case "message": {
+        properties.push({
+          name,
+          kind: INIT_SINGULAR,
+          constant: undefined,
+          convert: compileConvertMessage(member)
+        });
+        break;
+      }
+      case "list": {
+        properties.push({
+          name,
+          kind: INIT_LIST,
+          constant: undefined,
+          convert: member.listKind == "message" ? (_a = compileConvertMessage(member)) !== null && _a !== undefined ? _a : (value) => value : member.scalar == ScalarType.BYTES ? toU8Arr : undefined
+        });
+        break;
+      }
+      case "map": {
+        properties.push({
+          name,
+          kind: INIT_MAP,
+          constant: undefined,
+          convert: member.mapKind == "message" ? (_b = compileConvertMessage(member)) !== null && _b !== undefined ? _b : (value) => value : member.scalar == ScalarType.BYTES ? toU8Arr : undefined
+        });
+        break;
+      }
+      default: {
+        const zeroValue = createZeroValue(member);
+        properties.push({
+          name,
+          kind: INIT_SINGULAR,
+          constant: member.presence == IMPLICIT ? zeroValue : undefined,
+          convert: member.fieldKind == "scalar" && member.scalar == ScalarType.BYTES ? toU8Arr : undefined
+        });
+        if (usePrototype) {
+          prototype[name] = zeroValue;
+        }
+        break;
+      }
+    }
+  }
+  return {
+    properties,
+    prototype: usePrototype ? prototype : undefined
+  };
+}
+function compileConvertOneof(oneof) {
+  const converters = new Map;
+  for (const field of oneof.fields) {
+    let convert;
+    if (field.fieldKind == "message") {
+      convert = compileConvertMessage(field);
+    } else if (field.fieldKind == "scalar" && field.scalar == ScalarType.BYTES) {
+      convert = toU8Arr;
+    }
+    converters.set(field.localName, convert !== null && convert !== undefined ? convert : (value) => value);
+  }
+  return converters;
+}
+function compileConvertMessage(field) {
+  if (field.fieldKind == "message" && !field.oneof && isWrapperDesc(field.message)) {
+    return field.message.fields[0].scalar == ScalarType.BYTES ? toU8Arr : undefined;
+  }
+  if (field.message.typeName == "google.protobuf.Struct" && field.parent.typeName !== "google.protobuf.Value") {
+    return;
+  }
+  const messageDesc = field.message;
+  let compiled;
+  return (value) => {
+    if (!isObject3(value) || isMessage(value, messageDesc)) {
+      return value;
+    }
+    compiled !== null && compiled !== undefined || (compiled = compiledCreate(messageDesc));
+    return compiled(value);
+  };
+}
+function toU8Arr(value) {
+  return Array.isArray(value) ? new Uint8Array(value) : value;
+}
+function needsPrototypeChain(desc) {
+  switch (desc.file.edition) {
+    case EDITION_PROTO3:
+      return false;
+    case EDITION_PROTO2:
+      return true;
+    default:
+      return desc.fields.some((f) => f.presence != IMPLICIT && f.fieldKind != "message" && !f.oneof);
+  }
+}
+function createZeroValue(field) {
+  const defaultValue = field.getDefaultValue();
+  if (defaultValue !== undefined) {
+    return field.fieldKind == "scalar" && field.longAsString ? defaultValue.toString() : defaultValue;
+  }
+  return field.fieldKind == "scalar" ? scalarZeroValue(field.scalar, field.longAsString) : field.enum.values[0].number;
+}
+var EDITION_PROTO3 = 999, EDITION_PROTO2 = 998, IMPLICIT = 2, compiledCreates, INIT_SINGULAR = 0, INIT_LIST = 1, INIT_MAP = 2, INIT_ONEOF = 3;
+var init_create = __esm(() => {
+  init_descriptors();
+  init_scalar();
+  init_guard();
+  init_unsafe();
+  init_wrappers();
+  compiledCreates = new WeakMap;
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/error.js
+var FieldError;
+var init_error = __esm(() => {
+  FieldError = class FieldError extends Error {
+    constructor(fieldOrOneof, message, name = "FieldValueInvalidError") {
+      super(message);
+      this.name = name;
+      this.field = () => fieldOrOneof;
+    }
+  };
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-encoding.js
+function configureTextEncoding(textEncoding) {
+  var _a;
+  te = Object.assign(Object.assign({}, textEncoding), { encodeUtf8Into: (_a = textEncoding.encodeUtf8Into) !== null && _a !== undefined ? _a : emulateEncodeInto(textEncoding.encodeUtf8.bind(textEncoding)) });
+}
+function getTextEncoding() {
+  if (!te) {
+    const globals = globalThis;
+    if (!globals.TextEncoder || !globals.TextDecoder) {
+      throw new Error("encoding API missing: install TextEncoder and TextDecoder on globalThis");
+    }
+    const textEncoder = new globals.TextEncoder;
+    const textDecoder = new globals.TextDecoder;
+    let textDecoderStrict;
+    const config = {
+      encodeUtf8(text) {
+        return textEncoder.encode(text);
+      },
+      decodeUtf8(bytes, strict) {
+        if (strict) {
+          if (!textDecoderStrict) {
+            textDecoderStrict = new globals.TextDecoder("utf-8", {
+              fatal: true
+            });
+          }
+          return textDecoderStrict.decode(bytes);
+        }
+        return textDecoder.decode(bytes);
+      },
+      checkUtf8(text) {
+        try {
+          encodeURIComponent(text);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+    };
+    if (textEncoder.encodeInto) {
+      config.encodeUtf8Into = textEncoder.encodeInto.bind(textEncoder);
+    }
+    const nativeStringIsWellFormed = String.prototype.isWellFormed;
+    if (nativeStringIsWellFormed) {
+      config.checkUtf8 = (text) => {
+        return nativeStringIsWellFormed.call(text);
+      };
+    }
+    configureTextEncoding(config);
+  }
+  return te;
+}
+function emulateEncodeInto(encodeUtf8) {
+  return (text, dest) => {
+    const bytes = encodeUtf8(text);
+    dest.set(bytes);
+    return { written: bytes.byteLength };
+  };
+}
+var te;
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/binary-encoding.js
+class BinaryWriter {
+  constructor(encodeUtf8) {
+    this.stackPos = [];
+    this.encodeUtf8Into = encodeUtf8 ? emulateEncodeInto(encodeUtf8) : getTextEncoding().encodeUtf8Into;
+    this.buffer = EMPTY_BUFFER;
+    this.viewCache = EMPTY_VIEW;
+    this.pos = 0;
+  }
+  ensureCapacity(size) {
+    const required = this.pos + size;
+    if (required > this.buffer.length) {
+      let newLen = this.buffer.length || INITIAL_SIZE;
+      while (newLen < required)
+        newLen *= 2;
+      const newBuf = new Uint8Array(newLen);
+      if (this.pos > 0)
+        newBuf.set(this.buffer);
+      this.buffer = newBuf;
+    }
+  }
+  view() {
+    const bytes = this.buffer;
+    const view = this.viewCache;
+    if (view.byteLength === bytes.byteLength)
+      return view;
+    const newView = new DataView(bytes.buffer);
+    this.viewCache = newView;
+    return newView;
+  }
+  finish() {
+    const result = this.buffer.slice(0, this.pos);
+    this.pos = 0;
+    this.stackPos = [];
+    return result;
+  }
+  fork() {
+    this.stackPos.push(this.pos);
+    this.ensureCapacity(DEFAULT_LEN_PREFIX_SIZE);
+    this.buffer[this.pos++] = 0;
+    return this;
+  }
+  join() {
+    const forkPos = this.stackPos.pop();
+    if (forkPos === undefined)
+      throw new Error("invalid state, fork stack empty");
+    const len = this.pos - forkPos - DEFAULT_LEN_PREFIX_SIZE;
+    const lenPrefixSize = varint32Size(len);
+    if (lenPrefixSize > DEFAULT_LEN_PREFIX_SIZE) {
+      this.ensureCapacity(lenPrefixSize - DEFAULT_LEN_PREFIX_SIZE);
+      this.buffer.copyWithin(forkPos + lenPrefixSize, forkPos + DEFAULT_LEN_PREFIX_SIZE, this.pos);
+    }
+    this.pos = forkPos;
+    this.uint32(len);
+    this.pos += len;
+    return this;
+  }
+  tag(fieldNo, type) {
+    return this.uint32((fieldNo << 3 | type) >>> 0);
+  }
+  raw(chunk) {
+    this.ensureCapacity(chunk.length);
+    this.buffer.set(chunk, this.pos);
+    this.pos += chunk.length;
+    return this;
+  }
+  uint32(value) {
+    assertUInt32(value);
+    this.ensureCapacity(5);
+    if (value < 128) {
+      this.buffer[this.pos++] = value;
+      return this;
+    }
+    while (value > 127) {
+      this.buffer[this.pos++] = value & 127 | 128;
+      value >>>= 7;
+    }
+    this.buffer[this.pos++] = value;
+    return this;
+  }
+  int32(value) {
+    assertInt32(value);
+    if (value >= 0) {
+      return this.uint32(value);
+    }
+    this.ensureCapacity(10);
+    for (let i = 0;i < 9; i++) {
+      this.buffer[this.pos++] = value & 127 | 128;
+      value >>= 7;
+    }
+    this.buffer[this.pos++] = 1;
+    return this;
+  }
+  bool(value) {
+    this.ensureCapacity(1);
+    this.buffer[this.pos++] = value ? 1 : 0;
+    return this;
+  }
+  bytes(value) {
+    this.uint32(value.byteLength);
+    return this.raw(value);
+  }
+  string(value) {
+    if (typeof value !== "string") {
+      value = String(value);
+    }
+    const len = value.length;
+    if (len <= ASCII_MAX_LENGTH) {
+      this.ensureCapacity(len + 1);
+      const ascii = this.buffer;
+      let pos = this.pos;
+      ascii[pos++] = len;
+      let i = 0;
+      for (;i < len; i++) {
+        const code = value.charCodeAt(i);
+        if (code > 127)
+          break;
+        ascii[pos++] = code;
+      }
+      if (i == len) {
+        this.pos = pos;
+        return this;
+      }
+    }
+    this.ensureCapacity(len * 3 + 5);
+    const lenPrefixSizeGuess = varint32Size(len);
+    const buf = this.buffer;
+    const start = this.pos;
+    const { written } = this.encodeUtf8Into(value, buf.subarray(start + lenPrefixSizeGuess));
+    const lenPrefixSize = varint32Size(written);
+    if (lenPrefixSize != lenPrefixSizeGuess) {
+      buf.copyWithin(start + lenPrefixSize, start + lenPrefixSizeGuess, start + lenPrefixSizeGuess + written);
+    }
+    this.uint32(written);
+    this.pos += written;
+    return this;
+  }
+  float(value) {
+    assertFloat32(value);
+    this.ensureCapacity(4);
+    this.view().setFloat32(this.pos, value, true);
+    this.pos += 4;
+    return this;
+  }
+  double(value) {
+    this.ensureCapacity(8);
+    this.view().setFloat64(this.pos, value, true);
+    this.pos += 8;
+    return this;
+  }
+  fixed32(value) {
+    assertUInt32(value);
+    this.ensureCapacity(4);
+    this.view().setUint32(this.pos, value, true);
+    this.pos += 4;
+    return this;
+  }
+  sfixed32(value) {
+    assertInt32(value);
+    this.ensureCapacity(4);
+    this.view().setInt32(this.pos, value, true);
+    this.pos += 4;
+    return this;
+  }
+  sint32(value) {
+    assertInt32(value);
+    return this.uint32((value << 1 ^ value >> 31) >>> 0);
+  }
+  sfixed64(value) {
+    const tc = protoInt64.enc(value);
+    this.ensureCapacity(8);
+    const view = this.view();
+    view.setInt32(this.pos, tc.lo, true);
+    view.setInt32(this.pos + 4, tc.hi, true);
+    this.pos += 8;
+    return this;
+  }
+  fixed64(value) {
+    const tc = protoInt64.uEnc(value);
+    this.ensureCapacity(8);
+    const view = this.view();
+    view.setInt32(this.pos, tc.lo, true);
+    view.setInt32(this.pos + 4, tc.hi, true);
+    this.pos += 8;
+    return this;
+  }
+  int64(value) {
+    const tc = protoInt64.enc(value);
+    return this.writeVarint64(tc.lo, tc.hi);
+  }
+  sint64(value) {
+    const tc = protoInt64.enc(value), sign = tc.hi >> 31, lo = tc.lo << 1 ^ sign, hi = (tc.hi << 1 | tc.lo >>> 31) ^ sign;
+    return this.writeVarint64(lo, hi);
+  }
+  uint64(value) {
+    const tc = protoInt64.uEnc(value);
+    return this.writeVarint64(tc.lo, tc.hi);
+  }
+  writeVarint64(lo, hi) {
+    this.ensureCapacity(10);
+    const buf = this.buffer;
+    let pos = this.pos;
+    for (let i = 0;i < 28; i = i + 7) {
+      const shift = lo >>> i;
+      const hasNext = !(shift >>> 7 == 0 && hi == 0);
+      buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
+      if (!hasNext) {
+        this.pos = pos;
+        return this;
+      }
+    }
+    const splitBits = lo >>> 28 & 15 | (hi & 7) << 4;
+    const hasMoreBits = !(hi >> 3 == 0);
+    buf[pos++] = (hasMoreBits ? splitBits | 128 : splitBits) & 255;
+    if (!hasMoreBits) {
+      this.pos = pos;
+      return this;
+    }
+    for (let i = 3;i < 31; i = i + 7) {
+      const shift = hi >>> i;
+      const hasNext = !(shift >>> 7 == 0);
+      buf[pos++] = (hasNext ? shift | 128 : shift) & 255;
+      if (!hasNext) {
+        this.pos = pos;
+        return this;
+      }
+    }
+    buf[pos++] = hi >>> 31 & 1;
+    this.pos = pos;
+    return this;
+  }
+}
+function varint32Size(value) {
+  if (value < 128)
+    return 1;
+  if (value < 16384)
+    return 2;
+  if (value < 2097152)
+    return 3;
+  if (value < 268435456)
+    return 4;
+  return 5;
+}
+
+class BinaryReader {
+  constructor(buf, decodeUtf8 = getTextEncoding().decodeUtf8) {
+    this.decodeUtf8 = decodeUtf8;
+    this.varint64Lo = 0;
+    this.varint64Hi = 0;
+    this.varint64 = varint64read;
+    this.uint32 = varint32read;
+    this.buf = buf;
+    this.len = buf.length;
+    this.pos = 0;
+    this.view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  }
+  tag() {
+    const start = this.pos;
+    const tag = this.uint32();
+    const bytesRead = this.pos - start;
+    if (bytesRead > 5 || bytesRead == 5 && this.buf[this.pos - 1] > 15) {
+      throw new Error("illegal tag: varint overflows uint32");
+    }
+    const fieldNo = tag >>> 3;
+    const wireType = tag & 7;
+    if (fieldNo <= 0 || wireType > 5) {
+      throw new Error("illegal tag: field no " + fieldNo + " wire type " + wireType);
+    }
+    return [fieldNo, wireType];
+  }
+  skip(wireType, fieldNo, recursionLimit = 100) {
+    let start = this.pos;
+    switch (wireType) {
+      case WireType.Varint:
+        while (this.buf[this.pos++] & 128) {}
+        break;
+      case WireType.Bit64:
+        this.pos += 4;
+      case WireType.Bit32:
+        this.pos += 4;
+        break;
+      case WireType.LengthDelimited:
+        let len = this.uint32();
+        this.pos += len;
+        break;
+      case WireType.StartGroup:
+        if (recursionLimit <= 0) {
+          throw new Error("maximum recursion depth reached");
+        }
+        for (;; ) {
+          const [fn, wt] = this.tag();
+          if (wt === WireType.EndGroup) {
+            if (fieldNo !== undefined && fn !== fieldNo) {
+              throw new Error("invalid end group tag");
+            }
+            break;
+          }
+          this.skip(wt, fn, recursionLimit - 1);
+        }
+        break;
+      default:
+        throw new Error("cant skip wire type " + wireType);
+    }
+    this.assertBounds();
+    return this.buf.subarray(start, this.pos);
+  }
+  assertBounds() {
+    if (this.pos > this.len)
+      throw new RangeError("premature EOF");
+  }
+  int32() {
+    return this.uint32() | 0;
+  }
+  sint32() {
+    let zze = this.uint32();
+    return zze >>> 1 ^ -(zze & 1);
+  }
+  int64() {
+    this.varint64();
+    return protoInt64.dec(this.varint64Lo, this.varint64Hi);
+  }
+  uint64() {
+    this.varint64();
+    return protoInt64.uDec(this.varint64Lo, this.varint64Hi);
+  }
+  sint64() {
+    this.varint64();
+    let lo = this.varint64Lo;
+    let hi = this.varint64Hi;
+    let s = -(lo & 1);
+    lo = (lo >>> 1 | (hi & 1) << 31) ^ s;
+    hi = hi >>> 1 ^ s;
+    return protoInt64.dec(lo, hi);
+  }
+  bool() {
+    const b = this.buf[this.pos];
+    if (b < 128) {
+      this.pos++;
+      return b !== 0;
+    }
+    this.varint64();
+    return this.varint64Lo !== 0 || this.varint64Hi !== 0;
+  }
+  fixed32() {
+    return this.view.getUint32((this.pos += 4) - 4, true);
+  }
+  sfixed32() {
+    return this.view.getInt32((this.pos += 4) - 4, true);
+  }
+  fixed64() {
+    return protoInt64.uDec(this.sfixed32(), this.sfixed32());
+  }
+  sfixed64() {
+    return protoInt64.dec(this.sfixed32(), this.sfixed32());
+  }
+  float() {
+    return this.view.getFloat32((this.pos += 4) - 4, true);
+  }
+  double() {
+    return this.view.getFloat64((this.pos += 8) - 8, true);
+  }
+  bytes() {
+    let len = this.uint32(), start = this.pos;
+    this.pos += len;
+    this.assertBounds();
+    return this.buf.subarray(start, start + len);
+  }
+  string(strict) {
+    const bytes = this.bytes();
+    const len = bytes.length;
+    if (len <= ASCII_MAX_LENGTH) {
+      const codes = new Array(len);
+      for (let i = 0;i < len; i++) {
+        const byte = bytes[i];
+        if (byte > 127) {
+          return this.decodeUtf8(bytes, strict);
+        }
+        codes[i] = byte;
+      }
+      return String.fromCharCode.apply(String, codes);
+    }
+    return this.decodeUtf8(bytes, strict);
+  }
+}
+function assertInt32(arg) {
+  if (typeof arg == "string") {
+    arg = Number(arg);
+  } else if (typeof arg != "number") {
+    throw new Error("invalid int32: " + typeof arg);
+  }
+  if (!Number.isInteger(arg) || arg > INT32_MAX || arg < INT32_MIN)
+    throw new Error("invalid int32: " + arg);
+}
+function assertUInt32(arg) {
+  if (typeof arg == "string") {
+    arg = Number(arg);
+  } else if (typeof arg != "number") {
+    throw new Error("invalid uint32: " + typeof arg);
+  }
+  if (!Number.isInteger(arg) || arg > UINT32_MAX || arg < 0)
+    throw new Error("invalid uint32: " + arg);
+}
+function assertFloat32(arg) {
+  if (typeof arg == "string") {
+    const o = arg;
+    arg = Number(arg);
+    if (Number.isNaN(arg) && o !== "NaN") {
+      throw new Error("invalid float32: " + o);
+    }
+  } else if (typeof arg != "number") {
+    throw new Error("invalid float32: " + typeof arg);
+  }
+  if (!Number.isFinite(Math.fround(arg)) && Number.isFinite(arg)) {
+    throw new Error("invalid float32: " + arg);
+  }
+}
+var WireType, UINT32_MAX = 4294967295, INT32_MAX = 2147483647, INT32_MIN = -2147483648, INITIAL_SIZE = 128, DEFAULT_LEN_PREFIX_SIZE = 1, EMPTY_BUFFER, EMPTY_VIEW, ASCII_MAX_LENGTH = 32;
+var init_binary_encoding = __esm(() => {
+  init_proto_int64();
+  (function(WireType) {
+    WireType[WireType["Varint"] = 0] = "Varint";
+    WireType[WireType["Bit64"] = 1] = "Bit64";
+    WireType[WireType["LengthDelimited"] = 2] = "LengthDelimited";
+    WireType[WireType["StartGroup"] = 3] = "StartGroup";
+    WireType[WireType["EndGroup"] = 4] = "EndGroup";
+    WireType[WireType["Bit32"] = 5] = "Bit32";
+  })(WireType || (WireType = {}));
+  EMPTY_BUFFER = new Uint8Array(0);
+  EMPTY_VIEW = new DataView(EMPTY_BUFFER.buffer);
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/message.js
+function localMessageMapper(field) {
+  if (usesJsonRepresentation(field)) {
+    return {
+      toMessage: (local) => wktStructToReflect(local),
+      toLocal: (message) => wktStructToLocal(message)
+    };
+  }
+  if (field.fieldKind == "message" && !field.oneof && isWrapperDesc(field.message)) {
+    const wrapperDesc = field.message;
+    const valueLocalName = wrapperDesc.fields[0].localName;
+    return {
+      toMessage: (local) => {
+        const message = create(wrapperDesc);
+        if (local !== undefined) {
+          message[valueLocalName] = local;
+        }
+        return message;
+      },
+      toLocal: (message) => message[valueLocalName]
+    };
+  }
+  const childDesc = field.message;
+  return {
+    toMessage: (local) => local === undefined ? create(childDesc) : local,
+    toLocal: (message) => message
+  };
+}
+function usesJsonRepresentation(field) {
+  return field.message.typeName == "google.protobuf.Struct" && field.parent.typeName != "google.protobuf.Value";
+}
+function wktStructToReflect(json) {
+  const struct = {
+    $typeName: "google.protobuf.Struct",
+    fields: {}
+  };
+  if (isObject3(json)) {
+    for (const k of Object.keys(json)) {
+      setOwn(struct.fields, k, wktValueToReflect(json[k]));
+    }
+  }
+  return struct;
+}
+function wktStructToLocal(val) {
+  const json = {};
+  for (const k of Object.keys(val.fields)) {
+    setOwn(json, k, wktValueToLocal(val.fields[k]));
+  }
+  return json;
+}
+function wktValueToLocal(val) {
+  switch (val.kind.case) {
+    case "structValue":
+      return wktStructToLocal(val.kind.value);
+    case "listValue":
+      return val.kind.value.values.map(wktValueToLocal);
+    case "nullValue":
+    case undefined:
+      return null;
+    default:
+      return val.kind.value;
+  }
+}
+function wktValueToReflect(json) {
+  const value = {
+    $typeName: "google.protobuf.Value",
+    kind: { case: undefined }
+  };
+  switch (typeof json) {
+    case "number":
+      value.kind = { case: "numberValue", value: json };
+      break;
+    case "string":
+      value.kind = { case: "stringValue", value: json };
+      break;
+    case "boolean":
+      value.kind = { case: "boolValue", value: json };
+      break;
+    case "object":
+      if (json === null) {
+        value.kind = { case: "nullValue", value: NULL_VALUE };
+      } else if (Array.isArray(json)) {
+        const listValue = {
+          $typeName: "google.protobuf.ListValue",
+          values: []
+        };
+        if (Array.isArray(json)) {
+          for (const e of json) {
+            listValue.values.push(wktValueToReflect(e));
+          }
+        }
+        value.kind = {
+          case: "listValue",
+          value: listValue
+        };
+      } else {
+        value.kind = {
+          case: "structValue",
+          value: wktStructToReflect(json)
+        };
+      }
+      break;
+  }
+  return value;
+}
+var NULL_VALUE = 0;
+var init_message = __esm(() => {
+  init_create();
+  init_guard();
+  init_unsafe();
+  init_wrappers();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/clone.js
+var init_clone = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/base64-encoding.js
+function base64Decode(base64Str) {
+  const len = base64Str.length;
+  let size = len - (len + 3 >> 2);
+  if ((len & 3) == 0 && base64Str[len - 1] == "=") {
+    size -= base64Str[len - 2] == "=" ? 2 : 1;
+  }
+  const bytes = new Uint8Array(size);
+  let written = -1;
+  if (nativeSetFromBase64) {
+    try {
+      const result = nativeSetFromBase64.call(bytes, base64Str);
+      if (result.read == len) {
+        written = result.written;
+      }
+    } catch (_a) {}
+  }
+  if (written < 0) {
+    written = setFromBase64(bytes, base64Str);
+  }
+  return written == size ? bytes : bytes.subarray(0, written);
+}
+function setFromBase64(bytes, base64Str) {
+  const table = getDecodeTable();
+  let bytePos = 0, groupPos = 0, b, p = 0;
+  for (let i = 0;i < base64Str.length; i++) {
+    b = table[base64Str.charCodeAt(i)];
+    if (b === undefined) {
+      switch (base64Str[i]) {
+        case "=":
+          groupPos = 0;
+        case `
+`:
+        case "\r":
+        case "\t":
+        case " ":
+          continue;
+        default:
+          throw Error("invalid base64 string");
+      }
+    }
+    switch (groupPos) {
+      case 0:
+        p = b;
+        groupPos = 1;
+        break;
+      case 1:
+        bytes[bytePos++] = p << 2 | (b & 48) >> 4;
+        p = b;
+        groupPos = 2;
+        break;
+      case 2:
+        bytes[bytePos++] = (p & 15) << 4 | (b & 60) >> 2;
+        p = b;
+        groupPos = 3;
+        break;
+      case 3:
+        bytes[bytePos++] = (p & 3) << 6 | b;
+        groupPos = 0;
+        break;
+    }
+  }
+  if (groupPos == 1)
+    throw Error("invalid base64 string");
+  return bytePos;
+}
+function getEncodeTable(encoding) {
+  if (!encodeTableStd) {
+    encodeTableStd = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".split("");
+    encodeTableUrl = encodeTableStd.slice(0, -2).concat("-", "_");
+  }
+  return encoding == "url" ? encodeTableUrl : encodeTableStd;
+}
+function getDecodeTable() {
+  if (!decodeTable) {
+    decodeTable = [];
+    const encodeTable = getEncodeTable("std");
+    for (let i = 0;i < encodeTable.length; i++)
+      decodeTable[encodeTable[i].charCodeAt(0)] = i;
+    decodeTable[45] = encodeTable.indexOf("+");
+    decodeTable[95] = encodeTable.indexOf("/");
+  }
+  return decodeTable;
+}
+var nativeSetFromBase64, nativeToBase64, encodeTableStd, encodeTableUrl, decodeTable;
+var init_base64_encoding = __esm(() => {
+  nativeSetFromBase64 = Uint8Array.prototype.setFromBase64;
+  nativeToBase64 = Uint8Array.prototype.toBase64;
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/names.js
+function protoCamelCase(snakeCase) {
+  let capNext = false;
+  const b = [];
+  for (let i = 0;i < snakeCase.length; i++) {
+    let c = snakeCase.charAt(i);
+    switch (c) {
+      case "_":
+        capNext = true;
+        break;
+      case "0":
+      case "1":
+      case "2":
+      case "3":
+      case "4":
+      case "5":
+      case "6":
+      case "7":
+      case "8":
+      case "9":
+        b.push(c);
+        capNext = false;
+        break;
+      default:
+        if (capNext) {
+          capNext = false;
+          c = c.toUpperCase();
+        }
+        b.push(c);
+        break;
+    }
+  }
+  return b.join("");
+}
+function safeObjectProperty(name) {
+  return reservedObjectProperties.has(name) ? name + "$" : name;
+}
+var reservedObjectProperties;
+var init_names = __esm(() => {
+  reservedObjectProperties = new Set([
+    "constructor",
+    "toString",
+    "toJSON",
+    "valueOf"
+  ]);
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/restore-json-names.js
+function restoreJsonNames(message) {
+  for (const f of message.field) {
+    if (!unsafeIsSetExplicit(f, "jsonName")) {
+      f.jsonName = protoCamelCase(f.name);
+    }
+  }
+  message.nestedType.forEach(restoreJsonNames);
+}
+var init_restore_json_names = __esm(() => {
+  init_names();
+  init_unsafe();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wire/text-format.js
+function parseTextFormatEnumValue(descEnum, value) {
+  const enumValue = descEnum.values.find((v) => v.name === value);
+  if (!enumValue) {
+    throw new Error(`cannot parse ${descEnum} default value: ${value}`);
+  }
+  return enumValue.number;
+}
+function parseTextFormatScalarValue(type, value) {
+  switch (type) {
+    case ScalarType.STRING:
+      return value;
+    case ScalarType.BYTES: {
+      const u = unescapeBytesDefaultValue(value);
+      if (u === false) {
+        throw new Error(`cannot parse ${ScalarType[type]} default value: ${value}`);
+      }
+      return u;
+    }
+    case ScalarType.INT64:
+    case ScalarType.SFIXED64:
+    case ScalarType.SINT64:
+      return protoInt64.parse(value);
+    case ScalarType.UINT64:
+    case ScalarType.FIXED64:
+      return protoInt64.uParse(value);
+    case ScalarType.DOUBLE:
+    case ScalarType.FLOAT:
+      switch (value) {
+        case "inf":
+          return Number.POSITIVE_INFINITY;
+        case "-inf":
+          return Number.NEGATIVE_INFINITY;
+        case "nan":
+          return Number.NaN;
+        default:
+          return parseFloat(value);
+      }
+    case ScalarType.BOOL:
+      return value === "true";
+    case ScalarType.INT32:
+    case ScalarType.UINT32:
+    case ScalarType.SINT32:
+    case ScalarType.FIXED32:
+    case ScalarType.SFIXED32:
+      return parseInt(value, 10);
+  }
+}
+function unescapeBytesDefaultValue(str) {
+  const b = [];
+  const input = {
+    tail: str,
+    c: "",
+    next() {
+      if (this.tail.length == 0) {
+        return false;
+      }
+      this.c = this.tail[0];
+      this.tail = this.tail.substring(1);
+      return true;
+    },
+    take(n) {
+      if (this.tail.length >= n) {
+        const r = this.tail.substring(0, n);
+        this.tail = this.tail.substring(n);
+        return r;
+      }
+      return false;
+    }
+  };
+  while (input.next()) {
+    switch (input.c) {
+      case "\\":
+        if (input.next()) {
+          switch (input.c) {
+            case "\\":
+              b.push(input.c.charCodeAt(0));
+              break;
+            case "b":
+              b.push(8);
+              break;
+            case "f":
+              b.push(12);
+              break;
+            case "n":
+              b.push(10);
+              break;
+            case "r":
+              b.push(13);
+              break;
+            case "t":
+              b.push(9);
+              break;
+            case "v":
+              b.push(11);
+              break;
+            case "0":
+            case "1":
+            case "2":
+            case "3":
+            case "4":
+            case "5":
+            case "6":
+            case "7": {
+              const s = input.c;
+              const t = input.take(2);
+              if (t === false) {
+                return false;
+              }
+              const n = parseInt(s + t, 8);
+              if (Number.isNaN(n)) {
+                return false;
+              }
+              b.push(n);
+              break;
+            }
+            case "x": {
+              const s = input.c;
+              const t = input.take(2);
+              if (t === false) {
+                return false;
+              }
+              const n = parseInt(s + t, 16);
+              if (Number.isNaN(n)) {
+                return false;
+              }
+              b.push(n);
+              break;
+            }
+            case "u": {
+              const s = input.c;
+              const t = input.take(4);
+              if (t === false) {
+                return false;
+              }
+              const n = parseInt(s + t, 16);
+              if (Number.isNaN(n)) {
+                return false;
+              }
+              const chunk = new Uint8Array(4);
+              const view = new DataView(chunk.buffer);
+              view.setInt32(0, n, true);
+              b.push(chunk[0], chunk[1], chunk[2], chunk[3]);
+              break;
+            }
+            case "U": {
+              const s = input.c;
+              const t = input.take(8);
+              if (t === false) {
+                return false;
+              }
+              const tc = protoInt64.uEnc(s + t);
+              const chunk = new Uint8Array(8);
+              const view = new DataView(chunk.buffer);
+              view.setInt32(0, tc.lo, true);
+              view.setInt32(4, tc.hi, true);
+              b.push(chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]);
+              break;
+            }
+          }
+        }
+        break;
+      default:
+        b.push(input.c.charCodeAt(0));
+    }
+  }
+  return new Uint8Array(b);
+}
+var init_text_format = __esm(() => {
+  init_descriptors();
+  init_proto_int64();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/reflect/nested-types.js
+function* nestedTypes(desc) {
+  switch (desc.kind) {
+    case "file":
+      for (const message of desc.messages) {
+        yield message;
+        yield* nestedTypes(message);
+      }
+      yield* desc.enums;
+      yield* desc.services;
+      yield* desc.extensions;
+      break;
+    case "message":
+      for (const message of desc.nestedMessages) {
+        yield message;
+        yield* nestedTypes(message);
+      }
+      yield* desc.nestedEnums;
+      yield* desc.nestedExtensions;
+      break;
+  }
+}
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/registry.js
+function createFileRegistry(...args) {
+  const registry = createBaseRegistry();
+  if (!args.length) {
+    return registry;
+  }
+  if ("$typeName" in args[0] && args[0].$typeName == "google.protobuf.FileDescriptorSet") {
+    for (const file of args[0].file) {
+      addFile(file, registry);
+    }
+    return registry;
+  }
+  if ("$typeName" in args[0]) {
+    let recurseDeps = function(file) {
+      const deps = [];
+      for (const protoFileName of file.dependency) {
+        if (registry.getFile(protoFileName) != null) {
+          continue;
+        }
+        if (seen.has(protoFileName)) {
+          continue;
+        }
+        const dep = resolve(protoFileName);
+        if (!dep) {
+          throw new Error(`Unable to resolve ${protoFileName}, imported by ${file.name}`);
+        }
+        if ("kind" in dep) {
+          registry.addFile(dep, false, true);
+        } else {
+          seen.add(dep.name);
+          deps.push(dep);
+        }
+      }
+      return deps.concat(...deps.map(recurseDeps));
+    };
+    const input = args[0];
+    const resolve = args[1];
+    const seen = new Set;
+    for (const file of [input, ...recurseDeps(input)].reverse()) {
+      addFile(file, registry);
+    }
+  } else {
+    for (const fileReg of args) {
+      for (const file of fileReg.files) {
+        registry.addFile(file);
+      }
+    }
+  }
+  return registry;
+}
+function createBaseRegistry() {
+  const types = new Map;
+  const extendees = new Map;
+  const files = new Map;
+  return {
+    kind: "registry",
+    types,
+    extendees,
+    [Symbol.iterator]() {
+      return types.values();
+    },
+    get files() {
+      return files.values();
+    },
+    addFile(file, skipTypes, withDeps) {
+      files.set(file.proto.name, file);
+      if (!skipTypes) {
+        for (const type of nestedTypes(file)) {
+          this.add(type);
+        }
+      }
+      if (withDeps) {
+        for (const f of file.dependencies) {
+          this.addFile(f, skipTypes, withDeps);
+        }
+      }
+    },
+    add(desc) {
+      if (desc.kind == "extension") {
+        let numberToExt = extendees.get(desc.extendee.typeName);
+        if (!numberToExt) {
+          extendees.set(desc.extendee.typeName, numberToExt = new Map);
+        }
+        numberToExt.set(desc.number, desc);
+      }
+      types.set(desc.typeName, desc);
+    },
+    get(typeName) {
+      return types.get(typeName);
+    },
+    getFile(fileName) {
+      return files.get(fileName);
+    },
+    getMessage(typeName) {
+      const t = types.get(typeName);
+      return (t === null || t === undefined ? undefined : t.kind) == "message" ? t : undefined;
+    },
+    getEnum(typeName) {
+      const t = types.get(typeName);
+      return (t === null || t === undefined ? undefined : t.kind) == "enum" ? t : undefined;
+    },
+    getExtension(typeName) {
+      const t = types.get(typeName);
+      return (t === null || t === undefined ? undefined : t.kind) == "extension" ? t : undefined;
+    },
+    getExtensionFor(extendee, no) {
+      var _a;
+      return (_a = extendees.get(extendee.typeName)) === null || _a === undefined ? undefined : _a.get(no);
+    },
+    getService(typeName) {
+      const t = types.get(typeName);
+      return (t === null || t === undefined ? undefined : t.kind) == "service" ? t : undefined;
+    }
+  };
+}
+function addFile(proto, reg) {
+  var _a, _b;
+  const file = {
+    kind: "file",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    edition: getFileEdition(proto),
+    name: proto.name.replace(/\.proto$/, ""),
+    dependencies: findFileDependencies(proto, reg),
+    enums: [],
+    messages: [],
+    extensions: [],
+    services: [],
+    toString() {
+      return `file ${proto.name}`;
+    }
+  };
+  const mapEntriesStore = new Map;
+  const mapEntries = {
+    get(typeName) {
+      return mapEntriesStore.get(typeName);
+    },
+    add(desc) {
+      var _a;
+      assert(((_a = desc.proto.options) === null || _a === undefined ? undefined : _a.mapEntry) === true);
+      mapEntriesStore.set(desc.typeName, desc);
+    }
+  };
+  for (const enumProto of proto.enumType) {
+    addEnum(enumProto, file, undefined, reg);
+  }
+  for (const messageProto of proto.messageType) {
+    addMessage(messageProto, file, undefined, reg, mapEntries);
+  }
+  for (const serviceProto of proto.service) {
+    addService(serviceProto, file, reg);
+  }
+  addExtensions(file, reg);
+  for (const mapEntry of mapEntriesStore.values()) {
+    addFields(mapEntry, reg, mapEntries);
+  }
+  for (const message of file.messages) {
+    addFields(message, reg, mapEntries);
+    addExtensions(message, reg);
+  }
+  reg.addFile(file, true);
+}
+function addExtensions(desc, reg) {
+  switch (desc.kind) {
+    case "file":
+      for (const proto of desc.proto.extension) {
+        const ext = newField(proto, desc, reg);
+        desc.extensions.push(ext);
+        reg.add(ext);
+      }
+      break;
+    case "message":
+      for (const proto of desc.proto.extension) {
+        const ext = newField(proto, desc, reg);
+        desc.nestedExtensions.push(ext);
+        reg.add(ext);
+      }
+      for (const message of desc.nestedMessages) {
+        addExtensions(message, reg);
+      }
+      break;
+  }
+}
+function addFields(message, reg, mapEntries) {
+  const allOneofs = message.proto.oneofDecl.map((proto) => newOneof(proto, message));
+  const oneofsSeen = new Set;
+  for (const proto of message.proto.field) {
+    const oneof = findOneof(proto, allOneofs);
+    const field = newField(proto, message, reg, oneof, mapEntries);
+    message.fields.push(field);
+    message.field[field.localName] = field;
+    if (oneof === undefined) {
+      message.members.push(field);
+    } else {
+      oneof.fields.push(field);
+      if (!oneofsSeen.has(oneof)) {
+        oneofsSeen.add(oneof);
+        message.members.push(oneof);
+      }
+    }
+  }
+  for (const oneof of allOneofs.filter((o) => oneofsSeen.has(o))) {
+    message.oneofs.push(oneof);
+  }
+  for (const child of message.nestedMessages) {
+    addFields(child, reg, mapEntries);
+  }
+}
+function addEnum(proto, file, parent, reg) {
+  var _a, _b, _c, _d, _e, _f;
+  const sharedPrefix = findEnumSharedPrefix(proto.name, proto.value);
+  const desc = {
+    kind: "enum",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    file,
+    parent,
+    open: true,
+    name: proto.name,
+    typeName: makeTypeName(proto, parent, file),
+    value: {},
+    values: [],
+    sharedPrefix,
+    toString() {
+      return `enum ${this.typeName}`;
+    }
+  };
+  desc.open = isEnumOpen(desc);
+  reg.add(desc);
+  for (const p of proto.value) {
+    const name = p.name;
+    desc.values.push(desc.value[p.number] = {
+      kind: "enum_value",
+      proto: p,
+      deprecated: (_d = (_c = p.options) === null || _c === undefined ? undefined : _c.deprecated) !== null && _d !== undefined ? _d : false,
+      parent: desc,
+      name,
+      localName: safeObjectProperty(sharedPrefix == undefined ? name : name.substring(sharedPrefix.length)),
+      number: p.number,
+      jsonName: (_e = findEnumValueJsonName(p)) !== null && _e !== undefined ? _e : name,
+      toString() {
+        return `enum value ${desc.typeName}.${name}`;
+      }
+    });
+  }
+  ((_f = parent === null || parent === undefined ? undefined : parent.nestedEnums) !== null && _f !== undefined ? _f : file.enums).push(desc);
+}
+function addMessage(proto, file, parent, reg, mapEntries) {
+  var _a, _b, _c, _d;
+  const desc = {
+    kind: "message",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    file,
+    parent,
+    name: proto.name,
+    typeName: makeTypeName(proto, parent, file),
+    fields: [],
+    field: {},
+    oneofs: [],
+    members: [],
+    nestedEnums: [],
+    nestedMessages: [],
+    nestedExtensions: [],
+    toString() {
+      return `message ${this.typeName}`;
+    }
+  };
+  if (((_c = proto.options) === null || _c === undefined ? undefined : _c.mapEntry) === true) {
+    mapEntries.add(desc);
+  } else {
+    ((_d = parent === null || parent === undefined ? undefined : parent.nestedMessages) !== null && _d !== undefined ? _d : file.messages).push(desc);
+    reg.add(desc);
+  }
+  for (const enumProto of proto.enumType) {
+    addEnum(enumProto, file, desc, reg);
+  }
+  for (const messageProto of proto.nestedType) {
+    addMessage(messageProto, file, desc, reg, mapEntries);
+  }
+}
+function addService(proto, file, reg) {
+  var _a, _b;
+  const desc = {
+    kind: "service",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    file,
+    name: proto.name,
+    typeName: makeTypeName(proto, undefined, file),
+    methods: [],
+    method: {},
+    toString() {
+      return `service ${this.typeName}`;
+    }
+  };
+  file.services.push(desc);
+  reg.add(desc);
+  for (const methodProto of proto.method) {
+    const method = newMethod(methodProto, desc, reg);
+    desc.methods.push(method);
+    desc.method[method.localName] = method;
+  }
+}
+function newMethod(proto, parent, reg) {
+  var _a, _b, _c, _d;
+  let methodKind;
+  if (proto.clientStreaming && proto.serverStreaming) {
+    methodKind = "bidi_streaming";
+  } else if (proto.clientStreaming) {
+    methodKind = "client_streaming";
+  } else if (proto.serverStreaming) {
+    methodKind = "server_streaming";
+  } else {
+    methodKind = "unary";
+  }
+  const input = reg.getMessage(trimLeadingDot(proto.inputType));
+  const output = reg.getMessage(trimLeadingDot(proto.outputType));
+  assert(input, `invalid MethodDescriptorProto: input_type ${proto.inputType} not found`);
+  assert(output, `invalid MethodDescriptorProto: output_type ${proto.inputType} not found`);
+  const name = proto.name;
+  return {
+    kind: "rpc",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    parent,
+    name,
+    localName: safeObjectProperty(name.length ? safeObjectProperty(name[0].toLowerCase() + name.substring(1)) : name),
+    methodKind,
+    input,
+    output,
+    idempotency: (_d = (_c = proto.options) === null || _c === undefined ? undefined : _c.idempotencyLevel) !== null && _d !== undefined ? _d : IDEMPOTENCY_UNKNOWN,
+    toString() {
+      return `rpc ${parent.typeName}.${name}`;
+    }
+  };
+}
+function newOneof(proto, parent) {
+  return {
+    kind: "oneof",
+    proto,
+    deprecated: false,
+    parent,
+    fields: [],
+    name: proto.name,
+    localName: safeObjectProperty(protoCamelCase(proto.name)),
+    toString() {
+      return `oneof ${parent.typeName}.${this.name}`;
+    }
+  };
+}
+function newField(proto, parentOrFile, reg, oneof, mapEntries) {
+  var _a, _b, _c;
+  const isExtension = mapEntries === undefined;
+  const field = {
+    kind: "field",
+    proto,
+    deprecated: (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.deprecated) !== null && _b !== undefined ? _b : false,
+    name: proto.name,
+    number: proto.number,
+    scalar: undefined,
+    message: undefined,
+    enum: undefined,
+    presence: getFieldPresence(proto, oneof, isExtension, parentOrFile),
+    utf8Validation: isUtf8Validated(proto, parentOrFile),
+    listKind: undefined,
+    mapKind: undefined,
+    mapKey: undefined,
+    delimitedEncoding: undefined,
+    packed: undefined,
+    longAsString: false,
+    getDefaultValue: undefined
+  };
+  let toStr;
+  if (isExtension) {
+    const file = parentOrFile.kind == "file" ? parentOrFile : parentOrFile.file;
+    const parent = parentOrFile.kind == "file" ? undefined : parentOrFile;
+    const typeName = makeTypeName(proto, parent, file);
+    field.kind = "extension";
+    field.file = file;
+    field.parent = parent;
+    field.oneof = undefined;
+    field.typeName = typeName;
+    field.jsonName = `[${typeName}]`;
+    toStr = () => `extension ${typeName}`;
+    const extendee = reg.getMessage(trimLeadingDot(proto.extendee));
+    assert(extendee, `invalid FieldDescriptorProto: extendee ${proto.extendee} not found`);
+    field.extendee = extendee;
+  } else {
+    const parent = parentOrFile;
+    assert(parent.kind == "message");
+    field.parent = parent;
+    field.oneof = oneof;
+    field.localName = oneof ? protoCamelCase(proto.name) : safeObjectProperty(protoCamelCase(proto.name));
+    field.jsonName = proto.jsonName;
+    toStr = () => `field ${parent.typeName}.${proto.name}`;
+  }
+  Object.defineProperty(field, "toString", {
+    value: toStr,
+    writable: true,
+    enumerable: true,
+    configurable: true
+  });
+  const label = proto.label;
+  const type = proto.type;
+  const jstype = (_c = proto.options) === null || _c === undefined ? undefined : _c.jstype;
+  if (label === LABEL_REPEATED) {
+    const mapEntry = type == TYPE_MESSAGE ? mapEntries === null || mapEntries === undefined ? undefined : mapEntries.get(trimLeadingDot(proto.typeName)) : undefined;
+    if (mapEntry) {
+      field.fieldKind = "map";
+      const { key, value } = findMapEntryFields(mapEntry);
+      field.mapKey = key.scalar;
+      field.mapKind = value.fieldKind;
+      field.message = value.message;
+      field.delimitedEncoding = false;
+      field.enum = value.enum;
+      field.scalar = value.scalar;
+      return field;
+    }
+    field.fieldKind = "list";
+    switch (type) {
+      case TYPE_MESSAGE:
+      case TYPE_GROUP:
+        field.listKind = "message";
+        field.message = reg.getMessage(trimLeadingDot(proto.typeName));
+        assert(field.message);
+        field.delimitedEncoding = isDelimitedEncoding(proto, parentOrFile);
+        break;
+      case TYPE_ENUM:
+        field.listKind = "enum";
+        field.enum = reg.getEnum(trimLeadingDot(proto.typeName));
+        assert(field.enum);
+        break;
+      default:
+        field.listKind = "scalar";
+        field.scalar = type;
+        field.longAsString = jstype == JS_STRING;
+        break;
+    }
+    field.packed = isPackedField(proto, parentOrFile);
+    return field;
+  }
+  switch (type) {
+    case TYPE_MESSAGE:
+    case TYPE_GROUP:
+      field.fieldKind = "message";
+      field.message = reg.getMessage(trimLeadingDot(proto.typeName));
+      assert(field.message, `invalid FieldDescriptorProto: type_name ${proto.typeName} not found`);
+      field.delimitedEncoding = isDelimitedEncoding(proto, parentOrFile);
+      field.getDefaultValue = () => {
+        return;
+      };
+      break;
+    case TYPE_ENUM: {
+      const enumeration = reg.getEnum(trimLeadingDot(proto.typeName));
+      assert(enumeration !== undefined, `invalid FieldDescriptorProto: type_name ${proto.typeName} not found`);
+      field.fieldKind = "enum";
+      field.enum = reg.getEnum(trimLeadingDot(proto.typeName));
+      field.getDefaultValue = () => {
+        return unsafeIsSetExplicit(proto, "defaultValue") ? parseTextFormatEnumValue(enumeration, proto.defaultValue) : undefined;
+      };
+      break;
+    }
+    default: {
+      field.fieldKind = "scalar";
+      field.scalar = type;
+      field.longAsString = jstype == JS_STRING;
+      field.getDefaultValue = () => {
+        return unsafeIsSetExplicit(proto, "defaultValue") ? parseTextFormatScalarValue(type, proto.defaultValue) : undefined;
+      };
+      break;
+    }
+  }
+  return field;
+}
+function getFileEdition(proto) {
+  switch (proto.syntax) {
+    case "":
+    case "proto2":
+      return EDITION_PROTO22;
+    case "proto3":
+      return EDITION_PROTO32;
+    case "editions":
+      if (proto.edition === EDITION_UNSTABLE) {
+        return maximumEdition;
+      }
+      if (proto.edition in featureDefaults) {
+        return proto.edition;
+      }
+      throw new Error(`${proto.name}: unsupported edition`);
+    default:
+      throw new Error(`${proto.name}: unsupported syntax "${proto.syntax}"`);
+  }
+}
+function findFileDependencies(proto, reg) {
+  return proto.dependency.map((wantName) => {
+    const dep = reg.getFile(wantName);
+    if (!dep) {
+      throw new Error(`Cannot find ${wantName}, imported by ${proto.name}`);
+    }
+    return dep;
+  });
+}
+function findEnumSharedPrefix(enumName, values) {
+  const prefix = camelToSnakeCase(enumName) + "_";
+  for (const value of values) {
+    if (!value.name.toLowerCase().startsWith(prefix)) {
+      return;
+    }
+    const shortName = value.name.substring(prefix.length);
+    if (shortName.length == 0) {
+      return;
+    }
+    if (/^\d/.test(shortName)) {
+      return;
+    }
+  }
+  return prefix;
+}
+function findEnumValueJsonName(proto) {
+  var _a, _b;
+  const extensionNumber = 998;
+  const fieldNumber = 1;
+  let jsonName;
+  for (const uf of (_b = (_a = proto.options) === null || _a === undefined ? undefined : _a.$unknown) !== null && _b !== undefined ? _b : []) {
+    if (uf.no !== extensionNumber || uf.wireType !== WireType.LengthDelimited) {
+      continue;
+    }
+    const reader = new BinaryReader(new BinaryReader(uf.data).bytes());
+    while (reader.pos < reader.len) {
+      const [no, wireType] = reader.tag();
+      if (no === fieldNumber && wireType === WireType.LengthDelimited) {
+        jsonName = reader.string();
+      } else {
+        reader.skip(wireType, no);
+      }
+    }
+  }
+  return jsonName;
+}
+function camelToSnakeCase(camel) {
+  return (camel.substring(0, 1) + camel.substring(1).replace(/[A-Z]/g, (c) => "_" + c)).toLowerCase();
+}
+function makeTypeName(proto, parent, file) {
+  let typeName;
+  if (parent) {
+    typeName = `${parent.typeName}.${proto.name}`;
+  } else if (file.proto.package.length > 0) {
+    typeName = `${file.proto.package}.${proto.name}`;
+  } else {
+    typeName = `${proto.name}`;
+  }
+  return typeName;
+}
+function trimLeadingDot(typeName) {
+  return typeName.startsWith(".") ? typeName.substring(1) : typeName;
+}
+function findOneof(proto, allOneofs) {
+  if (!unsafeIsSetExplicit(proto, "oneofIndex")) {
+    return;
+  }
+  if (proto.proto3Optional) {
+    return;
+  }
+  const oneof = allOneofs[proto.oneofIndex];
+  assert(oneof, `invalid FieldDescriptorProto: oneof #${proto.oneofIndex} for field #${proto.number} not found`);
+  return oneof;
+}
+function getFieldPresence(proto, oneof, isExtension, parent) {
+  if (proto.label == LABEL_REQUIRED) {
+    return LEGACY_REQUIRED;
+  }
+  if (proto.label == LABEL_REPEATED) {
+    return IMPLICIT2;
+  }
+  if (!!oneof || proto.proto3Optional) {
+    return EXPLICIT;
+  }
+  if (isExtension) {
+    return EXPLICIT;
+  }
+  const resolved = resolveFeature("fieldPresence", { proto, parent });
+  if (resolved == IMPLICIT2 && (proto.type == TYPE_MESSAGE || proto.type == TYPE_GROUP)) {
+    return EXPLICIT;
+  }
+  return resolved;
+}
+function isPackedField(proto, parent) {
+  if (proto.label != LABEL_REPEATED) {
+    return false;
+  }
+  switch (proto.type) {
+    case TYPE_STRING:
+    case TYPE_BYTES:
+    case TYPE_GROUP:
+    case TYPE_MESSAGE:
+      return false;
+  }
+  const o = proto.options;
+  if (o && unsafeIsSetExplicit(o, "packed")) {
+    return o.packed;
+  }
+  return PACKED == resolveFeature("repeatedFieldEncoding", {
+    proto,
+    parent
+  });
+}
+function findMapEntryFields(mapEntry) {
+  const key = mapEntry.fields.find((f) => f.number === 1);
+  const value = mapEntry.fields.find((f) => f.number === 2);
+  assert(key && key.fieldKind == "scalar" && key.scalar != ScalarType.BYTES && key.scalar != ScalarType.FLOAT && key.scalar != ScalarType.DOUBLE && value && value.fieldKind != "list" && value.fieldKind != "map");
+  return { key, value };
+}
+function isEnumOpen(desc) {
+  var _a;
+  return OPEN == resolveFeature("enumType", {
+    proto: desc.proto,
+    parent: (_a = desc.parent) !== null && _a !== undefined ? _a : desc.file
+  });
+}
+function isDelimitedEncoding(proto, parent) {
+  if (proto.type == TYPE_GROUP) {
+    return true;
+  }
+  return DELIMITED == resolveFeature("messageEncoding", {
+    proto,
+    parent
+  });
+}
+function isUtf8Validated(proto, parent) {
+  return VERIFY == resolveFeature("utf8Validation", {
+    proto,
+    parent
+  });
+}
+function resolveFeature(name, ref) {
+  var _a, _b;
+  const featureSet = (_a = ref.proto.options) === null || _a === undefined ? undefined : _a.features;
+  if (featureSet) {
+    const val = featureSet[name];
+    if (val != 0) {
+      return val;
+    }
+  }
+  if ("kind" in ref) {
+    if (ref.kind == "message") {
+      return resolveFeature(name, (_b = ref.parent) !== null && _b !== undefined ? _b : ref.file);
+    }
+    const editionDefaults = featureDefaults[ref.edition];
+    if (!editionDefaults) {
+      throw new Error(`feature default for edition ${ref.edition} not found`);
+    }
+    return editionDefaults[name];
+  }
+  return resolveFeature(name, ref.parent);
+}
+function assert(condition, msg) {
+  if (!condition) {
+    throw new Error(msg);
+  }
+}
+var EDITION_PROTO22 = 998, EDITION_PROTO32 = 999, EDITION_UNSTABLE = 9999, TYPE_STRING = 9, TYPE_GROUP = 10, TYPE_MESSAGE = 11, TYPE_BYTES = 12, TYPE_ENUM = 14, LABEL_REPEATED = 3, LABEL_REQUIRED = 2, JS_STRING = 1, IDEMPOTENCY_UNKNOWN = 0, EXPLICIT = 1, IMPLICIT2 = 2, LEGACY_REQUIRED = 3, PACKED = 1, DELIMITED = 2, OPEN = 1, VERIFY = 2, maximumEdition = 1002, featureDefaults;
+var init_registry = __esm(() => {
+  init_descriptors();
+  init_text_format();
+  init_unsafe();
+  init_names();
+  init_binary_encoding();
+  featureDefaults = {
+    998: {
+      fieldPresence: 1,
+      enumType: 2,
+      repeatedFieldEncoding: 2,
+      utf8Validation: 3,
+      messageEncoding: 1,
+      jsonFormat: 2,
+      enforceNamingStyle: 2,
+      defaultSymbolVisibility: 1,
+      enforceProtoLimits: 1
+    },
+    999: {
+      fieldPresence: 2,
+      enumType: 1,
+      repeatedFieldEncoding: 1,
+      utf8Validation: 2,
+      messageEncoding: 1,
+      jsonFormat: 1,
+      enforceNamingStyle: 2,
+      defaultSymbolVisibility: 1,
+      enforceProtoLimits: 1
+    },
+    1000: {
+      fieldPresence: 1,
+      enumType: 1,
+      repeatedFieldEncoding: 1,
+      utf8Validation: 2,
+      messageEncoding: 1,
+      jsonFormat: 1,
+      enforceNamingStyle: 2,
+      defaultSymbolVisibility: 1,
+      enforceProtoLimits: 1
+    },
+    1001: {
+      fieldPresence: 1,
+      enumType: 1,
+      repeatedFieldEncoding: 1,
+      utf8Validation: 2,
+      messageEncoding: 1,
+      jsonFormat: 1,
+      enforceNamingStyle: 1,
+      defaultSymbolVisibility: 2,
+      enforceProtoLimits: 1
+    },
+    1002: {
+      fieldPresence: 1,
+      enumType: 1,
+      repeatedFieldEncoding: 1,
+      utf8Validation: 2,
+      messageEncoding: 1,
+      jsonFormat: 1,
+      enforceNamingStyle: 3,
+      defaultSymbolVisibility: 4,
+      enforceProtoLimits: 2
+    }
+  };
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/boot.js
+function boot(boot) {
+  const root = bootFileDescriptorProto(boot);
+  root.messageType.forEach(restoreJsonNames);
+  const reg = createFileRegistry(root, () => {
+    return;
+  });
+  return reg.getFile(root.name);
+}
+function bootFileDescriptorProto(init) {
+  const proto = Object.create({
+    syntax: "",
+    edition: 0
+  });
+  return Object.assign(proto, Object.assign(Object.assign({ $typeName: "google.protobuf.FileDescriptorProto", dependency: [], publicDependency: [], weakDependency: [], optionDependency: [], service: [], extension: [] }, init), { messageType: init.messageType.map(bootDescriptorProto), enumType: init.enumType.map(bootEnumDescriptorProto) }));
+}
+function bootDescriptorProto(init) {
+  var _a, _b, _c, _d, _e, _f, _g, _h;
+  const proto = Object.create({
+    visibility: 0
+  });
+  return Object.assign(proto, {
+    $typeName: "google.protobuf.DescriptorProto",
+    name: init.name,
+    field: (_b = (_a = init.field) === null || _a === undefined ? undefined : _a.map(bootFieldDescriptorProto)) !== null && _b !== undefined ? _b : [],
+    extension: [],
+    nestedType: (_d = (_c = init.nestedType) === null || _c === undefined ? undefined : _c.map(bootDescriptorProto)) !== null && _d !== undefined ? _d : [],
+    enumType: (_f = (_e = init.enumType) === null || _e === undefined ? undefined : _e.map(bootEnumDescriptorProto)) !== null && _f !== undefined ? _f : [],
+    extensionRange: (_h = (_g = init.extensionRange) === null || _g === undefined ? undefined : _g.map((e) => Object.assign({ $typeName: "google.protobuf.DescriptorProto.ExtensionRange" }, e))) !== null && _h !== undefined ? _h : [],
+    oneofDecl: [],
+    reservedRange: [],
+    reservedName: []
+  });
+}
+function bootFieldDescriptorProto(init) {
+  const proto = Object.create({
+    label: 1,
+    typeName: "",
+    extendee: "",
+    defaultValue: "",
+    oneofIndex: 0,
+    jsonName: "",
+    proto3Optional: false
+  });
+  return Object.assign(proto, Object.assign(Object.assign({ $typeName: "google.protobuf.FieldDescriptorProto" }, init), { options: init.options ? bootFieldOptions(init.options) : undefined }));
+}
+function bootFieldOptions(init) {
+  var _a, _b, _c;
+  const proto = Object.create({
+    ctype: 0,
+    packed: false,
+    jstype: 0,
+    lazy: false,
+    unverifiedLazy: false,
+    deprecated: false,
+    weak: false,
+    debugRedact: false,
+    retention: 0
+  });
+  return Object.assign(proto, Object.assign(Object.assign({ $typeName: "google.protobuf.FieldOptions" }, init), { targets: (_a = init.targets) !== null && _a !== undefined ? _a : [], editionDefaults: (_c = (_b = init.editionDefaults) === null || _b === undefined ? undefined : _b.map((e) => Object.assign({ $typeName: "google.protobuf.FieldOptions.EditionDefault" }, e))) !== null && _c !== undefined ? _c : [], uninterpretedOption: [] }));
+}
+function bootEnumDescriptorProto(init) {
+  const proto = Object.create({
+    visibility: 0
+  });
+  return Object.assign(proto, {
+    $typeName: "google.protobuf.EnumDescriptorProto",
+    name: init.name,
+    reservedName: [],
+    reservedRange: [],
+    value: init.value.map((e) => Object.assign({ $typeName: "google.protobuf.EnumValueDescriptorProto" }, e))
+  });
+}
+var init_boot = __esm(() => {
+  init_restore_json_names();
+  init_registry();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/message.js
+function messageDesc(file, path, ...paths) {
+  return paths.reduce((acc, cur) => acc.nestedMessages[cur], file.messages[path]);
+}
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/wkt/google/protobuf/descriptor_pb.js
+var file_google_protobuf_descriptor, FileDescriptorProtoSchema, ExtensionRangeOptions_VerificationState, FieldDescriptorProto_Type, FieldDescriptorProto_Label, FileOptions_OptimizeMode, FieldOptions_CType, FieldOptions_JSType, FieldOptions_OptionRetention, FieldOptions_OptionTargetType, MethodOptions_IdempotencyLevel, FeatureSet_VisibilityFeature_DefaultSymbolVisibility, FeatureSet_ProtoLimitsFeature_EnforceProtoLimits, FeatureSet_FieldPresence, FeatureSet_EnumType, FeatureSet_RepeatedFieldEncoding, FeatureSet_Utf8Validation, FeatureSet_MessageEncoding, FeatureSet_JsonFormat, FeatureSet_EnforceNamingStyle, GeneratedCodeInfo_Annotation_Semantic, Edition, SymbolVisibility;
+var init_descriptor_pb = __esm(() => {
+  init_boot();
+  file_google_protobuf_descriptor = /* @__PURE__ */ boot({ name: "google/protobuf/descriptor.proto", package: "google.protobuf", messageType: [{ name: "FileDescriptorSet", field: [{ name: "file", number: 1, type: 11, label: 3, typeName: ".google.protobuf.FileDescriptorProto" }], extensionRange: [{ start: 536000000, end: 536000001 }] }, { name: "FileDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "package", number: 2, type: 9, label: 1 }, { name: "dependency", number: 3, type: 9, label: 3 }, { name: "public_dependency", number: 10, type: 5, label: 3 }, { name: "weak_dependency", number: 11, type: 5, label: 3 }, { name: "option_dependency", number: 15, type: 9, label: 3 }, { name: "message_type", number: 4, type: 11, label: 3, typeName: ".google.protobuf.DescriptorProto" }, { name: "enum_type", number: 5, type: 11, label: 3, typeName: ".google.protobuf.EnumDescriptorProto" }, { name: "service", number: 6, type: 11, label: 3, typeName: ".google.protobuf.ServiceDescriptorProto" }, { name: "extension", number: 7, type: 11, label: 3, typeName: ".google.protobuf.FieldDescriptorProto" }, { name: "options", number: 8, type: 11, label: 1, typeName: ".google.protobuf.FileOptions" }, { name: "source_code_info", number: 9, type: 11, label: 1, typeName: ".google.protobuf.SourceCodeInfo" }, { name: "syntax", number: 12, type: 9, label: 1 }, { name: "edition", number: 14, type: 14, label: 1, typeName: ".google.protobuf.Edition" }] }, { name: "DescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "field", number: 2, type: 11, label: 3, typeName: ".google.protobuf.FieldDescriptorProto" }, { name: "extension", number: 6, type: 11, label: 3, typeName: ".google.protobuf.FieldDescriptorProto" }, { name: "nested_type", number: 3, type: 11, label: 3, typeName: ".google.protobuf.DescriptorProto" }, { name: "enum_type", number: 4, type: 11, label: 3, typeName: ".google.protobuf.EnumDescriptorProto" }, { name: "extension_range", number: 5, type: 11, label: 3, typeName: ".google.protobuf.DescriptorProto.ExtensionRange" }, { name: "oneof_decl", number: 8, type: 11, label: 3, typeName: ".google.protobuf.OneofDescriptorProto" }, { name: "options", number: 7, type: 11, label: 1, typeName: ".google.protobuf.MessageOptions" }, { name: "reserved_range", number: 9, type: 11, label: 3, typeName: ".google.protobuf.DescriptorProto.ReservedRange" }, { name: "reserved_name", number: 10, type: 9, label: 3 }, { name: "visibility", number: 11, type: 14, label: 1, typeName: ".google.protobuf.SymbolVisibility" }], nestedType: [{ name: "ExtensionRange", field: [{ name: "start", number: 1, type: 5, label: 1 }, { name: "end", number: 2, type: 5, label: 1 }, { name: "options", number: 3, type: 11, label: 1, typeName: ".google.protobuf.ExtensionRangeOptions" }] }, { name: "ReservedRange", field: [{ name: "start", number: 1, type: 5, label: 1 }, { name: "end", number: 2, type: 5, label: 1 }] }] }, { name: "ExtensionRangeOptions", field: [{ name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }, { name: "declaration", number: 2, type: 11, label: 3, typeName: ".google.protobuf.ExtensionRangeOptions.Declaration", options: { retention: 2 } }, { name: "features", number: 50, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "verification", number: 3, type: 14, label: 1, typeName: ".google.protobuf.ExtensionRangeOptions.VerificationState", defaultValue: "UNVERIFIED", options: { retention: 2 } }], nestedType: [{ name: "Declaration", field: [{ name: "number", number: 1, type: 5, label: 1 }, { name: "full_name", number: 2, type: 9, label: 1 }, { name: "type", number: 3, type: 9, label: 1 }, { name: "reserved", number: 5, type: 8, label: 1 }, { name: "repeated", number: 6, type: 8, label: 1 }] }], enumType: [{ name: "VerificationState", value: [{ name: "DECLARATION", number: 0 }, { name: "UNVERIFIED", number: 1 }] }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "FieldDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "number", number: 3, type: 5, label: 1 }, { name: "label", number: 4, type: 14, label: 1, typeName: ".google.protobuf.FieldDescriptorProto.Label" }, { name: "type", number: 5, type: 14, label: 1, typeName: ".google.protobuf.FieldDescriptorProto.Type" }, { name: "type_name", number: 6, type: 9, label: 1 }, { name: "extendee", number: 2, type: 9, label: 1 }, { name: "default_value", number: 7, type: 9, label: 1 }, { name: "oneof_index", number: 9, type: 5, label: 1 }, { name: "json_name", number: 10, type: 9, label: 1 }, { name: "options", number: 8, type: 11, label: 1, typeName: ".google.protobuf.FieldOptions" }, { name: "proto3_optional", number: 17, type: 8, label: 1 }], enumType: [{ name: "Type", value: [{ name: "TYPE_DOUBLE", number: 1 }, { name: "TYPE_FLOAT", number: 2 }, { name: "TYPE_INT64", number: 3 }, { name: "TYPE_UINT64", number: 4 }, { name: "TYPE_INT32", number: 5 }, { name: "TYPE_FIXED64", number: 6 }, { name: "TYPE_FIXED32", number: 7 }, { name: "TYPE_BOOL", number: 8 }, { name: "TYPE_STRING", number: 9 }, { name: "TYPE_GROUP", number: 10 }, { name: "TYPE_MESSAGE", number: 11 }, { name: "TYPE_BYTES", number: 12 }, { name: "TYPE_UINT32", number: 13 }, { name: "TYPE_ENUM", number: 14 }, { name: "TYPE_SFIXED32", number: 15 }, { name: "TYPE_SFIXED64", number: 16 }, { name: "TYPE_SINT32", number: 17 }, { name: "TYPE_SINT64", number: 18 }] }, { name: "Label", value: [{ name: "LABEL_OPTIONAL", number: 1 }, { name: "LABEL_REPEATED", number: 3 }, { name: "LABEL_REQUIRED", number: 2 }] }] }, { name: "OneofDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "options", number: 2, type: 11, label: 1, typeName: ".google.protobuf.OneofOptions" }] }, { name: "EnumDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "value", number: 2, type: 11, label: 3, typeName: ".google.protobuf.EnumValueDescriptorProto" }, { name: "options", number: 3, type: 11, label: 1, typeName: ".google.protobuf.EnumOptions" }, { name: "reserved_range", number: 4, type: 11, label: 3, typeName: ".google.protobuf.EnumDescriptorProto.EnumReservedRange" }, { name: "reserved_name", number: 5, type: 9, label: 3 }, { name: "visibility", number: 6, type: 14, label: 1, typeName: ".google.protobuf.SymbolVisibility" }], nestedType: [{ name: "EnumReservedRange", field: [{ name: "start", number: 1, type: 5, label: 1 }, { name: "end", number: 2, type: 5, label: 1 }] }] }, { name: "EnumValueDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "number", number: 2, type: 5, label: 1 }, { name: "options", number: 3, type: 11, label: 1, typeName: ".google.protobuf.EnumValueOptions" }] }, { name: "ServiceDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "method", number: 2, type: 11, label: 3, typeName: ".google.protobuf.MethodDescriptorProto" }, { name: "options", number: 3, type: 11, label: 1, typeName: ".google.protobuf.ServiceOptions" }] }, { name: "MethodDescriptorProto", field: [{ name: "name", number: 1, type: 9, label: 1 }, { name: "input_type", number: 2, type: 9, label: 1 }, { name: "output_type", number: 3, type: 9, label: 1 }, { name: "options", number: 4, type: 11, label: 1, typeName: ".google.protobuf.MethodOptions" }, { name: "client_streaming", number: 5, type: 8, label: 1, defaultValue: "false" }, { name: "server_streaming", number: 6, type: 8, label: 1, defaultValue: "false" }] }, { name: "FileOptions", field: [{ name: "java_package", number: 1, type: 9, label: 1 }, { name: "java_outer_classname", number: 8, type: 9, label: 1 }, { name: "java_multiple_files", number: 10, type: 8, label: 1, defaultValue: "false", options: {} }, { name: "java_generate_equals_and_hash", number: 20, type: 8, label: 1, options: { deprecated: true } }, { name: "java_string_check_utf8", number: 27, type: 8, label: 1, defaultValue: "false" }, { name: "optimize_for", number: 9, type: 14, label: 1, typeName: ".google.protobuf.FileOptions.OptimizeMode", defaultValue: "SPEED" }, { name: "go_package", number: 11, type: 9, label: 1 }, { name: "cc_generic_services", number: 16, type: 8, label: 1, defaultValue: "false" }, { name: "java_generic_services", number: 17, type: 8, label: 1, defaultValue: "false" }, { name: "py_generic_services", number: 18, type: 8, label: 1, defaultValue: "false" }, { name: "deprecated", number: 23, type: 8, label: 1, defaultValue: "false" }, { name: "cc_enable_arenas", number: 31, type: 8, label: 1, defaultValue: "true", options: {} }, { name: "objc_class_prefix", number: 36, type: 9, label: 1 }, { name: "csharp_namespace", number: 37, type: 9, label: 1 }, { name: "swift_prefix", number: 39, type: 9, label: 1 }, { name: "php_class_prefix", number: 40, type: 9, label: 1 }, { name: "php_namespace", number: 41, type: 9, label: 1 }, { name: "php_metadata_namespace", number: 44, type: 9, label: 1 }, { name: "ruby_package", number: 45, type: 9, label: 1 }, { name: "features", number: 50, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], enumType: [{ name: "OptimizeMode", value: [{ name: "SPEED", number: 1 }, { name: "CODE_SIZE", number: 2 }, { name: "LITE_RUNTIME", number: 3 }] }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "MessageOptions", field: [{ name: "message_set_wire_format", number: 1, type: 8, label: 1, defaultValue: "false" }, { name: "no_standard_descriptor_accessor", number: 2, type: 8, label: 1, defaultValue: "false" }, { name: "deprecated", number: 3, type: 8, label: 1, defaultValue: "false" }, { name: "map_entry", number: 7, type: 8, label: 1 }, { name: "deprecated_legacy_json_field_conflicts", number: 11, type: 8, label: 1, options: { deprecated: true } }, { name: "features", number: 12, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "FieldOptions", field: [{ name: "ctype", number: 1, type: 14, label: 1, typeName: ".google.protobuf.FieldOptions.CType", defaultValue: "STRING" }, { name: "packed", number: 2, type: 8, label: 1 }, { name: "jstype", number: 6, type: 14, label: 1, typeName: ".google.protobuf.FieldOptions.JSType", defaultValue: "JS_NORMAL" }, { name: "lazy", number: 5, type: 8, label: 1, defaultValue: "false" }, { name: "unverified_lazy", number: 15, type: 8, label: 1, defaultValue: "false" }, { name: "deprecated", number: 3, type: 8, label: 1, defaultValue: "false" }, { name: "weak", number: 10, type: 8, label: 1, defaultValue: "false", options: { deprecated: true } }, { name: "debug_redact", number: 16, type: 8, label: 1, defaultValue: "false" }, { name: "retention", number: 17, type: 14, label: 1, typeName: ".google.protobuf.FieldOptions.OptionRetention" }, { name: "targets", number: 19, type: 14, label: 3, typeName: ".google.protobuf.FieldOptions.OptionTargetType" }, { name: "edition_defaults", number: 20, type: 11, label: 3, typeName: ".google.protobuf.FieldOptions.EditionDefault" }, { name: "features", number: 21, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "feature_support", number: 22, type: 11, label: 1, typeName: ".google.protobuf.FieldOptions.FeatureSupport" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], nestedType: [{ name: "EditionDefault", field: [{ name: "edition", number: 3, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "value", number: 2, type: 9, label: 1 }] }, { name: "FeatureSupport", field: [{ name: "edition_introduced", number: 1, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "edition_deprecated", number: 2, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "deprecation_warning", number: 3, type: 9, label: 1 }, { name: "edition_removed", number: 4, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "removal_error", number: 5, type: 9, label: 1 }] }], enumType: [{ name: "CType", value: [{ name: "STRING", number: 0 }, { name: "CORD", number: 1 }, { name: "STRING_PIECE", number: 2 }] }, { name: "JSType", value: [{ name: "JS_NORMAL", number: 0 }, { name: "JS_STRING", number: 1 }, { name: "JS_NUMBER", number: 2 }] }, { name: "OptionRetention", value: [{ name: "RETENTION_UNKNOWN", number: 0 }, { name: "RETENTION_RUNTIME", number: 1 }, { name: "RETENTION_SOURCE", number: 2 }] }, { name: "OptionTargetType", value: [{ name: "TARGET_TYPE_UNKNOWN", number: 0 }, { name: "TARGET_TYPE_FILE", number: 1 }, { name: "TARGET_TYPE_EXTENSION_RANGE", number: 2 }, { name: "TARGET_TYPE_MESSAGE", number: 3 }, { name: "TARGET_TYPE_FIELD", number: 4 }, { name: "TARGET_TYPE_ONEOF", number: 5 }, { name: "TARGET_TYPE_ENUM", number: 6 }, { name: "TARGET_TYPE_ENUM_ENTRY", number: 7 }, { name: "TARGET_TYPE_SERVICE", number: 8 }, { name: "TARGET_TYPE_METHOD", number: 9 }] }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "OneofOptions", field: [{ name: "features", number: 1, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "EnumOptions", field: [{ name: "allow_alias", number: 2, type: 8, label: 1 }, { name: "deprecated", number: 3, type: 8, label: 1, defaultValue: "false" }, { name: "deprecated_legacy_json_field_conflicts", number: 6, type: 8, label: 1, options: { deprecated: true } }, { name: "features", number: 7, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "EnumValueOptions", field: [{ name: "deprecated", number: 1, type: 8, label: 1, defaultValue: "false" }, { name: "features", number: 2, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "debug_redact", number: 3, type: 8, label: 1, defaultValue: "false" }, { name: "feature_support", number: 4, type: 11, label: 1, typeName: ".google.protobuf.FieldOptions.FeatureSupport" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "ServiceOptions", field: [{ name: "features", number: 34, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "deprecated", number: 33, type: 8, label: 1, defaultValue: "false" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "MethodOptions", field: [{ name: "deprecated", number: 33, type: 8, label: 1, defaultValue: "false" }, { name: "idempotency_level", number: 34, type: 14, label: 1, typeName: ".google.protobuf.MethodOptions.IdempotencyLevel", defaultValue: "IDEMPOTENCY_UNKNOWN" }, { name: "features", number: 35, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "uninterpreted_option", number: 999, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption" }], enumType: [{ name: "IdempotencyLevel", value: [{ name: "IDEMPOTENCY_UNKNOWN", number: 0 }, { name: "NO_SIDE_EFFECTS", number: 1 }, { name: "IDEMPOTENT", number: 2 }] }], extensionRange: [{ start: 990, end: 999 }, { start: 1000, end: 536870912 }] }, { name: "UninterpretedOption", field: [{ name: "name", number: 2, type: 11, label: 3, typeName: ".google.protobuf.UninterpretedOption.NamePart" }, { name: "identifier_value", number: 3, type: 9, label: 1 }, { name: "positive_int_value", number: 4, type: 4, label: 1 }, { name: "negative_int_value", number: 5, type: 3, label: 1 }, { name: "double_value", number: 6, type: 1, label: 1 }, { name: "string_value", number: 7, type: 12, label: 1 }, { name: "aggregate_value", number: 8, type: 9, label: 1 }], nestedType: [{ name: "NamePart", field: [{ name: "name_part", number: 1, type: 9, label: 2 }, { name: "is_extension", number: 2, type: 8, label: 2 }] }] }, { name: "FeatureSet", field: [{ name: "field_presence", number: 1, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.FieldPresence", options: { retention: 1, targets: [4, 1], editionDefaults: [{ value: "EXPLICIT", edition: 900 }, { value: "IMPLICIT", edition: 999 }, { value: "EXPLICIT", edition: 1000 }] } }, { name: "enum_type", number: 2, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.EnumType", options: { retention: 1, targets: [6, 1], editionDefaults: [{ value: "CLOSED", edition: 900 }, { value: "OPEN", edition: 999 }] } }, { name: "repeated_field_encoding", number: 3, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.RepeatedFieldEncoding", options: { retention: 1, targets: [4, 1], editionDefaults: [{ value: "EXPANDED", edition: 900 }, { value: "PACKED", edition: 999 }] } }, { name: "utf8_validation", number: 4, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.Utf8Validation", options: { retention: 1, targets: [4, 1], editionDefaults: [{ value: "NONE", edition: 900 }, { value: "VERIFY", edition: 999 }] } }, { name: "message_encoding", number: 5, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.MessageEncoding", options: { retention: 1, targets: [4, 1], editionDefaults: [{ value: "LENGTH_PREFIXED", edition: 900 }] } }, { name: "json_format", number: 6, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.JsonFormat", options: { retention: 1, targets: [3, 6, 1], editionDefaults: [{ value: "LEGACY_BEST_EFFORT", edition: 900 }, { value: "ALLOW", edition: 999 }] } }, { name: "enforce_naming_style", number: 7, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.EnforceNamingStyle", options: { retention: 2, targets: [1, 2, 3, 4, 5, 6, 7, 8, 9], editionDefaults: [{ value: "STYLE_LEGACY", edition: 900 }, { value: "STYLE2024", edition: 1001 }, { value: "STYLE2026", edition: 1002 }] } }, { name: "default_symbol_visibility", number: 8, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.VisibilityFeature.DefaultSymbolVisibility", options: { retention: 2, targets: [1], editionDefaults: [{ value: "EXPORT_ALL", edition: 900 }, { value: "EXPORT_TOP_LEVEL", edition: 1001 }, { value: "STRICT", edition: 1002 }] } }, { name: "enforce_proto_limits", number: 9, type: 14, label: 1, typeName: ".google.protobuf.FeatureSet.ProtoLimitsFeature.EnforceProtoLimits", options: { retention: 2, targets: [6, 3, 4, 5], editionDefaults: [{ value: "LEGACY_NO_EXPLICIT_LIMITS", edition: 900 }, { value: "PROTO_LIMITS2026", edition: 1002 }] } }], nestedType: [{ name: "VisibilityFeature", enumType: [{ name: "DefaultSymbolVisibility", value: [{ name: "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN", number: 0 }, { name: "EXPORT_ALL", number: 1 }, { name: "EXPORT_TOP_LEVEL", number: 2 }, { name: "LOCAL_ALL", number: 3 }, { name: "STRICT", number: 4 }] }] }, { name: "ProtoLimitsFeature", enumType: [{ name: "EnforceProtoLimits", value: [{ name: "PROTO_LIMITS_UNKNOWN", number: 0 }, { name: "LEGACY_NO_EXPLICIT_LIMITS", number: 1 }, { name: "PROTO_LIMITS2026", number: 2 }] }] }], enumType: [{ name: "FieldPresence", value: [{ name: "FIELD_PRESENCE_UNKNOWN", number: 0 }, { name: "EXPLICIT", number: 1 }, { name: "IMPLICIT", number: 2 }, { name: "LEGACY_REQUIRED", number: 3 }] }, { name: "EnumType", value: [{ name: "ENUM_TYPE_UNKNOWN", number: 0 }, { name: "OPEN", number: 1 }, { name: "CLOSED", number: 2 }] }, { name: "RepeatedFieldEncoding", value: [{ name: "REPEATED_FIELD_ENCODING_UNKNOWN", number: 0 }, { name: "PACKED", number: 1 }, { name: "EXPANDED", number: 2 }] }, { name: "Utf8Validation", value: [{ name: "UTF8_VALIDATION_UNKNOWN", number: 0 }, { name: "VERIFY", number: 2 }, { name: "NONE", number: 3 }] }, { name: "MessageEncoding", value: [{ name: "MESSAGE_ENCODING_UNKNOWN", number: 0 }, { name: "LENGTH_PREFIXED", number: 1 }, { name: "DELIMITED", number: 2 }] }, { name: "JsonFormat", value: [{ name: "JSON_FORMAT_UNKNOWN", number: 0 }, { name: "ALLOW", number: 1 }, { name: "LEGACY_BEST_EFFORT", number: 2 }] }, { name: "EnforceNamingStyle", value: [{ name: "ENFORCE_NAMING_STYLE_UNKNOWN", number: 0 }, { name: "STYLE2024", number: 1 }, { name: "STYLE_LEGACY", number: 2 }, { name: "STYLE2026", number: 3 }] }], extensionRange: [{ start: 1000, end: 9995 }, { start: 9995, end: 1e4 }, { start: 1e4, end: 10001 }] }, { name: "FeatureSetDefaults", field: [{ name: "defaults", number: 1, type: 11, label: 3, typeName: ".google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault" }, { name: "minimum_edition", number: 4, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "maximum_edition", number: 5, type: 14, label: 1, typeName: ".google.protobuf.Edition" }], nestedType: [{ name: "FeatureSetEditionDefault", field: [{ name: "edition", number: 3, type: 14, label: 1, typeName: ".google.protobuf.Edition" }, { name: "overridable_features", number: 4, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }, { name: "fixed_features", number: 5, type: 11, label: 1, typeName: ".google.protobuf.FeatureSet" }] }] }, { name: "SourceCodeInfo", field: [{ name: "location", number: 1, type: 11, label: 3, typeName: ".google.protobuf.SourceCodeInfo.Location" }], nestedType: [{ name: "Location", field: [{ name: "path", number: 1, type: 5, label: 3, options: { packed: true } }, { name: "span", number: 2, type: 5, label: 3, options: { packed: true } }, { name: "leading_comments", number: 3, type: 9, label: 1 }, { name: "trailing_comments", number: 4, type: 9, label: 1 }, { name: "leading_detached_comments", number: 6, type: 9, label: 3 }] }], extensionRange: [{ start: 536000000, end: 536000001 }] }, { name: "GeneratedCodeInfo", field: [{ name: "annotation", number: 1, type: 11, label: 3, typeName: ".google.protobuf.GeneratedCodeInfo.Annotation" }], nestedType: [{ name: "Annotation", field: [{ name: "path", number: 1, type: 5, label: 3, options: { packed: true } }, { name: "source_file", number: 2, type: 9, label: 1 }, { name: "begin", number: 3, type: 5, label: 1 }, { name: "end", number: 4, type: 5, label: 1 }, { name: "semantic", number: 5, type: 14, label: 1, typeName: ".google.protobuf.GeneratedCodeInfo.Annotation.Semantic" }], enumType: [{ name: "Semantic", value: [{ name: "NONE", number: 0 }, { name: "SET", number: 1 }, { name: "ALIAS", number: 2 }] }] }] }], enumType: [{ name: "Edition", value: [{ name: "EDITION_UNKNOWN", number: 0 }, { name: "EDITION_LEGACY", number: 900 }, { name: "EDITION_PROTO2", number: 998 }, { name: "EDITION_PROTO3", number: 999 }, { name: "EDITION_2023", number: 1000 }, { name: "EDITION_2024", number: 1001 }, { name: "EDITION_2026", number: 1002 }, { name: "EDITION_UNSTABLE", number: 9999 }, { name: "EDITION_1_TEST_ONLY", number: 1 }, { name: "EDITION_2_TEST_ONLY", number: 2 }, { name: "EDITION_99997_TEST_ONLY", number: 99997 }, { name: "EDITION_99998_TEST_ONLY", number: 99998 }, { name: "EDITION_99999_TEST_ONLY", number: 99999 }, { name: "EDITION_MAX", number: 2147483647 }] }, { name: "SymbolVisibility", value: [{ name: "VISIBILITY_UNSET", number: 0 }, { name: "VISIBILITY_LOCAL", number: 1 }, { name: "VISIBILITY_EXPORT", number: 2 }] }] });
+  FileDescriptorProtoSchema = /* @__PURE__ */ messageDesc(file_google_protobuf_descriptor, 1);
+  (function(ExtensionRangeOptions_VerificationState) {
+    ExtensionRangeOptions_VerificationState[ExtensionRangeOptions_VerificationState["DECLARATION"] = 0] = "DECLARATION";
+    ExtensionRangeOptions_VerificationState[ExtensionRangeOptions_VerificationState["UNVERIFIED"] = 1] = "UNVERIFIED";
+  })(ExtensionRangeOptions_VerificationState || (ExtensionRangeOptions_VerificationState = {}));
+  (function(FieldDescriptorProto_Type) {
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["DOUBLE"] = 1] = "DOUBLE";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["FLOAT"] = 2] = "FLOAT";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["INT64"] = 3] = "INT64";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["UINT64"] = 4] = "UINT64";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["INT32"] = 5] = "INT32";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["FIXED64"] = 6] = "FIXED64";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["FIXED32"] = 7] = "FIXED32";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["BOOL"] = 8] = "BOOL";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["STRING"] = 9] = "STRING";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["GROUP"] = 10] = "GROUP";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["MESSAGE"] = 11] = "MESSAGE";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["BYTES"] = 12] = "BYTES";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["UINT32"] = 13] = "UINT32";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["ENUM"] = 14] = "ENUM";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["SFIXED32"] = 15] = "SFIXED32";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["SFIXED64"] = 16] = "SFIXED64";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["SINT32"] = 17] = "SINT32";
+    FieldDescriptorProto_Type[FieldDescriptorProto_Type["SINT64"] = 18] = "SINT64";
+  })(FieldDescriptorProto_Type || (FieldDescriptorProto_Type = {}));
+  (function(FieldDescriptorProto_Label) {
+    FieldDescriptorProto_Label[FieldDescriptorProto_Label["OPTIONAL"] = 1] = "OPTIONAL";
+    FieldDescriptorProto_Label[FieldDescriptorProto_Label["REPEATED"] = 3] = "REPEATED";
+    FieldDescriptorProto_Label[FieldDescriptorProto_Label["REQUIRED"] = 2] = "REQUIRED";
+  })(FieldDescriptorProto_Label || (FieldDescriptorProto_Label = {}));
+  (function(FileOptions_OptimizeMode) {
+    FileOptions_OptimizeMode[FileOptions_OptimizeMode["SPEED"] = 1] = "SPEED";
+    FileOptions_OptimizeMode[FileOptions_OptimizeMode["CODE_SIZE"] = 2] = "CODE_SIZE";
+    FileOptions_OptimizeMode[FileOptions_OptimizeMode["LITE_RUNTIME"] = 3] = "LITE_RUNTIME";
+  })(FileOptions_OptimizeMode || (FileOptions_OptimizeMode = {}));
+  (function(FieldOptions_CType) {
+    FieldOptions_CType[FieldOptions_CType["STRING"] = 0] = "STRING";
+    FieldOptions_CType[FieldOptions_CType["CORD"] = 1] = "CORD";
+    FieldOptions_CType[FieldOptions_CType["STRING_PIECE"] = 2] = "STRING_PIECE";
+  })(FieldOptions_CType || (FieldOptions_CType = {}));
+  (function(FieldOptions_JSType) {
+    FieldOptions_JSType[FieldOptions_JSType["JS_NORMAL"] = 0] = "JS_NORMAL";
+    FieldOptions_JSType[FieldOptions_JSType["JS_STRING"] = 1] = "JS_STRING";
+    FieldOptions_JSType[FieldOptions_JSType["JS_NUMBER"] = 2] = "JS_NUMBER";
+  })(FieldOptions_JSType || (FieldOptions_JSType = {}));
+  (function(FieldOptions_OptionRetention) {
+    FieldOptions_OptionRetention[FieldOptions_OptionRetention["RETENTION_UNKNOWN"] = 0] = "RETENTION_UNKNOWN";
+    FieldOptions_OptionRetention[FieldOptions_OptionRetention["RETENTION_RUNTIME"] = 1] = "RETENTION_RUNTIME";
+    FieldOptions_OptionRetention[FieldOptions_OptionRetention["RETENTION_SOURCE"] = 2] = "RETENTION_SOURCE";
+  })(FieldOptions_OptionRetention || (FieldOptions_OptionRetention = {}));
+  (function(FieldOptions_OptionTargetType) {
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_UNKNOWN"] = 0] = "TARGET_TYPE_UNKNOWN";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_FILE"] = 1] = "TARGET_TYPE_FILE";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_EXTENSION_RANGE"] = 2] = "TARGET_TYPE_EXTENSION_RANGE";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_MESSAGE"] = 3] = "TARGET_TYPE_MESSAGE";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_FIELD"] = 4] = "TARGET_TYPE_FIELD";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_ONEOF"] = 5] = "TARGET_TYPE_ONEOF";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_ENUM"] = 6] = "TARGET_TYPE_ENUM";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_ENUM_ENTRY"] = 7] = "TARGET_TYPE_ENUM_ENTRY";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_SERVICE"] = 8] = "TARGET_TYPE_SERVICE";
+    FieldOptions_OptionTargetType[FieldOptions_OptionTargetType["TARGET_TYPE_METHOD"] = 9] = "TARGET_TYPE_METHOD";
+  })(FieldOptions_OptionTargetType || (FieldOptions_OptionTargetType = {}));
+  (function(MethodOptions_IdempotencyLevel) {
+    MethodOptions_IdempotencyLevel[MethodOptions_IdempotencyLevel["IDEMPOTENCY_UNKNOWN"] = 0] = "IDEMPOTENCY_UNKNOWN";
+    MethodOptions_IdempotencyLevel[MethodOptions_IdempotencyLevel["NO_SIDE_EFFECTS"] = 1] = "NO_SIDE_EFFECTS";
+    MethodOptions_IdempotencyLevel[MethodOptions_IdempotencyLevel["IDEMPOTENT"] = 2] = "IDEMPOTENT";
+  })(MethodOptions_IdempotencyLevel || (MethodOptions_IdempotencyLevel = {}));
+  (function(FeatureSet_VisibilityFeature_DefaultSymbolVisibility) {
+    FeatureSet_VisibilityFeature_DefaultSymbolVisibility[FeatureSet_VisibilityFeature_DefaultSymbolVisibility["DEFAULT_SYMBOL_VISIBILITY_UNKNOWN"] = 0] = "DEFAULT_SYMBOL_VISIBILITY_UNKNOWN";
+    FeatureSet_VisibilityFeature_DefaultSymbolVisibility[FeatureSet_VisibilityFeature_DefaultSymbolVisibility["EXPORT_ALL"] = 1] = "EXPORT_ALL";
+    FeatureSet_VisibilityFeature_DefaultSymbolVisibility[FeatureSet_VisibilityFeature_DefaultSymbolVisibility["EXPORT_TOP_LEVEL"] = 2] = "EXPORT_TOP_LEVEL";
+    FeatureSet_VisibilityFeature_DefaultSymbolVisibility[FeatureSet_VisibilityFeature_DefaultSymbolVisibility["LOCAL_ALL"] = 3] = "LOCAL_ALL";
+    FeatureSet_VisibilityFeature_DefaultSymbolVisibility[FeatureSet_VisibilityFeature_DefaultSymbolVisibility["STRICT"] = 4] = "STRICT";
+  })(FeatureSet_VisibilityFeature_DefaultSymbolVisibility || (FeatureSet_VisibilityFeature_DefaultSymbolVisibility = {}));
+  (function(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits) {
+    FeatureSet_ProtoLimitsFeature_EnforceProtoLimits[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits["PROTO_LIMITS_UNKNOWN"] = 0] = "PROTO_LIMITS_UNKNOWN";
+    FeatureSet_ProtoLimitsFeature_EnforceProtoLimits[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits["LEGACY_NO_EXPLICIT_LIMITS"] = 1] = "LEGACY_NO_EXPLICIT_LIMITS";
+    FeatureSet_ProtoLimitsFeature_EnforceProtoLimits[FeatureSet_ProtoLimitsFeature_EnforceProtoLimits["PROTO_LIMITS2026"] = 2] = "PROTO_LIMITS2026";
+  })(FeatureSet_ProtoLimitsFeature_EnforceProtoLimits || (FeatureSet_ProtoLimitsFeature_EnforceProtoLimits = {}));
+  (function(FeatureSet_FieldPresence) {
+    FeatureSet_FieldPresence[FeatureSet_FieldPresence["FIELD_PRESENCE_UNKNOWN"] = 0] = "FIELD_PRESENCE_UNKNOWN";
+    FeatureSet_FieldPresence[FeatureSet_FieldPresence["EXPLICIT"] = 1] = "EXPLICIT";
+    FeatureSet_FieldPresence[FeatureSet_FieldPresence["IMPLICIT"] = 2] = "IMPLICIT";
+    FeatureSet_FieldPresence[FeatureSet_FieldPresence["LEGACY_REQUIRED"] = 3] = "LEGACY_REQUIRED";
+  })(FeatureSet_FieldPresence || (FeatureSet_FieldPresence = {}));
+  (function(FeatureSet_EnumType) {
+    FeatureSet_EnumType[FeatureSet_EnumType["ENUM_TYPE_UNKNOWN"] = 0] = "ENUM_TYPE_UNKNOWN";
+    FeatureSet_EnumType[FeatureSet_EnumType["OPEN"] = 1] = "OPEN";
+    FeatureSet_EnumType[FeatureSet_EnumType["CLOSED"] = 2] = "CLOSED";
+  })(FeatureSet_EnumType || (FeatureSet_EnumType = {}));
+  (function(FeatureSet_RepeatedFieldEncoding) {
+    FeatureSet_RepeatedFieldEncoding[FeatureSet_RepeatedFieldEncoding["REPEATED_FIELD_ENCODING_UNKNOWN"] = 0] = "REPEATED_FIELD_ENCODING_UNKNOWN";
+    FeatureSet_RepeatedFieldEncoding[FeatureSet_RepeatedFieldEncoding["PACKED"] = 1] = "PACKED";
+    FeatureSet_RepeatedFieldEncoding[FeatureSet_RepeatedFieldEncoding["EXPANDED"] = 2] = "EXPANDED";
+  })(FeatureSet_RepeatedFieldEncoding || (FeatureSet_RepeatedFieldEncoding = {}));
+  (function(FeatureSet_Utf8Validation) {
+    FeatureSet_Utf8Validation[FeatureSet_Utf8Validation["UTF8_VALIDATION_UNKNOWN"] = 0] = "UTF8_VALIDATION_UNKNOWN";
+    FeatureSet_Utf8Validation[FeatureSet_Utf8Validation["VERIFY"] = 2] = "VERIFY";
+    FeatureSet_Utf8Validation[FeatureSet_Utf8Validation["NONE"] = 3] = "NONE";
+  })(FeatureSet_Utf8Validation || (FeatureSet_Utf8Validation = {}));
+  (function(FeatureSet_MessageEncoding) {
+    FeatureSet_MessageEncoding[FeatureSet_MessageEncoding["MESSAGE_ENCODING_UNKNOWN"] = 0] = "MESSAGE_ENCODING_UNKNOWN";
+    FeatureSet_MessageEncoding[FeatureSet_MessageEncoding["LENGTH_PREFIXED"] = 1] = "LENGTH_PREFIXED";
+    FeatureSet_MessageEncoding[FeatureSet_MessageEncoding["DELIMITED"] = 2] = "DELIMITED";
+  })(FeatureSet_MessageEncoding || (FeatureSet_MessageEncoding = {}));
+  (function(FeatureSet_JsonFormat) {
+    FeatureSet_JsonFormat[FeatureSet_JsonFormat["JSON_FORMAT_UNKNOWN"] = 0] = "JSON_FORMAT_UNKNOWN";
+    FeatureSet_JsonFormat[FeatureSet_JsonFormat["ALLOW"] = 1] = "ALLOW";
+    FeatureSet_JsonFormat[FeatureSet_JsonFormat["LEGACY_BEST_EFFORT"] = 2] = "LEGACY_BEST_EFFORT";
+  })(FeatureSet_JsonFormat || (FeatureSet_JsonFormat = {}));
+  (function(FeatureSet_EnforceNamingStyle) {
+    FeatureSet_EnforceNamingStyle[FeatureSet_EnforceNamingStyle["ENFORCE_NAMING_STYLE_UNKNOWN"] = 0] = "ENFORCE_NAMING_STYLE_UNKNOWN";
+    FeatureSet_EnforceNamingStyle[FeatureSet_EnforceNamingStyle["STYLE2024"] = 1] = "STYLE2024";
+    FeatureSet_EnforceNamingStyle[FeatureSet_EnforceNamingStyle["STYLE_LEGACY"] = 2] = "STYLE_LEGACY";
+    FeatureSet_EnforceNamingStyle[FeatureSet_EnforceNamingStyle["STYLE2026"] = 3] = "STYLE2026";
+  })(FeatureSet_EnforceNamingStyle || (FeatureSet_EnforceNamingStyle = {}));
+  (function(GeneratedCodeInfo_Annotation_Semantic) {
+    GeneratedCodeInfo_Annotation_Semantic[GeneratedCodeInfo_Annotation_Semantic["NONE"] = 0] = "NONE";
+    GeneratedCodeInfo_Annotation_Semantic[GeneratedCodeInfo_Annotation_Semantic["SET"] = 1] = "SET";
+    GeneratedCodeInfo_Annotation_Semantic[GeneratedCodeInfo_Annotation_Semantic["ALIAS"] = 2] = "ALIAS";
+  })(GeneratedCodeInfo_Annotation_Semantic || (GeneratedCodeInfo_Annotation_Semantic = {}));
+  (function(Edition) {
+    Edition[Edition["EDITION_UNKNOWN"] = 0] = "EDITION_UNKNOWN";
+    Edition[Edition["EDITION_LEGACY"] = 900] = "EDITION_LEGACY";
+    Edition[Edition["EDITION_PROTO2"] = 998] = "EDITION_PROTO2";
+    Edition[Edition["EDITION_PROTO3"] = 999] = "EDITION_PROTO3";
+    Edition[Edition["EDITION_2023"] = 1000] = "EDITION_2023";
+    Edition[Edition["EDITION_2024"] = 1001] = "EDITION_2024";
+    Edition[Edition["EDITION_2026"] = 1002] = "EDITION_2026";
+    Edition[Edition["EDITION_UNSTABLE"] = 9999] = "EDITION_UNSTABLE";
+    Edition[Edition["EDITION_1_TEST_ONLY"] = 1] = "EDITION_1_TEST_ONLY";
+    Edition[Edition["EDITION_2_TEST_ONLY"] = 2] = "EDITION_2_TEST_ONLY";
+    Edition[Edition["EDITION_99997_TEST_ONLY"] = 99997] = "EDITION_99997_TEST_ONLY";
+    Edition[Edition["EDITION_99998_TEST_ONLY"] = 99998] = "EDITION_99998_TEST_ONLY";
+    Edition[Edition["EDITION_99999_TEST_ONLY"] = 99999] = "EDITION_99999_TEST_ONLY";
+    Edition[Edition["EDITION_MAX"] = 2147483647] = "EDITION_MAX";
+  })(Edition || (Edition = {}));
+  (function(SymbolVisibility) {
+    SymbolVisibility[SymbolVisibility["VISIBILITY_UNSET"] = 0] = "VISIBILITY_UNSET";
+    SymbolVisibility[SymbolVisibility["VISIBILITY_LOCAL"] = 1] = "VISIBILITY_LOCAL";
+    SymbolVisibility[SymbolVisibility["VISIBILITY_EXPORT"] = 2] = "VISIBILITY_EXPORT";
+  })(SymbolVisibility || (SymbolVisibility = {}));
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/from-binary.js
+function makeReadContext(options) {
+  return Object.assign(Object.assign({ readUnknownFields: true, recursionLimit: 100 }, options), { depth: 0 });
+}
+function fromBinary(schema, bytes, options) {
+  const message = create(schema);
+  compiledReader(schema).read(message, new BinaryReader(bytes), makeReadContext(options), bytes.byteLength);
+  return message;
+}
+function compiledReader(desc) {
+  let compiled = compiledReaders.get(desc);
+  if (compiled === undefined) {
+    compiled = compileMessage(desc);
+  }
+  return compiled;
+}
+function compileMessage(desc) {
+  const descString = String(desc);
+  const fieldReaders = new Map;
+  const compiled = {
+    read: compileMessageReader(descString, fieldReaders),
+    readGroup: compileGroupReader(descString, fieldReaders)
+  };
+  compiledReaders.set(desc, compiled);
+  for (const field of desc.fields) {
+    fieldReaders.set(field.number, compileFieldReader(field));
+  }
+  return compiled;
+}
+function compileMessageReader(descString, fieldReaders) {
+  return (message, reader, ctx, length) => {
+    var _a;
+    if (++ctx.depth > ctx.recursionLimit) {
+      throw new Error(`cannot decode ${descString} from binary: maximum recursion depth of ${ctx.recursionLimit} reached`);
+    }
+    const end = reader.pos + length;
+    const unknownFields = (_a = message.$unknown) !== null && _a !== undefined ? _a : [];
+    while (reader.pos < end) {
+      const [fieldNo, wireType] = reader.tag();
+      const fieldReader = fieldReaders.get(fieldNo);
+      if (fieldReader === undefined) {
+        const data = reader.skip(wireType, fieldNo, ctx.recursionLimit - ctx.depth);
+        if (ctx.readUnknownFields) {
+          unknownFields.push({ no: fieldNo, wireType, data });
+        }
+        continue;
+      }
+      fieldReader(message, reader, ctx, wireType);
+    }
+    if (unknownFields.length > 0) {
+      message.$unknown = unknownFields;
+    }
+    ctx.depth--;
+  };
+}
+function compileGroupReader(descString, fieldReaders) {
+  return (message, reader, ctx, fieldNo) => {
+    var _a;
+    if (++ctx.depth > ctx.recursionLimit) {
+      throw new Error(`cannot decode ${descString} from binary: maximum recursion depth of ${ctx.recursionLimit} reached`);
+    }
+    let recordFieldNo;
+    let wireType;
+    const unknownFields = (_a = message.$unknown) !== null && _a !== undefined ? _a : [];
+    while (reader.pos < reader.len) {
+      [recordFieldNo, wireType] = reader.tag();
+      if (wireType == WireType.EndGroup) {
+        break;
+      }
+      const fieldReader = fieldReaders.get(recordFieldNo);
+      if (fieldReader === undefined) {
+        const data = reader.skip(wireType, recordFieldNo, ctx.recursionLimit - ctx.depth);
+        if (ctx.readUnknownFields) {
+          unknownFields.push({ no: recordFieldNo, wireType, data });
+        }
+        continue;
+      }
+      fieldReader(message, reader, ctx, wireType);
+    }
+    if (wireType != WireType.EndGroup || recordFieldNo !== fieldNo) {
+      throw new Error("invalid end group tag");
+    }
+    if (unknownFields.length > 0) {
+      message.$unknown = unknownFields;
+    }
+    ctx.depth--;
+  };
+}
+function compileFieldReader(field) {
+  switch (field.fieldKind) {
+    case "scalar":
+      return compileScalarFieldReader(field);
+    case "enum":
+      return compileEnumFieldReader(field);
+    case "message":
+      return compileMessageFieldReader(field);
+    case "list":
+      return compileListFieldReader(field);
+    case "map":
+      return compileMapFieldReader(field);
+  }
+}
+function compileScalarFieldReader(field) {
+  const readScalar = compileScalarReader(field.scalar, field.utf8Validation, field.longAsString);
+  const localName = field.localName;
+  if (field.oneof) {
+    const oneofLocalName = field.oneof.localName;
+    return (message, reader) => {
+      message[oneofLocalName] = {
+        case: localName,
+        value: readScalar(reader)
+      };
+    };
+  }
+  return (message, reader) => {
+    message[localName] = readScalar(reader);
+  };
+}
+function compileEnumFieldReader(field) {
+  var _a;
+  const localName = field.localName;
+  const oneofLocalName = (_a = field.oneof) === null || _a === undefined ? undefined : _a.localName;
+  if (field.enum.open) {
+    if (oneofLocalName !== undefined) {
+      return (message, reader) => {
+        message[oneofLocalName] = { case: localName, value: reader.int32() };
+      };
+    }
+    return (message, reader) => {
+      message[localName] = reader.int32();
+    };
+  }
+  const values = field.enum.values;
+  const fieldNo = field.number;
+  return (message, reader, ctx, wireType) => {
+    var _a;
+    const val = reader.int32();
+    if (values.some((v) => v.number === val)) {
+      if (oneofLocalName !== undefined) {
+        message[oneofLocalName] = { case: localName, value: val };
+      } else {
+        message[localName] = val;
+      }
+    } else if (ctx.readUnknownFields) {
+      const bytes = [];
+      varint32write(val, bytes);
+      const unknownFields = (_a = message.$unknown) !== null && _a !== undefined ? _a : [];
+      unknownFields.push({
+        no: fieldNo,
+        wireType,
+        data: new Uint8Array(bytes)
+      });
+      message.$unknown = unknownFields;
+    }
+  };
+}
+function compileMessageFieldReader(field) {
+  const localName = field.localName;
+  const { toMessage, toLocal } = localMessageMapper(field);
+  const readChild = compileChildReader(field);
+  if (field.oneof) {
+    const oneofLocalName = field.oneof.localName;
+    return (message, reader, ctx) => {
+      const oneof = message[oneofLocalName];
+      const child = toMessage(oneof.case === localName ? oneof.value : undefined);
+      readChild(child, reader, ctx);
+      message[oneofLocalName] = { case: localName, value: toLocal(child) };
+    };
+  }
+  return (message, reader, ctx) => {
+    const child = toMessage(message[localName]);
+    readChild(child, reader, ctx);
+    message[localName] = toLocal(child);
+  };
+}
+function compileChildReader(field) {
+  const compiledChild = compiledReader(field.message);
+  if (field.delimitedEncoding) {
+    const fieldNo = field.number;
+    return (child, reader, ctx) => compiledChild.readGroup(child, reader, ctx, fieldNo);
+  }
+  return (child, reader, ctx) => compiledChild.read(child, reader, ctx, reader.uint32());
+}
+function compileListFieldReader(field) {
+  const localName = field.localName;
+  if (field.listKind == "message") {
+    const { toMessage, toLocal } = localMessageMapper(field);
+    const readChild = compileChildReader(field);
+    return (message, reader, ctx) => {
+      const child = toMessage(undefined);
+      readChild(child, reader, ctx);
+      message[localName].push(toLocal(child));
+    };
+  }
+  const scalarType = field.listKind == "enum" ? ScalarType.INT32 : field.scalar;
+  const longAsString = field.listKind == "scalar" ? field.longAsString : false;
+  const readScalar = compileScalarReader(scalarType, field.utf8Validation, longAsString);
+  const packedPossible = scalarType != ScalarType.STRING && scalarType != ScalarType.BYTES;
+  return (message, reader, ctx, wireType) => {
+    const items = message[localName];
+    if (wireType == WireType.LengthDelimited && packedPossible) {
+      const end = reader.uint32() + reader.pos;
+      while (reader.pos < end) {
+        items.push(readScalar(reader));
+      }
+    } else {
+      items.push(readScalar(reader));
+    }
+  };
+}
+function compileMapFieldReader(field) {
+  const localName = field.localName;
+  const readKey = compileScalarReader(field.mapKey, field.utf8Validation, false);
+  const keyZero = scalarZeroValue(field.mapKey, false);
+  let readValue;
+  let valueDefault;
+  switch (field.mapKind) {
+    case "scalar": {
+      const scalar = field.scalar;
+      const readScalar = compileScalarReader(scalar, field.utf8Validation, false);
+      readValue = (reader) => readScalar(reader);
+      if (scalar == ScalarType.BYTES) {
+        valueDefault = () => new Uint8Array(0);
+      } else {
+        const zero = scalarZeroValue(scalar, false);
+        valueDefault = () => zero;
+      }
+      break;
+    }
+    case "enum": {
+      const zero = field.enum.values[0].number;
+      readValue = (reader) => reader.int32();
+      valueDefault = () => zero;
+      break;
+    }
+    case "message": {
+      const { toMessage, toLocal } = localMessageMapper(field);
+      const readChild = compiledReader(field.message).read;
+      readValue = (reader, ctx, existing) => {
+        const child = toMessage(existing);
+        readChild(child, reader, ctx, reader.uint32());
+        return toLocal(child);
+      };
+      valueDefault = () => toLocal(toMessage(undefined));
+      break;
+    }
+  }
+  return (message, reader, ctx) => {
+    const record = message[localName];
+    let key;
+    let val;
+    const len = reader.uint32();
+    const end = reader.pos + len;
+    while (reader.pos < end) {
+      const [fieldNo] = reader.tag();
+      switch (fieldNo) {
+        case 1:
+          key = readKey(reader);
+          break;
+        case 2:
+          val = readValue(reader, ctx, val);
+          break;
+      }
+    }
+    if (key === undefined) {
+      key = keyZero;
+    }
+    if (val === undefined) {
+      val = valueDefault();
+    }
+    setOwn(record, key, val);
+  };
+}
+function compileScalarReader(type, utf8Validation, longAsString) {
+  switch (type) {
+    case ScalarType.STRING:
+      return (reader) => reader.string(utf8Validation);
+    case ScalarType.BOOL:
+      return (reader) => reader.bool();
+    case ScalarType.DOUBLE:
+      return (reader) => reader.double();
+    case ScalarType.FLOAT:
+      return (reader) => reader.float();
+    case ScalarType.INT32:
+      return (reader) => reader.int32();
+    case ScalarType.INT64:
+      if (longAsString) {
+        return (reader) => String(reader.int64());
+      }
+      return (reader) => reader.int64();
+    case ScalarType.UINT64:
+      if (longAsString) {
+        return (reader) => String(reader.uint64());
+      }
+      return (reader) => reader.uint64();
+    case ScalarType.FIXED64:
+      if (longAsString) {
+        return (reader) => String(reader.fixed64());
+      }
+      return (reader) => reader.fixed64();
+    case ScalarType.BYTES:
+      return (reader) => reader.bytes();
+    case ScalarType.FIXED32:
+      return (reader) => reader.fixed32();
+    case ScalarType.SFIXED32:
+      return (reader) => reader.sfixed32();
+    case ScalarType.SFIXED64:
+      if (longAsString) {
+        return (reader) => String(reader.sfixed64());
+      }
+      return (reader) => reader.sfixed64();
+    case ScalarType.SINT64:
+      if (longAsString) {
+        return (reader) => String(reader.sint64());
+      }
+      return (reader) => reader.sint64();
+    case ScalarType.UINT32:
+      return (reader) => reader.uint32();
+    case ScalarType.SINT32:
+      return (reader) => reader.sint32();
+  }
+}
+var compiledReaders;
+var init_from_binary = __esm(() => {
+  init_descriptors();
+  init_scalar();
+  init_unsafe();
+  init_message();
+  init_create();
+  init_binary_encoding();
+  compiledReaders = new WeakMap;
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/file.js
+function fileDesc(b64, imports) {
+  var _a;
+  const root = fromBinary(FileDescriptorProtoSchema, base64Decode(b64));
+  root.messageType.forEach(restoreJsonNames);
+  root.dependency = (_a = imports === null || imports === undefined ? undefined : imports.map((f) => f.proto.name)) !== null && _a !== undefined ? _a : [];
+  const reg = createFileRegistry(root, (protoFileName) => imports === null || imports === undefined ? undefined : imports.find((f) => f.proto.name === protoFileName));
+  return reg.getFile(root.name);
+}
+var init_file = __esm(() => {
+  init_base64_encoding();
+  init_descriptor_pb();
+  init_registry();
+  init_restore_json_names();
+  init_from_binary();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/to-binary.js
+function makeWriteOptions(options) {
+  return options ? Object.assign(Object.assign({}, writeDefaults), options) : writeDefaults;
+}
+function toBinary(schema, message, options) {
+  const writer = new BinaryWriter;
+  compiledWriter(schema)(writer, makeWriteOptions(options), message);
+  return writer.finish();
+}
+function compiledWriter(desc) {
+  let compiled = compiledWriters.get(desc);
+  if (compiled === undefined) {
+    compiled = compileMessage2(desc);
+  }
+  return compiled;
+}
+function compileMessage2(desc) {
+  const typeName = desc.typeName;
+  const sortedFields = desc.fields.concat().sort((a, b) => a.number - b.number);
+  const foreignField = sortedFields[0];
+  const fieldWriters = [];
+  const compiled = (writer, opts, message) => {
+    if (message.$typeName !== typeName && foreignField !== undefined) {
+      throw new FieldError(foreignField, `cannot use ${foreignField} with message ${message.$typeName}`, "ForeignFieldError");
+    }
+    for (let i = 0;i < fieldWriters.length; i++) {
+      fieldWriters[i](writer, opts, message);
+    }
+    const unknown = message.$unknown;
+    if (unknown !== undefined && opts.writeUnknownFields) {
+      for (let i = 0;i < unknown.length; i++) {
+        const { no, wireType, data } = unknown[i];
+        writer.tag(no, wireType).raw(data);
+      }
+    }
+  };
+  compiledWriters.set(desc, compiled);
+  for (const field of sortedFields) {
+    fieldWriters.push(compileField(field));
+  }
+  return compiled;
+}
+function compileField(field) {
+  switch (field.fieldKind) {
+    case "message":
+    case "scalar":
+    case "enum":
+      return compileSingularField(field);
+    case "list":
+      return compileListField(field);
+    case "map":
+      return compileMapField(field);
+  }
+}
+function compileSingularField(field) {
+  const writeValue = compileSingularValue(field);
+  const localName = field.localName;
+  if (field.oneof) {
+    const oneofLocalName = field.oneof.localName;
+    return (writer, opts, message) => {
+      const oneof = message[oneofLocalName];
+      if (oneof.case === localName) {
+        writeValue(writer, opts, oneof.value);
+      }
+    };
+  }
+  if (field.presence != IMPLICIT3) {
+    const requiredError = field.presence == LEGACY_REQUIRED2 ? `cannot encode ${field} to binary: required field not set` : undefined;
+    return (writer, opts, message) => {
+      const value = message[localName];
+      if (value !== undefined && Object.prototype.hasOwnProperty.call(message, localName)) {
+        writeValue(writer, opts, value);
+      } else if (requiredError !== undefined) {
+        throw new Error(requiredError);
+      }
+    };
+  }
+  if (field.fieldKind == "enum") {
+    const zero = field.enum.values[0].number;
+    return (writer, opts, message) => {
+      const value = message[localName];
+      if (value !== zero) {
+        writeValue(writer, opts, value);
+      }
+    };
+  }
+  switch (field.scalar) {
+    case ScalarType.BOOL:
+      return (writer, opts, message) => {
+        const value = message[localName];
+        if (value !== false) {
+          writeValue(writer, opts, value);
+        }
+      };
+    case ScalarType.STRING:
+      return (writer, opts, message) => {
+        const value = message[localName];
+        if (value !== "") {
+          writeValue(writer, opts, value);
+        }
+      };
+    case ScalarType.BYTES:
+      return (writer, opts, message) => {
+        const value = message[localName];
+        if (!(value instanceof Uint8Array) || value.byteLength > 0) {
+          writeValue(writer, opts, value);
+        }
+      };
+    case ScalarType.DOUBLE:
+    case ScalarType.FLOAT:
+      return (writer, opts, message) => {
+        const value = message[localName];
+        if (!Object.is(value, 0)) {
+          writeValue(writer, opts, value);
+        }
+      };
+    default:
+      return (writer, opts, message) => {
+        const value = message[localName];
+        if (value != 0) {
+          writeValue(writer, opts, value);
+        }
+      };
+  }
+}
+function compileSingularValue(field) {
+  switch (field.fieldKind) {
+    case "message": {
+      const { toMessage } = localMessageMapper(field);
+      const writeChild = compileChildWriter(field);
+      return (writer, opts, value) => {
+        writeChild(writer, opts, toMessage(value));
+      };
+    }
+    case "scalar":
+    case "enum": {
+      const scalarType = field.fieldKind == "enum" ? ScalarType.INT32 : field.scalar;
+      const fieldNo = field.number;
+      const wireType = writeTypeOfScalar(scalarType);
+      const writeScalar = compileScalarValue(scalarType, field.parent.typeName, field.name);
+      return (writer, opts, value) => {
+        writer.tag(fieldNo, wireType);
+        writeScalar(writer, value);
+      };
+    }
+  }
+}
+function compileListField(field) {
+  const localName = field.localName;
+  const fieldNo = field.number;
+  switch (field.listKind) {
+    case "message": {
+      const { toMessage } = localMessageMapper(field);
+      const writeChild = compileChildWriter(field);
+      return (writer, opts, message) => {
+        const items = message[localName];
+        for (let i = 0;i < items.length; i++) {
+          writeChild(writer, opts, toMessage(items[i]));
+        }
+      };
+    }
+    case "scalar":
+    case "enum": {
+      const scalarType = field.listKind == "enum" ? ScalarType.INT32 : field.scalar;
+      const writeScalar = compileScalarValue(scalarType, field.parent.typeName, field.name);
+      if (field.packed) {
+        return (writer, opts, message) => {
+          const items = message[localName];
+          if (items.length == 0) {
+            return;
+          }
+          writer.tag(fieldNo, WireType.LengthDelimited).fork();
+          for (let i = 0;i < items.length; i++) {
+            writeScalar(writer, items[i]);
+          }
+          writer.join();
+        };
+      }
+      const wireType = writeTypeOfScalar(scalarType);
+      return (writer, opts, message) => {
+        const items = message[localName];
+        for (let i = 0;i < items.length; i++) {
+          writer.tag(fieldNo, wireType);
+          writeScalar(writer, items[i]);
+        }
+      };
+    }
+  }
+}
+function compileMapField(field) {
+  const localName = field.localName;
+  const fieldNo = field.number;
+  const writeKey = compileMapKey(field);
+  if (field.mapKind == "message") {
+    const { toMessage } = localMessageMapper(field);
+    const writeMessage = compiledWriter(field.message);
+    return (writer, opts, message) => {
+      const record = message[localName];
+      const keys = Object.keys(record);
+      for (let i = 0;i < keys.length; i++) {
+        const key = keys[i];
+        writer.tag(fieldNo, WireType.LengthDelimited).fork();
+        writeKey(writer, key);
+        writer.tag(2, WireType.LengthDelimited).fork();
+        writeMessage(writer, opts, toMessage(record[key]));
+        writer.join();
+        writer.join();
+      }
+    };
+  }
+  const scalarType = field.mapKind == "enum" ? ScalarType.INT32 : field.scalar;
+  const valueWireType = writeTypeOfScalar(scalarType);
+  const writeScalar = compileScalarValue(scalarType, field.parent.typeName, field.name);
+  return (writer, opts, message) => {
+    const record = message[localName];
+    const keys = Object.keys(record);
+    for (let i = 0;i < keys.length; i++) {
+      const key = keys[i];
+      writer.tag(fieldNo, WireType.LengthDelimited).fork();
+      writeKey(writer, key);
+      writer.tag(2, valueWireType);
+      writeScalar(writer, record[key]);
+      writer.join();
+    }
+  };
+}
+function compileMapKey(field) {
+  const wireType = writeTypeOfScalar(field.mapKey);
+  const writeScalar = compileScalarValue(field.mapKey, field.parent.typeName, field.name);
+  const convertKey = compileMapKeyConverter(field.mapKey);
+  return (writer, key) => {
+    writer.tag(1, wireType);
+    writeScalar(writer, convertKey(key));
+  };
+}
+function compileMapKeyConverter(type) {
+  switch (type) {
+    case ScalarType.STRING:
+      return (key) => key;
+    case ScalarType.BOOL:
+      return (key) => key === "true" ? true : key === "false" ? false : key;
+    case ScalarType.UINT64:
+    case ScalarType.FIXED64:
+      return (key) => {
+        try {
+          return protoInt64.uParse(key);
+        } catch (_a) {
+          return key;
+        }
+      };
+    case ScalarType.INT64:
+    case ScalarType.SFIXED64:
+    case ScalarType.SINT64:
+      return (key) => {
+        try {
+          return protoInt64.parse(key);
+        } catch (_a) {
+          return key;
+        }
+      };
+    default:
+      return (key) => {
+        const n = Number.parseInt(key);
+        return Number.isFinite(n) ? n : key;
+      };
+  }
+}
+function compileScalarValue(type, messageName, fieldName) {
+  const writeScalar = compileScalarWrite(type);
+  return (writer, value) => {
+    try {
+      writeScalar(writer, value);
+    } catch (e) {
+      if (e instanceof Error) {
+        throw new Error(`cannot encode field ${messageName}.${fieldName} to binary: ${e.message}`);
+      }
+      throw e;
+    }
+  };
+}
+function compileScalarWrite(type) {
+  switch (type) {
+    case ScalarType.STRING:
+      return (writer, value) => writer.string(value);
+    case ScalarType.BOOL:
+      return (writer, value) => writer.bool(value);
+    case ScalarType.DOUBLE:
+      return (writer, value) => writer.double(value);
+    case ScalarType.FLOAT:
+      return (writer, value) => writer.float(value);
+    case ScalarType.INT32:
+      return (writer, value) => writer.int32(value);
+    case ScalarType.INT64:
+      return (writer, value) => writer.int64(value);
+    case ScalarType.UINT64:
+      return (writer, value) => writer.uint64(value);
+    case ScalarType.FIXED64:
+      return (writer, value) => writer.fixed64(value);
+    case ScalarType.BYTES:
+      return (writer, value) => writer.bytes(value);
+    case ScalarType.FIXED32:
+      return (writer, value) => writer.fixed32(value);
+    case ScalarType.SFIXED32:
+      return (writer, value) => writer.sfixed32(value);
+    case ScalarType.SFIXED64:
+      return (writer, value) => writer.sfixed64(value);
+    case ScalarType.SINT64:
+      return (writer, value) => writer.sint64(value);
+    case ScalarType.UINT32:
+      return (writer, value) => writer.uint32(value);
+    case ScalarType.SINT32:
+      return (writer, value) => writer.sint32(value);
+  }
+}
+function compileChildWriter(field) {
+  const fieldNo = field.number;
+  const writeMessage = compiledWriter(field.message);
+  if (field.delimitedEncoding) {
+    return (writer, opts, child) => {
+      writer.tag(fieldNo, WireType.StartGroup);
+      writeMessage(writer, opts, child);
+      writer.tag(fieldNo, WireType.EndGroup);
+    };
+  }
+  return (writer, opts, child) => {
+    writer.tag(fieldNo, WireType.LengthDelimited).fork();
+    writeMessage(writer, opts, child);
+    writer.join();
+  };
+}
+function writeTypeOfScalar(type) {
+  switch (type) {
+    case ScalarType.BYTES:
+    case ScalarType.STRING:
+      return WireType.LengthDelimited;
+    case ScalarType.DOUBLE:
+    case ScalarType.FIXED64:
+    case ScalarType.SFIXED64:
+      return WireType.Bit64;
+    case ScalarType.FIXED32:
+    case ScalarType.SFIXED32:
+    case ScalarType.FLOAT:
+      return WireType.Bit32;
+    default:
+      return WireType.Varint;
+  }
+}
+var IMPLICIT3 = 2, LEGACY_REQUIRED2 = 3, writeDefaults, compiledWriters;
+var init_to_binary = __esm(() => {
+  init_binary_encoding();
+  init_descriptors();
+  init_error();
+  init_message();
+  init_proto_int64();
+  writeDefaults = {
+    writeUnknownFields: true
+  };
+  compiledWriters = new WeakMap;
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/equals.js
+var init_equals = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/fields.js
+var init_fields = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/to-json.js
+var compiledWriters2;
+var init_to_json = __esm(() => {
+  compiledWriters2 = new WeakMap;
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/from-json.js
+var compiledReaders2, tokenIgnoredUnknownEnum;
+var init_from_json = __esm(() => {
+  compiledReaders2 = new WeakMap;
+  tokenIgnoredUnknownEnum = Symbol();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/merge.js
+var init_merge3 = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/index.js
+var init_esm = __esm(() => {
+  init_to_binary();
+  init_from_binary();
+  init_types7();
+  init_create();
+  init_clone();
+  init_descriptors();
+  init_equals();
+  init_fields();
+  init_registry();
+  init_to_json();
+  init_from_json();
+  init_merge3();
+  init_proto_int64();
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/embed.js
+var init_embed = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/symbols.js
+var packageName = "@bufbuild/protobuf", legacyWktBarrel, wktPublicImportPaths, symbols;
+var init_symbols = __esm(() => {
+  legacyWktBarrel = packageName + "/wkt";
+  wktPublicImportPaths = {
+    "google/protobuf/compiler/plugin.proto": legacyWktBarrel,
+    "google/protobuf/any.proto": legacyWktBarrel,
+    "google/protobuf/api.proto": packageName + "/wkt/google/protobuf/api_pb.js",
+    "google/protobuf/c_sharp_features.proto": packageName + "/wkt/google/protobuf/c_sharp_features_pb.js",
+    "google/protobuf/cpp_features.proto": packageName + "/wkt/google/protobuf/cpp_features_pb.js",
+    "google/protobuf/cpp_file_options.proto": packageName + "/wkt/google/protobuf/cpp_file_options_pb.js",
+    "google/protobuf/cpp_options.proto": packageName + "/wkt/google/protobuf/cpp_options_pb.js",
+    "google/protobuf/descriptor.proto": legacyWktBarrel,
+    "google/protobuf/duration.proto": legacyWktBarrel,
+    "google/protobuf/empty.proto": legacyWktBarrel,
+    "google/protobuf/field_mask.proto": legacyWktBarrel,
+    "google/protobuf/go_features.proto": packageName + "/wkt/google/protobuf/go_features_pb.js",
+    "google/protobuf/java_features.proto": packageName + "/wkt/google/protobuf/java_features_pb.js",
+    "google/protobuf/json_enumvalue_options.proto": packageName + "/wkt/google/protobuf/json_enumvalue_options_pb.js",
+    "google/protobuf/json_options.proto": packageName + "/wkt/google/protobuf/json_options_pb.js",
+    "google/protobuf/source_context.proto": packageName + "/wkt/google/protobuf/source_context_pb.js",
+    "google/protobuf/struct.proto": legacyWktBarrel,
+    "google/protobuf/timestamp.proto": legacyWktBarrel,
+    "google/protobuf/type.proto": packageName + "/wkt/google/protobuf/type_pb.js",
+    "google/protobuf/wrappers.proto": legacyWktBarrel
+  };
+  symbols = {
+    isMessage: { typeOnly: false, bootstrapWktFrom: "../is-message.js", from: packageName },
+    Message: { typeOnly: true, bootstrapWktFrom: "../types.js", from: packageName },
+    create: { typeOnly: false, bootstrapWktFrom: "../create.js", from: packageName },
+    fromJson: { typeOnly: false, bootstrapWktFrom: "../from-json.js", from: packageName },
+    fromJsonString: { typeOnly: false, bootstrapWktFrom: "../from-json.js", from: packageName },
+    fromBinary: { typeOnly: false, bootstrapWktFrom: "../from-binary.js", from: packageName },
+    toBinary: { typeOnly: false, bootstrapWktFrom: "../to-binary.js", from: packageName },
+    toJson: { typeOnly: false, bootstrapWktFrom: "../to-json.js", from: packageName },
+    toJsonString: { typeOnly: false, bootstrapWktFrom: "../to-json.js", from: packageName },
+    protoInt64: { typeOnly: false, bootstrapWktFrom: "../proto-int64.js", from: packageName },
+    JsonValue: { typeOnly: true, bootstrapWktFrom: "../json-value.js", from: packageName },
+    JsonObject: { typeOnly: true, bootstrapWktFrom: "../json-value.js", from: packageName },
+    UnknownEnum: { typeOnly: true, bootstrapWktFrom: "../types.js", from: packageName },
+    codegen: {
+      boot: { typeOnly: false, bootstrapWktFrom: "../codegenv2/boot.js", from: packageName + "/codegenv2" },
+      fileDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/file.js", from: packageName + "/codegenv2" },
+      enumDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+      extDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/extension.js", from: packageName + "/codegenv2" },
+      messageDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/message.js", from: packageName + "/codegenv2" },
+      serviceDesc: { typeOnly: false, bootstrapWktFrom: "../codegenv2/service.js", from: packageName + "/codegenv2" },
+      tsEnum: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+      objEnum: { typeOnly: false, bootstrapWktFrom: "../codegenv2/enum.js", from: packageName + "/codegenv2" },
+      GenFile: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+      GenEnum: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+      GenExtension: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+      GenMessage: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" },
+      GenService: { typeOnly: true, bootstrapWktFrom: "../codegenv2/types.js", from: packageName + "/codegenv2" }
+    }
+  };
+});
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/scalar.js
+var init_scalar2 = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/types.js
+var init_types8 = () => {};
+
+// node_modules/.bun/@bufbuild+protobuf@2.16.0/node_modules/@bufbuild/protobuf/dist/esm/codegenv2/index.js
+var init_codegenv2 = __esm(() => {
+  init_boot();
+  init_embed();
+  init_file();
+  init_symbols();
+  init_scalar2();
+  init_types8();
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/common/v1/common_pb.ts
+var file_opentelemetry_proto_common_v1_common, AnyValueSchema, KeyValueSchema, InstrumentationScopeSchema;
+var init_common_pb = __esm(() => {
+  init_codegenv2();
+  file_opentelemetry_proto_common_v1_common = /* @__PURE__ */ fileDesc("CipvcGVudGVsZW1ldHJ5L3Byb3RvL2NvbW1vbi92MS9jb21tb24ucHJvdG8SHW9wZW50ZWxlbWV0cnkucHJvdG8uY29tbW9uLnYxIowCCghBbnlWYWx1ZRIWCgxzdHJpbmdfdmFsdWUYASABKAlIABIUCgpib29sX3ZhbHVlGAIgASgISAASEwoJaW50X3ZhbHVlGAMgASgDSAASFgoMZG91YmxlX3ZhbHVlGAQgASgBSAASQAoLYXJyYXlfdmFsdWUYBSABKAsyKS5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbW1vbi52MS5BcnJheVZhbHVlSAASQwoMa3ZsaXN0X3ZhbHVlGAYgASgLMisub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuS2V5VmFsdWVMaXN0SAASFQoLYnl0ZXNfdmFsdWUYByABKAxIAEIHCgV2YWx1ZSJFCgpBcnJheVZhbHVlEjcKBnZhbHVlcxgBIAMoCzInLm9wZW50ZWxlbWV0cnkucHJvdG8uY29tbW9uLnYxLkFueVZhbHVlIkcKDEtleVZhbHVlTGlzdBI3CgZ2YWx1ZXMYASADKAsyJy5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbW1vbi52MS5LZXlWYWx1ZSJPCghLZXlWYWx1ZRILCgNrZXkYASABKAkSNgoFdmFsdWUYAiABKAsyJy5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbW1vbi52MS5BbnlWYWx1ZSKUAQoUSW5zdHJ1bWVudGF0aW9uU2NvcGUSDAoEbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEjsKCmF0dHJpYnV0ZXMYAyADKAsyJy5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbW1vbi52MS5LZXlWYWx1ZRIgChhkcm9wcGVkX2F0dHJpYnV0ZXNfY291bnQYBCABKA0iWAoJRW50aXR5UmVmEhIKCnNjaGVtYV91cmwYASABKAkSDAoEdHlwZRgCIAEoCRIPCgdpZF9rZXlzGAMgAygJEhgKEGRlc2NyaXB0aW9uX2tleXMYBCADKAlCewogaW8ub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjFCC0NvbW1vblByb3RvUAFaKGdvLm9wZW50ZWxlbWV0cnkuaW8vcHJvdG8vb3RscC9jb21tb24vdjGqAh1PcGVuVGVsZW1ldHJ5LlByb3RvLkNvbW1vbi5WMWIGcHJvdG8z");
+  AnyValueSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_common_v1_common, 0);
+  KeyValueSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_common_v1_common, 3);
+  InstrumentationScopeSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_common_v1_common, 4);
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/resource/v1/resource_pb.ts
+var file_opentelemetry_proto_resource_v1_resource, ResourceSchema;
+var init_resource_pb = __esm(() => {
+  init_codegenv2();
+  init_common_pb();
+  file_opentelemetry_proto_resource_v1_resource = /* @__PURE__ */ fileDesc("Ci5vcGVudGVsZW1ldHJ5L3Byb3RvL3Jlc291cmNlL3YxL3Jlc291cmNlLnByb3RvEh9vcGVudGVsZW1ldHJ5LnByb3RvLnJlc291cmNlLnYxIqgBCghSZXNvdXJjZRI7CgphdHRyaWJ1dGVzGAEgAygLMicub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuS2V5VmFsdWUSIAoYZHJvcHBlZF9hdHRyaWJ1dGVzX2NvdW50GAIgASgNEj0KC2VudGl0eV9yZWZzGAMgAygLMigub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuRW50aXR5UmVmQoMBCiJpby5vcGVudGVsZW1ldHJ5LnByb3RvLnJlc291cmNlLnYxQg1SZXNvdXJjZVByb3RvUAFaKmdvLm9wZW50ZWxlbWV0cnkuaW8vcHJvdG8vb3RscC9yZXNvdXJjZS92MaoCH09wZW5UZWxlbWV0cnkuUHJvdG8uUmVzb3VyY2UuVjFiBnByb3RvMw", [file_opentelemetry_proto_common_v1_common]);
+  ResourceSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_resource_v1_resource, 0);
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/logs/v1/logs_pb.ts
+var file_opentelemetry_proto_logs_v1_logs, ResourceLogsSchema, LogRecordSchema, SeverityNumber;
+var init_logs_pb = __esm(() => {
+  init_codegenv2();
+  init_common_pb();
+  init_resource_pb();
+  file_opentelemetry_proto_logs_v1_logs = /* @__PURE__ */ fileDesc("CiZvcGVudGVsZW1ldHJ5L3Byb3RvL2xvZ3MvdjEvbG9ncy5wcm90bxIbb3BlbnRlbGVtZXRyeS5wcm90by5sb2dzLnYxIkwKCExvZ3NEYXRhEkAKDXJlc291cmNlX2xvZ3MYASADKAsyKS5vcGVudGVsZW1ldHJ5LnByb3RvLmxvZ3MudjEuUmVzb3VyY2VMb2dzIqMBCgxSZXNvdXJjZUxvZ3MSOwoIcmVzb3VyY2UYASABKAsyKS5vcGVudGVsZW1ldHJ5LnByb3RvLnJlc291cmNlLnYxLlJlc291cmNlEjoKCnNjb3BlX2xvZ3MYAiADKAsyJi5vcGVudGVsZW1ldHJ5LnByb3RvLmxvZ3MudjEuU2NvcGVMb2dzEhIKCnNjaGVtYV91cmwYAyABKAlKBgjoBxDpByKgAQoJU2NvcGVMb2dzEkIKBXNjb3BlGAEgASgLMjMub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuSW5zdHJ1bWVudGF0aW9uU2NvcGUSOwoLbG9nX3JlY29yZHMYAiADKAsyJi5vcGVudGVsZW1ldHJ5LnByb3RvLmxvZ3MudjEuTG9nUmVjb3JkEhIKCnNjaGVtYV91cmwYAyABKAkigwMKCUxvZ1JlY29yZBIWCg50aW1lX3VuaXhfbmFubxgBIAEoBhIfChdvYnNlcnZlZF90aW1lX3VuaXhfbmFubxgLIAEoBhJECg9zZXZlcml0eV9udW1iZXIYAiABKA4yKy5vcGVudGVsZW1ldHJ5LnByb3RvLmxvZ3MudjEuU2V2ZXJpdHlOdW1iZXISFQoNc2V2ZXJpdHlfdGV4dBgDIAEoCRI1CgRib2R5GAUgASgLMicub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuQW55VmFsdWUSOwoKYXR0cmlidXRlcxgGIAMoCzInLm9wZW50ZWxlbWV0cnkucHJvdG8uY29tbW9uLnYxLktleVZhbHVlEiAKGGRyb3BwZWRfYXR0cmlidXRlc19jb3VudBgHIAEoDRINCgVmbGFncxgIIAEoBxIQCgh0cmFjZV9pZBgJIAEoDBIPCgdzcGFuX2lkGAogASgMEhIKCmV2ZW50X25hbWUYDCABKAlKBAgEEAUqwwUKDlNldmVyaXR5TnVtYmVyEh8KG1NFVkVSSVRZX05VTUJFUl9VTlNQRUNJRklFRBAAEhkKFVNFVkVSSVRZX05VTUJFUl9UUkFDRRABEhoKFlNFVkVSSVRZX05VTUJFUl9UUkFDRTIQAhIaChZTRVZFUklUWV9OVU1CRVJfVFJBQ0UzEAMSGgoWU0VWRVJJVFlfTlVNQkVSX1RSQUNFNBAEEhkKFVNFVkVSSVRZX05VTUJFUl9ERUJVRxAFEhoKFlNFVkVSSVRZX05VTUJFUl9ERUJVRzIQBhIaChZTRVZFUklUWV9OVU1CRVJfREVCVUczEAcSGgoWU0VWRVJJVFlfTlVNQkVSX0RFQlVHNBAIEhgKFFNFVkVSSVRZX05VTUJFUl9JTkZPEAkSGQoVU0VWRVJJVFlfTlVNQkVSX0lORk8yEAoSGQoVU0VWRVJJVFlfTlVNQkVSX0lORk8zEAsSGQoVU0VWRVJJVFlfTlVNQkVSX0lORk80EAwSGAoUU0VWRVJJVFlfTlVNQkVSX1dBUk4QDRIZChVTRVZFUklUWV9OVU1CRVJfV0FSTjIQDhIZChVTRVZFUklUWV9OVU1CRVJfV0FSTjMQDxIZChVTRVZFUklUWV9OVU1CRVJfV0FSTjQQEBIZChVTRVZFUklUWV9OVU1CRVJfRVJST1IQERIaChZTRVZFUklUWV9OVU1CRVJfRVJST1IyEBISGgoWU0VWRVJJVFlfTlVNQkVSX0VSUk9SMxATEhoKFlNFVkVSSVRZX05VTUJFUl9FUlJPUjQQFBIZChVTRVZFUklUWV9OVU1CRVJfRkFUQUwQFRIaChZTRVZFUklUWV9OVU1CRVJfRkFUQUwyEBYSGgoWU0VWRVJJVFlfTlVNQkVSX0ZBVEFMMxAXEhoKFlNFVkVSSVRZX05VTUJFUl9GQVRBTDQQGCpZCg5Mb2dSZWNvcmRGbGFncxIfChtMT0dfUkVDT1JEX0ZMQUdTX0RPX05PVF9VU0UQABImCiFMT0dfUkVDT1JEX0ZMQUdTX1RSQUNFX0ZMQUdTX01BU0sQ/wFCcwoeaW8ub3BlbnRlbGVtZXRyeS5wcm90by5sb2dzLnYxQglMb2dzUHJvdG9QAVomZ28ub3BlbnRlbGVtZXRyeS5pby9wcm90by9vdGxwL2xvZ3MvdjGqAhtPcGVuVGVsZW1ldHJ5LlByb3RvLkxvZ3MuVjFiBnByb3RvMw", [file_opentelemetry_proto_common_v1_common, file_opentelemetry_proto_resource_v1_resource]);
+  ResourceLogsSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_logs_v1_logs, 1);
+  LogRecordSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_logs_v1_logs, 3);
+  SeverityNumber = {
+    UNSPECIFIED: 0,
+    TRACE: 1,
+    TRACE2: 2,
+    TRACE3: 3,
+    TRACE4: 4,
+    DEBUG: 5,
+    DEBUG2: 6,
+    DEBUG3: 7,
+    DEBUG4: 8,
+    INFO: 9,
+    INFO2: 10,
+    INFO3: 11,
+    INFO4: 12,
+    WARN: 13,
+    WARN2: 14,
+    WARN3: 15,
+    WARN4: 16,
+    ERROR: 17,
+    ERROR2: 18,
+    ERROR3: 19,
+    ERROR4: 20,
+    FATAL: 21,
+    FATAL2: 22,
+    FATAL3: 23,
+    FATAL4: 24
+  };
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/trace/v1/trace_pb.ts
+var file_opentelemetry_proto_trace_v1_trace, ResourceSpansSchema, SpanSchema, Span_SpanKind, StatusSchema, Status_StatusCode;
+var init_trace_pb = __esm(() => {
+  init_codegenv2();
+  init_common_pb();
+  init_resource_pb();
+  file_opentelemetry_proto_trace_v1_trace = /* @__PURE__ */ fileDesc("CihvcGVudGVsZW1ldHJ5L3Byb3RvL3RyYWNlL3YxL3RyYWNlLnByb3RvEhxvcGVudGVsZW1ldHJ5LnByb3RvLnRyYWNlLnYxIlEKClRyYWNlc0RhdGESQwoOcmVzb3VyY2Vfc3BhbnMYASADKAsyKy5vcGVudGVsZW1ldHJ5LnByb3RvLnRyYWNlLnYxLlJlc291cmNlU3BhbnMipwEKDVJlc291cmNlU3BhbnMSOwoIcmVzb3VyY2UYASABKAsyKS5vcGVudGVsZW1ldHJ5LnByb3RvLnJlc291cmNlLnYxLlJlc291cmNlEj0KC3Njb3BlX3NwYW5zGAIgAygLMigub3BlbnRlbGVtZXRyeS5wcm90by50cmFjZS52MS5TY29wZVNwYW5zEhIKCnNjaGVtYV91cmwYAyABKAlKBgjoBxDpByKXAQoKU2NvcGVTcGFucxJCCgVzY29wZRgBIAEoCzIzLm9wZW50ZWxlbWV0cnkucHJvdG8uY29tbW9uLnYxLkluc3RydW1lbnRhdGlvblNjb3BlEjEKBXNwYW5zGAIgAygLMiIub3BlbnRlbGVtZXRyeS5wcm90by50cmFjZS52MS5TcGFuEhIKCnNjaGVtYV91cmwYAyABKAkihAgKBFNwYW4SEAoIdHJhY2VfaWQYASABKAwSDwoHc3Bhbl9pZBgCIAEoDBITCgt0cmFjZV9zdGF0ZRgDIAEoCRIWCg5wYXJlbnRfc3Bhbl9pZBgEIAEoDBINCgVmbGFncxgQIAEoBxIMCgRuYW1lGAUgASgJEjkKBGtpbmQYBiABKA4yKy5vcGVudGVsZW1ldHJ5LnByb3RvLnRyYWNlLnYxLlNwYW4uU3BhbktpbmQSHAoUc3RhcnRfdGltZV91bml4X25hbm8YByABKAYSGgoSZW5kX3RpbWVfdW5peF9uYW5vGAggASgGEjsKCmF0dHJpYnV0ZXMYCSADKAsyJy5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbW1vbi52MS5LZXlWYWx1ZRIgChhkcm9wcGVkX2F0dHJpYnV0ZXNfY291bnQYCiABKA0SOAoGZXZlbnRzGAsgAygLMigub3BlbnRlbGVtZXRyeS5wcm90by50cmFjZS52MS5TcGFuLkV2ZW50EhwKFGRyb3BwZWRfZXZlbnRzX2NvdW50GAwgASgNEjYKBWxpbmtzGA0gAygLMicub3BlbnRlbGVtZXRyeS5wcm90by50cmFjZS52MS5TcGFuLkxpbmsSGwoTZHJvcHBlZF9saW5rc19jb3VudBgOIAEoDRI0CgZzdGF0dXMYDyABKAsyJC5vcGVudGVsZW1ldHJ5LnByb3RvLnRyYWNlLnYxLlN0YXR1cxqMAQoFRXZlbnQSFgoOdGltZV91bml4X25hbm8YASABKAYSDAoEbmFtZRgCIAEoCRI7CgphdHRyaWJ1dGVzGAMgAygLMicub3BlbnRlbGVtZXRyeS5wcm90by5jb21tb24udjEuS2V5VmFsdWUSIAoYZHJvcHBlZF9hdHRyaWJ1dGVzX2NvdW50GAQgASgNGqwBCgRMaW5rEhAKCHRyYWNlX2lkGAEgASgMEg8KB3NwYW5faWQYAiABKAwSEwoLdHJhY2Vfc3RhdGUYAyABKAkSOwoKYXR0cmlidXRlcxgEIAMoCzInLm9wZW50ZWxlbWV0cnkucHJvdG8uY29tbW9uLnYxLktleVZhbHVlEiAKGGRyb3BwZWRfYXR0cmlidXRlc19jb3VudBgFIAEoDRINCgVmbGFncxgGIAEoByKZAQoIU3BhbktpbmQSGQoVU1BBTl9LSU5EX1VOU1BFQ0lGSUVEEAASFgoSU1BBTl9LSU5EX0lOVEVSTkFMEAESFAoQU1BBTl9LSU5EX1NFUlZFUhACEhQKEFNQQU5fS0lORF9DTElFTlQQAxIWChJTUEFOX0tJTkRfUFJPRFVDRVIQBBIWChJTUEFOX0tJTkRfQ09OU1VNRVIQBSKuAQoGU3RhdHVzEg8KB21lc3NhZ2UYAiABKAkSPQoEY29kZRgDIAEoDjIvLm9wZW50ZWxlbWV0cnkucHJvdG8udHJhY2UudjEuU3RhdHVzLlN0YXR1c0NvZGUiTgoKU3RhdHVzQ29kZRIVChFTVEFUVVNfQ09ERV9VTlNFVBAAEhIKDlNUQVRVU19DT0RFX09LEAESFQoRU1RBVFVTX0NPREVfRVJST1IQAkoECAEQAiqcAQoJU3BhbkZsYWdzEhkKFVNQQU5fRkxBR1NfRE9fTk9UX1VTRRAAEiAKG1NQQU5fRkxBR1NfVFJBQ0VfRkxBR1NfTUFTSxD/ARIqCiVTUEFOX0ZMQUdTX0NPTlRFWFRfSEFTX0lTX1JFTU9URV9NQVNLEIACEiYKIVNQQU5fRkxBR1NfQ09OVEVYVF9JU19SRU1PVEVfTUFTSxCABEJ3Ch9pby5vcGVudGVsZW1ldHJ5LnByb3RvLnRyYWNlLnYxQgpUcmFjZVByb3RvUAFaJ2dvLm9wZW50ZWxlbWV0cnkuaW8vcHJvdG8vb3RscC90cmFjZS92MaoCHE9wZW5UZWxlbWV0cnkuUHJvdG8uVHJhY2UuVjFiBnByb3RvMw", [file_opentelemetry_proto_common_v1_common, file_opentelemetry_proto_resource_v1_resource]);
+  ResourceSpansSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_trace_v1_trace, 1);
+  SpanSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_trace_v1_trace, 3);
+  Span_SpanKind = {
+    UNSPECIFIED: 0,
+    INTERNAL: 1,
+    SERVER: 2,
+    CLIENT: 3,
+    PRODUCER: 4,
+    CONSUMER: 5
+  };
+  StatusSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_trace_v1_trace, 4);
+  Status_StatusCode = {
+    UNSET: 0,
+    OK: 1,
+    ERROR: 2
+  };
+});
+
+// packages/telemetry-core/src/otlp-encode.ts
+function severity(value) {
+  return SEVERITIES.find((known) => known === value) ?? SeverityNumber.UNSPECIFIED;
+}
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let index = 0;index < out.length; index += 1) {
+    out[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return out;
+}
+function anyValue(value) {
+  if (typeof value === "string")
+    return create(AnyValueSchema, { value: { case: "stringValue", value } });
+  if (typeof value === "boolean")
+    return create(AnyValueSchema, { value: { case: "boolValue", value } });
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value >= INT64_MIN && value < INT64_LIMIT ? create(AnyValueSchema, { value: { case: "intValue", value: BigInt(value) } }) : create(AnyValueSchema, { value: { case: "doubleValue", value } });
+  }
+  if (value instanceof Uint8Array)
+    return create(AnyValueSchema, { value: { case: "bytesValue", value } });
+  if (Array.isArray(value)) {
+    return create(AnyValueSchema, { value: { case: "arrayValue", value: { values: value.map(anyValue) } } });
+  }
+  if (value !== null && value !== undefined && typeof value === "object") {
+    return create(AnyValueSchema, { value: { case: "kvlistValue", value: { values: keyValues(value) } } });
+  }
+  return create(AnyValueSchema, {});
+}
+function keyValues(attributes) {
+  return Object.entries(attributes).flatMap(([key, value]) => value === undefined ? [] : [create(KeyValueSchema, { key, value: anyValue(value) })]);
+}
+function encodeResource(attributes) {
+  return create(ResourceSchema, { attributes: keyValues(attributes) });
+}
+function encodeScope(scope) {
+  return create(InstrumentationScopeSchema, { name: scope.name, version: scope.version });
+}
+function encodeLogRecord(record) {
+  const span = record.spanContext;
+  return create(LogRecordSchema, {
+    timeUnixNano: record.timeUnixNano,
+    observedTimeUnixNano: record.observedTimeUnixNano,
+    severityNumber: severity(record.severityNumber),
+    severityText: record.severityText,
+    eventName: record.eventName,
+    attributes: keyValues(record.attributes),
+    droppedAttributesCount: record.droppedAttributesCount,
+    ...record.body === undefined ? {} : { body: anyValue(record.body) },
+    ...span === undefined ? {} : { traceId: hexToBytes(span.traceId), spanId: hexToBytes(span.spanId), flags: span.traceFlags & 255 }
+  });
+}
+function encodeSpan(span) {
+  return create(SpanSchema, {
+    traceId: hexToBytes(span.spanContext.traceId),
+    spanId: hexToBytes(span.spanContext.spanId),
+    parentSpanId: span.parentSpanId === undefined ? new Uint8Array(0) : hexToBytes(span.parentSpanId),
+    flags: span.spanContext.traceFlags & 255,
+    name: span.name,
+    kind: SPAN_KINDS[span.kind],
+    startTimeUnixNano: span.startTimeUnixNano,
+    endTimeUnixNano: span.endTimeUnixNano,
+    attributes: keyValues(span.attributes),
+    droppedAttributesCount: span.droppedAttributesCount,
+    status: create(StatusSchema, { code: STATUS_CODES[span.statusCode] })
+  });
+}
+var import_api3, SPAN_KINDS, STATUS_CODES, SEVERITIES, INT64_MIN, INT64_LIMIT;
+var init_otlp_encode = __esm(() => {
+  init_esm();
+  init_common_pb();
+  init_logs_pb();
+  init_resource_pb();
+  init_trace_pb();
+  import_api3 = __toESM(require_src(), 1);
+  SPAN_KINDS = {
+    [import_api3.SpanKind.INTERNAL]: Span_SpanKind.INTERNAL,
+    [import_api3.SpanKind.SERVER]: Span_SpanKind.SERVER,
+    [import_api3.SpanKind.CLIENT]: Span_SpanKind.CLIENT,
+    [import_api3.SpanKind.PRODUCER]: Span_SpanKind.PRODUCER,
+    [import_api3.SpanKind.CONSUMER]: Span_SpanKind.CONSUMER
+  };
+  STATUS_CODES = {
+    [import_api3.SpanStatusCode.UNSET]: Status_StatusCode.UNSET,
+    [import_api3.SpanStatusCode.OK]: Status_StatusCode.OK,
+    [import_api3.SpanStatusCode.ERROR]: Status_StatusCode.ERROR
+  };
+  SEVERITIES = Object.values(SeverityNumber);
+  INT64_MIN = -(2 ** 63);
+  INT64_LIMIT = 2 ** 63;
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/collector/logs/v1/logs_service_pb.ts
+var file_opentelemetry_proto_collector_logs_v1_logs_service, ExportLogsServiceRequestSchema, ExportLogsServiceResponseSchema;
+var init_logs_service_pb = __esm(() => {
+  init_codegenv2();
+  init_logs_pb();
+  file_opentelemetry_proto_collector_logs_v1_logs_service = /* @__PURE__ */ fileDesc("CjhvcGVudGVsZW1ldHJ5L3Byb3RvL2NvbGxlY3Rvci9sb2dzL3YxL2xvZ3Nfc2VydmljZS5wcm90bxIlb3BlbnRlbGVtZXRyeS5wcm90by5jb2xsZWN0b3IubG9ncy52MSJcChhFeHBvcnRMb2dzU2VydmljZVJlcXVlc3QSQAoNcmVzb3VyY2VfbG9ncxgBIAMoCzIpLm9wZW50ZWxlbWV0cnkucHJvdG8ubG9ncy52MS5SZXNvdXJjZUxvZ3MidQoZRXhwb3J0TG9nc1NlcnZpY2VSZXNwb25zZRJYCg9wYXJ0aWFsX3N1Y2Nlc3MYASABKAsyPy5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbGxlY3Rvci5sb2dzLnYxLkV4cG9ydExvZ3NQYXJ0aWFsU3VjY2VzcyJPChhFeHBvcnRMb2dzUGFydGlhbFN1Y2Nlc3MSHAoUcmVqZWN0ZWRfbG9nX3JlY29yZHMYASABKAMSFQoNZXJyb3JfbWVzc2FnZRgCIAEoCTKdAQoLTG9nc1NlcnZpY2USjQEKBkV4cG9ydBI/Lm9wZW50ZWxlbWV0cnkucHJvdG8uY29sbGVjdG9yLmxvZ3MudjEuRXhwb3J0TG9nc1NlcnZpY2VSZXF1ZXN0GkAub3BlbnRlbGVtZXRyeS5wcm90by5jb2xsZWN0b3IubG9ncy52MS5FeHBvcnRMb2dzU2VydmljZVJlc3BvbnNlIgBCmAEKKGlvLm9wZW50ZWxlbWV0cnkucHJvdG8uY29sbGVjdG9yLmxvZ3MudjFCEExvZ3NTZXJ2aWNlUHJvdG9QAVowZ28ub3BlbnRlbGVtZXRyeS5pby9wcm90by9vdGxwL2NvbGxlY3Rvci9sb2dzL3YxqgIlT3BlblRlbGVtZXRyeS5Qcm90by5Db2xsZWN0b3IuTG9ncy5WMWIGcHJvdG8z", [file_opentelemetry_proto_logs_v1_logs]);
+  ExportLogsServiceRequestSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_collector_logs_v1_logs_service, 0);
+  ExportLogsServiceResponseSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_collector_logs_v1_logs_service, 1);
+});
+
+// packages/telemetry-core/src/otlp-proto/opentelemetry/proto/collector/trace/v1/trace_service_pb.ts
+var file_opentelemetry_proto_collector_trace_v1_trace_service, ExportTraceServiceRequestSchema, ExportTraceServiceResponseSchema;
+var init_trace_service_pb = __esm(() => {
+  init_codegenv2();
+  init_trace_pb();
+  file_opentelemetry_proto_collector_trace_v1_trace_service = /* @__PURE__ */ fileDesc("CjpvcGVudGVsZW1ldHJ5L3Byb3RvL2NvbGxlY3Rvci90cmFjZS92MS90cmFjZV9zZXJ2aWNlLnByb3RvEiZvcGVudGVsZW1ldHJ5LnByb3RvLmNvbGxlY3Rvci50cmFjZS52MSJgChlFeHBvcnRUcmFjZVNlcnZpY2VSZXF1ZXN0EkMKDnJlc291cmNlX3NwYW5zGAEgAygLMisub3BlbnRlbGVtZXRyeS5wcm90by50cmFjZS52MS5SZXNvdXJjZVNwYW5zIngKGkV4cG9ydFRyYWNlU2VydmljZVJlc3BvbnNlEloKD3BhcnRpYWxfc3VjY2VzcxgBIAEoCzJBLm9wZW50ZWxlbWV0cnkucHJvdG8uY29sbGVjdG9yLnRyYWNlLnYxLkV4cG9ydFRyYWNlUGFydGlhbFN1Y2Nlc3MiSgoZRXhwb3J0VHJhY2VQYXJ0aWFsU3VjY2VzcxIWCg5yZWplY3RlZF9zcGFucxgBIAEoAxIVCg1lcnJvcl9tZXNzYWdlGAIgASgJMqIBCgxUcmFjZVNlcnZpY2USkQEKBkV4cG9ydBJBLm9wZW50ZWxlbWV0cnkucHJvdG8uY29sbGVjdG9yLnRyYWNlLnYxLkV4cG9ydFRyYWNlU2VydmljZVJlcXVlc3QaQi5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbGxlY3Rvci50cmFjZS52MS5FeHBvcnRUcmFjZVNlcnZpY2VSZXNwb25zZSIAQpwBCilpby5vcGVudGVsZW1ldHJ5LnByb3RvLmNvbGxlY3Rvci50cmFjZS52MUIRVHJhY2VTZXJ2aWNlUHJvdG9QAVoxZ28ub3BlbnRlbGVtZXRyeS5pby9wcm90by9vdGxwL2NvbGxlY3Rvci90cmFjZS92MaoCJk9wZW5UZWxlbWV0cnkuUHJvdG8uQ29sbGVjdG9yLlRyYWNlLlYxYgZwcm90bzM", [file_opentelemetry_proto_trace_v1_trace]);
+  ExportTraceServiceRequestSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_collector_trace_v1_trace_service, 0);
+  ExportTraceServiceResponseSchema = /* @__PURE__ */ messageDesc(file_opentelemetry_proto_collector_trace_v1_trace_service, 1);
+});
+
+// packages/telemetry-core/src/otlp-spool-file.ts
+import { readFileSync as readFileSync8 } from "node:fs";
+function frame(payload) {
+  const out = new Uint8Array(4 + payload.byteLength);
+  new DataView(out.buffer).setUint32(0, payload.byteLength, true);
+  out.set(payload, 4);
+  return out;
+}
+function encodeHeader(signal, resource, scope) {
+  const body = signal === "logs" ? toBinary(ResourceLogsSchema, create(ResourceLogsSchema, {
+    resource: encodeResource(resource),
+    scopeLogs: [{ scope: encodeScope(scope) }]
+  })) : toBinary(ResourceSpansSchema, create(ResourceSpansSchema, {
+    resource: encodeResource(resource),
+    scopeSpans: [{ scope: encodeScope(scope) }]
+  }));
+  const out = new Uint8Array(2 + body.byteLength);
+  out[0] = SPOOL_FORMAT;
+  out[1] = SIGNAL_BYTE[signal];
+  out.set(body, 2);
+  return out;
+}
+function readFrames(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const frames = [];
+  let at = 0;
+  while (at + 4 <= bytes.byteLength) {
+    const length = view.getUint32(at, true);
+    if (at + 4 + length > bytes.byteLength)
+      break;
+    frames.push(bytes.subarray(at + 4, at + 4 + length));
+    at += 4 + length;
+  }
+  return frames;
+}
+function headerSignal(header) {
+  if (header === undefined || header.byteLength < 2 || header[0] !== SPOOL_FORMAT)
+    return;
+  if (header[1] === SIGNAL_BYTE.logs)
+    return "logs";
+  if (header[1] === SIGNAL_BYTE.traces)
+    return "traces";
+  return;
+}
+function looksLikeHeader(first) {
+  return first !== undefined && first.byteLength >= 2 && (first[1] === SIGNAL_BYTE.logs || first[1] === SIGNAL_BYTE.traces);
+}
+function buildBody(signal, header, records) {
+  if (signal === "logs") {
+    const resourceLogs = fromBinary(ResourceLogsSchema, header);
+    const scopeLogs = resourceLogs.scopeLogs[0];
+    if (scopeLogs === undefined)
+      throw new Error("spool header without scope");
+    scopeLogs.logRecords = records.map((record) => fromBinary(LogRecordSchema, record));
+    return toBinary(ExportLogsServiceRequestSchema, create(ExportLogsServiceRequestSchema, { resourceLogs: [resourceLogs] }));
+  }
+  const resourceSpans = fromBinary(ResourceSpansSchema, header);
+  const scopeSpans = resourceSpans.scopeSpans[0];
+  if (scopeSpans === undefined)
+    throw new Error("spool header without scope");
+  scopeSpans.spans = records.map((record) => fromBinary(SpanSchema, record));
+  return toBinary(ExportTraceServiceRequestSchema, create(ExportTraceServiceRequestSchema, { resourceSpans: [resourceSpans] }));
+}
+function spoolRequest(bytes) {
+  const [first, ...rest] = readFrames(bytes);
+  const signal = headerSignal(first);
+  if (first === undefined || signal === undefined) {
+    return {
+      kind: "corrupt",
+      records: looksLikeHeader(first) ? rest.length : rest.length + (first === undefined ? 0 : 1)
+    };
+  }
+  try {
+    return { kind: "ok", signal, records: rest.length, body: buildBody(signal, first.subarray(2), rest) };
+  } catch {
+    return { kind: "corrupt", records: rest.length };
+  }
+}
+function countSpoolRecords(path) {
+  try {
+    const frames = readFrames(new Uint8Array(readFileSync8(path)));
+    return looksLikeHeader(frames[0]) ? Math.max(frames.length - 1, 0) : frames.length;
+  } catch {
+    return 0;
+  }
+}
+var SPOOL_FORMAT = 1, SIGNAL_BYTE;
+var init_otlp_spool_file = __esm(() => {
+  init_esm();
+  init_otlp_encode();
+  init_logs_service_pb();
+  init_trace_service_pb();
+  init_logs_pb();
+  init_trace_pb();
+  SIGNAL_BYTE = { logs: 1, traces: 2 };
+});
+
+// packages/telemetry-core/src/otlp-spool-lock.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { closeSync as closeSync3, lstatSync as lstatSync4, openSync as openSync3, readFileSync as readFileSync9, renameSync as renameSync4, unlinkSync as unlinkSync4, writeSync } from "node:fs";
+import { open as open3, readFile as readFile25 } from "node:fs/promises";
+import { join as join44 } from "node:path";
+function code(error) {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+function isBusy(error) {
+  const c = code(error);
+  return c === "EEXIST" || c === "ENOENT" || c === "EPERM" && process.platform === "win32";
+}
+function removeQuietly(path) {
+  try {
+    unlinkSync4(path);
+  } catch (error) {
+    if (code(error) !== "ENOENT")
+      throw error;
+  }
+}
+function tryLockSync(dir, source, owner) {
+  const path = join44(dir, lockName(source));
+  let fd;
+  try {
+    fd = openSync3(path, "wx");
+  } catch (error) {
+    if (isBusy(error))
+      return null;
+    throw error;
+  }
+  const token = newToken(owner);
+  try {
+    writeSync(fd, token);
+  } catch (error) {
+    cleanUpThenThrow(error, () => closeSync3(fd), path);
+  }
+  closeSync3(fd);
+  heldTokens.add(token);
+  return token;
+}
+async function tryLock(dir, source, owner) {
+  const path = join44(dir, lockName(source));
+  let handle;
+  try {
+    handle = await open3(path, "wx");
+  } catch (error) {
+    if (isBusy(error))
+      return null;
+    throw error;
+  }
+  const token = newToken(owner);
+  try {
+    await handle.writeFile(token);
+  } catch (error) {
+    let closeError;
+    await handle.close().catch((thrown) => {
+      closeError = thrown;
+    });
+    cleanUpThenThrow(error, () => {
+      if (closeError !== undefined)
+        throw closeError;
+    }, path);
+  }
+  await handle.close();
+  heldTokens.add(token);
+  return token;
+}
+function holdsLockSync(dir, source, token) {
+  try {
+    return readFileSync9(join44(dir, lockName(source)), "utf8") === token;
+  } catch (error) {
+    if (code(error) === "ENOENT")
+      return false;
+    throw error;
+  }
+}
+async function holdsLock(dir, source, token) {
+  try {
+    return await readFile25(join44(dir, lockName(source)), "utf8") === token;
+  } catch (error) {
+    if (code(error) === "ENOENT")
+      return false;
+    throw error;
+  }
+}
+function unlock(dir, source, token, onLeft) {
+  heldTokens.delete(token);
+  try {
+    if (!holdsLockSync(dir, source, token))
+      return;
+    unlinkSync4(join44(dir, lockName(source)));
+  } catch (error) {
+    if (code(error) === "ENOENT")
+      return;
+    onLeft?.(error);
+  }
+}
+function isAbandonedLock(dir, name, ageMs, limits) {
+  if (ageMs < limits.leaseMs)
+    return false;
+  if (ageMs > limits.maxAgeMs)
+    return true;
+  let text;
+  try {
+    text = readFileSync9(join44(dir, name), "utf8");
+  } catch (error) {
+    if (code(error) === "ENOENT")
+      return false;
+    throw error;
+  }
+  const [pidText, bootId] = text.split(" ");
+  const pid = Number(pidText);
+  if (!Number.isInteger(pid) || pid <= 0)
+    return true;
+  if (pid === limits.self.pid)
+    return bootId !== limits.self.bootId || !heldTokens.has(text);
+  return !limits.isPidAlive(pid);
+}
+function throwAfterRollBack(dir, from, to, error) {
+  try {
+    if (exists6(join44(dir, from)))
+      unlinkSync4(join44(dir, to));
+    else
+      renameSync4(join44(dir, to), join44(dir, from));
+  } catch (rollbackError) {
+    if (code(rollbackError) !== "ENOENT") {
+      throw new AggregateError([error, rollbackError], "spool move failed and its rollback failed");
+    }
+  }
+  throw error;
+}
+function cleanUpThenThrow(error, close, path) {
+  const cleanupErrors = [];
+  for (const step of [close, () => removeQuietly(path)]) {
+    try {
+      step();
+    } catch (cleanupError) {
+      cleanupErrors.push(cleanupError);
+    }
+  }
+  if (cleanupErrors.length > 0)
+    throw new AggregateError([error, ...cleanupErrors], "spool lock fill failed and its cleanup failed");
+  throw error;
+}
+function exists6(path) {
+  try {
+    lstatSync4(path);
+    return true;
+  } catch (error) {
+    if (code(error) === "ENOENT")
+      return false;
+    throw error;
+  }
+}
+var newToken = (owner) => `${owner.pid} ${owner.bootId} ${randomUUID2()}`, heldTokens;
+var init_otlp_spool_lock = __esm(() => {
+  init_otlp_spool_names();
+  heldTokens = new Set;
+});
+
+// packages/telemetry-core/src/otlp-spool-dir.ts
+import { linkSync, mkdirSync as mkdirSync8, readdirSync as readdirSync4, renameSync as renameSync5, statSync, unlinkSync as unlinkSync5 } from "node:fs";
+import { rename as rename6 } from "node:fs/promises";
+import { join as join45 } from "node:path";
+function nextBatchIdCounter(last, ms, random) {
+  if (ms === last.ms || ms === last.ms - 1 && last.overflowed) {
+    const counter = last.counter + 1;
+    return counter >= BATCH_ID_COUNTER_LIMIT ? { ms: last.ms + 1, counter: 0, overflowed: true } : { ms: last.ms, counter, overflowed: last.overflowed };
+  }
+  return { ms, counter: Math.floor(random() * (BATCH_ID_COUNTER_LIMIT / 2)), overflowed: false };
+}
+function createBatchId(unixMs) {
+  lastId = nextBatchIdCounter(lastId, Math.max(0, Math.floor(unixMs)), Math.random);
+  let timestamp = lastId.ms;
+  const counter = lastId.counter;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  for (let index = 5;index >= 0; index -= 1) {
+    bytes[index] = timestamp % 256;
+    timestamp = Math.floor(timestamp / 256);
+  }
+  bytes[6] = 112 | counter >>> 22 & 15;
+  bytes[7] = counter >>> 14 & 255;
+  bytes[8] = 128 | counter >>> 8 & 63;
+  bytes[9] = counter & 255;
+  const hex = Array.from(bytes, (byte) => HEX2[byte] ?? "00").join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+function compareBatchIds(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+function batchCreatedMs(batchId) {
+  return Number.parseInt(batchId.slice(0, 8) + batchId.slice(9, 13), 16);
+}
+function isMissing(error) {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+function tryRename(dir, from, to) {
+  try {
+    renameSync5(join45(dir, from), join45(dir, to));
+    return true;
+  } catch (error) {
+    if (isMissing(error))
+      return false;
+    throw error;
+  }
+}
+function lockedRename(ctx, from, to) {
+  const token = tryLockSync(ctx.dir, from, ctx);
+  if (token === null)
+    return false;
+  try {
+    if (!holdsLockSync(ctx.dir, from, token))
+      return false;
+    try {
+      return tryRename(ctx.dir, from, to);
+    } catch (error) {
+      throwAfterRollBack(ctx.dir, from, to, error);
+    }
+  } finally {
+    unlock(ctx.dir, from, token, ctx.onLockLeft);
+  }
+}
+function listSpool(dir) {
+  try {
+    return readdirSync4(dir).map(parseSpoolName);
+  } catch (error) {
+    if (isMissing(error))
+      return [];
+    throw error;
+  }
+}
+async function claimBatch(ctx, entry, move = rename6) {
+  const source = batchName(entry.signal, entry.batchId);
+  const token = await tryLock(ctx.dir, source, ctx);
+  if (token === null)
+    return null;
+  try {
+    if (!await holdsLock(ctx.dir, source, token))
+      return null;
+    const claimed = sendingName(entry.signal, entry.batchId, ctx.bootId, ctx.nowMs() + CLAIM_LEASE_MS);
+    try {
+      await move(join45(ctx.dir, source), join45(ctx.dir, claimed));
+    } catch (error) {
+      if (isMissing(error))
+        return null;
+      throwAfterRollBack(ctx.dir, source, claimed, error);
+    }
+    return claimed;
+  } finally {
+    unlock(ctx.dir, source, token, ctx.onLockLeft);
+  }
+}
+function renewClaim(ctx, claimed) {
+  const entry = parseSpoolName(claimed);
+  if (entry.kind !== "sending")
+    return null;
+  const renewed = sendingName(entry.signal, entry.batchId, ctx.bootId, ctx.nowMs() + CLAIM_LEASE_MS);
+  return lockedRename(ctx, claimed, renewed) ? renewed : null;
+}
+function releaseClaim(ctx, claimed) {
+  const entry = parseSpoolName(claimed);
+  return entry.kind === "sending" && tryLinkMove(ctx.dir, claimed, batchName(entry.signal, entry.batchId));
+}
+function deleteFile(dir, name) {
+  try {
+    unlinkSync5(join45(dir, name));
+    return true;
+  } catch (error) {
+    if (isMissing(error))
+      return false;
+    throw error;
+  }
+}
+function lacksHardLinks(error) {
+  return error instanceof Error && "code" in error && typeof error.code === "string" && NO_HARD_LINKS.has(error.code);
+}
+function tryLinkMove(dir, from, to) {
+  try {
+    linkSync(join45(dir, from), join45(dir, to));
+  } catch (error) {
+    if (isMissing(error))
+      return false;
+    if (!lacksHardLinks(error))
+      throw error;
+    return tryRename(dir, from, to);
+  }
+  deleteFile(dir, from);
+  return true;
+}
+function publishBatch(dir, activeName, sealedName) {
+  return tryLinkMove(dir, activeName, sealedName);
+}
+function dropFile(ctx, name, reason) {
+  const records = countSpoolRecords(join45(ctx.dir, name));
+  if (deleteFile(ctx.dir, name))
+    ctx.onDrop(reason, records);
+}
+function quarantineFile(ctx, name) {
+  const records = countSpoolRecords(join45(ctx.dir, name));
+  mkdirSync8(join45(ctx.dir, QUARANTINE_DIR), { recursive: true, mode: 448 });
+  if (tryRename(ctx.dir, name, join45(QUARANTINE_DIR, name)))
+    ctx.onDrop("corrupt", records);
+}
+function listQuarantine(ctx) {
+  const dir = join45(ctx.dir, QUARANTINE_DIR);
+  return listSpool(dir).flatMap((entry) => {
+    const stat = fileStat(dir, entry.name);
+    return stat === null ? [] : [{ path: join45(QUARANTINE_DIR, entry.name), size: stat.size, mtimeMs: stat.mtimeMs }];
+  }).sort((a, b) => a.mtimeMs - b.mtimeMs);
+}
+function fileStat(dir, name) {
+  try {
+    const stat = statSync(join45(dir, name));
+    const birthMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs;
+    return { size: stat.size, mtimeMs: stat.mtimeMs, birthMs, links: stat.nlink };
+  } catch (error) {
+    if (isMissing(error))
+      return null;
+    throw error;
+  }
+}
+function isDeadOwner(ctx, entry) {
+  if (entry.pid === ctx.pid)
+    return entry.bootId !== ctx.bootId;
+  return !ctx.isPidAlive(entry.pid);
+}
+function sweepSpool(ctx) {
+  const now = ctx.nowMs();
+  for (const entry of listSpool(ctx.dir)) {
+    if (entry.kind === "sending" && entry.leaseExpiresMs <= now) {
+      if ((fileStat(ctx.dir, entry.name)?.links ?? 1) > 1)
+        deleteFile(ctx.dir, entry.name);
+      else
+        lockedRename(ctx, entry.name, batchName(entry.signal, entry.batchId));
+    } else if (entry.kind === "active" && isDeadOwner(ctx, entry)) {
+      const stat = fileStat(ctx.dir, entry.name);
+      if (stat !== null && stat.links > 1) {
+        deleteFile(ctx.dir, entry.name);
+      } else if (stat !== null && now - stat.mtimeMs >= DEAD_OWNER_IDLE_MS) {
+        lockedRename(ctx, entry.name, batchName(entry.signal, createBatchId(stat.birthMs)));
+      }
+    } else if (entry.kind === "active" && entry.pid !== ctx.pid) {
+      const stat = fileStat(ctx.dir, entry.name);
+      if (stat !== null && now - stat.mtimeMs > ctx.maxAgeMs)
+        dropFile(ctx, entry.name, "expired");
+    } else if (entry.kind === "lock") {
+      const stat = fileStat(ctx.dir, entry.name);
+      const limits = { leaseMs: CLAIM_LEASE_MS, maxAgeMs: ctx.maxAgeMs, isPidAlive: ctx.isPidAlive, self: ctx };
+      if (stat !== null && isAbandonedLock(ctx.dir, entry.name, now - stat.mtimeMs, limits))
+        deleteFile(ctx.dir, entry.name);
+    }
+  }
+  for (const entry of listSpool(ownersDir(ctx.dir))) {
+    if (entry.kind === "owner" && isDeadOwner(ctx, entry))
+      deleteFile(ownersDir(ctx.dir), entry.name);
+  }
+  for (const entry of listSpool(ctx.dir)) {
+    if (entry.kind === "batch" && now - batchCreatedMs(entry.batchId) > ctx.maxAgeMs) {
+      dropFile(ctx, entry.name, "expired");
+    }
+  }
+  for (const file of listQuarantine(ctx)) {
+    if (now - file.mtimeMs > ctx.maxAgeMs)
+      deleteFile(ctx.dir, file.path);
+  }
+}
+function oldestSealedBatches(dir) {
+  return listSpool(dir).flatMap((entry) => entry.kind === "batch" ? [entry] : []).sort((a, b) => compareBatchIds(a.batchId, b.batchId));
+}
+var SPOOL_CAP_BYTES, SPOOL_MAX_AGE_MS, CLAIM_LEASE_MS, DEAD_OWNER_IDLE_MS = 300000, HEX2, BATCH_ID_COUNTER_LIMIT, lastId, NO_HARD_LINKS;
+var init_otlp_spool_dir = __esm(() => {
+  init_otlp_spool_file();
+  init_otlp_spool_lock();
+  init_otlp_spool_names();
+  init_otlp_spool_names();
+  SPOOL_CAP_BYTES = 5 * 1024 * 1024;
+  SPOOL_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+  CLAIM_LEASE_MS = 5 * 60 * 1000;
+  HEX2 = Array.from({ length: 256 }, (_, index) => index.toString(16).padStart(2, "0"));
+  BATCH_ID_COUNTER_LIMIT = 2 ** 26;
+  lastId = { ms: -1, counter: 0, overflowed: false };
+  NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"]);
+});
+
+// packages/telemetry-core/src/otlp-wal.ts
+import { closeSync as closeSync4, mkdirSync as mkdirSync9, openSync as openSync4, truncateSync, writeFileSync as writeFileSync5, writeSync as writeSync2 } from "node:fs";
+import { join as join46 } from "node:path";
+function defaultWrite(fd, bytes) {
+  return writeSync2(fd, bytes);
+}
+
+class SpoolWriter {
+  #input;
+  name;
+  #fd = null;
+  #owned = false;
+  records = 0;
+  bytes = 0;
+  constructor(input) {
+    this.#input = input;
+    this.name = activeName(input.signal, input.pid, input.bootId);
+  }
+  get signal() {
+    return this.#input.signal;
+  }
+  append(encode) {
+    if (!this.#input.consent())
+      return false;
+    try {
+      const bytes = frame(typeof encode === "function" ? encode() : encode);
+      const fd = this.#fd ?? this.#open();
+      try {
+        this.#writeAll(fd, bytes);
+      } catch (error) {
+        this.#rollback(fd);
+        throw error;
+      }
+      this.records += 1;
+      this.bytes += bytes.byteLength;
+      return true;
+    } catch (error) {
+      this.#input.onError(error, 1);
+      return false;
+    }
+  }
+  #writeAll(fd, bytes) {
+    const write = this.#input.write ?? defaultWrite;
+    let at = 0;
+    while (at < bytes.byteLength) {
+      const written = write(fd, bytes.subarray(at));
+      if (!(written > 0))
+        throw new Error("spool write made no progress");
+      at += written;
+    }
+  }
+  #rollback(fd) {
+    const path = join46(this.#input.dir, this.name);
+    const truncate = this.#input.truncate ?? ((_fd, length) => truncateSync(path, length));
+    try {
+      truncate(fd, this.bytes);
+    } catch (error) {
+      this.#input.onError(error, this.records);
+      this.discard();
+    }
+  }
+  #open() {
+    const path = join46(this.#input.dir, this.name);
+    let fd;
+    try {
+      fd = openSync4(path, "a", 384);
+    } catch (error) {
+      if (!(error instanceof Error && ("code" in error) && error.code === "ENOENT"))
+        throw error;
+      mkdirSync9(this.#input.dir, { recursive: true, mode: 448 });
+      fd = openSync4(path, "a", 384);
+    }
+    this.#markOwner();
+    const header = frame(this.#input.header);
+    try {
+      this.#writeAll(fd, header);
+    } catch (error) {
+      closeSync4(fd);
+      deleteFile(this.#input.dir, this.name);
+      throw error;
+    }
+    this.#fd = fd;
+    this.bytes = header.byteLength;
+    return fd;
+  }
+  #markOwner() {
+    if (this.#owned)
+      return;
+    try {
+      mkdirSync9(ownersDir(this.#input.dir), { recursive: true, mode: 448 });
+      writeFileSync5(join46(ownersDir(this.#input.dir), ownerName(this.#input.signal, this.#input.pid, this.#input.bootId)), "", { mode: 384, flag: "a" });
+      this.#owned = true;
+    } catch (error) {
+      this.#input.onError(error, 0);
+    }
+  }
+  #close() {
+    if (this.#fd === null)
+      return;
+    closeSync4(this.#fd);
+    this.#fd = null;
+    this.records = 0;
+    this.bytes = 0;
+  }
+  seal(batchId) {
+    if (this.#fd === null || this.records === 0)
+      return null;
+    this.#close();
+    const sealed = batchName(this.#input.signal, batchId);
+    return publishBatch(this.#input.dir, this.name, sealed) ? sealed : null;
+  }
+  discard() {
+    const open = this.#fd !== null;
+    this.#close();
+    if (open)
+      deleteFile(this.#input.dir, this.name);
+  }
+  close() {
+    this.#close();
+    if (!this.#owned)
+      return;
+    this.#owned = false;
+    deleteFile(ownersDir(this.#input.dir), ownerName(this.#input.signal, this.#input.pid, this.#input.bootId));
+  }
+}
+function wireAttributes(attributes) {
+  return Object.fromEntries(Object.entries(attributes).filter(([key]) => isWireAttributeKey(key)));
+}
+
+class WalLogRecordProcessor {
+  writer;
+  #onAppended;
+  constructor(writer, onAppended) {
+    this.writer = writer;
+    this.#onAppended = onAppended;
+  }
+  onEmit(record) {
+    const encode = () => toBinary(LogRecordSchema, encodeLogRecord({
+      ...record,
+      body: undefined,
+      severityText: "",
+      attributes: wireAttributes(record.attributes)
+    }));
+    if (record.eventName === undefined || !EVENT_NAME2.test(record.eventName))
+      return;
+    if (this.writer.append(encode))
+      this.#onAppended(this.writer);
+  }
+  shutdown() {
+    this.writer.close();
+  }
+}
+
+class WalSpanProcessor {
+  writer;
+  #onAppended;
+  #spans;
+  constructor(writer, onAppended, spans) {
+    this.writer = writer;
+    this.#onAppended = onAppended;
+    this.#spans = spans;
+  }
+  onEnd(span) {
+    const allowed = Object.hasOwn(this.#spans, span.name) ? new Set(this.#spans[span.name]) : undefined;
+    if (allowed === undefined)
+      return;
+    const attributes = Object.fromEntries(Object.entries(wireAttributes(span.attributes)).filter(([key]) => allowed.has(key)));
+    const encode = () => toBinary(SpanSchema, encodeSpan({ ...span, attributes }));
+    if (this.writer.append(encode))
+      this.#onAppended(this.writer);
+  }
+  shutdown() {
+    this.writer.close();
+  }
+}
+var EVENT_NAME2;
+var init_otlp_wal = __esm(() => {
+  init_esm();
+  init_otlp_config();
+  init_otlp_encode();
+  init_logs_pb();
+  init_trace_pb();
+  init_otlp_spool_dir();
+  init_otlp_spool_file();
+  init_otlp_spool_names();
+  EVENT_NAME2 = /^omo\.[a-z][a-z0-9_]{0,62}$/;
+});
+
+// packages/telemetry-core/src/otel-providers.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
+function registerContextPropagation() {
+  if (contextRegistered)
+    return;
+  contextRegistered = true;
+  import_api4.context.setGlobalContextManager(new import_context_async_hooks.AsyncLocalStorageContextManager().enable());
+  import_api4.propagation.setGlobalPropagator(new import_core18.W3CTraceContextPropagator);
+}
+function createBootId() {
+  return randomUUID3().replaceAll("-", "");
+}
+function createTelemetryProviders(input) {
+  registerContextPropagation();
+  const bootId = input.bootId ?? createBootId();
+  const pid = input.pid ?? process.pid;
+  const consent = input.consent ?? (() => true);
+  const onAppended = input.onAppended ?? (() => {
+    return;
+  });
+  const onError = input.onWriteError ?? (() => {
+    return;
+  });
+  const writer = (signal) => new SpoolWriter({
+    dir: input.spoolDir,
+    signal,
+    pid,
+    bootId,
+    header: encodeHeader(signal, input.resource, input.scope),
+    consent,
+    onError
+  });
+  const logWriter = writer("logs");
+  const spanWriter = writer("traces");
+  const clock = input.clock ?? systemClock;
+  const loggerProvider = new MinimalLoggerProvider({
+    processor: new WalLogRecordProcessor(logWriter, onAppended),
+    clock
+  });
+  const tracerProvider = new MinimalTracerProvider({
+    processor: new WalSpanProcessor(spanWriter, onAppended, input.spans),
+    clock
+  });
+  return {
+    loggerProvider,
+    tracerProvider,
+    logger: loggerProvider.getLogger(input.scope.name, input.scope.version),
+    tracer: tracerProvider.getTracer(input.scope.name, input.scope.version),
+    logWriter,
+    spanWriter,
+    resource: input.resource,
+    scope: input.scope,
+    bootId,
+    shutdown() {
+      loggerProvider.shutdown();
+      tracerProvider.shutdown();
+    }
+  };
+}
+var import_api4, import_context_async_hooks, import_core18, contextRegistered = false;
+var init_otel_providers = __esm(() => {
+  init_otel_minimal_logs();
+  init_otel_minimal_trace();
+  init_otlp_spool_file();
+  init_otlp_wal();
+  import_api4 = __toESM(require_src(), 1);
+  import_context_async_hooks = __toESM(require_src2(), 1);
+  import_core18 = __toESM(require_src4(), 1);
+});
+
+// packages/telemetry-core/src/otel-traceparent-fetch.ts
+function urlHost(url) {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return;
+  }
+}
+function createTraceparentFetch(fetch2, hosts) {
+  const allowed = new Set([...hosts].map((host) => host.toLowerCase()));
+  return (url, init) => {
+    const host = urlHost(url);
+    if (host === undefined || !allowed.has(host))
+      return fetch2(url, init);
+    const carrier = {};
+    w3c.inject(import_api5.context.active(), carrier, import_api5.defaultTextMapSetter);
+    const traceparent = carrier["traceparent"];
+    if (traceparent === undefined)
+      return fetch2(url, init);
+    const headers = Object.fromEntries(new Headers(init.headers).entries());
+    return fetch2(url, { ...init, headers: { ...headers, traceparent } });
+  };
+}
+var import_api5, import_core19, OMO_TRACE_HOSTS, w3c;
+var init_otel_traceparent_fetch = __esm(() => {
+  import_api5 = __toESM(require_src(), 1);
+  import_core19 = __toESM(require_src4(), 1);
+  OMO_TRACE_HOSTS = ["t.omo.dev", "api.omo.dev"];
+  w3c = new import_core19.W3CTraceContextPropagator;
+});
+
+// packages/telemetry-core/src/otel-turn-span.ts
+function parentContext(parentTraceparent) {
+  const active = import_api6.context.active();
+  if (!isTraceparent(parentTraceparent))
+    return active;
+  return w3c2.extract(active, { traceparent: parentTraceparent }, import_api6.defaultTextMapGetter);
+}
+function createTurnTracing(input) {
+  return {
+    startTurn(start) {
+      if (!input.isEnabled())
+        return;
+      const span = input.tracer.startSpan(TURN_SPAN_NAME, { kind: import_api6.SpanKind.INTERNAL, attributes: start.attributes }, parentContext(start.parentTraceparent));
+      const spanContext = span.spanContext();
+      if (!import_api6.trace.isSpanContextValid(spanContext))
+        return;
+      const carrier = {};
+      w3c2.inject(import_api6.trace.setSpan(import_api6.context.active(), span), carrier, import_api6.defaultTextMapSetter);
+      return {
+        traceId: spanContext.traceId,
+        spanId: spanContext.spanId,
+        traceparent: carrier["traceparent"] ?? "",
+        run: (fn) => import_api6.context.with(import_api6.trace.setSpan(import_api6.context.active(), span), fn),
+        setAttributes: (attributes) => {
+          span.setAttributes(attributes);
+        },
+        end: (status) => {
+          if (!span.isRecording())
+            return;
+          span.setStatus({ code: status === "ok" ? import_api6.SpanStatusCode.OK : import_api6.SpanStatusCode.ERROR });
+          span.end();
+        }
+      };
+    }
+  };
+}
+var import_api6, import_core20, TURN_SPAN_NAME = "omo.turn", w3c2;
+var init_otel_turn_span = __esm(() => {
+  init_turn_trace_bridge();
+  import_api6 = __toESM(require_src(), 1);
+  import_core20 = __toESM(require_src4(), 1);
+  w3c2 = new import_core20.W3CTraceContextPropagator;
+});
+
+// packages/telemetry-core/src/otlp-acknowledged-capture.ts
+async function captureAcknowledged(deps, message) {
+  if (deps.stopped())
+    throw notDelivered("transport is shut down");
+  await deps.started;
+  const before = deps.spooledRecords();
+  deps.capture(message);
+  if (deps.spooledRecords() === before)
+    throw notDelivered("record was not spooled");
+  const batchId = deps.sealReserved();
+  if (batchId === undefined)
+    throw notDelivered("batch was not sealed");
+  const result = await deps.sendNow(batchId);
+  if (result !== "accepted")
+    throw deliveryError(result);
+}
+function notDelivered(reason) {
+  return new TelemetryDeliveryError(undefined, new Error(`OTLP ${reason}`));
+}
+function deliveryError(result) {
+  const cause = new Error(`OTLP send ended as ${result}`);
+  if (result === "rejected")
+    return new TelemetryDeliveryError(400, cause);
+  if (result === "unauthorized")
+    return new TelemetryDeliveryError(401, cause);
+  return new TelemetryDeliveryError(undefined, cause);
+}
+var init_otlp_acknowledged_capture = __esm(() => {
+  init_telemetry_delivery_error();
+});
+
+// packages/telemetry-core/src/otlp-http.ts
+import { gzipSync } from "node:zlib";
+function maxSendMs(requestTimeoutMs) {
+  return (BACKOFF_MS.length + 1) * requestTimeoutMs + BACKOFF_MS.length * MAX_RETRY_AFTER_MS2;
+}
+async function resolveKey(provider) {
+  try {
+    return await provider();
+  } catch {
+    return null;
+  }
+}
+function parseRetryAfter(value, nowMs) {
+  if (value === null || value.trim() === "")
+    return;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - nowMs;
+  return Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_RETRY_AFTER_MS2) : undefined;
+}
+async function partialSuccess(signal, response) {
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0)
+      return;
+    if (signal === "logs") {
+      const partial = fromBinary(ExportLogsServiceResponseSchema, bytes).partialSuccess;
+      return partial === undefined ? undefined : { rejected: Number(partial.rejectedLogRecords), message: partial.errorMessage };
+    }
+    const partial = fromBinary(ExportTraceServiceResponseSchema, bytes).partialSuccess;
+    return partial === undefined ? undefined : { rejected: Number(partial.rejectedSpans), message: partial.errorMessage };
+  } catch {
+    return;
+  }
+}
+async function exchange(deps, ingestKey, signal, body, abort) {
+  const compressed = body.byteLength > GZIP_THRESHOLD_BYTES;
+  const headers = {
+    "content-type": "application/x-protobuf",
+    "x-omo-ingest-key": ingestKey,
+    ...compressed ? { "content-encoding": "gzip" } : {}
+  };
+  const response = await deps.fetch(`${deps.endpoint}/v1/${signal}`, {
+    method: "POST",
+    headers,
+    body: compressed ? gzipSync(body) : body,
+    signal: abort
+  });
+  if (response.status >= 200 && response.status < 300) {
+    return { kind: "done", outcome: { kind: "accepted", partial: await partialSuccess(signal, response) } };
+  }
+  if (NON_RETRYABLE.has(response.status))
+    return { kind: "done", outcome: { kind: "rejected", status: response.status } };
+  if (RETRYABLE.has(response.status)) {
+    return {
+      kind: "retry",
+      retryAfterMs: parseRetryAfter(response.headers.get("retry-after"), Date.now()),
+      throttled: response.status === 429
+    };
+  }
+  return { kind: "done", outcome: { kind: "retry_later" } };
+}
+async function attempt(deps, ingestKey, signal, body) {
+  const timeout = new AbortController;
+  const timer = setTimeout(() => timeout.abort(), deps.requestTimeoutMs);
+  timer.unref?.();
+  const timedOut = new Promise((_, reject) => {
+    timeout.signal.addEventListener("abort", () => reject(new Error("OTLP request timed out")), { once: true });
+  });
+  try {
+    return await Promise.race([
+      exchange(deps, ingestKey, signal, body, AbortSignal.any([deps.abort, timeout.signal])),
+      timedOut
+    ]);
+  } catch {
+    return deps.abort.aborted ? { kind: "done", outcome: { kind: "aborted" } } : { kind: "retry", retryAfterMs: undefined };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function postWithRetry(deps, signal, body) {
+  if (body.byteLength > MAX_BODY_BYTES)
+    return { kind: "rejected", status: 413 };
+  let sleptUntil = 0;
+  for (let index = 0;; index += 1) {
+    if (deps.abort.aborted)
+      return { kind: "aborted" };
+    const shared = deps.notBefore?.read() ?? 0;
+    const wait = shared > sleptUntil ? shared - Date.now() : 0;
+    if (wait > 0)
+      await deps.sleep(Math.min(wait, MAX_RETRY_AFTER_MS2), deps.abort);
+    if (deps.abort.aborted)
+      return { kind: "aborted" };
+    const gate = deps.beforeAttempt?.() ?? "send";
+    if (gate !== "send")
+      return { kind: gate };
+    const ingestKey = typeof deps.ingestKey === "string" ? deps.ingestKey : await resolveKey(deps.ingestKey);
+    if (ingestKey === null)
+      return { kind: "key_pending" };
+    const result = await attempt(deps, ingestKey, signal, body);
+    if (result.kind === "done")
+      return result.outcome;
+    const backoff = BACKOFF_MS[index];
+    if (backoff === undefined)
+      return { kind: "retry_later" };
+    const delay = result.retryAfterMs ?? backoff + Math.floor(deps.random() * backoff * 0.2);
+    sleptUntil = Math.ceil(Date.now() + delay);
+    if (result.throttled === true)
+      deps.notBefore?.defer(sleptUntil);
+    await deps.sleep(delay, deps.abort);
+  }
+}
+var MAX_BODY_BYTES, GZIP_THRESHOLD_BYTES, BACKOFF_MS, MAX_RETRY_AFTER_MS2 = 60000, DEFAULT_REQUEST_TIMEOUT_MS = 1e4, RETRYABLE, NON_RETRYABLE;
+var init_otlp_http = __esm(() => {
+  init_esm();
+  init_logs_service_pb();
+  init_trace_service_pb();
+  MAX_BODY_BYTES = 256 * 1024;
+  GZIP_THRESHOLD_BYTES = 8 * 1024;
+  BACKOFF_MS = [1000, 2000, 4000, 8000, 16000];
+  RETRYABLE = new Set([429, 502, 503, 504]);
+  NON_RETRYABLE = new Set([400, 401, 413]);
+});
+
+// packages/telemetry-core/src/otlp-spool-not-before.ts
+import { readFileSync as readFileSync10, renameSync as renameSync6, writeFileSync as writeFileSync6 } from "node:fs";
+function createSpoolNotBefore(dir) {
+  const path = `${dir}.not-before`;
+  const read = () => {
+    try {
+      const value = Number(readFileSync10(path, "utf8").trim());
+      return Number.isFinite(value) ? value : 0;
+    } catch {
+      return 0;
+    }
+  };
+  return {
+    read,
+    defer(untilMs) {
+      if (untilMs <= read())
+        return;
+      const temp = `${path}.${process.pid}.tmp`;
+      try {
+        writeFileSync6(temp, String(Math.ceil(untilMs)));
+        renameSync6(temp, path);
+      } catch {}
+    }
+  };
+}
+var init_otlp_spool_not_before = () => {};
+
+// packages/telemetry-core/src/otlp-batch-sender.ts
+import { readFile as readFile26 } from "node:fs/promises";
+import { join as join47 } from "node:path";
+
+class BatchSender {
+  #input;
+  #abort = new AbortController;
+  #deferred = new Set;
+  #reserved = new Set;
+  #pumping = null;
+  #rerun = false;
+  #inFlight;
+  #claiming;
+  #stopped = false;
+  constructor(input) {
+    this.#input = input;
+  }
+  newCycle() {
+    this.#deferred.clear();
+  }
+  reserve(batchId) {
+    this.#reserved.add(batchId);
+  }
+  async sendNow(batchId) {
+    try {
+      if (this.#stopped || !this.#input.consent())
+        return "missing";
+      const entry = oldestSealedBatches(this.#input.ctx.dir).find((batch) => batch.batchId === batchId);
+      if (entry === undefined)
+        return "missing";
+      const claimed = await claimBatch(this.#input.ctx, entry);
+      if (claimed === null)
+        return "missing";
+      return await this.#send(claimed);
+    } catch (error) {
+      this.#input.report("telemetry_otlp_send_failed", error);
+      return "failed";
+    } finally {
+      this.#reserved.delete(batchId);
+    }
+  }
+  pump() {
+    if (this.#pumping !== null) {
+      this.#rerun = true;
+      return this.#pumping;
+    }
+    this.#pumping = (async () => {
+      do {
+        this.#rerun = false;
+        await this.#pass();
+      } while (this.#rerun && !this.#stopped);
+    })().finally(() => {
+      this.#pumping = null;
+    });
+    return this.#pumping;
+  }
+  async stop(grace) {
+    this.#stopped = true;
+    this.#abort.abort();
+    const inFlight = this.#inFlight;
+    if (inFlight !== undefined)
+      this.#release(inFlight);
+    const claiming = this.#claiming;
+    if (claiming !== undefined)
+      await Promise.race([
+        claiming.then(() => {
+          return;
+        }, () => {
+          return;
+        }),
+        grace
+      ]);
+  }
+  #release(claimed) {
+    try {
+      releaseClaim(this.#input.ctx, claimed);
+    } catch (error) {
+      this.#input.report("telemetry_otlp_send_failed", error);
+    }
+  }
+  async#pass() {
+    const ctx = this.#input.ctx;
+    let pending = [];
+    while (!this.#stopped && this.#input.consent()) {
+      if (pending.length === 0) {
+        try {
+          pending = oldestSealedBatches(ctx.dir).filter((entry) => !this.#deferred.has(entry.batchId) && !this.#reserved.has(entry.batchId));
+        } catch (error) {
+          this.#input.report("telemetry_spool_sweep_failed", error);
+          return;
+        }
+      }
+      const next = pending.shift();
+      if (next === undefined)
+        return;
+      this.#deferred.add(next.batchId);
+      const claiming = claimBatch(ctx, next).then((claimed) => {
+        if (claimed === null || !this.#stopped)
+          return claimed;
+        this.#release(claimed);
+        return null;
+      });
+      this.#claiming = claiming;
+      let claimed;
+      try {
+        claimed = await claiming;
+      } catch (error) {
+        this.#input.report("telemetry_otlp_send_failed", error);
+        claimed = null;
+      } finally {
+        this.#claiming = undefined;
+      }
+      if (claimed !== null && await this.#send(claimed) === "key_pending")
+        return;
+    }
+  }
+  #gate() {
+    if (!this.#input.consent())
+      return "withdrawn";
+    const current = this.#inFlight;
+    const renewed = current === undefined ? null : renewClaim(this.#input.ctx, current);
+    if (renewed === null)
+      return "lost";
+    this.#inFlight = renewed;
+    return "send";
+  }
+  async#send(claimed) {
+    const ctx = this.#input.ctx;
+    this.#inFlight = claimed;
+    const deadlineMs = ctx.nowMs() + maxSendMs(this.#input.requestTimeoutMs);
+    const renew = setInterval(() => {
+      if (ctx.nowMs() > deadlineMs)
+        return;
+      const current = this.#inFlight;
+      try {
+        const renewed = current === undefined ? null : renewClaim(ctx, current);
+        if (renewed !== null)
+          this.#inFlight = renewed;
+      } catch (error) {
+        this.#input.report("telemetry_spool_write_failed", error);
+      }
+    }, this.#input.leaseRenewIntervalMs);
+    renew.unref?.();
+    try {
+      const request = spoolRequest(new Uint8Array(await readFile26(join47(ctx.dir, claimed))));
+      if (request.kind === "corrupt") {
+        quarantineFile(ctx, claimed);
+        return "rejected";
+      }
+      const outcome = await postWithRetry({
+        fetch: this.#input.fetch,
+        sleep: this.#input.sleep,
+        random: this.#input.random,
+        endpoint: this.#input.endpoint,
+        ingestKey: this.#input.ingestKey,
+        abort: this.#abort.signal,
+        requestTimeoutMs: this.#input.requestTimeoutMs,
+        beforeAttempt: () => this.#gate(),
+        notBefore: createSpoolNotBefore(ctx.dir)
+      }, request.signal, request.body);
+      const current = this.#inFlight ?? claimed;
+      if (outcome.kind === "accepted") {
+        deleteFile(ctx.dir, current);
+        this.#input.onAccepted();
+        if (outcome.partial !== undefined && outcome.partial.rejected > 0) {
+          this.#input.report("telemetry_otlp_partial_success", new Error(outcome.partial.message));
+        }
+      } else if (outcome.kind === "rejected") {
+        dropFile(ctx, current, "rejected");
+      } else if (outcome.kind === "withdrawn") {
+        deleteFile(ctx.dir, current);
+      } else if (outcome.kind !== "lost" && !this.#stopped) {
+        releaseClaim(ctx, current);
+        if (outcome.kind === "retry_later")
+          this.#input.report("telemetry_otlp_send_failed");
+      }
+      return outcome.kind === "rejected" && outcome.status === 401 ? "unauthorized" : outcome.kind;
+    } catch (error) {
+      if (this.#stopped)
+        return "aborted";
+      this.#input.report("telemetry_otlp_send_failed", error);
+      this.#release(this.#inFlight ?? claimed);
+      return "failed";
+    } finally {
+      clearInterval(renew);
+      this.#inFlight = undefined;
+    }
+  }
+}
+var init_otlp_batch_sender = __esm(() => {
+  init_otlp_http();
+  init_otlp_spool_not_before();
+  init_otlp_spool_dir();
+  init_otlp_spool_file();
+});
+
+// packages/telemetry-core/src/otlp-drop-counter.ts
+class DropCounter {
+  #unreported = new Map;
+  #sinceAccepted = 0;
+  add(reason, records) {
+    this.#sinceAccepted += records;
+    this.#unreported.set(reason, (this.#unreported.get(reason) ?? 0) + records);
+  }
+  accepted() {
+    this.#sinceAccepted = 0;
+  }
+  sinceAccepted() {
+    return this.#sinceAccepted;
+  }
+  drain(report) {
+    for (const reason of DROP_REASONS) {
+      const count = this.#unreported.get(reason) ?? 0;
+      if (count === 0)
+        continue;
+      this.#unreported.set(reason, 0);
+      report(reason, count);
+    }
+  }
+}
+var DROP_REASONS;
+var init_otlp_drop_counter = __esm(() => {
+  DROP_REASONS = ["evicted", "expired", "rejected", "corrupt", "write_failed"];
+});
+
+// packages/telemetry-core/src/otlp-spool-cap.ts
+function enforceSpoolCap(ctx, sizes = new Map) {
+  const entries = listSpool(ctx.dir);
+  let total = 0;
+  const sealed = [];
+  const present = new Set;
+  const quarantined = listQuarantine(ctx);
+  for (const file of quarantined)
+    total += file.size;
+  for (const entry of entries) {
+    if (entry.name === QUARANTINE_DIR)
+      continue;
+    const key = entry.kind === "batch" || entry.kind === "sending" ? sizeKey(entry.signal, entry.batchId) : undefined;
+    let size = key === undefined ? undefined : sizes.get(key);
+    if (size === undefined) {
+      const stat = fileStat(ctx.dir, entry.name);
+      if (stat === null)
+        continue;
+      size = stat.size;
+      if (key !== undefined)
+        sizes.set(key, size);
+    }
+    if (key !== undefined)
+      present.add(key);
+    total += size;
+    if (entry.kind === "batch")
+      sealed.push({ name: entry.name, batchId: entry.batchId, size });
+  }
+  for (const key of sizes.keys())
+    if (!present.has(key))
+      sizes.delete(key);
+  sealed.sort((a, b) => compareBatchIds(a.batchId, b.batchId));
+  for (const file of quarantined) {
+    if (total <= ctx.capBytes)
+      break;
+    if (deleteFile(ctx.dir, file.path))
+      total -= file.size;
+  }
+  for (const file of sealed) {
+    if (total <= ctx.capBytes)
+      break;
+    dropFile(ctx, file.name, "evicted");
+    total -= file.size;
+  }
+  return total;
+}
+
+class SpoolCap {
+  #ctx;
+  #sizes = new Map;
+  #bound = null;
+  constructor(ctx) {
+    this.#ctx = ctx;
+  }
+  sealed(signal, batchId, bytes) {
+    this.#sizes.set(sizeKey(signal, batchId), bytes);
+    if (this.#bound !== null && this.#bound + bytes <= this.#ctx.capBytes) {
+      this.#bound += bytes;
+      return;
+    }
+    this.enforce();
+  }
+  enforce() {
+    this.#bound = null;
+    this.#bound = enforceSpoolCap(this.#ctx, this.#sizes);
+  }
+}
+var sizeKey = (signal, batchId) => `${signal}-${batchId}`;
+var init_otlp_spool_cap = __esm(() => {
+  init_otlp_spool_dir();
+});
+
+// packages/telemetry-core/src/otlp-sleep.ts
+function abortableSleep(ms, abort) {
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      abort.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    abort.addEventListener("abort", onAbort, { once: true });
+  });
+}
+function everyUnref(run, ms) {
+  const timer = setInterval(() => void run(), ms);
+  timer.unref?.();
+  return { cancel: () => clearInterval(timer) };
+}
+function delay2(ms) {
+  let timer;
+  const elapsed = new Promise((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  return { elapsed, cancel: () => clearTimeout(timer) };
+}
+
+// packages/telemetry-core/src/otlp-sender-core.ts
+function createOtlpSender(input) {
+  return new OtlpSender(input, resolveOtlpEndpoint(input.env ?? process.env, input.endpoint)).transport;
+}
+
+class OtlpSender {
+  transport;
+  #input;
+  #ctx;
+  #providers;
+  #consent;
+  #batches;
+  #cap;
+  #drops = new DropCounter;
+  #timers = [];
+  #started;
+  #stopped = false;
+  constructor(input, endpoint) {
+    this.#input = input;
+    this.#consent = safeConsent(input);
+    this.#providers = createTelemetryProviders({
+      resource: input.resource,
+      scope: input.scope,
+      spoolDir: input.spoolDir,
+      spans: input.spans,
+      ...input.bootId === undefined ? {} : { bootId: input.bootId },
+      ...input.pid === undefined ? {} : { pid: input.pid },
+      ...input.clock === undefined ? {} : { clock: input.clock },
+      consent: this.#consent,
+      onAppended: (writer) => this.#onAppended(writer),
+      onWriteError: (error, records) => this.#onWriteError(error, records)
+    });
+    this.#ctx = {
+      dir: input.spoolDir,
+      bootId: this.#providers.bootId,
+      pid: input.pid ?? process.pid,
+      nowMs: input.nowMs ?? Date.now,
+      isPidAlive: input.isPidAlive ?? isPidAlive,
+      capBytes: input.capBytes ?? SPOOL_CAP_BYTES,
+      maxAgeMs: input.maxAgeMs ?? SPOOL_MAX_AGE_MS,
+      onLockLeft: (error) => this.#report("telemetry_spool_write_failed", error),
+      onDrop: (reason, records) => this.#drops.add(reason, records)
+    };
+    this.#cap = new SpoolCap(this.#ctx);
+    this.#batches = new BatchSender({
+      ctx: this.#ctx,
+      endpoint,
+      ingestKey: input.ingestKey,
+      fetch: createTraceparentFetch(input.fetch ?? fetch, [...OMO_TRACE_HOSTS, urlHost(endpoint) ?? ""].filter((host) => host !== "")),
+      requestTimeoutMs: input.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+      leaseRenewIntervalMs: input.leaseRenewIntervalMs ?? LEASE_RENEW_INTERVAL_MS,
+      sleep: input.sleep ?? abortableSleep,
+      random: input.random ?? Math.random,
+      consent: this.#consent,
+      onAccepted: () => this.#drops.accepted(),
+      report: (event, error) => this.#report(event, error)
+    });
+    this.#started = input.autoStart === false ? Promise.resolve() : this.#start().catch((error) => this.#report("telemetry_otlp_send_failed", error));
+    this.transport = {
+      sampling: { rawTurnRate: 1 },
+      tracer: this.#providers.tracer,
+      traces: createTurnTracing({ tracer: this.#providers.tracer, isEnabled: () => !this.#stopped && this.#consent() }),
+      endpoint,
+      ready: this.#started,
+      capture: (message) => this.#capture(message),
+      captureImmediate: (message) => captureAcknowledged({
+        stopped: () => this.#stopped,
+        started: this.#started,
+        spooledRecords: () => this.#providers.logWriter.records,
+        capture: (value) => this.#capture(value),
+        sealReserved: () => this.#seal(this.#providers.logWriter, (id) => this.#batches.reserve(id)),
+        sendNow: (id) => this.#batches.sendNow(id)
+      }, message),
+      flush: () => this.#flush(),
+      shutdown: () => this.#shutdown(),
+      sweep: () => this.#guard("telemetry_spool_sweep_failed", () => {
+        sweepSpool(this.#ctx);
+        this.#cap.enforce();
+      }),
+      droppedEvents: () => this.#drops.sinceAccepted()
+    };
+  }
+  #start() {
+    const every = this.#input.scheduleEvery ?? everyUnref;
+    this.#timers.push(every(() => this.#flush(), this.#input.flushIntervalMs ?? 1e4), every(() => this.#sweepTick(), this.#input.sweepIntervalMs ?? 60000));
+    return Promise.resolve().then(() => this.#sweepTick());
+  }
+  #sweepTick() {
+    if (this.#stopped)
+      return Promise.resolve();
+    if (!this.#consent()) {
+      this.#purge();
+      return Promise.resolve();
+    }
+    this.transport.sweep();
+    return this.#batches.pump();
+  }
+  #report(event, error) {
+    this.#input.diagnostics?.({
+      event,
+      source: this.#input.source ?? "otlp",
+      ...error === undefined ? {} : { error, errorKind: error instanceof Error ? "error" : "non_error" }
+    });
+  }
+  #onWriteError(error, records) {
+    this.#report("telemetry_spool_write_failed", error);
+    this.#ctx.onDrop("write_failed", records);
+  }
+  #guard(event, run) {
+    try {
+      run();
+    } catch (error) {
+      this.#report(event, error);
+    }
+  }
+  #emit(name, attributes) {
+    const uid = attributes["log.record.uid"];
+    this.#providers.logger.emit({
+      eventName: `omo.${name}`,
+      attributes: {
+        ...attributes,
+        "log.record.uid": typeof uid === "string" ? uid : (this.#input.createEventId ?? (() => createBatchId(this.#ctx.nowMs())))()
+      },
+      context: import_api7.context.active()
+    });
+  }
+  #capture(message) {
+    if (this.#stopped)
+      return;
+    this.#guard("telemetry_capture_failed", () => this.#captureUnguarded(message));
+  }
+  #captureUnguarded(message) {
+    const properties = message.properties ?? {};
+    const project = this.#input.project;
+    const eventId = properties["event_id"];
+    const { "session.id": session, ...projected } = project(message.event, properties);
+    this.#emit(message.event, {
+      ...projected,
+      ...typeof eventId === "string" && eventId.length > 0 ? { "log.record.uid": eventId } : {},
+      ...session === undefined ? {} : { "session.id": session }
+    });
+  }
+  #onAppended(writer) {
+    if (writer.records < (this.#input.flushAt ?? 20) && writer.bytes < SEAL_BYTES)
+      return;
+    this.#seal(writer);
+    this.#batches.pump();
+  }
+  #seal(writer, beforeSeal) {
+    let sealed;
+    this.#guard("telemetry_spool_write_failed", () => {
+      const batchId = createBatchId(this.#ctx.nowMs());
+      const bytes = writer.bytes;
+      beforeSeal?.(batchId);
+      if (writer.seal(batchId) === null)
+        return;
+      this.#cap.sealed(writer.signal, batchId, bytes);
+      sealed = batchId;
+    });
+    return sealed;
+  }
+  #reportDrops() {
+    this.#drops.drain((reason, count) => this.#emit("client_dropped", { "omo.dropped.count": count, "omo.dropped.reason": reason }));
+  }
+  #purge() {
+    this.#guard("telemetry_spool_write_failed", () => {
+      this.#providers.logWriter.discard();
+      this.#providers.spanWriter.discard();
+      const report = purgeReport(this.#input.diagnostics, this.#input.source ?? "otlp");
+      if (purgeSpool(this.#ctx.dir, this.#input.spoolRoot, report) === "refused")
+        this.#report("telemetry_spool_purge_refused");
+    });
+  }
+  async#flush() {
+    if (this.#stopped)
+      return;
+    if (!this.#consent()) {
+      this.#purge();
+      return;
+    }
+    await this.#started;
+    if (this.#stopped)
+      return;
+    this.#batches.newCycle();
+    this.#reportDrops();
+    this.#seal(this.#providers.logWriter);
+    this.#seal(this.#providers.spanWriter);
+    await this.#batches.pump();
+  }
+  async#shutdown() {
+    if (this.#stopped)
+      return;
+    for (const timer of this.#timers)
+      timer.cancel();
+    const cap = this.#input.shutdownTimeoutMs ?? 2000;
+    const flushEnds = delay2(Math.max(0, cap - Math.min(SHUTDOWN_CLEANUP_RESERVE_MS, cap / 10)));
+    const capEnds = delay2(cap);
+    await Promise.race([this.#flush(), flushEnds.elapsed]);
+    this.#stopped = true;
+    await this.#batches.stop(capEnds.elapsed);
+    flushEnds.cancel();
+    capEnds.cancel();
+    this.#providers.shutdown();
+  }
+}
+var import_api7, SEAL_BYTES, LEASE_RENEW_INTERVAL_MS = 60000, SHUTDOWN_CLEANUP_RESERVE_MS = 200;
+var init_otlp_sender_core = __esm(() => {
+  init_otel_providers();
+  init_otel_traceparent_fetch();
+  init_otel_turn_span();
+  init_otlp_acknowledged_capture();
+  init_otlp_batch_sender();
+  init_otlp_http();
+  init_otlp_config();
+  init_otlp_gate();
+  init_otlp_spool_dir();
+  init_otlp_drop_counter();
+  init_otlp_spool_cap();
+  init_otlp_spool_purge();
+  import_api7 = __toESM(require_src(), 1);
+  SEAL_BYTES = 200 * 1024;
+});
+
+// packages/telemetry-core/src/otlp-sender.ts
+async function startOtlpTransport(input) {
+  if (!isOtlpTransportAllowed(input))
+    return null;
+  await Promise.resolve().then(() => init_otlp_sender_core());
+  return createOtlpSender(input);
+}
+var init_otlp_sender = __esm(() => {
+  init_otlp_gate();
+});
+
+// packages/telemetry-core/src/otlp-transport-start.ts
+async function createOtlpTelemetryTransport(input) {
+  if (!isOtlpTransportAllowed(input)) {
+    purgeOnOptOut(input);
+    return null;
+  }
+  await Promise.resolve().then(() => init_otlp_sender());
+  return startOtlpTransport(input);
+}
+var init_otlp_transport_start = __esm(() => {
+  init_otlp_gate();
+  init_otlp_spool_purge();
+});
+
+// packages/telemetry-core/src/otel-resource.ts
+function otelOsType(platform) {
+  return OS_TYPES[platform];
+}
+function otelHostArch(arch) {
+  return HOST_ARCHES[arch] ?? "other";
+}
+function createTelemetryResource(attribution) {
+  const osType = otelOsType(attribution.platform);
+  return {
+    "service.name": attribution.serviceName,
+    "service.version": attribution.serviceVersion,
+    "service.instance.id": attribution.instanceId,
+    ...attribution.installHash === undefined ? {} : { "omo.install.hash": attribution.installHash },
+    ...osType === undefined ? {} : { "os.type": osType },
+    ...attribution.osVersion === undefined ? {} : { "os.version": attribution.osVersion },
+    "host.arch": otelHostArch(attribution.arch),
+    "telemetry.sdk.name": OTEL_SDK_NAME,
+    "telemetry.sdk.language": OTEL_SDK_LANGUAGE,
+    "telemetry.sdk.version": OTEL_SDK_VERSION,
+    "omo.schema.version": attribution.schemaVersion,
+    "omo.surface": attribution.surface,
+    "omo.ci": attribution.ci
+  };
+}
+var OS_TYPES, HOST_ARCHES;
+var init_otel_resource = __esm(() => {
+  OS_TYPES = { darwin: "darwin", linux: "linux", win32: "windows" };
+  HOST_ARCHES = { x64: "amd64", arm64: "arm64", ia32: "x86", arm: "arm32" };
+});
+
+// packages/telemetry-core/src/otlp-daily-active.ts
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { arch, platform as platform2 } from "node:os";
+import { join as join48 } from "node:path";
+function shellName(value) {
+  if (typeof value !== "string" || value === "")
+    return;
+  const name = (value.split(/[\\/]/u).pop() ?? "").replace(/\.exe$/iu, "").toLowerCase();
+  return DAILY_ACTIVE_SHELLS.includes(name) ? name : "other";
+}
+function utcOffsetMinutes(date = new Date) {
+  return -date.getTimezoneOffset();
+}
+function languageOf(locale) {
+  if (typeof locale !== "string")
+    return;
+  const match = /^([a-z]{2})(?:[-_]|$)/iu.exec(locale);
+  return match?.[1]?.toLowerCase();
+}
+function projectDailyActive(properties, now = new Date) {
+  const out = {};
+  const text = (wire, value) => {
+    if (typeof value === "string" && value !== "")
+      out[wire] = value;
+  };
+  text("omo.day_utc", properties["day_utc"]);
+  text("omo.trigger", properties["reason"]);
+  text("omo.source", properties["source"]);
+  text("omo.package_name", properties["package_name"]);
+  text("omo.plugin_name", properties["plugin_name"]);
+  text("omo.runtime", properties["runtime"]);
+  const runtimeVersion = properties["runtime_version"];
+  if (typeof runtimeVersion === "string") {
+    const version = runtimeVersion.replace(/^v/u, "");
+    if (/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/u.test(version))
+      out["omo.runtime_version"] = version;
+  }
+  if (typeof properties["$is_server"] === "boolean")
+    out["omo.is_server"] = properties["$is_server"];
+  const shell = shellName(properties["shell"]);
+  if (shell !== undefined)
+    out["omo.shell"] = shell;
+  const terminal = properties["terminal"];
+  if (typeof terminal === "string")
+    out["omo.terminal"] = KNOWN_TERMINAL_PROGRAMS.includes(terminal) ? terminal : "other";
+  const language = languageOf(properties["locale"]);
+  if (language !== undefined)
+    out["omo.language"] = DAILY_ACTIVE_LANGUAGES.includes(language) ? language : "other";
+  out["omo.utc_offset_minutes"] = utcOffsetMinutes(now);
+  return out;
+}
+function createDailyActiveCollectorTransport(spec) {
+  let started;
+  let rejected = false;
+  const allowed = () => !rejected && (spec.consent?.() ?? true);
+  const start = (message, hash) => {
+    const properties = message.properties ?? {};
+    const version = typeof properties["package_version"] === "string" ? properties["package_version"] : "0.0.0";
+    const key = async () => {
+      if (!allowed())
+        return null;
+      const result = await resolveInstallIngestKey({
+        product: spec.product,
+        root: spec.root,
+        env: spec.env,
+        hash,
+        consent: allowed
+      });
+      if (result.kind === "refused")
+        rejected = true;
+      return result.kind === "key" ? result.key : null;
+    };
+    return createOtlpTelemetryTransport({
+      productEnvPrefix: spec.productEnvPrefix,
+      ingestKey: key,
+      spoolRoot: spec.root,
+      spoolDir: join48(spec.root, spec.product, "otlp"),
+      env: spec.env,
+      consent: allowed,
+      ...spec.diagnostics === undefined ? {} : { diagnostics: spec.diagnostics },
+      source: spec.product,
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        const sentKey = new Headers(init.headers).get("x-omo-ingest-key");
+        if (response.status === 401 && sentKey !== null) {
+          invalidateInstallIngestKey(spec.root, spec.product, sentKey);
+          rejected = true;
+        }
+        return response;
+      },
+      project: (_event, props) => projectDailyActive(props),
+      spans: {},
+      resource: createTelemetryResource({
+        serviceName: spec.product,
+        serviceVersion: version,
+        instanceId: randomBytes3(16).toString("hex"),
+        installHash: hash,
+        schemaVersion: 1,
+        surface: "cli",
+        ci: properties["ci"] === true,
+        platform: platform2(),
+        arch: arch()
+      }),
+      scope: { name: spec.product, version }
+    }).catch(() => null);
+  };
+  const ready = async () => started === undefined ? null : await started;
+  return {
+    capture: (message) => {
+      const hash = message.distinctId;
+      if (message.event !== spec.event || hash === undefined || !INSTALL_HASH.test(hash))
+        return;
+      started ??= start(message, hash);
+      started.then((transport) => transport?.capture(message));
+    },
+    flush: async () => {
+      await (await ready())?.flush();
+    },
+    shutdown: async () => {
+      await (await ready())?.shutdown();
+    }
+  };
+}
+var DAILY_ACTIVE_LANGUAGES, DAILY_ACTIVE_SHELLS, INSTALL_HASH;
+var init_otlp_daily_active = __esm(() => {
+  init_otel_resource();
+  init_otlp_transport_start();
+  init_otlp_ingest_key();
+  init_terminal_program();
+  DAILY_ACTIVE_LANGUAGES = [
+    "ar",
+    "bg",
+    "bn",
+    "ca",
+    "cs",
+    "da",
+    "de",
+    "el",
+    "en",
+    "es",
+    "et",
+    "fa",
+    "fi",
+    "fr",
+    "he",
+    "hi",
+    "hr",
+    "hu",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "lt",
+    "lv",
+    "ms",
+    "nb",
+    "nl",
+    "no",
+    "pl",
+    "pt",
+    "ro",
+    "ru",
+    "sk",
+    "sl",
+    "sr",
+    "sv",
+    "th",
+    "tr",
+    "uk",
+    "vi",
+    "zh",
+    "other"
+  ];
+  DAILY_ACTIVE_SHELLS = [
+    "bash",
+    "zsh",
+    "sh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "other"
+  ];
+  INSTALL_HASH = /^[a-f0-9]{64}$/u;
+});
+
+// packages/telemetry-core/src/otlp-entry.ts
+var init_otlp_entry = __esm(() => {
+  init_otlp_daily_active();
+});
+
 // packages/omo-codex/src/telemetry/posthog.ts
 function resolveOsProvider() {
   return osProviderOverride2 ?? getDefaultTelemetryOsProvider();
@@ -19535,6 +30251,16 @@ function resolveActivityStateProvider(options) {
   }
   return () => getPostHogActivityCaptureState(options.now ?? new Date);
 }
+function collectorTransportFactory(options) {
+  return () => createDailyActiveCollectorTransport({
+    product: "omo-codex",
+    event: EVENT_NAME,
+    productEnvPrefix: PRODUCT_ENV_PREFIX,
+    root: options.stateDir ?? getActivityStateDir(),
+    env: options.env ?? process.env,
+    diagnostics: writeTelemetryDiagnostic2
+  });
+}
 function createPostHogClient(source, options = {}) {
   if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
     return NO_OP_POSTHOG;
@@ -19547,7 +30273,7 @@ function createPostHogClient(source, options = {}) {
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
     source,
-    transportFactory: options.transportFactory ?? transportFactoryOverride ?? undefined
+    transportFactory: options.transportFactory ?? transportFactoryOverride ?? collectorTransportFactory(options)
   });
   if (!client.enabled) {
     return NO_OP_POSTHOG;
@@ -19584,6 +30310,7 @@ var init_posthog = __esm(() => {
   init_config_gate();
   init_diagnostics2();
   init_posthog_activity_state();
+  init_otlp_entry();
   init_product_identity();
   NO_OP_POSTHOG = {
     trackActive: () => {
@@ -19601,8 +30328,8 @@ var init_telemetry2 = __esm(() => {
 });
 
 // packages/omo-codex/src/install/install-local-cli.ts
-import { readFile as readFile26 } from "node:fs/promises";
-import { dirname as dirname14, join as join46, resolve as resolve13 } from "node:path";
+import { readFile as readFile28 } from "node:fs/promises";
+import { dirname as dirname15, join as join53, resolve as resolve13 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/telemetry-core/src/install-disclosure.ts
@@ -19884,7 +30611,7 @@ var defaultRunCommand = async (command, args, options) => {
 
 // packages/omo-codex/src/install/install-codex.ts
 init_home_directory();
-import { join as join42, resolve as resolve12 } from "node:path";
+import { join as join49, resolve as resolve12 } from "node:path";
 import { existsSync as existsSync8 } from "node:fs";
 
 // packages/omo-codex/src/install/codex-cache-bins.ts
@@ -24809,7 +35536,7 @@ async function runCodexInstaller(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const repoRoot = resolve12(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
-  const codexHome = resolve12(options.codexHome ?? env.CODEX_HOME ?? join42(userHomeDir(), ".codex"));
+  const codexHome = resolve12(options.codexHome ?? env.CODEX_HOME ?? join49(userHomeDir(), ".codex"));
   const projectDirectory = resolve12(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env });
   const runCommand = options.runCommand ?? defaultRunCommand;
@@ -24826,9 +35553,9 @@ async function runCodexInstaller(options = {}) {
   if (!gitBashResolution.found) {
     throw new Error(gitBashResolution.installHint);
   }
-  const codexPackageRoot = join42(repoRoot, "packages", "omo-codex");
+  const codexPackageRoot = join49(repoRoot, "packages", "omo-codex");
   const marketplace = await readMarketplace(repoRoot, {
-    marketplacePath: join42(codexPackageRoot, "marketplace.json")
+    marketplacePath: join49(codexPackageRoot, "marketplace.json")
   });
   const distributionManifest = await readDistributionManifest(repoRoot, env);
   const installed = [];
@@ -24873,7 +35600,7 @@ async function runCodexInstaller(options = {}) {
       if (runtimeLink !== null)
         log(`Linked ${runtimeLink.name} -> ${runtimeLink.target}`);
       else
-        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join42(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
+        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join49(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
     }
     pluginSources.push({ name: entry.name, sourcePath });
     installed.push(plugin);
@@ -24923,13 +35650,13 @@ async function runCodexInstaller(options = {}) {
       continue;
     log(`Warning: deferred legacy Codex LSP daemon cleanup for v${cleanup.version}: ${cleanup.reason}`);
   }
-  const marketplaceRoot = join42(codexHome, "plugins", "cache", marketplace.name);
+  const marketplaceRoot = join49(codexHome, "plugins", "cache", marketplace.name);
   await writeCachedMarketplaceManifest({
     marketplaceName: marketplace.name,
     marketplaceRoot,
     plugins: installed
   });
-  const configPath = join42(codexHome, "config.toml");
+  const configPath = join49(codexHome, "config.toml");
   await updateCodexConfig({
     configPath,
     repoRoot: codexPackageRoot,
@@ -24976,7 +35703,7 @@ function findRepoRootFromImporter(importerDir) {
     if (isRepoRootWithCodexPlugin(current))
       return current;
     for (const packageName of CODEX_PLUGIN_CARRIER_PACKAGES) {
-      for (const packageRoot of [join42(current, "node_modules", packageName), join42(current, packageName)]) {
+      for (const packageRoot of [join49(current, "node_modules", packageName), join49(current, packageName)]) {
         if (isRepoRootWithCodexPlugin(packageRoot))
           return packageRoot;
       }
@@ -24995,7 +35722,7 @@ function findRepoRoot(input) {
   return findRepoRootFromImporter(input.importerDir);
 }
 function isRepoRootWithCodexPlugin(repoRoot) {
-  return existsSync8(join42(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
+  return existsSync8(join49(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
 }
 function codexMarketplaceSource(marketplaceRoot) {
   return { sourceType: "local", source: marketplaceRoot };
@@ -25299,13 +36026,13 @@ function shellQuote(value) {
 
 // packages/omo-codex/src/install/lazycodex-manual-update.ts
 import { spawn as spawn3, spawnSync as spawnSync2 } from "node:child_process";
-import { readFileSync as readFileSync7 } from "node:fs";
-import { dirname as dirname13, join as join44 } from "node:path";
+import { readFileSync as readFileSync11 } from "node:fs";
+import { dirname as dirname14, join as join51 } from "node:path";
 import { createInterface as createInterface2 } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 // packages/omo-codex/src/install/lazycodex-bun-global-paths.ts
-import { join as join43 } from "node:path";
+import { join as join50 } from "node:path";
 function isBunGlobalEntrypointPath(invokedPath, env) {
   if (typeof invokedPath !== "string" || invokedPath.trim().length === 0)
     return false;
@@ -25316,8 +36043,8 @@ function resolveBunGlobalRoots(env) {
   const bunInstallRoot = env.BUN_INSTALL?.trim();
   const homeRoot = env.HOME?.trim();
   return [
-    ...bunInstallRoot ? [join43(bunInstallRoot, "bin"), join43(bunInstallRoot, "install", "global", "node_modules")] : [],
-    ...homeRoot ? [join43(homeRoot, ".bun", "bin"), join43(homeRoot, ".bun", "install", "global", "node_modules")] : []
+    ...bunInstallRoot ? [join50(bunInstallRoot, "bin"), join50(bunInstallRoot, "install", "global", "node_modules")] : [],
+    ...homeRoot ? [join50(homeRoot, ".bun", "bin"), join50(homeRoot, ".bun", "install", "global", "node_modules")] : []
   ].map(normalizePathForPrefix);
 }
 function normalizePathForPrefix(path) {
@@ -25419,8 +36146,8 @@ function resolveArgs(env) {
 function resolveCurrentVersion(env) {
   if (env.LAZYCODEX_CURRENT_VERSION?.trim())
     return env.LAZYCODEX_CURRENT_VERSION.trim();
-  const pluginRoot = dirname13(dirname13(fileURLToPath(import.meta.url)));
-  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join44(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join44(pluginRoot, ".codex-plugin", "plugin.json"));
+  const pluginRoot = dirname14(dirname14(fileURLToPath(import.meta.url)));
+  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join51(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join51(pluginRoot, ".codex-plugin", "plugin.json"));
 }
 function resolveLatestVersion(env) {
   if (env.LAZYCODEX_LATEST_VERSION?.trim())
@@ -25536,11 +36263,11 @@ function compareVersions(left, right) {
 function resolveInstalledVersionPath(env, pluginRoot) {
   if (env.LAZYCODEX_INSTALLED_VERSION_FILE?.trim())
     return env.LAZYCODEX_INSTALLED_VERSION_FILE.trim();
-  return join44(pluginRoot, INSTALLED_VERSION_FILE);
+  return join51(pluginRoot, INSTALLED_VERSION_FILE);
 }
 function readVersionManifest(path) {
   try {
-    const parsed = JSON.parse(readFileSync7(path, "utf8"));
+    const parsed = JSON.parse(readFileSync11(path, "utf8"));
     if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") {
       return parsed.version;
     }
@@ -25552,14 +36279,14 @@ function readVersionManifest(path) {
   }
 }
 // packages/omo-codex/src/install/codex-git-bash-mcp-env.ts
-import { readFile as readFile25, writeFile as writeFile14 } from "node:fs/promises";
-import { join as join45 } from "node:path";
+import { readFile as readFile27, writeFile as writeFile14 } from "node:fs/promises";
+import { join as join52 } from "node:path";
 var GIT_BASH_ENV_KEY2 = "OMO_CODEX_GIT_BASH_PATH";
 async function stampGitBashMcpEnv(input) {
-  const manifestPath = join45(input.pluginRoot, ".mcp.json");
+  const manifestPath = join52(input.pluginRoot, ".mcp.json");
   if (!await fileExistsStrict(manifestPath))
     return false;
-  const parsed = JSON.parse(await readFile25(manifestPath, "utf8"));
+  const parsed = JSON.parse(await readFile27(manifestPath, "utf8"));
   if (!isPlainRecord(parsed) || !isPlainRecord(parsed["mcpServers"]))
     return false;
   let changed = false;
@@ -25587,7 +36314,7 @@ async function installMarketplaceLocally(options = {}) {
   return runCodexInstaller(options);
 }
 function resolveDefaultRepoRootForEntrypoint(entrypointPath) {
-  return resolve13(dirname14(entrypointPath), "..", "..", "..");
+  return resolve13(dirname15(entrypointPath), "..", "..", "..");
 }
 function resolveDefaultRepoRoot() {
   return resolveDefaultRepoRootForEntrypoint(fileURLToPath2(import.meta.url));
@@ -25603,7 +36330,7 @@ async function runLazyCodexInstallLocalCli(input) {
     return 0;
   }
   if (parsed.kind === "version") {
-    const packageJson = JSON.parse(await readFile26(join46(input.defaultRepoRoot, "package.json"), "utf8"));
+    const packageJson = JSON.parse(await readFile28(join53(input.defaultRepoRoot, "package.json"), "utf8"));
     const version = typeof packageJson.version === "string" ? packageJson.version : "unknown";
     input.log(`lazycodex-ai ${version}`);
     return 0;

@@ -53,8 +53,9 @@ export type TelemetryDiagnosticInput = {
 
 export type TelemetryProductConfig = {
   readonly cacheDirName: string
-  readonly defaultApiKey: string
-  readonly defaultHost: string
+  /** The PostHog project key for a direct PostHog transport; a collector transport needs none. */
+  readonly defaultApiKey?: string
+  readonly defaultHost?: string
   readonly eventName: string
   readonly packageName: string
   readonly packageVersion: string
