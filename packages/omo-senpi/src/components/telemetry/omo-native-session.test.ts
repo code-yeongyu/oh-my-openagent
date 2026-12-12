@@ -26,6 +26,7 @@ import {
   createSilentLogger,
   withTempAgentDir,
 } from "./telemetry.test-support"
+import { RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES } from "./category-config-schema"
 
 type Recorder = {
   readonly messages: TelemetryCaptureMessage[]
@@ -396,7 +397,12 @@ describe("OmO Native session telemetry", () => {
       expect(configs[0]?.properties?.$session_id).toBe(started?.properties?.$session_id)
       expect(configs[0]?.properties?.source).toBe("resume")
       expect(Object.keys(configs[0]?.properties ?? {}).sort()).toEqual(
-        [...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config, ...SHARED_KEYS].sort(),
+        [
+          ...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config.filter(
+            (key) => !RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES.includes(key),
+          ),
+          ...SHARED_KEYS,
+        ].sort(),
       )
       expect(recorder.messages.map(({ event }) => event).indexOf("category_config")).toBeGreaterThan(
         recorder.messages.map(({ event }) => event).indexOf("session_started"),
