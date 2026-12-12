@@ -82,6 +82,7 @@ describe("omo-senpi package shape", () => {
     expect(Object.keys(exportsMap).toSorted()).toEqual([
       ".",
       "./agent-home",
+      "./config-resolution",
       "./extension",
       "./install",
       "./onboarding/session-history",
