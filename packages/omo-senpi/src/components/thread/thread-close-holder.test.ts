@@ -185,3 +185,18 @@ describe("thread_close of a thread on this device also retires it in this device
     },
   )
 })
+
+test("#given a retired local seat still listed by its host #when listing and reading #then it is hidden and refused like send (#16630)", async () => {
+  const { run, agentDir } = surface(account().remote, { sessionsDirectory: true })
+  mkdirSync(join(agentDir, "retired-sessions"), { recursive: true })
+  writeFileSync(
+    join(agentDir, "retired-sessions", "dur-local.json"),
+    JSON.stringify({ version: 1, retiredAt: B_RETIRED_AT, reason: "requested" }),
+  )
+  const refused = { kind: "error", error: { code: "target_retired", details: { thread: "dur-local" } } }
+  expect(await run("thread_send", { thread: "dur-local", message: "report" })).toMatchObject(refused)
+  expect(await run("thread_read", { thread: "dur-local", limit: 1 })).toMatchObject(refused)
+  const listed = await run("thread_list", { all_scope: true })
+  expect(listed).toMatchObject({ kind: "ok" })
+  expect(listed).not.toMatchObject({ threads: expect.arrayContaining([expect.objectContaining({ thread: "dur-local" })]) })
+})

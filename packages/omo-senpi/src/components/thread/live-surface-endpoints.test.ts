@@ -460,3 +460,33 @@ describe("host status --all parsing", () => {
     expect(parseHostStatusAll(`${JSON.stringify({ action: "error", reason: "host_error" })}\n`)).toBeUndefined()
   })
 })
+
+describe("bounded local thread reads (#16630)", () => {
+  for (const scenario of ["tail", "response_too_large", "host_busy", "internal_error"] as const) {
+    test(`#given a large live session #when reading one message (#16630 ${scenario}) #then no whole transcript crosses the socket`, async () => {
+      const dir = tempDir("thr-page-")
+      const legacy = join(dir, "rpc.sock")
+      const base = hostWith("dur-large", "large", join(dir, "session.jsonl"))
+      const { frames } = await endpoint(legacy, (frame) => {
+        if (frame.type === "get_messages") return { success: false, error: "private diagnostic" }
+        if (frame.type !== "get_entries") return base(frame)
+        if (scenario !== "tail") return { success: false, errorCode: scenario, error: "private diagnostic" }
+        return { data: {
+          entries: [{ type: "message", id: "last", parentId: "older", message: { role: "user", content: "latest", timestamp: 1 } }],
+          leafId: "last", hasMore: true,
+        } }
+      })
+      const w = world({ legacy, shard: legacy, reports: () => [report(legacy, true)] })
+      const result = await w.run("thread_read", { thread: "dur-large", limit: 1 })
+      if (scenario === "tail") {
+        expect(result).toMatchObject({ kind: "ok", source: "live_host", items: [{ content: JSON.stringify("latest") }] })
+      } else {
+        const reason = scenario === "response_too_large" ? "transcript_too_large" : scenario === "host_busy" ? "host_busy" : "host_read_failed"
+        expect(result).toMatchObject({ kind: "error", error: { details: { reason } } })
+        expect(JSON.stringify(result)).not.toContain("private diagnostic")
+      }
+      expect(frames.filter((frame) => frame.type === "get_entries")).toMatchObject([{ sessionId: "rpc-1", tail: 256, maxBytes: 524288 }])
+      expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
+    })
+  }
+})
