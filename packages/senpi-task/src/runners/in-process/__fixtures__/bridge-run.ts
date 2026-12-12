@@ -1,6 +1,5 @@
-import { copyFileSync } from "node:fs"
+import { ChildProcess } from "node:child_process"
 import { Server } from "node:http"
-import { join } from "node:path"
 
 import { loadSenpiBarrel } from "../../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../in-process"
@@ -13,6 +12,7 @@ import {
   openBoundSession,
   watchHttpServers,
 } from "./builtin-child"
+import { exitKernel, runOpeningCell } from "./bridge.platform"
 import { TIMELINE_PREFIX } from "./bridge-timeline"
 
 // #9413, run in its own process so no other test file's module state can hide the bridge: start an
@@ -68,6 +68,15 @@ async function recordBridgeTimeline(): Promise<void> {
     return Reflect.apply(emit, this, args)
   } as typeof emit
 
+  // execFile requests termination on timeout. On Windows the exit code alone loses the signal.
+  const kill = ChildProcess.prototype.kill
+  ChildProcess.prototype.kill = function (signal) {
+    if (this.spawnargs?.includes("--version") && /^(python3?|py)(\.exe)?$/i.test(this.spawnfile)) {
+      timeline(`version probe kill command=${this.spawnfile} signal=${signal ?? "SIGTERM"}`)
+    }
+    return kill.call(this, signal)
+  }
+
   const close = Server.prototype.close
   Server.prototype.close = function (this: Server, ...args: unknown[]) {
     timeline(`server.close() port=${portOf(this)} listening=${this.listening} via ${senpiFrames(new Error().stack)}`)
@@ -108,44 +117,22 @@ const bridgeSpec = (taskId: string) => ({
   ...machine.spec(taskId, "succeeds"),
   ownApprovalMode: { allowTools: ["eval"] },
 })
-async function runOpeningCell(session: Awaited<ReturnType<typeof openBoundSession>>) {
-  const path = process.env.PATH
-  try {
-    if (scenario === "probe-exit") {
-      // Only the version probe sees this candidate. Its --version exits without a Python version.
-      copyFileSync(process.execPath, join(machine.cwd, process.platform === "win32" ? "python.exe" : "python3"))
-      process.env.PATH = machine.cwd
-    }
-    return await session.executeTool<{ isError?: boolean }>("eval", {
-      language: "py",
-      code: "1",
-      summary: "open the codemode bridge",
-    })
-  } finally {
-    if (scenario === "probe-exit") process.env.PATH = path
-  }
-}
 
 async function openSessionWithBridge(options: Parameters<typeof openBoundSession>[0]) {
   const session = await openBoundSession(options)
   try {
-    const cell = await runOpeningCell(session)
+    const cell = await runOpeningCell(session, scenario === "probe-exit" ? machine.cwd : undefined)
     // Senpi's executeTool maps a thrown interpreter probe error to details.isError.
-    if (cell.isError || cell.details?.isError)
+    if (cell.isError || cell.details?.isError) {
+      timeline(`eval failed isError=${cell.isError} details.isError=${cell.details?.isError}`)
       throw new Error(`the bridge-opening eval cell failed: ${JSON.stringify(cell.content)}`)
+    }
     const live = watch.servers.filter((server) => server.listening)
     if (live.length !== 1) throw new Error(`expected one bridge after eval, found ${live.length}`)
     opened = live[0]
     timeline(`eval complete, listening port=${portOf(opened)}`)
     if (scenario === "kernel-exit") {
-      const exit = await session.executeTool("eval", {
-        language: "py",
-        code: "import os; os._exit(1)",
-        summary: "terminate only the child interpreter",
-      })
-      if (!exit.content.some((part) => part.type === "text" && part.text.includes("Python kernel died"))) {
-        throw new Error(`expected Python kernel exit, received ${JSON.stringify(exit.content)}`)
-      }
+      await exitKernel(session)
       timeline("kernel exited")
     }
     return session
