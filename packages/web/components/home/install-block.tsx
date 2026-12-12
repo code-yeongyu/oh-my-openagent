@@ -58,6 +58,7 @@ export function InstallBlock({ labels }: { readonly labels: InstallLabels }): JS
   const detected = useSyncExternalStore(subscribeNever, readDetected, serverTarget)
   const [chosen, setChosen] = useState<InstallTarget | null>(null)
   const [copied, setCopied] = useState(false)
+  const command = useRef<HTMLSpanElement | null>(null)
   const tabs = useRef<Partial<Record<InstallTarget, HTMLButtonElement | null>>>({})
   const target = chosen ?? detected
   const name = (id: InstallTarget): string =>
@@ -69,20 +70,29 @@ export function InstallBlock({ labels }: { readonly labels: InstallLabels }): JS
     return () => clearTimeout(timer)
   }, [copied])
 
+  function choose(next: InstallTarget): void {
+    setChosen(next)
+    setCopied(false)
+  }
+
   function onKey(event: KeyboardEvent<HTMLDivElement>): void {
     const next = step(target, event.key)
     if (next === null) return
     event.preventDefault()
-    setChosen(next)
+    choose(next)
     tabs.current[next]?.focus()
   }
 
   async function copy(): Promise<void> {
+    const source = command.current
     try {
       await navigator.clipboard.writeText(INSTALL_COMMANDS[target])
-      setCopied(true)
+      if (source === command.current) setCopied(true)
     } catch {
+      if (!source || source !== command.current) return
       setCopied(false)
+      // Clipboard access can be blocked. Select only the command, without the shell prompt.
+      window.getSelection()?.selectAllChildren(source)
     }
   }
 
@@ -104,7 +114,7 @@ export function InstallBlock({ labels }: { readonly labels: InstallLabels }): JS
               aria-selected={target === id}
               aria-controls={`${baseId}-panel-${id}`}
               tabIndex={target === id ? 0 : -1}
-              onClick={() => setChosen(id)}
+              onClick={() => choose(id)}
             >
               {id === "unix" ? null : <span className="install__windows">{labels.windows} </span>}
               {labels[id]}
@@ -138,7 +148,7 @@ export function InstallBlock({ labels }: { readonly labels: InstallLabels }): JS
           <pre>
             <code>
               <span className="dim">{INSTALL_PROMPTS[id]} </span>
-              <span>{INSTALL_COMMANDS[id]}</span>
+              <span ref={id === target ? command : undefined}>{INSTALL_COMMANDS[id]}</span>
             </code>
           </pre>
         </div>
