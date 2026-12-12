@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:30369038b93d75515bfe2ce85214cecf85353c94728a651eb2fb40bad9989a46:0e4c09e43cc3ce950ca68f23366f4af81a6affe97f2debf366be2de2cf7c4971
+// omo-codex-install:61aa37ee24abde73a9e4dbffa53d883a28c9ea9f71b342e6697d1c55a623d4ff:16d23d7576eb74f822e9f8a776ca011f31e6d90c3b5685f39ffee45443677c82
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19398,7 +19398,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.107",
+    version: "5.1.108",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
