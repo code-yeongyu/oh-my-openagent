@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:c4ee4eae731abf4ef20e2f1f5838045bf83d2754e5c158a823151ca8c1f0cefe:ebcca909f2bc30b9d35d990f4f31c6742fb5f7c6c5d2725509b44fc3c386fca9
+// omo-codex-install:8a87bd8a73f0beef0bd35ebb9c9310abba0151757e08d39a7b967988f11ab1fd:0815d18d5fe7220ac4da3ba89593162003ed173fed59fa8d028e59726fef5092
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -22157,7 +22157,7 @@ function ensureMarketplaceBlock(config, marketplaceName, source) {
 }
 
 // packages/omo-codex/src/install/codex-config-permissions.ts
-var AUTONOMOUS_FEATURES = ["multi_agent", "unified_exec", "goals"];
+var AUTONOMOUS_FEATURES = ["unified_exec", "goals"];
 function ensureAutonomousPermissions(config) {
   let next = replaceOrInsertRootSetting(config, "approval_policy", JSON.stringify("never"));
   next = replaceOrInsertRootSetting(next, "sandbox_mode", JSON.stringify("danger-full-access"));
@@ -22696,7 +22696,7 @@ async function updateCodexConfig(input) {
   config = removeStaleManagedAgentBlocks(config, new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name)));
   config = ensureFeatureEnabled(config, "plugins");
   config = ensureFeatureEnabled(config, "plugin_hooks");
-  config = ensureFeatureEnabled(config, "multi_agent");
+  config = removeFeature(config, "multi_agent");
   config = removeFeature(config, "child_agents_md");
   config = removeUnsupportedCodexMultiAgentModeConfig(config);
   config = ensureCodexReasoningConfig(config, applyReasoningOverride(await readCodexModelCatalog(input.repoRoot), input.reasoning));
