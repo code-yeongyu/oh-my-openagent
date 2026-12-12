@@ -54,15 +54,14 @@ describe("GPT-6.2 capabilities", () => {
 describe("GPT-6.2 lanes resolve only their exact model (#14155)", () => {
   test.each([
     ["ultrabrain", "gpt-6.2-astra", "max"],
-    ["deep-high", "gpt-6.2-astra", "high"],
-    ["deep-low", "gpt-6.2-sol", "medium"],
+    ["deep", "gpt-6.2-astra", "medium"],
   ])("%s resolves %s at %s beside older and Fast tiers", (category, model, variant) => {
     const registry = [`chatgpt-subscription/${model}`, "chatgpt-subscription/gpt-6-astra", "openai/gpt-6.1-sol"]
 
     expect(resolveCategory(category, registry)).toMatchObject({ model: `chatgpt-subscription/${model}`, variant })
   })
 
-  test.each(["ultrabrain", "deep-high", "deep-low"])(
+  test.each(["ultrabrain", "deep"])(
     "%s finds no rung on a registry with only older GPT and Copilot models",
     (category) => {
       const registry = ["openai/gpt-6-astra", "openai/gpt-6.1-sol", "openai/gpt-5.6-sol", "github-copilot/gpt-6-astra"]
