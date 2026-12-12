@@ -25,9 +25,10 @@ release_ci_wait_budget() {
 }
 
 # Names what the gate was still waiting for at <sha>: every unfinished run there and each of its unfinished jobs. On the
-# push path (<event> push) that is the push runs of ci.yml and of ci-platform.yml, whose run decides a dev push (#10362).
+# push path (<event> push) that is the push runs of ci.yml and of ci-platform.yml, whose run decides a dev push (#10362),
+# plus the release's own workflow_dispatch CI run (<owned> run id, #15094), which no push listing includes.
 release_ci_pending_report() {
-  local repo="$1" sha="$2" event="${3:-}" workflow listed runs="" run_id run_status jobs
+  local repo="$1" sha="$2" event="${3:-}" owned="${4:-}" workflow listed runs="" run_id run_status jobs
   local workflows=(ci.yml) filter=()
   if [ "$event" = push ]; then workflows+=(ci-platform.yml); filter=(-f event=push); fi
   for workflow in "${workflows[@]}"; do
@@ -39,6 +40,14 @@ release_ci_pending_report() {
     }
     runs="${runs}${listed:+${listed}"$'\n'"}"
   done
+  if [ -n "$owned" ]; then
+    if listed="$(retry_gh "Read the release's own CI run" gh api "repos/${repo}/actions/runs/${owned}" \
+      --jq 'select(.status != "completed") | [.id, .status] | @tsv')"; then
+      runs="${runs}${listed:+${listed}"$'\n'"}"
+    else
+      echo "Could not read the release's own CI run ${owned}."
+    fi
+  fi
   if [ -z "$runs" ]; then
     echo "No CI run at ${sha} was still running."
     return 0

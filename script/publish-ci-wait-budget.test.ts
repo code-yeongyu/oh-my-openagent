@@ -63,6 +63,9 @@ const STUBS = [
   '  local filter="" previous="" argument',
   '  for argument in "$@"; do [ "$previous" = --jq ] && filter="$argument"; previous="$argument"; done',
   '  case "$*" in',
+  '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "${filter:-.}" ;;',
+  '    *"actions/runs/333/jobs"*) echo \'{"jobs":[{"name":"test (macos-latest, 2/2)","status":"in_progress","conclusion":null},{"name":"lint","status":"completed","conclusion":"success"}]}\' | jq -r "${filter:-.}" ;;',
+  '    *"actions/runs/333 "*) printf \'{"id":333,"workflow_id":11,"run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","triggering_actor":{"login":"github-actions[bot]"},"created_at":"2026-12-11T20:22:22Z","status":"in_progress","conclusion":null}\' "$SHA" "$RELEASE_CI_REF" | jq -r "${filter:-.}" ;;',
   '    *"ci.yml/runs "*"status=success"*)',
   '      [ "${HISTORY:-}" = unreadable ] && return 1',
   '      local runs="" d',
@@ -73,7 +76,8 @@ const STUBS = [
   '        printf \'{"workflow_runs":[{"id":222,"run_attempt":1,"event":"push","path":".github/workflows/ci-platform.yml","head_sha":"%s",%s,"created_at":"2026-12-11T20:22:30Z","html_url":"u"}]}\' "$SHA" "$(state)" | jq -r "${filter:-.}"',
   '      else echo \'{"workflow_runs":[]}\' | jq -r "${filter:-.}"; fi ;;',
   '    *"ci.yml/runs "*)',
-  '      if [ "$GATE_PATH" = push ]; then',
+  '      if [ "$GATE_PATH" = owned ]; then echo \'{"workflow_runs":[]}\' | jq -r "${filter:-.}"',
+  '      elif [ "$GATE_PATH" = push ]; then',
   '        printf \'{"workflow_runs":[{"id":111,"run_attempt":1,"event":"push","path":".github/workflows/ci.yml","head_sha":"%s","status":"completed","conclusion":"success","created_at":"2026-12-11T20:22:22Z","html_url":"u"}]}\' "$SHA" | jq -r "${filter:-.}"',
   "      else",
   '        printf \'{"workflow_runs":[{"id":48868093135,"event":"pull_request","path":".github/workflows/ci.yml","head_sha":"%s",%s,"created_at":"2026-12-11T20:22:22Z","html_url":"u"}]}\' "$SHA" "$(state)" | jq -r "${filter:-.}"',
@@ -90,7 +94,7 @@ const scratch: string[] = []
 
 interface Gate {
   readonly call: string
-  readonly path?: "stamp" | "push"
+  readonly path?: "stamp" | "push" | "owned"
   readonly ciDoneAfter?: number
   readonly greenDurations?: readonly number[]
   readonly history?: "unreadable"
@@ -116,8 +120,10 @@ function runGate(gate: Gate): { status: number; output: string } {
       GATE_PATH: gate.path ?? "stamp",
       SHA,
       REPOSITORY: REPO,
-      SOURCE_SHA: "",
-      PREPARED_RELEASE_SHA: SHA,
+      SOURCE_SHA: gate.path === "owned" ? SHA : "",
+      PREPARED_RELEASE_SHA: gate.path === "owned" ? "" : SHA,
+      RELEASE_CI_RUN: gate.path === "owned" ? "333" : "",
+      RELEASE_CI_REF: gate.path === "owned" ? `release-ci/${SHA}-900-1` : "",
     },
   })
   if (result.error) throw result.error
@@ -180,6 +186,19 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml gate wait budget (#16603)", ()
     expect(result.output).toContain("CI run 222")
     expect(result.output).toContain("platform / test (windows-latest, 2/2)")
     expect(result.output).not.toContain("platform / senpi-eq")
+    expect(result.output).not.toContain("No CI run at")
+  })
+
+  test("#given the release's own dispatched CI run is the only run still in progress #when the push gate gives up #then it names that run and its unfinished jobs", () => {
+    // when
+    const result = runGate({ call: 'wait_for_ci "$SHA" push', path: "owned", greenDurations: [20 * MINUTE] })
+
+    // then
+    expect(result.output).toContain("Waiting for the release's own CI run 333")
+    expect(result.status).not.toBe(0)
+    expect(result.output).toContain("Timed out waiting for successful CI")
+    expect(result.output).toContain("CI run 333")
+    expect(result.output).toContain("test (macos-latest, 2/2)")
     expect(result.output).not.toContain("No CI run at")
   })
 })
