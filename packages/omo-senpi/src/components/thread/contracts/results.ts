@@ -354,7 +354,9 @@ export type ThreadReadResult =
       readonly liveness?: ThreadResultSummary["liveness"]
       readonly verification?: "unverified"
       readonly hold?: ThreadResultSummary["hold"]
-      /** Set on the JSONL fallback for a thread whose endpoint is dead: the file may lag the session. */
+      /** Why a local terminal read used persisted messages. A timeout alone does not prove a running turn. */
+      readonly reason?: "host_busy" | "host_not_answering"
+      /** A JSONL read may lack messages the owner has not flushed. */
       readonly source_incomplete?: boolean
       readonly error_note?: string
       readonly device?: string

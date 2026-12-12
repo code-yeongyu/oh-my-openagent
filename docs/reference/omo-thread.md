@@ -53,6 +53,14 @@ alias may still hold one: `sign_in` or `host_unavailable` when the account's ali
 the account's other devices cannot be reached from here: this device's device service is not connected, or it answered
 that the account's plan has no relay (a Free plan). Aliases are only read while other devices can be reached.
 
+A local terminal publishes a heartbeat before a turn and renews it every three seconds while running. If its
+control socket misses the 1.5-second probe, a heartbeat less than 15 seconds old from the same live process and
+socket keeps the thread `live` and `running`. In that case, or when the terminal explicitly reports it is busy,
+`thread_read` returns persisted messages with `source: "session_jsonl"`, `source_incomplete: true` and
+`reason: "host_busy"`. A timeout without that proof reports `reason: "host_not_answering"`.
+The file can lag the live turn. Tail reads scan at most 1 MiB and honor the requested limit and byte budget.
+Terminals started before this change need a restart to publish heartbeats.
+
 `omo thread` does not create or resume sessions: session lifecycle belongs to the engine's host
 API, and a connector cannot start a session for a new chat thread through `omo thread` alone. To
 give a new chat thread its own session, a connector opens one on the operator endpoint

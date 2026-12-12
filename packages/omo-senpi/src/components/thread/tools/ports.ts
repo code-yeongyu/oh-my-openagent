@@ -21,6 +21,8 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  /** A verified turn answered discovery after this terminal missed its socket deadline. */
+  readonly busyTurn?: true
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
   readonly sessionId: string
   readonly durableSessionId?: string

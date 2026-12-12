@@ -29,6 +29,7 @@ export function localReadFailure(error: unknown) {
     isHostTimeout(error) ||
     code === "ETIMEDOUT" ||
     code === "request_timeout" ||
+    code === "host_not_answering" ||
     (error instanceof Error && error.name === "TimeoutError")
       ? "request_timeout"
       : error instanceof Error && error.message === "thread RPC connection closed before the response arrived"
