@@ -98,6 +98,7 @@ describe("task.allowedProviders on a revived process child", () => {
         agentDir: "/agent",
         listInstalledPackageRoots: () => [],
         allowedProviders: () => ["opencodex"],
+        engineRefusesProviderRequests: () => true,
       })
       await expect(
         runner.start({
