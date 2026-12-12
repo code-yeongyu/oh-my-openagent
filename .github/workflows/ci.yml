@@ -288,6 +288,12 @@ jobs:
         run: npm test
         working-directory: packages/lsp-daemon
 
+      # Codemode probes Python before opening its lazy bridge. Keep the first cold tool-cache read
+      # outside its three-second version probe, as in the packaged Windows smoke (#10904, #16604).
+      - name: Prepare the Python kernel for the in-process child tests
+        if: matrix.part == 'a'
+        run: bun script/qa/python-kernel-warmup.mjs
+
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
       # PowerShell/cmd execution path, so both parts run under pwsh.
       - name: Run root test shard 2a with Windows telemetry
