@@ -75,7 +75,14 @@ describe("post-compact context budget", () => {
 		expect(budget.maxRuleChars).toBeLessThanOrEqual(budget.maxResultChars);
 	});
 
-	it.each(["gpt-6.2-astra", "gpt-6.2-astra-fast", "gpt-6-astra", "gpt-6-astra-fast"])(
+	it.each([
+		"gpt-6.3-astra",
+		"gpt-6.3-astra-fast",
+		"gpt-6.2-astra",
+		"gpt-6.2-astra-fast",
+		"gpt-6-astra",
+		"gpt-6-astra-fast",
+	])(
 		"#given %s within its 600k window #when resolving post-compact budget #then keeps configured post-compact cap",
 		(model) => {
 			// given
