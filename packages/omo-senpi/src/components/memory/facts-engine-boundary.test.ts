@@ -372,4 +372,4 @@ test("#given a facts child that resends a refused record_fact call #when the sec
   // then: the run settled as completed: its entry left the queue and the fact recorded before the refusals committed
   expect(await f.queue.listPending()).toHaveLength(0)
   expect(await f.repo.head()).not.toBe(f.headBefore)
-}, 30_000)
+})
