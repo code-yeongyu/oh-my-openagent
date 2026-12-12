@@ -642,17 +642,10 @@
               ]
             },
             {
-              "name": "deep-high",
+              "name": "deep",
               "source": "builtin",
               "chain": [
                 "gpt-6.2-astra"
-              ]
-            },
-            {
-              "name": "deep-low",
-              "source": "builtin",
-              "chain": [
-                "gpt-6.2-sol"
               ]
             },
             {
