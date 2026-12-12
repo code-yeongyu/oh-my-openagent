@@ -144,8 +144,18 @@ jobs:
           set -euo pipefail
           # A commit that adds nothing to release (a release-state landing after the previous beta consumed every
           # fragment) is an intentional no-op: its stamp would refuse "no changelog fragments" and raise a false alert.
-          if fragments="$(gh api "repos/${GH_REPO}/contents/changes/unreleased?ref=${HEAD_SHA}" \
-            --jq '[.[] | select(.name | test("^[0-9]+[.]md$"))] | length')" && [ "$fragments" = 0 ]; then
+          # The stamp deletes every fragment, so Git keeps no changes/unreleased directory and the API answers 404: that is
+          # the same nothing-to-release. Any other failure still dispatches and leaves the decision to the stamp.
+          if listing="$(gh api "repos/${GH_REPO}/contents/changes/unreleased?ref=${HEAD_SHA}" \
+            --jq '[.[] | select(.name | test("^[0-9]+[.]md$"))] | length' 2>&1)"; then
+            fragments="$listing"
+          elif grep -q 'HTTP 404' <<< "$listing"; then
+            fragments=0
+          else
+            fragments=unknown
+            echo "::warning::Could not read changes/unreleased at ${HEAD_SHA}; dispatching and leaving the decision to the stamp."
+          fi
+          if [ "$fragments" = 0 ]; then
             echo "::notice::${HEAD_SHA} has no changelog fragment to release (a release-state landing); no beta."
             exit 0
           fi

@@ -344,4 +344,20 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
     expect(version.status, version.text).not.toBe(0)
     expect(version.outputs.version).toBeUndefined()
   })
+
+  test.each([
+    ["is absent (HTTP 404: the stamp removed every fragment)", "gh: Not Found (HTTP 404)", false],
+    ["cannot be read for another reason (HTTP 502)", "gh: Server Error (HTTP 502)", true],
+  ] as const)(
+    "#given changes/unreleased at the green commit %s #when the trigger fires #then a beta is dispatched: %s",
+    (_name, error, dispatched) => {
+      const result = runStep(
+        step("beta-from-green-dev", "dispatch").run,
+        { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) echo "${error}" >&2; return 1 ;; esac; }`,
+      )
+      expect(result.status, result.text).toBe(0)
+      expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
+    },
+  )
 })
