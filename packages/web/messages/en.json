@@ -653,7 +653,8 @@
       "desktopMeta": "Beta",
       "chatTitle": "From your chat apps",
       "chatBody": "Talk to your agent where you already are. It messages as you, not as a bot, on every platform you use.",
-      "chatMeta": "Coming soon. Messaging platforms are being wired in one by one."
+      "chatSoon": "Coming soon",
+      "chatMeta": "Messaging platforms are being wired in one by one."
     },
     "voices": {
       "eyebrow": "From users",

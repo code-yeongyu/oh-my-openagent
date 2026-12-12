@@ -653,7 +653,8 @@
       "desktopMeta": "Beta",
       "chatTitle": "Aus deinen Chat-Apps",
       "chatBody": "Sprich mit deinem Agenten dort, wo du ohnehin bist. Er schreibt als du, nicht als Bot, auf jeder Plattform, die du nutzt.",
-      "chatMeta": "Demnächst verfügbar. Messaging-Plattformen werden nach und nach eingebunden."
+      "chatSoon": "Demnächst verfügbar",
+      "chatMeta": "Messaging-Plattformen werden nach und nach eingebunden."
     },
     "voices": {
       "eyebrow": "Von Nutzern",

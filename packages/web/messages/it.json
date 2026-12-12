@@ -653,7 +653,8 @@
       "desktopMeta": "Beta",
       "chatTitle": "Dalle tue app di chat",
       "chatBody": "Parla con il tuo agente dove ti trovi già. Invia messaggi a nome tuo, non come un bot, su ogni piattaforma che usi.",
-      "chatMeta": "In arrivo. Le piattaforme di messaggistica vengono collegate una alla volta."
+      "chatSoon": "In arrivo",
+      "chatMeta": "Le piattaforme di messaggistica vengono collegate una alla volta."
     },
     "voices": {
       "eyebrow": "Dagli utenti",

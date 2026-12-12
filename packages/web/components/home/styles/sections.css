@@ -278,6 +278,16 @@
   font-size: var(--text-xs);
   color: var(--ink-soft);
 }
+/* Platforms not wired in yet: the label above says so, the dashed outline repeats it at a glance. */
+.card .card__soon {
+  margin-top: var(--space-3);
+  color: var(--ink);
+  font-weight: 500;
+}
+.mini-chips--soon li {
+  border-style: dashed;
+  border-color: var(--line-input);
+}
 
 /* Quotes */
 .quote {

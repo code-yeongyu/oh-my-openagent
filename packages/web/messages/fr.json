@@ -653,7 +653,8 @@
       "desktopMeta": "Bêta",
       "chatTitle": "Depuis vos messageries",
       "chatBody": "Parlez à votre agent là où vous êtes déjà. Il envoie des messages en votre nom, pas comme un bot, sur toutes les plateformes que vous utilisez.",
-      "chatMeta": "Bientôt disponible. Les plateformes de messagerie sont intégrées une par une."
+      "chatSoon": "Bientôt disponible",
+      "chatMeta": "Les plateformes de messagerie sont intégrées une par une."
     },
     "voices": {
       "eyebrow": "Retours d'utilisateurs",

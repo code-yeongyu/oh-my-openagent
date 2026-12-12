@@ -653,7 +653,8 @@
       "desktopMeta": "Beta",
       "chatTitle": "Dos seus apps de chat",
       "chatBody": "Fale com seu agente onde você já está. Ele envia mensagens como você, não como um bot, em todas as plataformas que você usa.",
-      "chatMeta": "Em breve. As plataformas de mensagens estão sendo integradas uma a uma."
+      "chatSoon": "Em breve",
+      "chatMeta": "As plataformas de mensagens estão sendo integradas uma a uma."
     },
     "voices": {
       "eyebrow": "Dos usuários",

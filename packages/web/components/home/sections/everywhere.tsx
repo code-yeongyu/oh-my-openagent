@@ -42,11 +42,14 @@ export async function EverywhereSection(): Promise<JSX.Element> {
               <h3>{t(`${key}Title`)}</h3>
               <p>{t(`${key}Body`)}</p>
               {key === "chat" ? (
-                <ul className="mini-chips" data-testid="platform-list">
-                  {PLATFORMS.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
+                <>
+                  <p className="card__soon">{t("chatSoon")}</p>
+                  <ul className="mini-chips mini-chips--soon" data-testid="platform-list">
+                    {PLATFORMS.map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                </>
               ) : null}
               <p className="meta">{t(`${key}Meta`)}</p>
             </article>
