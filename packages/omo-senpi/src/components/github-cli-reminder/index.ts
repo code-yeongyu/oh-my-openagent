@@ -36,6 +36,8 @@ function defaultLoadEnabled(cwd: string): boolean {
 /**
  * Appends one short reminder to the result of a bash or eval call that ran the `gh` CLI: use the built-in `github`
  * skill instead, and report what the skill lacks to omo. Never blocks the command; at most once per agent run.
+ * Only a session whose skill listing holds `github` is reminded: `disabled_skills`, an `enabled_skills` allow-list
+ * or a missing bundled skills root leaves it out, and a host that cannot list skills cannot show it is there (#16602).
  */
 export function createGithubCliReminderComponent(options: GithubCliReminderComponentOptions = {}): OmoSenpiComponent {
   const loadEnabled = options.loadEnabled ?? defaultLoadEnabled
@@ -77,6 +79,7 @@ export function createGithubCliReminderComponent(options: GithubCliReminderCompo
             return undefined
           }
           if (!runsGh || remindedSessions.has(key)) return undefined
+          if (!sessionListsGithubSkill(pi)) return undefined
           if (!loadEnabled(pi.cwd ?? process.cwd())) return undefined
           remindedSessions.add(key)
           ctx.logger.info("omo-senpi github-cli-reminder injected", { sessionId: key })
@@ -96,6 +99,10 @@ function asShellToolResult(payload: unknown): ShellToolResult | undefined {
   if (typeof text !== "string" || !GH_WORD.test(text)) return undefined
   const content = Array.isArray(payload["content"]) ? payload["content"].filter(isRecord) : []
   return { toolName, input, content }
+}
+
+function sessionListsGithubSkill(pi: SenpiExtensionAPI): boolean {
+  return pi.getCommands?.().some((entry) => entry.source === "skill" && entry.name === "skill:github") ?? false
 }
 
 function sessionKey(eventCtx: unknown): string {
