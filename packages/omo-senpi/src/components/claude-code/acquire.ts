@@ -1,13 +1,11 @@
+// Sidecar entry (#12305): bundled as extensions/omo-claude-code.js and imported through #omo-claude-code-runtime only when an
+// anthropic-subscription turn needs the executable and none is cached or on PATH, so omo.js carries none of the download path.
+
 import { createHash, randomUUID } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-export type ClaudeCodePin = {
-  readonly name: string
-  readonly version: string
-  readonly integrity: string
-  readonly claudeCodeVersion?: string
-}
+import { cachedExecutablePath, executableName, type ClaudeCodePin } from "./executable-path"
 
 export type ClaudeCodeAcquired =
   { readonly path: string; readonly downloaded: boolean } | { readonly path: null; readonly error: string }
@@ -17,17 +15,9 @@ export type ClaudeCodeDownloadProgress = { readonly receivedBytes: number; reado
 const REGISTRY = "https://registry.npmjs.org"
 const DOWNLOAD_TIMEOUT_MS = 300_000
 
-export function executableName(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "claude.exe" : "claude"
-}
-
 export function tarballUrl(pin: ClaudeCodePin, registry = REGISTRY): string {
   const bare = pin.name.slice(pin.name.indexOf("/") + 1)
   return `${registry}/${pin.name}/-/${bare}-${pin.version}.tgz`
-}
-
-export function cachedExecutablePath(cacheRoot: string, pin: ClaudeCodePin, platform: NodeJS.Platform): string {
-  return join(cacheRoot, pin.name.replace("/", "+"), pin.version, executableName(platform))
 }
 
 function matchesIntegrity(bytes: Uint8Array, integrity: string): boolean {

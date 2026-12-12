@@ -75,8 +75,11 @@ export type SyncRuntime = Pick<typeof import("#omo-memory-sync-runtime"), "openD
  */
 export interface DeviceSyncSession extends SyncSession {
   readonly deviceName?: (principal: string) => string | undefined
-  /** Registers a callback for the moment this device's sign-in ends (signed out, or revoked). */
-  readonly onEnded?: (notify: () => void) => void
+  /**
+   * Registers a callback for the moment this device's sign-in ends (signed out, or revoked); the returned function
+   * unregisters it, so an engine that stops first leaves nothing on an account that outlives it.
+   */
+  readonly onEnded?: (notify: () => void) => () => void
   /** Whether memory sync was turned off on this device since the session opened (#14093). */
   readonly turnedOff?: () => Promise<boolean>
 }
@@ -162,6 +165,7 @@ const PROCESS_TIMERS: SyncRunnerTimers = {
 
 interface Running {
   readonly device: DeviceSync
+  /** Stops the HEAD watch and the sign-in-ended subscription. */
   readonly unwatch: () => void
   readonly turnedOff: (() => Promise<boolean>) | undefined
 }
@@ -399,12 +403,16 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       return null
     }
     device.engine.start()
-    const unwatch = watchHead(
+    const stopHead = watchHead(
       join(paths.repo, ".git"),
       () => device.notifyLocalCommit(),
       (message) => logger.warn(message, { identity }),
     )
-    session.onEnded?.(() => void endSession(identity, paths.repo))
+    const stopEnded = session.onEnded?.(() => void endSession(identity, paths.repo))
+    const unwatch = (): void => {
+      stopHead()
+      stopEnded?.()
+    }
     // A watch is armed some time after it is created (measured: an append right after creation was
     // missed 9 times in 30, every later one delivered). One debounced local-commit cycle covers a
     // commit that landed in that window.

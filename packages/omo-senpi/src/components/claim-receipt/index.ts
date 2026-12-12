@@ -130,7 +130,8 @@ export function createClaimReceiptComponent(
           loadFailureReported = true
           return undefined
         }
-        const evaluated = runtime.evaluateAnswer(branch, answerAt, content)
+        const cwd = isRecord(eventCtx) && typeof eventCtx["cwd"] === "string" ? eventCtx["cwd"] : process.cwd()
+        const evaluated = runtime.evaluateAnswer(branch, answerAt, content, cwd)
         if (evaluated === undefined) return undefined
         const { verdicts, flagged } = evaluated
         const current = state.epoch === epoch

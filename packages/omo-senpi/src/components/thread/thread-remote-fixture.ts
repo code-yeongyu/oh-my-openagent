@@ -1288,6 +1288,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
+      installedEngineVersion?: () => Promise<string | undefined>
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
       localModels?: readonly { readonly provider: string; readonly id: string; readonly name?: string }[]
     } = {},
@@ -1542,6 +1544,7 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
+      ...(extra.installedEngineVersion === undefined ? {} : { installedEngineVersion: extra.installedEngineVersion }),
     }
     const tools = createThreadTools(toolOptions)
     const resolveMonitorTarget = createMonitorTargetResolver(toolOptions)

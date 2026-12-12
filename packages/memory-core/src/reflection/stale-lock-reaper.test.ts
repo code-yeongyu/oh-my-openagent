@@ -154,7 +154,7 @@ describe("stale reflection-lock reaper, minimal settle from the CLI (#11976)", (
       identity: { id: "agent-a", safeSlug: "agent-a", paths },
       config: {},
       getJournal: async () => journal,
-      launcherIdentity: async () => ({ pid: 777, hostname: HOST, processStart: null }),
+      launcherIdentity: async () => ({ pid: 777, hostname: HOST, machineId: null, processStart: null }),
     })
 
     // when

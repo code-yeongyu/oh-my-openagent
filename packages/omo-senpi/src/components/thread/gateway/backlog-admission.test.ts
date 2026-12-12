@@ -120,7 +120,7 @@ describe("omo#14428 target backlog admission", () => {
       mode: "steer",
       expected_turn_id: lead.runtime.epoch,
     })
-    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steered" } })
+    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steer" } })
     lead.runtime.toolBoundary()
     await h.quiesce()
 
@@ -296,7 +296,7 @@ describe("omo#14428 target backlog admission", () => {
       expected_turn_id: lead.runtime.epoch,
     })
 
-    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steered" } })
+    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steer" } })
   })
 
   test("#given a collapse key whose earlier row still waits in the gateway #when the sender repeats it #then the newer text replaces it and the older is refused superseded", async () => {

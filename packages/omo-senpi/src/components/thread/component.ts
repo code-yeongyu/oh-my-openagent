@@ -409,6 +409,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           host,
           // The resume control loads from the thread client sidecar on first use, like the socket client it drives.
           loadResume: async () => (await import("#omo-thread-client-runtime")).resumeAddress,
+          installedEngineVersion: async () =>
+            (await import("#omo-thread-client-runtime")).readInstalledEngineVersion(options.env ?? process.env),
           stateDirectory,
           store,
           env: options.env,

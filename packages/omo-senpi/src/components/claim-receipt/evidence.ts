@@ -1,6 +1,6 @@
 import { extractMutatedFilePaths, MUTATION_TOOL_NAMES } from "../post-mutation/post-mutation"
 import { cellInvokedKinds } from "./cell-commands"
-import { invokedKinds } from "./invocations"
+import { invokedKinds, type ProjectScripts } from "./invocations"
 import { isRelevantPath, judgeOutput, judgeStructured } from "./signatures"
 
 export type CheckKind = "test" | "typecheck" | "lint" | "build" | "run" | "lsp" | "lookup"
@@ -39,8 +39,8 @@ const LOOKUP_TOOLS: ReadonlySet<string> = new Set([
   "lsp_symbols",
   "ast_grep",
 ])
-const splitKinds = (line: string) => {
-  const all = invokedKinds(line)
+const splitKinds = (line: string, project: ProjectScripts) => {
+  const all = invokedKinds(line, project)
   return { kinds: all.filter((kind): kind is CommandKind => kind !== "lookup"), lookup: all.includes("lookup") }
 }
 interface PendingCheck {
@@ -65,6 +65,8 @@ const TERMINAL_DONE = /Background terminal session (\S+) finished: (\w+) \(exit 
 const MONITOR_DESCRIPTION = /Monitor event\(([^)]*)\)/
 
 class TimelineBuilder {
+  constructor(readonly project: ProjectScripts) {}
+
   readonly checks: CheckEvidence[] = []
   readonly edits: EditEvidence[] = []
   readonly #calls = new Map<string, { readonly name: string; readonly args: Rec }>()
@@ -122,7 +124,7 @@ class TimelineBuilder {
     if (LOOKUP_TOOLS.has(toolName)) return this.lookup(isError, text, index, entryId)
     if (toolName === "bash" || toolName === "powershell") {
       const command = asString(args["command"])
-      const { kinds, lookup } = splitKinds(command)
+      const { kinds, lookup } = splitKinds(command, this.project)
       if (kinds.length > 0) this.addCheck(index, entryId, { kinds, command }, judgeStructured(isError, text))
       if (lookup && kinds.length === 0) this.lookup(isError, text, index, entryId)
     }
@@ -170,7 +172,7 @@ class TimelineBuilder {
     if (LOOKUP_TOOLS.has(name)) return this.lookup(call["ok"] === false, preview, at, entryId)
     if (name !== "bash" && name !== "monitor") return
     const command = asString(args["command"])
-    const { kinds, lookup } = splitKinds(command)
+    const { kinds, lookup } = splitKinds(command, this.project)
     if (kinds.length === 0) {
       if (lookup && name === "bash") this.lookup(call["ok"] === false, preview, at, entryId)
       return
@@ -187,7 +189,7 @@ class TimelineBuilder {
   }
 
   cell(callId: string, code: string, output: string, status: unknown, index: number, entryId: string): void {
-    const { kinds, offset } = cellInvokedKinds(code)
+    const { kinds, offset } = cellInvokedKinds(code, this.project)
     if (kinds.length === 0) return
     const pending = { kinds, command: code }
     const at = index + (offset + 1) / (code.length + 2)
@@ -244,8 +246,11 @@ class TimelineBuilder {
   }
 }
 
-export function buildTimeline(entries: readonly unknown[]): Timeline {
-  const builder = new TimelineBuilder()
+export function buildTimeline(
+  entries: readonly unknown[],
+  project: ProjectScripts = { hasCheckScript: false },
+): Timeline {
+  const builder = new TimelineBuilder(project)
   entries.forEach((entry, index) => builder.entry(entry, index))
   return { checks: builder.checks, edits: builder.edits }
 }

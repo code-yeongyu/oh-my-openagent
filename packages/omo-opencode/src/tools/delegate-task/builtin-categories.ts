@@ -38,7 +38,7 @@ export const CATEGORY_PROMPT_APPEND_RESOLVERS: Record<string, (model: string | u
 // Gate models mirrored from senpi-task's builtins.ts requiresModel plumbing: CATEGORY_MODEL_REQUIREMENTS
 // (model-core) wins when it carries its own requiresModel; this record covers builtin categories whose
 // gate is declared only on the definition. A gate lists every id that opens the category; one present
-// id is enough. ultrabrain and deep-high gate on gpt-6.2-astra alone and deep-low on gpt-6.2-sol alone
+// id is enough. ultrabrain and deep gate on the latest Astra alone
 // (#14155), so a registry without a lane's exact model never falls through to an older or Fast model.
 const BUILTIN_CATEGORY_REQUIRES_MODEL: Record<string, readonly string[]> = Object.fromEntries(
   BUILTIN_CATEGORIES.filter((definition) => definition.requiresModel !== undefined).map((definition) => [

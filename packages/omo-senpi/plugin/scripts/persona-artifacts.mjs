@@ -23,12 +23,3 @@ export async function stageRuntimePersonas(repoRoot, outputDir) {
     ),
   )
 }
-
-export async function findStaleRuntimePersona(expectedDir, currentDir, repoRoot) {
-  for (const [name] of runtimePersonaSources(repoRoot)) {
-    const expected = await readFile(join(expectedDir, name), "utf8")
-    const current = await readFile(join(currentDir, name), "utf8").catch(() => undefined)
-    if (current !== expected) return join(currentDir, name)
-  }
-  return undefined
-}

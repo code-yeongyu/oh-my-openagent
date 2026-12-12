@@ -642,17 +642,10 @@
               ]
             },
             {
-              "name": "deep-high",
+              "name": "deep",
               "source": "builtin",
               "chain": [
                 "gpt-6.2-astra"
-              ]
-            },
-            {
-              "name": "deep-low",
-              "source": "builtin",
-              "chain": [
-                "gpt-6.2-sol"
               ]
             },
             {
@@ -780,7 +773,6 @@
               "source": "builtin",
               "chain": [
                 "gpt-6.2-astra",
-                "gpt-6-astra",
                 "claude-opus-5-5",
                 "gemini-4-argon",
                 "gemini-3.1-pro",

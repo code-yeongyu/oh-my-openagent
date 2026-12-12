@@ -1,8 +1,9 @@
 import type { TaskManager } from "../../../../senpi-task/src/manager/types"
+import { TERMINAL_STATUSES } from "../../../../senpi-task/src/lifecycle/context"
 import type { TaskPauseMethods } from "../../../../senpi-task/src/manager/run-pause"
 import type { TaskRecord } from "../../../../senpi-task/src/state"
 import type { AdmissionBarrier, ResumeCredential } from "../../../../senpi-task/src/pause/admission-barrier"
-import type { EnginePauseState, RunRef, RunPauseOwner } from "../../../../senpi-task/src/pause/ports"
+import type { RunRef, RunPauseOwner } from "../../../../senpi-task/src/pause/ports"
 import { PauseRegistry, type PauseParticipant } from "../../../../senpi-task/src/pause/registry"
 import { RunPauseController, type RunPauseEffects } from "../../../../senpi-task/src/pause/run-controller"
 import { EngineRunPauseBridge, type LostParticipantRecovery } from "./run-pause-bridge"
@@ -33,7 +34,7 @@ export function createEngineRunPause(ports: {
   readonly stateDir: string
   readonly barrier: AdmissionBarrier
   readonly manager: TaskManager & TaskPauseMethods
-  readonly runtime: { getPauseState(): EnginePauseState | undefined; fenceRun(runRef: RunRef): void }
+  readonly runtime: ConstructorParameters<typeof EngineRunPauseBridge>[1] & { fenceRun(runRef: RunRef): void }
   readonly resumeAdmission?: RunPauseEffects["resume"]
   readonly lostRecovery?: LostParticipantRecovery
 }) {
@@ -153,6 +154,14 @@ export function createEngineRunPause(ports: {
     },
     observeHold: async (participant, parentSessionId) =>
       participant.taskId === undefined ? undefined : ports.manager.observeTaskHold(participant.taskId, parentSessionId),
+    isTerminal(participant) {
+      const record = participant.taskId === undefined ? undefined : ports.manager.get(participant.taskId)
+      return (
+        record !== undefined &&
+        record.notification.run_epoch === participant.runEpoch &&
+        TERMINAL_STATUSES.has(record.status)
+      )
+    },
     async resume(participant, request, credential) {
       if (participant.key.startsWith("run:")) return { kind: "resumed" }
       // A queued admission has no engine to hold it: it is always re-admitted, lost or not.

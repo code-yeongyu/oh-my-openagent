@@ -305,7 +305,10 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
 }
 
 /** The per-session methods of the endpoint that listed `session`: routing ids are only unique per endpoint. */
-export function sessionPort(options: ThreadToolSurfaceOptions, session: ThreadHostSession): ThreadSessionPort {
+export function sessionPort(
+  options: Pick<ThreadToolSurfaceOptions, "host">,
+  session: ThreadHostSession,
+): ThreadSessionPort {
   return session.socket !== undefined && options.host.endpoint !== undefined
     ? options.host.endpoint(session.socket)
     : options.host

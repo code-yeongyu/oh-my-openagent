@@ -2,20 +2,21 @@
 /// <reference types="bun-types" />
 
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findRepoRoot, findRepoRootFromImporter, resolveCodexInstallerBinDir, runCodexInstaller } from "./install-codex"
 import { createRepoWithBuiltComponentBins } from "./install-codex-test-fixtures"
 import { findMissingSpawnedScripts, type SpawnedCommandInvocation } from "./spawned-script-targets"
 import {
-  createLegacyCodexHome,
+  legacyDaemonTempRoot,
   liveLegacyEndpointFor,
   startLegacyDaemonProcess,
   stopChild,
   waitForChildReady,
   writeLegacyVersionState,
 } from "./lsp-daemon-reaper.test-support"
+import { createCodexInstallSandbox, disposeCodexInstallSandboxes } from "../../scripts/codex-install-sandbox"
 
 const INSTALL_CODEX_INTEGRATION_TEST_TIMEOUT_MS = process.platform === "win32" ? 120_000 : 20_000
 
@@ -27,7 +28,6 @@ const skipAstGrepInstall = async () => ({ kind: "skipped" as const, reason: "tes
 // fixture repo, which exercises the same installer code.
 interface RealInstall {
   readonly codexHome: string
-  readonly tempDirs: readonly string[]
   readonly repoRoot: string
   readonly result: Awaited<ReturnType<typeof runCodexInstaller>>
   readonly invocations: readonly SpawnedCommandInvocation[]
@@ -35,25 +35,23 @@ interface RealInstall {
 let realInstall: Promise<RealInstall> | undefined
 function installRealRepoOnce(): Promise<RealInstall> {
   realInstall ??= (async () => {
-    const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-"))
-    const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-"))
-    const home = await mkdtemp(join(tmpdir(), "omo-codex-user-home-"))
+    const sandbox = createCodexInstallSandbox("install-codex-real")
+    const codexHome = sandbox.codexHome
     const repoRoot = process.cwd()
     const legacyCacheRoot = join(codexHome, "plugins", "cache", "code-yeongyu-codex-plugins", "omo", "0.1.0")
     await mkdir(legacyCacheRoot, { recursive: true })
     await writeFile(join(legacyCacheRoot, ".mcp.json"), JSON.stringify({ mcpServers: { lsp: { args: ["old-lsp"] } } }))
     const invocations: SpawnedCommandInvocation[] = []
-    const result = await runCodexInstaller({
-      codexHome,
-      binDir,
-      repoRoot,
-      astGrepInstaller: skipAstGrepInstall,
-      env: { HOME: home },
-      runCommand: async (command, args) => {
-        invocations.push({ command, args: [...args] })
-      },
-    })
-    return { codexHome, tempDirs: [codexHome, binDir, home], repoRoot, result, invocations }
+    const result = await runCodexInstaller(
+      sandbox.options({
+        repoRoot,
+        astGrepInstaller: skipAstGrepInstall,
+        runCommand: async (command, args) => {
+          invocations.push({ command, args: [...args] })
+        },
+      }),
+    )
+    return { codexHome, repoRoot, result, invocations }
   })()
   return realInstall
 }
@@ -77,10 +75,8 @@ function formatTomlString(value: string): string {
 }
 
 describe("install-codex", () => {
-  afterAll(async () => {
-    const install = await realInstall
-    for (const dir of install?.tempDirs ?? []) await rm(dir, { recursive: true, force: true })
-  })
+  // Disposed once per file, not per test: the memoized real install's sandbox serves several cases.
+  afterAll(disposeCodexInstallSandboxes)
 
   test.each([
     ["oh-my-openagent-darwin-arm64", "oh-my-openagent"],
@@ -300,20 +296,20 @@ describe("install-codex", () => {
     "#given repoRoot without root CLI dist #when installing omo #then warns about the skipped omo runtime wrapper",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-home-no-dist-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-no-dist-"))
+      const sandbox = createCodexInstallSandbox("install-codex-no-dist")
+      const binDir = sandbox.binDir
       const repoRoot = await createRepoWithBuiltComponentBins({ includeRootCliDist: false })
       const logs: string[] = []
 
       // when
-      await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-        log: (line) => logs.push(line),
-      })
+      await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+          log: (line) => logs.push(line),
+        }),
+      )
 
       // then
       const cliPath = join(repoRoot, "dist", "cli", "index.js")
@@ -331,9 +327,10 @@ describe("install-codex", () => {
     "#given a live unverifiable legacy daemon dir #when installing omo #then it warns and does not copy legacy IPC state into the OMO home",
     async () => {
       // given
-      const codexHome = createLegacyCodexHome("omo-codex-home-legacy-daemon-")
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-bin-legacy-daemon-"))
-      const home = await mkdtemp(join(tmpdir(), "omo-codex-user-home-legacy-daemon-"))
+      // The legacy daemon's unix socket lives under this codexHome, so the sandbox is rooted where the path stays short.
+      const sandbox = createCodexInstallSandbox("legacy-daemon", legacyDaemonTempRoot())
+      const codexHome = sandbox.codexHome
+      const home = sandbox.home
       const endpoint = liveLegacyEndpointFor({ codexHome, version: "0.1.0" })
       const daemon = startLegacyDaemonProcess({ endpoint })
       await waitForChildReady(daemon)
@@ -347,15 +344,14 @@ describe("install-codex", () => {
 
       try {
         // when
-        await runCodexInstaller({
-          codexHome,
-          binDir,
-          repoRoot: await createRepoWithBuiltComponentBins(),
-          astGrepInstaller: skipAstGrepInstall,
-          runCommand: async () => undefined,
-          env: { HOME: home },
-          log: (line) => logs.push(line),
-        })
+        await runCodexInstaller(
+          sandbox.options({
+            repoRoot: await createRepoWithBuiltComponentBins(),
+            astGrepInstaller: skipAstGrepInstall,
+            runCommand: async () => undefined,
+            log: (line) => logs.push(line),
+          }),
+        )
 
         // then
         expect(logs.some((line) => line.includes("Warning: deferred legacy Codex LSP daemon cleanup for v0.1.0"))).toBe(
@@ -377,19 +373,19 @@ describe("install-codex", () => {
     "#given autonomous permissions requested #when installing omo #then writes Codex autonomy settings",
     async () => {
       // given
-      const codexHome = await mkdtemp(join(tmpdir(), "omo-codex-autonomous-home-"))
-      const binDir = await mkdtemp(join(tmpdir(), "omo-codex-autonomous-bin-"))
+      const sandbox = createCodexInstallSandbox("install-codex-autonomous")
+      const codexHome = sandbox.codexHome
       const repoRoot = await createRepoWithBuiltComponentBins()
 
       // when
-      await runCodexInstaller({
-        codexHome,
-        binDir,
-        repoRoot,
-        astGrepInstaller: skipAstGrepInstall,
-        runCommand: async () => undefined,
-        autonomousPermissions: true,
-      })
+      await runCodexInstaller(
+        sandbox.options({
+          repoRoot,
+          astGrepInstaller: skipAstGrepInstall,
+          runCommand: async () => undefined,
+          autonomousPermissions: true,
+        }),
+      )
 
       // then
       const configContent = await readFile(join(codexHome, "config.toml"), "utf8")

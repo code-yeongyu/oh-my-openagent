@@ -7,7 +7,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 // after the orchestrator's brief, on top of senpi's full gpt-6-astra core preset, so each Astra
 // variant carries only what the category changes: why the orchestrator chose it, what a finished
 // result looks like, and the harness facts a child cannot derive (a question ends its turn and
-// returns the task unfinished; explore/librarian subagents are available for fan-out). Initiative,
+// returns the task unfinished). Initiative,
 // instruction precedence, eval-first orchestration, async work, verification tiers, scope, and
 // writing style stay with the preset and are not restated here. Written against the GPT-6 Astra
 // guide (developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra): outcome-first with
@@ -15,10 +15,10 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 // the model would mirror, and explicit delegation and stop points because Astra asks more, delegates
 // less, and over-verifies small changes.
 //
-// deep-low / deep-high (2026-09-20). The former `deep` is split by capability, not domain: the domain
-// list that sends 3D/browser/multimodal/backend work to the GPT lane stays on the caller-facing
-// description only, since a child never chooses its category. The deep-low GPT append follows the
-// GPT-5.6 doctrine (outcome, success criteria, escalation, stop rule) because its default rung is sol.
+// deep (#16620). The 2026-09 deep-low / deep-high split is folded back into one lane on the latest
+// Astra at medium; the old names load as `deep` (omo-config-core legacy-category-names.ts). The GPT
+// append keeps the outcome, success criteria and stop rule, without an escalation contract or a
+// subagent fan-out instruction. unspecified-low's selection gate names the default lane (#10114).
 export const ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA = `<Category_Context name="ultrabrain">
 The orchestrator routed this task here because it is the one genuinely hard, logic-heavy problem in its plan, and it sent a goal rather than steps: choose the approach yourself, and let correctness outrank speed, brevity, and token cost.
 
@@ -32,23 +32,13 @@ Success means:
 Whatever that check leaves unsettled goes in the answer as an open question with what would settle it. When the goal bundles independent problems, solve the one the others depend on and return the rest as separately delegable items.
 </Category_Context>`
 
-export const DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT = `<Category_Context name="deep-high">
-The orchestrator routed this task here because a decision in it cannot be settled from evidence alone: a trade-off, a contract other code depends on, a mechanism with no pattern to copy, or correctness that has to be argued. One goal, one deliverable, and the time to earn it. The exploration budget is generous: read every file involved, trace callers and dependencies in both directions, and fan out explore and librarian subagents in parallel for the questions a single read wave cannot answer, until you can explain the full mechanism you are about to change; an edit made before that point is the failure this category exists to prevent.
-
-The goal is the authorization. Choose how to reach it yourself, and when it lists numbered steps or phases, deliver all of them in this turn as one task; a proposal, a plan awaiting approval, a simplified version, or a proof of concept is unfinished work. When the steps turn out to be independent problems sharing no reasoning, do the one the goal centers on and return the others as separately delegable items with what you learned. A question ends your turn and hands the task back unfinished, so decide from context, record each assumption in the final message, and stop early only for a blocker you cannot route around: a missing secret, a decision only the user can make, or three materially different attempts that all failed.
-
-Fix the cause: trace at least two levels above the symptom before settling, and prefer the change that makes the failure impossible over the guard that hides it. Depth means understanding the mechanism, so the diff stays as small as the fix allows; on greenfield work choose strong defaults and finish something you would hand to a senior engineer. Close with the delivered change, the evidence that it works, the decision you settled with the alternative you rejected, and the assumptions you made.
-</Category_Context>`
-
-export const DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT = `<Category_Context name="deep-low">
-The orchestrator routed this task here as the default deep lane: one goal, one deliverable, decisions that the code, tests, and history can settle. Read until you can explain the mechanism you are about to change, including its callers, then act; fan out explore and librarian subagents when one read wave cannot answer a question.
+export const DEEP_CATEGORY_PROMPT_APPEND_GPT = `<Category_Context name="deep">
+The orchestrator routed this task here because it is one goal with one deliverable that needs the mechanism understood before it changes. Read until you can explain the code you are about to change, including its callers, then act.
 
 Success means:
 - every step or phase the goal lists is delivered in this turn as one task; a plan awaiting approval, a simplified version, or a proof of concept is unfinished work;
 - the change removes the cause you traced, at least two levels above the symptom, with the diff as small as that fix allows;
 - the final message reports the change, the evidence that it works, and each assumption you decided from context, because a question ends your turn and returns the task unfinished.
-
-Escalation is a complete result. When the correct choice turns out to depend on a trade-off the brief does not settle, on a contract other packages rely on, or on an argument about invariants you cannot verify by running something, stop before editing and return \`ESCALATE: deep-high\` as the first line, followed by what you read, the decision you could not settle, and the options you saw. A confident guess through that decision costs more than the escalation.
 
 Stop the moment the success criteria hold; work past them is a defect. Stop early only for a blocker you cannot route around: a missing secret, a decision only the user can make, or three materially different attempts that all failed.
 </Category_Context>`
@@ -81,26 +71,14 @@ Response format:
 - Risks and mitigations (if relevant)
 </Category_Context>`
 
-export const DEEP_LOW_CATEGORY_PROMPT_APPEND = `<Category_Context name="deep-low">
-You are working on a GOAL-ORIENTED AUTONOMOUS task: one goal, one deliverable, decisions the codebase can settle.
+export const DEEP_CATEGORY_PROMPT_APPEND = `<Category_Context name="deep">
+You are working on a GOAL-ORIENTED AUTONOMOUS task: one goal, one deliverable.
 
 Before any change, read the files involved and trace their dependencies until you can explain the mechanism you are about to modify. The goal is already defined: do not ask clarifying questions; make reasonable assumptions, record them in the final message, and proceed.
 
 When the goal lists numbered steps or phases, execute all of them in this turn as one atomic task. Genuinely independent tasks bundled into one goal: flag them and do only the one the goal centers on.
-
-Escalation is a complete result. When the correct choice depends on a trade-off the brief does not settle, a contract other packages rely on, or an argument about invariants you cannot verify by running something, stop before editing and return \`ESCALATE: deep-high\` as the first line, followed by what you read, the decision you could not settle, and the options you saw.
 
 Prefer the fix that removes the cause over the patch that hides the symptom. Report completion with the changes made and the evidence they work.
-</Category_Context>`
-
-export const DEEP_HIGH_CATEGORY_PROMPT_APPEND = `<Category_Context name="deep-high">
-You are working on a GOAL-ORIENTED AUTONOMOUS task that was escalated here because a decision in it cannot be settled from evidence alone: a trade-off, a contract other code depends on, a mechanism with no pattern to copy, or correctness that has to be argued.
-
-Before any change, read the files involved and trace their dependencies until you can explain the mechanism you are about to modify. The goal is already defined: do not ask clarifying questions; make reasonable assumptions, record them in the final message, and proceed.
-
-When the goal lists numbered steps or phases, execute all of them in this turn as one atomic task. Genuinely independent tasks bundled into one goal: flag them and do only the one the goal centers on.
-
-Prefer the fix that removes the cause over the patch that hides the symptom. Report completion with the changes made, the evidence they work, and the decision you settled with the alternative you rejected.
 </Category_Context>`
 
 function modelNameOf(model: string): string {
@@ -124,7 +102,7 @@ export function isGpt6Model(model: string): boolean {
   return modelNameOf(model).includes("gpt-6")
 }
 
-// Both deep lanes ship GPT rungs only (sol / astra), so the outcome-first GPT append covers every
+// The deep lane ships a GPT rung only, so the outcome-first GPT append covers every
 // model the builtin chains can select; the generic append is reached through a user model override.
 function isGptDeepLaneModel(model: string | undefined): boolean {
   return model !== undefined && (isGpt6Model(model) || isGpt5_5Or5_6Model(model))
@@ -137,12 +115,8 @@ export function resolveUltrabrainCategoryPromptAppend(model: string | undefined)
   return ULTRABRAIN_CATEGORY_PROMPT_APPEND
 }
 
-export function resolveDeepLowCategoryPromptAppend(model: string | undefined): string {
-  return isGptDeepLaneModel(model) ? DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT : DEEP_LOW_CATEGORY_PROMPT_APPEND
-}
-
-export function resolveDeepHighCategoryPromptAppend(model: string | undefined): string {
-  return isGptDeepLaneModel(model) ? DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT : DEEP_HIGH_CATEGORY_PROMPT_APPEND
+export function resolveDeepCategoryPromptAppend(model: string | undefined): string {
+  return isGptDeepLaneModel(model) ? DEEP_CATEGORY_PROMPT_APPEND_GPT : DEEP_CATEGORY_PROMPT_APPEND
 }
 
 export function resolveUnspecifiedHighCategoryPromptAppend(model: string | undefined): string {
@@ -173,7 +147,7 @@ const UNSPECIFIED_LOW_CATEGORY_PROMPT_APPEND = `<Category_Context>
 You are working on tasks that don't fit specific categories but require moderate effort.
 </Category_Context>`
 
-const UNSPECIFIED_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when no specialist category fits, effort is moderate, and scope stays within a few files/modules. Prefer any matching specialist category.</Selection_Gate>
+const UNSPECIFIED_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>The default lane: when unsure which category fits, choose unspecified-low. Route to a specialist category only when the task clearly matches it, and to unspecified-high when the work spans systems or modules.</Selection_Gate>
 <Caller_Warning>Provide explicit must-do steps, forbidden scope, and concrete success criteria.</Caller_Warning>`
 
 const UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND = `<Category_Context>
@@ -182,14 +156,11 @@ You are working on tasks that don't fit specific categories but require substant
 
 const UNSPECIFIED_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when no specialist category fits and substantial effort spans systems/modules with broad impact. Use unspecified-low for contained moderate work.</Selection_Gate>`
 
-const DEEP_LOW_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Of the two deep lanes this is the default: the child settles its decisions from what it reads. When unsure, choose deep-low; a misrouted child returns \`ESCALATE: deep-high\` after one cheap attempt, and you re-spawn the same brief as deep-high with its findings.</Selection_Gate>`
+const DEEP_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here when the goal is one autonomous change whose mechanism must be understood before it is edited; when unsure, choose unspecified-low instead. Reasoning as the deliverable is ultrabrain.</Selection_Gate>`
 
-const DEEP_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here only when you can name the decision evidence cannot settle: a trade-off with no single right answer, a contract change crossing a package or process boundary, a mechanism with no in-repo pattern to copy, or correctness argued from invariants rather than observed in a test. Wide scope with easy decisions is deep-low or unspecified-high; reasoning as the deliverable is ultrabrain.</Selection_Gate>`
-
-// ultrabrain and both deep lanes are a single exact-model rung (#14155), so each gates on that one model
+// ultrabrain and deep are each a single exact-model rung (#14155), so each gates on that one model
 // and disappears without it; the gate also pins resolution to that exact id (see builtins.ts).
 const GPT_ASTRA_GATE_MODELS = [LATEST_MODEL_BY_FAMILY.gptAstra] as const
-const DEEP_LOW_GATE_MODELS = [LATEST_MODEL_BY_FAMILY.gptSol] as const
 
 export const OPENAI_CATEGORIES = [
   {
@@ -203,24 +174,13 @@ export const OPENAI_CATEGORIES = [
     exactModels: true,
   },
   {
-    name: "deep-low",
-    config: { model: `chatgpt-subscription/${LATEST_MODEL_BY_FAMILY.gptSol}`, variant: "medium" },
+    name: "deep",
+    config: { model: `chatgpt-subscription/${LATEST_MODEL_BY_FAMILY.gptAstra}`, variant: "medium" },
     description:
-      "Default deep lane: one goal, one deliverable, decisions the child can settle from what it reads; preferred over deep-high for 3D graphics, computer/browser use, CAPTCHA, multimodal, backend, logic, and algorithm work. Multiple goals fan out as parallel calls.",
-    callerGuidance: DEEP_LOW_CATEGORY_CALLER_GUIDANCE,
-    promptAppend: DEEP_LOW_CATEGORY_PROMPT_APPEND,
-    resolvePromptAppend: resolveDeepLowCategoryPromptAppend,
-    requiresModel: DEEP_LOW_GATE_MODELS,
-    exactModels: true,
-  },
-  {
-    name: "deep-high",
-    config: { model: `chatgpt-subscription/${LATEST_MODEL_BY_FAMILY.gptAstra}`, variant: "high" },
-    description:
-      "Escalation deep lane: a goal whose central decision cannot be settled from evidence alone. Same one-goal, one-deliverable contract as deep-low.",
-    callerGuidance: DEEP_HIGH_CATEGORY_CALLER_GUIDANCE,
-    promptAppend: DEEP_HIGH_CATEGORY_PROMPT_APPEND,
-    resolvePromptAppend: resolveDeepHighCategoryPromptAppend,
+      "Deep lane for one goal and one deliverable that needs its mechanism traced before it changes. Multiple goals fan out as parallel calls.",
+    callerGuidance: DEEP_CATEGORY_CALLER_GUIDANCE,
+    promptAppend: DEEP_CATEGORY_PROMPT_APPEND,
+    resolvePromptAppend: resolveDeepCategoryPromptAppend,
     requiresModel: GPT_ASTRA_GATE_MODELS,
     exactModels: true,
   },

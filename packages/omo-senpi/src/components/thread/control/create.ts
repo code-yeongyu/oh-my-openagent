@@ -436,12 +436,12 @@ async function promptThatRan(
 ): Promise<ThreadCreatePrompt | { readonly not_started: ThreadToolFailure }> {
   if ("error" in prompt) return prompt
   const { delivery } = prompt
-  if (delivery.kind === "started" || delivery.kind === "steered") return prompt
+  if (delivery.kind === "new_turn" || delivery.kind === "steer") return prompt
   const local = thread.device === undefined
   // #14648: a session this create opened here is live in the host that opened it, so a wake adds nothing while that host
   // has not registered it with the gateway: the prompt is waited for as any other not yet admitted, never stored as runnable.
   if (
-    delivery.kind === "queued" &&
+    delivery.kind === "follow_up" &&
     delivery.waiting_on?.kind === "wake" &&
     !(local && unregistered !== undefined && (await unregistered.check()))
   )
@@ -449,13 +449,13 @@ async function promptThatRan(
       ...prompt,
       next_action: `The prompt is stored${local ? "" : ` on device ${thread.device}`} and runs when ${thread.thread_id} wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
     }
-  if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
+  if (!local && delivery.kind === "follow_up") return behindCap(prompt, thread)
   const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
     if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
     if (waited?.kind !== "queued") return undefined
-    const position = delivery.kind === "queued" ? delivery.queue_position : 1
+    const position = delivery.kind === "follow_up" ? delivery.queue_position : 1
     const waiting = waited.waiting_on === undefined ? {} : { waiting_on: waited.waiting_on }
-    return behindCap({ ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }, thread)
+    return behindCap({ ...prompt, delivery: { kind: "follow_up", queue_position: position, ...waiting } }, thread)
   }
   let waited =
     local && prompt.delivery_id !== undefined ? await context.awaitPromptStart(prompt.delivery_id) : undefined
@@ -476,7 +476,7 @@ async function promptThatRan(
     if (late !== undefined) return late
   }
   const state = waited?.kind === "not_started" ? waited.state : delivery.kind
-  const waitingOn = delivery.kind === "queued" ? delivery.waiting_on : undefined
+  const waitingOn = delivery.kind === "follow_up" ? delivery.waiting_on : undefined
   const where = local ? "" : ` on device ${thread.device}`
   return {
     not_started: refusalText(
@@ -537,7 +537,7 @@ async function refuseUnregistered(
     return undefined
   const failures: string[] = []
   const located = await locateControl(options, await context.view(), thread.thread_id, true, context.callerId)
-  let ended = located.kind === "not_live"
+  let ended = located.kind === "ended"
   if (located.kind === "error")
     failures.push(`locating it failed: ${located.result.kind === "error" ? located.result.error.code : "unknown"}`)
   if (located.kind === "control") {
@@ -629,7 +629,7 @@ function sessionFilesOf(options: ThreadToolSurfaceOptions, durableId: string): s
  * and a resend would deliver it twice: the answer says so.
  */
 function behindCap(prompt: ThreadCreatePrompt, thread: HostedThread): ThreadCreatePrompt {
-  if ("error" in prompt || prompt.delivery.kind !== "queued") return prompt
+  if ("error" in prompt || prompt.delivery.kind !== "follow_up") return prompt
   const wait = prompt.delivery.waiting_on
   if (wait?.kind !== "engine_turn_cap") return prompt
   return {
@@ -756,7 +756,7 @@ async function nameCreatedThread(
   )
   if (conflict.kind === "error") return { code: conflict.code }
   const located = await locateControl(options, await view(), threadId, true, callerId)
-  if (located.kind === "not_live") return { code: "not_resumable" }
+  if (located.kind === "ended") return { code: "not_resumable" }
   if (located.kind === "error")
     return { code: located.result.kind === "error" ? located.result.error.code : "host_unavailable" }
   try {

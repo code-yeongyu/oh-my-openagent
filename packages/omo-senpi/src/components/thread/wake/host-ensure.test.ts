@@ -157,7 +157,10 @@ test("#given a pure-TUI engine and no operator host running #when its thread_sen
     readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
   }
   const sent = await tool.execute("call-1", { thread: TARGET, message: "start the host" }, undefined, undefined, {})
-  expect(sent.details.result).toMatchObject({ kind: "ok", delivery: { kind: "queued", waiting_on: { kind: "wake" } } })
+  expect(sent.details.result).toMatchObject({
+    kind: "ok",
+    delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
+  })
   expect(await outcome).toMatchObject({ kind: "open" })
 
   expect(control.calls.map((call) => call.argv)).toEqual([

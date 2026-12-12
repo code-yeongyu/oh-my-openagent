@@ -1,6 +1,7 @@
 declare const require: (name: string) => any
 const { describe, test, expect, beforeEach, afterEach } = require("bun:test")
 import { __setTimingConfig, __resetTimingConfig, getTimingConfig } from "./timing"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 function createMockCtx(aborted = false) {
   const controller = new AbortController()
@@ -27,21 +28,10 @@ function createNeverCompleteClient(sessionID: string, onAbort?: () => void) {
   }
 }
 
-async function withMockedDateNow(stepMs: number, run: () => Promise<void>) {
-  const originalDateNow = Date.now
-  let now = 0
-
-  Date.now = () => {
-    const current = now
-    now += stepMs
-    return current
-  }
-
-  try {
-    await run()
-  } finally {
-    Date.now = originalDateNow
-  }
+// Each poll round advances the poller's virtual clock by stepMs; no case waits on a real timer.
+async function withPollStep(stepMs: number, run: () => Promise<void>) {
+  __setTimingConfig({ POLL_INTERVAL_MS: stepMs })
+  await run()
 }
 
 describe("syncPollTimeoutMs threading", () => {
@@ -67,13 +57,14 @@ describe("syncPollTimeoutMs threading", () => {
           abortCount++
         })
 
-        await withMockedDateNow(60_000, async () => {
+        await withPollStep(60_000, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_custom",
               agentToUse: "test-agent",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
             },
@@ -121,13 +112,14 @@ describe("syncPollTimeoutMs threading", () => {
           },
         }
 
-        await withMockedDateNow(60_000, async () => {
+        await withPollStep(60_000, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_active",
               agentToUse: "oracle",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
             },
@@ -162,13 +154,14 @@ describe("syncPollTimeoutMs threading", () => {
           },
         }
 
-        await withMockedDateNow(1_000, async () => {
+        await withPollStep(1_000, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_busy_complete",
               agentToUse: "oracle",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
             },
@@ -219,13 +212,14 @@ describe("syncPollTimeoutMs threading", () => {
           },
         }
 
-        await withMockedDateNow(1_000, async () => {
+        await withPollStep(1_000, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_progress",
               agentToUse: "oracle",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
               maxAssistantTurns: 1_000,
@@ -266,13 +260,14 @@ describe("syncPollTimeoutMs threading", () => {
           },
         }
 
-        await withMockedDateNow(1_000, async () => {
+        await withPollStep(1_000, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_loop",
               agentToUse: "oracle",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
               maxAssistantTurns: 3,
@@ -292,10 +287,11 @@ describe("syncPollTimeoutMs threading", () => {
         const mockClient = createNeverCompleteClient("ses_default")
         const { MAX_POLL_TIME_MS } = getTimingConfig()
 
-        await withMockedDateNow(300_000, async () => {
+        await withPollStep(300_000, async () => {
           const result = await pollSyncSession(createMockCtx(), mockClient, {
             sessionID: "ses_default",
             agentToUse: "test-agent",
+            ...createVirtualClock(),
             toastManager: null,
             taskId: undefined,
           })
@@ -312,10 +308,11 @@ describe("syncPollTimeoutMs threading", () => {
 
         __setTimingConfig({ MAX_POLL_TIME_MS: 120_000 })
 
-        await withMockedDateNow(60_000, async () => {
+        await withPollStep(60_000, async () => {
           const result = await pollSyncSession(createMockCtx(), mockClient, {
             sessionID: "ses_legacy",
             agentToUse: "test-agent",
+            ...createVirtualClock(),
             toastManager: null,
             taskId: undefined,
           })
@@ -332,13 +329,14 @@ describe("syncPollTimeoutMs threading", () => {
         const { pollSyncSession } = require("./sync-session-poller")
         const mockClient = createNeverCompleteClient("ses_guard")
 
-        await withMockedDateNow(25, async () => {
+        await withPollStep(25, async () => {
           const result = await pollSyncSession(
             createMockCtx(),
             mockClient,
             {
               sessionID: "ses_guard",
               agentToUse: "test-agent",
+              ...createVirtualClock(),
               toastManager: null,
               taskId: undefined,
             },

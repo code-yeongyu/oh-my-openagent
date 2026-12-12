@@ -4,7 +4,13 @@ import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
 import { audited, custodyLog, custodyLogPath } from "./custody-log"
-import { FOREIGN_SCOPE_BREAK_AGE_MS, HOLDERLESS_BREAK_AGE_MS, type LockWait, withCustodyLock } from "./custody-lock"
+import {
+  FOREIGN_SCOPE_BREAK_AGE_MS,
+  HOLDERLESS_BREAK_AGE_MS,
+  type LockClock,
+  type LockWait,
+  withCustodyLock,
+} from "./custody-lock"
 import { ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
 
@@ -40,7 +46,23 @@ const self = async (): Promise<Holder> => ({
 })
 
 const wait = (patienceMs: number, capMs = patienceMs * 4): LockWait => ({ patienceMs, capMs })
-const held = (log: string, patienceMs: number) => withCustodyLock(log, async () => "held", wait(patienceMs))
+// A wait's patience counts the waiter's own retries, never the wall clock: on Windows every take and every holder check
+// reads a start identity, so a loaded runner can stall past a real-time patience while the lock still moves (#16414).
+const retries = (onRetry: (now: number) => void = () => undefined) => {
+  let now = 0
+  return {
+    now: () => now,
+    sleep: async (ms: number) => {
+      now += ms
+      onRetry(now)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    },
+    advance: (ms: number) => {
+      now += ms
+    },
+  } satisfies LockClock & { readonly advance: (ms: number) => void }
+}
+const held = (log: string, patienceMs: number) => withCustodyLock(log, async () => "held", wait(patienceMs), retries())
 
 describe("the custody log's lock", () => {
   test("#given a lock a live holder in this scope has, aged past every break age #then it is never broken", async () => {
@@ -121,6 +143,7 @@ describe("the custody log's lock", () => {
               return record
             },
             wait(2000, 10_000),
+            retries(),
           ),
         ),
       )
@@ -158,7 +181,7 @@ describe("the custody log's lock", () => {
     const home = await temporaryHome()
     const { log } = lockAt(home, await self())
     const answer = await audited(
-      custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(50) }),
+      custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(50), clock: retries() }),
       "account.signOut",
       async () => ok({ signedOut: true, revoked: true }),
     )
@@ -206,11 +229,14 @@ describe("the custody log's lock", () => {
 
   test("#given an operation that outlasts the wait and a brief holder at its end #then its terminal record waits and is kept", async () => {
     const home = await temporaryHome()
-    const log = custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(300) })
+    let release: { readonly lock: string; readonly at: number } | undefined
+    const clock = retries((now) => {
+      if (release !== undefined && now >= release.at) rmSync(release.lock, { force: true })
+    })
+    const log = custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(300), clock })
     const answer = await audited(log, "account.signIn", async () => {
-      await Bun.sleep(400)
-      const { lock } = lockAt(home, await self())
-      setTimeout(() => rmSync(lock, { force: true }), 50)
+      clock.advance(400)
+      release = { lock: lockAt(home, await self()).lock, at: clock.now() + 50 }
       return ok({ signedIn: true })
     })
     const phases = readFileSync(custodyLogPath(home), "utf8")

@@ -96,9 +96,9 @@ describe("#13006: a send answers the same shape and the same refusals whichever 
     }
     expect(result).toMatchObject({ kind: "ok", thread: TARGET[leg].id, deduplicated: false })
     expect(delivery_id).toMatch(UUID)
-    expect(["started", "queued", "queued_offline"]).toContain(delivery.kind)
+    expect(["new_turn", "follow_up", "queued_offline"]).toContain(delivery.kind)
     expect(effective_mode).toBe(
-      delivery.kind === "started"
+      delivery.kind === "new_turn"
         ? "start"
         : delivery.kind === "queued_offline" || leg === "local"
           ? "auto"
@@ -213,7 +213,7 @@ describe("#13006: a send answers the same shape and the same refusals whichever 
       expect(result).toMatchObject(
         leg === "local"
           ? { kind: "ok", delivery: { kind: "queued_offline" } }
-          : { kind: "ok", device: "b", delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } } },
+          : { kind: "ok", device: "b", delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } } },
       )
       expect(sharedKeys(result as object)).toEqual([
         "deduplicated",

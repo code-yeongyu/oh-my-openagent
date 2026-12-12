@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { RpcProcessRunner } from "../rpc-process"
 import { childOpenInput, sessionClientHarness } from "../rpc-host/session-client.test-support"
 import { buildRpcSpawn } from "./spawn"
 
@@ -67,8 +68,10 @@ const rows: readonly Row[] = [
 test.each(rows)("CLI spawn on $engine sends --spawned-by only when the launched engine accepts it", (row) => {
   // given the engine the descriptor will actually launch
   const bin = row.bin === undefined ? undefined : senpiBin(row.bin)
+  const warnings: string[] = []
   // when the child descriptor is built
   const descriptor = buildRpcSpawn(spec, {
+    onWarning: (message) => warnings.push(message),
     isBunBinary: false,
     isCompiledEngine: false,
     execPath: "/synthetic/bun",
@@ -81,11 +84,104 @@ test.each(rows)("CLI spawn on $engine sends --spawned-by only when the launched 
   if (bin === undefined) expect(descriptor.args[0]).toBe("/synthetic/rpc-entry.js")
   else expect(descriptor.command).toBe(bin)
   expect(descriptor.args.filter((arg) => arg === "--spawned-by")).toHaveLength(row.accepts ? 1 : 0)
+  // and a dropped ancestry is named once, with the launch target, so the drop is diagnosable (#11352)
+  const dropped = warnings.filter((message) => message.includes("--spawned-by"))
+  expect(dropped).toHaveLength(row.accepts ? 0 : 1)
+  if (!row.accepts)
+    expect(dropped[0]).toContain(
+      descriptor.command === "/synthetic/bun" ? "/synthetic/rpc-entry.js" : descriptor.command,
+    )
   if (row.accepts) {
     const encoded = descriptor.args[descriptor.args.indexOf("--spawned-by") + 1]
     if (encoded === undefined) throw new Error("ancestry JSON missing")
     expect(JSON.parse(encoded)).toEqual(ANCESTRY)
   }
+})
+
+test("a Windows npm shim launch names the Senpi CLI whose engine version dropped the ancestry, not Node", () => {
+  // given an npm-installed senpi at an older version, launched through Node on Windows
+  const npmDir = mkdtempSync(join(scratch, "npm-"))
+  const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
+  const cli = join(pkg, "dist", "bundle", "cli.js")
+  mkdirSync(join(pkg, "dist", "bundle"), { recursive: true })
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ name: "@code-yeongyu/senpi", version: OLDER, bin: { senpi: "dist/bundle/cli.js" } }),
+  )
+  writeFileSync(join(npmDir, "senpi.cmd"), "@echo off\n")
+  writeFileSync(cli, "")
+  const warnings: string[] = []
+  // when the child descriptor is built
+  const descriptor = buildRpcSpawn(spec, {
+    onWarning: (message) => warnings.push(message),
+    isBunBinary: false,
+    isCompiledEngine: false,
+    execPath: "C:\\Program Files\\nodejs\\node.exe",
+    platform: "win32",
+    parentEnv: { PATH: npmDir },
+    resolveRpcEntry: () => "/synthetic/rpc-entry.js",
+    engineVersion: PINNED,
+  })
+  // then Node runs the CLI without the flag, and the drop names that CLI
+  expect(descriptor.command).toBe("C:\\Program Files\\nodejs\\node.exe")
+  expect(descriptor.args).not.toContain("--spawned-by")
+  const dropped = warnings.filter((message) => message.includes("--spawned-by"))
+  expect(dropped).toEqual([expect.stringContaining(realpathSync.native(cli))])
+  expect(dropped[0]).not.toContain("node.exe")
+})
+
+/**
+ * An older engine as this host installs it, for SENPI_BIN: on Windows the npm `senpi.cmd` shim (a bare `.js` path is
+ * not a launcher there), elsewhere the CLI itself. `engine` is the CLI the launch runs and a drop must name.
+ */
+function olderInstalledEngine(): { readonly bin: string; readonly engine: string } {
+  if (process.platform !== "win32") {
+    const bin = senpiBin(OLDER)
+    return { bin, engine: bin }
+  }
+  const npmDir = mkdtempSync(join(scratch, "npm-"))
+  const pkg = join(npmDir, "node_modules", "@code-yeongyu", "senpi")
+  mkdirSync(join(pkg, "dist", "bundle"), { recursive: true })
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ name: "@code-yeongyu/senpi", version: OLDER, bin: { senpi: "dist/bundle/cli.js" } }),
+  )
+  writeFileSync(join(pkg, "dist", "bundle", "cli.js"), "")
+  writeFileSync(join(npmDir, "senpi.cmd"), "@echo off\n")
+  return {
+    bin: realpathSync.native(join(npmDir, "senpi.cmd")),
+    engine: realpathSync.native(join(pkg, "dist", "bundle", "cli.js")),
+  }
+}
+
+test("the process runner's default spawn reports a dropped ancestry to the runner's own warning sink", async () => {
+  // given a runner built as the adapter builds it (no spawn override) and an older engine as SENPI_BIN
+  const { bin, engine } = olderInstalledEngine()
+  const warnings: string[] = []
+  let launched: readonly string[] | undefined
+  const runner = new RpcProcessRunner({
+    onWarning: (message) => {
+      warnings.push(message)
+    },
+    modelAdmission: async () => {},
+    spawnChild: (descriptor) => {
+      launched = [descriptor.command, ...descriptor.args]
+      throw new Error("spawn stopped by the test")
+    },
+  })
+  const previous = process.env.SENPI_BIN
+  process.env.SENPI_BIN = bin
+  try {
+    // when a child with ancestry starts
+    await expect(runner.start(spec)).rejects.toThrow("spawn stopped by the test")
+  } finally {
+    if (previous === undefined) delete process.env.SENPI_BIN
+    else process.env.SENPI_BIN = previous
+  }
+  // then the drop reaches the runner's sink, naming the engine it launched: the command itself, or on Windows the
+  // CLI the runtime runs as its first argument
+  expect(launched?.slice(0, 2)).toContain(engine)
+  expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(engine)])
 })
 
 test.each(rows)("host open_session on $engine sends spawnedBy only when the host engine accepts it", async (row) => {

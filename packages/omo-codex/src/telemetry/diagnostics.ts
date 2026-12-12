@@ -19,11 +19,12 @@ export function getTelemetryDiagnosticsFilePath(): string {
   return getCoreTelemetryDiagnosticsFilePath(getActivityStateDir())
 }
 
-export function writeTelemetryDiagnostic(input: TelemetryDiagnosticInput, now: Date = new Date()): void {
-  writeCoreTelemetryDiagnostic(input, {
-    diagnosticsDir: getActivityStateDir(),
-    now,
-  })
+export function writeTelemetryDiagnostic(
+  input: TelemetryDiagnosticInput,
+  now: Date = new Date(),
+  diagnosticsDir: string = getActivityStateDir(),
+): void {
+  writeCoreTelemetryDiagnostic(input, { diagnosticsDir, now })
 }
 
 export function cleanupTelemetryDiagnostics(now: Date = new Date()): void {

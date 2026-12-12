@@ -276,6 +276,7 @@ export class ReflectionReservationStore {
       ...run,
       reservedAt: this.now().toISOString(),
       launcherPid: launcher.pid,
+      ...(launcher.machineId === null ? {} : { launcherMachineId: launcher.machineId }),
       launcherHostname: launcher.hostname,
       launcherProcessStart: launcher.processStart,
     }

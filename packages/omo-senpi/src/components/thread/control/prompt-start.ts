@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises"
 
 import type { ThreadDelivery } from "../contracts"
-import { admittedWait } from "../gateway/result"
+import { admittedWait, turnDeliveryKind } from "../gateway/result"
 import type { GatewayStore } from "../gateway/store"
 import type { DeliveryWait } from "../gateway/types"
 
@@ -40,7 +40,7 @@ export async function awaitPromptStart(
     if (row === undefined) return { kind: "not_started", state: "missing" }
     const kind = row.admission_kind
     if ((row.state === "admitted" || row.state === "applied") && (kind === "started" || kind === "steered"))
-      return { kind: "started", delivery: { kind, turn_id: String(row.turn_epoch ?? 0) } }
+      return { kind: "started", delivery: { kind: turnDeliveryKind(kind), turn_id: String(row.turn_epoch ?? 0) } }
     if ((row.state === "admitted" || row.state === "applied") && (kind === "queued" || kind === "held")) {
       const wait = admittedWait(row)
       return wait === undefined ? { kind: "queued" } : { kind: "queued", waiting_on: wait }

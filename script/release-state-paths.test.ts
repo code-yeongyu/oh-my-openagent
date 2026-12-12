@@ -59,6 +59,8 @@ describe("#given the release stamp's path check", () => {
     const chunk = "chunk-abc123xy-l-FDoaehH2sk7VzD.js"
     expect(SDK_RUNTIME_CHUNK_FILE.test(chunk)).toBe(true)
     expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${chunk}`]).status).toBe(0)
+    // The traced bundle-inputs map names every chunk, so the renamed chunks rewrite it too (#16464).
+    expect(check(["package.json", "packages/omo-senpi/bundle-inputs.json"]).status).toBe(0)
     for (const name of ["chunk-abc123xy.js", "chunk-abc123xy-short.js", "chunk-ABC-l-FDoaehH2sk7VzD.js"])
       expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${name}`]).status).toBe(1)
   })

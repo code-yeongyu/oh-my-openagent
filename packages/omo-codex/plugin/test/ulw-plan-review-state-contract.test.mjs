@@ -267,7 +267,7 @@ for (const surface of surfaces) {
     assert.equal(contract.runtime_home, "<literal-runtime-home-or-null>")
     assert.equal(contract.target, "<literal-.omo/plans/validated-slug.md>")
     assert.equal(contract.first_action, "read_exact_plan_path")
-    assert.equal(contract.read_mechanism, "open_workspace_root_then_openat_no_follow_each_segment_fstat_read_hash")
+    assert.equal(contract.read_mechanism, "provided_read_tool_exact_target")
     assert.equal(contract.artifact_identity, "<literal-plan-sha256>")
     assert.equal(contract.round_identity, "<literal-review-round-id>")
     assert.equal(contract.launch_identity, "<literal-launch-id>")
@@ -280,15 +280,9 @@ for (const surface of surfaces) {
       "launch_identity",
     ])
     assert.deepEqual(contract.required_receipt, ["session_or_process_identity"])
-    assert.deepEqual(contract.pre_read_validation.sort(), [
-      "descriptor_relative_no_follow_each_segment",
-      "open_workspace_root_directory_descriptor",
-      "regular_file",
-      "workspace_relative_canonical_equality",
-    ])
+    assert.deepEqual(contract.pre_read_validation, ["workspace_relative_canonical_equality"])
     assert.equal(contract.drift_verdict, "INCONCLUSIVE")
     assert.deepEqual(contract.drift_conditions.sort(), [
-      "ancestor_descriptor_mismatch",
       "digest_mismatch",
       "incomplete_retrieval",
       "launch_identity_mismatch",

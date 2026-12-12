@@ -385,7 +385,7 @@ describe("thread component steer into a session waiting on a question", () => {
 
       await ask("ask-3", "ask_user_question", { questions: [], waitForAnswer: false })
       expect(await steer("beside a question that does not wait")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -393,7 +393,7 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,

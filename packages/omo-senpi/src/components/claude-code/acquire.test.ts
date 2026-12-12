@@ -3,7 +3,8 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { acquireClaudeCode, cachedExecutablePath, tarballUrl, type ClaudeCodePin } from "./acquire"
+import { acquireClaudeCode, tarballUrl } from "./acquire"
+import { cachedExecutablePath, type ClaudeCodePin } from "./executable-path"
 
 const roots: string[] = []
 const temp = () => {

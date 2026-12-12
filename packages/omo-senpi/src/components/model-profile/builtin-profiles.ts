@@ -22,7 +22,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
  * There is no alias, migration, or compatibility shim for retired ids (`capable`,
  * `deep-work`, `simple-work`). A stale `model_profile` value is `unknown`.
  *
- * Builtin GPT rungs rank providers exactly like the `deep-low` / `deep-high`
+ * Builtin GPT rungs rank providers exactly like the `deep`
  * category chains (#8737): the ChatGPT subscription first, then the `openai`
  * API/proxy lane, then Copilot and OpenCode where they serve the model. A user
  * overlay that names `openai/` is scoped to that provider.
@@ -112,7 +112,6 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
     models: [
       { providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
-      { providers: [...GPT_PROVIDERS], model: "gpt-6-astra", variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol-fast", variant: "medium" },
@@ -126,9 +125,6 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     displayName: "Obsessive · Heavy",
     description: "Obsessive focus on one hard task, checked from every side.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
-    models: [
-      { providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" },
-      { providers: [...GPT_PROVIDERS], model: "gpt-6-astra", variant: "high" },
-    ],
+    models: [{ providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" }],
   },
 })

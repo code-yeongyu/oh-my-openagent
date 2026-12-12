@@ -24,6 +24,7 @@
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
+        "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",

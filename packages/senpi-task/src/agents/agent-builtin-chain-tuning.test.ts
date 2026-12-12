@@ -38,7 +38,7 @@ describe("agent tuning on the builtin fallback chain", () => {
   test("#given an agent with a top level variant #when a variant bearing chain rung resolves #then the configured variant wins", () => {
     // given
     const agents = roster({ name: "plan-reviewer", variant: "low" })
-    const models = registry([{ provider: "openai", id: "gpt-6-astra" }])
+    const models = registry([{ provider: "openai", id: "gpt-6.2-astra" }])
 
     // when
     const result = expectResolved(resolveAgent("plan-reviewer", agents, models))
@@ -50,7 +50,7 @@ describe("agent tuning on the builtin fallback chain", () => {
   test("#given an agent with no configured tuning #when a variant bearing chain rung resolves #then the rung variant survives and no effort is invented", () => {
     // given
     const agents = roster({ name: "plan-reviewer" })
-    const models = registry([{ provider: "openai", id: "gpt-6-astra" }])
+    const models = registry([{ provider: "openai", id: "gpt-6.2-astra" }])
 
     // when
     const result = expectResolved(resolveAgent("plan-reviewer", agents, models))

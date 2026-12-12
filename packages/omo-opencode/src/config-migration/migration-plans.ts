@@ -6,7 +6,7 @@ import { mergeRecords } from "./record-values"
 import { transformConfigJsoncSources } from "./transform-config-jsonc"
 import { transformOpenCodeSources } from "./transform-opencode"
 import { REASONING_UNIFICATION_MIGRATION_ID, transformReasoningUnification } from "./reasoning-unification"
-import { CATEGORY_DEEP_SPLIT_MIGRATION_ID, transformCategoryDeepSplit } from "./category-deep-split"
+import { CATEGORY_DEEP_MERGE_MIGRATION_ID, transformCategoryDeepMerge } from "./category-deep-merge"
 import { HARNESS_NATIVE_RENAME_MIGRATION_ID, transformHarnessNativeRename } from "./harness-native-rename"
 import {
   hasLegacySubscriptionProviderIds,
@@ -136,11 +136,11 @@ function reasoningPlan(targetPath: string): LegacyConfigMigrationPlan {
 
 // Gated on content, unlike the reasoning plan: a config that never named a retired category is left
 // untouched - no backup, no journal, no `_migrations` marker - instead of being rewritten to itself.
-function categoryDeepSplitPlan(targetPath: string): LegacyConfigMigrationPlan {
+function categoryDeepMergePlan(targetPath: string): LegacyConfigMigrationPlan {
   const inspect = (sources: Parameters<MigrationTransform>[0]): ConfigMigrationTransformResult =>
-    transformCategoryDeepSplit(sources[0]?.value)
+    transformCategoryDeepMerge(sources[0]?.value)
   return {
-    id: CATEGORY_DEEP_SPLIT_MIGRATION_ID,
+    id: CATEGORY_DEEP_MERGE_MIGRATION_ID,
     inspect,
     mode: "replace-target",
     shouldRun: hasLegacyCategoryNames,
@@ -249,7 +249,7 @@ export function createLegacyConfigMigrationPlans(
   return [
     ...legacyPlans,
     ...inPlaceTargets.map(reasoningPlan),
-    ...inPlaceTargets.map(categoryDeepSplitPlan),
+    ...inPlaceTargets.map(categoryDeepMergePlan),
     ...inPlaceTargets.map(harnessNativeRenamePlan),
     ...inPlaceTargets.map(subscriptionProviderRenamePlan),
   ]

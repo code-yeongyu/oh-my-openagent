@@ -9,14 +9,14 @@ const { account, surface, cleanup } = createRemoteThreadFixture()
 afterEach(cleanup)
 
 describe("a session command refused route_unlisted by the device holding the thread", () => {
-  test("#given b's host no longer lists the thread's session #when thread_close names it #then it answers closed false, not_live, naming b", async () => {
+  test("#given b's host no longer lists the thread's session #when thread_close names it #then it answers closed false, already_closed, naming b", async () => {
     const a = account({ refuse: "route_unlisted" })
     const { run } = surface(a.remote)
     expect(await run("thread_close", { thread: "dur-on-b" })).toEqual({
       kind: "ok",
       thread: "dur-on-b",
       closed: false,
-      reason: "not_live",
+      reason: "already_closed",
       dropped_deliveries: [],
       device: "b",
     })

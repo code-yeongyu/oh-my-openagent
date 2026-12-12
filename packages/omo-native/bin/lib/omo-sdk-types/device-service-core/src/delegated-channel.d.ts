@@ -8,8 +8,15 @@ export type DelegatedChannel = {
     readonly takeLocated: (commandId: string) => CommandLocated | undefined;
     /** Drops what a command that gave up waiting left here, and its reply should one still arrive. */
     readonly forget: (commandId: string) => void;
+    /**
+     * Frames that arrived while nothing listened (before the TUI subscribed, or in a reconnect gap) are held, at most
+     * HELD_FRAMES_MAX of them, and replayed in order to the next listener before it sees any later frame (#12356).
+     */
     readonly onFrame: (listener: (frame: JsonObject) => void) => () => void;
-    /** A reply or frame that could not be read, or the channel closing; the reason is the service's or the check's. */
+    /**
+     * A reply or frame that could not be read, or the channel closing; the reason is the service's or the check's. A
+     * frame dropped because the hold was full is reported here, to the listeners present then, or else to the next one.
+     */
     readonly onLoss: (listener: (reason: string) => void) => () => void;
     readonly accept: (event: LocalEvent) => void;
     readonly stop: () => void;

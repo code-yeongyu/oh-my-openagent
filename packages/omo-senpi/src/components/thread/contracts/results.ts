@@ -125,6 +125,8 @@ export type ThreadResultSummary = {
    * not carry one yet).
    */
   readonly engine_version?: string
+  /** Set when this device's thread runs an older engine than the one installed on this device (#15901). */
+  readonly engine_outdated?: EngineOutdated
   /** Present only on a thread listed from disk because its endpoint stopped answering. */
   readonly error_note?: string
   /** `thread_create` only: the initial skills attached to the new thread (`initial-skills.ts`). */
@@ -132,8 +134,8 @@ export type ThreadResultSummary = {
 }
 
 export type ThreadDelivery =
-  | { readonly kind: "steered"; readonly turn_id: string }
-  | { readonly kind: "started"; readonly turn_id: string }
+  | { readonly kind: "steer"; readonly turn_id: string }
+  | { readonly kind: "new_turn"; readonly turn_id: string }
   /**
    * `waiting_on`: what the message waits on, on that device (`device`, absent when this install has no device identity):
    * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), the `wake` of a session no engine runs
@@ -143,7 +145,7 @@ export type ThreadDelivery =
    * Resume lifts it, a resend does not); the message runs after it.
    */
   | {
-      readonly kind: "queued"
+      readonly kind: "follow_up"
       readonly queue_position: number
       readonly waiting_on?:
         | {
@@ -396,8 +398,17 @@ export type ThreadSendResult =
       readonly message_seq?: number
       readonly deduplicated: boolean
       readonly device?: string
+      /** Set when the target (a thread on this device) runs an older engine than the one installed here; it still got the message. */
+      readonly engine_outdated?: EngineOutdated & { readonly next_action: string }
     } & ThreadGatewayDeliveryFacts)
   | ThreadDataError
+
+/**
+ * #15901: the thread's holder runs `engine_version`, older (senpi CalVer, #14314) than `installed_version`, the newest
+ * engine installed on the device that holds it. Claimed only by that device, never from another device's listing, a mixed
+ * version scheme or an unknown version.
+ */
+export type EngineOutdated = { readonly engine_version: string; readonly installed_version: string }
 
 export type ThreadInterruptBackgroundJob = {
   readonly kind: string
@@ -441,7 +452,7 @@ export type ThreadInterruptResult =
 
 /**
  * `closed` is whether this call shut the session down. `reason` is always set: `closed` when it did,
- * `not_live` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
+ * `already_closed` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
  * deliveries the close handed back unread (their senders redeliver them), empty when none (omo#14234). `graceful` is
  * set when a graceful close ended the session (omo#14313): the turn it waited for, how long, the work it stopped and the
  * person's queued text it handed back.
@@ -452,7 +463,7 @@ export type ThreadCloseResult =
       readonly thread: string
       readonly closed: boolean
       /** `retired`: nothing ran it and the close retired it; `already_retired`: an earlier close had (`retired.ts`). */
-      readonly reason: "closed" | "not_live" | "retired" | "already_retired"
+      readonly reason: "closed" | "already_closed" | "retired" | "already_retired"
       /**
        * `false` when the thread's own device was asked to retire it and its engine did not record that (an engine that
        * cannot retire a session by id, omo#15268): it is retired for this device only. Absent when the engine did.

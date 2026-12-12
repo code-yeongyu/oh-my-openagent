@@ -44,6 +44,8 @@ export interface ReservedRun {
   readonly request: ReflectionRequest
   readonly reservedAt?: string
   readonly launcherPid?: number
+  /** Hash of the launcher's platform machine id (launcher-host.ts); absent when the platform has none. */
+  readonly launcherMachineId?: string
   readonly launcherHostname?: string
   readonly launcherProcessStart?: string | null
 }

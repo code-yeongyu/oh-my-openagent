@@ -35,9 +35,13 @@ export { type LockLease, LockLeaseLostError } from "./lock-lease"
 export { assertRetryableLockOpenError } from "./lock-publish"
 export { lockOwnerInstanceId } from "./lock-record"
 
+/** The time a lock wait is measured on and sleeps through; the real clock unless a caller injects one. */
+export type LockClock = { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> }
+
 type LockOptions = {
   staleAfterMs?: number
   ownerTag?: string
+  clock?: LockClock
 }
 
 type AtomicWriteDeps = {
@@ -50,16 +54,23 @@ const LOCK_RETRY_MS = 50
 const LOCK_WAIT_TIMEOUT_MS = 15_000
 const DEFAULT_STALE_AFTER_MS = 300_000
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms)
-  })
+const REAL_CLOCK: LockClock = {
+  now: Date.now,
+  sleep: (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms)
+    }),
 }
 
-async function acquireLock(lockPath: string, ownerTag: string, staleAfterMs: number): Promise<string> {
-  const startedAt = Date.now()
+async function acquireLock(
+  lockPath: string,
+  ownerTag: string,
+  staleAfterMs: number,
+  clock: LockClock,
+): Promise<string> {
+  const startedAt = clock.now()
   for (;;) {
-    if (Date.now() - startedAt > LOCK_WAIT_TIMEOUT_MS) {
+    if (clock.now() - startedAt > LOCK_WAIT_TIMEOUT_MS) {
       const observed = await readLockRecord(lockPath)
       throw new LockWaitTimeoutError(lockPath, observed === null ? null : parseLockHolder(observed.content))
     }
@@ -69,7 +80,7 @@ async function acquireLock(lockPath: string, ownerTag: string, staleAfterMs: num
 
     const outcome = await reapStaleLock(lockPath, staleAfterMs)
     if (outcome === "removed" || outcome === "absent") continue
-    await delay(LOCK_RETRY_MS)
+    await clock.sleep(LOCK_RETRY_MS)
   }
 }
 
@@ -81,7 +92,7 @@ export async function withLock<T>(
   const staleAfterMs = opts?.staleAfterMs ?? DEFAULT_STALE_AFTER_MS
   const ownerTag = opts?.ownerTag ?? "owner"
 
-  const record = await acquireLock(lockPath, ownerTag, staleAfterMs)
+  const record = await acquireLock(lockPath, ownerTag, staleAfterMs, opts?.clock ?? REAL_CLOCK)
 
   try {
     return await fn(createLockLease(lockPath, record, ownerTag, { staleAfterMs }))

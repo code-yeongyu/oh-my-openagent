@@ -52,6 +52,14 @@ function finishRename(context) {
 	}, delay);
 }
 
+function sendServerRequest(method, params) {
+	const id = nextServerRequestId;
+	nextServerRequestId += 1;
+	pendingServerRequests.set(String(id), { kind: "serverRequest", method });
+	record({ type: "serverRequest", method, id });
+	send({ jsonrpc: "2.0", id, method, params });
+}
+
 function sendPublishDeliveryBarrier() {
 	const id = nextServerRequestId;
 	nextServerRequestId += 1;
@@ -93,7 +101,7 @@ function handleClientResponse(message) {
 		result: message.result ?? null,
 		error: message.error ?? null,
 	});
-	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped") return;
+	if (context.kind === "publishDeliveryBarrier" || context.kind === "unscoped" || context.kind === "serverRequest") return;
 	if (typeof context.pendingApplyResponses === "number") {
 		context.pendingApplyResponses -= 1;
 		if (context.pendingApplyResponses > 0) return;
@@ -165,6 +173,19 @@ function handleRequest(message) {
 		}
 		return;
 	}
+	if (message.method === "workspace/executeCommand" && scenario.typeScriptDiagnostics) {
+		record({ type: "clientRequest", method: message.method, id: message.id, params: message.params });
+		const command = message.params?.arguments?.[0];
+		const diagnostics = scenario.typeScriptDiagnostics[command] ?? [];
+		applyPublishSteps("typeScriptDiagnosticRequest", message.params?.arguments?.[1]?.file, undefined);
+		if (diagnostics === "hang") return;
+		if (diagnostics === "releaseOnDidChange") {
+			releasedDiagnosticResponses.push(() => sendResponse(message.id, { type: "response", command, success: true, body: [] }));
+			return;
+		}
+		sendResponse(message.id, { type: "response", command, success: true, body: diagnostics });
+		return;
+	}
 	if (message.method === "shutdown") {
 		sendResponse(message.id, null);
 		return;
@@ -179,6 +200,7 @@ function handleNotification(message) {
 	}
 	if (message.method === "initialized") {
 		applyPublishSteps("initialized", undefined, undefined);
+		for (const request of scenario.serverRequestsOnInitialized ?? []) sendServerRequest(request.method, request.params);
 	}
 	if (message.method === "textDocument/didOpen") {
 		applyPublishSteps("didOpen", message.params.textDocument.uri, message.params.textDocument.version);
@@ -198,7 +220,9 @@ function handleNotification(message) {
 		});
 	}
 	if (message.method === "textDocument/didChange") {
-		applyPublishSteps("didChange", message.params.textDocument.uri, message.params.textDocument.version);
+		const { uri, version } = message.params.textDocument;
+		applyPublishSteps("didChange", uri, version);
+		applyPublishSteps(`didChange:${version}`, uri, version);
 		for (const release of releasedDiagnosticResponses.splice(0)) release();
 	}
 	if (message.method === "exit") process.exit(0);

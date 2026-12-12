@@ -1,9 +1,5 @@
 import type { Diagnostic } from "./types.js"
 
-interface ConfigurationItem {
-  readonly section?: string
-}
-
 interface DiagnosticsParams {
   readonly uri: string
   readonly diagnostics: Diagnostic[]
@@ -12,17 +8,6 @@ interface DiagnosticsParams {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-export function parseConfigurationItems(params: unknown): ConfigurationItem[] {
-  if (!isRecord(params) || !Array.isArray(params["items"])) return []
-  const items: ConfigurationItem[] = []
-  for (const item of params["items"]) {
-    if (!isRecord(item)) continue
-    const section = item["section"]
-    items.push(section === undefined || typeof section !== "string" ? {} : { section })
-  }
-  return items
 }
 
 export function parseDiagnosticsParams(params: unknown): DiagnosticsParams | null {

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
 
 // Port of senpi's agent/env/windows-process-tree.ts (#2999) for Node-compatible QA fixtures.
 // ParentProcessId is never rewritten after exit; a newer PID holder is not the recorded parent.
@@ -28,15 +28,34 @@ function parseRows(stdout) {
   })
 }
 
+const LISTING_ARGS = ["-NoProfile", "-NonInteractive", "-Command", PROCESS_ROWS]
+const LISTING_OPTIONS = { encoding: "utf8", windowsHide: true, timeout: 5_000, maxBuffer: 16 * 1024 * 1024 }
+
 /** rootPid belongs to a caller-owned child; rootStartedAt is its spawn-time UTC FILETIME lower bound. */
 export function windowsTreeKillArgs(rootPid, run = spawnSync, selfPid = process.pid, rootStartedAt) {
   if (!Number.isSafeInteger(rootPid) || rootPid <= 0 || rootPid === selfPid) return []
-  const result = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", PROCESS_ROWS], {
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 5_000,
-    maxBuffer: 16 * 1024 * 1024,
+  return planTreeKillArgs(rootPid, run("powershell.exe", LISTING_ARGS, LISTING_OPTIONS), selfPid, rootStartedAt)
+}
+
+/**
+ * windowsTreeKillArgs without blocking the event loop: the listing runs through execFile, whose timeout and
+ * maxBuffer kill the PowerShell child, and every failure resolves to the same fallback as the synchronous form.
+ */
+export function windowsTreeKillArgsAsync(rootPid, selfPid = process.pid, rootStartedAt) {
+  if (!Number.isSafeInteger(rootPid) || rootPid <= 0 || rootPid === selfPid) return Promise.resolve([])
+  return new Promise((resolve) => {
+    try {
+      execFile("powershell.exe", LISTING_ARGS, LISTING_OPTIONS, (error, stdout) => {
+        const result = error ? { error, status: null } : { status: 0, stdout }
+        resolve(planTreeKillArgs(rootPid, result, selfPid, rootStartedAt))
+      })
+    } catch (error) {
+      resolve(planTreeKillArgs(rootPid, { error, status: null }, selfPid, rootStartedAt))
+    }
   })
+}
+
+function planTreeKillArgs(rootPid, result, selfPid, rootStartedAt) {
   if (result.error || result.status !== 0 || typeof result.stdout !== "string") {
     // /T follows a live owned root downward, not into the caller's ancestors. If the root has
     // already exited, taskkill cannot recover its orphans without a successful process listing.

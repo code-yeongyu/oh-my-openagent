@@ -340,7 +340,7 @@ describe("session inbox drain through the control endpoint registrant", () => {
     const b = await w.process()
     const result = await send(w, "hello idle")
     await b.control.settled()
-    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "started" }, endpoint_kind: "tui" })
+    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" }, endpoint_kind: "tui" })
     const id = okId(result)
     expect({ state: await stateOf(w.senderStore, id), tokens: tokensOnDisk(w.sessionPath) }).toEqual({
       state: "applied",
@@ -377,7 +377,7 @@ describe("session inbox drain through the control endpoint registrant", () => {
     await b.control.settled()
 
     // then
-    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(result).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
     expect({
       writes: held.writes,
       state: held.state,

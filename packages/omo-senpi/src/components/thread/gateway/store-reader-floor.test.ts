@@ -152,14 +152,14 @@ test("#given running sessions #when a newer binary migrates the store and record
   const h = (harness = createGatewayHarness())
   h.session("A")
   h.session("B")
-  expect(kindOf(await send(h, "A", "B", "before the install"))).toBe("started")
+  expect(kindOf(await send(h, "A", "B", "before the install"))).toBe("new_turn")
 
   migrateAhead(h.agentDir, GATEWAY_MIGRATIONS.length + 1, GATEWAY_MIGRATIONS.length)
 
   h.session("C")
   h.session("D")
-  expect(kindOf(await send(h, "C", "A", "opened after the install"))).toBe("started")
-  expect(kindOf(await send(h, "B", "D", "still running"))).toBe("started")
+  expect(kindOf(await send(h, "C", "A", "opened after the install"))).toBe("new_turn")
+  expect(kindOf(await send(h, "B", "D", "still running"))).toBe("new_turn")
   const db = new Database(gatewayDatabasePath(h.agentDir), { readonly: true })
   try {
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GATEWAY_MIGRATIONS.length + 1 })
@@ -177,7 +177,7 @@ test.each([
     const h = (harness = createGatewayHarness())
     h.session("A")
     h.session("B")
-    expect(kindOf(await send(h, "A", "B", "before the install"))).toBe("started")
+    expect(kindOf(await send(h, "A", "B", "before the install"))).toBe("new_turn")
     const rowsBefore = () => {
       const db = new Database(gatewayDatabasePath(h.agentDir), { readonly: true })
       try {

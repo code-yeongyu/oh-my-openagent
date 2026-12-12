@@ -66,6 +66,15 @@ apply_release_stamp() {
   # only tracked files, so gitignored staged runtimes (lsp-daemon, ast-grep-mcp) stay out.
   git add -f packages/omo-senpi/plugin/extensions
   git add -u packages/omo-senpi/plugin/runtime
+  # The omo-sdk runtime chunks are named for the build stamp (#15857), so a version bump renames every chunk: `-u`
+  # stages the old ones' deletion, this stages the new ones (#16465). A plain add still skips gitignored files.
+  git add packages/omo-senpi/plugin/runtime/omo-sdk
   git add packages/omo-codex/scripts/install-dist/install-local.mjs
   git add -u packages/omo-native/bin/lib
+  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
+  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464). The
+  # trace runs `build-extension --check`, which requires every output in the git index (#9568), so it runs only after
+  # the renamed chunks are staged (5.1.106 run 48666763738 traced first and refused the new chunk as untracked).
+  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
+  git add packages/omo-senpi/bundle-inputs.json
 }

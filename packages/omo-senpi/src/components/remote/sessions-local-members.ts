@@ -1,6 +1,8 @@
 import { interruptOver } from "../thread/control/interrupt"
 import type { ThreadSocketConnect } from "../thread/live-surface"
-import type { ThreadCloseOptions, ThreadHost, ThreadSessionPort } from "../thread/tools/ports"
+import { createLocalControl } from "../thread/control/local-control"
+import type { SessionControl } from "../thread/control/port"
+import type { ThreadCloseOptions, ThreadHost, ThreadHostSession, ThreadSessionPort } from "../thread/tools/ports"
 import { ok, type Outcome } from "./client"
 import { nextActionFor, remoteFailure } from "./codes"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
@@ -20,7 +22,13 @@ import type {
 type HostOn = (connect: ThreadSocketConnect) => Promise<ThreadHost>
 /** A session of this device as a resolved handle names it: its device, its handle's part, its listing row if listed. */
 type LocalTarget = { readonly device: string; readonly session: string; readonly row?: SessionRow }
-type Found = { readonly port: ThreadSessionPort; readonly routing: string; readonly durable: string }
+type Found = {
+  readonly host: ThreadHost
+  readonly session: ThreadHostSession
+  readonly port: ThreadSessionPort
+  readonly routing: string
+  readonly durable: string
+}
 
 // The records that change the session; a read changes nothing, so its lost reply is never uncertain.
 const CHANGING: ReadonlySet<string> = new Set([
@@ -29,6 +37,7 @@ const CHANGING: ReadonlySet<string> = new Set([
   "unload_session",
   "close_session",
   "set_thinking_level",
+  "set_model",
   "set_session_archived",
 ])
 
@@ -61,13 +70,24 @@ export function localSessionMembers(hostOn: HostOn) {
       const found = sessions.find((session) => (session.durableSessionId ?? session.sessionId) === durable)
       if (found === undefined) return notHeld(target.device, target.session)
       const port = found.socket !== undefined && host.endpoint !== undefined ? host.endpoint(found.socket) : host
-      return await body({ port, routing: found.sessionId, durable })
+      return await body({ host, session: found, port, routing: found.sessionId, durable })
     } catch (error) {
       return wireFailure(probe, error, target.device, what)
     }
   }
 
   return {
+    /**
+     * The thread tools' control of the session (`createLocalControl`), for a member whose body is the thread tools' own
+     * (sessions.setModel runs thread_set_model's `setModelOn` on it, as the relay leg does on the relay control).
+     */
+    withControl: <T>(target: LocalTarget, what: string, body: (control: SessionControl) => Promise<Outcome<T>>) =>
+      run(target, what, ({ host, session, durable }) =>
+        body({
+          ...createLocalControl({ host }, session, durable, target.row?.title ?? durable, () => []),
+          device: target.device,
+        }),
+      ),
     close: (target: LocalTarget, options: ThreadCloseOptions = {}) =>
       run(target, "closed the session", async ({ port, routing, durable }) => {
         if (port.closeSession === undefined)

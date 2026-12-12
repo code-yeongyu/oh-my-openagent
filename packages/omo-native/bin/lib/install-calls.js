@@ -16,11 +16,10 @@ import {
   resolveSenpi,
   updateTarget,
 } from "./package-paths.js"
-import { heldTarget, isLockFailure, LOCK_RETRY_DELAYS_MS } from "./update-lock.js"
-import { heldInstall } from "./update-held.js"
 import { join } from "node:path"
-import { abortedAnswer, stopIfAborted, untilAborted, waitOn } from "./install-abort.js"
+import { abortedAnswer, stopIfAborted, waitOn } from "./install-abort.js"
 import { failure } from "./install-result.js"
+import { globalInstallUpdate } from "./install-global.js"
 
 /**
  * @typedef {import("./install-contract").OmoFailure} Failure
@@ -68,6 +67,7 @@ export function version(_input = {}, ports = {}) {
  *   | { kind: "installing", manager: string, command: string }
  *   | { kind: "retrying", file: string | undefined, delay_ms: number, attempt: number, attempts: number }
  *   | { kind: "held", file: string | undefined, attempts: number, holders: Holder[] }
+ *   | { kind: "install_scripts", notice: import("./npm-install-scripts.js").AllowScriptsNotice, argv: string[] }
  *   | { kind: "switched", current: string, target: string }} UpdateProgress
  * @typedef {import("./install-contract").InstallUpdate} InstallUpdate
  * @typedef {{
@@ -279,83 +279,20 @@ async function updateUntil(input, ports, signal) {
     )
   }
 
-  /** @param {UpdateTarget} spec */
-  const install = async (spec) => {
-    const [command, ...argv] = spec.argv
-    return run(command, argv, {
-      stdio: "inherit",
-      windowsHide: true,
-      env: { ...env, ...spec.env },
-      captureStderr: platform === "win32",
-    })
-  }
-  /** @param {ChildResult} result */
-  const failed = (result) => Boolean(result.signal) || (result.status ?? 1) !== 0
-  /** @param {ChildResult} result */
-  const heldOnWindows = (result) => platform === "win32" && !result.signal && isLockFailure(result.stderr)
-  const spawnFailed = () =>
-    installFailed(
-      { reason: "manager_not_started", command: resolved.command },
-      "the package manager could not be started",
-    )
-
-  // Stopped while the package manager ran: it was sent SIGTERM, and a partial global install is what the next update
-  // installs over.
-  const stoppedInstall = () =>
-    signal.aborted ? abortedAnswer(signal.reason, { stopped_in: "install", command: resolved.command }) : undefined
-  /** @type {ChildResult} */
-  let result
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      result = await install(resolved)
-    } catch {
-      return stoppedInstall() ?? spawnFailed()
-    }
-    const stopped = stoppedInstall()
-    if (stopped !== undefined) return stopped
-    if (!failed(result) || !heldOnWindows(result) || attempt >= LOCK_RETRY_DELAYS_MS.length) break
-    const delay = LOCK_RETRY_DELAYS_MS[attempt]
-    progress({
-      kind: "retrying",
-      file: heldTarget(result.stderr),
-      delay_ms: delay,
-      attempt: attempt + 2,
-      attempts: LOCK_RETRY_DELAYS_MS.length + 1,
-    })
-    try {
-      await untilAborted(sleep(delay), signal)
-    } catch (error) {
-      const stopped = abortedAnswer(error, {
-        stopped_in: "install_retry",
-        command: resolved.command,
-        attempts: attempt + 1,
-      })
-      if (stopped === undefined) throw error
-      return stopped
-    }
-  }
-
-  if (failed(result) && heldOnWindows(result)) {
-    const held = await heldInstall({ result, before, install, resolveUpdate, readInstalled, ports, progress, signal })
-    if ("stopped_in" in held) return /** @type {Failure} */ (abortedAnswer(signal.reason, held))
-    return installFailed(
-      { reason: "file_held", attempts: LOCK_RETRY_DELAYS_MS.length + 1, before: before.omo, ...held },
-      "Windows would not let the package manager replace a file",
-    )
-  }
-  if (failed(result)) {
-    return installFailed(
-      { reason: "manager_failed", exit_status: result.status ?? 1, command: resolved.command },
-      "the package manager failed",
-    )
-  }
-
-  const after = readInstalled()
-  if (target !== undefined && after.omo !== target) {
-    return installFailed(
-      { reason: "not_moved", before: before.omo, after: after.omo, target, command: resolved.command },
-      `omo is still ${after.omo}; ${target} is published`,
-    )
-  }
-  return answer("updated", true, { after })
+  return globalInstallUpdate({
+    resolved,
+    before,
+    target,
+    run,
+    env,
+    platform,
+    sleep,
+    signal,
+    progress,
+    readInstalled,
+    resolveUpdate,
+    ports,
+    updated: (after) => answer("updated", true, { after }),
+    installFailed,
+  })
 }
