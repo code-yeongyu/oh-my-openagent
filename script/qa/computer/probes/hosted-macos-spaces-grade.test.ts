@@ -1,0 +1,174 @@
+import { describe, expect, test } from "bun:test"
+import { formatRow, LEDGER_HEADER } from "./hosted-macos-live-ledger.ts"
+import {
+  compareLedgers,
+  gradeSpaces,
+  type Observations,
+  SPACE_ROWS,
+  type SpaceRow,
+} from "./hosted-macos-spaces-grade.ts"
+
+const DESKTOP = 1
+const PERSON_SPACE = 9
+const goodFrame = { kind: "frame", fixtureColorFraction: 0.88, note: "frame" } as const
+const offSpace = { targetOnScreen: false, active: PERSON_SPACE }
+
+function measured(): Observations {
+  return {
+    before: {
+      spaces: { active: DESKTOP, target: [DESKTOP], person: null, displayCurrent: [DESKTOP], note: "before" },
+      targetOnScreen: true,
+      hw: goodFrame,
+      sck: goodFrame,
+      axWindows: { kind: "read", contains: true, count: 1, note: "on" },
+      axPress: { kind: "pressed", lookup: "axwindows", toggles: 1, note: "on" },
+    },
+    person: { started: true, enteredFullScreen: true, note: "entered" },
+    after: {
+      spaces: {
+        active: PERSON_SPACE,
+        target: [DESKTOP],
+        person: [PERSON_SPACE],
+        displayCurrent: [PERSON_SPACE],
+        note: "after",
+      },
+      targetOnScreen: false,
+      personOnScreen: true,
+      hw: { result: goodFrame, around: { before: offSpace, after: offSpace } },
+      sck: { result: goodFrame, around: { before: offSpace, after: offSpace } },
+      axWindows: { kind: "read", contains: true, count: 1, note: "off" },
+      axPress: {
+        result: { kind: "pressed", lookup: "token", toggles: 1, note: "off" },
+        around: { before: offSpace, after: offSpace },
+      },
+      visit: { kind: "tried", method: "NSRunningApplication.activate", switched: true, returned: true, note: "visit" },
+    },
+  }
+}
+
+function verdicts(observations: Observations): Record<SpaceRow, string> {
+  const graded = gradeSpaces(observations)
+  return Object.fromEntries(SPACE_ROWS.map((row) => [row, graded.get(row)?.verdict ?? "missing"])) as Record<
+    SpaceRow,
+    string
+  >
+}
+
+const OFF_SPACE_ROWS: readonly SpaceRow[] = [
+  "copy-spaces",
+  "display-spaces",
+  "hwcapture-off-space",
+  "sck-off-space",
+  "ax-windows-off-space",
+  "ax-press-off-space",
+  "space-visit-activate",
+]
+
+describe("second Space precondition", () => {
+  test("a measured second Space with every leg working confirms every row", () => {
+    expect(Object.values(verdicts(measured()))).toEqual(SPACE_ROWS.map(() => "CONFIRMS"))
+  })
+
+  test("without a second Space every off-Space row is UNMEASURED{no_second_space}, never a verdict", () => {
+    const base = measured()
+    const graded = gradeSpaces({ ...base, person: { started: true, enteredFullScreen: false, note: "timeout" } })
+    expect(graded.get("second-space-fullscreen")?.verdict).toBe("CONTRADICTS")
+    for (const row of OFF_SPACE_ROWS) {
+      expect(graded.get(row)?.verdict).toBe("UNMEASURED")
+      expect(graded.get(row)?.evidence).toStartWith("no_second_space")
+    }
+    expect(graded.get("hwcapture")?.verdict).toBe("CONFIRMS")
+  })
+
+  test("a full-screen window that leaves the target on screen is not a second Space", () => {
+    const base = measured()
+    const graded = gradeSpaces({ ...base, after: { ...base.after, targetOnScreen: true } })
+    expect(graded.get("second-space-fullscreen")?.verdict).toBe("CONTRADICTS")
+    expect(graded.get("sck-off-space")?.evidence).toStartWith("no_second_space")
+  })
+
+  test("a leg whose target was on the current Space while it ran never confirms", () => {
+    const base = measured()
+    const onSpace = { targetOnScreen: true, active: DESKTOP }
+    const graded = gradeSpaces({
+      ...base,
+      after: { ...base.after, hw: { result: goodFrame, around: { before: offSpace, after: onSpace } } },
+    })
+    expect(graded.get("hwcapture-off-space")?.verdict).toBe("UNMEASURED")
+    expect(graded.get("hwcapture-off-space")?.evidence).toStartWith("target_on_current_space")
+  })
+})
+
+describe("off-Space legs", () => {
+  test("SCK that cannot list the off-Space window contradicts only when SCK worked on the current Space", () => {
+    const base = measured()
+    const notListed = { kind: "not-listed", note: "absent" } as const
+    const after = { ...base.after, sck: { ...base.after.sck, result: notListed } }
+    expect(gradeSpaces({ ...base, after }).get("sck-off-space")?.verdict).toBe("CONTRADICTS")
+    const brokenControl = { ...base.before, sck: { kind: "error", note: "timed out" } as const }
+    expect(gradeSpaces({ ...base, before: brokenControl, after }).get("sck-off-space")?.verdict).toBe("UNMEASURED")
+  })
+
+  test("a blank SkyLight frame of the off-Space window contradicts", () => {
+    const base = measured()
+    const blank = { kind: "frame", fixtureColorFraction: 0.02, note: "transparent" } as const
+    const after = { ...base.after, hw: { ...base.after.hw, result: blank } }
+    expect(gradeSpaces({ ...base, after }).get("hwcapture-off-space")?.verdict).toBe("CONTRADICTS")
+  })
+
+  test("AXWindows dropping the off-Space window contradicts against the on-Space control", () => {
+    const base = measured()
+    const after = { ...base.after, axWindows: { kind: "read", contains: false, count: 0, note: "gone" } as const }
+    expect(gradeSpaces({ ...base, after }).get("ax-windows-off-space")?.verdict).toBe("CONTRADICTS")
+  })
+
+  test("an AX press confirms only on exactly one toggle", () => {
+    const base = measured()
+    const press = (toggles: number) => ({
+      ...base.after,
+      axPress: { ...base.after.axPress, result: { kind: "pressed", lookup: "token", toggles, note: "" } as const },
+    })
+    expect(gradeSpaces({ ...base, after: press(0) }).get("ax-press-off-space")?.verdict).toBe("CONTRADICTS")
+    expect(gradeSpaces({ ...base, after: press(2) }).get("ax-press-off-space")?.verdict).toBe("CONTRADICTS")
+    expect(gradeSpaces({ ...base, after: press(1) }).get("ax-press-off-space")?.evidence).toContain("token")
+  })
+
+  test("Space ids that place the off-screen target on the active Space contradict copy-spaces", () => {
+    const base = measured()
+    const spaces = { ...base.after.spaces, target: [PERSON_SPACE] }
+    expect(gradeSpaces({ ...base, after: { ...base.after, spaces } }).get("copy-spaces")?.verdict).toBe("CONTRADICTS")
+  })
+
+  test("a per-display current Space that ignores the switch contradicts display-spaces", () => {
+    const base = measured()
+    const spaces = { ...base.after.spaces, displayCurrent: [DESKTOP] }
+    expect(gradeSpaces({ ...base, after: { ...base.after, spaces } }).get("display-spaces")?.verdict).toBe(
+      "CONTRADICTS",
+    )
+  })
+
+  test("an activation that leaves the Space unchanged contradicts space-visit-activate", () => {
+    const base = measured()
+    const visit = { kind: "tried", method: "both", switched: false, returned: true, note: "" } as const
+    expect(gradeSpaces({ ...base, after: { ...base.after, visit } }).get("space-visit-activate")?.verdict).toBe(
+      "CONTRADICTS",
+    )
+  })
+})
+
+describe("committed ledger compare", () => {
+  const row = (question: SpaceRow, image: string, verdict: "CONFIRMS" | "CONTRADICTS" | "UNMEASURED") =>
+    formatRow({ question, image, verdict, evidence: "e", rerun: "r" })
+  const ledger = (...rows: string[]) => `${[LEDGER_HEADER, ...rows].join("\n")}\n`
+
+  test("a verdict that differs from the committed one, or a row missing on either side, is a mismatch", () => {
+    const committed = ledger(row("hwcapture", "macos-15", "CONFIRMS"), row("copy-spaces", "macos-15", "CONFIRMS"))
+    const fresh = ledger(row("hwcapture", "macos-15", "CONTRADICTS"), row("sck-off-space", "macos-15", "UNMEASURED"))
+    expect(compareLedgers(committed, fresh)).toEqual([
+      "hwcapture@macos-15: committed CONFIRMS, measured CONTRADICTS",
+      "copy-spaces@macos-15: committed CONFIRMS, measured nothing",
+      "sck-off-space@macos-15: committed nothing, measured UNMEASURED",
+    ])
+    expect(compareLedgers(committed, committed)).toEqual([])
+  })
+})

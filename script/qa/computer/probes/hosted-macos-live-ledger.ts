@@ -23,8 +23,8 @@ export const IMAGES = ["macos-15", "macos-26"] as const
 const VERDICTS = ["CONFIRMS", "CONTRADICTS", "UNMEASURED"] as const
 export type Verdict = (typeof VERDICTS)[number]
 
-export type LedgerRow = {
-  readonly question: Question
+export type LedgerRow<Id extends string = Question> = {
+  readonly question: Id
   readonly image: string
   readonly verdict: Verdict
   readonly evidence: string
@@ -43,19 +43,16 @@ export function rerunCommand(question: Question, image: string): string {
   return `bun script/qa/computer/probes/hosted-macos-live.ts --question ${question} (GitHub-hosted ${image} runner)`
 }
 
-export function formatRow(row: LedgerRow): string {
+export function formatRow(row: LedgerRow<string>): string {
   return [row.question, row.image, row.verdict, row.evidence, row.rerun].map(cell).join("\t")
-}
-
-function isQuestion(value: string): value is Question {
-  return (QUESTIONS as readonly string[]).includes(value)
 }
 
 function isVerdict(value: string): value is Verdict {
   return (VERDICTS as readonly string[]).includes(value)
 }
 
-export function parseLedger(text: string): LedgerRow[] {
+export function parseLedger<Id extends string>(text: string, ids: readonly Id[]): LedgerRow<Id>[] {
+  const isId = (value: string): value is Id => (ids as readonly string[]).includes(value)
   const lines = text.split("\n").filter((line) => line !== "")
   if (lines[0] !== LEDGER_HEADER) throw new Error(`ledger header must be "${LEDGER_HEADER}"`)
   return lines.slice(1).map((line, index) => {
@@ -63,22 +60,22 @@ export function parseLedger(text: string): LedgerRow[] {
     const [question = "", image = "", verdict = "", evidence = "", rerun = ""] = cells
     const where = `ledger line ${index + 2}`
     if (cells.length !== 5) throw new Error(`${where}: expected 5 cells, got ${cells.length}`)
-    if (!isQuestion(question)) throw new Error(`${where}: unknown question "${question}"`)
+    if (!isId(question)) throw new Error(`${where}: unknown question "${question}"`)
     if (!isVerdict(verdict)) throw new Error(`${where}: unknown verdict "${verdict}"`)
     if (image === "" || evidence === "" || rerun === "") throw new Error(`${where}: empty cell`)
     return { question, image, verdict, evidence, rerun }
   })
 }
 
-export function mergeLedgers(texts: readonly string[]): string {
-  const rows = texts.flatMap(parseLedger)
+export function mergeLedgers<Id extends string>(texts: readonly string[], ids: readonly Id[]): string {
+  const rows = texts.flatMap((text) => parseLedger(text, ids))
   const seen = new Set<string>()
   for (const row of rows) {
     const key = `${row.question}@${row.image}`
     if (seen.has(key)) throw new Error(`duplicate ledger row ${key}`)
     seen.add(key)
   }
-  rows.sort((a, b) => a.image.localeCompare(b.image) || QUESTIONS.indexOf(a.question) - QUESTIONS.indexOf(b.question))
+  rows.sort((a, b) => a.image.localeCompare(b.image) || ids.indexOf(a.question) - ids.indexOf(b.question))
   return `${[LEDGER_HEADER, ...rows.map(formatRow)].join("\n")}\n`
 }
 

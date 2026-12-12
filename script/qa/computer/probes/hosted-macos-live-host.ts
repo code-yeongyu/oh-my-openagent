@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import type { Fixture } from "./hosted-macos-live-questions.ts"
 
 export type Ran = { readonly code: number; readonly stdout: string; readonly stderr: string }
 
@@ -127,4 +129,42 @@ export async function until<T>(read: () => T, accept: (value: T) => boolean, dea
     value = read()
   }
   return value
+}
+
+const SWIFT_DIR = join(import.meta.dir, "hosted-macos-live")
+const SOURCES = readdirSync(SWIFT_DIR)
+  .filter((name) => name.endsWith(".swift"))
+  .map((name) => join(SWIFT_DIR, name))
+const FRAMEWORKS = ["AppKit", "ApplicationServices", "ScreenCaptureKit"].flatMap((name) => ["-framework", name])
+
+export function build(output: string, identifier: string): void {
+  mkdirSync(dirname(output), { recursive: true })
+  const compiled = run("/usr/bin/xcrun", ["swiftc", "-O", "-o", output, ...SOURCES, ...FRAMEWORKS], 600_000)
+  if (compiled.code !== 0) throw new Error(`swiftc failed for ${output}:\n${compiled.stderr}`)
+  const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", identifier, output])
+  if (signed.code !== 0) throw new Error(`ad-hoc codesign failed for ${output}: ${signed.stderr}`)
+}
+
+export async function startFixture(binary: string, scratch: string): Promise<{ fixture: Fixture; kill: () => void }> {
+  const stateFile = join(scratch, "fixture.state")
+  const readyFile = join(scratch, "fixture.ready")
+  const eventFile = join(scratch, "fixture.events")
+  const child = Bun.spawn([binary, "fixture", stateFile, readyFile, eventFile], { stdout: "ignore", stderr: "ignore" })
+  const ready = await until(
+    () => run("/bin/cat", [readyFile]).stdout,
+    (text) => text !== "",
+    15_000,
+  )
+  if (ready === "") throw new Error("the fixture app wrote no ready file within 15 s")
+  const parsed: unknown = JSON.parse(ready)
+  const field = (key: string) => Number(typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : NaN)
+  const fixture = {
+    pid: field("pid"),
+    windowNumber: field("windowNumber"),
+    x: field("x"),
+    y: field("y"),
+    stateFile,
+    eventFile,
+  }
+  return { fixture, kill: () => child.kill() }
 }

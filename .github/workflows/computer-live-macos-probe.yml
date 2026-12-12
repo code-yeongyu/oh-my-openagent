@@ -2,11 +2,18 @@ name: Computer live macOS probe
 
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "live = q1-q8 grant/input/capture rows; spaces = Space placement, off-Space capture and accessibility rows"
+        type: choice
+        options: [live, spaces]
+        default: live
   pull_request:
     branches: [master, dev]
     paths:
       - ".github/workflows/computer-live-macos-probe.yml"
       - "script/qa/computer/probes/**"
+      - "crates/omo-computer-backend-macos/probes/hosted-macos-spaces.tsv"
 
 permissions:
   contents: read
@@ -19,7 +26,7 @@ jobs:
   probe:
     name: hosted macos live probe (${{ matrix.os }})
     # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.probe != 'spaces'
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +68,7 @@ jobs:
   ledger:
     name: hosted macos live ledger
     needs: [probe]
-    if: always() && github.event_name != 'pull_request'
+    if: always() && github.event_name != 'pull_request' && inputs.probe != 'spaces'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -117,3 +124,81 @@ jobs:
             - Merges the per-image ledger fragments into one ledger and prints the HOSTED_MACOS_LIVE decision.
           JOB_SUMMARY_NEXT: A failed merge names the fragment or row it refused; read the probe job of that image first.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  spaces:
+    name: hosted macos spaces probe (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Probe Space placement, off-Space capture and off-Space accessibility
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/probes/hosted-macos-spaces.ts --out "$RUNNER_TEMP/hosted-macos-spaces"
+
+      - name: Upload ledger fragment
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-spaces-${{ matrix.os }}
+          path: ${{ runner.temp }}/hosted-macos-spaces
+          if-no-files-found: error
+
+  spaces-compare:
+    name: hosted macos spaces ledger compare
+    needs: [spaces]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: hosted-macos-spaces-*
+          path: fragments
+
+      - name: Merge fragments
+        shell: bash
+        run: |
+          bun script/qa/computer/probes/hosted-macos-spaces.ts --merge hosted-macos-spaces.tsv fragments/*/hosted-macos-spaces.macos-*.tsv
+          cat hosted-macos-spaces.tsv
+
+      - name: Upload merged ledger
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-spaces-ledger
+          path: hosted-macos-spaces.tsv
+          if-no-files-found: error
+
+      - name: Committed verdicts match the measurement
+        shell: bash
+        run: |
+          set -o pipefail
+          bun script/qa/computer/probes/hosted-macos-spaces.ts --compare crates/omo-computer-backend-macos/probes/hosted-macos-spaces.tsv hosted-macos-spaces.tsv | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Every probe job succeeded
+        if: always()
+        shell: bash
+        env:
+          PROBE_RESULT: ${{ needs.spaces.result }}
+        run: |
+          if [ "$PROBE_RESULT" != success ]; then
+            echo "a probe job ended '$PROBE_RESULT', so the ledger is not a measurement of both images"
+            exit 1
+          fi

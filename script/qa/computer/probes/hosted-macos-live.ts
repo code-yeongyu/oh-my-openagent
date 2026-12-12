@@ -4,25 +4,18 @@
 //   bun script/qa/computer/probes/hosted-macos-live.ts --merge <ledger.tsv> <fragment.tsv>...
 //   bun script/qa/computer/probes/hosted-macos-live.ts --decide <ledger.tsv>
 
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { askGrantRoute } from "./hosted-macos-live-grant.ts"
 import {
   countProbeRows,
   deleteProbeRows,
   grantedRows,
+  build,
   pidOf,
   run,
+  startFixture,
   SYSTEM_TCC_DB,
   until,
 } from "./hosted-macos-live-host.ts"
@@ -47,27 +40,12 @@ import {
   askTap,
   askTrusted,
   directInvoke,
-  type Fixture,
   type Probe,
 } from "./hosted-macos-live-questions.ts"
-
-const SWIFT_DIR = join(import.meta.dir, "hosted-macos-live")
-const SOURCES = readdirSync(SWIFT_DIR)
-  .filter((name) => name.endsWith(".swift"))
-  .map((name) => join(SWIFT_DIR, name))
-const FRAMEWORKS = ["AppKit", "ApplicationServices", "ScreenCaptureKit"].flatMap((name) => ["-framework", name])
 
 function argValue(args: readonly string[], flag: string): string | undefined {
   const index = args.indexOf(flag)
   return index >= 0 ? args[index + 1] : undefined
-}
-
-function build(output: string, identifier: string): void {
-  mkdirSync(dirname(output), { recursive: true })
-  const compiled = run("/usr/bin/xcrun", ["swiftc", "-O", "-o", output, ...SOURCES, ...FRAMEWORKS], 600_000)
-  if (compiled.code !== 0) throw new Error(`swiftc failed for ${output}:\n${compiled.stderr}`)
-  const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", identifier, output])
-  if (signed.code !== 0) throw new Error(`ad-hoc codesign failed for ${output}: ${signed.stderr}`)
 }
 
 function recordFacts(out: string): void {
@@ -84,30 +62,6 @@ function recordFacts(out: string): void {
   const text = `${lines.join("\n")}\n`
   writeFileSync(join(out, "facts.txt"), text)
   process.stdout.write(text)
-}
-
-async function startFixture(binary: string, scratch: string): Promise<{ fixture: Fixture; kill: () => void }> {
-  const stateFile = join(scratch, "fixture.state")
-  const readyFile = join(scratch, "fixture.ready")
-  const eventFile = join(scratch, "fixture.events")
-  const child = Bun.spawn([binary, "fixture", stateFile, readyFile, eventFile], { stdout: "ignore", stderr: "ignore" })
-  const ready = await until(
-    () => run("/bin/cat", [readyFile]).stdout,
-    (text) => text !== "",
-    15_000,
-  )
-  if (ready === "") throw new Error("the fixture app wrote no ready file within 15 s")
-  const parsed: unknown = JSON.parse(ready)
-  const field = (key: string) => Number(typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, key) : NaN)
-  const fixture = {
-    pid: field("pid"),
-    windowNumber: field("windowNumber"),
-    x: field("x"),
-    y: field("y"),
-    stateFile,
-    eventFile,
-  }
-  return { fixture, kill: () => child.kill() }
 }
 
 async function openTextEdit(scratch: string): Promise<number | null> {
@@ -207,13 +161,13 @@ async function main(args: readonly string[]): Promise<number> {
   const merge = argValue(args, "--merge")
   if (merge !== undefined) {
     const fragments = args.slice(args.indexOf("--merge") + 2).map((path) => readFileSync(path, "utf8"))
-    writeFileSync(merge, mergeLedgers(fragments))
+    writeFileSync(merge, mergeLedgers(fragments, QUESTIONS))
     console.log(`merged ${fragments.length} fragments into ${merge}`)
     return 0
   }
   const decide = argValue(args, "--decide")
   if (decide !== undefined) {
-    const decision = decideHostedMacosLive(parseLedger(readFileSync(decide, "utf8")))
+    const decision = decideHostedMacosLive(parseLedger(readFileSync(decide, "utf8"), QUESTIONS))
     console.log(`HOSTED_MACOS_LIVE=${decision}`)
     return decision === "unmeasured" ? 1 : 0
   }

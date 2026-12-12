@@ -32,8 +32,10 @@ describe("ledger rows", () => {
   })
 
   test("parse refuses an empty verdict or rerun cell", () => {
-    expect(() => parseLedger(`${LEDGER_HEADER}\nq1\tmacos-15\t\tevidence\trerun\n`)).toThrow("unknown verdict")
-    expect(() => parseLedger(`${LEDGER_HEADER}\nq1\tmacos-15\tCONFIRMS\tevidence\t\n`)).toThrow("empty cell")
+    expect(() => parseLedger(`${LEDGER_HEADER}\nq1\tmacos-15\t\tevidence\trerun\n`, QUESTIONS)).toThrow(
+      "unknown verdict",
+    )
+    expect(() => parseLedger(`${LEDGER_HEADER}\nq1\tmacos-15\tCONFIRMS\tevidence\t\n`, QUESTIONS)).toThrow("empty cell")
   })
 
   test("merge orders fragments by image then question and refuses a duplicate pair", () => {
@@ -46,10 +48,10 @@ describe("ledger rows", () => {
           .reverse()
           .map(formatRow),
       ].join("\n")}\n`
-    const merged = parseLedger(mergeLedgers([fragment("macos-26"), fragment("macos-15")]))
+    const merged = parseLedger(mergeLedgers([fragment("macos-26"), fragment("macos-15")], QUESTIONS), QUESTIONS)
     expect(merged).toHaveLength(16)
     expect(merged.map((row) => `${row.image}:${row.question}`).slice(0, 2)).toEqual(["macos-15:q1", "macos-15:q2"])
-    expect(() => mergeLedgers([fragment("macos-15"), fragment("macos-15")])).toThrow(
+    expect(() => mergeLedgers([fragment("macos-15"), fragment("macos-15")], QUESTIONS)).toThrow(
       /^duplicate ledger row q\d@macos-15$/,
     )
   })

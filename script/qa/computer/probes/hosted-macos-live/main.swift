@@ -102,6 +102,26 @@ case "activate":
   emit(["activated": app?.activate(options: [.activateAllWindows]) ?? false])
 case "symbols":
   emit(symbolReport())
+case "spaces":
+  emit(spacesRead(arguments.dropFirst(2).compactMap { UInt32($0) }))
+case "onscreen":
+  emit(onScreen(UInt32(argument(2)) ?? 0))
+case "hwcapture":
+  emit(hwCapture(UInt32(argument(2)) ?? 0))
+case "sck-window":
+  emit(sckWindowCapture(UInt32(argument(2)) ?? 0))
+case "ax-windows":
+  emit(axWindows(pidArgument(2), UInt32(argument(3)) ?? 0))
+case "ax-press-window":
+  emit(axPressInWindow(pidArgument(2), UInt32(argument(3)) ?? 0))
+case "ax-activate":
+  emit(axActivate(pidArgument(2), UInt32(argument(3)) ?? 0))
+case "fullscreen-fixture":
+  let person = FullScreenFixture(readyFile: argument(2))
+  let app = NSApplication.shared
+  app.setActivationPolicy(.regular)
+  app.delegate = person
+  app.run()
 case "disclaim":
   spawnDisclaimed(argument(2), Array(arguments.dropFirst(3)))
 default:
