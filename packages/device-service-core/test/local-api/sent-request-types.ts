@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { join, relative } from "node:path"
+import { join, relative, sep } from "node:path"
 import type { RequestType } from "../../src/local-api/protocol.ts"
 import { isRequestType } from "../../src/local-api/validate.ts"
 
 // The request types omo sends through this package's local-api client: the SDK (device-service.ts), remote-attach.ts,
-// the delivery consumer (delivery-consumer.ts) and the vendored client's own sends (client-open.ts). The package entry exposes no raw request, so no other package sends
+// the delivery consumer (delivery-consumer.ts), the application topic sender (application-topic/send.ts) and the vendored client's own sends (client-open.ts). The package entry exposes no raw request, so no other package sends
 // through this client. sent-request-types.test.ts holds this list equal to a scan of src/, and LA21 keeps one reply row
 // per entry, so a new send fails a test here and then typecheck in LA21 until it has a row.
 export const OMO_SENT_REQUEST_TYPES = [
@@ -22,7 +22,10 @@ export const OMO_SENT_REQUEST_TYPES = [
   "device.forget",
   "device.info",
   "devices.list",
+  "endpoints.list",
   "endpoints.register",
+  "endpoints.unregister",
+  "machine.batch",
   "peer.admitted",
   "refresher.register",
   "service.set_enabled",
@@ -65,7 +68,8 @@ export const scanSentRequestTypes = (root: string = SRC): SentScan => {
   for (const file of sourceFiles(root)) {
     const text = readFileSync(file, "utf8")
     for (const [, type] of text.matchAll(LITERAL_SEND)) if (isRequestType(type)) sent.add(type)
-    for (const [, argument] of text.matchAll(OTHER_SEND)) unscanned.push(`${relative(root, file)}: ${argument}`)
+    for (const [, argument] of text.matchAll(OTHER_SEND))
+      unscanned.push(`${relative(root, file).split(sep).join("/")}: ${argument}`)
   }
   // readdir order differs between file systems, so both lists are sorted.
   return { sent: [...sent].toSorted(), unscanned: unscanned.toSorted() }

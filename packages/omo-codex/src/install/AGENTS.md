@@ -51,5 +51,5 @@ Everything the `lazycodex` install/upgrade surface does: plugin cache install, `
 ## COMMANDS
 
 - `bun --cwd packages/omo-codex test` (all) / `bun test packages/omo-codex/src/install/<file>.test.ts` (focused)
-- `bun --cwd packages/omo-codex run typecheck` (tsgo)
+- `bun --cwd packages/omo-codex run typecheck` (`bun check`)
 - Regenerate the published Node bundle: `bun run build:codex-install` (repo root)

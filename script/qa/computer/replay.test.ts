@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { isImported, scenarioOverride } from "./replay-case"
 
 const ROOT = resolve(import.meta.dir, "../../..")
 const DRIVER = join(ROOT, "script/qa/computer/replay.ts")
@@ -82,6 +84,13 @@ for await (const line of console) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result: seen }) + "\\n")
 }
 `
+
+// Windows stores only the readonly bit, so stat reports 666 for any writable mode and 444 for a
+// mode with no owner write. POSIX reports the bits chmod wrote.
+const persistedMode = (requested: string): string => {
+  if (process.platform !== "win32") return requested
+  return (Number.parseInt(requested, 8) & 0o200) === 0 ? "444" : "666"
+}
 
 type Run = { code: number; stdout: string; stderr: string }
 
@@ -450,7 +459,11 @@ describe("replay driver", () => {
     counter += 1
     const cases = join(dir, `plant-${counter}`)
     await mkdir(cases)
-    const seen = { same: true, seed: { mode: "600", content: "hello" }, locked: { mode: "500", content: null } }
+    const seen = {
+      same: true,
+      seed: { mode: persistedMode("600"), content: "hello" },
+      locked: { mode: persistedMode("500"), content: null },
+    }
     const planted = {
       transport: "stdio",
       env: { PROBE_RUNTIME: "$" + "{RUNTIME_DIR}" },
@@ -479,7 +492,7 @@ describe("replay driver", () => {
     counter += 1
     const cases = join(dir, `leftover-${counter}`)
     await mkdir(cases)
-    const seen = { same: true, seed: { mode: "600", content: "hello" }, locked: null }
+    const seen = { same: true, seed: { mode: persistedMode("600"), content: "hello" }, locked: null }
     const steps = [{ send: request(1), expect: [expectation(reply(1, seen))] }]
     const env = { PROBE_RUNTIME: "$" + "{RUNTIME_DIR}" }
     const plant = [{ path: "seed/state.json", content: "hello", mode: "0600" }]
@@ -538,4 +551,42 @@ describe("replay driver", () => {
     expect(run.stdout).toContain("sink")
     expect(run.code).toBe(1)
   }, 60_000)
+})
+
+describe("SCENARIO-OVERRIDES.tsv (R70bj)", () => {
+  const dir = join(ROOT, "crates/omo-computer-core/fixtures/conformance")
+  const rows = readFileSync(join(dir, "v3-scenario-overrides.tsv"), "utf8")
+    .split("\n")
+    .slice(1)
+    .filter(Boolean)
+    .map((line) => line.split("\t"))
+
+  test("every row names an existing imported case and an existing fixture", async () => {
+    expect(rows.length).toBe(9)
+    for (const [file, scenario] of rows) {
+      expect(file.startsWith("crates/omo-computer-core/fixtures/conformance/")).toBe(true)
+      expect(existsSync(join(ROOT, file))).toBe(true)
+      expect(await isImported(join(ROOT, file))).toBe(true)
+      expect(existsSync(join(ROOT, scenario))).toBe(true)
+      expect(await scenarioOverride(join(ROOT, file))).toBe(scenario)
+    }
+  })
+
+  test("a case that is not in the table loads its own scenario", async () => {
+    expect(await scenarioOverride(join(dir, "v3-consent-identity-changed.json"))).toBeUndefined()
+  })
+
+  // Review L8 at a07dff9 (R70cl): the table keys on the repository-relative path, so a case with
+  // the same file name in another conformance tree is never redirected.
+  test("a case of the same name elsewhere is not redirected", async () => {
+    const elsewhere = join(ROOT, "crates/senpi-desktop-core/fixtures/conformance/frame-invalidation.json")
+    expect(await scenarioOverride(elsewhere)).toBeUndefined()
+    expect(await scenarioOverride(join(dir, "frame-invalidation.json"))).toBeDefined()
+  })
+
+  test("a missing table is an error, never an empty table", async () => {
+    await expect(
+      scenarioOverride(join(dir, "frame-invalidation.json"), join(dir, "no-such-overrides.tsv")),
+    ).rejects.toThrow("scenario_overrides_unreadable")
+  })
 })

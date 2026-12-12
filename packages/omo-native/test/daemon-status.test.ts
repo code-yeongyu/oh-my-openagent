@@ -2,8 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
 
-import { daemonReportLines, runDaemonCommand } from "../bin/lib/daemon.js"
+import { daemonFindings, runDaemonCommand } from "../bin/lib/daemon.js"
+import { renderFindings } from "../bin/lib/diagnostics-findings.js"
 import { capture, endpoint, scriptedEngine, workspace, writeJson } from "./daemon-test-support"
+
+// The doctor's daemon section as `omo doctor` prints it.
+const daemonReportLines = (options: Parameters<typeof daemonFindings>[0]) => renderFindings(daemonFindings(options))
 
 const roots: string[] = []
 
@@ -78,6 +82,41 @@ function fixture() {
 }
 
 describe("omo daemon multi-endpoint status", () => {
+  test.each([
+    ["handover_pending", undefined, "hands over to sha256:bbbbbbbbbbbb when idle"],
+    ["handover_blocked", "idle_wait_expired", "handover blocked (idle_wait_expired)"],
+  ])(
+    "#given a busy host holding a %s idle handover to the installed build #when status runs #then its row names the stale install (#14375)",
+    (state, reason, detail) => {
+      const { pluginRoot, agentDir } = fixture()
+      const daemon = {
+        ...endpoint(join(agentDir, "rpc", "rpc.sock"), { pid: 11, sessions: 1 }),
+        runtimeBuildId: `sha256:${"a".repeat(64)}`,
+        handover: { operationId: "op-1", state, targetRuntimeBuildId: `sha256:${"b".repeat(64)}`, reason },
+      }
+      const engine = scriptedEngine(() => ({ exitCode: 0, stdout: JSON.stringify({ endpoints: [daemon] }) }))
+      const stdout = capture()
+
+      runDaemonCommand(["status"], {
+        engine,
+        pluginRoot,
+        agentDir,
+        env: {},
+        stdout,
+        stderr: capture(),
+        platform: "darwin",
+      })
+
+      const row =
+        stdout
+          .text()
+          .split("\n")
+          .find((line) => line.startsWith("daemon:")) ?? ""
+      expect(row).toContain(`stale install: ${detail}`)
+      expect(daemonReportLines({ engine, pluginRoot, agentDir, env: {} }).join("\n")).toContain("stale install")
+    },
+  )
+
   test("#given every endpoint kind #when text status runs #then each row and generation contributes to the aggregate", () => {
     const { pluginRoot, agentDir, endpoints } = fixture()
     const engine = scriptedEngine(() => ({ exitCode: 0, stdout: JSON.stringify({ endpoints }) }))

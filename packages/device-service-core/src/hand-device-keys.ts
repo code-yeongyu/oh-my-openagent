@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import {
+  connectDeviceService,
   type DeviceCredential,
   type DeviceService,
   deviceServiceEndpointPath,
@@ -44,6 +45,83 @@ export const connectOrNotRunning = async (
     return "not_running"
   }
 }
+
+type OneShotOptions = {
+  readonly stateDir: string
+  readonly version: string
+  /** The caller stops waiting: the read answers "no_answer" and a connection that opens afterwards is closed. */
+  readonly signal?: AbortSignal
+  /** Test seam: the connection (connectDeviceService by default). */
+  readonly connect?: () => Promise<DeviceService>
+}
+
+/**
+ * One read through this machine's device service for a caller that only reports it (the omo SDK): connect, read, close,
+ * plain data, never install, start or change the service. No endpoint file, or one a dead service left behind, is
+ * "not_running"; a service that does not answer in time is "no_answer" (unknown, never offline); a service that refuses
+ * the connection, fails the mutual proof or sits in an unsafe state dir throws.
+ */
+const readOnce = async <T>(
+  options: OneShotOptions,
+  read: (service: DeviceService) => Promise<T>,
+): Promise<T | "not_running" | "no_answer"> => {
+  const { signal } = options
+  if (signal?.aborted === true) return "no_answer"
+  if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
+  // The caller's signal can outlive many reads: this read's listener leaves it once the read is answered.
+  let onAbort = (): void => undefined
+  const aborted = new Promise<"no_answer">((resolve) => {
+    onAbort = () => resolve("no_answer")
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+  try {
+    return await readConnected(options, read, aborted)
+  } finally {
+    signal?.removeEventListener("abort", onAbort)
+  }
+}
+
+const readConnected = async <T>(
+  options: OneShotOptions,
+  read: (service: DeviceService) => Promise<T>,
+  aborted: Promise<"no_answer">,
+): Promise<T | "not_running" | "no_answer"> => {
+  const connecting = (
+    options.connect ??
+    (() => connectDeviceService({ version: options.version, stateDir: options.stateDir, background: true }))
+  )()
+  let service: DeviceService | "no_answer"
+  try {
+    service = await Promise.race([connecting, aborted])
+  } catch (error) {
+    const { cause } = connectFailure(error)
+    if (cause === "dead_endpoint") return "not_running"
+    if (cause === "timed_out") return "no_answer"
+    throw error
+  }
+  if (service === "no_answer") {
+    void connecting.then((late) => late.close()).catch(() => undefined)
+    return "no_answer"
+  }
+  try {
+    return await Promise.race([read(service), aborted])
+  } catch (error) {
+    if (connectFailure(error).cause === "timed_out") return "no_answer"
+    throw error
+  } finally {
+    service.close()
+  }
+}
+
+/** This machine's device service status (a signed-out service answers its own status). */
+export const readDeviceServiceStatus = (options: OneShotOptions): Promise<Status | "not_running" | "no_answer"> =>
+  readOnce(options, (service) => service.status())
+
+/** The account's devices as this machine's device service sees them, each with its online state. */
+export const readDeviceServiceDevices = (
+  options: OneShotOptions,
+): Promise<readonly { readonly id: string; readonly online: boolean }[] | "not_running" | "no_answer"> =>
+  readOnce(options, async (service) => (await service.devices()).map((row) => ({ id: row.device, online: row.online })))
 
 /** A device credential a client already holds in memory for its own work, with the account it belongs to. */
 export type HeldDeviceCredential = DeviceCredential & { readonly account: string }

@@ -14,16 +14,10 @@ import type { AutoAnswerableUiRequest } from "../rpc/ui-auto-answer"
 import { ChildParentLink } from "../parent-link"
 import type { ChildEventListener, RpcEntriesResult, RpcSwitchSessionResult } from "../types"
 import { createChildExtensionEvents } from "../child-extension-events"
-import { socketAcceptsConnection } from "./busy-host"
 import { SESSION_PARKED_CAUSE } from "./exit-mapping"
 import { dispatchHostCommand } from "./host-command-dispatch"
-import {
-  createSenpiRpcClient,
-  probeWithEngine,
-  type HostPendingInputs,
-  type HostRpcClient,
-  type HostSessionOpenInput,
-} from "./session-transport"
+import { hostClientPorts } from "./session-client-ports"
+import type { HostPendingInputs, HostRpcClient, HostSessionOpenInput } from "./session-transport"
 import {
   HostSessionDetachedError,
   isAgentSessionEvent,
@@ -65,17 +59,13 @@ export class HostSessionClient {
   private reattached = false
   private confirmingClose = false
   private openInput: HostSessionOpenInput | undefined
+  private detachments = 0
   private readonly parent: ChildParentLink
 
   constructor(options: HostSessionClientOptions) {
     this.socketPath = options.socketPath
     this.parent = options.parent ?? new ChildParentLink("host-child")
-    this.ports = {
-      socketPath: options.socketPath,
-      createClient: options.ports?.createClient ?? createSenpiRpcClient,
-      probeProtocolInfo: options.ports?.probeProtocolInfo ?? probeWithEngine,
-      socketAccepts: options.ports?.socketAccepts ?? socketAcceptsConnection,
-    }
+    this.ports = hostClientPorts(options)
     this.transportGone = this.transportLoss.promise
   }
 
@@ -99,12 +89,17 @@ export class HostSessionClient {
 
   async open(input: HostSessionOpenInput): Promise<OpenedHostSession> {
     this.openInput = this.parent.named(input)
+    const detachmentsAtOpen = this.detachments
     const { opened, identity } = await openHostSessionConnection(this.openInput, {
       ...this.ports,
       onDisconnect: (error) => this.handleTransportLoss(error),
       onEvent: (record) => this.ingest(record),
       bindClient: (client) => {
+        // detach() ran while this open was dialing and had nothing to stop: binding now would leave a live
+        // connection on a released client that no teardown ever ends.
+        if (client !== undefined && this.detachments !== detachmentsAtOpen) return false
         this.client = client
+        return true
       },
     })
     this.identity = identity
@@ -119,7 +114,8 @@ export class HostSessionClient {
     }
   }
 
-  send(command: HostSessionCommand): Promise<void> {
+  // Every Promise-returning command is async so a detached connection rejects; callers guard them with .catch() (#8462).
+  async send(command: HostSessionCommand): Promise<void> {
     if (command.type === "abort") this.parent.turnAborted()
     return dispatchHostCommand(this.connected(command.type), this.routingId, command)
   }
@@ -128,15 +124,15 @@ export class HostSessionClient {
     return hostTaskParentWireOf(this.connected("task_parent"))
   }
 
-  getState(): Promise<RpcSessionState> {
+  async getState(): Promise<RpcSessionState> {
     return this.connected("get_state").getState()
   }
 
-  getAvailableModels(): ReturnType<HostRpcClient["getAvailableModels"]> {
+  async getAvailableModels(): ReturnType<HostRpcClient["getAvailableModels"]> {
     return this.connected("get_available_models").getAvailableModels()
   }
 
-  getEntries(since?: string): Promise<RpcEntriesResult> {
+  async getEntries(since?: string): Promise<RpcEntriesResult> {
     return this.connected("get_entries").getEntries(since)
   }
 
@@ -145,7 +141,7 @@ export class HostSessionClient {
     return client.getPendingInputs === undefined ? undefined : client.getPendingInputs(knownClientMessageIds)
   }
 
-  switchSession(sessionPath: string): Promise<RpcSwitchSessionResult> {
+  async switchSession(sessionPath: string): Promise<RpcSwitchSessionResult> {
     return this.connected("switch_session").switchSession(sessionPath)
   }
 
@@ -205,15 +201,22 @@ export class HostSessionClient {
     const routingId = this.routingId
     if (routingId === undefined) throw new HostSessionDetachedError("close_session")
     this.confirmingClose = true
-    await confirmHostSessionAbsent(client, routingId, () => this.client === client)
-    this.extensionEvents.clear()
-    this.client = undefined
-    this.routingId = undefined
-    await client.stop()
+    try {
+      await confirmHostSessionAbsent(client, routingId, () => this.client === client)
+      this.extensionEvents.clear()
+      this.client = undefined
+      this.routingId = undefined
+      await client.stop()
+    } finally {
+      // A failed confirm must not ignore later closed/parked frames for this client's remaining
+      // life: only frames that arrive while a confirm is actually in flight are ours (#11347).
+      this.confirmingClose = false
+    }
   }
 
   /** Drop the connection and leave the session running on the daemon (retained, attachments 0). */
   async detach(): Promise<void> {
+    this.detachments += 1
     this.extensionEvents.clear()
     this.parent.close()
     const client = this.client

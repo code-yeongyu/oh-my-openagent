@@ -1,14 +1,19 @@
 import type {
-  ControlAttachState,
-  ControlSessionWakeState,
+  ControlState,
   DeviceRow,
-  ListingResult,
-  Status,
-  StatusState,
-  UnitState,
-} from "../device-service-core/src/index.ts"
-import type { ThreadDelivery, ThreadToolResult } from "../omo-senpi/src/components/thread/contracts"
+  InterruptResult,
+  RemoteClient,
+  RemoteModelSet,
+  SendReceipt,
+  ServiceStatus,
+  SessionsList,
+} from "../omo-senpi/src/components/remote/index"
 import type { LocalStatus } from "./remote-cold-wake"
+import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
+
+type StatusState = ServiceStatus["state"]
+type UnitState = LocalStatus["device_service"]["state"]
+type WakeState = Extract<Awaited<ReturnType<RemoteClient["service"]["wake"]>>, { readonly kind: "ok" }>["value"]
 
 // The human forms of `omo remote`; every command also has a --json form that prints the SDK's typed value as is.
 const STATE_LABELS: Readonly<Record<StatusState, string>> = {
@@ -28,7 +33,8 @@ const STATE_LABELS: Readonly<Record<StatusState, string>> = {
   fail_closed: "Needs repair",
 }
 
-function renderTable(header: readonly string[], rows: readonly (readonly string[])[]): string[] {
+function renderTable(header: readonly string[], shownRows: readonly (readonly string[])[]): string[] {
+  const rows = shownRows.map((row) => row.map((cell) => escapeForDisplay(cell)))
   const widths = header.map((title, column) => Math.max(title.length, ...rows.map((row) => (row[column] ?? "").length)))
   const line = (cells: readonly string[]) =>
     cells
@@ -37,6 +43,62 @@ function renderTable(header: readonly string[], rows: readonly (readonly string[
       .trimEnd()
   return [line(header), ...rows.map(line)]
 }
+
+const textOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
+const isEntry = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null
+
+/**
+ * The candidates of a typed refusal (an ambiguous device, name or prefix), one per line - the address or device id a
+ * person can type back, then its name (#14305 review M4). A refusal with no candidates prints nothing, and neither does a
+ * device_offline refusal: an offline device is the one device the person named, not a choice (its typed details keep
+ * the candidates for a caller that reads data).
+ */
+export function candidateLines(refusal: {
+  readonly code: string
+  readonly details?: Readonly<Record<string, unknown>> | undefined
+}): string[] {
+  if (refusal.code === "device_offline") return []
+  const listed: unknown = refusal.details?.["candidates"]
+  if (!Array.isArray(listed)) return []
+  return listed.filter(isEntry).flatMap((candidate) => {
+    const id = textOf(candidate["address"]) ?? textOf(candidate["device"]) ?? textOf(candidate["thread"])
+    const name = textOf(candidate["device_name"]) ?? textOf(candidate["name"])
+    return id === undefined ? [] : [escapeForDisplay(`  ${id}${name === undefined ? "" : `  ${name}`}`)]
+  })
+}
+
+// A refusal's next action may name the agents' eval-only thread_list tool; a person at a terminal runs the CLI verb.
+export const personNextAction = (text: string): string =>
+  /\bthread_list\b/.test(text) ? "Run omo remote sessions to see the account's sessions." : text
+
+/** A typed refusal as the lines a person reads on stderr: the message, the next action, then any candidates. */
+export function refusalLines(refusal: {
+  readonly code: string
+  readonly message: string
+  readonly next_action: string
+  readonly details?: Readonly<Record<string, unknown>> | undefined
+}): string[] {
+  return [
+    escapeForDisplay(`omo remote: ${refusal.message}`),
+    escapeForDisplay(personNextAction(refusal.next_action)),
+    ...candidateLines(refusal),
+  ]
+}
+
+/** `omo remote open --prompt` whose session opened but whose first prompt was not delivered. */
+export function undeliveredPromptLines(
+  label: string,
+  error: { readonly message: string; readonly next_action: string },
+): string[] {
+  return [
+    escapeForDisplay(`omo remote: opened ${label}, but its first prompt was not delivered: ${error.message}`),
+    escapeForDisplay(`${error.next_action} Send it again with omo remote send ${label} <text>.`),
+  ]
+}
+
+export const sessionEndedLine = (device: string, end: string): string =>
+  escapeForDisplay(`omo remote: the session on ${device} ended before its turn settled (${end}).`)
 
 export function ago(ms: number | null, now: number): string {
   if (ms === null) return "never"
@@ -50,7 +112,7 @@ export function ago(ms: number | null, now: number): string {
 }
 
 export function statusLines(
-  status: Status,
+  status: Omit<ServiceStatus, "service_version">,
   serviceVersion: string,
   local: readonly (readonly [string, string])[] = [],
 ): string[] {
@@ -63,7 +125,7 @@ export function statusLines(
   if (status.detail?.action) rows.push(["Action", status.detail.action])
   rows.push(...local)
   const width = Math.max(...rows.map(([label]) => label.length))
-  return rows.map(([label, value]) => `${label.padEnd(width)}  ${value}`)
+  return rows.map(([label, value]) => escapeForDisplay(`${label.padEnd(width)}  ${value}`))
 }
 
 const UNIT_STATE_LABELS: Readonly<Record<UnitState, string>> = {
@@ -96,16 +158,13 @@ export function localRows(local: LocalStatus): (readonly [string, string])[] {
   ]
 }
 
-/** A device row as `omo remote devices` lists it: this device's own row carries no kind (the service reports none). */
-export type ListedDevice = Omit<DeviceRow, "kind"> & { readonly kind?: string; readonly this_device: boolean }
-
-export function deviceLines(devices: readonly ListedDevice[], now: number): string[] {
+export function deviceLines(devices: readonly DeviceRow[], now: number): string[] {
   if (devices.length === 0) return ["No devices on this account yet."]
   return renderTable(
     ["DEVICE", "NAME", "KIND", "PLATFORM", "SEEN"],
     devices.map((device) => [
-      device.device,
-      device.label,
+      device.id,
+      device.name,
       device.kind ?? "this device",
       device.platform,
       device.online ? "online" : ago(device.last_seen_ms, now),
@@ -113,98 +172,119 @@ export function deviceLines(devices: readonly ListedDevice[], now: number): stri
   )
 }
 
-export function sessionLines(result: ListingResult, labels: ReadonlyMap<string, string>, now: number): string[] {
+export function sessionLines(listing: SessionsList, now: number): string[] {
   const lines =
-    result.rows.length === 0
+    listing.rows.length === 0
       ? ["No sessions found."]
       : renderTable(
           ["SESSION", "TITLE", "STATE", "PROJECT", "DEVICE", "UPDATED"],
-          result.rows.map((row) => [
-            `${row.device}/${row.session_id}`,
+          listing.rows.map((row) => [
+            row.thread,
             row.title,
             row.source === "cache" ? `${row.state} (cached)` : row.state,
             row.project,
-            labels.get(row.device) ?? row.device,
+            row.device.name,
             ago(row.updated_ms, now),
           ]),
         )
-  const missing = [
-    ...new Set([
-      ...result.incomplete,
-      ...Object.entries(result.devices)
-        .filter(([, state]) => state !== "answered")
-        .map(([device]) => device),
-    ]),
-  ]
-  if (missing.length > 0)
+  if (listing.unanswered.length > 0)
     lines.push(
       "",
-      `Not answered, rows may be missing or cached: ${missing.map((device) => labels.get(device) ?? device).join(", ")}`,
+      escapeForDisplay(
+        `Not answered, rows may be missing or cached: ${listing.unanswered.map((device) => device.name).join(", ")}`,
+      ),
     )
   return lines
 }
 
 /**
- * The queued-fate line shared by the send verb's human forms (#13268). A receiver parked on an approval its person must
- * answer on that device holds the message behind it, and the line says so instead of reading as a plain queue.
+ * The queued-fate line of a send (#13268). A receiver parked on an approval its person must answer on that device holds
+ * the message behind it, and the line says so instead of reading as a plain queue.
  */
-const queuedLine = (label: string, delivery: Extract<ThreadDelivery, { readonly queue_position: number }>): string => {
-  const waitingOn = "waiting_on" in delivery ? delivery.waiting_on : undefined
-  if (waitingOn?.kind === "approval")
-    return `Queued on ${label} at position ${delivery.queue_position}, waiting for an approval on ${waitingOn.device ?? "that device"}.`
-  return `Queued on ${label} at position ${delivery.queue_position}.`
+const queuedLine = (label: string, receipt: Extract<SendReceipt, { readonly queue_position: number }>): string => {
+  const waitingOn = "waiting_on" in receipt ? receipt.waiting_on : undefined
+  const at = `Queued on ${label} at position ${receipt.queue_position}`
+  const where = waitingOn?.device ?? "that device"
+  switch (waitingOn?.kind) {
+    case "approval":
+      return `${at}, waiting for an approval on ${where}.`
+    case "hold":
+      return `${at}: the session is paused or stopped on ${where}; it runs when the session resumes.`
+    case "engine_turn_cap":
+      return `${at}: automatic turns are paused on ${where} (${waitingOn.reason} at ${waitingOn.count}); it runs when a person sends a message or resumes the session.`
+    default:
+      return `${at}.`
+  }
 }
 
-/** The human answer of a session verb that succeeded; `label` is the `<device>/<session>` it named. */
-export function sessionVerbLines(
-  verb: "open" | "send" | "model" | "interrupt" | "close",
-  label: string,
-  result: ThreadToolResult,
-): string[] {
-  if (result.kind !== "ok") return []
-  if (verb === "open" && "thread" in result) return [`${result.thread.device ?? ""}/${result.thread.thread_id}`]
-  if (verb === "send" && "delivery" in result) {
-    const { delivery } = result
-    if (delivery.kind === "queued" || delivery.kind === "queued_offline") return [queuedLine(label, delivery)]
-    if (delivery.kind === "steered") return [`Steered turn ${delivery.turn_id} on ${label}.`]
-    return [`Sent to ${label}: turn ${delivery.turn_id} started.`]
-  }
-  if (verb === "model" && "model" in result) return [`${label} now uses ${result.model.provider}/${result.model.id}.`]
-  if (verb === "interrupt" && "interrupted" in result) {
-    if (!result.interrupted) return [`Nothing was running on ${label}.`]
-    const { background } = result
-    if (background.status === "not_supported")
-      return [
-        `Interrupted ${label}.`,
-        `Background jobs that turn started were left running: the engine on ${label} cannot stop them.`,
-      ]
-    const jobName = (job: { readonly id: string; readonly description?: string }) => job.description ?? job.id
-    const count = background.stopped.length
+/** The human answer of a send that did not wait; `label` is the session as its address names it. */
+export function sendLines(label: string, receipt: SendReceipt): string[] {
+  if (receipt.lane === "queued" || receipt.lane === "queued_offline")
+    return [escapeForDisplay(queuedLine(label, receipt))]
+  if (receipt.lane === "steered") return [escapeForDisplay(`Steered turn ${receipt.turn_id ?? "?"} on ${label}.`)]
+  return [escapeForDisplay(`Sent to ${label}: turn ${receipt.turn_id ?? "?"} started.`)]
+}
+
+/** The human answer of an interrupt: what ran, and the background jobs of its turn it stopped or left (#13444). */
+export const interruptLines = (label: string, result: InterruptResult): string[] =>
+  interruptVerbLines(label, result).map((line) => escapeForDisplay(line))
+
+function interruptVerbLines(label: string, result: InterruptResult): string[] {
+  if (!result.interrupted) return [`Nothing was running on ${label}.`]
+  const { background } = result
+  if (background.status === "not_supported")
     return [
       `Interrupted ${label}.`,
-      ...(count === 0
-        ? []
-        : [`Stopped ${count} background job${count === 1 ? "" : "s"}: ${background.stopped.map(jobName).join(", ")}.`]),
-      ...background.failed.map((job) => `Could not stop background job ${jobName(job)}: ${job.reason}.`),
+      `Background jobs that turn started were left running: the engine on ${label} cannot stop them.`,
     ]
-  }
-  if (verb === "close" && "closed" in result) return [result.closed ? `Closed ${label}.` : `${label} was not open.`]
-  return []
+  const jobName = (job: { readonly id: string; readonly description?: string }) => job.description ?? job.id
+  const count = background.stopped.length
+  return [
+    `Interrupted ${label}.`,
+    ...(count === 0
+      ? []
+      : [`Stopped ${count} background job${count === 1 ? "" : "s"}: ${background.stopped.map(jobName).join(", ")}.`]),
+    ...background.failed.map((job) => `Could not stop background job ${jobName(job)}: ${job.reason}.`),
+  ]
 }
+
+/** The human answer of a close, with the messages it dropped (omo#14234). */
+export function closeLines(
+  label: string,
+  closed: { readonly closed: boolean; readonly dropped_deliveries: readonly string[] },
+): string[] {
+  const dropped = closed.dropped_deliveries
+  return [
+    closed.closed ? `Closed ${label}.` : `${label} was not open.`,
+    ...(dropped.length === 0 ? [] : [`Dropped ${dropped.length} message(s) it had not read: ${dropped.join(", ")}.`]),
+  ].map((line) => escapeForDisplay(line))
+}
+
+/** The human answer of a model change: the model the session now uses, or the one it switches to at its next compaction (#14939). */
+export function modelLines(label: string, set: RemoteModelSet): string[] {
+  if (set.model_switch !== "after_compaction" || set.in_effect === undefined)
+    return [escapeForDisplay(`${label} now uses ${set.model}.`)]
+  const level = set.pending?.thinking_level
+  return [
+    `${label} switches to ${set.model} at its next compaction; it stays on ${set.in_effect.model} (${set.in_effect.thinking_level}) until then.`,
+    ...(level === undefined ? [] : [`Thinking level ${level} was not sent; set it once the switch lands.`]),
+  ].map((line) => escapeForDisplay(line))
+}
+
+/** The human answer of an open: the new session's address. */
+export const openedLines = (address: string): string[] => [escapeForDisplay(address)]
 
 /**
  * The wait-mode status line for a send that waits behind a running turn (#13268): stdout stays the streamed answer
- * alone, so the CLI writes this to stderr once, when the send's own reply names the position the message joined at (it
- * is not updated as the queue drains). A send that started or steered a turn answers nothing here - its answer is
- * already streaming.
+ * alone, so the CLI writes this to stderr once, when the send's receipt names the position the message joined at (it is
+ * not updated as the queue drains). A send that started or steered a turn answers nothing here - its answer is already
+ * streaming.
  */
-export function sendWaitNotice(label: string, result: ThreadToolResult): string | null {
-  if (result.kind !== "ok" || !("delivery" in result)) return null
-  const { delivery } = result
-  return delivery.kind === "queued" || delivery.kind === "queued_offline" ? queuedLine(label, delivery) : null
+export function sendWaitNotice(label: string, receipt: SendReceipt): string | null {
+  return receipt.lane === "queued" || receipt.lane === "queued_offline" ? queuedLine(label, receipt) : null
 }
 
-export function wakeLines(state: ControlSessionWakeState): string[] {
+export function wakeLines(state: WakeState): string[] {
   const line = state.enabled
     ? "Waking is on: sessions on this device that are not running may be started by a message from your other signed-in devices."
     : "Waking is off: a message from another device waits until this session is opened here."
@@ -220,7 +300,7 @@ export function wakeLines(state: ControlSessionWakeState): string[] {
   return lines
 }
 
-export function controlLines(state: ControlAttachState, now: number): string[] {
+export function controlLines(state: ControlState, now: number): string[] {
   const line = state.attached
     ? "Remote control is on: your other signed-in devices can view and command sessions on this device."
     : "Remote control is off: your other devices cannot view or command sessions on this device."

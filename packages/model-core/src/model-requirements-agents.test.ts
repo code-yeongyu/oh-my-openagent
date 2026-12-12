@@ -96,7 +96,7 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(tertiary?.model).toBe("glm-4.6v")
     expect(last).toEqual({
       providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-      model: "gpt-5-nano",
+      model: "gpt-6-luna",
     })
   })
 
@@ -174,28 +174,23 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     })
   })
 
-  test("momus leads with native gpt-6-astra xhigh before the Copilot and opencode Astra rungs", () => {
+  test("momus leads with native gpt-6.2-astra xhigh, then gpt-6.2-astra high, then the Claude Opus rung, with no GPT-6 Astra rung", () => {
     // given
     const momus = AGENT_MODEL_REQUIREMENTS["momus"]
 
     // when
-    const [primary, copilot, astraHighFallback, opusFallback] = momus.fallbackChain
+    const [primary, astraHighFallback, opusFallback] = momus.fallbackChain
 
     // then
     expect(momus.fallbackChain.length).toBeGreaterThan(1)
     expect(primary).toEqual({
       providers: ["openai", "chatgpt-subscription"],
-      model: "gpt-6-astra",
+      model: "gpt-6.2-astra",
       variant: "xhigh",
-    })
-    expect(copilot).toEqual({
-      providers: ["github-copilot"],
-      model: "gpt-6-astra",
-      variant: "high",
     })
     expect(astraHighFallback).toEqual({
       providers: ["openai", "chatgpt-subscription", "opencode"],
-      model: "gpt-6-astra",
+      model: "gpt-6.2-astra",
       variant: "high",
     })
     expect(opusFallback).toEqual({
@@ -204,6 +199,7 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
       variant: "max",
     })
     expect(momus.fallbackChain.some((entry) => entry.model.startsWith("gpt-5.6-"))).toBe(false)
+    expect(momus.fallbackChain.some((entry) => entry.model === "gpt-6-astra")).toBe(false)
   })
 
   test("atlas keeps sonnet, kimi, gpt-5.6-sol, and minimax fallback order", () => {

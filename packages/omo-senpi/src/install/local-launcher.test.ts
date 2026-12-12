@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { useInstallSandboxes } from "./install-test-fixture"
 import { installLocalLauncher, localLauncherPath, renderLocalLauncher, uninstallLocalLauncher } from "./local-launcher"
 
-function makeHome(): string {
-  return mkdtempSync(join(tmpdir(), "omo-local-launcher-"))
-}
+// Every launcher write and spawn runs inside a sandbox; the launcher reads its engine, plugin and agent dir from the
+// environment, so a spawn gets the sandbox's explicit environment, never this process's (#13253).
+const newSandbox = useInstallSandboxes()
 
 // Compared over LF: a Windows checkout may hand the asset back with CRLF.
 const ICON = readFileSync(
@@ -24,6 +25,29 @@ const BASE = {
 }
 
 describe("local omo launcher", () => {
+  describe("#given a launch through the generated launcher", () => {
+    test("#then the brand names exactly the plugin it prepends with --extension (#14465)", () => {
+      const sandbox = newSandbox()
+      const cli = join(sandbox.root, "capture-cli.mjs")
+      const out = join(sandbox.root, "capture.json")
+      writeFileSync(
+        cli,
+        `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(out)}, JSON.stringify({ argv: process.argv.slice(2), brand: process.env.SENPI_BRAND }))\n`,
+      )
+      const launcher = join(sandbox.root, "omo.mjs")
+      writeFileSync(launcher, renderLocalLauncher({ ...BASE, senpiCliPath: cli }))
+      const plugin = join(sandbox.root, "plugin-override")
+      const result = spawnSync(process.execPath, [launcher, "say", "hi"], {
+        env: sandbox.spawnEnv({ OMO_PLUGIN_ROOT: plugin, OMO_SENPI_CLI_PATH: cli }),
+        encoding: "utf8",
+      })
+      expect(result.status).toBe(0)
+      const captured = JSON.parse(readFileSync(out, "utf8")) as { argv: string[]; brand: string }
+      expect(captured.argv).toEqual(["--extension", plugin, "say", "hi"])
+      expect(JSON.parse(captured.brand).extensions).toEqual([plugin])
+    })
+  })
+
   describe("#given a sibling-store install", () => {
     describe("#when the launcher is rendered", () => {
       test("#then it hands the engine the same product identity as the published launcher", () => {
@@ -53,11 +77,11 @@ describe("local omo launcher", () => {
           update: {
             packageName: "omo-ai",
             distTag: "latest",
-            command: "bun add -g omo-ai",
+            command: "bun add -g --trust omo-ai",
             changelogUrl: "https://github.com/code-yeongyu/oh-my-openagent/releases",
           },
         })
-        expect(source).toContain("omo is updated via bun: bun add -g omo-ai")
+        expect(source).toContain("omo is updated via bun: bun add -g --trust omo-ai")
         expect(source).not.toContain("omo-ai@beta")
         expect(source).toContain("--extension")
         expect(source).toContain("OMO_SENPI_CLI_PATH")
@@ -71,68 +95,58 @@ describe("local omo launcher", () => {
         const source = renderLocalLauncher({ ...BASE, version: "5.0.0-beta.90" })
         const brand = JSON.parse(source.match(/const brand = (\{.*\})/)?.[1] ?? "{}")
 
-        expect(brand.update).toMatchObject({ distTag: "beta", command: "bun add -g omo-ai@beta" })
-        expect(source).toContain("omo is updated via bun: bun add -g omo-ai@beta")
+        expect(brand.update).toMatchObject({ distTag: "beta", command: "bun add -g --trust omo-ai@beta" })
+        expect(source).toContain("omo is updated via bun: bun add -g --trust omo-ai@beta")
       })
     })
 
     describe("#when it is installed", () => {
       test("#then it lands executable on the user's PATH directory", () => {
-        const home = makeHome()
+        const home = newSandbox().homeDir
         const path = installLocalLauncher({ ...BASE, homeDir: home })
 
         expect(path).toBe(localLauncherPath(home))
         expect(existsSync(path ?? "")).toBe(true)
         expect(readFileSync(path ?? "", "utf8")).toContain("omo-local-launcher")
-
-        rmSync(home, { recursive: true, force: true })
       })
 
       test("#then reinstalling is idempotent", () => {
-        const home = makeHome()
+        const home = newSandbox().homeDir
         installLocalLauncher({ ...BASE, homeDir: home })
         const second = installLocalLauncher({ ...BASE, homeDir: home })
 
         expect(second).toBe(localLauncherPath(home))
-
-        rmSync(home, { recursive: true, force: true })
       })
 
       test("#then a foreign file at that path is never overwritten", () => {
-        const home = makeHome()
+        const home = newSandbox().homeDir
         const path = localLauncherPath(home)
         mkdirSync(dirname(path), { recursive: true })
         writeFileSync(path, "#!/bin/sh\necho mine\n")
 
         expect(installLocalLauncher({ ...BASE, homeDir: home })).toBeUndefined()
         expect(readFileSync(path, "utf8")).toContain("echo mine")
-
-        rmSync(home, { recursive: true, force: true })
       })
     })
 
     describe("#when it is uninstalled", () => {
       test("#then only a generated launcher is removed", () => {
-        const home = makeHome()
+        const home = newSandbox().homeDir
         installLocalLauncher({ ...BASE, homeDir: home })
 
         expect(uninstallLocalLauncher(home)).toBe(true)
         expect(existsSync(localLauncherPath(home))).toBe(false)
         expect(uninstallLocalLauncher(home)).toBe(false)
-
-        rmSync(home, { recursive: true, force: true })
       })
 
       test("#then a foreign file survives", () => {
-        const home = makeHome()
+        const home = newSandbox().homeDir
         const path = localLauncherPath(home)
         mkdirSync(dirname(path), { recursive: true })
         writeFileSync(path, "#!/bin/sh\necho mine\n")
 
         expect(uninstallLocalLauncher(home)).toBe(false)
         expect(existsSync(path)).toBe(true)
-
-        rmSync(home, { recursive: true, force: true })
       })
     })
   })
