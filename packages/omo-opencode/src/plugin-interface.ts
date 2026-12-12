@@ -33,6 +33,8 @@ import {
 export function createPluginInterface(args: {
   ctx: PluginContext
   pluginConfig: OhMyOpenCodeConfig
+  /** The startup load that produced `pluginConfig` could not read or parse a config file. */
+  pluginConfigUnreadable: boolean
   firstMessageVariantGate: {
     shouldOverride: (sessionID: string) => boolean
     markApplied: (sessionID: string) => void
@@ -43,16 +45,19 @@ export function createPluginInterface(args: {
   hooks: CreatedHooks
   tools: ToolsRecord
 }): PluginInterface {
-  const { ctx, pluginConfig, firstMessageVariantGate, managers, hooks, tools } = args
+  const { ctx, pluginConfig, pluginConfigUnreadable, firstMessageVariantGate, managers, hooks, tools } = args
   const toolSnippets = Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => [name, toolPromptSnippet(definition.description)]),
   )
   const sessionToolPermissions = createSessionToolPermissionLookup(ctx)
   setAllowedProvidersReader(
-    lastGoodAllowedProviders(() => {
-      const validation = validatePluginConfig(ctx.directory, process.env)
-      return { allowed: validation.config.task?.allowedProviders, unreadable: validation.unreadable }
-    }),
+    lastGoodAllowedProviders(
+      { allowed: pluginConfig.task?.allowedProviders, unreadable: pluginConfigUnreadable },
+      () => {
+        const validation = validatePluginConfig(ctx.directory, process.env)
+        return { allowed: validation.config.task?.allowedProviders, unreadable: validation.unreadable }
+      },
+    ),
   )
   const handleEvent = createEventHandler({
     ctx,

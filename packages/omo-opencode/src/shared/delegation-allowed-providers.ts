@@ -20,11 +20,17 @@ export type AllowedProvidersLoad = {
 
 /**
  * A reader that keeps the last list that loaded while a config file is unreadable (a half-saved file contributes
- * nothing, which would drop an allowlist it holds). Before any good load the current read stands, so a config broken
- * from the start does not refuse every delegation of a user who never set the list.
+ * nothing, which would drop an allowlist it holds). The startup load counts as the first good load when it read every
+ * file, so a list it held survives a file broken before the first child request. Before any good load the current read
+ * stands, so a config broken from the start does not refuse every delegation of a user who never set the list.
  */
-export function lastGoodAllowedProviders(load: () => AllowedProvidersLoad): () => readonly string[] | undefined {
-  let lastGood: { readonly allowed: readonly string[] | undefined } | undefined
+export function lastGoodAllowedProviders(
+  startup: AllowedProvidersLoad,
+  load: () => AllowedProvidersLoad,
+): () => readonly string[] | undefined {
+  let lastGood: { readonly allowed: readonly string[] | undefined } | undefined = startup.unreadable
+    ? undefined
+    : { allowed: startup.allowed }
   return () => {
     const current = load()
     if (current.unreadable) return lastGood === undefined ? current.allowed : lastGood.allowed

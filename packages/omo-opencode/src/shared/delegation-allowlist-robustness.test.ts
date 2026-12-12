@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { validatePluginConfig } from "../config/validate"
 import { createPluginInterface } from "../plugin-interface"
 import { resetDelegatedSessionLinksForTesting } from "./delegated-session-links"
 
@@ -28,9 +29,12 @@ function createPlugin() {
       }),
     },
   }
+  // The startup load the plugin module runs before it builds this interface.
+  const startup = validatePluginConfig(projectDir, process.env)
   return createPluginInterface({
     ctx: { directory: projectDir, client },
-    pluginConfig: {},
+    pluginConfig: startup.config,
+    pluginConfigUnreadable: startup.unreadable,
     hooks: {},
     managers: {},
     tools: {},
@@ -72,6 +76,19 @@ describe("task.allowedProviders dispatch gate robustness", () => {
     writeConfig(JSON.stringify({ task: { allowedProviders: ["opencodex"] } }))
     const plugin = createPlugin()
     expect(await dispatch(plugin, { sessionID: CHILD })).toContain("task.allowedProviders")
+
+    // when
+    writeConfig('{ "task": { "allowedProv')
+    const outcome = await dispatch(plugin, { sessionID: CHILD })
+
+    // then
+    expect(outcome).toContain("task.allowedProviders")
+  })
+
+  test("#given a list loaded at startup #when the config file is half-saved before any child request #then the first child request is still held to the list", async () => {
+    // given
+    writeConfig(JSON.stringify({ task: { allowedProviders: ["opencodex"] } }))
+    const plugin = createPlugin()
 
     // when
     writeConfig('{ "task": { "allowedProv')

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -15,8 +15,33 @@ import { createTaskComponent } from "./index"
 
 const tempRoots: string[] = []
 afterEach(() => {
+  setSystemTime()
   for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
+
+function projectWithAllowlist(allowedProviders: readonly string[]): string {
+  const cwd = mkdtempSync(join(tmpdir(), "omo-senpi-provider-gate-"))
+  tempRoots.push(cwd)
+  writeAllowlist(cwd, allowedProviders)
+  return cwd
+}
+
+function writeAllowlist(cwd: string, allowedProviders: readonly string[]): void {
+  mkdirSync(join(cwd, ".omo"), { recursive: true })
+  writeFileSync(join(cwd, ".omo", "omo.jsonc"), JSON.stringify({ task: { allowedProviders } }))
+}
+
+async function registerDagChild(cwd: string): Promise<FakeExtensionAPI> {
+  const pi = new FakeExtensionAPI()
+  Object.defineProperty(pi, "sessionContext", { value: { role: "dag_child", task_id: "st_1", state_dir: cwd } })
+  const ctx: ComponentContext = {
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    config: { getFlag: (name) => pi.getFlag(name) },
+    getCapturedTools: () => [],
+  }
+  await createTaskComponent({ resolveCwd: () => cwd, engineRefusesProviderRequests: REFUSES }).register(pi, ctx)
+  return pi
+}
 
 const UNLISTED = { type: "before_provider_request", payload: {}, model: { provider: "opengateway", id: "glm-5.3" } }
 const LISTED = { type: "before_provider_request", payload: {}, model: { provider: "opencodex", id: "glm-5.3" } }
@@ -157,23 +182,29 @@ describe("delegated provider gate", () => {
 
   test("#given a DAG child session, which skips the task engine #when its provider request goes out #then the task component's gate still refuses it", async () => {
     // given
-    const cwd = mkdtempSync(join(tmpdir(), "omo-senpi-provider-gate-"))
-    tempRoots.push(cwd)
-    mkdirSync(join(cwd, ".omo"), { recursive: true })
-    writeFileSync(join(cwd, ".omo", "omo.jsonc"), JSON.stringify({ task: { allowedProviders: ["opencodex"] } }))
-    const pi = new FakeExtensionAPI()
-    Object.defineProperty(pi, "sessionContext", { value: { role: "dag_child", task_id: "st_1", state_dir: cwd } })
-    const ctx: ComponentContext = {
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-      config: { getFlag: (name) => pi.getFlag(name) },
-      getCapturedTools: () => [],
-    }
+    const cwd = projectWithAllowlist(["opencodex"])
 
     // when
-    await createTaskComponent({ resolveCwd: () => cwd, engineRefusesProviderRequests: REFUSES }).register(pi, ctx)
+    const pi = await registerDagChild(cwd)
 
     // then
     expect(await outcome(pi, UNLISTED, CHILD)).toStartWith("ProviderRequestRefusedError: ")
+    expect(await outcome(pi, LISTED, CHILD)).toBe("sent")
+  })
+
+  test("#given a child request that warmed the planner's cached config #when omo.json narrows within that cache window #then the next request is refused", async () => {
+    // given a frozen clock: every read below falls inside the planner config cache's window
+    setSystemTime(new Date("2026-12-12T00:00:00.000Z"))
+    const cwd = projectWithAllowlist(["opencodex", "opengateway"])
+    const pi = await registerDagChild(cwd)
+    expect(await outcome(pi, UNLISTED, CHILD)).toBe("sent")
+
+    // when
+    writeAllowlist(cwd, ["opencodex"])
+    const refused = await outcome(pi, UNLISTED, CHILD)
+
+    // then
+    expect(refused).toStartWith("ProviderRequestRefusedError: ")
     expect(await outcome(pi, LISTED, CHILD)).toBe("sent")
   })
 })
