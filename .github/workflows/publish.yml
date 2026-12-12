@@ -597,7 +597,7 @@ jobs:
               sleep 15
             done
 
-            release_ci_pending_report "$REPOSITORY" "$sha"
+            release_ci_pending_report "$REPOSITORY" "$sha" "$event"
             echo "::error::Timed out waiting for successful CI on ${sha} after $(( budget / 60 )) minutes."
             return 1
           }

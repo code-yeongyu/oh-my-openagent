@@ -24,15 +24,21 @@ release_ci_wait_budget() {
   echo "$budget"
 }
 
-# Names what the gate was still waiting for at <sha>: every unfinished ci.yml run there and each of its unfinished jobs.
+# Names what the gate was still waiting for at <sha>: every unfinished run there and each of its unfinished jobs. On the
+# push path (<event> push) that is the push runs of ci.yml and of ci-platform.yml, whose run decides a dev push (#10362).
 release_ci_pending_report() {
-  local repo="$1" sha="$2" runs run_id run_status jobs
-  runs="$(retry_gh "Read CI runs still running" gh api --method GET "repos/${repo}/actions/workflows/ci.yml/runs" \
-    -f head_sha="$sha" -f per_page=100 \
-    --jq '.workflow_runs[] | select(.status != "completed") | [.id, .status] | @tsv')" || {
-    echo "Could not list the CI runs still running at ${sha}."
-    return 0
-  }
+  local repo="$1" sha="$2" event="${3:-}" workflow listed runs="" run_id run_status jobs
+  local workflows=(ci.yml) filter=()
+  if [ "$event" = push ]; then workflows+=(ci-platform.yml); filter=(-f event=push); fi
+  for workflow in "${workflows[@]}"; do
+    listed="$(retry_gh "Read ${workflow} runs still running" gh api --method GET "repos/${repo}/actions/workflows/${workflow}/runs" \
+      -f head_sha="$sha" "${filter[@]}" -f per_page=100 \
+      --jq '.workflow_runs[] | select(.status != "completed") | [.id, .status] | @tsv')" || {
+      echo "Could not list the ${workflow} runs still running at ${sha}."
+      continue
+    }
+    runs="${runs}${listed:+${listed}"$'\n'"}"
+  done
   if [ -z "$runs" ]; then
     echo "No CI run at ${sha} was still running."
     return 0

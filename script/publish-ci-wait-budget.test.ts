@@ -180,4 +180,21 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml gate wait budget (#16603)", ()
     },
     TEST_TIMEOUT_MS,
   )
+
+  test(
+    "#given a green ci.yml push run and a ci-platform.yml run that never finishes #when the push gate gives up #then it names the platform run and its unfinished jobs",
+    () => {
+      // when
+      const result = runGate({ call: 'wait_for_ci "$SHA" push', path: "push", greenDurations: [20 * MINUTE] })
+
+      // then
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("Timed out waiting for successful CI")
+      expect(result.output).toContain("CI run 222")
+      expect(result.output).toContain("platform / test (windows-latest, 2/2)")
+      expect(result.output).not.toContain("platform / senpi-eq")
+      expect(result.output).not.toContain("No CI run at")
+    },
+    TEST_TIMEOUT_MS,
+  )
 })
