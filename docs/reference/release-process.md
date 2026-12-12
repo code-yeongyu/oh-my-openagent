@@ -26,13 +26,21 @@ Every omo release is pinned: `source_sha` is required (only `lazycodex_only` and
 gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=patch
 ```
 
-The pin must be an ancestor of `origin/dev` with green CI at that exact SHA. The workflow stamps the version on the pin, reproduces the stamp's bytes, publishes the stamp as `release/v<version>` (create-only), tags it, and dispatches the tagged child that publishes. The child admits the stamp because its first parent is the pin; the stamp never has to reach `dev`. A merge to `dev` during the run therefore cannot change or stop it.
+The pin must be an ancestor of `origin/dev`, contain `origin/master`, and have green CI at that exact SHA. Before writing anything, the parent also runs the pin's own admission helper as the tagged child will; a pin older than #16566 (whose child requires the stamp on `dev`) is refused there with nothing written. The workflow stamps the version on the pin, reproduces the stamp's bytes, publishes the stamp as `release/v<version>` (create-only), tags it, and dispatches the tagged child that publishes. The child admits the stamp because its first parent is the pin; the stamp never has to reach `dev`. A merge to `dev` during the run therefore cannot change or stop it.
 
-After the release, `land-release-state` rebuilds the stamp on the current `dev` tip and opens the `release/v<version>-source-state` pull request with auto-merge armed. Nothing waits on it; if it fails it files an issue, and the stamp is landed by hand.
+After the release, `land-release-state` rebuilds the stamp on the current `dev` tip and opens the `release/v<version>-source-state` pull request with auto-merge armed. Nothing in this release waits on it, but the next pinned release does: `release` fast-forwards `master` to the tag, and admission refuses a pin that does not contain `master`, so the next release can be cut only from a `dev` commit at or after the landing's merge. When `land-release-state` fails, times out or is cancelled, `landing-alert` files one issue; land it as below.
 
-`dry_run=true` stops before any push, tag, dispatch or pull request, after reproducing the stamp and rebuilding its `dev` landing.
+`dry_run=true` stops before any branch, tag, CI dispatch or pull request, after reproducing the stamp and rebuilding its `dev` landing. `pin-ci` reuses a finished green release-ci run or leaves the gate to the pin's own `dev` push run. A tagged child (`prepared_release_sha`) refuses `dry_run`.
 
 The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta; otherwise it requires successful CI at the stamp SHA.
+
+### Landing a release by hand
+
+When the release-state pull request did not open or did not merge:
+
+1. Rerun the failed `land-release-state` job of the tagged child run; it rebuilds the stamp on the current `dev` tip and reopens the pull request.
+2. If that cannot succeed, merge the tag into `dev` on a branch, rebuild the stamp's regenerated paths there (`bash .github/scripts/release-state-stamp.sh` via `apply_release_stamp`), and open it as `release: v<version>`.
+3. Once it has merged, the next pinned release can use any `dev` commit at or after that merge.
 
 ## Beta channel and promotion
 

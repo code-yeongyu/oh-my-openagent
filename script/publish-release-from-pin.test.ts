@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
@@ -34,6 +34,8 @@ const Job = z.object({
 })
 const workflow = z.object({ jobs: z.record(z.string(), Job) }).parse(Bun.YAML.parse(workflowText))
 const admissionPath = new URL("../.github/scripts/release-source-admission.sh", import.meta.url).pathname
+const scriptsDir = new URL("../.github/scripts", import.meta.url).pathname
+const preChangeAdmissionPath = new URL("./fixtures/release-source-admission.before-14818.sh", import.meta.url).pathname
 
 function job(name: string): z.infer<typeof Job> {
   const found = workflow.jobs[name]
@@ -190,9 +192,121 @@ describe("publish.yml cuts a release from one pinned commit (#14818)", () => {
       expect(job(name).if ?? "").toContain("inputs.prepared_release_sha != ''")
   })
 
+  // #16566 review (P2): pin-ci runs on a dry run too. With no reusable green release-ci run it used to create a
+  // release-ci ref and dispatch ci.yml; a dry run now writes neither and gate-reuse judges the pin's own push run.
+  function runPinCi(fixture: Fixture & { readonly pin: string }, dryRun: boolean) {
+    const bin = join(fixture.root, "bin")
+    const calls = join(fixture.root, "gh-calls")
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(calls, "")
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${calls}"
+case "$*" in
+  *contents/.github/workflows/ci.yml*) echo '{"on":{"push":{},"workflow_dispatch":{}}}' ;;
+  *"workflows/ci.yml --jq .id"*) echo 1 ;;
+  *"workflows/publish.yml --jq .id"*) echo 2 ;;
+  *dispatches*) echo 99 ;;
+esac
+`,
+      { mode: 0o755 },
+    )
+    writeFileSync(join(bin, "yq"), "#!/usr/bin/env bash\ncat\n", { mode: 0o755 })
+    const body = stepRun("pin-ci", "pin").replaceAll("source .github/scripts/", `source ${scriptsDir}/`)
+    const result = run(fixture, body, {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      GH_REPO: "owner/repo",
+      SOURCE_SHA: fixture.pin,
+      LAZYCODEX_ONLY: "false",
+      PREPARED_RELEASE_SHA: "",
+      DRY_RUN: dryRun ? "true" : "false",
+      GITHUB_RUN_ID: "1",
+      GITHUB_RUN_ATTEMPT: "1",
+      GITHUB_STEP_SUMMARY: join(fixture.root, "summary"),
+    })
+    return { ...result, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) }
+  }
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a dry run and no reusable release-ci run #when pin-ci runs #then it creates no ref and dispatches nothing",
+    () => {
+      const fixture = createFixture()
+      git(fixture, fixture.work, ["fetch", "-q", "origin"])
+
+      const pinned = runPinCi(fixture, true)
+
+      expect(pinned.status, pinned.text).toBe(0)
+      expect(pinned.calls.filter((call) => call.includes("--method POST"))).toEqual([])
+      expect(pinned.outputs.ci_run_id ?? "").toBe("")
+      expect(pinned.outputs.ref_owned ?? "").toBe("")
+    },
+  )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a real release and no reusable release-ci run #when pin-ci runs #then it creates its ref and dispatches ci.yml",
+    () => {
+      const fixture = createFixture()
+      git(fixture, fixture.work, ["fetch", "-q", "origin"])
+
+      const pinned = runPinCi(fixture, false)
+
+      expect(pinned.status, pinned.text).toBe(0)
+      expect(pinned.calls.filter((call) => call.includes("--method POST")).length).toBe(2)
+      expect(pinned.outputs.ci_run_id).toBe("99")
+    },
+  )
+
+  // #16566 security read (N2): a hand-dispatched child (prepared_release_sha set) ignored dry_run and could tag and
+  // publish. release-metadata refuses the combination, and every writing job depends on release-metadata.
+  function needsClosure(name: string, seen = new Set<string>()): Set<string> {
+    for (const parent of needsOf(name)) {
+      if (seen.has(parent)) continue
+      seen.add(parent)
+      needsClosure(parent, seen)
+    }
+    return seen
+  }
+
+  test("#then every job that tags, publishes, releases or lands depends on release-metadata", () => {
+    for (const name of [
+      "tag-prepared-source",
+      "publish-main",
+      "publish-wrapper",
+      "publish-platform",
+      "release",
+      "land-release-state",
+    ])
+      expect([...needsClosure(name)]).toContain("release-metadata")
+  })
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a tagged child dispatched with dry_run #when release-metadata starts #then it refuses before anything else runs",
+    () => {
+      const fixture = createFixture()
+      const body = stepRun("release-metadata", "dry_run_child")
+      const refused = run(fixture, body, { DRY_RUN: "true", PREPARED_RELEASE_SHA: fixture.pin })
+      const child = run(fixture, body, { DRY_RUN: "false", PREPARED_RELEASE_SHA: fixture.pin })
+      const parentDryRun = run(fixture, body, { DRY_RUN: "true", PREPARED_RELEASE_SHA: "" })
+
+      expect(refused.status).not.toBe(0)
+      expect(refused.text).toContain("dry_run")
+      expect(child.status, child.text).toBe(0)
+      expect(parentDryRun.status, parentDryRun.text).toBe(0)
+      expect(job("release-metadata").steps.findIndex((step) => step.id === "dry_run_child")).toBeLessThan(
+        job("release-metadata").steps.findIndex((step) => step.id === "version"),
+      )
+    },
+  )
+
   test("#then the stamp returns to dev only after the release, and no job waits on that landing", () => {
     expect(needsOf("land-release-state")).toContain("release")
-    for (const name of Object.keys(workflow.jobs)) expect(needsOf(name)).not.toContain("land-release-state")
+    const dependents = Object.keys(workflow.jobs).filter((name) => needsOf(name).includes("land-release-state"))
+    expect(dependents).toEqual(["landing-alert"])
+    const alertJob = job("landing-alert")
+    expect(alertJob.if ?? "").toContain("needs.land-release-state.result == 'failure'")
+    expect(alertJob.if ?? "").toContain("needs.land-release-state.result == 'cancelled'")
+    expect(alertJob.permissions).toEqual({ issues: "write" })
     expect(workflow.jobs["emergency-land"]).toBeUndefined()
   })
 })
@@ -260,6 +374,48 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release source on a moving dev
     })
   }
 
+  // #16566 security read: the step that pushes the landing and opens the release-state PR had no test.
+  test("#given a landed stamp #when the release-state PR step runs #then it pushes only the source-state branch and opens one PR with auto-merge", () => {
+    const fixture = createFixture()
+    const landed = stamp(fixture, fixture.pin, "9.9.9")
+    const bin = join(fixture.root, "bin")
+    const calls = join(fixture.root, "gh-calls")
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(calls, "")
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "${calls}"
+case "$*" in
+  "pr list"*) if grep -q '^pr create' "${calls}"; then echo 42; fi ;;
+esac
+`,
+      { mode: 0o755 },
+    )
+    const before = git(fixture, fixture.root, ["--git-dir", fixture.origin, "for-each-ref", "--format=%(refname)"])
+
+    const opened = run(fixture, stepRun("land-release-state", "open_landing"), {
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      GH_TOKEN: "test-token",
+      VERSION: "9.9.9",
+      LANDING_SHA: landed,
+      GITHUB_STEP_SUMMARY: join(fixture.root, "summary"),
+    })
+
+    expect(opened.status, opened.text).toBe(0)
+    const after = git(fixture, fixture.root, ["--git-dir", fixture.origin, "for-each-ref", "--format=%(refname)"])
+    expect(after.split("\n").filter((ref) => !before.split("\n").includes(ref))).toEqual([
+      "refs/heads/release/v9.9.9-source-state",
+    ])
+    expect(
+      git(fixture, fixture.root, ["--git-dir", fixture.origin, "rev-parse", "refs/heads/release/v9.9.9-source-state"]),
+    ).toBe(landed)
+    expect(git(fixture, fixture.root, ["--git-dir", fixture.origin, "rev-parse", "refs/heads/dev"])).toBe(fixture.pin)
+    const gh = readFileSync(calls, "utf8")
+    expect(gh).toContain("pr create --base dev --head release/v9.9.9-source-state")
+    expect(gh).toContain("pr merge 42 --merge --auto --delete-branch=false")
+  })
+
   test("#given a release tag whose first parent is not the pin #when the release resumes #then it refuses", () => {
     const fixture = createFixture()
     moveDev(fixture)
@@ -286,6 +442,55 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release source on a moving dev
 
     expect(admitted.status, admitted.text).toBe(0)
     expect(admitted.outputs.admitted).toBe(fixture.pin)
+  })
+
+  // #16566 review (P1): a tagged child runs the admission helper of its own tree, which is the pin's. A pin from before
+  // #14818 requires the prepared source on dev and would refuse the stamp after the branch and tag exist, so the parent
+  // runs that helper first. The fixture is the helper as it shipped at bbeb979cf0, verbatim.
+  function runChildAdmission(fixture: Fixture, pin: string, stamped: string) {
+    return run(fixture, stepRun("prepare-release-state", "child_admission"), { PIN: pin, STAMP: stamped })
+  }
+
+  function pinWithHelper(fixture: Fixture, helper: string): string {
+    mkdirSync(join(fixture.seed, ".github", "scripts"), { recursive: true })
+    git(fixture, fixture.seed, ["checkout", "-q", "dev"])
+    const pin = commit(fixture, fixture.seed, ".github/scripts/release-source-admission.sh", helper, "pin with helper")
+    git(fixture, fixture.seed, ["push", "-q", "origin", "dev", "dev:master", "--force"])
+    git(fixture, fixture.work, ["fetch", "-q", "origin"])
+    return pin
+  }
+
+  test("#given a pin whose admission helper predates #14818 #when its child's admission is checked before any write #then the parent refuses and names the baseline", () => {
+    const fixture = createFixture()
+    const pin = pinWithHelper(fixture, readFileSync(preChangeAdmissionPath, "utf8"))
+    const stamped = stamp(fixture, pin, "9.9.9")
+    moveDev(fixture)
+    git(fixture, fixture.work, ["fetch", "-q", "origin"])
+
+    const checked = runChildAdmission(fixture, pin, stamped)
+
+    expect(checked.status).not.toBe(0)
+    expect(checked.text).toContain("its tagged child would refuse this stamp")
+  })
+
+  test("#given a pin whose admission helper admits an off-dev stamp #when its child's admission is checked #then it passes", () => {
+    const fixture = createFixture()
+    const pin = pinWithHelper(fixture, readFileSync(admissionPath, "utf8"))
+    const stamped = stamp(fixture, pin, "9.9.9")
+    moveDev(fixture)
+    git(fixture, fixture.work, ["fetch", "-q", "origin"])
+
+    const checked = runChildAdmission(fixture, pin, stamped)
+
+    expect(checked.status, checked.text).toBe(0)
+  })
+
+  test("#then the child admission check runs before the release branch is written, on dry runs too", () => {
+    const steps = job("prepare-release-state").steps.map((step) => step.id)
+    expect(steps.indexOf("child_admission")).toBeGreaterThanOrEqual(0)
+    expect(steps.indexOf("child_admission")).toBeLessThan(steps.indexOf("release_branch"))
+    const check = job("prepare-release-state").steps.find((step) => step.id === "child_admission")
+    expect(check?.if ?? "").not.toContain("dry_run")
   })
 
   test("#given a prepared commit whose first parent is not the pin #when admitted #then it refuses", () => {

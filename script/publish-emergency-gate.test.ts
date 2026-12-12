@@ -116,7 +116,8 @@ describe("emergency wiring", () => {
       const dependents = Object.entries(publish.jobs).filter(([, definition]) =>
         (definition.needs ?? []).includes(name),
       )
-      expect(dependents.map(([other]) => other)).toEqual([])
+      // Only landing-alert may wait on the landing: it files an issue and publishes nothing.
+      expect(dependents.map(([other]) => other)).toEqual(name === "land-release-state" ? ["landing-alert"] : [])
     }
   })
 })

@@ -39,7 +39,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: "Stamp the pin, reproduce its bytes and rebuild its dev landing, then stop: no branch, tag, PR or package is written."
+        description: "Stamp the pin, reproduce its bytes and rebuild its dev landing, then stop: no branch, tag, PR, CI dispatch or package is written."
         required: false
         type: boolean
         default: false
@@ -190,6 +190,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           source .github/scripts/release-source-admission.sh
@@ -213,6 +214,11 @@ jobs:
             echo "ci_ref=${ref}" >> "$GITHUB_OUTPUT"
             echo "ci_run_id=${run_id}" >> "$GITHUB_OUTPUT"
             echo "Reusing ci.yml run ${run_id} on ${ref}: it already finished green for ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A dry run writes no ref and dispatches nothing (#16566 review): gate-reuse judges the pin's own green push run.
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: no release-ci ref or dispatch; gate-reuse judges the dev push run of ${SOURCE_SHA}." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           ref="release-ci/${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -883,6 +889,19 @@ jobs:
             exit 1
           fi
 
+      # A tagged child (prepared_release_sha set) tags and publishes, and none of its writing jobs reads dry_run, so a
+      # hand-dispatched child with dry_run would publish (#16566 security read, N2). Every writing job needs this job.
+      - name: Refuse a dry run of a tagged child
+        id: dry_run_child
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
+        run: |
+          if [ "$DRY_RUN" = true ] && [ -n "$PREPARED_RELEASE_SHA" ]; then
+            echo "::error::dry_run cannot be combined with prepared_release_sha: a tagged child tags and publishes. Dry-run the parent (source_sha) instead."
+            exit 1
+          fi
+
       - name: Calculate version
         id: version
         env:
@@ -1276,6 +1295,34 @@ jobs:
             git diff --stat "${BASE_SHA}" HEAD
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The tagged child runs the workflow and helpers of its own tree, which are the pin's. A pin older than #14818 ships an
+      # admission helper that requires the prepared source on dev, so its child would refuse this stamp after the branch and
+      # tag already exist; retrying that child keeps the same code. Run the stamp's own helper with the child's inputs
+      # first, read-only, and refuse here (#16566 review). Runs on dry runs too.
+      - name: Check that the tagged child admits this stamp
+        id: child_admission
+        if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
+        env:
+          PIN: ${{ inputs.source_sha }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
+        run: |
+          set -euo pipefail
+          helper="$(mktemp "$RUNNER_TEMP/child-admission.XXXXXXXXXX")"
+          if ! git show "${STAMP}:.github/scripts/release-source-admission.sh" > "$helper"; then
+            echo "::error::Pin ${PIN} has no release-source-admission.sh, so its tagged child cannot admit a pinned stamp. Pin a dev commit that includes #16566."
+            exit 1
+          fi
+          if ! (
+            SOURCE_SHA="$PIN" LAZYCODEX_ONLY=false PREPARED_RELEASE_SHA="$STAMP" GITHUB_SHA="$STAMP"
+            # shellcheck source=/dev/null
+            source "$helper"
+            admit_release_source
+          ); then
+            echo "::error::Pin ${PIN} is too old for a pinned release: its tagged child would refuse this stamp (its admission requires the prepared source on dev). Nothing was written. Pin a dev commit that includes #16566."
+            exit 1
+          fi
+          echo "The tagged child of ${STAMP} admits it from pin ${PIN}."
 
       # The published source is the stamp itself, on its own branch (#14818): release/v<version>, or hotfix/v<version> for
       # the emergency route. The branch is create-only, so a version maps to one stamp, and the tag pushed next points
@@ -3111,10 +3158,9 @@ jobs:
       needs.release.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The checkout and the push use GH_PAT; this job's GITHUB_TOKEN writes nothing (landing-alert files the issue).
     permissions:
-      contents: write
-      pull-requests: write
-      issues: write
+      contents: read
     env:
       RELEASE_REF: dev
     steps:
@@ -3205,6 +3251,7 @@ jobs:
       # The release-state PR keeps the shape ci.yml recognises (script/release-pr-marker.ts): branch
       # release/v<version>-source-state, title `release: v<version>`, body opening `Automated release-state PR for v<version>.`
       - name: Open the release-state pull request
+        id: open_landing
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -3224,18 +3271,6 @@ jobs:
           gh pr merge "$number" --merge --auto --delete-branch=false
           echo "Release-state PR #${number} lands v${VERSION} on dev with auto-merge armed." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: File an issue when the stamp did not reach dev
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "v${VERSION} is published (tag v${VERSION}), but its stamp did not reach dev: ${RUN_URL}
-
-          Land it by hand: merge the tag into dev with the stamp's regenerated paths rebuilt on dev (#14818). Until then dev still declares the previous version, so the next release must pick a version above v${VERSION}."
-
       - name: Write job summary
         if: always()
         shell: bash
@@ -3249,6 +3284,40 @@ jobs:
 
   # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
   # publish. A red run files an issue naming it; the published release is judged there, never blocked.
+  # Every end of land-release-state other than success (a failed step, a timeout, a cancelled run) files one issue
+  # (#16566 security read, N3/N4): until the stamp lands, dev does not contain master, so the next pinned release is
+  # refused at admission. Nothing waits on this job; it only reports.
+  landing-alert:
+    needs: [release-metadata, land-release-state]
+    if: always() && (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: File an issue when the stamp did not reach dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RESULT: ${{ needs.land-release-state.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "v${VERSION} is published (tag v${VERSION}), but its stamp did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
+
+          Until it lands, dev does not contain master (the v${VERSION} tag), so every later pinned release is refused at admission. Land it by hand (docs/reference/release-process.md, 'Landing a release by hand'): rerun land-release-state, or merge the tag into dev with the stamp's regenerated paths rebuilt on dev (#14818)."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release-state landing alert
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Files one issue when land-release-state ends without success (failed, timed out or cancelled), because the next pinned release is refused until the stamp lands on dev.
+          JOB_SUMMARY_NEXT: Land the stamp by hand as the issue says, then dispatch the next release.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   emergency-verify:
     needs: [release-metadata, release]
     if: >-
