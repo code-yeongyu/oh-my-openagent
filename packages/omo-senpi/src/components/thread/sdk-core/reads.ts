@@ -1,8 +1,10 @@
 import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
 import { thrown } from "./failures"
 import { addressReads } from "./resolution"
-import { liveReadResult, liveItems, readDegraded, listResult, withBacklog } from "../tools/read-ops"
+import { targetSession } from "../tools/internals"
+import { liveReadResult, liveItems, readDegraded, readSessionFile, listResult, withBacklog } from "../tools/read-ops"
 import {
+  type ThreadFileReadReason,
   type ThreadReadInput,
   type ThreadToolResult,
   type ThreadWaitOutcome,
@@ -17,12 +19,18 @@ import { listAcross } from "../remote/cross-device"
 import { controlIdentity, controlRefusalOf, type SessionControl } from "../control/port"
 import { isEntryCursor, staleEntryCursor } from "../paged-reader"
 import { decodeTranscriptCursor, invalidReadCursor } from "../reader"
+import { localReadFailure } from "../local-read-failure"
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
 import { readProof, withReadProof } from "../tools/read-liveness"
 import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools/read-window"
-import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
+import {
+  type ThreadHostSession,
+  type ThreadHostView,
+  type ThreadToolSurfaceOptions,
+  UNKNOWN_CALLER,
+} from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { narrowListing } from "../tools/list-narrowing"
 import { withEngineOutdated } from "../tools/engine-outdated"
@@ -138,7 +146,7 @@ export async function readThread(
   if (value.wait_ms !== 0) return withReduced(await readLocated(options, current, value, callerId, signal), value)
   const { wait_ms: _zero, ...now } = value
   const read = withReduced(await readLocated(options, current, now, callerId, signal), value)
-  return read.kind === "ok" ? { ...read, wait: NOT_WAITED } : read
+  return read.kind === "ok" && "items" in read ? { ...read, wait: NOT_WAITED } : read
 }
 
 async function readLocated(
@@ -162,7 +170,26 @@ async function readLocated(
     return readLive(createRelayControl(options.remote, reopened.row, options.waitTimers), value, signal)
   }
   if (located.kind === "ended") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
-  return withReadProof(readLive(located.control, value, signal), proof)
+  if (located.row !== undefined) return withReadProof(readLive(located.control, value, signal), proof)
+  const id = located.control.thread_id
+  const sessions = options.sessionsDirectory?.()
+  const retired = sessions === undefined ? undefined : retirementOf(sessions, id)
+  const result =
+    retired === undefined
+      ? await readLive(located.control, value, signal, targetSession(current, id)).catch((error: unknown) => ({
+          kind: "error" as const,
+          error: controlRefusalOf(error) ?? localReadFailure(error),
+        }))
+      : retiredFailure(id, retired)
+  if (result.kind === "error") {
+    try {
+      const line = `[thread-read] thread=${encodeURIComponent(id)} code=${result.error.code} reason=${result.error.details?.reason ?? result.error.code}`
+      void Promise.resolve(options.onReadFailure?.(line)).catch(() => undefined)
+    } catch {
+      // An unavailable diagnostic sink must not change the read.
+    }
+  }
+  return withReadProof(result, proof)
 }
 
 /** `thread_read` of a live thread through its control: the optional wait, then one bounded slice. */
@@ -170,6 +197,7 @@ async function readLive(
   control: SessionControl,
   value: ThreadReadInput,
   signal?: AbortSignal,
+  local?: ThreadHostSession,
 ): Promise<ThreadToolResult> {
   let wait: ThreadWaitOutcome | undefined
   if (value.wait_ms !== undefined) {
@@ -181,9 +209,31 @@ async function readLive(
       return { kind: "error", error: refusal }
     }
   }
-  const result =
-    (await pagedReadResult(control, value)) ??
-    liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
+  const path = local?.endpoint_kind === "tui" ? local.sessionPath : undefined
+  const fallback = async (reason: ThreadFileReadReason, file: string) => {
+    const read = await readSessionFile(control.thread_id, control.title, file, value, reason)
+    return read.kind === "ok" && "items" in read && wait !== undefined ? { ...read, wait } : read
+  }
+  // Discovery already spent the socket budget. A fresh heartbeat proves ownership, not access to live messages.
+  if (path && local?.busyTurn && wait === undefined) return fallback("host_busy", path)
+  // Continue a file window against its original revision even if the terminal has since recovered.
+  if (path && value.cursor) {
+    const cursor = decodeTranscriptCursor(value.cursor)
+    if (cursor?.direction === "file_tail" || cursor?.direction === "file_scan") return fallback("file_cursor", path)
+  }
+  let result: ThreadToolResult
+  try {
+    result =
+      (await pagedReadResult(control, value)) ??
+      liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
+  } catch (error) {
+    if (!path || signal?.aborted) throw error
+    const failure = controlRefusalOf(error) ?? localReadFailure(error)
+    const reason = failure.details?.reason
+    if (reason === "host_busy") return fallback("host_busy", path)
+    if (reason === "request_timeout" || reason === "host_not_answering") return fallback("host_not_answering", path)
+    return { kind: "error", error: failure }
+  }
   if (result.kind !== "ok") return result
   const preset = await presetInUse(control)
   return {
