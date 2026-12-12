@@ -66,11 +66,12 @@ export const RETIRED_MODEL_PROFILE_IDS: ReadonlySet<string> = new Set(["recommen
 const CLAUDE_PROVIDERS = ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"] as const
 const KIMI_PROVIDERS = ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"] as const
 const GPT_PROVIDERS = ["chatgpt-subscription", "openai", "github-copilot", "opencode"] as const
-// Copilot does not serve GPT-6.2, so the GPT-6.2 Astra rung lists the other GPT providers and GPT-6 Astra
-// stays right behind it on all four (also covering a registry without 6.2). GPT-6.x Sol and its Fast tier
+// Copilot does not serve GPT-6.2 or GPT-6.3, so the Astra rungs list the other GPT providers. A latest-family
+// rung is served by a newer family member but never an older one (#16242), so each Obsessive lane keeps a
+// literal GPT-6.2 Astra rung right behind its GPT-6.3 rung for a registry without 6.3. GPT-6.x Sol and its Fast tier
 // are served only on the two OpenAI lanes here, and Obsessive · Normal ends on GPT-5.6 Sol, which keeps
 // the profile on every GPT provider.
-const GPT_6_2_ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"] as const
+const GPT_ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"] as const
 const GPT_SOL_PROVIDERS = ["chatgpt-subscription", "openai"] as const
 
 // Key order is the order a picker renders. `deep` is deliberately NOT an id: builtin
@@ -111,7 +112,8 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     description: "Obsessive focus on one hard task.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
     models: [
-      { providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "medium" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol-fast", variant: "medium" },
@@ -125,6 +127,9 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     displayName: "Obsessive · Heavy",
     description: "Obsessive focus on one hard task, checked from every side.",
     caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.",
-    models: [{ providers: [...GPT_6_2_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" }],
+    models: [
+      { providers: [...GPT_ASTRA_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "high" },
+      { providers: [...GPT_ASTRA_PROVIDERS], model: "gpt-6.2-astra", variant: "high" },
+    ],
   },
 })
