@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
@@ -13,7 +13,9 @@ function home(config?: string): string {
   homes.push(dir)
   if (config !== undefined) {
     mkdirSync(join(dir, ".omo"), { recursive: true })
-    writeFileSync(join(dir, ".omo", "omo.jsonc"), config, { mode: 0o640 })
+    writeFileSync(join(dir, ".omo", "omo.jsonc"), config)
+    // writeFileSync's mode goes through the umask; chmod sets 0640 on every host (#16632).
+    chmodSync(join(dir, ".omo", "omo.jsonc"), 0o640)
   }
   return dir
 }
