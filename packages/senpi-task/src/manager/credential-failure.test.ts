@@ -56,9 +56,8 @@ describe("isCredentialFailure", () => {
     },
   )
 
-  // Every wording senpi emits when a provider has no credential at request time (#10806), enumerated from the
-  // pinned senpi runtime (2026.10.27-1, paths under its dist/). The provider is signed out, so its sibling models
-  // fail the same way.
+  // The request-time messages come from the pinned Senpi runtime's dist/ directory (#10806).
+  // When a provider is signed out, all of its models fail the same way.
   test.each([
     [
       "the session's request-time check (core/auth-guidance.js:19 formatNoApiKeyFoundMessage)",
