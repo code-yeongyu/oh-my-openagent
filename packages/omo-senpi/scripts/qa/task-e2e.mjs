@@ -27,10 +27,10 @@ import {
   CHILD_FIRST,
   CHILD_SECOND,
   MAIN_FOLLOWUP_SCRIPT,
-  MAIN_SPAWN_SCRIPT,
   NEGATIVE_SCRIPT,
   SYNC_FINAL,
   SYNC_SCRIPT,
+  mainSpawnScript,
 } from "./task-e2e-scenarios.mjs"
 import { isAlive, killTree } from "./task-e2e-process.mjs"
 import { runTaskResumeScenarios } from "./task-resume-e2e.mjs"
@@ -63,7 +63,8 @@ function seedScenario(script, { withMarker } = {}) {
   const omoDir = join(sandbox.cwd, ".omo")
   mkdirSync(omoDir, { recursive: true })
   writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(OMO_CONFIG, null, 2)}\n`)
-  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(script, null, 2)}\n`)
+  const resolvedScript = typeof script === "function" ? script(sandbox) : script
+  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(resolvedScript, null, 2)}\n`)
   let markerLog
   if (withMarker === true) {
     markerLog = join(sandbox.root, "marker-invocations.log")
@@ -135,7 +136,7 @@ function markerCount(markerLog) {
 }
 
 function runMainFlow(senpiBin, checks, capture, pids) {
-  const scenario = seedScenario(MAIN_SPAWN_SCRIPT, { withMarker: true })
+  const scenario = seedScenario(mainSpawnScript, { withMarker: true })
   const first = driveSenpi(senpiBin, scenario, "spawn a background child and keep working", pids)
   const taskId = readStoreTaskIds(scenario.stateDir)[0]
   const sessionId = sessionIdFromEvents(first.events)
