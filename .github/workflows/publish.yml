@@ -518,6 +518,18 @@ jobs:
           # The pinned source also counts the one run pin-ci dispatched for it (#15094), by run id, never any other dispatch:
           # the parent release's own (exact ref), or in the tagged child the parent's, carried as source_ci_run and checked
           # again here (dispatched by this repository's workflow token, at the source, on a release-ci ref for it).
+          # The ci-platform.yml push runs of a SHA added to a ci.yml runs answer ($2). A repository without ci-platform.yml
+          # (before #10362) adds none, and the ci.yml runs decide alone.
+          platform_runs_with() {
+            local platform
+            if ! platform="$(gh api --method GET "repos/${REPOSITORY}/actions/workflows/ci-platform.yml/runs" \
+              -f event=push -f head_sha="$1" -f per_page=100 2>/dev/null)"; then
+              echo "::notice::No ci-platform.yml runs readable for $1; judging ci.yml runs only." >&2
+              platform='{"workflow_runs":[]}'
+            fi
+            jq -s '{workflow_runs: (.[0].workflow_runs + .[1].workflow_runs)}' <<< "$2$platform"
+          }
+
           wait_for_ci() {
             local sha="$1" event="${2:-}" push_run owned="" owned_status="" owned_conclusion="" unproven_push="" owned_verified=""
             if [ "$event" = "push" ]; then set -- -f "event=push"; else set --; fi
@@ -537,6 +549,11 @@ jobs:
               RUNS="$(retry_gh "Read CI workflow runs" gh api --method GET \
                 "repos/${{ github.repository }}/actions/workflows/ci.yml/runs" \
                 -f head_sha="$sha" "$@" -f per_page=100)"
+              # A dev push runs ci.yml's Linux legs; its full matrix is the ci-platform.yml run of the same SHA (#10362).
+              # select_green_push reads both workflows as one verdict and judges the platform run when there is one.
+              if [ "$event" = "push" ]; then
+                RUNS="$(platform_runs_with "$sha" "$RUNS")"
+              fi
 
               if [ "$event" = "push" ]; then
                 push_run="$(select_green_push "$sha" <<< "$RUNS")"
@@ -1558,6 +1575,11 @@ jobs:
               source "$proof_dir/release-push-proof.sh"
               runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs" \
                 -f event=push -f "head_sha=${RELEASE_SHA}" -f status=success -f per_page=100)"
+              # A dev stamp's full matrix is its ci-platform.yml run (#10362); judged in preference to the Linux-only ci.yml run.
+              if platform="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-platform.yml/runs" \
+                -f event=push -f "head_sha=${RELEASE_SHA}" -f per_page=100 2>/dev/null)"; then
+                runs="$(jq -s '{workflow_runs: (.[0].workflow_runs + .[1].workflow_runs)}' <<< "$runs$platform")"
+              fi
               push_run="$(select_green_push "$RELEASE_SHA" <<< "$runs")"
               if [ -z "$push_run" ]; then
                 echo "::error::No exact push CI for release stamp ${RELEASE_SHA}; refusing to tag or dispatch."
@@ -3293,6 +3315,14 @@ jobs:
     permissions:
       issues: write
     steps:
+      - name: Check out the release helper scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.prepared_release_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
       - name: File an issue when the stamp did not reach dev
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
