@@ -55,6 +55,8 @@ describe("Senpi compatibility test script", () => {
     // source the task daemon has, so it must run before skill sync packages the payload.
     const launchSpecIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs")
     const syncSkillsIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/sync-skills.mjs")
+    // #13232: the local launcher compares this stamp with the checkout, so it must follow the bundle build.
+    const extensionIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/build-extension.mjs")
     const senpiNode = BUILD_NODES.find((node) => node.id === "senpi-plugin")
 
     // #then
@@ -65,6 +67,9 @@ describe("Senpi compatibility test script", () => {
     expect(launchSpecIndex, "the Senpi stage must generate the daemon launch spec").toBeGreaterThanOrEqual(0)
     expect(syncSkillsIndex, "the daemon launch spec must be generated before skill sync").toBeGreaterThan(
       launchSpecIndex,
+    )
+    expect(stageSteps[extensionIndex + 1], "the Senpi stage must stamp the bundles it just built").toBe(
+      "node packages/omo-senpi/plugin/scripts/build-stamp.mjs",
     )
     expect(senpiNode?.args, "the build orchestrator must generate Senpi plugin artifacts before publishing").toEqual([
       "run",
