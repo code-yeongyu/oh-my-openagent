@@ -2,6 +2,39 @@ import type { Metadata, Viewport } from "next"
 import { getStats, FALLBACK_DESCRIPTION } from "@/lib/stats"
 
 const primarySiteUrl = "https://omo.dev"
+const siteTitle = "OmO: Your tool for real work. But it's an agent."
+
+export interface ShareImage {
+  readonly url: string
+  readonly width: number
+  readonly height: number
+  readonly alt: string
+}
+
+/** The Open Graph and X cards. Pages that pass no image keep the generated one (app/opengraph-image.tsx). */
+export function shareCards(
+  description: string,
+  image?: ShareImage,
+): Pick<Metadata, "openGraph" | "twitter"> {
+  return {
+    openGraph: {
+      type: "website",
+      locale: "en_US",
+      alternateLocale: ["ko_KR", "ja_JP", "zh_CN", "es_ES", "fr_FR", "de_DE", "pt_BR", "it_IT"],
+      url: primarySiteUrl,
+      siteName: "OmO",
+      title: siteTitle,
+      description,
+      ...(image === undefined ? {} : { images: [image] }),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: siteTitle,
+      description,
+      ...(image === undefined ? {} : { images: [image] }),
+    },
+  }
+}
 
 export async function generateSiteMetadata(): Promise<Metadata> {
   let description = FALLBACK_DESCRIPTION
@@ -14,7 +47,7 @@ export async function generateSiteMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(primarySiteUrl),
     title: {
-      default: "OmO: Your tool for real work. But it's an agent.",
+      default: siteTitle,
       template: "%s | OmO",
     },
     description,
@@ -52,22 +85,7 @@ export async function generateSiteMetadata(): Promise<Metadata> {
         it: "/it",
       },
     },
-    openGraph: {
-      type: "website",
-      locale: "en_US",
-      alternateLocale: ["ko_KR", "ja_JP", "zh_CN", "es_ES", "fr_FR", "de_DE", "pt_BR", "it_IT"],
-      url: primarySiteUrl,
-      siteName: "OmO",
-      title: "OmO: Your tool for real work. But it's an agent.",
-      description,
-      // Next.js supplies the dynamic image from app/opengraph-image.tsx.
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: "OmO: Your tool for real work. But it's an agent.",
-      description,
-      // app/twitter-image.tsx shares the Open Graph image generator.
-    },
+    ...shareCards(description),
     robots: {
       index: true,
       follow: true,

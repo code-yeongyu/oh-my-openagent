@@ -17,17 +17,23 @@ import { VoicesSection } from "@/components/home/sections/voices"
 import { HomeFooter } from "@/components/home/home-footer"
 import { HomeNav } from "@/components/home/home-nav"
 import { RevealObserver } from "@/components/home/reveal-observer"
-import { FALLBACK_DESCRIPTION, FALLBACK_FORMATTED_STATS, formatStats, getStats } from "@/lib/stats"
+import { shareCards } from "@/app/_components/site-metadata"
+import { FALLBACK_FORMATTED_STATS, formatStats, getStats } from "@/lib/stats"
 
+/** The search snippet and share cards carry the hero's own sentence and a capture of the hero (light theme, English). */
 export async function generateHomeMetadata(): Promise<Metadata> {
   const t = await getTranslations("home")
-  let description = FALLBACK_DESCRIPTION
-  try {
-    description = (await getStats()).description
-  } catch (error) {
-    console.warn("Unable to refresh home metadata; using fallback description", error)
+  const description = t("hero.sub")
+  return {
+    title: t("metaTitle"),
+    description,
+    ...shareCards(description, {
+      url: "/images/og/home-hero.png",
+      width: 1200,
+      height: 630,
+      alt: `${t("hero.title")} ${t("hero.accent")}`,
+    }),
   }
-  return { title: t("metaTitle"), description }
 }
 
 async function loadStats(): Promise<typeof FALLBACK_FORMATTED_STATS> {
