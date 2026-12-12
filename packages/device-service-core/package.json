@@ -14,7 +14,8 @@
     "./owner-only": "./src/owner-only.ts",
     "./service-diagnostics": "./src/service-diagnostics.ts",
     "./state-dir": "./src/state-dir.ts",
-    "./windows-task-query": "./src/windows-task-query.ts"
+    "./windows-task-query": "./src/windows-task-query.ts",
+    "./connector-units": "./src/connector-units/index.ts"
   },
   "dependencies": {
     "@oh-my-opencode/utils": "workspace:*"
