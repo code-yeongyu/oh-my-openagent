@@ -41,19 +41,34 @@ test("the theme selected in the menu stays selected in a wider header", async ({
   await expect(light).toHaveAttribute("aria-pressed", "true")
 })
 
-test("denied clipboard access selects the active command without its prompt", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", { value: undefined })
+for (const path of ["/", "/docs/install"]) {
+  test(`denied clipboard access warns and selects only the command on ${path}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async () => {
+            throw new DOMException("Clipboard denied", "NotAllowedError")
+          },
+        },
+      })
+    })
+    await page.goto(path)
+    const panel = page.locator("[data-install-tabs]").first()
+    await panel.getByRole("tab", { name: "PowerShell" }).click()
+    const warnings: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "warning") warnings.push(message.text())
+    })
+    await panel.getByRole("button", { name: "Copy install command" }).click()
+    await expect
+      .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+      .toBe("irm https://get.omo.dev/install.ps1 | iex")
+    await expect(panel.getByRole("status")).toBeEmpty()
+    expect(warnings).toContainEqual(expect.stringContaining("Failed to copy install command"))
   })
-  await page.goto("/")
-  const panel = page.locator("#install")
-  await panel.getByRole("tab", { name: "PowerShell" }).click()
-  await panel.getByRole("button", { name: "Copy install command" }).click()
-  await expect
-    .poll(() => page.evaluate(() => window.getSelection()?.toString()))
-    .toBe("irm https://get.omo.dev/install.ps1 | iex")
-  await expect(panel.getByRole("status")).toBeEmpty()
-})
+}
 
 test("the narrow install guide contains the whole command tab row", async ({ page }) => {
   await page.goto("/docs/install")

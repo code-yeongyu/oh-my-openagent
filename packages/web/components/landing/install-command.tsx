@@ -30,7 +30,8 @@ function useCopy(commandRef: React.RefObject<HTMLElement | null>): {
     try {
       await navigator.clipboard.writeText(text)
       setCopied(true)
-    } catch {
+    } catch (error) {
+      console.warn("Failed to copy install command", error)
       setCopied(false)
       if (commandRef.current?.getClientRects().length) {
         window.getSelection()?.selectAllChildren(commandRef.current)

@@ -88,7 +88,8 @@ export function InstallBlock({ labels }: { readonly labels: InstallLabels }): JS
     try {
       await navigator.clipboard.writeText(INSTALL_COMMANDS[target])
       if (source === command.current) setCopied(true)
-    } catch {
+    } catch (error) {
+      console.warn("Failed to copy install command", error)
       if (!source || source !== command.current) return
       setCopied(false)
       // Clipboard access can be blocked. Select only the command, without the shell prompt.
