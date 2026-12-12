@@ -243,4 +243,20 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
     expect(version.status, version.text).toBe(0)
     expect(version.outputs.version).toBe("5.1.109")
   })
+
+  test.each([
+    ["has no changelog fragment (a release-state landing)", "[]", false],
+    ["has a changelog fragment", '[{"name":"16700.md"}]', true],
+  ] as const)(
+    "#given the green dev commit %s #when the trigger fires #then a beta is dispatched: %s",
+    (_name, listing, dispatched) => {
+      const result = runStep(
+        step("beta-from-green-dev", "dispatch").run,
+        { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) printf '%s' '${listing}' | jq -r "\${@: -1}" ;; esac; }`,
+      )
+      expect(result.status, result.text).toBe(0)
+      expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
+    },
+  )
 })

@@ -142,6 +142,13 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # A commit that adds nothing to release (a release-state landing after the previous beta consumed every
+          # fragment) is an intentional no-op: its stamp would refuse "no changelog fragments" and raise a false alert.
+          if fragments="$(gh api "repos/${GH_REPO}/contents/changes/unreleased?ref=${HEAD_SHA}" \
+            --jq '[.[] | select(.name | test("^[0-9]+[.]md$"))] | length')" && [ "$fragments" = 0 ]; then
+            echo "::notice::${HEAD_SHA} has no changelog fragment to release (a release-state landing); no beta."
+            exit 0
+          fi
           gh workflow run publish.yml --ref dev -f channel=beta -f bump=patch -f "source_sha=${HEAD_SHA}"
           echo "Beta release dispatched for ${HEAD_SHA}."
 
