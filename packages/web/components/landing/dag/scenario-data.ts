@@ -95,7 +95,7 @@ export interface TimelineEvent {
   readonly activity: string
 }
 
-/** Deterministic script, ~16.5s of run time followed by a hold; see LOOP_MS. */
+/** Deterministic script, ~16.5s of run time; see RUN_END_MS. */
 export const TIMELINE: readonly TimelineEvent[] = [
   { atMs: 900, nodeId: "plan-interview", state: "running", activity: "reading the brief" },
   {
@@ -146,5 +146,5 @@ export const TIMELINE: readonly TimelineEvent[] = [
   },
 ]
 
-/** Hold on the finished graph, then the run replays from pending. */
-export const LOOP_MS = 20_500
+/** The run's end: every node has reached its final state by the last scripted event. */
+export const RUN_END_MS = TIMELINE.reduce((end, event) => Math.max(end, event.atMs), 0)

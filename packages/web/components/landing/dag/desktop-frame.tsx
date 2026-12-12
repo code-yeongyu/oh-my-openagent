@@ -26,6 +26,8 @@ export interface DesktopFrameProps {
   readonly clockMs: number
   readonly motionOK: boolean
   readonly labels: DesktopFrameLabels
+  /** A control for the title bar, before the workflow chip. */
+  readonly action: ReactNode
   readonly children: ReactNode
 }
 
@@ -66,6 +68,7 @@ export function DesktopFrame({
   clockMs,
   motionOK,
   labels,
+  action,
   children,
 }: DesktopFrameProps): JSX.Element {
   const typedCount = motionOK
@@ -93,6 +96,7 @@ export function DesktopFrame({
         <span className="text-text-lo text-meta tracking-meta ml-2 min-w-0 flex-1 truncate font-mono">
           {labels.windowTitle}
         </span>
+        {action}
         <Chip variant="accent">{labels.workflow}</Chip>
       </div>
       <div className="grid min-h-0 min-w-0 md:grid-cols-[11rem_1fr]">

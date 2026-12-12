@@ -1,8 +1,15 @@
 "use client"
 
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react"
 
-import { LOOP_MS } from "./scenario-data"
+import { RUN_END_MS } from "./scenario-data"
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
@@ -22,23 +29,27 @@ export function usePrefersReducedMotion(): boolean {
 }
 
 export interface DagClock {
-  /** Scenario time within the current loop, in ms; quantised to 100ms. */
+  /** Scenario time of the replay, in ms; quantised to 100ms. */
   readonly clockMs: number
-  /** Increments each time the run replays, so the graph can remount and re-cascade. */
+  /** Increments on each replay, so the graph remounts and re-cascades. */
   readonly cycle: number
+  /** True from a replay request until the run reaches its last event. */
+  readonly replaying: boolean
   readonly playing: boolean
+  readonly replay: () => void
 }
 
 /**
- * One rAF clock for the scripted run. It advances only while the panel is at least 40%
- * visible and the document is shown; time is quantised to 100ms so React renders ~10x/s at
- * most, not once per frame. Reduced motion never starts the clock — the caller shows the
- * final frame instead.
+ * The graph rests on its finished run. `replay()` plays the scripted run once, from pending to the
+ * last event, and returns to rest. One rAF clock drives it; it advances only while the panel is at
+ * least 40% visible and the document is shown, and time is quantised to 100ms so React renders
+ * ~10x/s at most.
  */
-export function useDagPlayback(ref: RefObject<HTMLElement | null>, enabled: boolean): DagClock {
+export function useDagPlayback(ref: RefObject<HTMLElement | null>): DagClock {
   const [visible, setVisible] = useState(false)
   const [shown, setShown] = useState(true)
-  const [clock, setClock] = useState<Omit<DagClock, "playing">>({ clockMs: 0, cycle: 0 })
+  const [replaying, setReplaying] = useState(false)
+  const [clock, setClock] = useState({ clockMs: 0, cycle: 0 })
   const elapsedRef = useRef(0)
 
   useEffect(() => {
@@ -59,7 +70,7 @@ export function useDagPlayback(ref: RefObject<HTMLElement | null>, enabled: bool
     return () => document.removeEventListener("visibilitychange", onVisibility)
   }, [])
 
-  const playing = enabled && visible && shown
+  const playing = replaying && visible && shown
   useEffect(() => {
     if (!playing) return
     let frame = 0
@@ -67,17 +78,23 @@ export function useDagPlayback(ref: RefObject<HTMLElement | null>, enabled: bool
     const tick = (now: number) => {
       elapsedRef.current += now - last
       last = now
-      const total = elapsedRef.current
-      const cycle = Math.floor(total / LOOP_MS)
-      const clockMs = Math.floor((total % LOOP_MS) / 100) * 100
-      setClock((previous) =>
-        previous.clockMs === clockMs && previous.cycle === cycle ? previous : { clockMs, cycle },
-      )
+      if (elapsedRef.current >= RUN_END_MS) {
+        setReplaying(false)
+        return
+      }
+      const clockMs = Math.floor(elapsedRef.current / 100) * 100
+      setClock((previous) => (previous.clockMs === clockMs ? previous : { ...previous, clockMs }))
       frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [playing])
 
-  return { clockMs: clock.clockMs, cycle: clock.cycle, playing }
+  const replay = useCallback(() => {
+    elapsedRef.current = 0
+    setClock((previous) => ({ clockMs: 0, cycle: previous.cycle + 1 }))
+    setReplaying(true)
+  }, [])
+
+  return { clockMs: clock.clockMs, cycle: clock.cycle, replaying, playing, replay }
 }

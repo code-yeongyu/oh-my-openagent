@@ -202,7 +202,8 @@
       "done": "fatto",
       "running": "in corso",
       "fit": "Adatta grafo",
-      "center": "Centra ondata attiva"
+      "center": "Centra ondata attiva",
+      "replay": "Riproduci di nuovo"
     }
   },
   "docs": {

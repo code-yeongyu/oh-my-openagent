@@ -1,4 +1,4 @@
-import { LOOP_MS, NODE_SPECS, RUN_NAME, TIMELINE, WAVES } from "./scenario-data"
+import { RUN_END_MS, NODE_SPECS, RUN_NAME, TIMELINE, WAVES } from "./scenario-data"
 import type { DagEdge, DagNode, DagRun, DagState } from "./types"
 
 const EDGES: readonly DagEdge[] = NODE_SPECS.flatMap((node) =>
@@ -7,7 +7,7 @@ const EDGES: readonly DagEdge[] = NODE_SPECS.flatMap((node) =>
 
 /** Snapshot of the scripted run at `clockMs` (within one loop). Mirrors a live ThreadDagRun. */
 export function runAt(clockMs: number): DagRun {
-  const clock = Math.max(0, Math.min(clockMs, LOOP_MS))
+  const clock = Math.max(0, Math.min(clockMs, RUN_END_MS))
   const nodes: DagNode[] = NODE_SPECS.map((spec) => {
     let state: DagState = "pending"
     let activity: string | undefined
@@ -33,7 +33,7 @@ export function runAt(clockMs: number): DagRun {
   }
 }
 
-export const FINAL_RUN: DagRun = runAt(LOOP_MS)
+export const FINAL_RUN: DagRun = runAt(RUN_END_MS)
 
 /** Index of the last timeline event at or before `clockMs`; -1 before the first. */
 export function eventIndexAt(clockMs: number): number {

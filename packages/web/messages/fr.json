@@ -202,7 +202,8 @@
       "done": "terminé",
       "running": "en cours",
       "fit": "Ajuster le graphe",
-      "center": "Centrer la vague active"
+      "center": "Centrer la vague active",
+      "replay": "Rejouer"
     }
   },
   "docs": {

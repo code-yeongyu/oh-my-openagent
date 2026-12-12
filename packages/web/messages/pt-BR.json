@@ -202,7 +202,8 @@
       "done": "concluído",
       "running": "em execução",
       "fit": "Ajustar grafo",
-      "center": "Centralizar onda ativa"
+      "center": "Centralizar onda ativa",
+      "replay": "Reproduzir de novo"
     }
   },
   "docs": {

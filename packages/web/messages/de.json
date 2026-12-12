@@ -202,7 +202,8 @@
       "done": "fertig",
       "running": "läuft",
       "fit": "Graph einpassen",
-      "center": "Aktive Welle zentrieren"
+      "center": "Aktive Welle zentrieren",
+      "replay": "Erneut abspielen"
     }
   },
   "docs": {

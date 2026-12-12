@@ -202,7 +202,8 @@
       "done": "done",
       "running": "running",
       "fit": "Fit graph",
-      "center": "Center active wave"
+      "center": "Center active wave",
+      "replay": "Replay"
     }
   },
   "docs": {

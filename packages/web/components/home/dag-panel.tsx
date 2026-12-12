@@ -22,6 +22,7 @@ export async function DagPanel({
       variant={variant}
       testId={testId}
       regionLabel={t("dag.region")}
+      replayLabel={t("dag.replay")}
       frame={{
         windowTitle: t("dag.windowTitle"),
         threads: t("dag.threads"),
