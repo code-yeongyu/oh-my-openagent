@@ -26,7 +26,7 @@ Source ids: `codex`, `claude`, `senpi`, `oh-my-pi`, `gajae-code`, `opencode`, `o
 | Kilo CLI (`kilo-cli`) / Hermes / Goose / Crush / Zed | Known SQLite roots are probed cheaply; unsupported schemas return empty | pass `--root` |
 | Kiro | `~/.kiro/sessions/cli/*.json` plus paired `*.jsonl` prompt events | pass `--root` |
 | agy (Antigravity CLI) | `~/.gemini/antigravity-cli/conversation_summaries.db` + `brain/<id>/.system_generated/logs/transcript_full.jsonl` (see `agy.md`) | pass `root` |
-| omo-harness threads | `$OMO_HARNESS_STATE`, `~/.local/state/omo-harness/threads/<id>/` (see `omo-harness.md`) | pass `root` |
+| omo-harness threads (fap-drivers skill) | `$FAP_DRIVERS_STATE`, `$OMO_HARNESS_STATE`, `~/.local/state/fap-drivers/threads/<id>/`, `~/.local/state/omo-harness/threads/<id>/` (see `omo-harness.md`) | pass `root` |
 | Aside (browser agent) | `~/.aside/u/*/sessions/<date>_<id>/messages.jsonl`, joined with the per-user `state.db` `sessions` table (title, parent_id, cwd, model, timestamps). `~/.aside/u/*/agents/*/sessions/` is a hardlink mirror of `sessions/` and is intentionally not scanned | pass `--root` |
 
 ## Excluded usage-only sources
