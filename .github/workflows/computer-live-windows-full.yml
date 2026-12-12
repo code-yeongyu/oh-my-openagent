@@ -6,6 +6,9 @@ name: Computer live Windows full
 # crates/omo-computer-backend-win32/probes/hosted-windows-live.tsv and prints which tier would carry each leg.
 # Running the legs' scenarios (and the owned Windows guest for legs the hosted runner cannot carry) is part 2: it
 # lands with the Windows driver, so until then the row stays open (probes/hosted-windows-live.md).
+# `lease` measures the four questions the foreground lease depends on (foreground-acquire, ll-hooks, capture-exclusion,
+# virtual-desktop) on windows-latest and windows-11-arm; `lease-ledger` turns them into
+# crates/omo-computer-backend-win32/probes/hosted-windows-lease.tsv (probes/hosted-windows-lease.md).
 on:
   pull_request:
     paths:
@@ -14,7 +17,14 @@ on:
       - "script/qa/computer/probes/hosted-windows-live.ps1"
       - "script/qa/computer/probes/hosted-windows-live/**"
       - "script/qa/computer/pool/windows-full*.ts"
+      - "script/qa/computer/pool/windows-lease*.ts"
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "all runs every job; lease runs only the lease legs and their ledger"
+        type: choice
+        options: [all, lease]
+        default: all
 
 permissions:
   contents: read
@@ -32,7 +42,7 @@ jobs:
   host:
     name: computer live windows-full (host)
     # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.scope != 'lease'
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
@@ -102,7 +112,7 @@ jobs:
   session:
     name: computer live windows-full (session)
     # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && inputs.scope != 'lease'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -152,6 +162,112 @@ jobs:
           JOB_SUMMARY_NEXT: Open the windows-full-facts-session and windows-full-facts-lock artifacts.
         run: |
           GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  lease:
+    name: computer live windows lease (${{ matrix.runner }})
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Interactive-desktop smoke
+        shell: powershell
+        run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
+
+      # Same contract as the host job: an errored leg records its error as its fact and the step stays green.
+      # virtual-desktop runs last because it adds and removes a desktop.
+      - name: Lease legs
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\hwl" | Out-Null
+          $out = "$env:RUNNER_TEMP\hwl\lease-${{ matrix.runner }}.jsonl"
+          foreach ($leg in @('foreground-acquire', 'll-hooks', 'capture-exclusion', 'virtual-desktop')) {
+            foreach ($run in 1, 2) {
+              & $env:PROBE -Leg $leg -Run $run -Runner '${{ matrix.runner }}' -Out $out
+              if ($LASTEXITCODE -ne 0) { throw "leg $leg run $run could not write its fact (exit $LASTEXITCODE)" }
+            }
+          }
+
+      - name: Upload facts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-lease-facts-${{ matrix.runner }}
+          path: ${{ runner.temp }}/hwl/lease-${{ matrix.runner }}.jsonl
+          if-no-files-found: warn
+
+  lease-ledger:
+    name: computer live windows lease (ledger)
+    needs: [lease]
+    if: always() && needs.lease.result != 'skipped'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: windows-lease-facts-*
+          path: ${{ runner.temp }}/facts
+          merge-multiple: true
+
+      - name: Ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/windows-lease"
+          mkdir -p "$out"
+          bun script/qa/computer/pool/windows-full.ts --lease-ledger "${RUNNER_TEMP}/facts/lease-windows-latest.jsonl" "${RUNNER_TEMP}/facts/lease-windows-11-arm.jsonl" \
+            --out "$out/hosted-windows-lease.tsv"
+          bun script/qa/computer/pool/windows-full.ts --lease-validate "$out/hosted-windows-lease.tsv"
+
+      - name: Upload ledger
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-lease-ledger
+          path: ${{ runner.temp }}/windows-lease
+          if-no-files-found: warn
+
+      - name: Compare with the committed ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun script/qa/computer/pool/windows-full.ts --lease-compare crates/omo-computer-backend-win32/probes/hosted-windows-lease.tsv "${RUNNER_TEMP}/windows-lease/hosted-windows-lease.tsv"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Computer live Windows lease - ledger
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Builds and validates hosted-windows-lease.tsv (one row per lease leg and hosted runner) from the lease facts.
+            - Fails when a verdict differs from the committed ledger; the ledger artifact is uploaded first.
+          JOB_SUMMARY_NEXT: Open the windows-lease-ledger artifact.
+        run: |
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+          if test -f "${RUNNER_TEMP}/windows-lease/hosted-windows-lease.tsv"; then
+            { echo; echo '| leg | runner | verdict |'; echo '|---|---|---|'; awk -F'\t' 'NR>1{print "| "$2" | "$3" | "$4" |"}' "${RUNNER_TEMP}/windows-lease/hosted-windows-lease.tsv"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   ledger:
     name: computer live windows-full (ledger and plan)

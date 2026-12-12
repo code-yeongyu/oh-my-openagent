@@ -20,26 +20,26 @@ const TARGET_DPI = 144
 /** DPI_AWARENESS_PER_MONITOR_AWARE from GetAwarenessFromDpiAwarenessContext. */
 const PER_MONITOR_AWARE = 2
 
-const field = (o: unknown, k: string): unknown =>
+export const field = (o: unknown, k: string): unknown =>
   typeof o === "object" && o !== null && !Array.isArray(o)
     ? Object.entries(o).find(([key]) => key === k)?.[1]
     : undefined
-const num = (o: unknown, k: string): number | null => {
+export const num = (o: unknown, k: string): number | null => {
   const v = field(o, k)
   return typeof v === "number" && Number.isFinite(v) ? v : null
 }
-const str = (o: unknown, k: string): string | null => {
+export const str = (o: unknown, k: string): string | null => {
   const v = field(o, k)
   return typeof v === "string" ? v : null
 }
-const yes = (o: unknown, k: string): boolean => field(o, k) === true
-const list = (o: unknown, k: string): readonly unknown[] => {
+export const yes = (o: unknown, k: string): boolean => field(o, k) === true
+export const list = (o: unknown, k: string): readonly unknown[] => {
   const v = field(o, k)
   return Array.isArray(v) ? v : []
 }
 
-const reading = (verdict: Verdict, evidence: string): Reading => ({ verdict, evidence })
-const errored = (f: Facts): Reading | null => {
+export const reading = (verdict: Verdict, evidence: string): Reading => ({ verdict, evidence })
+export const errored = (f: Facts): Reading | null => {
   const e = str(f, "error")
   return e ? reading("UNMEASURED", `leg errored: ${e}`) : null
 }
