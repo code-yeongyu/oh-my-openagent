@@ -48,9 +48,12 @@ export function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, opt
     if (signal.aborted) return Promise.resolve(stopped())
     const reading = read()
     reading.catch(() => undefined)
-    return Promise.race([
-      reading,
-      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
-    ])
+    // The caller's signal can outlive many calls: each call's listener leaves it once the call is answered.
+    let onAbort!: () => void
+    const cancelled = new Promise<T>((resolve) => {
+      onAbort = () => resolve(stopped())
+      signal.addEventListener("abort", onAbort, { once: true })
+    })
+    return Promise.race([reading, cancelled]).finally(() => signal.removeEventListener("abort", onAbort))
   }
 }
