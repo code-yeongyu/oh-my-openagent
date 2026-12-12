@@ -2,7 +2,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import path from "node:path"
 import { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
-import type { AllowlistEntry, ScanItem, ScanVerdict } from "./no-raw-tls-client"
+import type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
+import { evaluateBundlePins } from "./no-raw-tls-client-bundle-pins"
 
 export { findRawTlsClients, normalizeCallText } from "./no-raw-tls-client"
 export type { AllowlistEntry, RawTlsHit, ScanItem, ScanVerdict } from "./no-raw-tls-client"
@@ -24,22 +25,35 @@ function repoRootFrom(start: string): string {
 export const WORKSPACE_ROOT = repoRootFrom(import.meta.dir)
 
 export function evaluateShippedSource(scan: ScanItem[], allowlist: AllowlistEntry[]): ScanVerdict {
-  const offenders: string[] = []
+  const offenders: string[] = [],
+    stale: string[] = []
   const matched = new Map<AllowlistEntry, number>(allowlist.map((entry) => [entry, 0] as const))
   const calls = new Map(allowlist.map((entry) => [entry, normalizeCallText(entry.call)] as const))
   const scannedPaths = new Set(scan.map((item) => item.path))
-  for (const item of scan) {
+  const bundles = new Set(allowlist.flatMap((entry) => entry.bundles ?? []))
+  const kinds = new Map<AllowlistEntry, string>()
+  const pinnedBundleHits: [string, RawTlsHit[]][] = []
+  for (const item of [...scan].sort((a, b) => Number(bundles.has(a.path)) - Number(bundles.has(b.path)))) {
+    const unpinned: RawTlsHit[] = []
     for (const hit of findRawTlsClients(item.content, item.path)) {
       const entry = allowlist.find((candidate) => candidate.file === item.path && calls.get(candidate) === hit.text)
       if (entry) {
         matched.set(entry, (matched.get(entry) ?? 0) + 1)
-        continue
-      }
-      offenders.push(item.path + ":" + hit.line + "  " + hit.text)
+        kinds.set(entry, hit.id)
+      } else unpinned.push(hit)
     }
+    if (bundles.has(item.path)) pinnedBundleHits.push([item.path, unpinned])
+    else offenders.push(...unpinned.map((hit) => item.path + ":" + hit.line + "  " + hit.text))
   }
-  const stale: string[] = []
+  for (const [bundle, hits] of pinnedBundleHits) {
+    const verdict = evaluateBundlePins(bundle, hits, allowlist, kinds)
+    offenders.push(...verdict.offenders)
+    stale.push(...verdict.stale)
+  }
   for (const entry of allowlist) {
+    for (const bundle of entry.bundles ?? [])
+      if (!scannedPaths.has(bundle))
+        stale.push(bundle + ": listed by the entry for " + entry.file + " but no longer scanned")
     const seen = matched.get(entry) ?? 0
     if (!scannedPaths.has(entry.file)) {
       stale.push(entry.file + ": stale allowlist entry (no longer scanned)")

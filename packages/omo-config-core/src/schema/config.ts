@@ -4,6 +4,8 @@ import { OmoAgentsConfigSchema } from "./agent"
 import { OmoCategoriesConfigSchema } from "./category"
 import { OmoComputerSettingsLayerSchema, OmoComputerSettingsSchema } from "./computer"
 import { OmoGitMasterSettingsLayerSchema, OmoGitMasterSettingsSchema } from "./git-master"
+import { OmoKeywordDetectorSettingsSchema } from "./keyword-detector"
+import { OmoGithubCliReminderSettingsSchema } from "./github-cli-reminder"
 import { OmoHarnessIdSchema, type OmoHarnessId } from "./harness"
 import { OmoMemorySettingsLayerSchema, OmoMemorySettingsSchema } from "./memory"
 import { OmoModelCatalogLayerSchema, OmoModelCatalogSchema } from "./model-catalog"
@@ -17,6 +19,7 @@ import { OmoDeviceServiceSettingsLayerSchema, OmoDeviceServiceSettingsSchema } f
 import { OmoFormatOnMutationLayerSchema, OmoFormatOnMutationSchema } from "./format-on-mutation"
 import { OmoProvenanceSettingsSchema } from "./provenance"
 import { OmoSessionWakeSettingsSchema } from "./session-wake"
+import { OmoOperatorAlertsSettingsSchema } from "./operator-alerts"
 
 export type { OmoHarnessId }
 export { OmoHarnessIdSchema }
@@ -30,6 +33,12 @@ export const OmoOpenCodeHarnessConfigSchema = z.record(z.string(), z.unknown())
 export const OmoDisabledSkillsSchema = z.array(z.string())
 
 /**
+ * The only skills a run lists, whatever omo or another extension contributes (#15613). Every layer that sets it
+ * narrows the list (their intersection); `disabled_skills` still removes names from it.
+ */
+const OmoEnabledSkillsSchema = z.array(z.string())
+
+/**
  * Models no category, agent, model profile or task pin may run. An entry is `provider/model` or a
  * bare model id (any provider), `*` matches any run of characters, case-insensitively. Like
  * `disabled_skills`, every layer's list is unioned (`collectExcludedModels`).
@@ -40,6 +49,7 @@ export const OmoTypedHarnessConfigSchema = z
   .object({
     provenance: OmoProvenanceSettingsSchema.optional(),
     session_wake: OmoSessionWakeSettingsSchema.optional(),
+    operator_alerts: OmoOperatorAlertsSettingsSchema.optional(),
     formatOnMutation: OmoFormatOnMutationLayerSchema.optional(),
     categories: OmoCategoriesConfigSchema.optional(),
     agents: OmoAgentsConfigSchema.optional(),
@@ -56,6 +66,9 @@ export const OmoTypedHarnessConfigSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
+    keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
   })
   .strict()
@@ -64,6 +77,7 @@ export const OmoConfigProfileSchema = z
   .object({
     provenance: OmoProvenanceSettingsSchema.optional(),
     session_wake: OmoSessionWakeSettingsSchema.optional(),
+    operator_alerts: OmoOperatorAlertsSettingsSchema.optional(),
     formatOnMutation: OmoFormatOnMutationLayerSchema.optional(),
     categories: OmoCategoriesConfigSchema.optional(),
     agents: OmoAgentsConfigSchema.optional(),
@@ -80,6 +94,9 @@ export const OmoConfigProfileSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
+    keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -92,6 +109,7 @@ export const OmoConfigSchema = z
   .object({
     provenance: OmoProvenanceSettingsSchema.optional(),
     session_wake: OmoSessionWakeSettingsSchema.optional(),
+    operator_alerts: OmoOperatorAlertsSettingsSchema.optional(),
     formatOnMutation: OmoFormatOnMutationSchema.optional(),
     $schema: z.string().optional(),
     categories: OmoCategoriesConfigSchema.optional(),
@@ -109,6 +127,9 @@ export const OmoConfigSchema = z
     side_panel: OmoSidePanelSettingsSchema.optional(),
     computer: OmoComputerSettingsSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
+    keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),
@@ -124,6 +145,7 @@ export const OmoConfigLayerSchema = z
   .object({
     provenance: OmoProvenanceSettingsSchema.optional(),
     session_wake: OmoSessionWakeSettingsSchema.optional(),
+    operator_alerts: OmoOperatorAlertsSettingsSchema.optional(),
     formatOnMutation: OmoFormatOnMutationLayerSchema.optional(),
     $schema: z.string().optional(),
     categories: OmoCategoriesConfigSchema.optional(),
@@ -141,6 +163,9 @@ export const OmoConfigLayerSchema = z
     side_panel: OmoSidePanelSettingsLayerSchema.optional(),
     computer: OmoComputerSettingsLayerSchema.optional(),
     disabled_skills: OmoDisabledSkillsSchema.optional(),
+    enabled_skills: OmoEnabledSkillsSchema.optional(),
+    keyword_detector: OmoKeywordDetectorSettingsSchema.optional(),
+    github_cli_reminder: OmoGithubCliReminderSettingsSchema.optional(),
     exclude_models: OmoExcludedModelsSchema.optional(),
     "[opencode]": OmoOpenCodeHarnessConfigSchema.optional(),
     "[native]": OmoTypedHarnessConfigSchema.optional(),

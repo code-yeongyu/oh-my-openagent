@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { randomUUID } from "node:crypto"
-import { AdmissionBarrier, type AdmissionState } from "./admission-barrier"
+import type { AdmissionBarrier, AdmissionState } from "./admission-barrier"
 import type { RunRef } from "./ports"
 
 export type PauseParticipant = {
@@ -17,13 +17,31 @@ export type PauseParticipant = {
     readonly sequence: number
     readonly phase: "pre_grant" | "post_grant" | "parked"
   }
-  readonly state: "pending" | "held" | "resuming" | "resumed" | "held_by_user" | "restorable" | "lost"
+  // "owned_elsewhere": the Resume found another live host still holding the child; it stays paused
+  // there, is never ended as lost, and a later Resume retries it (#12349).
+  readonly state:
+    "pending" | "held" | "resuming" | "resumed" | "held_by_user" | "restorable" | "lost" | "owned_elsewhere"
   readonly ackSeq?: number
   readonly observedChildSeq?: number
   readonly resumeTurnId?: string
   // Why a participant left the run's custody without acknowledging the pause.
   readonly lostReason?: string
+  // The live host that held an owned_elsewhere participant at the last attempt.
+  readonly ownerPid?: number
   readonly at: string
+}
+
+type ResumeFailureNoticeKey = {
+  readonly pauseSeq: number
+  readonly resumeId: string
+}
+
+type ResumeFailureNotice = ResumeFailureNoticeKey & {
+  readonly text: string
+}
+
+function sameNoticeKey(first: ResumeFailureNoticeKey, second: ResumeFailureNoticeKey): boolean {
+  return first.pauseSeq === second.pauseSeq && first.resumeId === second.resumeId
 }
 
 export type PauseRegistryRecord = {
@@ -32,10 +50,12 @@ export type PauseRegistryRecord = {
   readonly phase: "propagating" | "applied" | "resuming" | "resumed"
   readonly barrier: AdmissionState
   readonly participants: Readonly<Record<string, PauseParticipant>>
+  readonly pendingResumeFailureNotices?: readonly ResumeFailureNotice[]
   readonly resume?: {
     readonly resumeId: string
     readonly childSeqCutoffs: Readonly<Record<string, number>>
     readonly installed?: true
+    readonly failureNoticed?: true
   }
 }
 
@@ -60,7 +80,10 @@ export class PauseRegistry {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
       throw error
     }
-    const record: PauseRegistryRecord = JSON.parse(text)
+    const persisted: PauseRegistryRecord & {
+      readonly pendingResumeFailureNotice?: ResumeFailureNotice
+    } = JSON.parse(text)
+    const { pendingResumeFailureNotice: legacyNotice, ...record } = persisted
     if (
       record.parentSessionId !== parentSessionId ||
       !Number.isSafeInteger(record.pauseSeq) ||
@@ -69,7 +92,8 @@ export class PauseRegistry {
       record.participants === null
     )
       throw new Error("invalid pause registry")
-    return record
+    if (legacyNotice === undefined || record.pendingResumeFailureNotices !== undefined) return record
+    return { ...record, pendingResumeFailureNotices: [legacyNotice] }
   }
 
   #write(record: PauseRegistryRecord): void {
@@ -91,6 +115,9 @@ export class PauseRegistry {
       phase: "propagating",
       barrier: { kind: "closed", pauseSeq },
       participants: Object.fromEntries(participants.map((participant) => [participant.key, participant])),
+      ...(prior?.pendingResumeFailureNotices === undefined
+        ? {}
+        : { pendingResumeFailureNotices: prior.pendingResumeFailureNotices }),
     }
     this.#write(record)
     return record
@@ -178,6 +205,36 @@ export class PauseRegistry {
     if (record.pauseSeq !== pauseSeq || record.resume?.resumeId !== resumeId) return false
     this.#write({ ...record, resume: { ...record.resume, installed: true } })
     return true
+  }
+
+  queueResumeFailureNotice(parentSessionId: string, notice: ResumeFailureNotice): boolean {
+    const record = this.require(parentSessionId)
+    const pending = record.pendingResumeFailureNotices ?? []
+    if (
+      record.pauseSeq !== notice.pauseSeq ||
+      record.phase !== "resumed" ||
+      record.resume?.resumeId !== notice.resumeId ||
+      record.resume.failureNoticed ||
+      pending.some((entry) => sameNoticeKey(entry, notice))
+    )
+      return false
+    this.#write({ ...record, pendingResumeFailureNotices: [...pending, notice] })
+    return true
+  }
+
+  markResumeFailureNoticed(parentSessionId: string, key: ResumeFailureNoticeKey): void {
+    const { pendingResumeFailureNotices: pending, ...record } = this.require(parentSessionId)
+    if (pending === undefined) return
+    const remaining = pending.filter((notice) => !sameNoticeKey(notice, key))
+    if (remaining.length === pending.length) return
+    const resume = record.resume
+    this.#write({
+      ...record,
+      ...(remaining.length === 0 ? {} : { pendingResumeFailureNotices: remaining }),
+      ...(record.pauseSeq === key.pauseSeq && resume?.resumeId === key.resumeId
+        ? { resume: { ...resume, failureNoticed: true } }
+        : {}),
+    })
   }
 
   authorizeResume(parentSessionId: string, pauseSeq: number, resumeId: string) {

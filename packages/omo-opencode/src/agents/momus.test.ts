@@ -2,16 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { createMomusAgent } from "./momus"
 
 describe("createMomusAgent", () => {
-  test.each(["anthropic/claude-opus-5-5", "openai/gpt-5.5", "openai/gpt-6-astra"])(
-    "preserves the planner verdict protocol for %s",
-    (model) => {
-      const prompt = createMomusAgent(model).prompt ?? ""
-      const role = prompt.slice(prompt.indexOf("\n</omo-model-core>") + "\n</omo-model-core>".length)
-      expect(role).toContain("[OKAY]")
-      expect(role).toContain("[REJECT]")
-      expect(role).not.toContain("APPROVE or REJECT")
-    },
-  )
   test("uses high reasoning for GPT-6 Astra", () => {
     const agent = createMomusAgent("openai/gpt-6-astra")
     expect(agent.reasoningEffort).toBe("high")

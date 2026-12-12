@@ -69,6 +69,9 @@ export interface HeldItems {
  * whether it landed is decidable on any resume: a write landed iff its staged file is gone; a
  * delete landed iff its staged file exists (the working file was moved there, or a marker was
  * written when there was no file). `frontier` is the item doc's version the text was rendered at.
+ * `path` is the on-disk spelling the render landed at: after a delete landed, the file is gone,
+ * so a resume can no longer resolve that spelling from the tree, and staging must use the
+ * recorded one instead (#12158 item 2). Records an older build wrote carry no `path`.
  */
 export interface RenderRecord {
   readonly seq: number
@@ -76,6 +79,7 @@ export interface RenderRecord {
   readonly frontier: string
   readonly hash: string
   readonly text: string | null
+  readonly path?: string
 }
 
 export interface EngineState {
@@ -97,8 +101,11 @@ export interface EngineState {
   /** The entry the pull stopped at; cleared once a later pull verifies past it. */
   readonly paused: { readonly seq: number; readonly code: RefusalCode } | null
   readonly lastSyncedAt: number | null
-  /** Memories the last refusal-free cycle updated on this device. */
-  readonly updatedWhileOffline: number
+  /**
+   * The memories the catch-up after this device's latest offline gap updated (engine.ts says what a gap is); null
+   * when the latest entries it received came in with no gap before them, or it has received none.
+   */
+  readonly updatedWhileOffline: number | null
   /** The device peer this journal was created under. */
   readonly peer: string | null
   /**
@@ -106,6 +113,8 @@ export interface EngineState {
    * an older build wrote. The account feed carries every space, so a cursor is only valid in its own.
    */
   readonly space: string | null
+  /** The account whose chain this journal synced (#14481); null in a journal an older build wrote. */
+  readonly account: string | null
 }
 
 const EMPTY_STATE: EngineState = {
@@ -118,10 +127,20 @@ const EMPTY_STATE: EngineState = {
   cycle: null,
   paused: null,
   lastSyncedAt: null,
-  updatedWhileOffline: 0,
+  updatedWhileOffline: null,
   peer: null,
   space: null,
+  account: null,
 }
+
+/**
+ * Written beside the state since the offline count means what engine.ts says (#14121): an older build wrote
+ * `updatedWhileOffline` after every catch-up, so a state without this version holds a count that is not an offline
+ * count, and it is dropped the first time an upgraded engine reads it (#14150).
+ */
+const OFFLINE_COUNT_VERSION = 2
+
+type StoredState = Partial<EngineState> & { readonly offlineCountVersion?: number }
 
 export class SyncJournal {
   readonly dir: string
@@ -137,13 +156,45 @@ export class SyncJournal {
 
   async state(): Promise<EngineState> {
     // A state written by an older build lacks newer fields; they read as their empty value.
-    return { ...EMPTY_STATE, ...(await readJson(join(this.dir, "state.json"), EMPTY_STATE)) }
+    const { offlineCountVersion, ...stored } = await readJson<StoredState>(join(this.dir, "state.json"), EMPTY_STATE)
+    return {
+      ...EMPTY_STATE,
+      ...stored,
+      ...(offlineCountVersion === OFFLINE_COUNT_VERSION ? {} : { updatedWhileOffline: null }),
+    }
   }
 
   async updateState(patch: Partial<EngineState>): Promise<EngineState> {
     const next = { ...(await this.state()), ...patch }
-    await writeJson(join(this.dir, "state.json"), next)
+    await writeJson(join(this.dir, "state.json"), { ...next, offlineCountVersion: OFFLINE_COUNT_VERSION })
     return next
+  }
+
+  /**
+   * A journal names the device peer it was created under. One from another peer arrived with a
+   * copied repo: its pending ops are that device's to push, so it is retired, never resumed.
+   * A journal also names the space it syncs: the account feed carries every space, so its cursor,
+   * outbox and item docs mean nothing in another one. After the repository moves to a new space
+   * (#13720) the journal is retired, and the caller reloads the item store empty so the next capture
+   * adopts the whole working tree into the new space. Answers whether the store must be reloaded.
+   */
+  async claim(peer: string, space: string, legacySpace?: string, log?: (line: string) => void): Promise<boolean> {
+    const state = await this.state()
+    const owner = state.peer
+    const otherPeer = owner !== null && owner !== peer
+    const otherSpace = state.space !== null ? state.space !== space : owner !== null && legacySpace !== undefined
+    if (otherPeer) {
+      log?.(`sync: journal belongs to peer ${owner}, this device is ${peer}; retiring it`)
+      await this.retire()
+    } else if (otherSpace) {
+      log?.("sync: journal belongs to another memory space; retiring it and adopting the working tree")
+      await this.retire()
+    }
+    // The account stamp is the device's sign-in, not the retired journal's content: a fresh journal keeps it, or an
+    // offline restart would ask whose memory this is (#14491 review r9 Opus L1).
+    if (owner !== peer || state.space !== space || otherSpace)
+      await this.updateState({ peer, space, account: state.account })
+    return otherSpace && !otherPeer
   }
 
   /**

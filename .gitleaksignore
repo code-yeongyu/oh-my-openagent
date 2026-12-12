@@ -1,0 +1,62 @@
+# generic-api-key (#15576): `git diff origin/dev...HEAD | gitleaks stdin` flags lines of regenerated bundles. Fingerprints are
+# diff line numbers. `keyed=<name>===void 0` (remote-sdk.generated.js, service-auth.generated.js; removed and added line
+# of each) is a bundler-local name, not a credential. `defaultApiKey:"phc_..."` (omo-device-service.js, omo-wake.js;
+# removed and added line of each) is the PostHog project's public ingestion key that dev's bundles already ship.
+:generic-api-key:118
+:generic-api-key:119
+:generic-api-key:143
+:generic-api-key:144
+:generic-api-key:239
+:generic-api-key:242
+:generic-api-key:347
+:generic-api-key:349
+# gitleaks findings proven false, each suppressed by its exact fingerprint (commit:file:rule:line).
+# generic-api-key on minified generated bundles: the matched value is a local variable name followed by a strict
+# comparison with void 0, the minified form of a ternary in packages/omo-senpi/src/components/remote/sessions.ts
+# (the durable-id lookup of a session handle). Code, not a credential (#14937).
+eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:129
+eb9dbcd93d533f57a14f2560814fa54ce63dafb3:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:65
+# generic-api-key on the bundles #14984 regenerated on rebuilt train 14 (ce309ad339 was not regenerated, so these generated
+# lines first appear in #14984's regen commit): two are minified local variable names compared with the undefined value
+# (service-auth.generated.js line 134, omo-telemetry-otlp.js line 2; code, not credentials) and two are telemetry-core's
+# default PostHog key, the public ingestion key that dev's bundles already ship (omo.js, omo-feedback.js). None is a secret.
+# The first version of this comment quoted one of those minified expressions and matched the same rule:
+15c1e975de85836be2376c016199538474d748a9:.gitleaksignore:generic-api-key:25
+6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
+6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
+6b14e5977ed09703b33fff19e6635004d29a5dd8:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+# Train 14's bundle regeneration commits (963c8a6a14, fcb7fb27bd), flagged by a commit-range scan (origin/dev..HEAD) of
+# #14990 stacked on train 14; each proven false (generic-api-key on minified generated bundles): `keyed=<name>===void 0` is
+# the bundler-local name above; `defaultApiKey:"phc_..."` is the PostHog project's public ingestion key that dev ships in
+# its bundles and in src/components/telemetry/product-identity.ts; `e.isAttributeKey=e.sanitizeAttributes=void 0` is a
+# minified assignment in the OTLP bundle. Code and a public client key, not credentials (#14990).
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+963c8a6a14cad1531d91e81a1cc8965452f01aa2:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-native/bin/lib/service-auth.generated.js:generic-api-key:134
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo-telemetry-otlp.js:generic-api-key:2
+fcb7fb27bd3fa34853efd746b62097b6308a604f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+# generic-api-key in #14984's own bundle regenerations (b4904ca00a on dev + #14937, 224044fb8c on train 15's base): telemetry-core's
+# default PostHog key, the public ingestion key dev already ships (omo.js, omo-feedback.js), and one minified local variable
+# compared with the undefined value (remote-sdk.generated.js line 70). Code and a public client key, not credentials.
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo-feedback.js:generic-api-key:2
+b4904ca00ac80568910c87f4db8775f16332dfeb:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-senpi/plugin/extensions/omo.js:generic-api-key:2
+224044fb8c7879f573b4cd1da1239f7e6383b88f:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+# generic-api-key in #15737's first omo-ai/sdk bundle (f9b050b823), from a commit-range scan of train-car/15737: two are the
+# minified local variable compared with the undefined value (remote-sdk.generated.js line 70, omo-sdk.generated.js line
+# 1043), one is a minified read of a delivery's idempotency key (line 1047), and one is telemetry-core's default PostHog
+# key, the public ingestion key in src/components/telemetry/product-identity.ts that omo.js already ships (line 1011; same
+# value, compared by hash). Code and a public client key, not credentials.
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1011
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1043
+f9b050b8235e85a17f27e698a55e9b91d15d1a1e:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1047
+# generic-api-key in #15737's regeneration on train 17 (ace0a73bc0): the minified local variable compared with the
+# undefined value (remote-sdk.generated.js line 70) and telemetry-core's default PostHog key, the public ingestion key in
+# src/components/telemetry/product-identity.ts (omo-sdk.generated.js line 1014; same value, compared by hash). Code and a
+# public client key, not credentials.
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/remote-sdk.generated.js:generic-api-key:70
+ace0a73bc0d06429779436178f2a091d75e43cf9:packages/omo-native/bin/lib/omo-sdk.generated.js:generic-api-key:1014

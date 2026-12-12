@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { connectDeviceService } from "../src/index.ts"
 import type { LocalApiClient } from "../src/local-api/client.ts"
+import { LocalApiError } from "../src/local-api/errors.ts"
 import type { LocalEvent } from "../src/local-api/protocol.ts"
 import { defaultWorld } from "./local-api/conformance/world.ts"
 
@@ -197,4 +198,51 @@ describe("attach events", () => {
     expect(await attach.detached).toBe("listener_failed")
     expect(attach.failure()).toBe(boom)
   })
+})
+
+// omo#11999 item 1: the replay buffer a late listener reads is bounded; the newest events always replay.
+test("a listener added later replays at most the newest bound many events", async () => {
+  const script = scriptedClient()
+  const attach = await attachOver(script)
+  script.emit(script.snapshotEvent(1))
+  const total = 600
+  for (let i = 0; i < total; i++) script.emit(script.records(1, `m${i}`))
+  const seen: string[] = []
+  attach.onEvent((event) => {
+    if (event.kind === "records") seen.push(String((event.records as { text?: string }[])[0]?.text))
+  })
+  expect(seen.length).toBeLessThanOrEqual(512)
+  expect(seen[seen.length - 1]).toBe(`m${total - 1}`)
+})
+
+// #16582 F7: a detach the service refuses or does not answer still ends the attach locally; otherwise every
+// reattach on the same connection left one more event subscription behind.
+test("#given a connection whose detach times out #when three attaches detach #then the connection holds no attach subscription", async () => {
+  const script = scriptedClient()
+  let subscriptions = 0
+  const client: LocalApiClient = {
+    ...script.client,
+    request: (async (type: string) => {
+      if (type === "session.attach") return { attach: "a1" }
+      throw new LocalApiError("request_timeout", "session.detach timed out")
+    }) as LocalApiClient["request"],
+    onEvent: (listener) => {
+      subscriptions += 1
+      const stop = script.client.onEvent(listener)
+      return () => {
+        subscriptions -= 1
+        stop()
+      }
+    },
+  }
+  const service = await connectDeviceService({ version: "5.1.52", stateDir: "/unused", connect: async () => client })
+  const before = subscriptions
+  const ends: Promise<string>[] = []
+  for (let i = 0; i < 3; i++) {
+    const attach = await service.attach("dev-peer-1", "s1")
+    await expect(attach.detach()).rejects.toThrow("session.detach timed out")
+    ends.push(attach.detached)
+  }
+  expect(subscriptions).toBe(before)
+  expect(await Promise.all(ends)).toEqual(["detached", "detached", "detached"])
 })

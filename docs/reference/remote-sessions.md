@@ -13,22 +13,53 @@ remote operation's typed result as one JSON line (`packages/omo-native/remote-se
 
 ```bash
 omo remote status [--json]       # the device service's connection state
-omo remote devices [--json]      # the devices on this account
+omo remote devices [--json]      # the devices on this account, this device first
+omo remote endpoints [forget <agent-dir> [--force]] [--json]
+                                 # list this service's registered agent dirs, or withdraw one registration
 omo remote sessions [--device D] [--project P] [--state running|idle|ended] [--json]
 omo remote enable | disable [--json]   # set this device up and turn remote sessions on, or turn them off
 omo remote control [on|off]      # whether your other devices may view and command this device's sessions
 omo remote wake [on|off|default] # whether a message from your other devices may start a session here that is not running
+omo remote topic send <device> <topic> <json|-> [--json]   # send a JSON message to an application topic on a device
+omo remote topic watch <topic> [--after SEQ] [--count N] [--json]   # print this device's messages on a topic as they arrive
 omo remote bootstrap [--json]    # set up the device service for your sign-in (every omo start runs it)
 omo remote attach <session>      # open a session in the terminal UI, to watch and type
-omo remote open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
+omo remote open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
                 [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]] [--json]
                                  # start a session on another device; prints <device>/<session>
-omo remote send <session> <text> [--steer|--follow-up] [--no-wait] [--json]
+omo remote send <session> <text|-> [--steer|--follow-up] [--no-wait] [--json]
                                  # send a message and print the answer as it arrives
 omo remote model <session> <provider/id> [--json]   # switch the session's model
 omo remote interrupt <session> [--json]   # stop the session's running turn
-omo remote close <session> [--json]       # end the session on its device
+omo remote close <session> [--force] [--json]  # end the session on its device; --force also drops messages it has not read
 ```
+
+With `remote topic watch`, each subscriber reads independently from its own `--after` sequence
+(`afterSeq` in the SDK). omo keeps no subscriber state and neither counts nor limits subscribers.
+Save the last sequence yourself to resume; stopping one watch does not stop another.
+
+`open` requires `--project` to name the working folder on the target device. Without it the command reports
+`invalid_arguments` and does not create a session in the service's working directory.
+
+`send <session> -` reads the message from stdin, so its text never appears in the process list; an empty stdin is a usage error. `close` exits 0 only when it closed the session; a session its device no longer holds is a `not_found` error with a non-zero exit.
+
+`devices` lists this device first. With `--json`, every row has `id`, `name`, `platform`, `online`,
+`last_seen_ms` and `caps` (`attach`, `machine`, `control`), and `kind` when one is reported (this device's row has
+none when the account roster does not list it). Only this device's row has `self: true`; the other rows have no
+`self` key. When the device service reports this device, its row reads online only while that service is
+connected; with no device service, or one that does not report this device, the row is a local one (`id: "local"`,
+`kind: "local"`) that reads online. While the device service answers, `sessions --device D` for a device that is
+neither this device nor on the account fails with exit 2 and names it.
+
+`model` answers one of three outcomes, read from the session's state after the switch. Applied: the model is in
+effect (`model_switch: "applied"`, exit 0). Held until the session's next compaction, because its context fits the
+new model only after one: it keeps running on the old model, which the answer names (`model_switch:
+"after_compaction"`, `in_effect`, `pending`, exit 0); nothing more needs doing, and a thinking level asked with it
+(`provider/id:high`) was not sent. The switch has landed when `omo thread list --json` shows the session's `model` as
+the asked one; then set the level with the agent tool `thread_set_reasoning` (no `omo remote` verb sets a level yet).
+Not applied:
+the session answered and the switch is not in effect (`not_applied`, exit 1; repeating is safe). A state that cannot be read
+back is `idempotency_uncertain` (exit 1): read the session's model before repeating.
 
 `open` runs the new session in `MODE` (default: this device's own setting, else full-access), on the
 model and thinking level given (default: that device's own); a model that device cannot run opens
@@ -40,11 +71,33 @@ open). The agent tool `thread_create` takes the same options as `model`, `reason
 `permission_preset`, `worktree`, `prompt` and `delivery`; there `permission_preset` may only keep or
 narrow the calling session's own mode.
 
-The canonical session identity is the durable `thread.thread_id` that `open --json` returns. Pass it
-directly to `send`, `model`, `interrupt`, `close` or `attach`; the CLI finds its device in the account
-listing. All five also take `<device>/<session>`, with either the durable id or the listing key in the
-`SESSION` column; an explicit device skips the account listing, and a durable id that device has not
-listed yet (a session opened a moment ago) is located on that device.
+## Addresses
+
+Every session verb - `send`, `model`, `interrupt`, `close`, `attach` - takes one address, resolved by the one
+resolver the thread tools use (#14305), so the same text works everywhere:
+
+```text
+address   := bare | device "/" thread
+bare      := thread-id | session-id | alias | name | id-prefix
+thread    := bare                      (resolved among that device's sessions only)
+device    := device-id | "here" | device-name | device-id-prefix
+```
+
+- A thread id is the `thread` value `open --json` prints; it is the canonical identity of the session. A session id
+  is the listing key of the `SESSION` column. A name compares as thread names do (case and spacing folded). An id
+  prefix is 8+ hex characters naming one thread; a device-id prefix is 6+ characters.
+- A bare address searches the account's listing; `<device>/<thread>` searches that device's sessions only. A thread id
+  or a listing key that device does not list yet (a session opened a moment ago) is asked of the device itself, when
+  this device's service is 0.1.31 or later; an older service answers `host_unavailable` (`wake_unavailable`) and
+  sends nothing, so wait for the session to appear in `omo remote sessions`, or update OmO. A name, an alias or an id
+  prefix is always taken from the listing.
+- `here` names this device. `omo remote` commands the OTHER devices' sessions: a thread this device holds, by any form,
+  answers `not_found` and nothing is sent; reach it with `omo thread send <thread>`.
+- Failures are typed. `model`, `interrupt`, `close` and `attach` need the device online and refuse `device_offline`
+  without queueing. A device that missed this listing round answers `host_unavailable`, never an empty miss. An
+  ambiguous device, name or prefix, or a thread id two devices list, is `ambiguous_target`: nothing runs, and the
+  candidates are printed one per line (in `--json`, under `details.candidates`). `/session` and `device/` are usage
+  errors.
 
 `send`
 with `--steer` goes into the running turn, and `--no-wait` returns once the session took the message
@@ -56,12 +109,25 @@ for every stop, including a failed verification or install.
 
 ## Set up a device
 
-Remote sessions are **on by default**. The moment `omo login` completes, it switches them on for this device and
-prints one line:
+Remote sessions are **on by default**. When `omo login` completes, it turns them on for this device ([how to sign in from a terminal](./cli.md#omo-login-omo-logout-omo-whoami-omo-native)). What it prints
+depends on whether this device already runs the current device service.
+
+If it does, login switches remote sessions on right away and prints:
 
 ```text
 Remote is on for this device: other signed-in devices can reach it. Turn off: omo remote disable
 ```
+
+If it does not (a new device, or one still running an older service), login does not wait for the install. It starts
+`omo remote enable --after-login` in the background, exits, and prints:
+
+```text
+Remote is turning on for this device in the background. Check: omo remote status. Turn off: omo remote disable
+```
+
+The background enable installs the service and then switches remote sessions on. Check how far it got with
+`omo remote status`. To turn remote off, run `omo remote disable`, even while the background enable is still running:
+the enable sees the record and leaves remote off.
 
 Every omo start then keeps the device set up (`omo remote bootstrap`). `omo remote disable` turns remote sessions
 off and records that in `~/.omo/remote-sessions.json`, so neither `omo login` nor an omo start turns them on again;
@@ -82,8 +148,10 @@ again changes nothing that is already in place. Signed out, it stops before anyt
 `omo remote status` reads the result back. Besides the service's own state it shows this device's two units as the
 service manager reports them (the session host unit: running or not, enabled, and whether its host is pinned; the
 device service's unit; whether the device service's table names the session host for a cold wake) and the agent dir
-omo registers. The service has no read for registered agent dirs yet, so that line is the dir every omo start and
-`enable` register, not a confirmation from the service. With `--json` these are the `local` object next to the
+omo registers. That line is the dir every omo start and `enable` register; `omo remote endpoints --json`
+reads the service's actual registration list. `omo remote endpoints forget <agent-dir>` withdraws only a listed
+absolute directory, preserves its files, and requires `--force` for the caller's own agent dir. With `--json`,
+these commands return the SDK's `{kind, value}` or typed failure envelope. The status fields are the `local` object next to the
 service's `Status` fields:
 
 ```json
@@ -173,8 +241,8 @@ The text of one command is limited to 1,000,000 characters and 3,000,000 bytes o
 
 ## Install and update
 
-An interactive `omo` start (a TUI session started by the `omo` launcher) runs `omo remote bootstrap` in
-the background, once per process, in its own process with a 10-minute deadline
+An interactive `omo` start (a TUI session started by the `omo` launcher) runs the same bootstrap as
+`omo remote bootstrap`, through the internal `omo __device-service-bootstrap --json` entry, in the background, once per process, in its own process with a 10-minute deadline
 (`packages/omo-senpi/src/components/device-service/runner.ts`). It does not run under CI or in task
 children, and `device_service.enabled: false` in `omo.json` turns it off. When you are signed in, it
 connects to a running device service at the pinned version or newer; only when none runs, or the
@@ -194,9 +262,23 @@ release moved into place as a whole under `<state dir>/bin/<version>/`. A downlo
 fails verification is not installed and the command says so. The state dir is `~/.omo/device-service`
 (macOS and Linux) or `%LOCALAPPDATA%\OmO\device-service` (Windows).
 
+An omo never installs a device service older than one already on the device. Before it downloads
+anything, the install looks in `<state dir>/bin/` for a release newer than its own pin that still
+passes the same checks (the signature over `checksums.txt`, each file's sha256, `latest.json` naming
+that version and, on macOS, the binary's code signature). When it finds one, even a stopped one, it
+leaves it in place and stops with `newer_installed`: the bootstrap's stop state, and the
+`setup_failed` code `omo remote status --json` reports for a background setup
+(`packages/device-service-core/src/release/installed.ts`, `src/background-setup.ts`). Update omo to
+use that release. A newer directory that fails any check, such as an unsigned build, does not count.
+
+Older omo builds could leave a KeepAlive LaunchAgent `ai.omo.primary-host` that ran
+`omo host ensure` in a loop. Every bootstrap on macOS unloads it (`launchctl bootout`) and deletes
+`~/Library/LaunchAgents/ai.omo.primary-host.plist`, signed in or not; no other agent is touched
+(`packages/device-service-core/src/cold-wake/legacy-primary-host.ts`).
+
 ## Session host unit and cold wake
 
-`omo remote bootstrap` (every omo start) and `omo remote enable` install and start one fixed, always-on
+`omo remote bootstrap` (and the same bootstrap at every omo start) and `omo remote enable` install and start one fixed, always-on
 per-user unit that runs the omo session host next to the device service, and record it in the device service's
 service table as the only unit it may start for a cold wake: a message another device sends to a session that is
 not running (`packages/device-service-core/src/cold-wake/`).
@@ -205,11 +287,12 @@ not running (`packages/device-service-core/src/cold-wake/`).
 | --- | --- | --- |
 | Unit | systemd user unit `~/.config/systemd/user/omo-session-host.service`, enabled (`WantedBy=default.target`) | LaunchAgent `ai.omo.session-host`, `~/Library/LaunchAgents/ai.omo.session-host.plist` |
 | Runs | `<omo> daemon run --pinned` (an npm launcher script under the runtime that ran it), with `OMO_CODING_AGENT_DIR` set to the agent dir the bootstrap registers and `PATH` as it was at install | same |
-| Always on | `Restart=always`, `RestartSec=30`, `StartLimitIntervalSec=0`, `KillMode=process` | `RunAtLoad`, `KeepAlive`, `ThrottleInterval` 30, `AbandonProcessGroup` |
+| Runs when | `Type=oneshot`, `TimeoutStartSec=300` (a hung start ends as failed), `StartLimitIntervalSec=0`, `KillMode=process`: at login and on every start | `RunAtLoad`, `AbandonProcessGroup`: at load and on every `launchctl kickstart` |
 | Table entry | `OMO_RELAYD_SERVICES` entry `"omo": {"systemd_user": "omo-session-host.service", "senders": []}` in the drop-in `~/.config/systemd/user/omo-relay-daemon.service.d/50-omo-cold-wake.conf` | entry `"omo": {"launchd": "ai.omo.session-host", "senders": []}` in the device service's plist `EnvironmentVariables` |
 
-`omo daemon run` ensures the host, which detaches, and exits; the service manager runs it again after every
-exit, at most every 30 seconds, so a host that ended is started again and a running one is reused. Stopping or
+`omo daemon run` ensures the host, which detaches, and exits. The unit runs it once per start: at login, on
+every `omo remote bootstrap`, and on every cold wake (the device service starts the unit), so a host that ended is
+started again when it is needed and a running one is reused. Nothing re-runs it on a timer. Stopping or
 restarting the unit never ends the host or its sessions. `--pinned` makes the host it starts never idle-exit
 (see [`omo daemon`](omo-daemon.md)); a host another omo already started is reused as it is, and once it
 idles out the next run starts a pinned one.
@@ -222,7 +305,7 @@ command prints a notice instead. Nothing runs as root, and neither the unit's na
 configured.
 
 The device service's installer rewrites its macOS plist on every install and update, which drops the entry;
-the next `omo remote bootstrap` (every omo start) writes it back. The Linux drop-in survives an install.
+the next bootstrap (every omo start, or `omo remote bootstrap`) writes it back. The Linux drop-in survives an install.
 
 `omo remote disable` disables and removes the unit and the entry, and while remote sessions are off,
 `omo remote bootstrap` removes them again instead of installing them. Removing the unit also stops the host

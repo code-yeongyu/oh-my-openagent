@@ -1,11 +1,14 @@
 //! Contract root of the computer-use v3 module: method table, results, receipts, frames, refs, traits and tables.
 
+pub mod ax;
 pub mod backend;
 pub mod capabilities;
 pub mod doc;
 pub mod env;
 pub mod error;
+pub mod frame;
 pub mod hello;
+pub mod intervention;
 pub mod listing;
 pub mod methods;
 mod nullable;
@@ -18,6 +21,7 @@ pub mod results;
 pub mod schema;
 pub mod session_state;
 pub mod settings;
+pub mod settle_profile;
 pub mod untrusted;
 
 #[cfg(test)]

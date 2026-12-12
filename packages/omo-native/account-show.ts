@@ -1,5 +1,5 @@
-import { homedir } from "node:os"
 import type { AccountShowResult } from "../device-service-core/src/account-state.ts"
+import type { BackgroundSetup } from "../device-service-core/src/background-setup.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
@@ -7,13 +7,13 @@ import {
   type CredentialStore,
   CredentialStoreError,
   createCredentialStore,
-  credentialId,
   KeychainLockedError,
   SESSION_READ_WAIT,
   SecretServiceUnavailableError,
-} from "../omo-opencode/src/cli/service-auth/keystore"
-import { type Credentials, SignInError, serviceOrigin } from "../omo-opencode/src/cli/service-auth/protocol"
-import { readSignedOutMarker, signedOutMarkerPath } from "../omo-opencode/src/cli/service-auth/signed-out-marker"
+} from "../account-core/src/keystore"
+import { accountShow, type SyncState } from "../account-core/src/calls/show"
+import { SignInError, serviceOrigin } from "../account-core/src/protocol"
+import type { RecoveryClock } from "../account-core/src/recovery-clock"
 
 // `omo account show`, apart from the verbs that sign in, refresh or hand keys over: it reads the stored credential, the
 // signed-out marker and the sync pin, and nothing here reaches the account service (omo#13440).
@@ -38,44 +38,51 @@ export interface AccountShowDependencies {
   readonly store: CredentialStore
   readonly home?: string
   readonly pinDir: () => string
+  /** The device-service setup `omo login` left to the background (omo#15672); absent, none is reported. */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
+  /** Defaults to the OS recovery clock. An uncertain fence is expired when this clock cannot prove the attempt. */
+  readonly recoveryClock?: RecoveryClock
   readonly output: (line: string) => void
   readonly error: (line: string) => void
 }
-
-const deviceOf = (credentials: Credentials) => ({ id: credentials.device.id, name: credentials.device.name })
 
 const reply = (dependencies: AccountShowDependencies, value: unknown, code: number = ACCOUNT_EXIT.ok): number => {
   dependencies.output(JSON.stringify(value))
   return code
 }
 
-// A trust pin is written only after the device verified its membership, so a pin means this device
-// joined memory sync for that account.
-async function syncStateOf(pinDir: string, account: string): Promise<"joined" | "not_joined" | "corrupt_pin"> {
+// A trust pin is written only after the device verified its membership, so a pin means this device joined memory sync
+// for that account.
+async function syncStateOf(pinDir: string, account: string): Promise<SyncState> {
   const pin = await loadTrustAnchor(pinDir, account)
   if (pin.ok) return "joined"
   return pin.reason === "corrupt_pin" ? "corrupt_pin" : "not_joined"
 }
 
-const accountSignedOutMarker = (dependencies: Pick<AccountShowDependencies, "api" | "home">) =>
-  readSignedOutMarker(signedOutMarkerPath(dependencies.home ?? homedir(), credentialId(dependencies.api)))
-
 export async function showAccount(dependencies: AccountShowDependencies, flags: readonly string[]): Promise<number> {
-  const current = await dependencies.store.read()
   const accountAt = flags.indexOf("--account")
   const account = accountAt === -1 ? undefined : flags[accountAt + 1]
   if (accountAt !== -1 && (account === undefined || account === "")) {
     dependencies.error("omo account show: --account needs an account id")
     return ACCOUNT_EXIT.invalid
   }
-  const sync = account === undefined ? {} : { sync: await syncStateOf(dependencies.pinDir(), account) }
-  const marker = current === null ? await accountSignedOutMarker(dependencies) : null
-  return reply(
-    dependencies,
-    current === null
-      ? { signedIn: false, ...(marker === null ? {} : { signedOut: marker }), ...sync }
-      : { signedIn: true, device: deviceOf(current), refreshState: current.refreshState ?? "ok", ...sync },
+  const shown = await accountShow(
+    {
+      api: dependencies.api,
+      store: dependencies.store,
+      ...(dependencies.home === undefined ? {} : { home: dependencies.home }),
+      ...(dependencies.recoveryClock === undefined ? {} : { recoveryClock: dependencies.recoveryClock }),
+      syncState: (id) => syncStateOf(dependencies.pinDir(), id),
+    },
+    account === undefined ? {} : { account },
   )
+  if (shown.kind === "refused") {
+    dependencies.error("omo account show: --account needs an account id")
+    return ACCOUNT_EXIT.invalid
+  }
+  // A signed-in device also reports how its device service's background setup went (the setup record, when one exists).
+  const setup = shown.value.signedIn ? dependencies.deviceServiceSetup?.() : undefined
+  return reply(dependencies, setup === undefined ? shown.value : { ...shown.value, deviceServiceSetup: setup })
 }
 
 export function accountStoreFailure(dependencies: AccountShowDependencies, error: unknown): number {

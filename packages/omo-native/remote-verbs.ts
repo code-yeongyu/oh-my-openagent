@@ -10,8 +10,16 @@ export const VERBS = [
   "control",
   "wake",
   "bootstrap",
+  "topic",
   ...SESSION_VERBS,
 ] as const
+
+/**
+ * `omo remote enable --after-login`: the enable `omo login` starts in the background (omo#13722), not the user turning
+ * remote on, so a `omo remote disable` typed while it installs keeps remote off (#13724 review M1). Internal: not in
+ * the usage.
+ */
+export const AFTER_LOGIN_FLAG = "--after-login"
 
 /**
  * The verbs whose whole call path is the account read plus the local API (omo#13440): they open no network connection
@@ -29,6 +37,7 @@ export const LOCAL_ONLY_REMOTE_VERBS = [
   "model",
   "interrupt",
   "close",
+  "topic",
 ] as const satisfies readonly (typeof VERBS)[number][]
 
 /**
