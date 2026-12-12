@@ -170,7 +170,11 @@ test("both parent dispatch and direct child tagging require successful exact-sta
   for (const key of ["dispatch-provenance-safe-publish", "tag-prepared-source"]) {
     expect(jobs[key]?.needs).toContain("verify-exact-pinned-stamp")
     expect(jobs[key]?.if).toContain("needs.verify-exact-pinned-stamp.result == 'success'")
-    expect(jobs[key]?.if).toContain("inputs.source_sha == '' && needs.verify-exact-pinned-stamp.result == 'skipped'")
+    expect(jobs[key]?.if).toContain(
+      "inputs.lazycodex_only == true && needs.verify-exact-pinned-stamp.result == 'skipped'",
+    )
+    expect(jobs[key]?.if).toContain("inputs.emergency_prs != '' && needs.verify-exact-pinned-stamp.result == 'skipped'")
+    expect(jobs[key]?.if).not.toContain("inputs.source_sha == ''")
   }
   expect(jobs["verify-exact-pinned-stamp"]?.permissions).toEqual({ contents: "read" })
 })
