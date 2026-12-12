@@ -1943,6 +1943,18 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run build:omo-native
 
+      - name: Run built-runtime guard over the omo-native tree
+        if: needs.ci-mode.outputs.run_heavy == 'true'
+        # The guard's built-tree case fails when a staged omowright runtime
+        # is missing from KNOWN_BUILT_RUNTIMES (#12242): this job is the
+        # only CI path that runs build:omo-native, so it is the only place
+        # the omo-native copy can be probed and its contents scanned. This
+        # build stages no Codex or Senpi runtime, so the content guard is
+        # scoped to the omo-native tree it built (--built-root).
+        run: |
+          bun test script/no-raw-tls-client-built.test.ts
+          bun run check:tls-client --built-root=packages/omo-native/plugin
+
       - name: Verify omo-ai payload
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: node script/verify-omo-ai-payload.mjs
@@ -1968,6 +1980,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Builds the omo-native package.
+            - Runs the built-runtime guard over the tree where build:omo-native ran: the probe keeps every staged omowright runtime listed in KNOWN_BUILT_RUNTIMES, and check:tls-client scans the omo-native copies' contents for raw TLS clients (#12242).
             - Verifies the omo-ai tarball payload whitelist.
             - Runs `npm publish --dry-run` to confirm publishability without publishing.
           JOB_SUMMARY_NEXT: Inspect the failing build, payload verifier, or dry-run publish step.
