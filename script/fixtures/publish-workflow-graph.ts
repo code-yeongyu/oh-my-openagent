@@ -86,6 +86,7 @@ const RUNNER_ACTIONS = /^(?:actions\/(?:checkout|setup-node|download-artifact|up
 /** Every form publish.yml uses to write outside the runner. */
 const PUBLISH_FORMS: readonly RegExp[] = [
   /\b(?:npm|pnpm|bun|yarn)\s+(?:npm\s+)?publish\b/,
+  /\brelease_npm_publish\b/,
   /\bnpm\s+dist-tag\s+(?:add|rm)\b/,
   /\bgh\s+release\s+(?:create|upload|edit|delete)\b/,
   /\bgit\s+push\b/,
