@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { once } from "node:events"
-import { rmSync, writeFileSync } from "node:fs"
+import { rmSync, truncateSync, writeFileSync } from "node:fs"
 import { createConnection, createServer, type Server, type Socket } from "node:net"
 import { join } from "node:path"
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
@@ -334,6 +334,26 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     expect(terminal.frames.map((frame) => frame.type).sort()).toEqual(["get_protocol_info", "list_sessions"])
     expect(terminal.frames.some((frame) => "observe" in frame)).toBe(false)
     expect(host.frames.every((frame) => frame.type !== "list_sessions" || frame.observe === true)).toBe(true)
+  })
+
+  test("a terminal without bounded paging refuses a huge read without requesting all messages", async () => {
+    const dir = tempDir("thr-tui-")
+    const legacy = join(dir, "rpc.sock")
+    const tui = join(dir, "t-0123456789abcdef.sock")
+    const path = join(dir, "tui.jsonl")
+    writeFileSync(path, "")
+    truncateSync(path, 72 * 1024 * 1024)
+    await hostEndpoint(legacy)
+    const terminal = await tuiEndpoint(tui, { id: "dur-tui", path, name: "my-tui" })
+    const w = surfaceFor(legacy, [
+      { socket: tui, reachable: true, session_paths: [path], endpoint_kind: "tui", alive: true, reason: null },
+    ])
+    expect(await w.run("thread_read", { thread: "dur-tui", limit: 1, all_scope: true })).toMatchObject({
+      error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+    expect(terminal.frames.every((frame) => ["get_protocol_info", "list_sessions"].includes(String(frame.type)))).toBe(
+      true,
+    )
   })
 
   test("#given a terminal target #when thread_send runs #then it is queued for the terminal's own inbox and woken; thread_interrupt, thread_set_model and thread_set_reasoning answer unsupported as data; the terminal never receives prompt, steer, follow_up, open_session or any host-only command", async () => {

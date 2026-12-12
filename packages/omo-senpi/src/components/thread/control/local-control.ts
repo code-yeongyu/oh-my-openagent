@@ -1,3 +1,5 @@
+import { statSync } from "node:fs"
+import { WHOLE_TRANSCRIPT_MAX_BYTES } from "../reader"
 import { callMutation } from "../../call-budget/call-deadline"
 import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
@@ -32,6 +34,18 @@ export function createLocalControl(
 ): SessionControl {
   const port = sessionPort(options, session)
   const routing = routingId(session)
+  // get_messages serializes the whole context before any caller-side selection. Keep it only for
+  // small files and older endpoints. Recheck at read time, after any wait for the turn to settle.
+  const large = () =>
+    session.sessionPath !== undefined &&
+    (statSync(session.sessionPath, { throwIfNoEntry: false })?.size ?? 0) > WHOLE_TRANSCRIPT_MAX_BYTES
+  const tooLarge = () =>
+    refuse(
+      "message_too_large",
+      "The transcript exceeds the bounded live read window.",
+      "Read the newest messages with limit: 1 on an updated host.",
+      { reason: "transcript_too_large" },
+    )
   return {
     thread_id: threadId,
     title,
@@ -72,7 +86,15 @@ export function createLocalControl(
         )
       }
     },
-    getMessages: () => port.getMessages(routing),
+    getMessages: () => {
+      if (large()) throw tooLarge()
+      return port.getMessages(routing)
+    },
+    readEntryPage: async (read) => {
+      if (!large()) return { kind: "unsupported" }
+      if (!port.readEntryPage) throw tooLarge()
+      return port.readEntryPage(routing, read)
+    },
     waitSettled: async (timeoutMs, signal) => {
       const { watchSession } = port
       if (watchSession === undefined)

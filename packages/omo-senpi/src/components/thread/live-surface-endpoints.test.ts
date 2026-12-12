@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { once } from "node:events"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, truncateSync, writeFileSync } from "node:fs"
 import { createConnection, createServer, type Server, type Socket } from "node:net"
 import { join } from "node:path"
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 import type { ThreadToolName, ThreadToolResult } from "./contracts"
 import { createLiveThreadSurface, HOST_ENDPOINTS_CACHE_TTL_MS, parseHostStatusAll, type HostEndpointReport } from "./live-surface"
 import { createGatewayStore } from "./gateway/store"
+import { retireThread } from "./retired"
 import { createThreadTools } from "./tools"
 import { testBudgetSignal } from "../../../../../test-support/test-deadline"
 import { shortTempDir } from "../../../test-support/short-tmp"
@@ -92,7 +93,7 @@ type World = {
   readonly run: (name: ThreadToolName, args: unknown) => Promise<ThreadToolResult>
 }
 
-function world(options: { readonly reports: () => readonly HostEndpointReport[] | undefined; readonly legacy: string; readonly shard: string; readonly now?: () => number; readonly callerWorkspaceRoot?: string }): World {
+function world(options: { readonly reports: () => readonly HostEndpointReport[] | undefined; readonly legacy: string; readonly shard: string; readonly now?: () => number; readonly callerWorkspaceRoot?: string; sessions?: string; warn?: (line: string) => void }): World {
   const dialed: string[] = []
   const statusCalls = { count: 0 }
   const surface = createLiveThreadSurface({} as never, {
@@ -106,7 +107,14 @@ function world(options: { readonly reports: () => readonly HostEndpointReport[] 
   // closed before its directory is removed: win32 cannot delete the open database
   const store = createGatewayStore({ agentDir: stateDirectory })
   cleanups.push(() => store.dispose())
-  const tools = createThreadTools({ host: surface, store, stateDirectory, callerSessionId: () => "caller", callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd() })
+  const { sessions } = options
+  const tools = createThreadTools({
+    host: surface, store, stateDirectory,
+    ...(sessions && { sessionsDirectory: () => sessions }),
+    onReadFailure: options.warn,
+    callerSessionId: () => "caller",
+    callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd(),
+  })
   let calls = 0
   return {
     legacy: options.legacy,
@@ -458,5 +466,169 @@ describe("host status --all parsing", () => {
     expect(parseHostStatusAll("")).toBeUndefined()
     expect(parseHostStatusAll(undefined)).toBeUndefined()
     expect(parseHostStatusAll(`${JSON.stringify({ action: "error", reason: "host_error" })}\n`)).toBeUndefined()
+  })
+})
+
+describe("local thread reads (#16630)", () => {
+  async function peer(answer: Answer, fields: Frame = {}, size = 0) {
+    const dir = tempDir("thr-read-")
+    const legacy = join(dir, "rpc.sock")
+    const sessions = join(dir, "sessions")
+    mkdirSync(sessions)
+    const path = join(sessions, "peer.jsonl")
+    writeSessionJsonl(path, "dur-peer", "small")
+    if (size) truncateSync(path, size)
+    const base = hostWith("dur-peer", "peer", path)
+    const { frames } = await endpoint(
+      legacy,
+      (frame) => {
+        if (frame.type === "list_sessions")
+          return {
+            data: {
+              sessions: [
+                {
+                  sessionId: "rpc-1",
+                  durableSessionId: "dur-peer",
+                  sessionPath: path,
+                  cwd: process.cwd(),
+                  status: "open",
+                  activity: "idle",
+                  ...fields,
+                },
+              ],
+            },
+          }
+        if (frame.type === "get_state") return base(frame)
+        return answer(frame)
+      },
+      { capabilities: ["session_row_hold", "attach_session"] },
+    )
+    const logs: string[] = []
+    const { run } = world({ legacy, shard: legacy, reports: () => [], sessions, warn: (line) => logs.push(line) })
+    return {
+      sessions,
+      logs,
+      frames,
+      run,
+      read: (args: Frame = {}) => run("thread_read", { thread: "dur-peer", limit: 1, ...args }),
+    }
+  }
+
+  test("a large live read asks its holder for one projected page without attaching", async () => {
+    const { read, frames } = await peer(
+      (frame) =>
+        frame.type === "read_extension_state"
+          ? {
+              data: {
+                kind: "ok",
+                messages: [{ role: "user", content: "latest" }],
+                truncated: false,
+                next_cursor: null,
+              },
+            }
+          : { success: false, error: "response_too_large" },
+      {},
+      72 * 1024 * 1024,
+    )
+    expect(await read()).toMatchObject({ kind: "ok", source: "live_host", items: [{ content: '"latest"' }] })
+    expect(frames.map((frame) => frame.type)).toEqual(["list_sessions", "read_extension_state", "get_state"])
+    expect(frames[1]).toMatchObject({ observe: true, sessionId: "rpc-1", data: { window: 1 } })
+  })
+
+  test("an active holder wins over a dormant copy of the same thread", async () => {
+    const dir = tempDir("thr-active-")
+    const legacy = join(dir, "rpc.sock")
+    const shard = join(dir, "i-0123456789abcdef.sock")
+    const path = join(dir, "session.jsonl")
+    const stale = await endpoint(legacy, () => ({
+      data: {
+        sessions: [
+          {
+            sessionId: "rpc-1",
+            durableSessionId: "dur-peer",
+            sessionPath: path,
+            cwd: process.cwd(),
+            status: "open",
+            dormant: true,
+          },
+        ],
+      },
+    }))
+    await endpoint(shard, hostWith("dur-peer", "peer", path))
+    const { run } = world({ legacy, shard, reports: () => [report(legacy, true), report(shard, true)] })
+    expect(await run("thread_list", { all_scope: true })).toMatchObject({
+      threads: [{ thread: "dur-peer", status: "live" }],
+    })
+    expect(await run("thread_read", { thread: "dur-peer", limit: 1 })).toMatchObject({
+      kind: "ok",
+      source: "live_host",
+    })
+    expect(stale.frames.every((frame) => frame.type === "list_sessions")).toBe(true)
+  })
+
+  test("an old host with a huge transcript never falls back to an unbounded read", async () => {
+    const { read, frames } = await peer(
+      () => ({ success: false, errorCode: "unknown_observable_request" }),
+      {},
+      72 * 1024 * 1024,
+    )
+    expect(await read()).toMatchObject({
+      kind: "error",
+      error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+    expect(await read({ limit: undefined, from_start: true })).toMatchObject({
+      kind: "error",
+      error: { code: "message_too_large" },
+    })
+    expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
+  })
+
+  test.each([
+    ["unknown_session", "host_unavailable", "unknown_session"],
+    ["session_busy_lifecycle", "overloaded", "session_busy_lifecycle"],
+    ["host_overloaded", "overloaded", "host_overloaded"],
+    ["response_too_large", "message_too_large", "transcript_too_large"],
+    ["request_timeout", "host_unavailable", "request_timeout"],
+    ["internal_error", "host_unavailable", "host_read_failed"],
+  ])("a host refusal %s is classified and logged without echoing its payload", async (errorCode, code, reason) => {
+    const { read, logs } = await peer(() => ({ success: false, errorCode, error: "private diagnostic" }))
+    const result = await read()
+    expect(result).toMatchObject({ kind: "error", error: { code, details: { reason } } })
+    expect(JSON.stringify(result)).not.toContain("private diagnostic")
+    expect(logs.join(" ")).toContain("dur-peer")
+    expect(logs.join(" ")).toContain(reason)
+  })
+
+  test("forward reads of a parked large thread never load the whole file", async () => {
+    const { read } = await peer(() => ({}), { dormant: true }, 72 * 1024 * 1024)
+    expect(await read({ from_start: true, limit: undefined })).toMatchObject({
+      error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+  })
+
+  test("a dormant row is resumable and reads its file without loading the session", async () => {
+    const { run, read, frames } = await peer(() => ({ success: false, error: "unknown_session" }), { dormant: true })
+    expect(await run("thread_list", { all_scope: true })).toMatchObject({
+      threads: [{ thread: "dur-peer", status: "resumable", state: "inactive", liveness: { kind: "not_running" } }],
+    })
+    expect(await read()).toMatchObject({ kind: "ok", source: "session_jsonl", state: "inactive" })
+    expect(frames.every((frame) => frame.type === "list_sessions")).toBe(true)
+  })
+
+  test("an unreadable host reply is a classified failure with no host payload in the log", async () => {
+    const { read, logs } = await peer(() => ({ data: { private: "not a transcript" } }))
+    expect(await read()).toMatchObject({ error: { code: "host_unavailable", details: { reason: "host_read_failed" } } })
+    expect(logs).toEqual(['thread_read "dur-peer" host_read_failed'])
+  })
+
+  test("a retirement mark wins over a stale open row on list and read", async () => {
+    const { run, sessions, read, frames } = await peer(() => ({ success: false, error: "unknown_session" }))
+    retireThread(sessions, "dur-peer", { retired_at: Date.now() })
+    expect(await read()).toMatchObject({
+      kind: "error",
+      error: { code: "target_retired", details: { reason: "target_retired" } },
+    })
+    expect(await run("thread_list", { all_scope: true })).toMatchObject({ threads: [] })
+    expect(frames.every((frame) => frame.type === "list_sessions")).toBe(true)
   })
 })

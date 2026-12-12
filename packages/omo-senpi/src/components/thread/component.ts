@@ -10,6 +10,7 @@ import { loadSenpiOmoConfig } from "../config-resolution"
 import { returnedAtClose, settleGracefulClose } from "./gateway/graceful-close-returns"
 import { SESSION_CONTROL_DELIVERY_TYPE } from "./gateway/constants"
 import { loadProvenanceWorkspaces } from "./gateway/provenance-config"
+import { registerLocalRead } from "./local-read-rpc"
 import { registerCreateReceivers } from "./create-receivers"
 import { registerOpenedBy } from "./opened-by"
 import { answerLedgerRequest, THREAD_LEDGER_RPC } from "./ledger-change"
@@ -341,6 +342,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         },
         log: (line) => ctx.logger.warn(line),
       })
+      const logRead = (line: string, cause?: unknown) => ctx.logger.warn(line, cause)
+      registerLocalRead(pi, logRead)
       pi.rpc?.handle?.(THREAD_LEDGER_RPC, async (data) => await answerLedgerRequest(store, data))
       // Every store open retries an unreadable legacy mailbox, and an idle store reopens its worker on
       // the next call, so the same failure would repeat each time: it is reported once per session.
@@ -407,6 +410,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         pi,
         {
           host,
+          onReadFailure: logRead,
           // The resume control loads from the thread client sidecar on first use, like the socket client it drives.
           loadResume: async () => (await import("#omo-thread-client-runtime")).resumeAddress,
           installedEngineVersion: async () =>

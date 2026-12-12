@@ -1,3 +1,8 @@
+import { staleEntryCursor } from "./paged-reader"
+import { LOCAL_PAGE } from "./local-read-rpc"
+import { localReadFailure } from "./local-read"
+import { refuseWith } from "./control/port"
+export { answerLocalPage, localReadFailure } from "./local-read"
 import { callSignal, commandWaitMs, dispatchCall, preparesMutation } from "../call-budget/call-deadline"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
@@ -65,6 +70,8 @@ function dataRecord(frame: RpcFrame, command: unknown): Record<string, unknown> 
   ) {
     throw new Error(`thinking_level_unsupported:${frame.error}`)
   }
+  if (command === "get_messages" && (!frame.success || !record(frame.data) || !Array.isArray(frame.data.messages)))
+    throw refuseWith(localReadFailure(frame.errorCode ?? frame.error).error)
   if (frame.success === false && frame.error === "unsupported") throw new Error(`unsupported:${String(command)}`)
   // An engine from before senpi's archived flag answers set_session_archived as a command it does not know.
   if (
@@ -165,7 +172,8 @@ export async function requestFrame(
   options: RequestOptions,
 ): Promise<RpcFrame> {
   const reads =
-    typeof command.type === "string" && (command.type.startsWith("get_") || command.type === "list_sessions")
+    typeof command.type === "string" &&
+    (command.type.startsWith("get_") || command.type === "list_sessions" || command.type === "read_extension_state")
   const caller = callSignal()
   const cut = new AbortController()
   const onAbort = () => cut.abort()
@@ -893,9 +901,15 @@ export function createLiveThreadSurface(
     // absence (omo#15357: a shard-only agent dir under a key root without the host's record).
     if (request.offline !== true && listed.every((endpoint) => endpoint.failure !== undefined))
       throw (listed.find((endpoint) => endpoint.host.reason === "identity_unproven") ?? listed[0])?.failure
+    // A parked host row may outlive a takeover by a terminal. Route and list only the active holder.
+    const sessions = listed.flatMap((endpoint) => endpoint.sessions)
+    const active = new Set(sessions.filter((row) => !row.dormant).map((row) => row.durableSessionId ?? row.sessionId))
+    const visible = (row: ThreadHostSession) => !row.dormant || !active.has(row.durableSessionId ?? row.sessionId)
     return {
-      sessions: listed.flatMap((endpoint) => endpoint.sessions),
-      hosts: listed.map((endpoint) => endpoint.host),
+      sessions: sessions.filter(visible),
+      hosts: listed.map(({ host, sessions }) =>
+        sessions.every(visible) ? host : { ...host, list_sessions: { sessions: sessions.filter(visible) } },
+      ),
       disk: listed.flatMap((endpoint) => endpoint.disk),
     }
   }
@@ -904,6 +918,33 @@ export function createLiveThreadSurface(
     socket: string | undefined,
     send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
+    readEntryPage: async (sessionId, read) => {
+      const path = socket ?? legacy
+      if (kindOf(path) === "tui" && !(await learnTuiCommands(path)).has("read_extension_state"))
+        return localReadFailure("transcript_too_large")
+      const frame = await callFrame(path, "read_extension_state", {
+        sessionId,
+        name: LOCAL_PAGE,
+        data: read,
+        observe: true,
+      })
+      if (!frame.success) return localReadFailure(frame.errorCode ?? frame.error)
+      const page = frame.data
+      if (!record(page)) return localReadFailure("invalid_response")
+      if (page.kind === "error" && record(page.error)) {
+        const details = page.error.details
+        if (page.error.code === "cursor_stale") return staleEntryCursor()
+        return localReadFailure(record(details) ? details.reason : undefined)
+      }
+      if (
+        page.kind !== "ok" ||
+        !Array.isArray(page.messages) ||
+        typeof page.truncated !== "boolean" ||
+        !(typeof page.next_cursor === "string" || page.next_cursor === null)
+      )
+        return localReadFailure("invalid_response")
+      return { kind: "ok", messages: page.messages, truncated: page.truncated, next_cursor: page.next_cursor }
+    },
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),

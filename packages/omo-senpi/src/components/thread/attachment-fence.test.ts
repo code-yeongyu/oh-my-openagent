@@ -42,6 +42,7 @@ const HOST_EXEMPT_READS = [
   "get_state",
   "get_messages",
   "get_entries",
+  "read_extension_state",
   "get_tree",
   "get_fork_messages",
   "get_last_assistant_text",

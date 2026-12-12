@@ -19,7 +19,7 @@
  * once it holds the window, so its cost follows the window and never the file
  * (a seat transcript reaches hundreds of MB, #14418). Tail windows scan at most
  * 1 MiB, chosen before opening the file; status only stats it. Recovery cursors scan forward one bounded window per call. Legacy forward pages
- * retain the whole-file loader. Entries are encoded until the byte budget is spent, and the caller
+ * retain the whole-file loader only for small files. Entries are encoded until the byte budget is spent, and the caller
  * receives ONE payload plus an opaque cursor. Nothing streams into the caller.
  *
  * Failures are data (authoring rules R6/R7): every error branch is
@@ -49,6 +49,9 @@ import { fileRevision, parseLine, readFileWindow, readRange, readRecoveryPage } 
 import { takeWithinBudget } from "./read-budget"
 
 export { decodeTranscriptCursor }
+
+// Leave headroom for projection, JSON encoding and the host's 64 MiB outgoing frame queue.
+export const WHOLE_TRANSCRIPT_MAX_BYTES = 8 * THREAD_READ_MAX_BYTES
 
 /** The default tail window (60) and the hard ceiling on a tail request (200); a larger `tail_items` is invalid_arguments. */
 export { THREAD_TAIL_DEFAULT_ITEMS, THREAD_TAIL_MAX_ITEMS }
@@ -153,9 +156,10 @@ type LoadedSource = {
  * A line that is not a JSON object is skipped and counted rather than aborting
  * the read, mirroring the host's loader.
  */
-function loadJsonlFile(path: string): LoadedSource | "missing" {
+function loadJsonlFile(path: string): LoadedSource | "missing" | "too_large" {
   let descriptor: number | undefined
   try {
+    if (statSync(path).size > WHOLE_TRANSCRIPT_MAX_BYTES) return "too_large"
     descriptor = openSync(path, "r")
   } catch {
     return "missing"
@@ -172,9 +176,12 @@ function loadJsonlFile(path: string): LoadedSource | "missing" {
       else if (entry !== "blank") entries.push(entry)
     }
 
+    let bytes = 0
     while (true) {
       const bytesRead = readSync(descriptor, buffer, 0, buffer.length, null)
       if (bytesRead === 0) break
+      bytes += bytesRead
+      if (bytes > WHOLE_TRANSCRIPT_MAX_BYTES) return "too_large"
       pending += decoder.write(buffer.subarray(0, bytesRead))
       let lineStart = 0
       let newlineIndex = pending.indexOf("\n", lineStart)
@@ -514,6 +521,16 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
     sourceIncomplete = source.live_host_present !== true
     const file = loadJsonlFile(source.path)
     if (file === "missing") return missing(source.path)
+    if (file === "too_large")
+      return {
+        kind: "error",
+        error: threadToolFailure(
+          "message_too_large",
+          "This transcript is too large for a whole-file forward read.",
+          "Read the latest messages with a limit and no cursor.",
+          { reason: "transcript_too_large" },
+        ),
+      }
     loaded = file
   }
 
