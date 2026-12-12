@@ -16,12 +16,15 @@ const SKIPPED_DIRECTORY_NAMES = new Set([".git", "node_modules"])
 const EXPECTED_BOOTSTRAP_COMMAND = 'node "${PLUGIN_ROOT}/components/bootstrap/dist/cli.js" hook session-start'
 const EXPECTED_BOOTSTRAP_COMMAND_WINDOWS =
   'powershell -NoProfile -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\bootstrap.ps1"'
-// `if 1==1` keeps the line from beginning with a quote: cmd /c then never strips the path's quotes, so a plugin root
-// named with & ( ) @ ^ (a profile folder like `R&D`) stays one quoted path (node-dispatch.windows.test.mjs runs it).
+// Codex takes commandWindows as one shell line and puts the plugin root into it as text. The root appears once, as the
+// quoted -File path: the host shell reads it as a literal and PowerShell receives it as one argument, never as command
+// text for a second shell (node-dispatch.windows.test.mjs runs roots named like `R&D`, `a^b`, `x(y)`). The target
+// is plugin-relative, resolved by node-dispatch.ps1 against its own location.
 const EXPECTED_NODE_DISPATCH_PREFIX =
-  'cmd /d /c if 1==1 "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.cmd" '
+  'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1" '
 const POSIX_NODE_COMMAND = /^node "\$\{PLUGIN_ROOT\}\/([^"]+)"(.*)$/
-const TOKEN_SHAPED_ARGUMENTS = /^( [\w.:-]+)*$/
+// One plain token each, never starting with `-` (PowerShell -File would bind it as a parameter name).
+const TOKEN_SHAPED_ARGUMENTS = /^( [\w.:][\w.:-]*)*$/
 
 async function pathExists(absolutePath) {
   try {
@@ -205,7 +208,7 @@ test("#given non-bootstrap aggregate hook manifests #when commandWindows entries
   assert.deepEqual(
     offenders,
     [],
-    `Non-bootstrap aggregate hooks must use node-dispatch.cmd on Windows:\n${offenders.join("\n")}`,
+    `Non-bootstrap aggregate hooks must use node-dispatch.ps1 on Windows:\n${offenders.join("\n")}`,
   )
 })
 
@@ -229,7 +232,7 @@ test("#given non-bootstrap aggregate hook manifests #when both platform commands
   assert.deepEqual(mismatches, [], "commandWindows must dispatch the target the POSIX command runs, with its arguments")
 })
 
-test("#given non-bootstrap aggregate hook manifests #when hook arguments are read #then each is one token node-dispatch.cmd forwards as written", async () => {
+test("#given non-bootstrap aggregate hook manifests #when hook arguments are read #then each is one token node-dispatch.ps1 forwards as written", async () => {
   // given
   const aggregateHooks = await readAggregateHookManifests()
 
@@ -247,7 +250,7 @@ test("#given non-bootstrap aggregate hook manifests #when hook arguments are rea
   assert.deepEqual(
     offenders,
     [],
-    "hook arguments must be single tokens: cmd /c breaks a commandWindows line that quotes one",
+    "hook arguments must be single plain tokens that do not start with -: node-dispatch.ps1 forwards them as written",
   )
 })
 

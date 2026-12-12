@@ -6,14 +6,15 @@ import test from "node:test"
 
 import { PROBE_ARGS, PROBE_INPUT, dispatch, windowsOnly } from "./node-dispatch-fixture.mjs"
 
-// How node-dispatch.cmd finds Node when NODE_REPL_NODE_PATH is not in the environment. Each case runs on an isolated
-// host: Program Files, LocalAppData and PATH hold no Node, so the runtime the case places can be reached only through
+// How node-dispatch.ps1 finds Node when NODE_REPL_NODE_PATH is not in the environment. Each case runs on an isolated
+// host: Program Files, LocalAppData and PATH (System32 and Windows PowerShell only) hold no Node, so the runtime the case places can be reached only through
 // the source under test, and the report names the executable that ran. The hook's working directory (a project)
 // holds node.exe, where.exe and findstr.exe decoys; every Node process appends its executable to a log through
 // NODE_OPTIONS, so a decoy that runs is named there.
 
 const SYSTEM_ROOT = process.env.SystemRoot ?? "C:\\Windows"
 const SYSTEM32 = join(SYSTEM_ROOT, "System32")
+const WINDOWS_POWERSHELL = join(SYSTEM32, "WindowsPowerShell", "v1.0")
 
 /** Places a copy of this test's node.exe at `path` (a hard link when the volume allows it). */
 async function placeNode(path) {
@@ -44,7 +45,7 @@ async function dispatchIsolated(prepare) {
         const base = {
           SystemRoot: SYSTEM_ROOT,
           ComSpec: process.env.ComSpec ?? join(SYSTEM32, "cmd.exe"),
-          PATH: SYSTEM32,
+          PATH: `${SYSTEM32};${WINDOWS_POWERSHELL}`,
           ProgramFiles: empty,
           LOCALAPPDATA: empty,
           USERPROFILE: empty,
