@@ -25,6 +25,7 @@ import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { narrowListing } from "../tools/list-narrowing"
+import { isHostTimeout } from "../tools/session-error"
 import { withEngineOutdated } from "../tools/engine-outdated"
 import { type ThreadCoreContext } from "./context"
 import { type LocatedThread } from "./located-types"
@@ -181,9 +182,25 @@ async function readLive(
       return { kind: "error", error: refusal }
     }
   }
-  const result =
-    (await pagedReadResult(control, value)) ??
-    liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
+  let result: ThreadToolResult
+  try {
+    result =
+      (await pagedReadResult(control, value)) ??
+      liveReadResult(control.thread_id, control.title, await control.getMessages(), value)
+  } catch (error) {
+    // A live host answered liveness only. No transcript was read and the caller can retry the same window.
+    if (!isHostTimeout(error) || !(await control.confirmBusyTurn?.())) throw error
+    return {
+      kind: "ok",
+      thread: control.thread_id,
+      link: threadLink(control.thread_id, control.title),
+      source: "live_host",
+      items: [],
+      truncated: true,
+      error_note: "busy",
+      ...(wait === undefined ? {} : { wait }),
+    }
+  }
   if (result.kind !== "ok") return result
   const preset = await presetInUse(control)
   return {

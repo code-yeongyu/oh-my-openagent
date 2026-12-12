@@ -66,6 +66,8 @@ export type SessionControl = {
    * device's leg reads it (an in-process call); a read of another device's thread costs no extra round trip for it.
    */
   readonly getPermissionPreset?: () => Promise<string | undefined>
+  /** Recheck the holder's independent turn proof when a transcript RPC times out. */
+  readonly confirmBusyTurn?: () => Promise<boolean>
   readonly setModel: (
     provider: string,
     id: string,

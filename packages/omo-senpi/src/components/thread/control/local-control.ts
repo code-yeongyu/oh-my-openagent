@@ -3,6 +3,7 @@ import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
 import { threadRow } from "../tools/thread-row"
 import { threadState } from "../tools/thread-state"
+import { readTuiTurn } from "../tui-turn"
 import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadSummary } from "../contracts"
 import { terminalClosesOnlyGracefully } from "./close-ladder"
@@ -30,11 +31,15 @@ export function createLocalControl(
   title: string,
   visible: () => readonly ThreadSummary[],
 ): SessionControl {
+  const terminal = session.endpoint_kind === "tui" ? session.socket : undefined
   const port = sessionPort(options, session)
   const routing = routingId(session)
   return {
     thread_id: threadId,
     title,
+    ...(terminal === undefined
+      ? {}
+      : { confirmBusyTurn: async () => (await readTuiTurn(terminal))?.sessionId === threadId }),
     visible: async () => visible(),
     interrupt: (turnId) => {
       return interruptOver((request) => callMutation(port.interrupt, routing, request, threadId), turnId)
