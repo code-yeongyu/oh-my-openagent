@@ -191,14 +191,26 @@ jobs:
           echo "image=${ImageOS:-windows}-${ImageVersion:-unknown} arch=$(rustc -vV | sed -n 's/^host: //p')"
 
       - name: Interactive-desktop smoke
+        id: desktop
+        continue-on-error: true
         shell: powershell
         run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
 
-      - name: Crate tests, then the live legs
+      - name: Crate tests
+        shell: bash
+        run: cargo test -p omo-computer-backend-win32 --locked
+
+      # A runner without an interactive desktop cannot carry the live leg: it is recorded as owed, never as a pass.
+      - name: Live leg owed (no interactive desktop)
+        if: steps.desktop.outcome != 'success'
+        shell: bash
+        run: echo "SET uia-settle ${{ matrix.rust_target }} owed reason=no_interactive_desktop" | tee "$RUNNER_TEMP/uia-settle.log"
+
+      - name: Live legs
+        if: steps.desktop.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
-          cargo test -p omo-computer-backend-win32 --locked
           cargo test -p omo-computer-backend-win32 --locked -- --ignored --nocapture --test-threads=1 uia_live 2>&1 | tee "$RUNNER_TEMP/uia-settle.log"
 
       - name: Upload the leg log
