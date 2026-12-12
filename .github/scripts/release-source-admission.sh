@@ -5,8 +5,8 @@
 # both judge the same canonical SHA. Exits the step on refusal; on success SOURCE_SHA holds the canonical lowercase SHA.
 # env: SOURCE_SHA, LAZYCODEX_ONLY, PREPARED_RELEASE_SHA, GITHUB_SHA
 admit_release_source() {
-  if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || [ "$LAZYCODEX_ONLY" = true ]; then
-    echo "::error::An omo release needs source_sha: a full dev commit SHA with green CI (LazyCodex-only releases take none)."
+  if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    echo "::error::A release needs source_sha: a full dev commit SHA with green CI (LazyCodex-only releases too, #16412)."
     exit 1
   fi
   SOURCE_SHA="$(git rev-parse --verify "$SOURCE_SHA")"
@@ -20,6 +20,14 @@ admit_release_source() {
   fi
   # The prepared source is the stamp the parent published on release/v<version> and tagged: this run's own commit, with
   # the pin as first parent. It never has to reach dev (#14818); the stamp proof judges its delta from the pin.
+  # A LazyCodex-only release stamps nothing: it publishes the pin itself, so its prepared source is the pin.
+  if [ -n "$PREPARED_RELEASE_SHA" ] && [ "${LAZYCODEX_ONLY:-}" = true ]; then
+    if [ "$PREPARED_RELEASE_SHA" != "$GITHUB_SHA" ] || [ "$(git rev-parse --verify "$PREPARED_RELEASE_SHA")" != "$SOURCE_SHA" ]; then
+      echo "::error::A LazyCodex-only release publishes its pin as-is: the prepared source must be ${SOURCE_SHA}."
+      exit 1
+    fi
+    return 0
+  fi
   if [ -n "$PREPARED_RELEASE_SHA" ] && {
     [ "$PREPARED_RELEASE_SHA" != "$GITHUB_SHA" ] ||
     [ "$(git rev-parse "${PREPARED_RELEASE_SHA}^1")" != "$SOURCE_SHA" ];
