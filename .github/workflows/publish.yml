@@ -3429,6 +3429,17 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
+      - name: Refuse a dry-run promotion
+        id: refuse-dry-run
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          # A promotion has no read-only rehearsal: every later step writes npm, the installer, the badge or master.
+          if [ "$DRY_RUN" = true ]; then
+            echo "::error::promote_version cannot run with dry_run=true; nothing was moved."
+            exit 1
+          fi
+
       - name: Move latest to the beta and read it back
         id: move
         env:

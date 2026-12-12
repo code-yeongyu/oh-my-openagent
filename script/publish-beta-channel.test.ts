@@ -208,3 +208,22 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     expect(green.calls).toContain("issue close 42")
   })
 })
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577)", () => {
+  test.each([
+    ["true", false],
+    ["false", true],
+  ] as const)("#given promote_version with dry_run=%s #then the promotion %s before any write", (dryRun, proceeds) => {
+    const refuse = step("promote", "refuse-dry-run")
+    const steps = job("promote").steps
+    expect(steps.findIndex((candidate) => candidate.id === "refuse-dry-run")).toBeLessThan(
+      steps.findIndex((candidate) => candidate.id === "move"),
+    )
+    const result = runStep(refuse.run, { DRY_RUN: dryRun })
+    expect(result.status === 0, result.text).toBe(proceeds)
+    for (const downstream of ["promote-installer", "promote-finish"]) {
+      expect(needsOf(downstream)).toContain("promote")
+      expect(job(downstream).if ?? "").not.toContain("always()")
+    }
+  })
+})
