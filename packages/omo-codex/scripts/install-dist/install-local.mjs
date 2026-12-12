@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:d97a2362c4b115a297666e2fa3d262906d904c24e6ef4273db4c6c926e6315d1:19aa07cf7d6d35b2f86e65af6834e64c3daab5de9ac7c6ee189bf4d9cc419dd7
+// omo-codex-install:fff9b5843e6c2300ecb4f70b5de47dc94016d3ffba5b786f95fe52c67d811c27:a73a586a3768dc3c659495064a203a2571e0287243e4e8dfb80ce7d70ea293e7
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -22521,7 +22521,7 @@ function isRootSetting(line, key) {
 // packages/omo-codex/src/install/codex-model-catalog.ts
 import { readFile as readFile10 } from "node:fs/promises";
 import { join as join17 } from "node:path";
-var CODEX_ASTRA_MODEL = "gpt-6.2-astra";
+var CODEX_ASTRA_MODEL = "gpt-6.3-astra";
 var FALLBACK_CODEX_MODEL_CATALOG = {
   current: {
     model: CODEX_ASTRA_MODEL,
@@ -22551,6 +22551,12 @@ var FALLBACK_CODEX_MODEL_CATALOG = {
     },
     {
       model: "gpt-6-astra",
+      modelContextWindow: 600000,
+      modelReasoningEffort: "high",
+      planModeReasoningEffort: "xhigh"
+    },
+    {
+      model: "gpt-6.2-astra",
       modelContextWindow: 600000,
       modelReasoningEffort: "high",
       planModeReasoningEffort: "xhigh"
@@ -23102,7 +23108,17 @@ import { lstat as lstat8, readFile as readFile13, readdir as readdir7, writeFile
 import { join as join24 } from "node:path";
 
 // packages/omo-codex/src/install/managed-agent-reasoning-defaults.ts
-var PREVIOUS_CODEX_ASTRA_MODEL = "gpt-6-astra";
+var PREVIOUS_CODEX_ASTRA_MODELS = ["gpt-6-astra", "gpt-6.2-astra"];
+var FIRST_CODEX_ASTRA_MODEL = PREVIOUS_CODEX_ASTRA_MODELS[0];
+function astraModelBumps(effort) {
+  const steps = [];
+  let previous = FIRST_CODEX_ASTRA_MODEL;
+  for (const model of [...PREVIOUS_CODEX_ASTRA_MODELS.slice(1), CODEX_ASTRA_MODEL]) {
+    steps.push({ previous: { model: previous, effort }, current: { model, effort } });
+    previous = model;
+  }
+  return steps;
+}
 var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
   [
     "explorer",
@@ -23117,10 +23133,10 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
       {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
+        previous: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
         current: { model: "gpt-6-luna", effort: "low" }
       }
     ]
@@ -23138,10 +23154,10 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
       {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
+        previous: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
         current: { model: "gpt-6-luna", effort: "low" }
       }
     ]
@@ -23151,12 +23167,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
     [
       {
         previous: { model: "gpt-5.6-sol", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23164,12 +23177,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
     [
       {
         previous: { model: "gpt-5.6-luna", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23185,12 +23195,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23206,12 +23213,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23227,12 +23231,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23244,12 +23245,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "medium" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "medium" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "medium" }
-      }
+      ...astraModelBumps("medium")
     ]
   ],
   [
@@ -23261,12 +23259,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "medium" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "medium" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "medium" }
-      }
+      ...astraModelBumps("medium")
     ]
   ],
   [
@@ -23278,12 +23273,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23295,12 +23287,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23316,12 +23305,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "low" }
-      }
+      ...astraModelBumps("low")
     ]
   ]
 ]);
