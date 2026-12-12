@@ -55,9 +55,14 @@ impl Fixture {
                 }
             }
         });
-        let shown = lines
-            .recv_timeout(Duration::from_secs(60))
-            .expect("fixture window shown");
+        let shown = match lines.recv_timeout(Duration::from_secs(60)) {
+            Ok(line) => line,
+            Err(timeout) => {
+                let status = child.try_wait();
+                let _ = child.kill();
+                panic!("fixture window not shown ({timeout}); fixture exit: {status:?}");
+            }
+        };
         let hwnd = shown
             .strip_prefix("HWND ")
             .and_then(|n| n.trim().parse().ok())

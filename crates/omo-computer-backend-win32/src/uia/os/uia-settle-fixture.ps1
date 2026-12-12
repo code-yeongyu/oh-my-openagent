@@ -61,12 +61,12 @@ $timer.Add_Tick({
     [Console]::Out.Flush()
     $script:line = [Console]::In.ReadLineAsync()
 })
-$window.Add_ContentRendered({
-    $handle = (New-Object System.Windows.Interop.WindowInteropHelper $window).Handle
+$window.Add_Loaded({
+    [Console]::Error.WriteLine('fixture: loaded')
+    $handle = (New-Object System.Windows.Interop.WindowInteropHelper $window).EnsureHandle()
     [Console]::Out.WriteLine("HWND $handle")
     [Console]::Out.Flush()
     $timer.Start()
 })
-$window.Add_Loaded({ [Console]::Error.WriteLine('fixture: loaded') })
 [Console]::Error.WriteLine('fixture: showing')
 try { [void]$window.ShowDialog() } catch { [Console]::Error.WriteLine("fixture: show failed: $_"); exit 2 }
