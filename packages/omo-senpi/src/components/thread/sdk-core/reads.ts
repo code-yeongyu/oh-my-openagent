@@ -25,6 +25,7 @@ import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
 import { withParentage, withReadParentage } from "../tools/parentage"
 import { narrowListing } from "../tools/list-narrowing"
+import { withEngineOutdated } from "../tools/engine-outdated"
 import { type ThreadCoreContext } from "./context"
 import { type LocatedThread } from "./located-types"
 import { type Failure, guarded } from "./failures"
@@ -73,7 +74,10 @@ export async function listInView(
   const workspace = request.workspace
   const scoped = workspace === undefined ? surface : { ...surface, callerWorkspaceRoot: () => workspace }
   const states = request.archived === true && request.state === undefined ? ARCHIVED_ONLY : request.state
-  const listed = await listThreads(scoped, current, request.all_scope, states)
+  const listed = await withEngineOutdated(
+    await listThreads(scoped, current, request.all_scope, states),
+    surface.installedEngineVersion,
+  )
   const across = await acrossDevices(
     surface.remote,
     await withBacklog(surface.store, listed),
@@ -147,7 +151,7 @@ async function readLocated(
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
   const proof = readProof(options, current, located)
-  if (located.kind === "not_live" && located.row !== undefined && options.remote !== undefined) {
+  if (located.kind === "ended" && located.row !== undefined && options.remote !== undefined) {
     const sessions = options.sessionsDirectory?.()
     const durableId = located.row.durable_id
     const retired = sessions === undefined || durableId === undefined ? undefined : retirementOf(sessions, durableId)
@@ -157,7 +161,7 @@ async function readLocated(
     if ("result" in reopened) return reopened.result
     return readLive(createRelayControl(options.remote, reopened.row, options.waitTimers), value, signal)
   }
-  if (located.kind === "not_live") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
+  if (located.kind === "ended") return withReadProof(readDegraded(options, current, located.thread_id, value), proof)
   return withReadProof(readLive(located.control, value, signal), proof)
 }
 

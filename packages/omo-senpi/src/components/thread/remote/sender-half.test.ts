@@ -40,7 +40,7 @@ describe("#13037 the sender half reaches a session on another device that is not
         kind: "ok",
         thread: GONE,
         device: "b",
-        delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } },
       })
       expect(a.lookups).toEqual([{ device: "b", durable_id: GONE }])
       // #14184: b is asked first whether it holds the session (find_session, a read); it is on disk there, so it is woken.
@@ -311,14 +311,14 @@ describe("#13037 the sender half reaches a session on another device that is not
           await answered(
             queuedEnvelope({ kind: "queued", stored_command_id: "s-1", deduplicated: false, waiting_on: { kind } }),
           ),
-        ).toMatchObject({ kind: "ok", delivery: { kind: "queued", waiting_on: { kind, device: "c" } } })
+        ).toMatchObject({ kind: "ok", delivery: { kind: "follow_up", waiting_on: { kind, device: "c" } } })
       },
     )
 
     test("#given the woken engine answered held under a person's Stop (senpi#7014) #then the result is queued waiting on a hold on the receiving device, not uncertain", async () => {
       expect(await answered(queuedEnvelope({ kind: "held", holds: ["session_hold"], turnId: "0" }))).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "c" } },
+        delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "c" } },
       })
     })
 
@@ -330,7 +330,7 @@ describe("#13037 the sender half reaches a session on another device that is not
       ).toMatchObject({
         kind: "ok",
         delivery: {
-          kind: "queued",
+          kind: "follow_up",
           queue_position: 1,
           waiting_on: { kind: "engine_turn_cap", reason: "cap-per-message", count: 3, device: "c" },
         },
@@ -464,7 +464,7 @@ describe("#13037 the sender half reaches a session on another device that is not
       const { run } = fixture.surface(a.remote)
       expect(await run("thread_send", { thread: "dur-on-b", message: "hi", delivery: "follow_up" })).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", waiting_on: { kind: "hold", device: "b" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "hold", device: "b" } },
       })
     })
 
@@ -476,7 +476,7 @@ describe("#13037 the sender half reaches a session on another device that is not
       const { run } = fixture.surface(a.remote)
       expect(await run("thread_send", { thread: "dur-on-b", message: "hi" })).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", waiting_on: { kind: "hold", device: "b" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "hold", device: "b" } },
       })
     })
   })

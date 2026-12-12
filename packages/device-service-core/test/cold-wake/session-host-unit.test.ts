@@ -100,23 +100,28 @@ describe("the systemd user unit", () => {
     expect(launch.argv[0]).toBe("/usr/bin/node")
   })
 
-  test("finds the JS runtime for an npm launcher on the unit PATH when the caller passes no lookup", () => {
-    const dir = mkdtempSync(join(tmpdir(), "session-host-unit-"))
-    try {
-      writeFileSync(join(dir, "bun"), "")
-      writeFileSync(join(dir, "node"), "")
-      chmodSync(join(dir, "node"), 0o755)
-      const launch = SessionHostLaunch.from({
-        omoBin: "/npm/bin/omo.js",
-        execPath: "/bin/omo",
-        agentDir: AGENT_DIR,
-        path: `/missing:${dir}`,
-      })
-      expect(launch.argv[0]).toBe(join(dir, "node"))
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
+  // The unit's PATH is a POSIX `:` list and the lookup skips a non-executable `bun`; Windows has neither the delimiter
+  // nor an execute bit, and no systemd unit runs there.
+  test.skipIf(process.platform === "win32")(
+    "finds the JS runtime for an npm launcher on the unit PATH when the caller passes no lookup",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "session-host-unit-"))
+      try {
+        writeFileSync(join(dir, "bun"), "")
+        writeFileSync(join(dir, "node"), "")
+        chmodSync(join(dir, "node"), 0o755)
+        const launch = SessionHostLaunch.from({
+          omoBin: "/npm/bin/omo.js",
+          execPath: "/bin/omo",
+          agentDir: AGENT_DIR,
+          path: `/missing:${dir}`,
+        })
+        expect(launch.argv[0]).toBe(join(dir, "node"))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 
   test("refuses an npm launcher when a compiled caller finds no JS runtime", () => {
     expect(() =>

@@ -60,12 +60,8 @@ apply_release_stamp() {
   bun script/build-remote-sdk.ts
   # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
   # writer, so pull requests never regenerate them. A landing on a newer base restores the published stamp's bytes
-  # afterwards (publish.yml), so they never describe unreleased config from that base.
+  # afterwards (publish.yml land-release-state), so they never describe unreleased config from that base.
   bun script/build-schema.ts assets
-  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
-  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464).
-  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
-  git add packages/omo-senpi/bundle-inputs.json
 
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
   # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
@@ -80,4 +76,10 @@ apply_release_stamp() {
   git add packages/omo-codex/scripts/install-dist/install-local.mjs
   git add -u packages/omo-native/bin/lib
   git add assets/omo.schema.json assets/oh-my-opencode.schema.json
+  # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
+  # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464). The
+  # trace runs `build-extension --check`, which requires every output in the git index (#9568), so it runs only after
+  # the renamed chunks are staged (5.1.106 run 48666763738 traced first and refused the new chunk as untracked).
+  node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs
+  git add packages/omo-senpi/bundle-inputs.json
 }
