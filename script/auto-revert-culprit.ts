@@ -5,6 +5,7 @@
 export type CiRun = {
   readonly id: number
   readonly headSha: string
+  /** The run's conclusion, or "pending" while it is queued or running. */
   readonly conclusion: string
 }
 
@@ -26,6 +27,8 @@ export type CulpritVerdict =
       readonly reason: string
     }
   | { readonly kind: "none"; readonly reason: string }
+  /** A head inside the red range has a run still going: its verdict is unknown, not absent (#16565 review). */
+  | { readonly kind: "deferred"; readonly pending: string; readonly reason: string }
 
 const prMergeSubject = /^Merge pull request #(\d+) from (\S+)/
 
@@ -72,6 +75,21 @@ export function selectCulprit(input: {
     return {
       kind: "none",
       reason: `no green full-matrix push run in the last ${history.length} first-parent commits, so the red range has no start`,
+    }
+  }
+  // Per-commit CI runs finish out of order: a descendant can go red while its ancestor's run is still going. That
+  // ancestor may be the culprit, so an unfinished run inside the range defers the decision; the ancestor's own completion
+  // (red names it, green re-judges this head) settles it.
+  const finished = (sha: string) =>
+    runsOf(sha).some((run) => run.conclusion === "success" || run.conclusion === "failure")
+  const pending = history
+    .slice(1, lastGreenIndex)
+    .find((commit) => !finished(commit.sha) && runsOf(commit.sha).some((run) => run.conclusion === "pending"))
+  if (pending !== undefined) {
+    return {
+      kind: "deferred",
+      pending: pending.sha,
+      reason: `the run of ${short(pending.sha)}, between green ${short(history[lastGreenIndex]?.sha ?? "")} and red ${short(redHead)}, has not finished, so the culprit is not yet known`,
     }
   }
   let firstRedIndex = -1
@@ -145,4 +163,28 @@ export function requiredLegsRan(
   const onLabel = (prefix: string) => successfulJobs.some((job) => job.labels.some((label) => label.startsWith(prefix)))
   if (workflow === "ci-platform.yml") return onLabel("macos") && onLabel("windows")
   return successfulJobs.some((job) => job.name.startsWith("test-linux"))
+}
+
+/**
+ * The red head a green run re-judges (#16565 review): the oldest red head newer than `greenHead` on dev's first-parent
+ * chain (newest first). A decision deferred while `greenHead` was running is settled here.
+ */
+export function redDescendant(
+  greenHead: string,
+  runs: readonly CiRun[],
+  history: readonly Commit[],
+): string | undefined {
+  const byHead = runsByHead(runs)
+  const runsOf = (sha: string) => byHead.get(sha) ?? []
+  const index = history.findIndex((commit) => commit.sha === greenHead)
+  if (index <= 0) return undefined
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const sha = history[at]?.sha ?? ""
+    if (
+      runsOf(sha).some((run) => run.conclusion === "failure") &&
+      !runsOf(sha).some((run) => run.conclusion === "success")
+    )
+      return sha
+  }
+  return undefined
 }

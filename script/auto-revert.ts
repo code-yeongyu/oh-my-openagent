@@ -13,12 +13,19 @@ import {
   type JudgedWorkflow,
   judgedWorkflow,
   mergedPullRequest,
+  redDescendant,
   requiredLegsRan,
   revertBranch,
   selectCulprit,
 } from "./auto-revert-culprit.ts"
 
-export type RedRun = { readonly id: number; readonly headSha: string; readonly url: string }
+/** The completed dev push run that triggered auto-revert: a red one is judged, a green one re-judges a red descendant. */
+export type TriggerRun = {
+  readonly id: number
+  readonly headSha: string
+  readonly url: string
+  readonly conclusion: "failure" | "success"
+}
 
 export type GitPort = {
   /** First-parent commits from `head` backwards, newest first, at most `limit`. */
@@ -31,7 +38,8 @@ export type GitPort = {
 }
 
 export type GitHubPort = {
-  readonly completedPushRuns: () => readonly CiRun[]
+  /** Every push run of the workflow on the base branch, finished or not (an unfinished one has conclusion "pending"). */
+  readonly pushRuns: () => readonly CiRun[]
   /** True when the run's successful jobs include the legs its workflow judges (`requiredLegsRan`). */
   readonly legsRan: (run: CiRun) => boolean
   readonly branchExists: (branch: string) => boolean
@@ -47,6 +55,7 @@ export type GitHubPort = {
 
 export type Outcome =
   | { readonly action: "skipped"; readonly reason: string }
+  | { readonly action: "deferred"; readonly reason: string }
   | { readonly action: "conflict"; readonly culprit: string; readonly reason: string }
   | {
       readonly action: "opened"
@@ -66,18 +75,32 @@ function title(commit: Commit): string {
 }
 
 export function runAutoRevert(input: {
-  readonly redRun: RedRun
+  readonly trigger: TriggerRun
+  /** The base branch tip (dev), whose history a green trigger searches for a red descendant. */
+  readonly baseHead: string
   readonly git: GitPort
   readonly github: GitHubPort
 }): Outcome {
-  const { redRun, git, github } = input
+  const { trigger, git, github } = input
+  const runs = github.pushRuns()
+  let redHead = trigger.headSha
+  let redRunId = trigger.id
+  if (trigger.conclusion === "success") {
+    const red = redDescendant(trigger.headSha, runs, git.firstParentHistory(input.baseHead, HISTORY_LIMIT))
+    if (red === undefined)
+      return { action: "skipped", reason: `no red head newer than green ${trigger.headSha.slice(0, 10)}` }
+    redHead = red
+    redRunId = runs.find((run) => run.headSha === red && run.conclusion === "failure")?.id ?? trigger.id
+  }
+  const redRun = { id: redRunId, headSha: redHead, url: trigger.url.replace(/\/runs\/\d+/, `/runs/${redRunId}`) }
   const verdict = selectCulprit({
-    redHead: redRun.headSha,
-    runs: github.completedPushRuns(),
-    history: git.firstParentHistory(redRun.headSha, HISTORY_LIMIT),
+    redHead,
+    runs,
+    history: git.firstParentHistory(redHead, HISTORY_LIMIT),
     legsRan: github.legsRan,
   })
   if (verdict.kind === "none") return { action: "skipped", reason: verdict.reason }
+  if (verdict.kind === "deferred") return { action: "deferred", reason: verdict.reason }
   const culprit = verdict.commit
   const pr = mergedPullRequest(culprit)
   const label = pr === undefined ? culprit.sha.slice(0, 10) : `#${pr}`
@@ -178,7 +201,7 @@ function realGit(base: string): GitPort {
 
 function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHubPort {
   return {
-    completedPushRuns: () =>
+    pushRuns: () =>
       JSON.parse(
         sh("gh", [
           "api",
@@ -190,11 +213,9 @@ function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHu
           "-f",
           "event=push",
           "-f",
-          "status=completed",
-          "-f",
           "per_page=100",
           "--jq",
-          "[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: .conclusion}]",
+          '[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: (.conclusion // "pending")}]',
         ]),
       ),
     legsRan: (run) => {
@@ -242,15 +263,24 @@ function required(name: string): string {
 if (import.meta.main) {
   const repo = required("GITHUB_REPOSITORY")
   const base = process.env["AUTO_REVERT_BASE"] ?? "dev"
-  const redRun = {
+  const conclusion = required("RED_RUN_CONCLUSION")
+  if (conclusion !== "failure" && conclusion !== "success")
+    throw new Error(`auto-revert judges failure or success, not ${conclusion}`)
+  const trigger: TriggerRun = {
     id: Number(required("RED_RUN_ID")),
     headSha: required("RED_HEAD_SHA"),
     url: required("RED_RUN_URL"),
+    conclusion,
   }
   const workflowPath = required("RED_WORKFLOW_PATH")
   const workflow = judgedWorkflow(workflowPath)
   if (workflow === undefined) throw new Error(`auto-revert does not judge ${workflowPath}`)
-  const outcome = runAutoRevert({ redRun, git: realGit(base), github: realGitHub(repo, base, workflow) })
+  const outcome = runAutoRevert({
+    trigger,
+    baseHead: "HEAD",
+    git: realGit(base),
+    github: realGitHub(repo, base, workflow),
+  })
   const line =
     outcome.action === "opened"
       ? `Opened ${outcome.url} reverting ${outcome.culprit}: ${outcome.reason}.`
@@ -262,7 +292,7 @@ if (import.meta.main) {
   if (summary)
     appendFileSync(
       summary,
-      `## Auto-revert\n\n- Red run: ${redRun.url}\n- Result: ${outcome.action}\n- ${outcome.reason}\n`,
+      `## Auto-revert\n\n- Trigger run: ${trigger.url} (${trigger.conclusion})\n- Result: ${outcome.action}\n- ${outcome.reason}\n`,
     )
   if (outcome.action === "conflict") process.exitCode = 1
 }
