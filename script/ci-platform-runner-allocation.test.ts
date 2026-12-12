@@ -83,6 +83,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
         outputs: {
           full_matrix: fullMatrix,
           run_heavy: "true",
+          // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
+          // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
+          run_tests: "true",
           linux_runner: ciModeRunner(file, github, "linux_runner"),
           macos_runner: ciModeRunner(file, github, "macos_runner"),
           light_runner: ciModeRunner(file, github, "light_runner"),

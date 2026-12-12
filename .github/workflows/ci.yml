@@ -82,6 +82,7 @@ jobs:
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
+      run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
       # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
       # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
@@ -127,6 +128,7 @@ jobs:
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
 
@@ -431,7 +433,7 @@ jobs:
   test-linux:
     name: test-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 15
     strategy:
@@ -603,7 +605,8 @@ jobs:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ needs.test-linux.result }}
           TEST_OUTCOMES: ${{ needs.test-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
+          # A light dev push runs no Linux test job on purpose (#16412); the guard reads that as an intended skip.
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
@@ -1547,7 +1550,7 @@ jobs:
 
   senpi-eq:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 11
     steps:
@@ -1607,7 +1610,7 @@ jobs:
   senpi-tests-linux:
     name: senpi-tests-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 18
     strategy:
@@ -1710,7 +1713,8 @@ jobs:
         env:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ (needs.senpi-bundle-check.result == 'skipped' && needs.senpi-eq.result == 'skipped' && needs.senpi-tests-linux.result == 'skipped') && 'skipped' || 'success' }}
-          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.senpi-eq.result }} ${{ needs.senpi-tests-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
+          # senpi-bundle-check is light and runs on every dev push; senpi-eq and senpi-tests-linux run only with run_tests (#16412).
+          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.ci-mode.outputs.run_tests == 'true' && format('{0} {1} {2}', needs.senpi-eq.result, needs.senpi-tests-linux.result, steps.coverage.outcome || 'missing') || '' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}

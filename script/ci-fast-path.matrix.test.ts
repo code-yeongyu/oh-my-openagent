@@ -21,6 +21,35 @@ const base = {
 }
 
 describe("ci-mode OS matrix", () => {
+  // The light set per dev commit (#16412): a dev push runs no Linux test job; the newest commit's ci-platform.yml run
+  // does, as do pull requests, dispatches (release CI) and master pushes.
+  test.each([
+    { name: "a light dev push", eventName: "push", ref: "refs/heads/dev", platformRun: false, runTests: false },
+    { name: "the platform run on dev", eventName: "push", ref: "refs/heads/dev", platformRun: true, runTests: true },
+    { name: "a master push", eventName: "push", ref: "refs/heads/master", platformRun: false, runTests: true },
+    {
+      name: "a release-ci dispatch",
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/release-ci/x",
+      platformRun: false,
+      runTests: true,
+    },
+    { name: "a pull request", eventName: "pull_request", ref: "refs/pull/1/merge", platformRun: false, runTests: true },
+  ] as const)("#given $name #then runTests is $runTests", ({ eventName, ref, platformRun, runTests }) => {
+    expect(classifyCiMode({ ...base, eventName, ref, platformRun })).toMatchObject({ runTests, runHeavy: true })
+  })
+
+  test("#given a web-only pull request #then no Linux test job runs either", () => {
+    expect(
+      classifyCiMode({
+        ...base,
+        eventName: "pull_request",
+        changedPaths: ["packages/web/app/page.tsx"],
+        mergeParentCount: 1,
+      }),
+    ).toMatchObject({ runHeavy: false, runTests: false })
+  })
+
   test.each([
     { eventName: "pull_request", fullMatrix: false },
     { eventName: "push", fullMatrix: true },
@@ -84,6 +113,7 @@ describe("ci-mode OS matrix", () => {
       generatedReleasePush: false,
       webOnly: false,
       runHeavy: true,
+      runTests: true,
       fullMatrix: false,
       runtimeTouching: true,
     })
