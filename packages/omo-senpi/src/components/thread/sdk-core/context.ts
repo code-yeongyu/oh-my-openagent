@@ -103,6 +103,7 @@ export function createThreadCoreContext(given: ThreadCoreOptions) {
     host,
     store,
     env,
+    installedEngineVersion: async () => (await import("#omo-thread-client-runtime")).readInstalledEngineVersion(env),
     ...(workspaces === undefined ? {} : { loadProvenanceWorkspaces: () => workspaces }),
     stateDirectory: options.agentDir,
     sessionsDirectory: () => join(options.agentDir, "sessions"),
