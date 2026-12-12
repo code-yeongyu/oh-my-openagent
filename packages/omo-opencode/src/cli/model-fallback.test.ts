@@ -54,8 +54,8 @@ describe("generateModelConfig", () => {
     test("writes the exact model alone on OpenAI, with no older, Fast or other-family fallback", () => {
       const result = generateModelConfig(createConfig({ hasOpenAI: true }))
 
-      expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
-      expect(result.categories?.deep).toEqual({ model: "openai/gpt-6.2-astra", variant: "medium" })
+      expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.3-astra", variant: "max" })
+      expect(result.categories?.deep).toEqual({ model: "openai/gpt-6.3-astra", variant: "medium" })
     })
   })
 
@@ -301,7 +301,7 @@ describe("generateModelConfig", () => {
   })
 
   describe("Momus agent model resolution", () => {
-    test("Momus resolves to gpt-6.2-astra xhigh when OpenAI is available", () => {
+    test("Momus resolves to gpt-6.3-astra xhigh when OpenAI is available", () => {
       // #given
       const config = createConfig({ hasOpenAI: true })
 
@@ -309,9 +309,9 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.momus?.model).toBe("openai/gpt-6.2-astra")
+      expect(result.agents?.momus?.model).toBe("openai/gpt-6.3-astra")
       expect(result.agents?.momus?.variant).toBe("xhigh")
-      expect(result.agents?.momus?.fallback_models).toEqual([{ model: "openai/gpt-6.2-astra", variant: "high" }])
+      expect(result.agents?.momus?.fallback_models).toEqual([{ model: "openai/gpt-6.3-astra", variant: "high" }])
     })
   })
 })
