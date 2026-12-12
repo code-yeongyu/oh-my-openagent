@@ -120,7 +120,8 @@ permissions:
 
 jobs:
   # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
-  # release (#14818), so a later merge cannot fail it, and gate-reuse stands on this green push run instead of a new CI run.
+  # release (#14818), so a later merge cannot fail it; pin-ci dispatches its own full CI run at the commit (#16412), since
+  # only the newest dev commit keeps a full push run.
   beta-from-green-dev:
     if: >-
       github.event_name == 'workflow_run' &&
@@ -180,7 +181,7 @@ jobs:
   # the dispatch API returns the run it created, so the run is known by id, never inferred. GITHUB_TOKEN creates the
   # ref (which starts no push run) and dispatches. Skipped when the pin's ci.yml predates the dispatch trigger.
   pin-ci:
-    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == '' && inputs.channel != 'beta' && inputs.prepared_release_sha == '' && inputs.emergency_prs == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.promote_version == '' && inputs.prepared_release_sha == '' && inputs.emergency_prs == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
