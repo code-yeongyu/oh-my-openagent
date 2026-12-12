@@ -41,7 +41,9 @@ case "ax-press":
   guard let box = firstElement(app, role: kAXCheckBoxRole) else { emit(["found": false]) }
   emit(["found": true, "axError": Int(AXUIElementPerformAction(box, kAXPressAction as CFString).rawValue)])
 case "fixture":
-  let delegate = Fixture(stateFile: argument(2), readyFile: argument(3), eventFile: argument(4))
+  let delegate = Fixture(
+    stateFile: argument(2), readyFile: argument(3), eventFile: argument(4),
+    originX: arguments.count > 5 ? Double(argument(5)) ?? 240 : 240, spaceFile: arguments.count > 6 ? argument(6) : nil)
   let app = NSApplication.shared
   app.setActivationPolicy(.regular)
   app.delegate = delegate
@@ -105,5 +107,5 @@ case "symbols":
 case "disclaim":
   spawnDisclaimed(argument(2), Array(arguments.dropFirst(3)))
 default:
-  fail("unknown command \(command)")
+  if !pidRouteCommand(command) { fail("unknown command \(command)") }
 }
