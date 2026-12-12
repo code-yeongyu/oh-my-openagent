@@ -281,6 +281,14 @@ function registerControlEndpoint(
   })
   // A session thread_create opened runs on a host, so its initial skills ride with the control endpoint.
   registerCreateReceivers(pi, ctx)
+  pi.on(
+    "before_agent_start",
+    (event) => {
+      if (typeof event === "object" && event !== null && "preview" in event && event.preview === true) return
+      registrant.noteTurnStarting()
+    },
+    { previewSafe: true },
+  )
   pi.on("session_before_compact", () => registrant.noteCompaction(true))
   pi.on("session_compact", () => registrant.noteCompaction(false))
   // A steer into a session waiting on a question is `not_steerable` (`decision.ts`): the answer comes
@@ -305,7 +313,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
   return {
     name: "thread",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
-      const host = options.host ?? createLazyLiveThreadSurface(pi)
+      const host =
+        options.host ?? createLazyLiveThreadSurface(pi, { onTuiFailure: (message) => ctx.logger.warn(message) })
       const stateDirectory = options.stateDirectory ?? defaultThreadStateDirectory(pi)
       const agentDir = options.agentDir ?? (() => resolveAgentHome({ env: process.env }))
       const runtimeInstance = hostInstanceOf(pi)
@@ -525,6 +534,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         if (durableId !== undefined) alerts.agentEnd(durableId, event as AgentEndFacts)
       })
       pi.on("agent_settled", (_event, eventCtx) => {
+        registrant?.noteTurnSettled()
         // A settle alone keeps the consumed delivery's senders, hop and cause (#13042): the next input decides whether
         // the work continues (noteInput).
         run.answered = true
