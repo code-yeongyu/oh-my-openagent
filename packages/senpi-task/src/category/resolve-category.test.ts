@@ -435,8 +435,8 @@ describe("builtin category defaults", () => {
     expect(defaults.map(({ config, name }) => [name, config.model, config.variant])).toEqual([
       ["visual-engineering", "google/gemini-4-argon", "low"],
       ["artistry", "anthropic/claude-fable-5-2", "max"],
-      ["ultrabrain", "chatgpt-subscription/gpt-6.2-astra", "max"],
-      ["deep", "chatgpt-subscription/gpt-6.2-astra", "medium"],
+      ["ultrabrain", "chatgpt-subscription/gpt-6.3-astra", "max"],
+      ["deep", "chatgpt-subscription/gpt-6.3-astra", "medium"],
       ["quick", "chatgpt-subscription/gpt-6-luna-fast", "low"],
       ["unspecified-low", "anthropic/claude-sonnet-5-5", "medium"],
       ["unspecified-high", "anthropic/claude-opus-5-5", "medium"],
@@ -447,8 +447,8 @@ describe("builtin category defaults", () => {
     // then: availability gating applies only to the model-gated builtins; any listed id opens the gate
     expect(BUILTIN_CATEGORY_REQUIRES_MODEL).toEqual({
       architect: ["claude-fable-5-2", "claude-fable-5-1"],
-      ultrabrain: ["gpt-6.2-astra"],
-      deep: ["gpt-6.2-astra"],
+      ultrabrain: ["gpt-6.3-astra", "gpt-6.2-astra"],
+      deep: ["gpt-6.3-astra", "gpt-6.2-astra"],
     })
 
     // then: only the two GPT lanes resolve on exact ids; architect keeps its chain matching

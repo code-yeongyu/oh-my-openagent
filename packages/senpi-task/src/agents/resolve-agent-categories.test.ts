@@ -146,7 +146,7 @@ describe("resolveAgent category stage", () => {
     const result = expectUnavailable(resolveAgent("categorized", agents, models))
 
     // then
-    expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.2-astra")
+    expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.3-astra")
   })
 
   test("#given a definition model alongside categories #when both are available #then the direct model wins", () => {

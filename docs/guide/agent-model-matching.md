@@ -148,8 +148,8 @@ When the main agent delegates implementation work, it doesn't pick a model name.
 | --- | --- | --- | --- |
 | `architect` | Big-picture system design and broad debugging across many sources; implements when the task needs changes, advisory-only on request | `anthropic/claude-fable-5-2 (xhigh)` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` -> same providers `/claude-fable-5-1 (xhigh)` |
 | `visual-engineering` | Frontend, UI/UX, CSS, animation, design systems | `google/gemini-4-argon (low)` | `google\|google-vertex\|opencode/gemini-4-argon (low)` -> `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-5 (max)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)`; the Argon rung resolves once the engine catalog carries the model |
-| `ultrabrain` | Genuinely hard, logic-heavy tasks; goals only, no step-by-step | `chatgpt-subscription/gpt-6.2-astra (max)` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)`, no fallback model |
-| `deep` | One goal and one deliverable whose mechanism must be traced before it changes | `chatgpt-subscription/gpt-6.2-astra (medium)` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)`, no fallback model |
+| `ultrabrain` | Genuinely hard, logic-heavy tasks; goals only, no step-by-step | `chatgpt-subscription/gpt-6.3-astra (max)` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
+| `deep` | One goal and one deliverable whose mechanism must be traced before it changes | `chatgpt-subscription/gpt-6.3-astra (medium)` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
 | `artistry` | Unconventional, creative problem-solving | `anthropic/claude-fable-5-2 (max)` | `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-5 (max)` -> `kimi-k3.1-pro (max)` |
 | `quick` | Trivial tasks: single-file changes, typos | `chatgpt-subscription/gpt-6-luna-fast (low)` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (off)` -> `qwen3.6-flash (low)` -> cheaper utility rungs -> `xai/grok-4.20-0309-non-reasoning` -> `zai\|zai-coding-cn/glm-5.3-flash (low)` -> `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | Doesn't fit elsewhere, low effort | `anthropic/claude-sonnet-5-5 (medium)` | `claude-sonnet-5-5 (medium)` -> `xiaomi\|opencode-go/mimo-v2.6-pro (max)` -> `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` -> `zai-coding-plan\|opencode-go/glm-5.3 (high)` -> `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` -> `openai\|chatgpt-subscription/gpt-6.1-sol (medium)` -> `gpt-5.6-sol (medium)` -> `claude-sonnet-5 (low)` -> `qwen3.8-max-preview (max)` -> `deepseek\|opencode-go/deepseek-v4-pro (max)` -> `xiaomi\|opencode-go/mimo-v2.5-pro (max)` |
@@ -158,7 +158,7 @@ When the main agent delegates implementation work, it doesn't pick a model name.
 
 Every Claude rung is headed by `anthropic-subscription` and every GPT rung by `chatgpt-subscription`, so a subscription login always outranks an API key for the same model.
 
-A category you haven't configured is offered to the main agent only when your providers can run it. Three categories are gated on a model: `ultrabrain` and `deep` need `gpt-6.2-astra`, and `architect` needs `claude-fable-5-2` or `claude-fable-5-1`. An account without those models never sees the matching deep lane. Every other builtin category is listed only while at least one rung of its chain resolves, which is how `writing` disappears without its Claude models. Writing `categories.<name>` yourself lifts both checks: the category is always listed and runs what you set.
+A category you haven't configured is offered to the main agent only when your providers can run it. Three categories are gated on a model: `ultrabrain` and `deep` need `gpt-6.3-astra` or `gpt-6.2-astra`, and `architect` needs `claude-fable-5-2` or `claude-fable-5-1`. An account without those models never sees the matching deep lane. Every other builtin category is listed only while at least one rung of its chain resolves, which is how `writing` disappears without its Claude models. Writing `categories.<name>` yourself lifts both checks: the category is always listed and runs what you set.
 
 The `quick` category ships a caller warning: small fast models need an explicit prompt with numbered must-do steps, forbidden deviations, and concrete success criteria. `deep` takes one goal plus one deliverable per call; fan out several goals as parallel `deep` calls. When unsure which category fits, use `unspecified-low`.
 
@@ -185,8 +185,8 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
 
   "categories": {
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
-    "deep": { "model": "openai/gpt-6.2-astra", "reasoning": "medium" },
-    "ultrabrain": { "model": "openai/gpt-6.2-astra", "reasoning": "max" },
+    "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
+    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
     "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" }
   }
 }

@@ -36,7 +36,7 @@ describe("gated category listing", () => {
       const deep = entryFor("deep", {})
 
       // then
-      expect(deep?.description).toContain("(requires gpt-6.2-astra)")
+      expect(deep?.description).toContain("(requires gpt-6.3-astra or gpt-6.2-astra)")
       expect(deep?.description).toContain(requiredAnnotation("deep"))
       expect(entryFor("deep-low", {})).toBeUndefined()
       expect(entryFor("deep-high", {})).toBeUndefined()
