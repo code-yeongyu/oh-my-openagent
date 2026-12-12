@@ -2,9 +2,10 @@ import { afterEach, expect, test } from "bun:test"
 import { readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { POLL_MS } from "./engine"
 import { type Device, makeDevice } from "./engine-harness.test-support"
 import { FakeSyncServer } from "./fake-server.test-support"
-import { DECISION_FILE, decideOwnership, readUndecided } from "./ownership-decision"
+import { DECISION_FILE, decideOwnership, readUndecided, UNDECIDED_FILE } from "./ownership-decision"
 
 const devices: Device[] = []
 afterEach(async () => {
@@ -57,6 +58,44 @@ test("#given memory sync cannot tell whose memory this is and nobody chose #when
   expect(await readFile(join(d.repo.root, "later.md"), "utf8")).toBe(note("written while undecided\n"))
   expect(before).toBeGreaterThanOrEqual(3)
   expect(await readUndecided(gitDir)).toMatchObject({ account: "acc_a", files: before + 1 })
+})
+
+test("#given the service keeps none of the journal's newest records #when cycles keep running while nobody chose #then the service is not asked again, the store is not reloaded and the notice is not rewritten until a decision appears", async () => {
+  const server = new FakeSyncServer()
+  const d = await makeDevice(server, "d", undefined, { realStore: true, account: "acc_a" })
+  devices.push(d)
+  for (const name of ["one", "two", "three"]) {
+    await d.write(`${name}.md`, note(`${name} on a\n`))
+    await d.engine.runCycle()
+  }
+  const gitDir = join(d.repo.root, ".git")
+  const statePath = join(gitDir, "omo-sync", "state.json")
+  const { account: _owner, ...olderBuild } = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>
+  await writeFile(statePath, JSON.stringify(olderBuild))
+  server.compact(server.head, new TextEncoder().encode(`snapshot through ${server.head}`))
+  await d.restart(undefined, undefined, { server, account: "acc_a" })
+  await expect(d.engine.runCycle()).rejects.toMatchObject({ name: "OwnershipUndecidedError" })
+  const pulls = server.pulls.length
+  const notice = await readFile(join(gitDir, UNDECIDED_FILE), "utf8")
+  const load = d.store.load.bind(d.store)
+  let loads = 0
+  d.store.load = () => {
+    loads += 1
+    return load()
+  }
+
+  for (let round = 0; round < 3; round += 1) {
+    d.clock.advance(POLL_MS)
+    await expect(d.engine.runCycle()).rejects.toMatchObject({ name: "OwnershipUndecidedError" })
+  }
+
+  expect(server.pulls.length).toBe(pulls)
+  expect(loads).toBe(0)
+  expect(await readFile(join(gitDir, UNDECIDED_FILE), "utf8")).toBe(notice)
+  expect(await decideOwnership(gitDir, "acc_a", "set_aside", 0)).toEqual({ kind: "recorded" })
+  await settle(d)
+  expect((await d.engine.status()).kind).not.toBe("failing")
+  expect(await d.read("one.md")).toBeNull()
 })
 
 test("#given the person confirmed using the memory with this account #when the next cycle runs #then every owned file is uploaded to it and sync resumes", async () => {

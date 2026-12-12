@@ -38,7 +38,6 @@ const OWNER_LIVENESS =
   "owner liveness: links back an owner entry it moved aside only when that entry changed meanwhile; it re-creates existing data, never new data"
 const OPTOUT_PURGE_KEEP =
   "opted-out purge: links a claimed record back to its own name only when that record may still be sent (kept), never over a newer file; it re-creates existing data, never new data"
-const PROCESS_START = "reads a process start time to judge owner liveness; it sends nothing and writes nothing"
 const SUMMARY_SEND =
   "sends a pending session_summary only while the component's consent gate holds, the same per-event read the fan-in makes"
 const INGEST_CACHE =
@@ -75,7 +74,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
   },
   {
     file: "ingest-key.ts",
-    fn: "resolveInstallIngestKey>=>",
+    fn: "register",
     guard: "unless(!input.consent())",
     call: "fetch(`${endpoint}/v1/register`)",
     reason: INGEST_CACHE,
@@ -91,10 +90,10 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     file: "otlp-runtime.ts",
     fn: "createSenpiOtlpTransport",
     guard:
-      'unless(!isOtlpEvent(message.event) || !allowed()) unless(explicitKey === "") unless(!ingestKey || !allowed())',
-    call: 'createOtlpTelemetryTransport({ productEnvPrefix: "OMO_SENPI", ingestKey, spoolRoot, spool)',
+      'unless(!isOtlpEvent(message.event) || !allowed()) unless(explicitKey === "") unless(!explicitKey && !INSTALL_HASH.test(message.distinctId))',
+    call: 'createOtlpTelemetryTransport({ productEnvPrefix: "OMO_SENPI", ingestKey: explicitKey || i)',
     reason:
-      "the core constructor checks every environment opt-out and this same consent callback before loading a sender or creating spool files",
+      "the core constructor checks every environment opt-out and this same consent callback before loading a sender or creating spool files; the install key provider re-reads consent before every registration",
   },
   {
     file: "otlp-runtime.ts",
@@ -105,7 +104,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
       "the core sender checks the same consent before every attempt; an automatic install-key 401 invalidates the key and shuts down only OTLP, while the guard blocks in-flight resends",
   },
   {
-    file: "lazy-posthog.ts",
+    file: "otlp-leg.ts",
     fn: "withOtlpTransport>forward",
     guard: "unless(!allowed())",
     route: VIA_SESSION_CLIENT,
@@ -113,7 +112,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     reason: "the optional OTLP branch re-reads the same consent before forwarding buffered or live events",
   },
   {
-    file: "lazy-posthog.ts",
+    file: "otlp-leg.ts",
     fn: "withOtlpTransport>capture",
     guard: "",
     route: VIA_SESSION_CLIENT,
@@ -122,11 +121,20 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
       "preserves the existing PostHog path for admitted client captures; its fetch uses the same send-time consent",
   },
   {
+    file: "otlp-leg.ts",
+    fn: "withOtlpTransport>captureImmediate",
+    guard: "unless(leg?.captureImmediate === undefined)",
+    route: VIA_SESSION_CLIENT,
+    call: "posthog.capture(message)",
+    reason:
+      "the PostHog copy of an admitted session_summary whose acknowledgment the collector leg owns; its fetch uses the same send-time consent",
+  },
+  {
     file: "otlp-runtime.ts",
     fn: "createSenpiOtlpTransport>capture",
     guard: "if(!rejected && isOtlpEvent(value.event))",
     route: VIA_SESSION_CLIENT,
-    call: "transport.capture(value)",
+    call: "started.capture(value)",
     reason:
       "forwards only pinned product events to the core transport, which checks the shared consent on every append and send",
   },
@@ -164,6 +172,14 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     reason: LEGACY_DAILY_ACTIVE,
   },
   {
+    file: "omo-native-session.ts",
+    fn: "captureCategoryConfig",
+    guard: "unless(registry === undefined || input.omoConfig === undefined)",
+    route: VIA_SESSION_CLIENT,
+    call: "ref input.client.captureEvent",
+    reason: SESSION_START_PATH,
+  },
+  {
     file: "omo-native-category-config.ts",
     fn: "createCategoryConfigCapture>observe",
     guard: "unless(form === canonical)",
@@ -194,6 +210,32 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     guard: "",
     call: "createEventTelemetryClient({ diagnostics: options.diagnostics, distinctId: template.dis)",
     reason: FAN_IN,
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "installCaptureFacade",
+    guard: "",
+    route: { kind: "callers", fn: "capture" },
+    call: "ref privacyClient.captureEvent",
+    reason: "installs the facade as state.capture, the sink only the gated fan-in and the gated summary send call",
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "createOmoNativeTelemetryComponent>register",
+    guard: "unless(isTelemetryHostWarmup(pi))",
+    route: VIA_FAN_IN,
+    call: "ref sessionClient.captureEvent",
+    count: 5,
+    reason:
+      "hands the session client, which forwards only through the gated fan-in, to a summary or observer registration",
+  },
+  {
+    file: "omo-native-component.ts",
+    fn: "createOmoNativeTelemetryComponent>register",
+    guard: "unless(isTelemetryHostWarmup(pi))",
+    route: VIA_FAN_IN,
+    call: "ref client.captureEvent",
+    reason: THROUGH_FAN_IN,
   },
   {
     file: "omo-native-component.ts",
@@ -390,7 +432,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     file: "product-identity.ts",
     fn: "readOrCreateSalt",
     guard: "unless(persisted !== undefined)",
-    call: "mkdirSync(getOmoNativeStateDir())",
+    call: "mkdirSync(dirname(path))",
     reason: IDENTITY_FILES,
   },
   {
@@ -514,13 +556,6 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     guard: "unless(!renameIfPresent(path, aside)) if(readText(aside) !== judged)",
     call: "linkSync(aside)",
     reason: OWNER_LIVENESS,
-  },
-  {
-    file: "session-summary-process-start.ts",
-    fn: "psStartTime",
-    guard: "",
-    call: 'execFileSync("ps")',
-    reason: PROCESS_START,
   },
   {
     file: "session-summary-recovery-storage.ts",

@@ -21,7 +21,7 @@ const userField = s.optional(
   s.string({ description: "Member whose codespace it is; used with org." }),
 );
 
-export const codespaceSummary = (c: unknown) => ({
+const codespaceSummary = (c: unknown) => ({
   name: str(c, "name"),
   displayName: optStr(c, "display_name"),
   state: str(c, "state"),
@@ -102,17 +102,17 @@ export const codespaceOps = (gh: GitHub) => ({
           : r === undefined
             ? "user/codespaces"
             : `repos/${r.full}/codespaces`;
-      const all = (
-        await scoped(gh.list(path, limit ?? 30, { key: "codespaces" }))
-      ).map(codespaceSummary);
+      const max = limit ?? 30;
+      const raw = await scoped(gh.list(path, max + 1, {
+        key: "codespaces",
+        keep: (c) => org === undefined || r === undefined || str(c, "repository", "full_name") === r.full,
+      }));
       return {
         ...(r === undefined ? {} : { repo: r.full }),
         ...(org === undefined ? {} : { org }),
         ...(user === undefined ? {} : { user }),
-        items:
-          org !== undefined && r !== undefined
-            ? all.filter((c) => c.repo === r.full)
-            : all,
+        items: raw.slice(0, max).map(codespaceSummary),
+        truncated: raw.length > max,
       };
     },
   }),

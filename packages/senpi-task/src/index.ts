@@ -110,6 +110,7 @@ export {
   formatStatusTarget,
   formatTargetIdentity,
   formatTargetWithModel,
+  formatTaskModel,
   taskIdentityLabel,
   toolCountSuffix,
 } from "./status-line"
@@ -373,6 +374,8 @@ export type {
   TaskConcurrencyConfig,
   TaskManager,
   TaskManagerOptions,
+  OwnerResumeFence,
+  OwnerResumeVerdict,
   TrustedRespawnLaunch,
   TrustedRespawnLaunchResolver,
 } from "./manager"

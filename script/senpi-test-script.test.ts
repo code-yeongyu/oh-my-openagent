@@ -5,9 +5,10 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { readFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { runSenpiInstaller } from "../packages/omo-senpi/src/install/install-senpi"
 import { BUILD_NODES, selectBuildNodes } from "./build-nodes"
+import { runtimeArtifactPaths, SDK_RUNTIME_STAMP } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
 
 const packageManifestPath = new URL("../package.json", import.meta.url)
 const ciWorkflowPath = new URL("../.github/workflows/ci.yml", import.meta.url)
@@ -137,9 +138,11 @@ describe("Senpi compatibility test script", () => {
       await writeFile(join(pluginRoot, "extensions", "omo-session-history.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-recall-store.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-device-service.js"), "export {}\n")
+      await writeFile(join(pluginRoot, "extensions", "omo-claude-code.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-telemetry-posthog.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-telemetry-otlp.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-memory-sync.js"), "export {}\n")
+      await writeFile(join(pluginRoot, "extensions", "omo-memory-sync-rpc.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "loro_wasm_bg.wasm"), "")
       await writeFile(join(pluginRoot, "extensions", "CaseFolding.txt"), "")
       await writeFile(join(pluginRoot, "extensions", "omo-thread-client.js"), "export {}\n")
@@ -153,8 +156,14 @@ describe("Senpi compatibility test script", () => {
       await writeFile(join(pluginRoot, "runtime", "agent-toolkit-sdk", "sdk.js"), "export {}\n")
       await mkdir(join(pluginRoot, "runtime", "bunshin-ts"), { recursive: true })
       await writeFile(join(pluginRoot, "runtime", "bunshin-ts", "sdk.js"), "export {}\n")
-      await mkdir(join(pluginRoot, "runtime", "omo-sdk"), { recursive: true })
-      await writeFile(join(pluginRoot, "runtime", "omo-sdk", "sdk.js"), "export {}\n")
+      for (const artifact of runtimeArtifactPaths()) {
+        await mkdir(dirname(join(pluginRoot, artifact)), { recursive: true })
+        await writeFile(join(pluginRoot, artifact), "export {}\n")
+      }
+      // The shared chunks are the ones the build's stamp.json lists (#15857); the installer requires each.
+      const chunk = "chunk-fixture0-AAAAAAAAAAAAAAAA.js"
+      await writeFile(join(pluginRoot, SDK_RUNTIME_STAMP), `${JSON.stringify({ stamp: "fixture", chunks: [chunk] })}\n`)
+      await writeFile(join(pluginRoot, "runtime", "omo-sdk", chunk), "export {}\n")
       await mkdir(join(pluginRoot, "runtime", "thread-sdk"), { recursive: true })
       await writeFile(join(pluginRoot, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "reflection-persona.md"), "# reflection persona fixture\n")
@@ -216,6 +225,8 @@ describe("Senpi compatibility test script", () => {
       const result = await runSenpiInstaller({
         repoRoot: tempRoot,
         agentDir,
+        // The launcher lands under this home; without it the install would write the real one (#13253).
+        homeDir: join(tempRoot, "home"),
         pluginPath: pluginRoot,
         runCommand: async (command, args) => {
           commands.push([command, ...args].join(" "))
@@ -265,14 +276,15 @@ describe("Senpi compatibility test script", () => {
     const workflow = readFileSync(ciWorkflowPath, "utf8")
 
     // #when
-    const senpiJob = sliceWorkflowSection(workflow, "  senpi-compatibility:", "  senpi-bundle-check:")
+    const senpiJob = sliceWorkflowSection(workflow, "  senpi-tests-windows:", "  windows-senpi-status:")
     const linuxTests = sliceWorkflowSection(workflow, "  senpi-tests-linux:", "  linux-senpi-status:")
     const linuxStatus = sliceWorkflowSection(workflow, "  linux-senpi-status:", "  save-shard-timings:")
     const posixScript = readFileSync(new URL("../.github/scripts/ci-senpi-posix.sh", import.meta.url), "utf8")
-    const needsReferences = workflow.match(/needs: \[[^\]]*senpi-compatibility[^\]]*\]/g) ?? []
+    const needsReferences = workflow.match(/needs: \[[^\]]*windows-senpi-status[^\]]*\]/g) ?? []
 
     // #then
-    expect(senpiJob).toContain("os: [windows-latest]")
+    expect(senpiJob).toContain("runs-on: windows-latest")
+    expect(senpiJob).toContain("part: [one, two, three]")
     expect(linuxStatus).toContain(
       "name: senpi-compatibility\n    needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]",
     )
@@ -304,7 +316,7 @@ describe("Senpi compatibility test script", () => {
     expect(senpiJob).not.toContain("senpi install")
     expect(
       needsReferences.length,
-      "senpi-compatibility must be included in both downstream needs lists",
+      "the Windows senpi-compatibility status must be included in both downstream needs lists",
     ).toBeGreaterThanOrEqual(2)
   })
 })

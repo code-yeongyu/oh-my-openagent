@@ -155,6 +155,14 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         typeof args.thread === "string" ? "opened" : typeof args.fork_from === "string" ? "forked" : "created"
       return { tone, headline: `${verb} ${title}`, details }
     }
+    case "thread_retract":
+      return r.retracted === true
+        ? { tone: "success", headline: `withdrew turn ${String(r.turn_id)} from ${target}`, details: device(r) }
+        : {
+            tone: "muted",
+            headline: `turn ${String(r.turn_id)} of ${target} already ${String(r.status)}`,
+            details: device(r),
+          }
     case "thread_interrupt": {
       const turn = typeof r.turn_id === "string" ? ` (turn ${short(r.turn_id)})` : ""
       return r.interrupted === true
@@ -172,8 +180,23 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         details: [...(typeof r.alias === "string" ? [`alias: ${r.alias}`] : []), ...device(r)],
       }
     case "thread_set_model": {
-      const model = (r.model ?? {}) as { readonly provider?: string; readonly id?: string }
-      return { tone: "success", headline: `${target} now uses ${model.provider}/${model.id}`, details: device(r) }
+      type Model = { readonly provider?: string; readonly id?: string }
+      const name = (value: unknown) => `${(value as Model | undefined)?.provider}/${(value as Model | undefined)?.id}`
+      if (r.model_switch !== "after_compaction")
+        return { tone: "success", headline: `${target} now uses ${name(r.model)}`, details: device(r) }
+      const inEffect = (r.in_effect ?? {}) as { readonly model?: unknown; readonly thinking_level?: unknown }
+      const pending = (r.pending ?? {}) as { readonly thinking_level?: unknown }
+      return {
+        tone: "success",
+        headline: `${target} switches to ${name(r.model)} at its next compaction`,
+        details: [
+          `still on ${name(inEffect.model)} (${text(inEffect.thinking_level)}) until then`,
+          ...(typeof pending.thinking_level === "string"
+            ? [`thinking level ${pending.thinking_level} not sent; set it once the switch lands`]
+            : []),
+          ...device(r),
+        ],
+      }
     }
     case "thread_set_reasoning":
       return {
@@ -187,12 +210,23 @@ function resultView(name: ThreadToolName, result: ThreadToolResult, args: Args):
         headline: `${r.archived === true ? "archived" : "unarchived"} ${target}`,
         details: device(r),
       }
+    case "devices":
+      return { tone: "success", headline: "devices listed", details: [] }
+    case "harnesses": {
+      const rows = (r.harnesses ?? []) as readonly { readonly id?: string }[]
+      return { tone: "success", headline: `harnesses: ${rows.map((row) => text(row.id)).join(", ")}`, details: [] }
+    }
   }
 }
 
 function queuedLine(delivery: {
   readonly queue_position?: number
-  readonly waiting_on?: { readonly kind?: string; readonly device?: string }
+  readonly waiting_on?: {
+    readonly kind?: string
+    readonly device?: string
+    readonly reason?: string
+    readonly count?: number
+  }
 }): string {
   const position = delivery.queue_position
   const waiting = delivery.waiting_on
@@ -204,6 +238,10 @@ function queuedLine(delivery: {
       return `queued #${position}: thread is paused or stopped${where}; delivers when it resumes`
     case "wake":
       return `queued #${position}: no engine is running the thread${where}; it starts to take the message`
+    case "engine_turn_cap":
+      return `queued #${position}: automatic turns paused (${excerptRendererText(String(waiting.reason), LABEL_WIDTH)} at ${Number(waiting.count)})${where}; runs when a person sends a message or resumes the thread`
+    case "host_identity_unproven":
+      return `queued #${position}: stored for the thread's host, which takes it itself; this caller could not prove that host (host_identity_unproven)`
     default:
       return `queued #${position}: waits for the running turn`
   }
@@ -233,21 +271,26 @@ function sendView(r: Readonly<Record<string, unknown>>, args: Args): ResultView 
     readonly turn_id?: string
     readonly queue_position?: number
     readonly waiting_on?: { readonly kind?: string; readonly device?: string }
+    readonly next_action?: { readonly resume?: string; readonly tool?: string; readonly thread?: string }
   }
   const mode = r.effective_mode === "follow_up" ? "follow-up " : ""
+  const offlineNext =
+    delivery.next_action?.tool === "thread_create" && delivery.next_action.thread !== undefined
+      ? `; nothing wakes it on its own - reopen with tool.thread_create({ thread: "${delivery.next_action.thread}" })`
+      : ""
   const outcome =
-    delivery.kind === "started"
+    delivery.kind === "new_turn"
       ? `${mode}delivered (turn ${short(delivery.turn_id)})`
-      : delivery.kind === "steered"
+      : delivery.kind === "steer"
         ? `steer queued for turn ${short(delivery.turn_id)}: delivers at its next tool boundary`
-        : delivery.kind === "queued"
+        : delivery.kind === "follow_up"
           ? queuedLine(delivery)
           : delivery.kind === "queued_offline"
-            ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts`
+            ? `queued #${delivery.queue_position}: thread is offline, delivers when it starts${offlineNext}`
             : `delivery state unknown${delivery.kind === undefined ? "" : ` (${text(delivery.kind)})`}`
   return {
     // Only a started turn has taken the message; a steer waits in the target's queue until its next tool boundary.
-    tone: delivery.kind === "started" ? "success" : "warning",
+    tone: delivery.kind === "new_turn" ? "success" : "warning",
     headline: `-> ${target}  ${outcome}`,
     details: [
       ...(r.resolved_by === "fuzzy" ? ["matched by fuzzy name"] : []),

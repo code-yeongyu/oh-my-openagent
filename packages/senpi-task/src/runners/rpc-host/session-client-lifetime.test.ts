@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { HostSessionClient, HostSessionDetachedError } from "./session-client"
 import { childOpenInput, sessionClientHarness } from "./session-client.test-support"
 import { createSenpiRpcClient } from "./session-transport"
+import { FAKE_HOST_KEY_ROOT } from "./__fixtures__/fake-host-key-root"
 
 const harness = sessionClientHarness()
 afterEach(harness.release)
@@ -45,6 +46,7 @@ describe("HostSessionClient connection lifetime", () => {
     const dialing = Promise.withResolvers<void>()
     const continueDial = Promise.withResolvers<void>()
     const client = new HostSessionClient({
+      keyRoot: FAKE_HOST_KEY_ROOT,
       socketPath: host.socketPath,
       ports: {
         probeProtocolInfo: () => host.probeProtocolInfo(),
@@ -114,6 +116,7 @@ describe("HostSessionClient connection lifetime", () => {
     const attaching = Promise.withResolvers<void>()
     const continueAttach = Promise.withResolvers<void>()
     const survivor = new HostSessionClient({
+      keyRoot: FAKE_HOST_KEY_ROOT,
       socketPath: host.socketPath,
       ports: {
         probeProtocolInfo: () => host.probeProtocolInfo(),
@@ -172,6 +175,26 @@ describe("HostSessionClient connection lifetime", () => {
     expect(revived.sessionId).toBe(opened.sessionId)
     expect(host.connections).toBe(1)
     expect(host.commands.filter((command) => command.type === "close_session")).toHaveLength(0)
+  })
+
+  test("#given a detached client #when a caller reads it through a promise catch #then every command rejects instead of throwing in place", async () => {
+    // given: callers such as handle.ts sessionIdle guard these reads with .catch(), which cannot see a synchronous throw (#8462)
+    const host = await harness.fakeHost()
+    const client = harness.hostClient(host)
+    await client.open(childOpenInput("/tmp/sessions/lifetime-detached-reads.jsonl"))
+    await client.detach()
+
+    // when
+    const outcomes = await Promise.all([
+      client.getState().catch((error: unknown) => error),
+      client.send({ type: "abort" }).catch((error: unknown) => error),
+      client.getEntries().catch((error: unknown) => error),
+      client.getAvailableModels().catch((error: unknown) => error),
+      client.switchSession("/tmp/sessions/lifetime-detached-switch.jsonl").catch((error: unknown) => error),
+    ])
+
+    // then
+    for (const outcome of outcomes) expect(outcome).toBeInstanceOf(HostSessionDetachedError)
   })
 
   test("#given a host refusing close_session #when close fails #then the client still releases its public connection", async () => {

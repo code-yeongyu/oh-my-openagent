@@ -10,10 +10,22 @@ export type EngineStatus =
    * SyncEngine says what a gap is). Absent when the latest entries it received came in with no gap before them.
    */
   | { readonly kind: "synced"; readonly at: number; readonly updatedWhileOffline?: number }
-  | { readonly kind: "paused"; readonly seq: number; readonly code: RefusalCode; readonly held?: Failing }
+  | { readonly kind: "paused"; readonly seq: number; readonly code: RefusalCode; readonly held?: HeldShown }
   /** Pushes are frozen by the service until a key rotation lands (sync-design section 7). */
   | { readonly kind: "frozen"; readonly reason: FreezeReason; readonly since: number }
   | { readonly kind: "failing"; readonly failure: SyncFailure; readonly since: number; readonly attempts: number }
+  /**
+   * Files held out of the push (#12284) while everything else syncs: not a failure (#12392). `at` is the last
+   * successful sync, as in `synced`; null only before any cycle completed.
+   */
+  | { readonly kind: "held"; readonly at: number | null; readonly held: HeldShown }
+
+/** Held items as a UI shows them: the oversized-item failure naming them, when the hold began, how many cycles it lasted. */
+export interface HeldShown {
+  readonly failure: Extract<SyncFailure, { readonly kind: "oversized_item" }>
+  readonly since: number
+  readonly attempts: number
+}
 
 export interface Failing {
   readonly failure: SyncFailure

@@ -125,7 +125,7 @@ async function settleRun(f: ReturnType<typeof eventApi>, durableId: string): Pro
 }
 
 describe("thread component control endpoint registration", () => {
-  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, startup, shutdown and monitor-target (tool_call) hooks exist", () => {
+  test("#given an engine without pi.session #when the component registers #then no control endpoint is registered and only the run, message, admission (sub-session notices), startup, shutdown and monitor-target (tool_call) hooks exist", () => {
     const f = eventApi()
     createThreadComponent({
       host: host(),
@@ -136,6 +136,7 @@ describe("thread component control endpoint registration", () => {
       "agent_end",
       "agent_settled",
       "agent_start",
+      "external_message_admitted",
       "message_end",
       "message_start",
       "session_shutdown",
@@ -384,7 +385,7 @@ describe("thread component steer into a session waiting on a question", () => {
 
       await ask("ask-3", "ask_user_question", { questions: [], waitForAnswer: false })
       expect(await steer("beside a question that does not wait")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -392,7 +393,7 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -652,28 +653,31 @@ describe("thread component settle never touches the gateway store", () => {
   })
 })
 
-const ELEVEN = [
+const THREAD_TOOLS = [
   "thread_create",
   "thread_list",
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "harnesses",
+  "devices",
 ]
 
 describe("thread component production registration", () => {
-  test("registers all eleven tools when a test host is supplied", () => {
+  test("registers every thread tool when a test host is supplied", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
+    expect(f.tools.map((tool) => tool.name)).toEqual(THREAD_TOOLS)
   })
 
   // Placement contract (engine `ToolDefinition.runs`): thread tools run on the loop side of a split session.
@@ -684,15 +688,6 @@ describe("thread component production registration", () => {
       context([]) as never,
     )
     expect(f.tools.filter((tool) => tool.runs !== "brain").map((tool) => tool.name)).toEqual([])
-  })
-
-  test("registers the family regardless of the context flag", () => {
-    const f = api()
-    createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
-      f.pi as never,
-      context([]) as never,
-    )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
   })
 
   // #14054: `omo -p` never exited after any thread tool call, because the default remote surface's device-service
@@ -752,12 +747,12 @@ console.log("SHUT DOWN")
     }
   }, 30_000)
 
-  test("registers all eleven tools when a test host is supplied and no host flag exists", () => {
+  test("registers every thread tool when a test host is supplied and no host flag exists", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools).toHaveLength(11)
+    expect(f.tools).toHaveLength(THREAD_TOOLS.length)
   })
 })

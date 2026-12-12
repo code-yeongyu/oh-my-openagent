@@ -111,7 +111,9 @@ export function desktopSyncAccountPorts(
         await json({ op: "setDeviceSync", enabled })
       },
       // One request (#14093): desktop main asks the service for its typed confirmation and spends the token on the
-      // switch itself, so the token never crosses this channel. A main that does not know the op fails the request.
+      // switch itself, so the token never crosses this channel. A 4xx relayed from the service is its refusal. A main
+      // older than the op cannot parse it and answers the channel's fixed refusal frame, which arrives here as
+      // DesktopSyncRefused, not a service error, so it is rethrown and the sync RPC answers `unavailable` (#14150).
       async disableDeviceSync(deviceId: string) {
         if (deviceId !== descriptor.serviceDeviceId) throw new DesktopSyncServiceError("refused", 403)
         try {

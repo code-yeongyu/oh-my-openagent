@@ -28,7 +28,7 @@ describe("#12882: a send to another device is one admit_external_message, admitt
       kind: "ok",
       thread: "dur-on-b",
       device: "b",
-      delivery: { kind: "started", turn_id: "turn-b" },
+      delivery: { kind: "new_turn", turn_id: "turn-b" },
       deduplicated: false,
     })
     // The default mode reads b's state once before the record (gateway/decision.ts: it steers a running turn), then one admit.
@@ -143,7 +143,7 @@ describe("remote == local: the same call answers the same on b as on this device
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
   })
 
@@ -151,7 +151,7 @@ describe("remote == local: the same call answers the same on b as on this device
     const a = account({ engine: { ...ENGINE, streaming: true, pending: 3 } })
     const { run } = surface(a.remote)
     const sent = await run("thread_send", { thread: "dur-on-b", message: "later" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued", queue_position: 3 } })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "follow_up", queue_position: 3 } })
     expect("message_seq" in sent).toBe(false)
     expect(commands(a.sent)).toEqual(["get_state", ADMIT, "get_state"])
   })
@@ -171,6 +171,29 @@ describe("remote == local: the same call answers the same on b as on this device
         error: { code, details: { device: "b", reason } },
       })
       expect(commands(a.sent)).toEqual(["get_state", ADMIT])
+    },
+  )
+
+  // #15093: the state read before the record is a read, so the port answers its lost answer as a refusal. Its reason
+  // still says the device is losing answers, which proves nothing about what reached it: the send answers
+  // idempotency_uncertain (read first), as a lost answer to the record does, naming that this call sent no record.
+  test.each([
+    [
+      "the read's answer was lost after it left (refused delivered_unconfirmed)",
+      { kind: "refused", reason: "delivered_unconfirmed" },
+    ],
+    ["the read's request was gone (refused request_gone)", { kind: "refused", reason: "request_gone" }],
+    ["the read ended uncertain (request_gone)", { kind: "uncertain", reason: "request_gone" }],
+  ] as const)(
+    "#given %s #when a message is sent #then the send answers idempotency_uncertain naming the reason and that no record was sent",
+    async (_label, probe) => {
+      const a = account({ stateOutcomes: [probe] })
+      const { run } = surface(a.remote)
+      expect(await run("thread_send", { thread: "dur-on-b", message: "x" })).toMatchObject({
+        kind: "error",
+        error: { code: "idempotency_uncertain", details: { device: "b", reason: probe.reason, sent: false } },
+      })
+      expect(commands(a.sent)).toEqual(["get_state"])
     },
   )
 
@@ -262,13 +285,15 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     const { run } = surface(a.remote)
     expect(
       await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "steer", expected_turn_id: "3" }),
-    ).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "steered", turn_id: "3" } })
+    ).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "steer", turn_id: "3" } })
     expect(admits(a.sent).map((record) => [record["deliverAs"], record["expectedTurnId"]])).toEqual([["steer", "3"]])
     const [record = {}] = admits(a.sent)
     expect(String(record["text"])).toContain(" requested=steer effective=steer ")
   })
 
-  test("#given b's get_state ends uncertain #when a steer probes b #then nothing was written, so it is host_unavailable with no admit record, and a retry under the same key probes again and steers", async () => {
+  // #12925 with #15093: the lost probe answer is idempotency_uncertain (read first, `sent: false`), never "changed nothing";
+  // this call wrote no record, so its key stays free and a retry under it probes again and sends.
+  test("#given b's get_state ends uncertain #when a steer probes b #then nothing was written, so it is idempotency_uncertain naming sent false with no admit record, and a retry under the same key probes again and steers", async () => {
     const a = account({
       engine: { ...ENGINE, streaming: true, pending: 0, currentTurnId: "3" },
       stateOutcomes: [{ kind: "uncertain", reason: "unconfirmed" }],
@@ -283,19 +308,19 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     } as const
     expect(await run("thread_send", args)).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "unconfirmed" } },
+      error: { code: "idempotency_uncertain", details: { device: "b", reason: "unconfirmed", sent: false } },
     })
     expect(commands(a.sent)).toEqual(["get_state"])
     expect(await run("thread_send", args)).toMatchObject({
       kind: "ok",
       device: "b",
       deduplicated: false,
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", "get_state", ADMIT])
   })
 
-  test("#given b's get_state ends uncertain #when a default-mode send probes b #then nothing was written, so it is host_unavailable with no admit record, and a retry under the same key probes again and sends", async () => {
+  test("#given b's get_state ends uncertain #when a default-mode send probes b #then nothing was written, so it is idempotency_uncertain naming sent false with no admit record, and a retry under the same key probes again and sends", async () => {
     const a = account({
       engine: { ...ENGINE, streaming: true, pending: 0, currentTurnId: "3" },
       stateOutcomes: [{ kind: "uncertain", reason: "unconfirmed" }],
@@ -304,14 +329,14 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     const args = { thread: "dur-on-b", message: "x", idempotency_key: "k-probe-auto" } as const
     expect(await run("thread_send", args)).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "unconfirmed" } },
+      error: { code: "idempotency_uncertain", details: { device: "b", reason: "unconfirmed", sent: false } },
     })
     expect(commands(a.sent)).toEqual(["get_state"])
     expect(await run("thread_send", args)).toMatchObject({
       kind: "ok",
       device: "b",
       deduplicated: false,
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", "get_state", ADMIT])
   })
@@ -331,7 +356,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     expect(await run("thread_send", { thread: "dur-on-b", message: "x" })).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", ADMIT])
     expect(admits(a.sent).map((record) => [record["deliverAs"], record["expectedTurnId"]])).toEqual([["steer", "3"]])
@@ -355,7 +380,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     expect(await run("thread_send", { thread: "dur-on-b", message: "x" })).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
       // The result names the lane b's answer proves; the header went out before b answered and keeps the lane asked for.
       effective_mode: "start",
     })
@@ -373,7 +398,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "follow_up" })).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
     })
     const [record = {}] = admits(a.sent)
     expect(record["deliverAs"]).toBe("followUp")
@@ -388,7 +413,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
       resolved_by: "exact_name",
       thread: "dur-on-b",
       device: "b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(admits(a.sent).map((record) => String(record["text"]).split("\n").at(-1))).toEqual([
       JSON.stringify("take this"),

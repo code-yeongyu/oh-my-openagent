@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { FRONTMATTER_NORMALIZATION_MARKER } from "@oh-my-opencode/memory-core"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import { ensureIdentityRuntimeDirs } from "./context"
@@ -10,6 +11,7 @@ import type { MemoryIdentityRuntime } from "./identity-runtime"
 import { createMemoryComponent } from "./index"
 import { componentContext, loadedMemoryConfig, memorySettings, MemoryFakeExtensionAPI } from "./memory.test-support"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
+import { createMemoryTools } from "./tools"
 
 const roots: string[] = []
 
@@ -28,8 +30,9 @@ function sessionEventContext(hasUI: boolean): unknown {
   return {
     hasUI,
     sessionManager: {
-      getBranch: () => [],
-      getEntries: () => [],
+      getBranch: async () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => "session-transient",
     },
     ui: { notify: () => {} },
@@ -80,6 +83,25 @@ async function bind(options: { readonly hasUI: boolean }): Promise<{
 }
 
 describe("transient one-shot memory runs", () => {
+  test("#given a new transient identity #when a memory tool creates its repository #then legacy normalization is not run", async () => {
+    const bound = await bind({ hasUI: false })
+    try {
+      expect(bound.context.identityPaths.root).not.toBe(bound.context.durableRoot)
+      const [tool] = createMemoryTools(() => bound.context)
+      const result = await tool.execute("transient-write", {
+        command: "create",
+        reason: "Remember a note",
+        file_path: "reference/note.md",
+        description: "Note",
+      })
+      expect(result.isError).toBeUndefined()
+      expect(existsSync(join(bound.context.identityPaths.repo, "reference", "note.md"))).toBe(true)
+      expect(existsSync(join(bound.context.identityPaths.repo, ".git", FRONTMATTER_NORMALIZATION_MARKER))).toBe(false)
+    } finally {
+      await bound.shutdown()
+    }
+  })
+
   test("#given a headless one-shot run #when it writes runtime state #then nothing lands under the agents root and the run root is reclaimed at shutdown", async () => {
     const bound = await bind({ hasUI: false })
 

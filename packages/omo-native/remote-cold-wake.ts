@@ -4,8 +4,12 @@ import {
   type ColdWakeOutcome,
   ColdWakeUnitError,
   installColdWake,
+  installedSessionHostRuntimeVersion,
+  LEGACY_PRIMARY_HOST_LABEL,
+  type LegacyAgentOutcome,
   readColdWake,
   refreshColdWake,
+  retireLegacyPrimaryHost,
   runCommand,
   SessionHostLaunch,
   uninstallColdWake,
@@ -20,6 +24,8 @@ export type ColdWake = {
   readonly uninstall: () => Promise<ColdWakeOutcome>
   /** What this device's service manager reports about both units; undefined where there is no session host unit. */
   readonly status: () => Promise<LocalStatus | undefined>
+  /** Unloads and removes the legacy `ai.omo.primary-host` KeepAlive agent an older omo installed (macOS, omo#13114). */
+  readonly retireLegacyAgent: () => Promise<LegacyAgentOutcome>
 }
 
 /** The `local` part of `omo remote status --json`. */
@@ -59,11 +65,13 @@ function deviceColdWake(options: ColdWakeOptions) {
   if (host === undefined) return undefined
   const launchOf = (): SessionHostLaunch | ColdWakeOutcome => {
     try {
+      const env = options.env ?? process.env
       return SessionHostLaunch.from({
         omoBin: options.binaryPath,
         execPath: process.execPath,
         agentDir: options.agentDir,
-        path: (options.env ?? process.env).PATH,
+        path: env.PATH,
+        preferredRuntime: env.SENPI_RUNTIME,
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
@@ -77,13 +85,19 @@ function deviceColdWake(options: ColdWakeOptions) {
 export function coldWakeSetup(options: ColdWakeOptions): ColdWake {
   const device = deviceColdWake(options)
   if (device === undefined)
-    return { install: async () => UNSUPPORTED, uninstall: async () => UNSUPPORTED, status: async () => undefined }
+    return {
+      install: async () => UNSUPPORTED,
+      uninstall: async () => UNSUPPORTED,
+      status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "unsupported" }),
+    }
   const { host, launchOf } = device
   const withLaunch = async (apply: (launch: SessionHostLaunch) => Promise<ColdWakeOutcome>) => {
     const launch = launchOf()
     return launch instanceof SessionHostLaunch ? apply(launch) : launch
   }
   return {
+    retireLegacyAgent: () => retireLegacyPrimaryHost(host),
     install: () => withLaunch((launch) => installColdWake(host, launch)),
     uninstall: () => withLaunch((launch) => uninstallColdWake(host, launch)),
     status: async () => {
@@ -120,11 +134,13 @@ function coldWakeNotice(outcome: ColdWakeOutcome): string | undefined {
  * omo#14191: a launch of `runtime` (release `version`) brings an installed session host unit an older runtime wrote to
  * this runtime's program and shape; `omo update` cannot, because the new runtime copy only exists once the new launcher
  * has run. Every other launch costs one file read. A failure is one line on `error` and never blocks the launch.
+ * `agentDir` is the launch's own: only the unit that serves it is ever refreshed (omo#15029).
  */
 export async function refreshColdWakeAtLaunch(
   options: {
     readonly runtime: string
     readonly isOlder: (installedRuntimeVersion: string) => boolean
+    readonly agentDir: string
     readonly platform?: NodeJS.Platform
     readonly home?: string
   },
@@ -133,11 +149,45 @@ export async function refreshColdWakeAtLaunch(
   const host = coldWakeHost(options.platform ?? process.platform, options.home)
   if (host === undefined) return
   try {
-    const outcome = await refreshColdWake(host, { runtime: options.runtime, isOlder: options.isOlder })
+    const outcome = await refreshColdWake(host, {
+      runtime: options.runtime,
+      isOlder: options.isOlder,
+      agentDir: options.agentDir,
+    })
     const notice = outcome === undefined ? undefined : coldWakeNotice(outcome)
     if (notice !== undefined) error(notice)
   } catch (cause) {
     error(`Cold wake could not be refreshed (${cause instanceof Error ? cause.message : String(cause)}).`)
+  }
+}
+
+/**
+ * The runtime version this device's installed session host unit names, whatever agent dir it serves; undefined off
+ * Linux and macOS or with no unit. A launch's runtime prune keeps it (#15264 review M1). A unit that exists but cannot
+ * be read throws, so the caller skips the prune rather than delete a runtime the unit may name.
+ */
+export function sessionHostRuntimeVersion(
+  options: { readonly platform?: NodeJS.Platform; readonly home?: string } = {},
+): string | undefined {
+  const host = coldWakeHost(options.platform ?? process.platform, options.home)
+  return host === undefined ? undefined : installedSessionHostRuntimeVersion(host)
+}
+
+/**
+ * Retires the legacy `ai.omo.primary-host` agent (omo#13114); a failure is one line on `error` and never stops the
+ * bootstrap that runs it.
+ */
+export async function retireLegacyAgent(coldWake: ColdWake, error: (line: string) => void): Promise<void> {
+  try {
+    const outcome = await coldWake.retireLegacyAgent()
+    if (outcome.kind === "failed")
+      error(
+        `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${outcome.step}: ${outcome.detail}). Remove it with launchctl bootout, then delete its plist in ~/Library/LaunchAgents.`,
+      )
+  } catch (cause) {
+    error(
+      `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${cause instanceof Error ? cause.message : String(cause)}).`,
+    )
   }
 }
 

@@ -124,6 +124,7 @@ describe("B1: a thread no engine runs answers every tool the same way, and never
       ["thread_rename", { name: "renamed" }],
       ["thread_set_model", { model: "opus" }],
       ["thread_set_reasoning", { level: "low" }],
+      ["thread_archive", {}],
     ] as const) {
       const here = errorOf(await local.run(tool, { thread: local.id, ...args }))
       const there = errorOf(await remote.run(tool, { thread: remote.id, ...args }))
@@ -164,7 +165,7 @@ describe("#13215: a session another device holds but lists nowhere answers read 
       return { run: local.run, lookups: [] as readonly unknown[] }
     }
     const b = account({ wakeFeature: true, ended: { b: { [CLOSED]: "rk-closed" } } })
-    return { run: surface(b.remote).run, lookups: b.lookups }
+    return { run: surface(b.remote, { sessionsDirectory: true }).run, lookups: b.lookups }
   }
 
   // omo#14799: a read of it answers its transcript on both legs; the remote leg reopens it on b to read it.
@@ -182,6 +183,7 @@ describe("#13215: a session another device holds but lists nowhere answers read 
       ["thread_rename", { name: "renamed" }],
       ["thread_set_model", { model: "opus" }],
       ["thread_set_reasoning", { level: "low" }],
+      ["thread_archive", {}],
     ] as const) {
       const here = errorOf(await local.run(tool, { thread: CLOSED, ...args }))
       const there = errorOf(await remote.run(tool, { thread: CLOSED, ...args }))
@@ -191,7 +193,8 @@ describe("#13215: a session another device holds but lists nowhere answers read 
     const withoutDevice = ({ device: _device, ...rest }: Record<string, unknown>) => rest
     const closedHere = (await local.run("thread_close", { thread: CLOSED })) as Record<string, unknown>
     const closedThere = (await remote.run("thread_close", { thread: CLOSED })) as Record<string, unknown>
-    expect(closedHere).toMatchObject({ kind: "ok", closed: false, reason: "not_live" })
+    // A close retires a thread nothing runs, on either leg (retired.ts).
+    expect(closedHere).toMatchObject({ kind: "ok", closed: true, reason: "retired" })
     expect(withoutDevice(closedThere)).toEqual(withoutDevice(closedHere))
   })
 })
@@ -207,7 +210,18 @@ const ENGINE_STATE = {
   controls: ["send", "read"],
 }
 // A create given no prompt says `prompt: null` on both legs, beside the thread's summary.
-const SUMMARY_KEYS = ["created_at", "cwd", "link", "name", "prompt", "state", "status", "thread", "updated_at"]
+const SUMMARY_KEYS = [
+  "created_at",
+  "created_by",
+  "cwd",
+  "link",
+  "name",
+  "prompt",
+  "state",
+  "status",
+  "thread",
+  "updated_at",
+]
 const threadKeys = (result: ThreadToolResult) => {
   if (result.kind !== "ok" || !("thread" in result)) throw new Error(`expected a thread, got ${JSON.stringify(result)}`)
   return Object.keys(result)

@@ -3,6 +3,7 @@ import { log } from "@oh-my-opencode/utils"
 
 import type { RpcChildHandle, RpcRunnerSpec } from "./types"
 import { RunnerError } from "./in-process/runner-error"
+import { withProbeRequestExtension } from "./probe-request"
 import { DesignatedChainNotHeldError, type DesignatedChainNotHeldReason } from "./designated-chain-error"
 import { designatedChainText } from "./designated-fallback-profile"
 import { childRetryFallbackProfile } from "./retry-fallback-profile"
@@ -84,7 +85,9 @@ export class RpcProcessRunner {
     this.terminateChild = options.terminateChild
     this.spawnChild =
       options.spawnChild ?? ((descriptor) => defaultSpawnChild(descriptor, options.spawnProcess ?? spawn))
-    this.buildSpawn = options.buildSpawn ?? ((spec) => buildRpcSpawn(spec))
+    // Spawn diagnostics (a rejected launch candidate, a dropped --spawned-by, #11352) reach this runner's warning sink.
+    this.buildSpawn =
+      options.buildSpawn ?? ((spec) => buildRpcSpawn(spec, { onWarning: (message) => this.onWarning(message) }))
     this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.onMalformedLine = options.onMalformedLine
     this.now = options.now ?? Date.now
@@ -100,10 +103,11 @@ export class RpcProcessRunner {
   }
 
   async start(specInput: RpcRunnerSpec): Promise<RpcChildHandle> {
-    const spec =
+    const spec = withProbeRequestExtension(
       specInput.extensions === undefined && this.inheritedExtensions.length > 0
         ? { ...specInput, extensions: this.inheritedExtensions }
-        : specInput
+        : specInput,
+    )
     await this.modelAdmission(spec)
     const parent = new ChildParentLink(
       spec.task_id,

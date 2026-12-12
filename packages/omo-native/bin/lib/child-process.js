@@ -51,9 +51,12 @@ export function propagateResult(result) {
  *
  * Windows has no POSIX signals: `process.on("SIGTERM")` never fires there and `subprocess.kill`
  * would terminate the child abruptly, so nothing is forwarded and the wait is the whole behavior.
+ *
+ * `onBeforeSignalExit()` runs synchronously just before this process re-raises the signal on itself,
+ * the one path where the returned promise never settles, so callers can release what they hold.
  */
 export function runChild(command, args, options = {}) {
-  const { captureStderr = false, onSpawn, ...spawnOptions } = options
+  const { captureStderr = false, captureStdout = false, onSpawn, onBeforeSignalExit, ...spawnOptions } = options
   const env = spawnOptions.env ?? process.env
   const shellHandoff = spawnOptions.shell
     ? privateFdHandoffFor(env, env[PRIVATE_FDS_ENV], process.platform, { shell: true })
@@ -100,6 +103,7 @@ export function runChild(command, args, options = {}) {
               // Every listener for this signal has to go, not just this module's: the re-raise only
               // terminates the process when nothing is left to handle it.
               process.removeAllListeners(signal)
+              onBeforeSignalExit?.()
               process.kill(process.pid, signal)
             })
           }, graceMs(env))
@@ -138,6 +142,13 @@ export function runChild(command, args, options = {}) {
       closeOwned?.()
     }
     let stderr = ""
+    let stdout = ""
+    if (captureStdout) {
+      child.stdout.setEncoding("utf8")
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk
+      })
+    }
     if (captureStderr) {
       // The decoder keeps a multi-byte character split across chunks whole; the echo stays raw bytes.
       const decoder = new StringDecoder("utf8")
@@ -151,8 +162,20 @@ export function runChild(command, args, options = {}) {
     // A child that died of the forwarded signal needs no special case: `propagateResult` turns a
     // signaled result into this process dying by the same signal, which is exactly right.
     const finish = (status, signal) =>
-      settle(() => resolve(captureStderr ? { status, signal, stderr } : { status, signal }))
+      settle(() => resolve({ status, signal, ...(captureStderr && { stderr }), ...(captureStdout && { stdout }) }))
     child.on("exit", (status, signal) => {
+      if (captureStdout && !child.stdout.readableEnded) {
+        const done = () => {
+          clearTimeout(timer)
+          finish(status, signal)
+        }
+        const timer = setTimeout(() => {
+          child.stdout.destroy()
+          done()
+        }, STDERR_DRAIN_MS)
+        child.stdout.once("end", done)
+        return
+      }
       if (!captureStderr || child.stderr.readableEnded) {
         finish(status, signal)
         return

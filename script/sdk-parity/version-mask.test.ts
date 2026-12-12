@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { candidateDigest, gateReport, goldenProblems, renderReport } from "./gate"
-import { HEAD, input, text } from "./gate-fixture"
+import { candidateDigest, gateReport, type GateInput, renderReport } from "./gate"
+import { goldenProblems } from "./golden-check"
+import type { Baseline } from "./baseline"
+import { HEAD, input, liveGolden, original } from "./gate-fixture"
 import type { Outcome } from "./scenario-run"
 import { SCENARIOS } from "./scenarios"
-import { type DeclaredVersions, readDeclaredVersions } from "./version-mask"
+import { type DeclaredVersions, maskDeclaredVersions, readDeclaredVersions } from "./version-mask"
 
 // Security contract of the changed-capability gate (design 7.4): the version mask is the one way a printed-version
 // difference merges without its SDK call, so each refusal below has its own control. Built from the real case: the
@@ -12,10 +14,9 @@ import { type DeclaredVersions, readDeclaredVersions } from "./version-mask"
 
 const ID = "native-version"
 const scenarios = SCENARIOS.filter((scenario) => scenario.id === ID)
-const committed = JSON.parse(text("script/sdk-parity/goldens.json")) as Record<string, Outcome>
-const base = committed[ID] ?? {}
 const declared = readDeclaredVersions(".")
 if (declared === undefined) throw new Error("the repository has no native package manifest")
+const base = liveGolden(ID, declared)
 const NEW_PIN = "2099.1.2"
 const bumped: DeclaredVersions = { ...declared, engine: NEW_PIN }
 const withText = (outcome: Outcome, change: (stdout: string) => string): Outcome => ({
@@ -26,12 +27,19 @@ const pinBumped = withText(base, (stdout) => stdout.split(declared.engine).join(
 
 type Versions = { readonly base: DeclaredVersions | undefined; readonly head: DeclaredVersions }
 const BUMP: Versions = { base: declared, head: bumped }
+// The mask is judged on a capability still compared base against head, so the control keeps install.version unresolved
+// on both trees whatever the real record says (slice C1c clears that row).
+const versionEntry = (JSON.parse(original) as Baseline).entries.filter((entry) => entry.id === "install.version")
+const withVersionOpen = (entries: GateInput["head"]["unresolved"]) => [
+  ...entries.filter((entry) => entry.id !== "install.version"),
+  ...versionEntry,
+]
 const run = (after: Outcome, versions: Versions = BUMP, before: Outcome = base) =>
   gateReport(
     input({
       scenarios,
-      base: { ...input().base, outcomes: { [ID]: before } },
-      head: { ...input().head, outcomes: { [ID]: after } },
+      base: { ...input().base, outcomes: { [ID]: before }, unresolved: withVersionOpen(input().base.unresolved ?? []) },
+      head: { ...input().head, outcomes: { [ID]: after }, unresolved: withVersionOpen(input().head.unresolved) },
       versions,
     }),
   )
@@ -116,9 +124,26 @@ describe("version mask (negative controls)", () => {
     failsAsChange(pinBumped, { base: undefined, head: bumped })
   })
 
-  test("#given the pin bump with stale goldens #then the CLI-vs-golden check inside the head stays exact and fails", () => {
-    expect(goldenProblems({ [ID]: base }, { [ID]: pinBumped })).toEqual([
+  // Release contract (#15464): a stamp only bumps versions, so goldens stored masked stay current across it.
+  test("#given goldens stored masked #when only the declared versions bump #then the golden check stays current", () => {
+    const golden = { [ID]: maskDeclaredVersions(base, declared) ?? {} }
+    expect(goldenProblems(golden, { [ID]: base }, declared)).toEqual([])
+    expect(goldenProblems(golden, { [ID]: pinBumped }, bumped)).toEqual([])
+  })
+
+  test("#given goldens stored masked #when the output changes beyond the version #then the golden check fails", () => {
+    const golden = { [ID]: maskDeclaredVersions(base, declared) ?? {} }
+    const changed = withText(base, (stdout) => `${stdout}extra`)
+    expect(goldenProblems(golden, { [ID]: changed }, declared)).toEqual([
       expect.stringContaining(`goldens.json ${ID} differs from the scenario's live outcome`),
+    ])
+  })
+
+  test("#given a live outcome that prints the placeholder itself #then the golden check refuses it", () => {
+    const golden = { [ID]: maskDeclaredVersions(base, declared) ?? {} }
+    const spoofed = withText(base, (stdout) => stdout.split(declared.engine).join("<ENGINE_VERSION>"))
+    expect(goldenProblems(golden, { [ID]: spoofed }, declared)).toEqual([
+      expect.stringContaining("prints a version placeholder itself"),
     ])
   })
 })
