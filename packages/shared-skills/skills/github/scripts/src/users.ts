@@ -1,8 +1,8 @@
 // People and stars: user and organization search, one user, and starring (P1 item 19 of #16013).
 import { op, s } from "../vendor/surface/index.ts";
-import { enc, limitField, reads, repoField, writes } from "./fields.ts";
+import { enc, irreversible, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { optNum, optStr, str } from "./read.ts";
+import { at, num, optNum, optStr, str } from "./read.ts";
 import { searchPage } from "./search-page.ts";
 
 export const userSearchOp = (gh: GitHub) =>
@@ -36,6 +36,45 @@ export const userOps = (gh: GitHub) => ({
         followers: optNum(u, "followers"),
         url: str(u, "html_url"),
       };
+    },
+  }),
+  invitations: op({
+    description:
+      "Repository invitations waiting for the authenticated user: id, repository, inviter, permission and whether it expired. Replaces `gh api user/repository_invitations`.",
+    input: s.object({ limit: limitField(100) }),
+    annotations: reads,
+    run: async ({ limit }) => {
+      const max = limit ?? 100;
+      const raw = await gh.list("user/repository_invitations", max + 1);
+      return {
+        items: raw.slice(0, max).map((x) => ({
+          id: num(x, "id"),
+          repo: str(x, "repository", "full_name"),
+          inviter: optStr(x, "inviter", "login"),
+          permission: optStr(x, "permissions"),
+          createdAt: optStr(x, "created_at"),
+          expired: at(x, "expired") === true,
+        })),
+        truncated: raw.length > max,
+      };
+    },
+  }),
+  acceptInvitation: op({
+    description: "Accept a repository invitation for the authenticated user. Replaces `gh api -X PATCH user/repository_invitations/{id}`.",
+    input: s.object({ invitation: s.integer({ description: "Invitation id, from `user.invitations`." }) }),
+    annotations: writes,
+    run: async ({ invitation }) => {
+      await gh.rest("PATCH", `user/repository_invitations/${invitation}`);
+      return { invitation, accepted: true };
+    },
+  }),
+  declineInvitation: op({
+    description: "Decline a repository invitation for the authenticated user. Replaces `gh api -X DELETE user/repository_invitations/{id}`.",
+    input: s.object({ invitation: s.integer({ description: "Invitation id, from `user.invitations`." }) }),
+    annotations: irreversible,
+    run: async ({ invitation }) => {
+      await gh.rest("DELETE", `user/repository_invitations/${invitation}`);
+      return { invitation, declined: true };
     },
   }),
 });
