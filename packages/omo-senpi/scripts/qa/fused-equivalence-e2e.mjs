@@ -29,6 +29,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
+  caseRunRoots,
   goldenHostLeaks,
   pinEnginePackage,
   readRuntimeBuildId,
@@ -498,11 +499,14 @@ async function main() {
           // prompt, so a third party's wording change broke E21-E24 with no omo change (#12256). Turn them off in
           // the sandbox's own mcp.json, the documented switch that wins over the extension declarations.
           writeFileSync(join(run.box.agentDir, "mcp.json"), `${JSON.stringify(SANDBOX_MCP_CONFIG, null, 2)}\n`)
-          // The checkout and engine locations are run-scoped prefixes, like the sandbox root.
+          // The checkout, engine and desktop engine locations are run-scoped prefixes, like the sandbox root.
           run.extraRoots.push(
-            { prefix: repoRoot, token: "<omo-repo>" },
-            { prefix: engine.cliDir, token: "<engine>" },
-            { prefix: workDir, token: "<engine-work>" },
+            ...caseRunRoots({
+              repoRoot,
+              engineDir: engine.cliDir,
+              workDir,
+              desktopEngine: options.desktopEngine,
+            }),
           )
           // The engine's runtime build id changes with every senpi pin: masked here, recorded in runtime-build.json.
           run.runtimeBuildId = engine.runtimeBuildId
