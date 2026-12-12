@@ -75,7 +75,7 @@
           "op": "warm",
           "result": {
             "kind": "refused",
-            "code": "host_unavailable"
+            "code": "device_unavailable"
           }
         }
       ]
@@ -84,7 +84,7 @@
       "id": "daemon.run/ensure-refused-no-warm",
       "row": "daemon.run",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {
@@ -189,7 +189,7 @@
       "id": "daemon.ensure/host-refuses",
       "row": "daemon.ensure",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {
@@ -1016,7 +1016,7 @@
       "id": "daemon.handoff/no-host",
       "row": "daemon.handoff",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {
@@ -1521,7 +1521,7 @@
       "id": "daemon.rollbackPrepare/endpoint-status-unreadable",
       "row": "daemon.rollbackPrepare",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {

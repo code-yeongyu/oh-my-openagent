@@ -203,7 +203,7 @@ describe("omo daemon adopt", () => {
     ["session_closing", DAEMON_EXIT.unsupported],
     ["release_unsupported", DAEMON_EXIT.unsupported],
     ["unknown_session", DAEMON_EXIT.notRunning],
-    ["host_unavailable", DAEMON_EXIT.notRunning],
+    ["device_unavailable", DAEMON_EXIT.notRunning],
   ])("#given the host answers %s #when adopted #then the exit code is %d", async (error, exitCode) => {
     const result = await adopt(["dur-host"], { replies: [{ success: false, error }] })
     expect(result.outcome).toBe(exitCode)

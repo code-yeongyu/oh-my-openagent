@@ -292,7 +292,7 @@ describe("thread_create whose first prompt does not start", () => {
     ["no carrier", undefined],
     ["a carrier that answers waiting on the wake", wakeThatNeverAdmits],
   ] as const)(
-    "#given a new session here its host never registers with the gateway, with %s #when created with a prompt #then host_unavailable, the prompt taken back and the session ended, nothing left (#14648)",
+    "#given a new session here its host never registers with the gateway, with %s #when created with a prompt #then device_unavailable, the prompt taken back and the session ended, nothing left (#14648)",
     async (_, sameDeviceWake) => {
       const a = account()
       const { run, store, forcedCloses } = surface(a.remote, {
@@ -306,7 +306,7 @@ describe("thread_create whose first prompt does not start", () => {
       expect(result).toMatchObject({
         kind: "error",
         error: {
-          code: "host_unavailable",
+          code: "device_unavailable",
           details: {
             reason: "control_endpoint_unregistered",
             created: false,
@@ -338,7 +338,7 @@ describe("thread_create whose first prompt does not start", () => {
     expect(result).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { reason: "control_endpoint_unregistered", created: false, thread: "dur-created-here" },
       },
     })
@@ -378,7 +378,7 @@ describe("thread_create whose first prompt does not start", () => {
     const result = await run("thread_create", { name: "never-registered", prompt: "build it" })
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "control_endpoint_unregistered", created: false } },
+      error: { code: "device_unavailable", details: { reason: "control_endpoint_unregistered", created: false } },
     })
     expect(existsSync(own)).toBe(false)
     expect([suffixed, extended, linkedTarget].map((path) => existsSync(path))).toEqual([true, true, true])
@@ -404,7 +404,7 @@ describe("thread_create whose first prompt does not start", () => {
     const result = await run("thread_create", { name: "retried", prompt: "build it", idempotency_key: "retry-14648" })
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "control_endpoint_unregistered", thread: id } },
+      error: { code: "device_unavailable", details: { reason: "control_endpoint_unregistered", thread: id } },
     })
     expect(existsSync(file)).toBe(true)
   })
@@ -435,7 +435,10 @@ describe("thread_create whose first prompt does not start", () => {
       const result = await run("thread_create", { thread: "dur-saved", prompt: "build it" })
       expect(result).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { reason: "control_endpoint_unregistered", thread: "dur-saved" } },
+        error: {
+          code: "device_unavailable",
+          details: { reason: "control_endpoint_unregistered", thread: "dur-saved" },
+        },
       })
       const rows = await store.list({ target_durable_id: "dur-saved" })
       const prompt = rows.find((row) => row.delivery_id !== held?.delivery_id)
@@ -461,7 +464,7 @@ describe("thread_create whose first prompt does not start", () => {
       })
       writeSession(agentDir, "dur-saved")
       const result = await run("thread_create", { thread: "dur-saved", alias: "lane-new", prompt: "build it" })
-      expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+      expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
       expect(a.aliases.has("lane-new")).toBe(false)
       expect(a.registryCalls.includes("claim")).toBe(false)
     },
@@ -479,7 +482,7 @@ describe("thread_create whose first prompt does not start", () => {
     a.aliases.set("lane-held", holder)
     expect(await run("thread_create", { thread: "dur-saved", alias: "lane-held", prompt: "build it" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "control_endpoint_unregistered" } },
+      error: { code: "device_unavailable", details: { reason: "control_endpoint_unregistered" } },
     })
     expect(a.aliases.get("lane-held")).toEqual(holder)
   })
@@ -488,7 +491,7 @@ describe("thread_create whose first prompt does not start", () => {
     const a = account()
     const { run } = surface(a.remote, { firstPromptWaitMs: 50, createdNeverDrains: true })
     const result = await run("thread_create", { alias: "lane-14648", prompt: "build it" })
-    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { created: false } } })
+    expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: { created: false } } })
     expect(a.aliases.has("lane-14648")).toBe(false)
     expect(a.registryCalls.includes("claim")).toBe(false)
   })
@@ -501,7 +504,7 @@ describe("thread_create whose first prompt does not start", () => {
     expect(result).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: {
           reason: "claim_failed",
           thread: "dur-created-here",

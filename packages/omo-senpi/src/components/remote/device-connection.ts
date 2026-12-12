@@ -111,13 +111,13 @@ export function createDeviceConnection({
       if (absence === "not_installed") return "not_installed"
       return absence === "restarting"
         ? remoteFailure(
-            "host_unavailable",
+            "device_unavailable",
             "The device service is restarting; its endpoint is not up yet.",
-            nextActionFor("host_unavailable"),
+            nextActionFor("device_unavailable"),
             { details: { phase: "connect", reason: "service_restarting" } },
           )
         : remoteFailure(
-            "host_unavailable",
+            "device_unavailable",
             "The device service is set up on this device but not running.",
             "Start the device service (omo remote bootstrap), then retry.",
             { details: { phase: "connect", reason: "service_not_running" } },
@@ -132,9 +132,9 @@ export function createDeviceConnection({
     )
     if (outcome.kind === "error" && outcome.code === "timeout")
       return remoteFailure(
-        "host_unavailable",
+        "device_unavailable",
         "The device service did not complete its handshake.",
-        nextActionFor("host_unavailable"),
+        nextActionFor("device_unavailable"),
         {
           details: { phase: "connect" },
         },
@@ -150,15 +150,15 @@ export function createDeviceConnection({
     const setup = readBackgroundSetup(stateDir)
     return setup?.state === "setup_failed"
       ? remoteFailure(
-          "host_unavailable",
+          "device_unavailable",
           `Setting up the device service on this device failed: ${setup.message} (${[setup.code, setup.reason].filter(Boolean).join(", ")})`,
           setup.next,
           { details: { reason: "service_setup_failed", setup } },
         )
       : remoteFailure(
-          "host_unavailable",
+          "device_unavailable",
           "The device service is not installed on this device.",
-          nextActionFor("host_unavailable"),
+          nextActionFor("device_unavailable"),
           { details: { reason: "service_not_installed" } },
         )
   }

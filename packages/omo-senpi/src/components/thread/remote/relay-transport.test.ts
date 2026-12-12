@@ -715,7 +715,7 @@ describe("a listing row whose device left the roster is refused, never resolved 
 })
 
 // #14358: b refuses the admission engine_capability_missing and names attach_required (the port already re-attached and
-// sent it once more): the send answers host_unavailable naming the cause, never "update omo and senpi".
+// sent it once more): the send answers device_unavailable naming the cause, never "update omo and senpi".
 /** A relay whose b refuses every admission with `refusal`; every other record reaches the fixture. */
 function refusingAdmission(refusal: { readonly kind: "refused"; readonly reason: string; readonly detail?: string }) {
   const a = account({ engine: { ...ENGINE, pending: 0 } })
@@ -731,7 +731,6 @@ function refusingAdmission(refusal: { readonly kind: "refused"; readonly reason:
   }
   return transport(remote).relay
 }
-
 describe("an admission refused engine_capability_missing that names its cause", () => {
   const refusing = (detail: string | undefined) =>
     refusingAdmission({
@@ -740,12 +739,12 @@ describe("an admission refused engine_capability_missing that names its cause", 
       ...(detail === undefined ? {} : { detail }),
     })
 
-  test("#given b refuses the admission naming attach_required #when a message is sent #then it answers host_unavailable naming the cause", async () => {
+  test("#given b refuses the admission naming attach_required #when a message is sent #then it answers device_unavailable naming the cause", async () => {
     const relay = refusing("attach_required")
     expect(await relay.deliver(delivery("to a session b serves from a terminal", "cm-attach"))).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         details: { device: "b", reason: "engine_capability_missing", cause: "attach_required" },
       },
     })

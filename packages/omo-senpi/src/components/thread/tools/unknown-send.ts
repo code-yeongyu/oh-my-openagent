@@ -24,7 +24,7 @@ export function refuseUnanswered(
   return {
     kind: "error",
     error: threadToolFailure(
-      "host_unavailable",
+      "device_unavailable",
       "The host claiming this thread did not answer.",
       "The message was not stored. Retry the same send when the host answers.",
       {

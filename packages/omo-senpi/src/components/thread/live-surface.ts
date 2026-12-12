@@ -395,11 +395,11 @@ function isConnectRefusal(error: unknown): boolean {
 
 /**
  * `dialFor` found nothing to dial: the host's socket file (POSIX) or its pipe record, `<socket>.secret` (Windows), is
- * gone, and a host removes it when it exits. It answers `host_unavailable:<socket>` as any unavailable host does.
+ * gone, and a host removes it when it exits. It answers `device_unavailable:<socket>` as any unavailable host does.
  */
 class HostGone extends Error {
   constructor(socket: string) {
-    super(`host_unavailable:${socket}`)
+    super(`device_unavailable:${socket}`)
   }
 }
 
@@ -466,11 +466,11 @@ export function createLiveThreadSurface(
     let dial = connect
     let secret: Uint8Array | undefined
     if (tui) {
-      if (!exists(socket)) throw new Error(`host_unavailable:${socket}`)
+      if (!exists(socket)) throw new Error(`device_unavailable:${socket}`)
       try {
         secret = readSecret(socket)
       } catch {
-        throw new Error(`host_unavailable:${socket}`)
+        throw new Error(`device_unavailable:${socket}`)
       }
     } else {
       const transport = await resolveRpcSocketTransport(socket, platform)
@@ -478,7 +478,7 @@ export function createLiveThreadSurface(
       // but could not be read whole (another process holds it, or the host is still writing it) does not prove that:
       // the host did not answer this time, and the call may be retried.
       if (transport === undefined)
-        throw exists(`${socket}.secret`) ? new Error(`host_unavailable:${socket}`) : new HostGone(socket)
+        throw exists(`${socket}.secret`) ? new Error(`device_unavailable:${socket}`) : new HostGone(socket)
       if (platform !== "win32" && !exists(socket)) throw new HostGone(socket)
       secret = transport.secret
       if (transport.address !== socket) dial = () => connect(transport.address)
@@ -863,15 +863,15 @@ export function createLiveThreadSurface(
       }
     } catch (error) {
       // A terminal or a host removes its socket when it exits, so an endpoint whose socket is gone has ended: it holds
-      // nothing (`dead`), never a host that did not answer. A host keeps its `host_unavailable:<socket>` error, which is
+      // nothing (`dead`), never a host that did not answer. A host keeps its `device_unavailable:<socket>` error, which is
       // the answer when nothing answers at all. A Windows pipe is no file, so only a terminal is judged by it there.
       if ((tui || platform !== "win32") && !exists(endpoint.socket))
         return degraded(endpoint, tui ? new Error("dead") : error, "dead")
       // A host that is gone and is judged by its dial instead (its Windows pipe record is gone, or nobody serves its
-      // pipe or socket file) holds nothing either: it keeps the same `host_unavailable:<socket>` answer, never the
+      // pipe or socket file) holds nothing either: it keeps the same `device_unavailable:<socket>` answer, never the
       // dialed address, and is `dead` unless the host's own verdict says otherwise.
       if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
-        return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
+        return degraded(endpoint, new Error(`device_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
       const timedOut = error instanceof Error && error.message === "thread RPC request timed out"
       return degraded(

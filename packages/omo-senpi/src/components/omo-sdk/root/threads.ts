@@ -30,7 +30,7 @@ export const isAbsoluteFileUrl = (value: string): boolean => {
 // A store extension operation that throws (its store failed unexpectedly) answers internal_error with fixed text: the
 // exception's own message and stack can carry what the store held, so they never reach the caller.
 // With no account surface there is no listing to read the row from: answered with the code the remote client's resolve
-// answers when this device is signed out (remote/codes.ts: signed_out is host_unavailable).
+// answers when this device is signed out (remote/codes.ts: signed_out is device_unavailable).
 // A session's answer never carries an unexpected exception's text (the B8 echo of the thread core's thrown(), admitted
 // only for a script and a person until slice T1b removes it): internal_error is answered with fixed text.
 /** The fixed answer for an unexpected exception (security ruling B8): no exception text in any field. */
@@ -262,9 +262,9 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
             const failure: OmoFailure = {
               kind: "error",
               error: {
-                code: "host_unavailable",
+                code: "device_unavailable",
                 message: "The daemon's host refused the warm request.",
-                next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+                next_action: OMO_CODE_REGISTRY.device_unavailable.next_action,
               },
             }
             return failure

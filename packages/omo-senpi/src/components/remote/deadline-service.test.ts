@@ -64,7 +64,7 @@ describe("deadline rows: service.*", () => {
     },
   )
 
-  test("#given a service that never welcomes #when the first member connects #then the handshake bound answers host_unavailable before the member clock", async () => {
+  test("#given a service that never welcomes #when the first member connects #then the handshake bound answers device_unavailable before the member clock", async () => {
     const clock = fakeClock()
     const { owner, withheld } = await startModeOwner("silent-handshake")
     const start = clock.now()
@@ -72,7 +72,7 @@ describe("deadline rows: service.*", () => {
     await withheld("welcome")
     clock.advance(BOUNDS.handshake)
     expect(failureOf(await settling)).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { local_api_code: "handshake_timeout" },
     })
     expect(clock.now() - start).toBeLessThanOrEqual(BOUNDS.handshake + CONNECT_SLACK_MS + 500)

@@ -25,7 +25,10 @@ const ALIAS_CODES: Readonly<
     next_action: "Use 1-64 visible characters that do not look like a session id.",
   },
   alias_not_found: { code: "not_found", next_action: "Call sessions.list for the current threads.", kind: "alias" },
-  alias_registry_unavailable: { code: "host_unavailable", next_action: "Retry when the account service is reachable." },
+  alias_registry_unavailable: {
+    code: "device_unavailable",
+    next_action: "Retry when the account service is reachable.",
+  },
 }
 
 const aliasFailure = (error: AliasError): RemoteFailure => {

@@ -117,7 +117,7 @@ export function targetPort(recorder: Recorder): EnrollTarget {
         case "service_status":
           return given["service"] === "install_failed"
             ? answer([
-                json({ kind: "error", code: "host_unavailable", details: { reason: "service_not_installed" } }),
+                json({ kind: "error", code: "device_unavailable", details: { reason: "service_not_installed" } }),
                 "omo-enroll:enable-idle",
               ])
             : answer([json({ state: "connected" }), "omo-enroll:enable-idle"])

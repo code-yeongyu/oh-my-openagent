@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // #15636 on REAL rpc hosts with the built omo extension: the caller's session lives on host A, and the agent dir's shared
 // host B (the legacy `rpc.sock`, where thread_create opens sessions) is SIGSTOPped, so it takes connections and never
-// answers. The caller's eval cell times one thread_create: it must answer host_unavailable typed inside the 60 s a
+// answers. The caller's eval cell times one thread_create: it must answer device_unavailable typed inside the 60 s a
 // host-tool bridge gives a call (the 50 s call budget starts after the receipt admission and leaves the rest for the
 // answer), and once B continues it must hold no session the create made.
 import { join } from "node:path"
@@ -95,7 +95,7 @@ report.assert(
 )
 report.assert(
   "create-answers-host-unavailable",
-  answer?.kind === "error" && answer.code === "host_unavailable" && answer.reason === "request_timeout",
+  answer?.kind === "error" && answer.code === "device_unavailable" && answer.reason === "request_timeout",
   `kind=${answer?.kind} code=${answer?.code} reason=${answer?.reason}`,
 )
 

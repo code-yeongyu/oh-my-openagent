@@ -648,7 +648,7 @@ const settledReceipt = async (from: FollowOpts["from"]): Promise<Outcome<SendRec
 
 const attachEnded = (): RemoteFailure =>
   remoteFailure(
-    "host_unavailable",
+    "device_unavailable",
     "The session's attach ended before its turn did.",
     "Call sessions.get for the session's state, then sessions.follow again.",
   )

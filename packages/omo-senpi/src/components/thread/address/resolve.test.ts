@@ -205,12 +205,12 @@ describe("#given a closed copy of an id here #when the bare id is resolved #then
   test("#given the closed copy here and B missed the listing round #when the id is resolved #then it refuses listing_incomplete, never the copy", async () => {
     expect(await resolve(T.stale, {}, { incomplete: true })).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete", devices: [B.id] },
     })
   })
 
-  test("#given the closed copy here and the account listing cannot be read #when the id is resolved #then it refuses host_unavailable, never the copy", async () => {
+  test("#given the closed copy here and the account listing cannot be read #when the id is resolved #then it refuses device_unavailable, never the copy", async () => {
     const two = createTwoDevices()
     cleanups.push(two.cleanup)
     const broken = {
@@ -228,7 +228,7 @@ describe("#given a closed copy of an id here #when the bare id is resolved #then
         T.stale,
         {},
       ),
-    ).toMatchObject({ kind: "error", code: "host_unavailable" })
+    ).toMatchObject({ kind: "error", code: "device_unavailable" })
   })
 
   test("#given a thread only this device holds, not live #when resolved #then this device's copy answers", async () => {

@@ -39,10 +39,10 @@ describe("#given a thread on device B #when a control tool names it as <device>/
       })
     })
 
-    test(`#given ${tool} and B missing this listing round #when the thread is B's name/thread name #then host_unavailable, never not_found`, async () => {
+    test(`#given ${tool} and B missing this listing round #when the thread is B's name/thread name #then device_unavailable, never not_found`, async () => {
       expect(await run(tool, { thread: `${B.name}/beta`, ...extra }, { incomplete: true })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
+        error: { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B.id] } },
       })
     })
   }
@@ -69,13 +69,13 @@ describe("#given <device>/<thread id> on B that B's listing does not show #when 
     [
       "B did not answer the probe",
       { probe: true, silent: [B.id] },
-      { code: "host_unavailable", details: { reason: "host_not_answering" } },
+      { code: "device_unavailable", details: { reason: "host_not_answering" } },
     ],
-    ["B cannot be asked", {}, { code: "host_unavailable", details: { reason: "wake_unavailable" } }],
+    ["B cannot be asked", {}, { code: "device_unavailable", details: { reason: "wake_unavailable" } }],
     [
       "B missed this listing round",
       { probe: true, incomplete: true },
-      { code: "host_unavailable", details: { reason: "listing_incomplete" } },
+      { code: "device_unavailable", details: { reason: "listing_incomplete" } },
     ],
   ] as const)("%s", async (_label, setup, error) => {
     expect(await run("thread_read", { thread: `${B.name}/${T.nowhere}` }, setup)).toMatchObject({

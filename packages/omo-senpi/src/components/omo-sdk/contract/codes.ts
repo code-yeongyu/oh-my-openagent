@@ -47,7 +47,7 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
   },
   transport_closed: {
     because: "no-producer",
-    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); a closed socket maps to host_unavailable",
+    note: "no producer in the source today (declared in THREAD_ERROR_CODES only); a closed socket maps to device_unavailable",
   },
   prompt_not_started: {
     because: "inside-ok-answer",

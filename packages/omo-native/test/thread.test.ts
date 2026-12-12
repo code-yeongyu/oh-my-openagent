@@ -277,7 +277,7 @@ describe("omo thread: argv to SDK calls", () => {
 describe("omo thread: exit codes", () => {
   test.each([
     ["scope_denied", THREAD_EXIT.refused],
-    ["host_unavailable", THREAD_EXIT.unavailable],
+    ["device_unavailable", THREAD_EXIT.unavailable],
     ["internal_error", THREAD_EXIT.failed],
   ])(
     "#given the SDK answers %s #when run with --json #then the error is on stdout and the exit code classifies it",

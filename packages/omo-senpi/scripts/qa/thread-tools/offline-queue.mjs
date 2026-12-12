@@ -12,7 +12,7 @@
  *   `queued_offline` too: the target is found from its session file, since the engine's status row
  *   of a dead terminal names no session path; the restart applies that delivery once as well.
  * - with NO endpoint of the agent dir alive, `omo thread send` is `queued_offline`, never
- *   `host_unavailable`, and the session's next start applies it once.
+ *   `device_unavailable`, and the session's next start applies it once.
  */
 import {
   assistantTexts,

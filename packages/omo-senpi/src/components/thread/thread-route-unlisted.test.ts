@@ -77,9 +77,9 @@ describe("a session command refused route_unlisted by the device holding the thr
 
   // #15004: a starved host refuses route_unlisted for a session its engine still runs: find_session says an engine holds
   // it open, yet no key routes to it now. Nothing proves it stopped and nothing was dispatched: a busy host to retry.
-  // #14938: a busy device answers its own code (overloaded, state busy, a retry delay), never host_unavailable, which
+  // #14938: a busy device answers its own code (overloaded, state busy, a retry delay), never device_unavailable, which
   // stays the answer for a device that cannot be reached at all.
-  test("#given b's engine holds the thread open but b's host routes neither the send nor the locate #when thread_send names it #then it is overloaded naming b busy with route_unlisted, not not_resumable or host_unavailable (#15004, #14938)", async () => {
+  test("#given b's engine holds the thread open but b's host routes neither the send nor the locate #when thread_send names it #then it is overloaded naming b busy with route_unlisted, not not_resumable or device_unavailable (#15004, #14938)", async () => {
     const a = account({ refuseSessionCommands: "route_unlisted", locateRefuse: "route_unlisted" })
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: "dur-on-b", message: "hello" })).toMatchObject({
@@ -97,7 +97,7 @@ describe("a session command refused route_unlisted by the device holding the thr
     ["thread_read", { refuseSessionCommands: "host_not_answering" }, { thread: "dur-on-b" }],
     ["thread_create", { openRefuse: "host_not_answering" }, { device: "b", cwd: "/work", prompt: "hello" }],
   ] as const)(
-    "#given b's host does not answer in its bound #when %s reaches b #then it is overloaded naming b busy with no effect, never host_unavailable (#14938)",
+    "#given b's host does not answer in its bound #when %s reaches b #then it is overloaded naming b busy with no effect, never device_unavailable (#14938)",
     async (tool, refusal, args) => {
       const a = account({ ...refusal })
       const { run } = surface(a.remote)
@@ -142,24 +142,24 @@ describe("a session command refused route_unlisted by the device holding the thr
     },
   )
 
-  test("#given b's host lists no engine endpoint for the create, even on a fresh lookup #when thread_create opens on b #then it is host_unavailable naming b and route_unlisted, nothing opened, never an update-omo answer", async () => {
+  test("#given b's host lists no engine endpoint for the create, even on a fresh lookup #when thread_create opens on b #then it is device_unavailable naming b and route_unlisted, nothing opened, never an update-omo answer", async () => {
     const a = account({ openRefuse: "route_unlisted" })
     const { run } = surface(a.remote)
     const result = await run("thread_create", { device: "b", name: "fresh" })
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "route_unlisted" } },
+      error: { code: "device_unavailable", details: { device: "b", reason: "route_unlisted" } },
     })
     expect(JSON.stringify(result)).not.toContain("Update omo")
   })
 
-  test("#given b's closed thread and an engine endpoint b no longer lists for the file lookup #when thread_create reopens it #then it is host_unavailable naming b and route_unlisted, not not_resumable (#14237 review L1)", async () => {
+  test("#given b's closed thread and an engine endpoint b no longer lists for the file lookup #when thread_create reopens it #then it is device_unavailable naming b and route_unlisted, not not_resumable (#14237 review L1)", async () => {
     const a = account({ rowState: "ended", sessionFiles: "none", findSessionRefuse: "route_unlisted" })
     const { run } = surface(a.remote)
     const result = await run("thread_create", { thread: "dur-on-b" })
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "route_unlisted" } },
+      error: { code: "device_unavailable", details: { device: "b", reason: "route_unlisted" } },
     })
     expect(a.sent.map((entry) => entry.rpc?.["type"])).not.toContain("open_session")
   })

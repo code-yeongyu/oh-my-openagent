@@ -188,7 +188,7 @@ async function restartAndDrain(
 }
 
 describe("thread send with no live endpoint anywhere", () => {
-  test("#given no endpoint of the agent dir answers #when the CLI sends to a terminal session that exited #then it is queued_offline with no endpoint, not host_unavailable", async () => {
+  test("#given no endpoint of the agent dir answers #when the CLI sends to a terminal session that exited #then it is queued_offline with no endpoint, not device_unavailable", async () => {
     const agentDir = agentDirectory()
     sessionFile(agentDir, "dur-gone", process.cwd())
     const sdk = sdkOver(agentDir)

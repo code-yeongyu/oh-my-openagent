@@ -42,7 +42,7 @@ describe("omo remote status diagnostics (omo#16122, omo#16139)", () => {
           service: {
             status: async () => ({
               kind: "error",
-              code: "host_unavailable",
+              code: "device_unavailable",
               message: "not running",
               next_action: "start",
               details: { phase: "connect" },

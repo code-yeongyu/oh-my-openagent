@@ -47,7 +47,7 @@ describe("lazy live thread client", () => {
     expect(view.sessions).toEqual([])
     expect(loads).toBe(2)
   })
-  it("#given the runtime cannot load #when a thread operation runs #then it fails as host_unavailable for the registered socket, which the thread tools classify", async () => {
+  it("#given the runtime cannot load #when a thread operation runs #then it fails as device_unavailable for the registered socket, which the thread tools classify", async () => {
     const host = createLazyLiveThreadSurface(undefined, {
       env: { OMO_RPC_SOCKET_PATH: "/tmp/thread-lazy.sock" },
       loadRuntime: async () => {
@@ -59,7 +59,7 @@ describe("lazy live thread client", () => {
       (error: unknown) => error,
     )
     expect(failed).toBeInstanceOf(Error)
-    expect((failed as Error).message).toBe("host_unavailable:/tmp/thread-lazy.sock")
+    expect((failed as Error).message).toBe("device_unavailable:/tmp/thread-lazy.sock")
     expect((failed as Error).cause).toBeInstanceOf(Error)
   })
 })

@@ -173,7 +173,7 @@ describe("a session on this device (local watch)", () => {
         const read = failureOf(await opened.value.read({ tail: 1 }))
         const command = failureOf(await opened.value.command({ type: "get_state" }))
         expect(read).toEqual(command)
-        expect(read).toMatchObject({ code: "host_unavailable", details: { local_api_code: "closed" } })
+        expect(read).toMatchObject({ code: "device_unavailable", details: { local_api_code: "closed" } })
       })
     },
   )
@@ -184,7 +184,7 @@ describe("a session on this device (local watch)", () => {
     ["session_closed", { kind: "session_closed" }],
     ["session_released", { kind: "channel_lost", reason: "peer_detached" }],
   ])(
-    "#given an attach whose session the engine ended (%s) #when read and command run #then both fail at once with not_found{session}, not host_unavailable",
+    "#given an attach whose session the engine ended (%s) #when read and command run #then both fail at once with not_found{session}, not device_unavailable",
     async (type, end) => {
       const owner = await startOwner(selfWorld())
       await withContractHost({ history: [{ type: "message", id: "e1" }] }, async (host) => {
@@ -226,7 +226,7 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
-  /** Attach and follow on a self session both answer host_unavailable{local_engine} with this cause. */
+  /** Attach and follow on a self session both answer device_unavailable{local_engine} with this cause. */
   const expectEngineFailure = async (
     localAttach: ReturnType<typeof createLocalAttach>,
     reason: "not_running" | "unreachable",
@@ -234,7 +234,7 @@ describe("a session on this device (local watch)", () => {
     const owner = await startOwner(selfWorld())
     const client = clientOn(owner.stateDir, fakeClock(), undefined, { localAttach })
     const engine = {
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { feature: "local_engine", reason, local_api_code: "refused" },
     }
     expect(failureOf(await client.attach(THREAD))).toMatchObject(engine)
@@ -272,7 +272,7 @@ describe("a session on this device (local watch)", () => {
     ["no operator endpoint", async (_socket: string) => undefined],
     ["a stale operator endpoint", staleEndpoint],
   ])(
-    "#given %s on this device #when attach and follow open a self session #then host_unavailable{local_engine, not_running}, not the device service",
+    "#given %s on this device #when attach and follow open a self session #then device_unavailable{local_engine, not_running}, not the device service",
     (_how, prepare) =>
       withDir(async (dir) => {
         const socket = join(dir, "rpc.sock")
@@ -281,7 +281,7 @@ describe("a session on this device (local watch)", () => {
       }),
   )
 
-  test("#given an operator endpoint this client may not open (EACCES) #when attach and follow open a self session #then host_unavailable{local_engine, unreachable}, not the device service", () =>
+  test("#given an operator endpoint this client may not open (EACCES) #when attach and follow open a self session #then device_unavailable{local_engine, unreachable}, not the device service", () =>
     withDir(async (dir) => {
       const connect = (address: string): Socket => {
         const socket = new Socket()
@@ -300,7 +300,7 @@ describe("a session on this device (local watch)", () => {
 
   // POSIX endpoint authentication (win32's secret transport has no proof step): the engine refuses this client's proof.
   test.skipIf(process.platform === "win32")(
-    "#given an engine that refuses this client's proof (auth_failed) #when attach and follow open a self session #then host_unavailable{local_engine, unreachable}, not the device service",
+    "#given an engine that refuses this client's proof (auth_failed) #when attach and follow open a self session #then device_unavailable{local_engine, unreachable}, not the device service",
     async () => {
       await withContractHost({ auth: true, rejectProof: true }, (host) =>
         expectEngineFailure(createLocalAttach({ socket: host.socket, keyRoot: host.root }), "unreachable"),

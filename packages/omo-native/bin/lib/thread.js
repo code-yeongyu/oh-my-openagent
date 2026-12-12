@@ -116,7 +116,7 @@ export function threadExitCode(result) {
   if (result?.kind === "ok") return THREAD_EXIT.ok
   const code = result?.error?.code
   // Nothing answering: no host, no device service to reach another device through, or this device signed out (#15689).
-  if (code === "host_unavailable" || code === "device_service_unavailable" || code === "signed_out")
+  if (code === "device_unavailable" || code === "device_service_unavailable" || code === "signed_out")
     return THREAD_EXIT.unavailable
   if (code === "internal_error") return THREAD_EXIT.failed
   return THREAD_EXIT.refused

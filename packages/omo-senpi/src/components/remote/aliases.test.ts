@@ -206,14 +206,14 @@ describe("aliases", () => {
       resolve: async () => failed("alias_registry_unavailable", { reason: "network" }),
     }))
     expect(failureOf(await down.aliases.resolve("build"))).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "network", alias_code: "alias_registry_unavailable" },
     })
     const unloadable = await clientWith(async () => {
       throw new Error("signed out")
     })
     expect(failureOf(await unloadable.aliases.resolve("build"))).toMatchObject({
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "registry_unavailable", alias_code: "alias_registry_unavailable" },
     })
   })
@@ -254,7 +254,7 @@ describe("aliases", () => {
 
 describe("aliases when the holder's device missed the listing round", () => {
   // A device that did not answer the round is an outage, not a missing session (design section 5): an online one is
-  // host_unavailable listing_incomplete naming it; device_offline is only for a device the roster says is offline.
+  // device_unavailable listing_incomplete naming it; device_offline is only for a device the roster says is offline.
   const peer = (device: string, online: boolean) => ({
     device,
     label: device,
@@ -289,7 +289,7 @@ describe("aliases when the holder's device missed the listing round", () => {
     [
       "an online device that timed out",
       "dev-b",
-      { code: "host_unavailable", details: { reason: "listing_incomplete", devices: ["dev-b"] } },
+      { code: "device_unavailable", details: { reason: "listing_incomplete", devices: ["dev-b"] } },
     ],
     ["a device the roster says is offline", "dev-c", { code: "device_offline", details: { device: "dev-c" } }],
   ] as const)

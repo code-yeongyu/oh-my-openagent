@@ -18,9 +18,9 @@ const updatedMs = (session: ThreadHostSession): number => {
 const NOT_RUNNING_CODES: ReadonlySet<string> = new Set(["ENOENT", "ECONNREFUSED"])
 const runsNothing = (error: unknown): boolean =>
   error instanceof Error &&
-  (error.message.startsWith("host_unavailable:") || NOT_RUNNING_CODES.has(String(Reflect.get(error, "code"))))
+  (error.message.startsWith("device_unavailable:") || NOT_RUNNING_CODES.has(String(Reflect.get(error, "code"))))
 const endpointRunsNothing = (host: AddressBookHost): boolean =>
-  host.reason === "dead" || String(host.error ?? "").startsWith("host_unavailable:")
+  host.reason === "dead" || String(host.error ?? "").startsWith("device_unavailable:")
 
 /**
  * The sessions every endpoint here holds; `undefined` when some endpoint failed for a reason other than running nothing.

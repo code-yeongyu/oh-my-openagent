@@ -68,7 +68,7 @@ async function rosterFor(remote: RemoteThreadSurface, account: Account | undefin
   } catch (error) {
     return asRefusal(
       threadToolFailure(
-        "host_unavailable",
+        "device_unavailable",
         "This device's device service could not list the account's devices.",
         "Retry when the device service is reachable.",
         { device, reason: error instanceof Error ? error.message : String(error) },
@@ -164,7 +164,7 @@ async function otherHolder(
   if (attempt.kind === "failed")
     return asRefusal(
       threadToolFailure(
-        "host_unavailable",
+        "device_unavailable",
         "The account's session listing could not be read to confirm the session's device.",
         "Retry when the device service is reachable.",
         { reason: attempt.error instanceof Error ? attempt.error.message : String(attempt.error) },
@@ -235,7 +235,7 @@ export async function resolveAddress(
         .catch((error: unknown) =>
           asRefusal(
             threadToolFailure(
-              "host_unavailable",
+              "device_unavailable",
               "The account's session listing could not be reached.",
               "Retry when the device service is reachable.",
               { reason: error instanceof Error ? error.message : String(error) },

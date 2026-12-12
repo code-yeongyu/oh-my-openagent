@@ -30,12 +30,12 @@ describe("thread_create on a device whose route does not reach the session it op
     ["a name and a first prompt", { name: "remote-lane", prompt: "go" }],
     ["a first prompt only", { prompt: "go" }],
   ] as const)(
-    "#given b's engine takes the open but b's route never lists the new session #when thread_create runs on b with %s #then host_unavailable naming the thread left on b, no record naming a session on the endpoint route, and no prompt sent",
+    "#given b's engine takes the open but b's route never lists the new session #when thread_create runs on b with %s #then device_unavailable naming the thread left on b, no record naming a session on the endpoint route, and no prompt sent",
     async (_case, args) => {
       const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
       const { run } = surface(a.remote)
       const result = await run("thread_create", { device: "studio", ...args })
-      expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: LEFT_ON_B } })
+      expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: LEFT_ON_B } })
       expect(result).not.toMatchObject({ error: { message: expect.stringContaining("Nothing was left behind") } })
       expect(endpointRecordsNamingASession(a.sent)).toEqual([])
       expect(unloads(a.sent)).toEqual([])
@@ -48,7 +48,7 @@ describe("thread_create on a device whose route does not reach the session it op
     const { run } = surface(a.remote)
     const args = { device: "studio", prompt: "go", idempotency_key: "remote-create-1" }
     const first = await run("thread_create", args)
-    expect(first).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(first).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(await run("thread_create", args)).toEqual(first)
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toHaveLength(1)
   })
@@ -83,7 +83,7 @@ describe("thread_create on a device whose route does not reach the session it op
     expect(result).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         message: expect.stringContaining("worktree"),
         details: { ...LEFT_ON_B, worktree: { branch: "far-kept" } },
       },
@@ -93,11 +93,11 @@ describe("thread_create on a device whose route does not reach the session it op
   })
 
   // #14397 review L1: a create with an alias only (no name, no prompt) reaches the open too; it is checked the same way.
-  test("#given b's route never lists the new session #when thread_create runs on b with an alias only #then host_unavailable naming the thread left on b", async () => {
+  test("#given b's route never lists the new session #when thread_create runs on b with an alias only #then device_unavailable naming the thread left on b", async () => {
     const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
     const result = await surface(a.remote).run("thread_create", { device: "studio", alias: "remote-alias-only" })
 
-    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: LEFT_ON_B } })
+    expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable", details: LEFT_ON_B } })
     expect(endpointRecordsNamingASession(a.sent)).toEqual([])
   })
 })

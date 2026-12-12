@@ -51,7 +51,7 @@ const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCo
     next: "A folder already exists where the worktree would go; pass another worktree.branch.",
   },
   no_space: {
-    code: "host_unavailable",
+    code: "device_unavailable",
     next: "Free disk space on that device, then retry; nothing was created.",
   },
   permission_denied: {
@@ -59,7 +59,10 @@ const TABLE: Readonly<Record<FolderFailureReason, { readonly code: ThreadErrorCo
     next: "The device user cannot write there; fix the folder's permissions or pick another cwd, then retry.",
   },
   git_unavailable: { code: "unsupported", next: "Install git on that device, or drop worktree." },
-  git_timeout: { code: "host_unavailable", next: "git did not answer in time on that device; retry once it is idle." },
+  git_timeout: {
+    code: "device_unavailable",
+    next: "git did not answer in time on that device; retry once it is idle.",
+  },
   git_failed: { code: "invalid_arguments", next: "Read details.stderr, fix the repository state, then retry." },
   worktree_left_behind: {
     code: "partial_commit",

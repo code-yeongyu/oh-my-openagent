@@ -500,7 +500,7 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     expect(w.dialed).not.toContain(tui)
   })
 
-  test("#given a registry row for a terminal whose socket and secret are gone #when thread_list runs #then its thread reports error_note dead, not a raw host_unavailable path", async () => {
+  test("#given a registry row for a terminal whose socket and secret are gone #when thread_list runs #then its thread reports error_note dead, not a raw device_unavailable path", async () => {
     // given: the engine still lists the endpoint (its directory outlived the process) but the terminal exited
     const dir = tempDir("thr-tui-")
     const legacy = join(dir, "rpc.sock")
@@ -521,7 +521,7 @@ describe("thread tools over a terminal (tui) endpoint", () => {
     // then
     const gone = threads.find((thread) => thread.thread === "dur-gone")
     expect(gone).toMatchObject({ status: "resumable", state: "inactive", error_note: "dead", surface: "tui" })
-    expect(JSON.stringify(gone)).not.toContain("host_unavailable")
+    expect(JSON.stringify(gone)).not.toContain("device_unavailable")
     expect(w.dialed).not.toContain(tui)
   })
 

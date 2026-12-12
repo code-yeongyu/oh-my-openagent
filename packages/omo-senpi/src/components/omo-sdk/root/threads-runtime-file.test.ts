@@ -831,14 +831,14 @@ describe("an operation of a built core that throws keeps P1b's boundaries", () =
     })
 
   // A refused warm answers fixed text, never the exception's (review of #14983 at 699c480398, LOW 2; LEAD ruling).
-  test("#given a warm that throws #when daemon.warm runs #then it answers host_unavailable without the warm's own error", async () => {
+  test("#given a warm that throws #when daemon.warm runs #then it answers device_unavailable without the warm's own error", async () => {
     const answer = await (served().members["daemon.warm"] as (input?: unknown) => Promise<unknown>)({})
     expect(answer).toEqual({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         message: "The daemon's host refused the warm request.",
-        next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+        next_action: OMO_CODE_REGISTRY.device_unavailable.next_action,
       },
     })
   })

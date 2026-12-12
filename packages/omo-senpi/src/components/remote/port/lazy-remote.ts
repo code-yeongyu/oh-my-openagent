@@ -26,7 +26,7 @@ export type LazyRemoteOptions = {
  */
 /**
  * The remote client, loaded with the runtime on its first member call. A failed load is not cached and settles as a typed
- * host_unavailable, since no member throws. Every member forwards by name, so this stays small inside omo.js (its byte
+ * device_unavailable, since no member throws. Every member forwards by name, so this stays small inside omo.js (its byte
  * budget) and needs no change when the client gains a member; `sessions.follow` answers a stream at once and starts the load
  * when called, even if the stream is never read.
  */
@@ -45,7 +45,7 @@ function createLazyRemoteClient(options: LazyRemoteOptions): {
     ))
   const unloaded = (error: unknown): RemoteFailure => ({
     kind: "error",
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: `The remote client could not be loaded: ${error instanceof Error ? error.message : String(error)}.`,
     next_action: "Reinstall omo, then retry.",
     details: { reason: "client_unavailable" },

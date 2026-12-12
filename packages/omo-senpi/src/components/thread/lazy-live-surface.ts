@@ -6,7 +6,7 @@ import type { ThreadSessionPort } from "./tools/ports"
 
 export type LazyLiveThreadSurfaceOptions = LiveThreadSurfaceOptions & {
   readonly loadRuntime?: () => Promise<Pick<typeof import("./live-surface"), "createLiveThreadSurface">>
-  /** The error a failed load is answered with; absent, `host_unavailable:<socket>`, which the thread tools classify. */
+  /** The error a failed load is answered with; absent, `device_unavailable:<socket>`, which the thread tools classify. */
   readonly loadFailure?: (cause: unknown) => Error
 }
 
@@ -20,13 +20,13 @@ export function createLazyLiveThreadSurface(
   const loadRuntime = options.loadRuntime ?? (() => import("#omo-thread-client-runtime"))
   // Concurrent callers share one attempt. A failed attempt is not cached: the next call loads again,
   // so a transient import or construction failure does not last until restart. The failure reads as
-  // host_unavailable for this socket, which the thread tools already classify.
+  // device_unavailable for this socket, which the thread tools already classify.
   const load = () =>
     (runtime ??= loadRuntime()
       .then(({ createLiveThreadSurface }) => createLiveThreadSurface(pi, { ...options, socket }))
       .catch((error: unknown) => {
         runtime = undefined
-        throw options.loadFailure?.(error) ?? new Error(`host_unavailable:${socket}`, { cause: error })
+        throw options.loadFailure?.(error) ?? new Error(`device_unavailable:${socket}`, { cause: error })
       }))
   const sessionPort = (endpoint?: string): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => {
     const target = async () => {

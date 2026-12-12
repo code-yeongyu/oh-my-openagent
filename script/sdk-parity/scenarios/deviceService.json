@@ -158,7 +158,7 @@
       "id": "deviceService.info/service-not-installed",
       "row": "deviceService.info",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {
@@ -198,7 +198,7 @@
       "id": "deviceService.enable/bootstrap-stopped",
       "row": "deviceService.enable",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {
@@ -268,7 +268,7 @@
       "id": "deviceService.disable/service-not-running",
       "row": "deviceService.disable",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {},
       "expect": [
         {

@@ -59,7 +59,7 @@ describe("#14748 the per-device probe's outcome table", () => {
     const { result, asked } = await probe({ silent: ["c"] })
     expect(result).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "device_unanswered", devices: ["c"], device_reasons: { c: "host_not_answering" } },
     })
     expect(asked.filter((device) => device === "c")).toHaveLength(2)
@@ -70,7 +70,7 @@ describe("#14748 the per-device probe's outcome table", () => {
     expect(result).toMatchObject({ kind: "error", code: "ambiguous_target" })
   })
 
-  test("E11: #given nobody holds it, b and c both crowded #then the retries answer none: not_found, never host_unavailable", async () => {
+  test("E11: #given nobody holds it, b and c both crowded #then the retries answer none: not_found, never device_unavailable", async () => {
     const { result } = await probe({ crowded: ["b", "c"] })
     expect(result).toMatchObject({ kind: "error", code: "not_found" })
   })

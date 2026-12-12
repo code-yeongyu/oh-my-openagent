@@ -77,7 +77,7 @@ describe("#13427 bounded deadlines for remote listing and thread_send execution"
     const result = await pending
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
+      error: { code: "device_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
     })
   })
 
@@ -114,7 +114,7 @@ describe("#13427 bounded deadlines for remote listing and thread_send execution"
     const result = await pending
     expect(result).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
+      error: { code: "device_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
     })
 
     resolveListing({ rows: [B_ROW], incomplete: [] })
@@ -166,7 +166,7 @@ describe("#13427 bounded deadlines for remote listing and thread_send execution"
       const result = await pending
       expect(result).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
+        error: { code: "device_unavailable", details: { reason: "call_budget_exceeded", effect: "none" } },
       })
 
       resolveListSessions([])

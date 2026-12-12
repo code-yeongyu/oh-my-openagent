@@ -987,13 +987,15 @@ export function createRemoteThreadFixture() {
         sessions: () => options.rows ?? [],
         reads: accountReads,
         ...(options.selfDevice === "throws"
-          ? { fail: { kind: "error", code: "host_unavailable", message: "device.info failed", next_action: "Retry." } }
+          ? {
+              fail: { kind: "error", code: "device_unavailable", message: "device.info failed", next_action: "Retry." },
+            }
           : {}),
         ...(options.devicesFail === true
           ? {
               devicesFail: {
                 kind: "error",
-                code: "host_unavailable",
+                code: "device_unavailable",
                 message: "closed",
                 next_action: "Retry.",
               } as const,
