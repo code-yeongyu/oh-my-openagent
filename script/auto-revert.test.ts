@@ -9,7 +9,8 @@ import {
   requiredLegsRan,
   selectCulprit,
 } from "./auto-revert-culprit.ts"
-import { type GitHubPort, type GitPort, runAutoRevert } from "./auto-revert.ts"
+import { runAutoRevert } from "./auto-revert.ts"
+import { fakes } from "./fixtures/auto-revert-fakes.ts"
 
 // dev's first-parent chain, newest first. m<n> are PR merges, d<n> direct pushes.
 const sha = (name: string) => name.padEnd(40, "0")
@@ -161,54 +162,6 @@ describe("#given a candidate culprit that is itself a revert", () => {
   })
 })
 
-type Calls = {
-  comments: [number, string][]
-  opened: string[]
-  autoMerged: number[]
-  pushed: string[]
-  reverted: string[]
-}
-
-function fakes(options: {
-  readonly history: readonly Commit[]
-  readonly runs: readonly CiRun[]
-  readonly existingPr?: boolean
-  readonly existingBranch?: boolean
-  readonly alreadyReverted?: boolean
-  readonly revertApplies?: boolean
-}): { git: GitPort; github: GitHubPort; calls: Calls } {
-  const calls: Calls = { comments: [], opened: [], autoMerged: [], pushed: [], reverted: [] }
-  const git: GitPort = {
-    firstParentHistory: () => options.history,
-    alreadyReverted: () => options.alreadyReverted ?? false,
-    createRevert: (target, branch) => {
-      calls.reverted.push(`${target}->${branch}`)
-      return options.revertApplies ?? true
-    },
-    push: (branch) => {
-      calls.pushed.push(branch)
-    },
-  }
-  const github: GitHubPort = {
-    pushRuns: () => options.runs,
-    legsRan,
-    branchExists: () => options.existingBranch ?? false,
-    pullRequestsFrom: (branch) =>
-      options.existingPr ? [{ number: 900, url: `https://example.test/pull/900#${branch}` }] : [],
-    openPullRequest: ({ head, title }) => {
-      calls.opened.push(`${head}|${title}`)
-      return { number: 901, url: "https://example.test/pull/901" }
-    },
-    enableAutoMerge: (pr) => {
-      calls.autoMerged.push(pr)
-    },
-    comment: (pr, body) => {
-      calls.comments.push([pr, body])
-    },
-  }
-  return { git, github, calls }
-}
-
 const redRun = { id: 7, headSha: sha("g1"), url: "https://example.test/runs/7", conclusion: "failure" as const }
 const redHistory = [merge("g1", 71), merge("g2", 72)]
 const redRuns = [run("g1", "failure"), run("g2", "success")]
@@ -216,7 +169,7 @@ const redRuns = [run("g1", "failure"), run("g2", "success")]
 describe("#given the auto-revert driver", () => {
   test("#when a culprit is found #then it opens one revert PR, enables auto-merge and comments on the culprit PR", () => {
     const { git, github, calls } = fakes({ history: redHistory, runs: redRuns })
-    const outcome = runAutoRevert({ baseHead: "HEAD", trigger: redRun, git, github })
+    const outcome = runAutoRevert({ workflow: "ci.yml", baseHead: "HEAD", trigger: redRun, git, github })
     expect(outcome).toMatchObject({ action: "opened", culprit: sha("g1"), pr: 901 })
     expect(calls.reverted).toEqual([`${sha("g1")}->auto-revert/${sha("g1")}`])
     expect(calls.pushed).toEqual([`auto-revert/${sha("g1")}`])
@@ -234,7 +187,7 @@ describe("#given the auto-revert driver", () => {
     ["dev already carries a revert of the culprit", { alreadyReverted: true }, "already reverted"],
   ])("#when %s #then it does nothing (idempotent)", (_name, extra, reason) => {
     const { git, github, calls } = fakes({ history: redHistory, runs: redRuns, ...extra })
-    const outcome = runAutoRevert({ baseHead: "HEAD", trigger: redRun, git, github })
+    const outcome = runAutoRevert({ workflow: "ci.yml", baseHead: "HEAD", trigger: redRun, git, github })
     expect(outcome.action).toBe("skipped")
     expect(outcome.reason).toContain(reason)
     expect([calls.reverted, calls.pushed, calls.opened, calls.autoMerged, calls.comments]).toEqual([[], [], [], [], []])
@@ -246,7 +199,13 @@ describe("#given the auto-revert driver", () => {
       merge("h2", 82),
     ]
     const { git, github, calls } = fakes({ history, runs: [run("h1", "failure"), run("h2", "success")] })
-    const outcome = runAutoRevert({ baseHead: "HEAD", trigger: { ...redRun, headSha: sha("h1") }, git, github })
+    const outcome = runAutoRevert({
+      workflow: "ci.yml",
+      baseHead: "HEAD",
+      trigger: { ...redRun, headSha: sha("h1") },
+      git,
+      github,
+    })
     expect(outcome.action).toBe("skipped")
     expect(outcome.reason).toContain("never reverted")
     expect(calls.reverted).toEqual([])
@@ -254,7 +213,7 @@ describe("#given the auto-revert driver", () => {
 
   test("#when the revert does not apply cleanly #then it pushes nothing and tells the culprit PR", () => {
     const { git, github, calls } = fakes({ history: redHistory, runs: redRuns, revertApplies: false })
-    const outcome = runAutoRevert({ baseHead: "HEAD", trigger: redRun, git, github })
+    const outcome = runAutoRevert({ workflow: "ci.yml", baseHead: "HEAD", trigger: redRun, git, github })
     expect(outcome.action).toBe("conflict")
     expect(calls.pushed).toEqual([])
     expect(calls.opened).toEqual([])
@@ -264,7 +223,7 @@ describe("#given the auto-revert driver", () => {
 
   test("#when no culprit can be chosen #then it touches nothing", () => {
     const { git, github, calls } = fakes({ history: redHistory, runs: [run("g1", "failure")] })
-    expect(runAutoRevert({ baseHead: "HEAD", trigger: redRun, git, github }).action).toBe("skipped")
+    expect(runAutoRevert({ workflow: "ci.yml", baseHead: "HEAD", trigger: redRun, git, github }).action).toBe("skipped")
     expect(calls.comments).toEqual([])
   })
 })
@@ -290,7 +249,13 @@ describe("#given a red descendant whose ancestor's run has not finished", () => 
       history,
       runs: [run("p1", "failure"), run("p2", "pending"), run("p3", "success")],
     })
-    const outcome = runAutoRevert({ baseHead: "HEAD", trigger: { ...B, conclusion: "failure" }, git, github })
+    const outcome = runAutoRevert({
+      workflow: "ci.yml",
+      baseHead: "HEAD",
+      trigger: { ...B, conclusion: "failure" },
+      git,
+      github,
+    })
     expect(outcome.action).toBe("deferred")
     expect([calls.reverted, calls.pushed, calls.opened, calls.autoMerged, calls.comments]).toEqual([[], [], [], [], []])
   })
@@ -301,6 +266,7 @@ describe("#given a red descendant whose ancestor's run has not finished", () => 
       runs: [run("p1", "failure"), run("p2", "failure"), run("p3", "success")],
     })
     const outcome = runAutoRevert({
+      workflow: "ci.yml",
       baseHead: "HEAD",
       trigger: { id: 62, headSha: sha("p2"), url: "https://example.test/runs/62", conclusion: "failure" },
       git,
@@ -315,18 +281,20 @@ describe("#given a red descendant whose ancestor's run has not finished", () => 
       runs: [run("p1", "failure"), run("p2", "success"), run("p3", "success")],
     })
     const outcome = runAutoRevert({
+      workflow: "ci.yml",
       baseHead: "HEAD",
       trigger: { id: 62, headSha: sha("p2"), url: "https://example.test/runs/62", conclusion: "success" },
       git,
       github,
     })
     expect(outcome).toMatchObject({ action: "opened", culprit: sha("p1") })
-    expect(calls.comments[0]?.[1]).toContain(`run ${github.pushRuns()[0]?.id}`)
+    expect(calls.comments[0]?.[1]).toContain(`run ${github.pushRuns("ci.yml")[0]?.id}`)
   })
 
   test("#when a green run has no red head after it #then it touches nothing", () => {
     const { git, github, calls } = fakes({ history, runs: [run("p1", "success"), run("p2", "success")] })
     const outcome = runAutoRevert({
+      workflow: "ci.yml",
       baseHead: "HEAD",
       trigger: { id: 62, headSha: sha("p2"), url: "https://example.test/runs/62", conclusion: "success" },
       git,

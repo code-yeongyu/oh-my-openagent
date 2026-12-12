@@ -16,7 +16,10 @@ on:
 permissions:
   contents: read
 
-# Red runs queue behind each other, so two of them never race to open the same revert.
+# Invocations queue behind each other, so two never race to open the same revert. GitHub keeps only the newest pending
+# invocation of the group, so a completion can replace an older pending one; every invocation therefore re-reads both
+# workflows' dev histories and judges each red head (script/auto-revert-reconcile.ts), and the survivor settles what the
+# replaced one would have (#16565 review).
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false

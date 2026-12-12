@@ -18,6 +18,7 @@ import {
   revertBranch,
   selectCulprit,
 } from "./auto-revert-culprit.ts"
+import { reconcileAutoRevert } from "./auto-revert-reconcile.ts"
 
 /** The completed dev push run that triggered auto-revert: a red one is judged, a green one re-judges a red descendant. */
 export type TriggerRun = {
@@ -38,10 +39,12 @@ export type GitPort = {
 }
 
 export type GitHubPort = {
-  /** Every push run of the workflow on the base branch, finished or not (an unfinished one has conclusion "pending"). */
-  readonly pushRuns: () => readonly CiRun[]
-  /** True when the run's successful jobs include the legs its workflow judges (`requiredLegsRan`). */
-  readonly legsRan: (run: CiRun) => boolean
+  /** Every push run of `workflow` on the base branch, finished or not (an unfinished one has conclusion "pending"). */
+  readonly pushRuns: (workflow: JudgedWorkflow) => readonly CiRun[]
+  /** True when the run's successful jobs include the legs `workflow` judges (`requiredLegsRan`). */
+  readonly legsRan: (run: CiRun, workflow: JudgedWorkflow) => boolean
+  /** True when PR `pr` already has a comment containing `marker`. */
+  readonly commented: (pr: number, marker: string) => boolean
   readonly branchExists: (branch: string) => boolean
   /** PRs of any state whose head is `branch`. */
   readonly pullRequestsFrom: (branch: string) => readonly { readonly number: number; readonly url: string }[]
@@ -76,13 +79,15 @@ function title(commit: Commit): string {
 
 export function runAutoRevert(input: {
   readonly trigger: TriggerRun
+  /** The CI workflow whose runs judge this head: ci.yml (Linux legs) or ci-platform.yml (all legs). */
+  readonly workflow: JudgedWorkflow
   /** The base branch tip (dev), whose history a green trigger searches for a red descendant. */
   readonly baseHead: string
   readonly git: GitPort
   readonly github: GitHubPort
 }): Outcome {
-  const { trigger, git, github } = input
-  const runs = github.pushRuns()
+  const { trigger, workflow, git, github } = input
+  const runs = github.pushRuns(workflow)
   let redHead = trigger.headSha
   let redRunId = trigger.id
   if (trigger.conclusion === "success") {
@@ -97,7 +102,7 @@ export function runAutoRevert(input: {
     redHead,
     runs,
     history: git.firstParentHistory(redHead, HISTORY_LIMIT),
-    legsRan: github.legsRan,
+    legsRan: (run) => github.legsRan(run, workflow),
   })
   if (verdict.kind === "none") return { action: "skipped", reason: verdict.reason }
   if (verdict.kind === "deferred") return { action: "deferred", reason: verdict.reason }
@@ -121,10 +126,12 @@ export function runAutoRevert(input: {
   ].join("\n")
   if (!git.createRevert(culprit.sha, branch)) {
     const reason = `git revert -m 1 ${culprit.sha.slice(0, 10)} does not apply cleanly on dev`
-    if (pr !== undefined) {
+    // Every invocation re-judges every red head (auto-revert-reconcile.ts), so the conflict note is posted once per culprit.
+    const marker = `<!-- auto-revert:${culprit.sha} -->`
+    if (pr !== undefined && !github.commented(pr, marker)) {
       github.comment(
         pr,
-        `${context}\n\nAuto-revert could not open a revert PR: ${reason}. Please fix forward or revert by hand.`,
+        `${context}\n\nAuto-revert could not open a revert PR: ${reason}. Please fix forward or revert by hand.\n${marker}`,
       )
     }
     return { action: "conflict", culprit: culprit.sha, reason }
@@ -199,9 +206,9 @@ function realGit(base: string): GitPort {
   }
 }
 
-function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHubPort {
+function realGitHub(repo: string, base: string): GitHubPort {
   return {
-    pushRuns: () =>
+    pushRuns: (workflow) =>
       JSON.parse(
         sh("gh", [
           "api",
@@ -218,7 +225,7 @@ function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHu
           '[.workflow_runs[] | {id: .id, headSha: .head_sha, conclusion: (.conclusion // "pending")}]',
         ]),
       ),
-    legsRan: (run) => {
+    legsRan: (run, workflow) => {
       const jobs = sh("gh", [
         "api",
         "--paginate",
@@ -248,6 +255,8 @@ function realGitHub(repo: string, base: string, workflow: JudgedWorkflow): GitHu
     enableAutoMerge: (pr) => {
       sh("gh", ["pr", "merge", String(pr), "--repo", repo, "--auto", "--merge"])
     },
+    commented: (pr, marker) =>
+      sh("gh", ["api", "--paginate", `repos/${repo}/issues/${pr}/comments`, "--jq", ".[].body"]).includes(marker),
     comment: (pr, body) => {
       sh("gh", ["pr", "comment", String(pr), "--repo", repo, "--body-file", "-"], { input: body })
     },
@@ -273,26 +282,27 @@ if (import.meta.main) {
     conclusion,
   }
   const workflowPath = required("RED_WORKFLOW_PATH")
-  const workflow = judgedWorkflow(workflowPath)
-  if (workflow === undefined) throw new Error(`auto-revert does not judge ${workflowPath}`)
-  const outcome = runAutoRevert({
+  if (judgedWorkflow(workflowPath) === undefined) throw new Error(`auto-revert does not judge ${workflowPath}`)
+  const outcomes = reconcileAutoRevert({
     trigger,
     baseHead: "HEAD",
     git: realGit(base),
-    github: realGitHub(repo, base, workflow),
+    github: realGitHub(repo, base),
   })
-  const line =
-    outcome.action === "opened"
-      ? `Opened ${outcome.url} reverting ${outcome.culprit}: ${outcome.reason}.`
-      : outcome.action === "conflict"
-        ? `::error title=auto-revert conflict::${outcome.reason}.`
-        : `::notice title=auto-revert skipped::${outcome.reason}.`
-  console.log(line)
+  for (const outcome of outcomes) {
+    console.log(
+      outcome.action === "opened"
+        ? `Opened ${outcome.url} reverting ${outcome.culprit}: ${outcome.reason}.`
+        : outcome.action === "conflict"
+          ? `::error title=auto-revert conflict::${outcome.reason}.`
+          : `::notice title=auto-revert ${outcome.action}::${outcome.reason}.`,
+    )
+  }
   const summary = process.env["GITHUB_STEP_SUMMARY"]
   if (summary)
     appendFileSync(
       summary,
-      `## Auto-revert\n\n- Trigger run: ${trigger.url} (${trigger.conclusion})\n- Result: ${outcome.action}\n- ${outcome.reason}\n`,
+      `## Auto-revert\n\n- Trigger run: ${trigger.url} (${trigger.conclusion})\n${outcomes.map((outcome) => `- ${outcome.action}: ${outcome.reason}`).join("\n")}\n`,
     )
-  if (outcome.action === "conflict") process.exitCode = 1
+  if (outcomes.some((outcome) => outcome.action === "conflict")) process.exitCode = 1
 }
