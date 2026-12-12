@@ -13,6 +13,7 @@ import { existsSync, mkdir, rm } from "../../../fs/resilient"
 import { createNodeGitExec, type GitExec } from "../../../git/exec"
 import { withStrandedGitLockRecovery } from "../../../git/repo-lock-sweep"
 import { STABLE_LOG_OUTPUT } from "../../../git/stable-log-output"
+import { holdSignal } from "../hold-signal"
 import type { SyncRepo } from "../ports"
 
 const SYNC_AUTHOR = { name: "OmO Sync", email: "sync@omo.invalid" }
@@ -38,11 +39,15 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
   const { root } = options
   const exec = options.exec ?? createNodeGitExec()
   const gitDir = join(root, ".git")
+  // A git command started inside a memory-write lock hold stops when that hold's step is stopped (#16063).
+  const base = (): { cwd: string; timeoutMs: number; signal?: AbortSignal } => {
+    const signal = holdSignal.getStore()
+    return { cwd: root, timeoutMs: TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }
+  }
   type RunExtras = { readonly env?: NodeJS.ProcessEnv; readonly stdin?: string; readonly indexFile?: string }
   const run = async (argv: readonly string[], { env, stdin, indexFile }: RunExtras = {}): Promise<string> => {
     const result = await exec.run(argv, {
-      cwd: root,
-      timeoutMs: TIMEOUT_MS,
+      ...base(),
       ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
       ...(stdin === undefined ? {} : { stdin }),
       ...(indexFile === undefined ? {} : { indexFile }),
@@ -54,7 +59,7 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
     return result.stdout.trim()
   }
   const head = async (): Promise<string | null> => {
-    const result = await exec.run(["rev-parse", "--verify", "-q", "HEAD"], { cwd: root, timeoutMs: TIMEOUT_MS })
+    const result = await exec.run(["rev-parse", "--verify", "-q", "HEAD"], base())
     return result.code === 0 ? result.stdout.trim() : null
   }
   const treeOnto = async (parent: string | null, paths: readonly string[]): Promise<string> => {
@@ -79,10 +84,7 @@ export function createGitSyncRepo(options: GitSyncRepoOptions): SyncRepo {
     }
   }
   const moveHead = async (commit: string, parent: string | null): Promise<boolean> => {
-    const moved = await exec.run(["update-ref", "-m", "omo-sync", "HEAD", commit, parent ?? "0".repeat(40)], {
-      cwd: root,
-      timeoutMs: TIMEOUT_MS,
-    })
+    const moved = await exec.run(["update-ref", "-m", "omo-sync", "HEAD", commit, parent ?? "0".repeat(40)], base())
     if (moved.code === 0) return true
     if (LOCK_FILE_EXISTS.test(moved.stderr))
       throw new SyncCommitError(`git update-ref failed (${moved.code}): ${moved.stderr.trim()}`)

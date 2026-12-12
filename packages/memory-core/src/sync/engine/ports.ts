@@ -257,8 +257,11 @@ export interface WriterLock {
 
 export interface Clock {
   now(): number
-  /** Schedule `fn` after `ms`; returns the cancel. */
-  after(ms: number, fn: () => void): () => void
+  /**
+   * Schedule `fn` after `ms`; returns the cancel. A `"deadline"` is a bound on work already running (#16063), not a
+   * wait the engine sits in: a real clock treats both alike, a test clock that waits for the engine to wait skips it.
+   */
+  after(ms: number, fn: () => void, purpose?: "deadline"): () => void
 }
 
 /** The memory repository: working tree paths, the sync commit and its trailer. */
