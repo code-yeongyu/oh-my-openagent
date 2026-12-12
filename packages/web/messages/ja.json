@@ -531,7 +531,7 @@
       "models": "モデル",
       "skills": "スキル",
       "docs": "ドキュメント",
-      "install": "インストール",
+      "install": "OmOをインストール",
       "stars": "GitHubスター {count}",
       "theme": "テーマ",
       "system": "システムのテーマを使用",
@@ -545,7 +545,6 @@
       "title": "Your tool for real work.",
       "accent": "But it's an agent.",
       "sub": "あなたのトークンを、現実に価値のある成果へ。1万を超えるソースのリサーチ、すっと理解できる資料、バックエンド、フロントエンド、コーディング。",
-      "start": "はじめる",
       "download": "デスクトップアプリをダウンロード",
       "makers": "<dori>Dori</dori> と <term>doriterm</term> をつくった <team>Sisyphus Labs</team> から。"
     },

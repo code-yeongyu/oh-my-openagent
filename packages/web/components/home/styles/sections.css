@@ -404,6 +404,23 @@
 .copy__label {
   display: grid;
 }
+.install__actions {
+  align-items: center;
+}
+.install__more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: var(--space-2);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+}
+.install__more:hover {
+  text-decoration-color: currentColor;
+}
 .copy__label > span {
   grid-area: 1 / 1;
 }

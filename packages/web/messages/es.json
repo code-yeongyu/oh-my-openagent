@@ -531,7 +531,7 @@
       "models": "Modelos",
       "skills": "Skills",
       "docs": "Docs",
-      "install": "Instalación",
+      "install": "Instalar OmO",
       "stars": "{count} estrellas en GitHub",
       "theme": "Tema",
       "system": "Usar el tema del sistema",
@@ -545,7 +545,6 @@
       "title": "Tu herramienta para el trabajo real.",
       "accent": "Pero es un agente.",
       "sub": "Convierte tus tokens en resultados que importan: investigación en diez mil fuentes, una presentación que la gente realmente entienda, backends, frontends y código.",
-      "start": "Empezar",
       "download": "Descargar la app de escritorio",
       "makers": "De <team>Sisyphus Labs</team>, los creadores de <dori>Dori</dori> y <term>doriterm</term>."
     },

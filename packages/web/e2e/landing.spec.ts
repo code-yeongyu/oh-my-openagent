@@ -38,14 +38,32 @@ test.describe("Home page", () => {
 
     // when
     const heading = page.getByRole("heading", { name: /Your tool for real work\./, level: 1 })
-    const getStarted = page
-      .locator('[data-section="hero"]')
-      .getByRole("link", { name: "Get started" })
+    const install = page.locator('[data-section="hero"]').getByRole("link", { name: "Install OmO" })
 
     // then
     await expect(page).toHaveTitle(/OmO/)
     await expect(heading).toContainText("But it's an agent.")
-    await expect(getStarted).toHaveAttribute("href", /\/docs\/install$/)
+    await expect(install).toHaveAttribute("href", "#install")
+  })
+
+  test("names Install OmO the same way in the header, the hero and the footer", async ({
+    page,
+  }) => {
+    // given
+    await page.goto("/")
+
+    // when
+    const links = [
+      page.getByRole("banner").locator(".nav__end > .btn--primary"),
+      page.locator('[data-section="hero"]').getByRole("link", { name: "Install OmO" }),
+      page.getByRole("contentinfo").getByRole("link", { name: "Install OmO" }),
+    ]
+
+    // then
+    for (const link of links) {
+      await expect(link).toHaveText("Install OmO")
+      await expect(link).toHaveAttribute("href", "#install")
+    }
   })
 
   test("shows the macOS/Linux install command first on a Mac", async ({ page }) => {
@@ -146,6 +164,31 @@ test.describe("Home page", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(UNIX_COMMAND)
   })
 
+  test("the closing button copies the command of the selected tab", async ({ page, context }) => {
+    // given
+    await context.grantPermissions(["clipboard-read", "clipboard-write"])
+    await pretendPlatform(page, "macOS")
+    await page.goto("/")
+    const install = page.locator("#install")
+    await install.getByRole("tab", { name: "PowerShell" }).click()
+    const button = page
+      .locator('[data-section="install"] .install__actions')
+      .getByRole("button", { name: "Copy install command" })
+    const size = async (): Promise<readonly [number, number] | null> => {
+      const box = await button.boundingBox()
+      return box ? [box.width, box.height] : null
+    }
+    const idle = await size()
+
+    // when
+    await button.click()
+
+    // then
+    await expect(install.getByRole("status")).toHaveText("Install command copied")
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(POWERSHELL_COMMAND)
+    expect(await size()).toEqual(idle)
+  })
+
   test("carries no legacy brand, edition or host names", async ({ page }) => {
     // given
     await page.goto("/")
@@ -157,7 +200,9 @@ test.describe("Home page", () => {
     expect(text).not.toMatch(/oh[ -]?my[ -]?open[ -]?agent/i)
     expect(text).not.toMatch(/senpi/i)
     expect(text).not.toMatch(/three editions/i)
-    await expect(page.getByRole("banner").getByRole("link", { name: "OmO" })).toBeVisible()
+    await expect(
+      page.getByRole("banner").getByRole("link", { name: "OmO", exact: true }),
+    ).toBeVisible()
   })
 
   test("renders every section in order, each under its own heading", async ({ page }) => {
@@ -284,7 +329,7 @@ test.describe("Home page", () => {
     }
     await expect(sheet.getByRole("link", { name: "Docs", exact: true })).toBeVisible()
     await expect(sheet.getByRole("link", { name: "Manifesto", exact: true })).toBeVisible()
-    await expect(sheet.getByRole("link", { name: "Install", exact: true })).toBeVisible()
+    await expect(sheet.getByRole("link", { name: "Install OmO", exact: true })).toBeVisible()
   })
 
   test("a language link keeps the page the reader is on", async ({ page }) => {

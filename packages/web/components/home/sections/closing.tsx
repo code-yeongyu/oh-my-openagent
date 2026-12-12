@@ -1,7 +1,6 @@
 import type { JSX } from "react"
 import { getTranslations } from "next-intl/server"
 
-import { Icon } from "@/components/home/icons"
 import { InstallBlock } from "@/components/home/install-block"
 import { Link } from "@/i18n/routing"
 
@@ -19,7 +18,7 @@ const LABEL_KEYS = [
   "copiedStatus",
 ] as const
 
-/** The install command is the page's last word: two-tone headline, the command block, then the docs. */
+/** The install command is the page's last word: two-tone headline, the command block, then a button that copies it. */
 export async function ClosingSection(): Promise<JSX.Element> {
   const t = await getTranslations("home.closing")
   const i = await getTranslations("home.install")
@@ -36,15 +35,19 @@ export async function ClosingSection(): Promise<JSX.Element> {
         </h2>
         <p className="section__lede rise">{t("body")}</p>
         <div className="rise closing__install">
-          <InstallBlock labels={labels} />
-        </div>
-        <div className="cta-row rise">
-          <Link className="btn btn--primary" href="/docs">
-            {t("docs")}
-          </Link>
-          <Link className="btn btn--ghost" href="/manifesto">
-            {t("manifesto")} <Icon name="arrow" className="arrow" />
-          </Link>
+          <InstallBlock
+            labels={labels}
+            actions={
+              <>
+                <Link className="btn btn--ghost" href="/docs">
+                  {t("docs")}
+                </Link>
+                <Link className="install__more" href="/manifesto">
+                  {t("manifesto")}
+                </Link>
+              </>
+            }
+          />
         </div>
       </div>
     </section>

@@ -274,9 +274,10 @@
   }
 }
 
+/* Touch widths keep Install beside the menu toggle, at the 44 px touch target. */
 @media (max-width: 760px) {
   .nav .btn--sm {
-    display: none;
+    min-height: 44px;
   }
 }
 
@@ -384,14 +385,29 @@
   }
 }
 
-/* Narrow phones: the theme switch moves into the menu sheet so the header (mark, menu) fits at 320 px. */
+/* Phones: the theme switch moves into the menu sheet so the header (mark, Install OmO, menu) fits from 320 px in
+   every locale. */
 .nav__sheet-theme {
   display: none;
   margin-bottom: var(--space-2);
 }
-@media (max-width: 479px) {
+@media (max-width: 559px) {
   .nav__end > .theme-switch {
     display: none;
+  }
+  /* The pill holds the mark, Install OmO and the menu; Install already names OmO, so the wordmark stays for
+     screen readers only and the hidden section links stop costing two gaps. */
+  .nav__inner {
+    gap: var(--space-2);
+  }
+  .nav .brand__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .nav__sheet-theme {
     display: flex;

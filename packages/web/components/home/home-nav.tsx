@@ -57,7 +57,7 @@ export async function HomeNav({
         <NavLink className="brand" onHome={onHome} hash="#top" path="/">
           {/* eslint-disable-next-line @next/next/no-img-element -- a 28 px static SVG mark; next/image adds nothing */}
           <img src="/brand/omo-mark.svg" alt="" width={28} height={28} />
-          OmO
+          <span className="brand__name">OmO</span>
         </NavLink>
         <nav aria-label={t("primary")}>
           <ul className="nav__links">

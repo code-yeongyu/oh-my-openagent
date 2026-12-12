@@ -531,7 +531,7 @@
       "models": "模型",
       "skills": "技能",
       "docs": "文档",
-      "install": "安装",
+      "install": "安装 OmO",
       "stars": "GitHub {count} 星标",
       "theme": "主题",
       "system": "使用系统主题",
@@ -545,7 +545,6 @@
       "title": "Your tool for real work.",
       "accent": "But it's an agent.",
       "sub": "把你的 token 变成真正有价值的成果：上万个来源的研究、一看就懂的演示、后端、前端和代码。",
-      "start": "开始使用",
       "download": "下载桌面应用",
       "makers": "来自 <team>Sisyphus Labs</team>，<dori>Dori</dori> 和 <term>doriterm</term> 的开发团队。"
     },

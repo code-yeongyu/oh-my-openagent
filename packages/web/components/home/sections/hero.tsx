@@ -14,6 +14,7 @@ import { desktopDownloadEnabled, PUBLIC_DESKTOP_STABLE_URL } from "@/lib/desktop
  */
 export async function HeroSection(): Promise<JSX.Element> {
   const t = await getTranslations("home.hero")
+  const nav = await getTranslations("home.nav")
 
   return (
     <section className="hero" id="top" data-section="hero" aria-labelledby="hero-title">
@@ -28,9 +29,9 @@ export async function HeroSection(): Promise<JSX.Element> {
           {t("sub")}
         </p>
         <div className="cta-row">
-          <Link className="btn btn--primary" href="/docs/install">
-            {t("start")}
-          </Link>
+          <a className="btn btn--primary" href="#install">
+            {nav("install")}
+          </a>
           {desktopDownloadEnabled() ? (
             <Link className="btn btn--ghost" href="/download" data-testid="hero-desktop-cta">
               {t("download")} <Icon name="arrow" className="arrow" />

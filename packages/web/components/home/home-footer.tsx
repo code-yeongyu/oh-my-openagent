@@ -19,6 +19,7 @@ export async function HomeFooter({
   readonly onHome?: boolean
 } = {}): Promise<JSX.Element> {
   const t = await getTranslations("home.footer")
+  const nav = await getTranslations("home.nav")
   const year = new Date().getUTCFullYear().toString()
 
   return (
@@ -38,6 +39,11 @@ export async function HomeFooter({
           </Link>
         )}
         <nav aria-label={t("label")}>
+          {onHome ? (
+            <a href="#install">{nav("install")}</a>
+          ) : (
+            <Link href="/docs/install">{nav("install")}</Link>
+          )}
           <Link href="/docs">{t("docs")}</Link>
           <Link href="/manifesto">{t("manifesto")}</Link>
           {EXTERNAL.map(([key, href]) => (
