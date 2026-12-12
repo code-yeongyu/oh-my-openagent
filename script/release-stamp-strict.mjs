@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url"
 import {
   isGeneratedReleasePath,
   isReleaseNotesPath,
+  isReleaseSchemaPath,
   isVersionStampedPath,
   stampRefusals,
 } from "./release-state-paths.mjs"
@@ -90,6 +91,9 @@ function strictStampRefusals(pin, stamp) {
       refusals.push(`${path}: ${status === "A" ? "added" : "deleted"}, a stamp only edits files`)
       continue
     }
+    // The release regenerates the committed config schemas from the pin's source (#13256): data no code runs, compared
+    // with a fresh generator run by the release-state PR's build job, so their content may move by more than a version.
+    if (isReleaseSchemaPath(path)) continue
     const [before, after] = [show(pin, path), show(stamp, path)]
     let reason
     if (/(?:^|\/)package\.json$/.test(path) && isVersionStampedPath(path)) reason = manifestDifference(before, after)

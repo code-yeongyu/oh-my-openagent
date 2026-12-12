@@ -30,7 +30,7 @@ Safety and failure handling:
 
 The root schema accepts an optional `$schema` string key (`packages/omo-config-core/src/schema/config.ts`, on both `OmoConfigSchema` and `OmoConfigLayerSchema`); both the per-layer parse (`OmoConfigLayerSchema.safeParse`) and the final merged parse (`OmoConfigSchema.safeParse` in `packages/omo-config-core/src/loader/loader.ts`) carry it through and otherwise ignore it, so an editor pointer is safe to add.
 
-A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by the root `build:omo-schema` script (`script/build-omo-schema.ts`, `script/build-omo-schema-document.ts`); run `bun run build:omo-schema` to regenerate it. Point your editor at the raw dev-branch URL:
+A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by `script/build-omo-schema-document.ts`. Only the release writes it: each release regenerates and commits it, and a pull request never changes it. `bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`. Point your editor at the raw dev-branch URL; the file at that URL describes the last release, not the tip of `dev`:
 
 ```
 https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json
