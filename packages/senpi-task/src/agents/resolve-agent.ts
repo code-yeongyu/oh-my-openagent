@@ -2,6 +2,7 @@ import { resolveModelForDelegateTask, type DelegateFallbackEntry } from "@oh-my-
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { ModelSelectionSource, SenpiModelPort, SenpiModelRegistryPort } from "../category"
+import { isGemini4FamilyModel } from "../category/gemini-models"
 import { missingChainProviders } from "../category/chain-diagnostics"
 import { firstCategoryDefaultModel, resolveAgentCategoryModel } from "./resolve-agent-categories"
 import { buildRuntimeModelChain, chainRungCandidates } from "../model-chain"
@@ -97,7 +98,7 @@ export function resolveAgent<TModel extends SenpiModelPort>(
       model: options.modelOverride,
       modelSource: "user",
       availableAgents,
-      ...persona,
+      ...withGeminiBuiltinAgentGuardrails(name, persona, options.modelOverride),
     }
   }
 
@@ -275,6 +276,45 @@ function resolvedAgent(
       ...((reasoningEffort ?? variant) !== undefined ? { reasoning: reasoningEffort ?? variant } : {}),
     },
     availableAgents: context.availableAgents,
-    ...context.persona,
+    ...withGeminiBuiltinAgentGuardrails(context.name, context.persona, display),
+  }
+}
+
+const GEMINI_ROLE_GUARDRAILS: Readonly<Record<string, string>> = {
+  explore:
+    "Execute independent grep/find/read probes in parallel waves (cap at 2 broad search waves unless a genuinely new symbol emerges). Strict read-only: never modify files, and cite verified workspace-relative `path:line` evidence for every finding.",
+  librarian:
+    "Batch independent docs, source, and remote repository lookups in parallel. Strict read-only: never modify workspace files, distinguish versions explicitly, and ground every claim in inspected sources.",
+  oracle:
+    "Perform first-principles root-cause and architecture review strictly read-only without file edits. Test conclusions against concrete counter-cases and deliver one prioritized, evidence-backed recommendation.",
+  plan:
+    "Ground every proposed file path, symbol, and verification command in files read during this turn. Keep planning strictly read-only with clear dependencies and observable exit criteria.",
+  "plan-consultant":
+    "Identify hidden ambiguities and missing constraints from inspected repository files before concluding. Stay strictly read-only and deliver concrete, actionable clarifications.",
+  metis:
+    "Audit requirements, edge cases, and implicit assumptions from real codebase context. Stay strictly read-only with concrete risks and mitigations.",
+  "plan-reviewer":
+    "Verify every plan step, path reference, and verification criterion directly against on-disk files. Stay strictly read-only and report blocking gaps concisely.",
+  momus:
+    "Critically audit work plans for executable completeness and repository accuracy. Stay strictly read-only and name concrete blockers first.",
+  "omo-native-code-reviewer":
+    "Audit diffs directly against callers and tests before reporting findings ordered by severity. Stay strictly focused on verifiable code defects.",
+  "omo-native-qa-executor":
+    "Exercise real end-to-end checks on the target surface and report exact commands, inputs, and observed pass/fail outputs.",
+  "omo-native-gate-reviewer":
+    "Check every gate criterion against captured runtime/test evidence; never mark unverified checks as passing.",
+}
+
+function withGeminiBuiltinAgentGuardrails(name: string, persona: AgentPersona, modelId: string): AgentPersona {
+  if (!isGemini4FamilyModel(modelId)) return persona
+  const roleRule = Object.hasOwn(GEMINI_ROLE_GUARDRAILS, name) ? GEMINI_ROLE_GUARDRAILS[name] : undefined
+  if (roleRule === undefined) return persona
+  const guardrail = `<Gemini_Agent_Execution_Contract agent="${name}">
+- ${roleRule}
+- Format terminal reports with \`##\` headings only (never \`###\`+), workspace-relative inline code spans (\`path/file.ts\`), never \`file:///\` links, and concise tables or flat \`- \` lists.
+</Gemini_Agent_Execution_Contract>`
+  return {
+    ...persona,
+    instructions: persona.instructions ? `${persona.instructions}\n\n${guardrail}` : guardrail,
   }
 }

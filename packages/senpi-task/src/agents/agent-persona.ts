@@ -4,9 +4,12 @@ import type { AgentPersona } from "./resolve-agent"
 
 export function agentPersona(name: string, definition: AgentDefinition): AgentPersona {
   const agentExecutionMode = toExecutionMode(definition.executionMode)
+  const instructions = [definition.prompt, definition.prompt_append]
+    .filter((part): part is string => typeof part === "string" && part.length > 0)
+    .join("\n\n")
   return {
     agentType: name,
-    ...(definition.prompt !== undefined ? { instructions: definition.prompt } : {}),
+    ...(instructions.length > 0 ? { instructions } : {}),
     ...agentToolPolicy(definition),
     ...(agentExecutionMode !== undefined ? { agentExecutionMode } : {}),
     ...(definition.allowedSubagents !== undefined ? { allowedSubagents: definition.allowedSubagents } : {}),

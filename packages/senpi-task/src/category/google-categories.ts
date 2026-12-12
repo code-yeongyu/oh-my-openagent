@@ -1,5 +1,6 @@
 import type { BuiltinCategoryDefinition } from "./types"
 import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
+import { isGemini4FamilyModel } from "./gemini-models"
 
 // Ported from packages/omo-opencode/src/tools/delegate-task/google-categories.ts.
 const VISUAL_CATEGORY_PROMPT_APPEND = `<Category_Context>
@@ -95,6 +96,19 @@ Visual state is not text: after each change, render or screenshot the affected s
 </OBSERVE_EACH_CHANGE>
 </Category_Context>`
 
+export const VISUAL_CATEGORY_PROMPT_APPEND_GEMINI_4 = `<Category_Context name="visual-engineering">
+You are working on visual, UI, styling, or design-system tasks. Follow these four phases in order:
+
+1. **Analyze the existing design system in parallel first**: Before editing styles or components, search theme files, tokens (colors, spacing, typography, radii, shadows), and base UI primitives, and batch-read 5-10 representative components to match naming, spacing scale, color tokens, and composition patterns.
+2. **Establish minimal tokens if none exist**: When the codebase lacks a coherent token/theme structure, define a clean minimal palette, typography scale, spacing scale, and reusable primitives first before building views.
+3. **Build strictly with tokens and primitives**: Reference existing or newly extended tokens/variables rather than hardcoding hex colors, arbitrary pixel spacing, ad-hoc font sizes, or one-off overrides.
+4. **Verify tokens and visually inspect every change**: Confirm every color, spacing value, radius, and component pattern uses the system, and render/screenshot desktop and mobile widths before completing to check for blank, clipped, misaligned, or overlapping UI. Choose intentional, cohesive aesthetics derived from the project rather than generic cookie-cutter layouts.
+</Category_Context>`
+
+export function resolveVisualCategoryPromptAppend(model: string | undefined): string {
+  return isGemini4FamilyModel(model) ? VISUAL_CATEGORY_PROMPT_APPEND_GEMINI_4 : VISUAL_CATEGORY_PROMPT_APPEND
+}
+
 const ARTISTRY_CATEGORY_PROMPT_APPEND = `<Category_Context>
 You are working on HIGHLY CREATIVE / ARTISTIC tasks.
 
@@ -118,6 +132,7 @@ export const GOOGLE_CATEGORIES = [
     config: { model: `google/${LATEST_MODEL_BY_FAMILY.geminiPro}`, variant: "low" },
     description: "Visual design, UI/UX, frontend, styling, animation, and design systems",
     promptAppend: VISUAL_CATEGORY_PROMPT_APPEND,
+    resolvePromptAppend: resolveVisualCategoryPromptAppend,
   },
   {
     name: "artistry",
