@@ -178,8 +178,12 @@ function touchesPlatformBoundary(path, readChangedFile, readChangedDiff) {
 // (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
 // pull request whose diff touches a platform-sensitive path, or whose diff is unavailable, runs the full matrix too.
 // No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
+// A push to dev runs the Linux legs on every commit (#10362); ci-platform.yml calls this workflow as a platform run on
+// the newest dev commit, which runs all three platforms and covers every commit since the last one it judged.
 export function classifyCiMode({
   eventName,
+  ref = "",
+  platformRun = false,
   headCommitMessage,
   changedPaths,
   diffAvailable,
@@ -202,11 +206,13 @@ export function classifyCiMode({
     webOnly,
     runHeavy: classificationEvent === "push" || !webOnly,
     fullMatrix:
-      classificationEvent === "push" ||
-      !diffAvailable ||
-      changedPaths.some(
-        (path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile, readChangedDiff),
-      ),
+      platformRun ||
+      (classificationEvent === "push"
+        ? !(eventName === "push" && ref === "refs/heads/dev")
+        : !diffAvailable ||
+          changedPaths.some(
+            (path) => isPlatformSensitivePath(path) || touchesPlatformBoundary(path, readChangedFile, readChangedDiff),
+          )),
     runtimeTouching,
   }
 }
@@ -233,6 +239,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const probe = { hunks: 0, wholeFile: 0 }
   const mode = classifyCiMode({
     eventName,
+    ref: args.get("ref") ?? "",
+    platformRun: parseBoolean(args.get("platform-run") ?? "false"),
     headCommitMessage,
     changedPaths: readChangedPaths(readFileSync(0)),
     diffAvailable: parseBoolean(diffAvailable),
