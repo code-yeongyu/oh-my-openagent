@@ -94,6 +94,8 @@ const SESSION_PERSONA_CAPABILITY = "session_persona"
 /** The immutable launch profile of one child session, in omo's names. */
 export interface HostSessionOpenInput {
   readonly spawnedBy?: NewSessionOptions["spawnedBy"]
+  /** omo.json task.allowedProviders is set: a host that cannot record `spawnedBy` never opens the child. Not sent. */
+  readonly requireSpawnedBy?: true
   readonly sessionPath: string
   readonly cwd: string
   readonly provider?: string

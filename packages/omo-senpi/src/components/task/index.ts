@@ -16,6 +16,7 @@ import {
   resolveTeamRuntimeDirs,
   teamStorageBaseDir,
   toTeamCoreConfig,
+  type EngineRefusalProbe,
   type LeadDeliveryJournal,
   type SkillLoader,
   type TaskSendTeamRouting,
@@ -68,6 +69,9 @@ export interface TaskComponentOptions {
   readonly loadSkills?: SkillLoader
   readonly resolveCwd?: () => string
   readonly loadJobWidgetHost?: () => Promise<JobWidgetHostApi>
+  // Whether the engine refuses a provider request the task.allowedProviders gate throws on; absent, the loaded engine
+  // is asked at each request.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
 }
 
 export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenpiComponent {
@@ -85,7 +89,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       })
       // Before every gate below: a DAG child, a team member and a session with the task engine off are task
       // children all the same, and task.allowedProviders holds each of their provider requests (omo#10378).
-      registerDelegatedProviderGate(pi, getLiveOmoConfig)
+      registerDelegatedProviderGate(pi, getLiveOmoConfig, options.engineRefusesProviderRequests)
 
       // One extension set serves every session of the shared daemon, so the component gates itself
       // on what THIS session is. A DAG child never boots a task engine (parity with the per-child

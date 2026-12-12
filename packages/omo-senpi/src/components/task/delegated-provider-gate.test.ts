@@ -9,8 +9,9 @@ import { registerDelegatedProviderGate } from "./delegated-provider-gate"
 import { createTaskComponent } from "./index"
 
 // omo#10378: a task child that runs omo (its own process, a shared-host session, a DAG child, a team member) holds each
-// provider request it sends to the task.allowedProviders read at that request. The parent link is the header's
-// `spawnedBy`; the refusal carries the name senpi's runner rethrows instead of sending the request.
+// provider request it sends to the task.allowedProviders read at that request. A session is a task child when its
+// header names `spawnedBy` OR omo launched it as one (its session role), so a child whose ancestry an older engine
+// dropped is still held. The refusal carries the name senpi's runner rethrows instead of sending the request.
 
 const tempRoots: string[] = []
 afterEach(() => {
@@ -19,6 +20,8 @@ afterEach(() => {
 
 const UNLISTED = { type: "before_provider_request", payload: {}, model: { provider: "opengateway", id: "glm-5.3" } }
 const LISTED = { type: "before_provider_request", payload: {}, model: { provider: "opencodex", id: "glm-5.3" } }
+const REFUSES = () => true
+const CANNOT_REFUSE = () => false
 
 function sessionWithHeader(header: Record<string, unknown>) {
   return { sessionManager: { getHeader: () => header } }
@@ -28,6 +31,11 @@ const CHILD = sessionWithHeader({
   spawnedBy: { parentSessionId: "p", rootSessionId: "p", taskId: "t" },
 })
 const ROOT = sessionWithHeader({ type: "session" })
+
+function withRole(pi: FakeExtensionAPI, role: string): FakeExtensionAPI {
+  Object.defineProperty(pi, "sessionContext", { value: { role, task_id: "st_1" } })
+  return pi
+}
 
 async function outcome(pi: FakeExtensionAPI, event: unknown, ctx: unknown): Promise<string> {
   try {
@@ -39,11 +47,11 @@ async function outcome(pi: FakeExtensionAPI, event: unknown, ctx: unknown): Prom
 }
 
 describe("delegated provider gate", () => {
-  test("#given a spawned child #when the allowlist narrows between two requests #then the next request is refused", async () => {
+  test("#given a spawned child on an engine that refuses #when the allowlist narrows between two requests #then the next request is refused", async () => {
     // given
     let allowedProviders: string[] = ["opencodex", "opengateway"]
     const pi = new FakeExtensionAPI()
-    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders } }))
+    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders } }), REFUSES)
     expect(await outcome(pi, UNLISTED, CHILD)).toBe("sent")
 
     // when
@@ -57,19 +65,94 @@ describe("delegated provider gate", () => {
     expect(await outcome(pi, UNLISTED, ROOT)).toBe("sent")
   })
 
-  test("#given a spawned child on an engine that cannot refuse #when an unlisted request goes out #then the child's turn is aborted", async () => {
+  test("#given a running child and no allowlist #when task.allowedProviders turns on #then its next request is refused", async () => {
+    // given
+    let allowedProviders: string[] | undefined
+    const pi = new FakeExtensionAPI()
+    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders } }), REFUSES)
+    expect(await outcome(pi, UNLISTED, CHILD)).toBe("sent")
+
+    // when
+    allowedProviders = ["opencodex"]
+
+    // then
+    expect(await outcome(pi, UNLISTED, CHILD)).toStartWith("ProviderRequestRefusedError: ")
+  })
+
+  test("#given a spawned child on an engine that cannot refuse #when any request goes out #then its turn is aborted and the engine refusal is thrown", async () => {
     // given
     const aborts: string[] = []
     const child = { ...CHILD, abort: (source?: string) => aborts.push(source ?? "") }
     const pi = new FakeExtensionAPI()
-    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders: ["opencodex"] } }))
+    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders: ["opencodex"] } }), CANNOT_REFUSE)
 
     // when
-    const refused = await outcome(pi, UNLISTED, child)
+    const unlisted = await outcome(pi, UNLISTED, child)
+    const listed = await outcome(pi, LISTED, child)
 
     // then
-    expect(refused).toStartWith("ProviderRequestRefusedError: ")
-    expect(aborts).toEqual(["system"])
+    expect(unlisted).toStartWith("DelegationRefusedEngineCannotEnforce: ")
+    expect(listed).toStartWith("DelegationRefusedEngineCannotEnforce: ")
+    expect(aborts).toEqual(["system", "system"])
+    expect(await outcome(pi, UNLISTED, ROOT)).toBe("sent")
+  })
+
+  test.each(["child", "member"])(
+    "#given a %s session whose header lost its ancestry #when an unlisted request goes out #then it is still refused",
+    async (role) => {
+      // given an engine too old to record spawnedBy: the header names no parent, but omo launched the session as a child
+      const pi = withRole(new FakeExtensionAPI(), role)
+      registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders: ["opencodex"] } }), REFUSES)
+
+      // when
+      const refused = await outcome(pi, UNLISTED, ROOT)
+
+      // then
+      expect(refused).toStartWith("ProviderRequestRefusedError: ")
+      expect(await outcome(pi, LISTED, ROOT)).toBe("sent")
+    },
+  )
+
+  const compactionRows: {
+    readonly engine: string
+    readonly engineRefuses: () => boolean
+    readonly allowedProviders: string[] | undefined
+    readonly expected: unknown[]
+  }[] = [
+    {
+      engine: "cannot refuse",
+      engineRefuses: CANNOT_REFUSE,
+      allowedProviders: ["opencodex"],
+      expected: [{ cancel: true }],
+    },
+    { engine: "refuses", engineRefuses: REFUSES, allowedProviders: ["opencodex"], expected: [undefined] },
+    { engine: "cannot refuse", engineRefuses: CANNOT_REFUSE, allowedProviders: undefined, expected: [undefined] },
+  ]
+  test.each(compactionRows)(
+    "#given a child on an engine that $engine and allowlist $allowedProviders #when it compacts #then the hook answers $expected",
+    async ({ engineRefuses, allowedProviders, expected }) => {
+      // given
+      const pi = new FakeExtensionAPI()
+      registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders } }), engineRefuses)
+
+      // when
+      const answers = await pi.dispatch("session_before_compact", { type: "session_before_compact" }, CHILD)
+
+      // then
+      expect(answers).toEqual(expected)
+    },
+  )
+
+  test("#given a root session on an engine that cannot refuse #when it compacts #then compaction is left alone", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    registerDelegatedProviderGate(pi, () => ({ task: { allowedProviders: ["opencodex"] } }), CANNOT_REFUSE)
+
+    // when
+    const answers = await pi.dispatch("session_before_compact", { type: "session_before_compact" }, ROOT)
+
+    // then
+    expect(answers).toEqual([undefined])
   })
 
   test("#given a DAG child session, which skips the task engine #when its provider request goes out #then the task component's gate still refuses it", async () => {
@@ -87,7 +170,7 @@ describe("delegated provider gate", () => {
     }
 
     // when
-    await createTaskComponent({ resolveCwd: () => cwd }).register(pi, ctx)
+    await createTaskComponent({ resolveCwd: () => cwd, engineRefusesProviderRequests: REFUSES }).register(pi, ctx)
 
     // then
     expect(await outcome(pi, UNLISTED, CHILD)).toStartWith("ProviderRequestRefusedError: ")

@@ -5,11 +5,14 @@ import { join } from "node:path"
 
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { createChildResourceLoader } from "./child-loader"
+import type { ChildSession } from "./child-handle"
 import { defaultCreateChildSession } from "./create-child-session"
 
 // omo#10378 F2: the in-process child's provider gate, driven through the engine's own runner. The provider is senpi's
 // real Chat Completions adapter; only the network is stubbed, and each request that reaches it is counted. On an engine
-// that sends a request after a handler throws (senpi < code-yeongyu/senpi#8465) the gate must still keep it from leaving.
+// that sends a request after a handler throws (senpi < code-yeongyu/senpi#8465) the gate must still keep it from leaving:
+// its turn is aborted, and a compaction, whose summary request no turn abort reaches, is cancelled. These rows inject
+// that engine's capability, which the pinned engine also has, so they hold on every engine.
 
 const roots: string[] = []
 const realFetch = globalThis.fetch
@@ -25,9 +28,12 @@ const STREAM =
 function stubProvider(): string[] {
   const sent: string[] = []
   globalThis.fetch = Object.assign(
-    async (input: string | URL | Request): Promise<Response> => {
+    async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const url = input instanceof Request ? input.url : String(input)
       if (!url.includes("faux.gate.test")) return new Response("{}", { status: 404 })
+      // As a real fetch: a request whose signal is already aborted never leaves.
+      if (init?.signal?.aborted === true || (input instanceof Request && input.signal.aborted))
+        throw new DOMException("The operation was aborted.", "AbortError")
       sent.push(url)
       return new Response(STREAM, { status: 200, headers: { "content-type": "text/event-stream" } })
     },
@@ -36,7 +42,19 @@ function stubProvider(): string[] {
   return sent
 }
 
-async function childSession(allowedProviders: readonly string[]) {
+const CANNOT_REFUSE = () => false
+
+// A live AgentSession compacts on request; the runner's ChildSession view leaves that out.
+async function compact(session: ChildSession): Promise<void> {
+  const run: unknown = Reflect.get(session, "compact")
+  if (typeof run !== "function") throw new Error("the engine session has no compact()")
+  await Reflect.apply(run, session, [])
+}
+
+async function childSession(
+  allowedProviders: () => readonly string[] | undefined,
+  engineRefusesProviderRequests: () => boolean = CANNOT_REFUSE,
+) {
   const root = mkdtempSync(join(tmpdir(), "omo-provider-gate-engine-"))
   roots.push(root)
   const cwd = join(root, "work")
@@ -68,16 +86,20 @@ async function childSession(allowedProviders: readonly string[]) {
       },
     ],
   })
-  const settingsManager = senpi.SettingsManager.inMemory()
+  // Nothing kept verbatim, so one exchange is enough for a compaction to summarize.
+  const settingsManager = senpi.SettingsManager.inMemory({ compaction: { keepRecentTokens: 0 } })
+  const live: { session?: ChildSession } = {}
   const resourceLoader = createChildResourceLoader({
     cwd,
     agentDir,
     settingsManager,
-    allowedProviders: () => allowedProviders,
+    allowedProviders,
+    engineRefusesProviderRequests,
+    stopCompaction: () => live.session?.abortCompaction?.(),
   })
   const model = modelRuntime.getModel("faux", "m")
   if (model === undefined) throw new Error("faux model missing")
-  return await defaultCreateChildSession({
+  const session = await defaultCreateChildSession({
     cwd,
     agentDir,
     sessionManager: senpi.SessionManager.inMemory(),
@@ -86,13 +108,15 @@ async function childSession(allowedProviders: readonly string[]) {
     modelRuntime,
     model,
   })
+  live.session = session
+  return session
 }
 
 describe("in-process child provider gate through the engine runner", () => {
   test("#given task.allowedProviders without the child's provider #when the child prompts #then no provider request is sent", async () => {
     // given
     const sent = stubProvider()
-    const session = await childSession(["other"])
+    const session = await childSession(() => ["other"])
 
     // when
     await session.prompt("hello")
@@ -102,16 +126,52 @@ describe("in-process child provider gate through the engine runner", () => {
     expect(sent).toEqual([])
   })
 
-  test("#given task.allowedProviders with the child's provider #when the child prompts #then the request is sent", async () => {
+  test("#given task.allowedProviders with the child's provider on an engine that cannot refuse #when the child prompts #then no provider request is sent", async () => {
     // given
     const sent = stubProvider()
-    const session = await childSession(["faux"])
+    const session = await childSession(() => ["faux"])
 
     // when
     await session.prompt("hello")
     session.dispose()
 
     // then
+    expect(sent).toEqual([])
+  })
+
+  test("#given no task.allowedProviders #when the child prompts and compacts #then both requests are sent", async () => {
+    // given
+    const sent = stubProvider()
+    const session = await childSession(() => undefined)
+
+    // when
+    await session.prompt("hello")
+    await compact(session)
+    session.dispose()
+
+    // then
+    expect(sent).toHaveLength(2)
+  })
+
+  test("#given a running child #when task.allowedProviders turns on #then neither its next prompt nor a compaction reaches the provider", async () => {
+    // given
+    const sent = stubProvider()
+    let allowed: readonly string[] | undefined
+    const session = await childSession(() => allowed)
+    await session.prompt("hello")
+    expect(sent).toHaveLength(1)
+
+    // when
+    allowed = ["faux"]
+    const compacted = await compact(session).then(
+      () => "compacted",
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+    await session.prompt("again")
+    session.dispose()
+
+    // then
+    expect(compacted).not.toBe("compacted")
     expect(sent).toHaveLength(1)
   })
 })

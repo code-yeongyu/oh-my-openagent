@@ -12,6 +12,7 @@ import {
   selectPackageExtensionPaths,
   withoutExcludedFallbacks,
   withoutExcludedSelectors,
+  type EngineRefusalProbe,
   type KernelToolBindingRegistry,
   type ManagedRunner,
   type RpcChildHandle,
@@ -61,6 +62,8 @@ export interface RunnerBuildContext {
   // list read at that request (a process child runs omo, whose own gate does the same), and fallback chains are cut
   // to the listed providers at every launch so a child never falls back onto a refused one.
   readonly allowedProviders?: () => readonly string[] | undefined
+  // Whether the engine refuses a provider request the allowedProviders gate throws on; absent, the loaded engine is asked.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
@@ -88,6 +91,9 @@ function buildInProcessRunner(build: RunnerBuildContext): ManagedRunner {
     ...(build.kernelToolBindings === undefined ? {} : { kernelToolBindings: build.kernelToolBindings }),
     ...(build.dialogForwarder === undefined ? {} : { dialogs: build.dialogForwarder }),
     ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
+    ...(build.engineRefusesProviderRequests === undefined
+      ? {}
+      : { engineRefusesProviderRequests: build.engineRefusesProviderRequests }),
   })
   const context = createParentRegistrySessionContext(
     () => build.runtime.modelRegistry(),
@@ -176,25 +182,26 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
   return createRpcManagedRunner({
     settleTeardowns: () => runner.settleTeardowns(),
     async start(spec) {
-      await refuseChildWhenEngineCannotEnforce(build.allowedProviders?.())
-      const filtered = withoutExcludedRpcFallbacks(spec, build)
-      if (filtered.extensions !== undefined) return runner.start(filtered)
-      return runner.start({ ...filtered, extensions: await resolveInheritedExtensions() })
+      const admitted = await admitProcessLaunch(spec, build)
+      if (admitted.extensions !== undefined) return runner.start(admitted)
+      return runner.start({ ...admitted, extensions: await resolveInheritedExtensions() })
     },
   })
 }
 
-function withoutExcludedRpcFallbacks(spec: RpcRunnerSpec, build: RunnerBuildContext): RpcRunnerSpec {
-  return spec.fallbackModels === undefined
-    ? spec
-    : {
-        ...spec,
-        fallbackModels: withoutExcludedSelectors(
-          spec.fallbackModels,
-          build.excludeModels?.(),
-          build.allowedProviders?.(),
-        ),
-      }
+/**
+ * Every process launch, fresh or respawned, under omo.json task.allowedProviders (omo#10378): refused outright on an
+ * engine that cannot refuse a provider request; otherwise its fallback chain is cut to the listed providers and the
+ * launch demands the child's spawn ancestry, which the child's own gate keys on.
+ */
+async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext): Promise<RpcRunnerSpec> {
+  const allowed = build.allowedProviders?.()
+  await refuseChildWhenEngineCannotEnforce(allowed, build.engineRefusesProviderRequests)
+  const filtered =
+    spec.fallbackModels === undefined
+      ? spec
+      : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, build.excludeModels?.(), allowed) }
+  return allowed === undefined ? filtered : { ...filtered, requireAncestry: true }
 }
 
 /**
@@ -211,10 +218,9 @@ export function buildRespawnRunner(build: RunnerBuildContext): {
   return {
     settleTeardowns: () => runner.settleTeardowns(),
     start: async (spec) => {
-      await refuseChildWhenEngineCannotEnforce(build.allowedProviders?.())
-      const filtered = withoutExcludedRpcFallbacks(spec, build)
+      const admitted = await admitProcessLaunch(spec, build)
       return runner.start(
-        filtered.extensions === undefined ? { ...filtered, extensions: await resolveInheritedExtensions() } : filtered,
+        admitted.extensions === undefined ? { ...admitted, extensions: await resolveInheritedExtensions() } : admitted,
       )
     },
   }

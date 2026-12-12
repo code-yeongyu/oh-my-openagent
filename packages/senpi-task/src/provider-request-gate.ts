@@ -8,6 +8,9 @@ import { RunnerError } from "./runners/in-process/runner-error"
 // request anyway (senpi `ProviderRequestRefusedError`), so the request never leaves the engine.
 const PROVIDER_REQUEST_REFUSED = "ProviderRequestRefusedError"
 
+/** Whether the running engine refuses a provider request a `before_provider_request` handler throws on (senpi#8465). */
+export type EngineRefusalProbe = () => boolean
+
 class ProviderRequestRefusal extends Error {
   constructor(message: string) {
     super(message)
@@ -27,6 +30,23 @@ class DelegationRefusedEngineCannotEnforce extends Error {
   }
 }
 
+/** `task.allowedProviders` is set, but the launch would not record the child's spawn ancestry its gate keys on. */
+class DelegationRefusedAncestryUnrecorded extends Error {
+  constructor(detail: string) {
+    super(
+      `task.allowedProviders is set in omo.json, but ${detail}, so the child's provider gate could not tell it is a ` +
+        "delegated task. The child is not started; upgrade senpi or remove task.allowedProviders.",
+    )
+    this.name = "DelegationRefusedAncestryUnrecorded"
+  }
+}
+
+/** The running engine's answer, read from the barrel this process already loaded. */
+function engineRefusesProviderRequests(): boolean {
+  const engine = loadedSenpiBarrel()
+  return engine !== undefined && typeof Reflect.get(engine, "isProviderRequestRefusal") === "function"
+}
+
 /**
  * Fail closed at child start (omo#10378): with `task.allowedProviders` set, a delegated child starts only on an engine
  * that refuses a provider request a handler throws on. Aborting the turn does not reach every request an older engine
@@ -34,49 +54,60 @@ class DelegationRefusedEngineCannotEnforce extends Error {
  */
 export async function refuseChildWhenEngineCannotEnforce(
   allowed: readonly string[] | undefined,
-  engineRefuses: () => Promise<boolean> = async () => canRefuseProviderRequests(await loadSenpiBarrel()),
+  engineRefuses?: EngineRefusalProbe,
 ): Promise<void> {
-  if (allowed === undefined || (await engineRefuses())) return
+  if (allowed === undefined) return
+  if (engineRefuses === undefined) await loadSenpiBarrel()
+  if ((engineRefuses ?? engineRefusesProviderRequests)()) return
   const refusal = new DelegationRefusedEngineCannotEnforce()
   throw new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
+}
+
+/** A launch with `task.allowedProviders` set that would drop the child's spawn ancestry; `detail` names why. */
+export function ancestryUnrecordedRefusal(detail: string): RunnerError {
+  const refusal = new DelegationRefusedAncestryUnrecorded(detail)
+  return new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
 }
 
 /**
  * omo.json `task.allowedProviders` (omo#10378) at the final dispatch point of a delegated child: every provider request
  * its session sends - a prompt, a `task_send` follow-up, a retry, an in-session fallback, a compaction call - passes
- * here with the list read at that moment. A request to an unlisted provider, or one whose model the engine did not
- * name, is refused before it leaves.
+ * here with the list read at that moment. On an engine that refuses a request a handler throws on, a request to an
+ * unlisted provider, or one whose model the engine did not name, is refused before it leaves. On one that would send
+ * it anyway, the list cannot be held per request, so - as at child start - every request is refused: the turn is
+ * aborted first (when the context can abort it) and the typed engine refusal is thrown.
  */
 export function refuseUnlistedProviderRequest(
   event: unknown,
   allowed: readonly string[] | undefined,
   eventCtx?: unknown,
-  engineRefuses: boolean = engineRefusesProviderRequests(),
+  engineRefuses: EngineRefusalProbe = engineRefusesProviderRequests,
 ): void {
   if (allowed === undefined) return
+  if (!engineRefuses()) {
+    abortTurn(eventCtx)
+    throw new DelegationRefusedEngineCannotEnforce()
+  }
   const model = isRecord(event) && isRecord(event.model) ? event.model : undefined
   const selector =
     typeof model?.provider === "string" && typeof model.id === "string" ? `${model.provider}/${model.id}` : ""
   if (disallowedProvider(selector, allowed) === undefined) return
-  // An engine without the refusal (senpi < code-yeongyu/senpi#8465) reports a handler's throw and sends the request
-  // anyway. Aborting the turn first keeps the request from leaving; the throw still names the reason.
-  if (!engineRefuses) abortTurn(eventCtx)
   throw new ProviderRequestRefusal(allowedProvidersRefusal(selector, allowed))
 }
 
-/** Whether the running engine rethrows a refusal from `before_provider_request` instead of sending the request. */
-function engineRefusesProviderRequests(): boolean {
-  return canRefuseProviderRequests(loadedSenpiBarrel())
+/**
+ * `session_before_compact` for a delegated child: a compaction summary runs under its own controller, which aborting
+ * the turn cannot reach, so on an engine that would send a refused request anyway the compaction is cancelled. On an
+ * engine that refuses, the summary request passes `refuseUnlistedProviderRequest` like any other.
+ */
+export function refuseCompactionWhenEngineCannotEnforce(
+  allowed: readonly string[] | undefined,
+  engineRefuses: EngineRefusalProbe = engineRefusesProviderRequests,
+): { readonly cancel: true } | undefined {
+  return allowed === undefined || engineRefuses() ? undefined : { cancel: true }
 }
 
-function canRefuseProviderRequests(engine: object | undefined): boolean {
-  return engine !== undefined && typeof Reflect.get(engine, "isProviderRequestRefusal") === "function"
-}
-
-// With no abort function the request cannot be stopped here: fail loudly with the typed refusal instead of a silent
-// return, so the engine reports it.
 function abortTurn(eventCtx: unknown): void {
   const abort = isRecord(eventCtx) ? eventCtx.abort : undefined
-  if (typeof abort !== "function") throw new DelegationRefusedEngineCannotEnforce()
-  Reflect.apply(abort, eventCtx, ["system"])
+  if (typeof abort === "function") Reflect.apply(abort, eventCtx, ["system"])
 }

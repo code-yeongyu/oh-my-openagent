@@ -6,7 +6,8 @@ import { join } from "node:path"
 
 import type { CreateAgentSessionOptions } from "@code-yeongyu/senpi"
 
-import { InProcessRunner, type ChildSpec } from "../runners/in-process"
+import { InProcessRunner, RunnerError, type ChildSpec } from "../runners/in-process"
+import { createFakeSession } from "../runners/in-process-child-spec.test-support"
 import { withoutExcludedFallbacks, withoutExcludedSelectors } from "./exclude-fallbacks"
 import { createInProcessManagedRunner } from "./runner"
 import type { ManagedStartSpec } from "./types"
@@ -30,19 +31,26 @@ function spec(overrides: Partial<ManagedStartSpec> = {}): ManagedStartSpec {
   }
 }
 
-async function childProviderRequestHandlers(allowed: () => readonly string[] | undefined) {
+type ChildHandler = (event: unknown, ctx: unknown) => unknown
+
+// The child loader's own inline extension, as the engine would load it: the engine builtins need a live session.
+async function childLoaderHandlers(
+  allowed: () => readonly string[] | undefined,
+  engineRefusesProviderRequests: () => boolean,
+): Promise<{ readonly request: readonly ChildHandler[]; readonly compact: readonly ChildHandler[] }> {
   const dir = mkdtempSync(join(tmpdir(), "senpi-task-provider-gate-"))
   const stopped = new Error("stop once the session options are built")
   let captured: CreateAgentSessionOptions | undefined
   const runner = new InProcessRunner({
     allowedProviders: allowed,
+    engineRefusesProviderRequests,
     createSession: async (options) => {
       captured = options
       throw stopped
     },
   })
-  await runner
-    .start({
+  try {
+    const started = runner.start({
       taskId: "st_child",
       cwd: dir,
       sessionDir: join(dir, "sessions"),
@@ -52,25 +60,36 @@ async function childProviderRequestHandlers(allowed: () => readonly string[] | u
       parentSessionId: "parent",
       rootSessionId: "parent",
     })
-    .catch(() => undefined)
-  rmSync(dir, { recursive: true, force: true })
+    const cause = await started.then(
+      () => undefined,
+      (error: unknown) => (RunnerError.is(error) ? error.failure.cause : error),
+    )
+    expect(cause).toBe(stopped)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
   const loader = captured?.resourceLoader
   if (loader === undefined) throw new Error("the child session was not built")
   await loader.reload()
-  // Only the child loader's own inline extension: the engine builtins need a live session.
-  return loader
-    .getExtensions()
-    .extensions.filter((extension) => extension.path.startsWith("<inline:"))
-    .flatMap((extension) => extension.handlers.get("before_provider_request") ?? [])
+  const inline = loader.getExtensions().extensions.filter((extension) => extension.path.startsWith("<inline:"))
+  return {
+    request: inline.flatMap((extension) => extension.handlers.get("before_provider_request") ?? []),
+    compact: inline.flatMap((extension) => extension.handlers.get("session_before_compact") ?? []),
+  }
+}
+
+async function childProviderRequestHandlers(allowed: () => readonly string[] | undefined) {
+  return (await childLoaderHandlers(allowed, () => true)).request
 }
 
 async function requestOutcome(
-  handlers: readonly ((event: unknown, ctx: unknown) => unknown)[],
+  handlers: readonly ChildHandler[],
   model?: { provider: string; id: string },
+  ctx: unknown = {},
 ): Promise<string> {
   try {
     for (const handler of handlers)
-      await handler({ type: "before_provider_request", payload: {}, ...(model === undefined ? {} : { model }) }, {})
+      await handler({ type: "before_provider_request", payload: {}, ...(model === undefined ? {} : { model }) }, ctx)
     return "sent"
   } catch (error) {
     return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -101,6 +120,92 @@ describe("in-process child dispatch gate", () => {
       "ProviderRequestRefusedError: ",
     )
     expect(await requestOutcome(await childProviderRequestHandlers(() => undefined))).toBe("sent")
+  })
+
+  test("#given a child started with no allowlist #when task.allowedProviders turns on #then its next request is refused", async () => {
+    // given
+    let allowed: readonly string[] | undefined
+    const handlers = await childProviderRequestHandlers(() => allowed)
+    const unlisted = { provider: "opengateway", id: "glm-5.3" }
+    expect(await requestOutcome(handlers, unlisted)).toBe("sent")
+
+    // when
+    allowed = ["opencodex"]
+
+    // then
+    expect(await requestOutcome(handlers, unlisted)).toStartWith("ProviderRequestRefusedError: ")
+  })
+
+  test("#given a child started with no allowlist on an engine that cannot refuse #when task.allowedProviders turns on #then its next request aborts the turn and its compaction is cancelled", async () => {
+    // given
+    let allowed: readonly string[] | undefined
+    const handlers = await childLoaderHandlers(
+      () => allowed,
+      () => false,
+    )
+    const aborts: string[] = []
+    const ctx = { abort: (source?: string) => aborts.push(source ?? "") }
+    const listed = { provider: "opencodex", id: "glm-5.3" }
+    expect(await requestOutcome(handlers.request, listed, ctx)).toBe("sent")
+    expect(
+      await Promise.all(handlers.compact.map((handler) => handler({ type: "session_before_compact" }, ctx))),
+    ).toEqual([undefined])
+
+    // when
+    allowed = ["opencodex"]
+
+    // then
+    expect(await requestOutcome(handlers.request, listed, ctx)).toStartWith("DelegationRefusedEngineCannotEnforce: ")
+    expect(aborts).toEqual(["system"])
+    expect(
+      await Promise.all(handlers.compact.map((handler) => handler({ type: "session_before_compact" }, ctx))),
+    ).toEqual([{ cancel: true }])
+  })
+})
+
+describe("in-process child compaction under the gate", () => {
+  test("#given a started child #when the gate refuses one of its requests #then that child's compaction in flight is stopped too", async () => {
+    // given a child the runner started, whose session records compaction stops
+    const dir = mkdtempSync(join(tmpdir(), "senpi-task-provider-gate-"))
+    let captured: CreateAgentSessionOptions | undefined
+    const stops: string[] = []
+    const runner = new InProcessRunner({
+      allowedProviders: () => ["opencodex"],
+      engineRefusesProviderRequests: () => true,
+      createSession: async (options) => {
+        captured = options
+        return { ...createFakeSession().session, abortCompaction: () => stops.push("stopped") }
+      },
+    })
+    try {
+      await runner.startStaged({
+        taskId: "st_child",
+        cwd: dir,
+        sessionDir: join(dir, "sessions"),
+        agentDir: join(dir, "agent"),
+        prompt: "work",
+        depth: 1,
+        parentSessionId: "parent",
+        rootSessionId: "parent",
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    const loader = captured?.resourceLoader
+    if (loader === undefined) throw new Error("the child session was not built")
+    await loader.reload()
+    const handlers = loader
+      .getExtensions()
+      .extensions.filter((extension) => extension.path.startsWith("<inline:"))
+      .flatMap((extension) => extension.handlers.get("before_provider_request") ?? [])
+
+    // when a listed and then an unlisted request go out
+    const listed = await requestOutcome(handlers, { provider: "opencodex", id: "glm-5.3" })
+    const unlisted = await requestOutcome(handlers, { provider: "opengateway", id: "glm-5.3" })
+
+    // then only the refusal stops the compaction
+    expect([listed, unlisted.split(":")[0]]).toEqual(["sent", "ProviderRequestRefusedError"])
+    expect(stops).toEqual(["stopped"])
   })
 })
 

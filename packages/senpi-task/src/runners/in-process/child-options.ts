@@ -3,6 +3,7 @@ import type { CreateAgentSessionOptions, SessionManager, ToolDefinition } from "
 import { BUILTIN_AGENTS, CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
 import type { KernelToolBindingRegistry } from "../../kernel-tools/bindings"
 import { senpiBarrel } from "../../lazy/senpi-barrel"
+import type { EngineRefusalProbe } from "../../provider-request-gate"
 import { isWorkpoolYieldTool } from "../../workpool/worker-tool-identity"
 import type { ChildSpec } from "../in-process"
 import { createChildResourceLoader } from "./child-loader"
@@ -26,6 +27,8 @@ export type BuildChildSessionOptionsInput = {
   readonly sharedParentTools: readonly ToolDefinition[]
   readonly uiOnlyToolNames: readonly string[]
   readonly allowedProviders?: () => readonly string[] | undefined
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
+  readonly stopCompaction?: () => void
 }
 
 /**
@@ -144,6 +147,10 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
     resourceLoader: createChildResourceLoader({
       ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
       ...(input.allowedProviders === undefined ? {} : { allowedProviders: input.allowedProviders }),
+      ...(input.engineRefusesProviderRequests === undefined
+        ? {}
+        : { engineRefusesProviderRequests: input.engineRefusesProviderRequests }),
+      ...(input.stopCompaction === undefined ? {} : { stopCompaction: input.stopCompaction }),
       cwd: spec.cwd,
       settingsManager,
       ...(spec.agentDir === undefined ? {} : { agentDir: spec.agentDir }),

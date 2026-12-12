@@ -48,6 +48,8 @@ export type ChildSession = RunHoldSession &
     getLastAssistantText(): string | undefined
     /** Absent on fakes that load no extensions; a live AgentSession always has one. */
     readonly extensionRunner?: ChildExtensionRunner
+    /** Absent on fakes; a live AgentSession stops a compaction in flight, its summary request included. */
+    abortCompaction?(): void
     /** Absent on fakes; a live AgentSession resolves it once its shutdown-started work can no longer write. */
     whenToolChildClosed?(): Promise<void>
     dispose(): void

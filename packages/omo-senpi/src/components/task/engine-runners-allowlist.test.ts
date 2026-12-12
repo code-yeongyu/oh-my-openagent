@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
 
-import { RunnerError } from "@oh-my-opencode/senpi-task"
+import { RunnerError, type RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
 
-import { buildRespawnRunner } from "./engine-runners"
+import { buildRespawnRunner, DEFAULT_RUNNER_FACTORIES, type RunnerBuildContext } from "./engine-runners"
 import { buildContext, captureProcessStarts, rpcSpec } from "./engine-runners.test-support"
 
 // omo#10378: a process child runs on the same engine, whose before_provider_request gate cannot stop every request
 // without code-yeongyu/senpi#8465, so with task.allowedProviders set no process child is spawned or respawned on it.
-// Skipped once the loaded engine can refuse a request itself.
-const engineRefuses = typeof Reflect.get(await import("@code-yeongyu/senpi"), "isProviderRequestRefusal") === "function"
+// On an engine that refuses, the launch goes on and must carry the child's ancestry, which its gate keys on. The
+// engine's capability is injected, so both sides run on every engine.
 
 const restores: (() => void)[] = []
 
@@ -21,40 +21,83 @@ function refusalCause(error: unknown): string | undefined {
   return error.failure.cause instanceof Error ? error.failure.cause.name : undefined
 }
 
-describe.skipIf(engineRefuses)("process runner on an engine that cannot refuse a provider request", () => {
-  test("#given task.allowedProviders #when a process child is respawned #then it is refused before anything spawns", async () => {
-    // given
-    const seen = captureProcessStarts(restores)
-    const runner = buildRespawnRunner(
-      buildContext({
-        settings: { process_runner: "child-process" },
+function processContext(overrides: Partial<Omit<RunnerBuildContext, "settings">>): RunnerBuildContext {
+  return buildContext({
+    settings: { process_runner: "child-process" },
+    resolveInheritedExtensions: () => Promise.resolve([]),
+    ...overrides,
+  })
+}
+
+const launches: readonly {
+  readonly path: string
+  readonly start: (build: RunnerBuildContext) => Promise<unknown>
+}[] = [
+  { path: "respawned", start: (build) => buildRespawnRunner(build).start(rpcSpec({ parent_session_id: "parent" })) },
+  {
+    path: "spawned fresh",
+    start: (build) =>
+      DEFAULT_RUNNER_FACTORIES.process(build).start({
+        taskId: "st_characterize",
+        cwd: "/project",
+        stateDir: "/state/children/st_characterize",
+        prompt: "characterize",
+        depth: 1,
+        parentSessionId: "parent",
+        rootSessionId: "parent",
+      }),
+  },
+]
+
+describe("process runner on an engine that cannot refuse a provider request", () => {
+  test.each(launches)(
+    "#given task.allowedProviders #when a process child is $path #then it is refused before anything spawns",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext({
         allowedProviders: () => ["opencodex"],
-        resolveInheritedExtensions: () => Promise.resolve([]),
-      }),
-    )
+        engineRefusesProviderRequests: () => false,
+      })
 
-    // when
-    const error = await runner.start(rpcSpec()).catch((caught: unknown) => caught)
+      // when
+      const error = await start(build).catch((caught: unknown) => caught)
 
-    // then
-    expect(refusalCause(error)).toBe("DelegationRefusedEngineCannotEnforce")
-    expect(seen).toEqual([])
-  })
+      // then
+      expect(refusalCause(error)).toBe("DelegationRefusedEngineCannotEnforce")
+      expect(seen).toEqual([])
+    },
+  )
 
-  test("#given no task.allowedProviders #when a process child is respawned #then it reaches the spawn", async () => {
-    // given
-    const seen = captureProcessStarts(restores)
-    const runner = buildRespawnRunner(
-      buildContext({
-        settings: { process_runner: "child-process" },
-        resolveInheritedExtensions: () => Promise.resolve([]),
-      }),
-    )
+  test.each(launches)(
+    "#given no task.allowedProviders #when a process child is $path #then it reaches the spawn without an ancestry demand",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext({ engineRefusesProviderRequests: () => false })
 
-    // when
-    await expect(runner.start(rpcSpec())).rejects.toThrow("stop before spawning")
+      // when
+      await expect(start(build)).rejects.toThrow("stop before spawning")
 
-    // then
-    expect(seen).toHaveLength(1)
-  })
+      // then
+      expect(seen.map((spec: RpcRunnerSpec) => spec.requireAncestry)).toEqual([undefined])
+    },
+  )
+})
+
+describe("process runner on an engine that refuses a provider request", () => {
+  test.each(launches)(
+    "#given task.allowedProviders #when a process child is $path #then the launch demands its ancestry",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext({ allowedProviders: () => ["opencodex"], engineRefusesProviderRequests: () => true })
+
+      // when
+      await expect(start(build)).rejects.toThrow("stop before spawning")
+
+      // then
+      expect(seen.map((spec: RpcRunnerSpec) => spec.requireAncestry)).toEqual([true])
+    },
+  )
 })
