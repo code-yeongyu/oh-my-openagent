@@ -1,2 +1,0 @@
-// omo:wcP4zokX7JhgjzadROStzz3d1Nv5m2BLF6OwEknRn7Q:Ee4UpPAcGlnz3IhkSxdpIfe8m7fMPcfVgRtJ3mALH9o
-import{homedir as o}from"node:os";function r(r=process.env,e=process.platform){return("win32"===e?r.USERPROFILE:r.HOME)||o()}export{r as N};
