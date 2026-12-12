@@ -4,6 +4,8 @@
 
 Checked-in JSON artifacts consumed by editors, CLIs, installers, and published packages. This directory is output, not the source of configuration or help contracts.
 
+`oh-my-opencode.schema.json` and `omo.schema.json` are written only by the release (#13256): the release stamp runs `bun script/build-schema.ts assets` and commits them in the release-state PR, so the documented raw URL describes the last release, not the tip of `dev`. The changelog gate refuses either file in any other PR.
+
 ## STRUCTURE
 
 ```
@@ -28,16 +30,16 @@ assets/
 ## COMMANDS
 
 ```bash
-bun run build:schema
-bun run build:omo-schema
+bun run build:schema                 # writes dist/omo.schema.json + dist/oh-my-opencode.schema.json, never assets/
+bun run build:omo-schema             # writes dist/omo.schema.json
 bun run script/build-help-schemas.ts
 bun test tests/omo-schema-freshness.test.ts
 ```
 
 ## CONVENTIONS
 
-- Regenerate after changing the corresponding source schema or help definition.
-- Commit generated output with the source change that requires it.
+- Help schemas: regenerate after changing a help definition and commit the output with that change.
+- Config schemas: never commit them in a PR. Change the Zod source only; the next release regenerates both files.
 - Review diffs for accidental field removal, default changes, or stale descriptions.
 
 ## ANTI-PATTERNS

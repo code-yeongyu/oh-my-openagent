@@ -153,7 +153,7 @@ The main agent runs on your session model, chosen by a profile, a pin, or `/mode
 
 ### Custom Model Configuration
 
-Override specific categories or curated agents in `omo.json`:
+Override specific categories or curated agents in `omo.json`. The `$schema` URL describes the last release, not the tip of `dev`:
 
 ```jsonc
 {

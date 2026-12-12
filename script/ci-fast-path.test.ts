@@ -275,20 +275,15 @@ describe("CI fast-path workflow wiring", () => {
     })
   })
 
-  test("keeps schema generation on master and skips duplicate draft generation", () => {
+  test("skips duplicate draft generation", () => {
     const triggers = parseWorkflow(ciWorkflowPath)["on"]
     if (!isRecord(triggers) || !isRecord(triggers["push"])) throw new Error("CI must define push triggers")
     expect(triggers["push"]["branches"]).toEqual(["master", "dev"])
 
-    const jobs = workflowJobs(ciWorkflowPath)
-    const schema = jobs["auto-commit-schema"]
-    const draft = jobs["draft-release"]
-    if (!isRecord(schema) || !isRecord(draft)) throw new Error("CI write jobs must exist")
-    expect(schema["needs"]).toContain("lint-ratchet")
+    const draft = workflowJobs(ciWorkflowPath)["draft-release"]
+    if (!isRecord(draft)) throw new Error("CI write jobs must exist")
     expect(draft["needs"]).toContain("lint-ratchet")
 
-    expect(String(schema["if"])).toContain("refs/heads/master")
-    expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.generated_release_push == 'false'")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.web_only == 'false'")

@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process"
 import { lstatSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { isGeneratedReleasePath, isReleaseNotesPath, stampRefusals, versionRefusals } from "./release-state-paths.mjs"
+import {
+  isGeneratedReleasePath,
+  isReleaseNotesPath,
+  isReleaseSchemaPath,
+  stampRefusals,
+  versionRefusals,
+} from "./release-state-paths.mjs"
 
 const [pin, stamp, version, nativeVersion] = process.argv.slice(2)
 const run = (cmd, args, cwd = process.cwd()) =>
@@ -63,7 +69,7 @@ try {
 // and delete generated files, not only rewrite them: the omo-sdk chunks are named for the build stamp, which digests
 // the version, so every release renames them (#16497). An output the stamp deleted is absent from its checkout; the
 // rebuild must not write it again (the untracked-output check below).
-for (const path of changed.filter(isGeneratedReleasePath)) {
+for (const path of changed.filter((path) => isGeneratedReleasePath(path) || isReleaseSchemaPath(path))) {
   if (!stampEntries.has(path)) continue
   if (!lstatSync(path).isFile()) throw new Error(`unsupported generated output: ${path}`)
   rmSync(path)
@@ -74,6 +80,8 @@ run("node", ["packages/omo-senpi/plugin/scripts/build-extension.mjs"])
 run("bun", ["script/build-codex-install.ts"])
 run("bun", ["script/build-service-auth.ts"])
 run("bun", ["script/build-remote-sdk.ts"])
+// The committed config schemas are the release's own output (#13256), rebuilt here whether or not the stamp changed them.
+run("bun", ["script/build-schema.ts", "assets"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-extension.mjs", "--check"])
 run("node", ["packages/omo-senpi/plugin/scripts/build-install.mjs", "--check"])
 // The traced map names the renamed chunks, so the stamp changes it and the loop above removed it; only the writing

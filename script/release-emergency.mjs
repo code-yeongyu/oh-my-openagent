@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
-import { isGeneratedReleasePath, isReleaseStatePath } from "./release-state-paths.mjs"
+import { isGeneratedReleasePath, isReleaseSchemaPath, isReleaseStatePath } from "./release-state-paths.mjs"
 
 // The emergency route of publish.yml (#15779): publish the last release tag plus merged fix PRs without certifying dev's
 // tip. `admit` (gate-reuse, parent and tagged child) resolves the base and the picks and refuses anything main-line
@@ -24,7 +24,9 @@ const REGENERATED_ON_STAMP = [/^bun\.lock$/, /^packages\/omo-codex\/plugin\/pack
 
 /** Release tooling the hotfix takes from the dispatch commit: the publish workflows and every release script, no tests. */
 const isToolingPath = (path) => TOOLING_PATHS.some((re) => re.test(path)) && !/\.test\.[cm]?[jt]s$/.test(path)
-const isRegeneratedOnStamp = (path) => isGeneratedReleasePath(path) || REGENERATED_ON_STAMP.some((re) => re.test(path))
+// The stamp rebuilds these from source: the generated bundles and the release-written config schemas (#13256).
+const isStampRebuilt = (path) => isGeneratedReleasePath(path) || isReleaseSchemaPath(path)
+const isRegeneratedOnStamp = (path) => isStampRebuilt(path) || REGENERATED_ON_STAMP.some((re) => re.test(path))
 
 /** `"15700, #15701 15700"` -> `[15700, 15701]`; throws on anything that is not a list of PR numbers. */
 export function parsePrs(text) {
@@ -148,8 +150,8 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
           `#${number} (${sha.slice(0, 12)}) does not apply to the base${unmerged.length ? ` (conflicts: ${unmerged.join(", ")})` : ""}. Add the merged PRs it builds on to emergency_prs, or cut a normal release (source_sha for a green dev commit)`,
         )
       }
-      const rebuilt = unmerged.filter(isGeneratedReleasePath)
-      const locks = unmerged.filter((path) => !isGeneratedReleasePath(path))
+      const rebuilt = unmerged.filter(isStampRebuilt)
+      const locks = unmerged.filter((path) => !isStampRebuilt(path))
       if (rebuilt.length > 0) toBase(rebuilt)
       if (locks.length > 0) {
         git(["checkout", "--theirs", "--", ...locks])
@@ -159,7 +161,7 @@ export function buildEmergencySource({ baseSha, picks, dispatchSha, branch, git,
     }
     const rebuilt = git(["diff", "--no-renames", "--name-only", before, "HEAD"])
       .split("\n")
-      .filter((path) => path !== "" && isGeneratedReleasePath(path))
+      .filter((path) => path !== "" && isStampRebuilt(path))
     if (rebuilt.length > 0) {
       toBase(rebuilt)
       git(["-c", "core.editor=true", "commit", "-q", "--amend", "--no-edit", "--allow-empty"])

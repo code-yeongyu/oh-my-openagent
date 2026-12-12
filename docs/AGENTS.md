@@ -96,4 +96,4 @@ docs/
 
 - Never add a doc to `guide/` or `reference/` without a `WHERE TO LOOK` entry above.
 - Never paste agent-facing system prompts here. Those live in [`packages/omo-opencode/src/agents/`](../packages/omo-opencode/src/agents/) or [`packages/skills-loader-core/src/features/builtin-skills/`](../packages/skills-loader-core/src/features/builtin-skills/).
-- Never document changing config keys without also updating [`packages/omo-opencode/src/config/schema/`](../packages/omo-opencode/src/config/schema/) and re-running `bun run build:schema`.
+- Never document changing config keys without also updating [`packages/omo-opencode/src/config/schema/`](../packages/omo-opencode/src/config/schema/) and checking the generated schema with `bun run build:schema` (it writes `dist/`; never commit `assets/*.schema.json`, only the release writes them, #13256).

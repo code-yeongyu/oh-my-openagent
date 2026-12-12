@@ -19,6 +19,8 @@ export const GATE_CONFIG = {
     /^packages\/omo-codex\/plugin\/components\/[^/]+\/(?:package\.json|hooks\/hooks\.json)$/,
     /^packages\/omo-codex\/plugin\/hooks\/[^/]+\.json$/,
     /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
+    // The release stamp is the only writer of the committed config schemas (#13256).
+    /^assets\/(?:omo|oh-my-opencode)\.schema\.json$/,
     // stamp-release-changelog.ts writes the fragments' log blocks into their logs in the release commit.
     /^packages\/[^/]+\/changes\.md$/,
   ],

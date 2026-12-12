@@ -6,6 +6,7 @@ import { isUserFacingPath as isShippedPath, shippingPolicy } from "./changelog-s
 import { checkPackageLogs } from "./package-log-gate.ts"
 import { isReleaseStatePr } from "./release-pr-marker.ts"
 import { CHANGELOG_PATHSPECS, judgeReleaseStateLanding, parseLandedPr } from "./release-state-landing.ts"
+import { checkReleaseWrittenSchemas } from "./release-written-schemas.ts"
 
 function run(): number {
   const base = process.env["CHANGELOG_GATE_BASE"]
@@ -190,7 +191,12 @@ function run(): number {
     existsAtHead: (path) => existsAt(head, path),
   })
   console.log(`changelog-gate: package logs ${packageLogs.pass ? "PASS" : "FAIL"} - ${packageLogs.reason}`)
-  return result.pass && packageLogs.pass ? 0 : 1
+  const schemas = checkReleaseWrittenSchemas({
+    changedFiles: [...addedFiles, ...modifiedFiles, ...deletedFiles],
+    isRelease: isReleaseWorkflow,
+  })
+  console.log(`changelog-gate: release-written schemas ${schemas.pass ? "PASS" : "FAIL"} - ${schemas.reason}`)
+  return result.pass && packageLogs.pass && schemas.pass ? 0 : 1
 }
 
 // An auto-revert/<sha> branch whose diff is exactly the inverse of merge <sha> against its first parent. patch-id

@@ -908,7 +908,7 @@ Merge rules:
 - `mcp_env_allowlist`: **user-layer only** for security; project layers cannot extend it
 - Profile activation: `OMO_PROFILE` > `OCX_PROFILE` > `OPENCODE_CONFIG_DIR` tail `profiles/<name>` > none
 
-Schema autocomplete in your editor:
+Schema autocomplete in your editor. The file at this URL describes the last release, not the tip of `dev`:
 
 ```json
 "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"
