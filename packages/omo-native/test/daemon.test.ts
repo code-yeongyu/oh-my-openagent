@@ -53,19 +53,24 @@ function capture() {
 type WarmAnswer =
   { kind: "warm"; state: "warmed" | "already_warm" } | { kind: "unsupported" } | { kind: "refused"; code: string }
 
-/** The thread SDK `omo daemon run` warms the daemon through after its ensure: records each warm and each dispose. */
-function warmingSdk(answer: WarmAnswer = { kind: "warm", state: "warmed" }) {
+/**
+ * The thread SDK `omo daemon run` warms the daemon through after its ensure: records each warm and each dispose.
+ * `hangs` names the call that never settles, as a warm or a store close stuck on a host that never answers.
+ */
+function warmingSdk(answer: WarmAnswer = { kind: "warm", state: "warmed" }, hangs?: "warm" | "dispose") {
   const events: string[] = []
+  const never = new Promise<never>(() => {})
   return {
     events,
     threadSdk: async () => ({
       sdk: {
         warmDaemon: async () => {
           events.push("warm")
-          return answer
+          return hangs === "warm" ? never : answer
         },
         dispose: async () => {
           events.push("dispose")
+          if (hangs === "dispose") await never
         },
       },
     }),
@@ -328,6 +333,40 @@ describe("omo daemon", () => {
 
     expect(exitCode).toBe(0)
     expect(stderr.text()).toContain(reason)
+  })
+
+  // #15984: the ensure answer is final once printed; a warm or a store close that never settles is given up after its
+  // own bound with one stderr line, and nothing more is asked of the engine or the host.
+  test.each([
+    [
+      "warm",
+      "omo daemon: the daemon did not load omo (warm timed out after 20 ms); its delivery consumer starts with its first session\n",
+    ],
+    ["dispose", "omo daemon: closing the gateway store timed out after 20 ms; the daemon keeps serving\n"],
+  ] as const)("a %s that never settles ends the run with ensure's answer after its bound", async (hangs, line) => {
+    const { pluginRoot, agentDir } = workspace()
+    const engine = fakeEngine({ exitCode: 0, stdout: JSON.stringify({ action: "start", pid: 9 }) })
+    const stdout = capture()
+    const stderr = capture()
+    const warm = warmingSdk(undefined, hangs)
+
+    const exitCode = await runDaemonCommand(["run"], {
+      engine,
+      pluginRoot,
+      agentDir,
+      env: {},
+      stdout,
+      stderr,
+      platform: "darwin",
+      threadSdk: warm.threadSdk,
+      warmBoundMs: 20,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(stdout.text()).toBe("daemon: start pid 9\n")
+    expect(stderr.text()).toBe(line)
+    expect(warm.events).toEqual(["warm", "dispose"])
+    expect(engine.calls.map((call) => call.args.slice(0, 2))).toEqual([["host", "ensure"]])
   })
 
   test("a run whose ensure the engine refused warms nothing", async () => {

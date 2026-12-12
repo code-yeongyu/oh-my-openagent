@@ -287,6 +287,41 @@ export function runDaemonCommand(args, options) {
     : finish(result)
 }
 
+/** How long `omo daemon run` waits for the warm, and then for the store close, after ensure answered (#15984). */
+export const WARM_BOUND_MS = 30_000
+
+const TIMED_OUT = Symbol("timed out")
+
+/** The step's value, or `TIMED_OUT` once `ms` pass; the timer is cleared either way, so it never holds the process. */
+async function withinBound(step, ms) {
+  let timer
+  const expiry = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms)
+  })
+  try {
+    return await Promise.race([step, expiry])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * The daemon command's process ends once its answer is out: a warm or a store close given up on its bound can leave a
+ * socket or a worker open, and the process must not wait on it. Both streams are flushed first, so an answer on a pipe
+ * is never cut short.
+ * @param {number} code
+ * @param {{ stdout?: Flushable, stderr?: Flushable, exit?: (code: number) => void }} [ports]
+ * @typedef {{ write(chunk: string, callback: () => void): unknown }} Flushable
+ */
+export async function endDaemonProcess(
+  code,
+  { stdout = process.stdout, stderr = process.stderr, exit = process.exit } = {},
+) {
+  const flushed = (stream) => new Promise((resolve) => stream.write("", () => resolve()))
+  await Promise.all([flushed(stdout), flushed(stderr)])
+  exit(code)
+}
+
 /**
  * The outcome of the idle handover a reused stale host was asked for (#14375). The host already serves, so the run's
  * exit code does not change; `--json` keeps stdout to the ensure's one line and reports on stderr.
@@ -311,8 +346,11 @@ function reportStaleHandover(stale, out, stderr) {
  * or a warm, and once it has loaded omo the operator daemon declares the delivery consumer, so a daemon the device
  * service cold-starts can be handed deliveries before any session runs (#13037 cold wake). A warm that fails is
  * reported and changes nothing about the run's answer: the consumer then starts with the daemon's first session.
+ * The warm and the store close each get `WARM_BOUND_MS`; one that does not settle in time is reported and left behind,
+ * and the host is never signalled or stopped for it (#15984).
  */
 async function warmAfterRun(options) {
+  const boundMs = options.warmBoundMs ?? WARM_BOUND_MS
   const report = (reason) =>
     options.stderr.write(
       `omo daemon: the daemon did not load omo (${reason}); its delivery consumer starts with its first session\n`,
@@ -323,16 +361,24 @@ async function warmAfterRun(options) {
     return DAEMON_EXIT.ok
   }
   try {
-    const answer = await loaded.sdk.warmDaemon()
-    if (answer.kind === "refused") report(answer.code)
+    const answer = await withinBound(loaded.sdk.warmDaemon(), boundMs)
+    if (answer === TIMED_OUT) report(`warm timed out after ${boundMs} ms`)
+    else if (answer.kind === "refused") report(answer.code)
     else if (answer.kind === "unsupported") report("the engine has no warm")
   } catch (error) {
     report(error instanceof Error ? error.message : String(error))
   } finally {
-    await loaded.sdk
-      .dispose()
-      .catch((error) =>
-        report(`closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}`),
+    const closed = await withinBound(
+      loaded.sdk
+        .dispose()
+        .catch((error) =>
+          report(`closing the gateway store failed: ${error instanceof Error ? error.message : String(error)}`),
+        ),
+      boundMs,
+    )
+    if (closed === TIMED_OUT)
+      options.stderr.write(
+        `omo daemon: closing the gateway store timed out after ${boundMs} ms; the daemon keeps serving\n`,
       )
   }
   return DAEMON_EXIT.ok
