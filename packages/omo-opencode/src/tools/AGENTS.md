@@ -57,8 +57,7 @@ Tools registered via [`createToolRegistry()`](../plugin/tool-registry.ts) in `sr
 |----------|---------------|-------------|--------|
 | `visual-engineering` | anthropic/claude-fable-5-2 (variant: max) | google-categories.ts | Visual design, UI/UX, frontend |
 | `ultrabrain` | openai/gpt-6.2-astra (variant: max) | openai-categories.ts | Hard logic / heavy reasoning; GPT-6 Astra-specific prompt append; single exact rung, gated on gpt-6.2-astra |
-| `deep-low` | openai/gpt-6.2-sol (variant: medium) | openai-categories.ts | Default deep lane: 3D graphics, computer use, browser use, backend, logic, algorithms, CAPTCHA solving, multimodal, and autonomous multi-step work whose decisions the child can settle from evidence; single exact rung, gated on gpt-6.2-sol (no Fast or older Sol) |
-| `deep-high` | openai/gpt-6.2-astra (variant: high) | openai-categories.ts | Escalation deep lane: the goal's central decision cannot be settled from evidence (trade-off, cross-boundary contract, no in-repo pattern, correctness argued from invariants); single exact rung, gated on gpt-6.2-astra |
+| `deep` | openai/gpt-6.2-astra (variant: medium) | openai-categories.ts | One autonomous goal whose mechanism must be traced before it changes; single exact rung, gated on the latest Astra. `deep-low` / `deep-high` are legacy names that load as `deep` |
 | `artistry` | anthropic/claude-fable-5-2 (variant: max) | google-categories.ts | Creative / unconventional approaches |
 | `quick` | openai/gpt-6-luna-fast (variant: low) | openai-categories.ts | Trivial single-file changes |
 | `unspecified-low` | anthropic/claude-sonnet-5-5 (variant: medium) | openai-categories.ts | Moderate effort fallback |

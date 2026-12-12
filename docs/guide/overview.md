@@ -40,7 +40,7 @@ Want more control? Run `/ulw-plan` for interview-based planning, then `/ulw-exec
 You don't have to know model names to get a good main agent. Pick a profile by intent and omo picks the model:
 
 - **Capable**: the strongest generalist you have. Claude Fable 5.2, then Claude Fable 5.1, then Claude Opus 5.5, then Kimi K3, then GLM 5.3.
-- **Deep work**: maximum reasoning for hard problems. GPT-6.2 Astra for the hardest calls, GPT-6.2 Sol for the default deep lane.
+- **Deep work**: maximum reasoning for hard problems. GPT-6.2 Astra runs `ultrabrain` and the `deep` lane.
 
 Set one key in `omo.json`:
 
@@ -108,7 +108,7 @@ Kimi K3 and GLM 5.3 are on the Recommended list too, lower down and with lighter
 
 ### The category worker
 
-Every `task(category: ...)` call spawns the category worker: a fresh worker session configured by the category's model and skills. It gets one prompt, does the work, and reports back. Nothing else leaks in. That's what makes a `deep-high` call on GPT-6.2 Astra and a `quick` call on GPT-6 Luna Fast behave predictably side by side.
+Every `task(category: ...)` call spawns the category worker: a fresh worker session configured by the category's model and skills. It gets one prompt, does the work, and reports back. Nothing else leaks in. That's what makes a `deep` call on GPT-6.2 Astra and a `quick` call on GPT-6 Luna Fast behave predictably side by side.
 
 ### Curated agents
 
@@ -180,7 +180,7 @@ Override specific categories or curated agents in `omo.json`:
     "ultrabrain": { "model": "openai/gpt-6.2-astra", "reasoning": "max" },
 
     // Autonomous research and execution: GPT-6.2 Astra high, no fallback model
-    "deep-high": { "model": "openai/gpt-6.2-astra", "reasoning": "high" },
+    "deep": { "model": "openai/gpt-6.2-astra", "reasoning": "medium" },
 
     // Creative and design work
     "artistry": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
@@ -210,8 +210,8 @@ Override specific categories or curated agents in `omo.json`:
 
 **GPT models** (explicit reasoning, principle-driven):
 
-- GPT-6.2 Astra: OpenAI's most capable model; default for `plan-reviewer` (xhigh), `ultrabrain` (max), `deep-high` (high) and both Obsessive profiles, with `gpt-6.2-astra-fast` as the Fast-mode variant. No builtin chain keeps GPT-6 Astra behind it anymore
-- GPT-6.2 Sol: `deep-low` runs it at medium on the OpenAI lanes and nothing else, Fast tier included; it is also the fifth `unspecified-low` rung (medium, OpenAI lanes); its Fast tier is also the first Sol rung on Obsessive · Normal, with plain GPT-6.2 Sol right behind it
+- GPT-6.2 Astra: OpenAI's most capable model; default for `plan-reviewer` (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles, with `gpt-6.2-astra-fast` as the Fast-mode variant. No builtin chain keeps GPT-6 Astra behind it anymore
+- GPT-6.2 Sol: the fifth `unspecified-low` rung (medium, OpenAI lanes); its Fast tier is also the first Sol rung on Obsessive · Normal, with plain GPT-6.2 Sol right behind it
 - GPT-5.6 Sol: the GPT-recommended main-agent configuration
 - GPT-5.6 Terra: balanced mid-tier; an optional override, not part of any default chain
 - GPT 5.6 Luna Fast: fast and cheap; default for `explore` and `librarian`
