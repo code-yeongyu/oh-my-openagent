@@ -168,6 +168,7 @@ export function summary(session: ThreadHostSession, entry?: AddressEntry): Threa
   const id = session.durableSessionId ?? session.sessionId
   const {
     name: _name,
+    dormant: _dormant,
     createdAt: _createdAt,
     updatedAt: _updatedAt,
     created_at: _created,
@@ -181,7 +182,7 @@ export function summary(session: ThreadHostSession, entry?: AddressEntry): Threa
     ...rest
   } = session
   const created = entry?.created_at ?? session.created_at ?? session.createdAt ?? new Date().toISOString()
-  const held = session.status !== "closed" && entry?.alive !== false
+  const held = !session.dormant && session.status !== "closed" && entry?.alive !== false
   const opening = session.status === "opening"
   return {
     ...rest,

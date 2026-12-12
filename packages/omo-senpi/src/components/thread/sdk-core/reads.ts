@@ -1,4 +1,5 @@
 import { THREAD_CLIENT_UNAVAILABLE } from "../errors"
+import { readFailure } from "./session/failure"
 import { thrown } from "./failures"
 import { addressReads } from "./resolution"
 import { liveReadResult, liveItems, readDegraded, listResult, withBacklog } from "../tools/read-ops"
@@ -20,6 +21,7 @@ import { decodeTranscriptCursor, invalidReadCursor } from "../reader"
 import { retirementOf } from "../retired"
 import { retiredFailure } from "../retired-failure"
 import { threadLink } from "../thread-link"
+import { targetSession } from "../tools/internals"
 import { readProof, withReadProof } from "../tools/read-liveness"
 import { conflictingWindow, NOT_WAITED, readWindow, withReduced } from "../tools/read-window"
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../tools/ports"
@@ -103,27 +105,22 @@ export function createReads(context: ThreadCoreContext) {
         listInView(context.controls, await view(), request),
     )
   const read = (request: CoreReadRequest): Promise<ThreadToolResult> =>
-    guarded(
-      async () =>
-        unknownKeys(request, READ_KEYS) ??
-        (request.cursor !== undefined && !isReadCursor(request.cursor) ? invalidReadCursor() : undefined) ??
-        withReadParentage(
-          surface.store,
-          await readThread(
-            { ...surface, ...(options.remote === undefined ? {} : { remote: options.remote }) },
-            await view(),
-            {
-              thread: request.thread,
-              max_bytes: request.max_bytes,
-              cursor: request.cursor,
-              limit: request.limit,
-              from_start: request.from_start,
-              all_scope: request.all_scope,
-            },
-            UNKNOWN_CALLER,
-          ),
-        ),
-    )
+    guarded(async () => {
+      const invalid = unknownKeys(request, READ_KEYS)
+      if (invalid) return invalid
+      if (request.cursor !== undefined && !isReadCursor(request.cursor)) return invalidReadCursor()
+      try {
+        const result = await readThread(
+          { ...surface, ...(options.remote === undefined ? {} : { remote: options.remote }) },
+          await view(),
+          request,
+          UNKNOWN_CALLER,
+        )
+        return await withReadParentage(surface.store, result)
+      } catch (error) {
+        return readFailure(error)
+      }
+    })
   return { list, read, ...addressReads(context) }
 }
 export async function readThread(
@@ -150,6 +147,18 @@ async function readLocated(
 ): Promise<ThreadToolResult> {
   const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
   if (located.kind === "error") return located.result
+  // An ended thread remains readable from disk (#16053). A stale open row must never contact a retired holder.
+  if (located.kind === "control" && !located.row) {
+    const id = located.control.thread_id
+    const sessions = options.sessionsDirectory?.()
+    const retired = sessions === undefined ? undefined : retirementOf(sessions, id)
+    if (retired) {
+      const result = retiredFailure(id, retired)
+      return { ...result, error: { ...result.error, details: { ...result.error.details, reason: "target_retired" } } }
+    }
+    if (targetSession(current, id)?.dormant)
+      return withReadProof(readDegraded(options, current, id, value), readProof(options, current, located))
+  }
   const proof = readProof(options, current, located)
   if (located.kind === "ended" && located.row !== undefined && options.remote !== undefined) {
     const sessions = options.sessionsDirectory?.()

@@ -107,8 +107,11 @@ export function claimedRowProof(
   return rowProof(legacy, { kind: "not_running", evidence: claim.source_host ? "holder_confirmed" : "unclaimed" })
 }
 
-export function engineRowProof(legacy: ThreadState, session: { row_evidence?: RowLiveness }) {
-  return rowProof(legacy, session.row_evidence)
+export function engineRowProof(legacy: ThreadState, session: { row_evidence?: RowLiveness; dormant?: boolean }) {
+  return rowProof(
+    legacy,
+    session.dormant ? { kind: "not_running", evidence: "holder_confirmed" } : session.row_evidence,
+  )
 }
 
 export function engineEvidence(
