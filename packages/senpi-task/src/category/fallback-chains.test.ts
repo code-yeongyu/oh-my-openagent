@@ -64,9 +64,13 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         },
       ],
       ultrabrain: [
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "max" },
         { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
       ],
-      deep: [{ providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" }],
+      deep: [
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
+      ],
       artistry: [
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
