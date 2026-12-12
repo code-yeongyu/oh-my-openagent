@@ -1,3 +1,7 @@
+## 2026-11-22 - Report partial Resume failures (#10864)
+
+Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
+
 ## 2026-12-10 - A device updating its device service is a wait, not a denied grant (#16539, fixes #16538)
 
 `thread/remote/outcome.ts` `outcomeFailure` reads the cause a device service names beside a grant refusal: `draining` (the service is installing or still verifying its own update and takes no new command) answers `overloaded` with `details { reason: "draining", state: "updating", effect: "none", retry_after_ms }` and the busy-device next action; a grant refusal that names no cause, or another one, still answers `scope_denied`. The refusals given before any engine took a send (`route_unlisted`, `host_not_answering`, and now `draining`) move out of `thread/remote/relay-transport.ts` into `thread/remote/undispatched.ts`; a send refused this way has its receipt released, so a retry under the same `idempotency_key` is a fresh send.
