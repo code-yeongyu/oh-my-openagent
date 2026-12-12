@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -94,14 +94,51 @@ export function runHookLine({ line, shell, cwd, env }) {
  */
 export async function dispatch({ name = "omo dispatch plain", shell = "cmd", endings, env, setup }) {
   const { parent, pluginRoot } = await pluginRootNamed(name, endings)
+  let outcome
   try {
     const extraEnv = setup === undefined ? {} : await setup(parent)
     const line = await hookLine(pluginRoot)
     const result = await runHookLine({ line, shell, cwd: parent, env: { ...env, ...extraEnv } })
-    const detail = `line: ${line}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`
+    const detail = `line: ${line}\nstatus: ${result.status} after ${Math.round(result.ms)} ms\nstdout: ${result.stdout}\nstderr: ${result.stderr}`
     assert.equal(result.status, 7, detail)
-    return JSON.parse(result.stdout)
-  } finally {
-    await rm(parent, { recursive: true, force: true })
+    outcome = { ok: true, value: JSON.parse(result.stdout) }
+  } catch (error) {
+    outcome = { ok: false, error }
+  }
+  await removeOrName(parent, outcome)
+  if (!outcome.ok) throw outcome.error
+  return outcome.value
+}
+
+/**
+ * Removes the hook's directory. On Windows a directory cannot be removed while a process runs an executable from it
+ * (every decoy here is a Node copy) or works in it, so a failed removal names those processes instead of hiding the
+ * case's own result: an EBUSY from cleanup must never replace the assertion that explains it.
+ */
+async function removeOrName(dir, outcome) {
+  try {
+    await rm(dir, { recursive: true, force: true })
+  } catch (cause) {
+    const holders = process.platform === "win32" ? processesUnder(dir) : "(not Windows)"
+    const result = outcome.ok ? "the case passed" : `the case failed: ${outcome.error?.message ?? outcome.error}`
+    throw new Error(`could not remove ${dir} (${cause.code ?? cause}); ${result}\nprocesses running from it:\n${holders}`, {
+      cause: outcome.ok ? cause : outcome.error,
+    })
+  }
+}
+
+/** Every process whose executable or command line names `dir`, by pid, parent and command line (Windows only). */
+function processesUnder(dir) {
+  const powershell = join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe")
+  const script = `$d = $env:OMO_HELD_DIR; Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, 'OrdinalIgnoreCase')) -or ($_.CommandLine -and $_.CommandLine.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0) } | ForEach-Object { "$($_.ProcessId) parent=$($_.ParentProcessId) $($_.CommandLine)" }`
+  try {
+    const listed = execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", script], {
+      encoding: "utf8",
+      env: { ...process.env, OMO_HELD_DIR: dir },
+      windowsHide: true,
+    }).trim()
+    return listed === "" ? "(none found)" : listed
+  } catch (error) {
+    return `(could not list: ${error.message})`
   }
 }
