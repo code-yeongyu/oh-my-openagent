@@ -64,7 +64,7 @@ No default profiles ship. A profile exists only when you write one under `profil
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
   "categories": {
-    "deep-low": {
+    "deep": {
       "description": "Deep analysis",
       "model": "anthropic/claude",
       "reasoning": "high"
@@ -419,7 +419,7 @@ A record of short name to catalog entry (`schema/model-catalog.ts`). The canonic
     "fast": { "model": "anthropic/claude-haiku-5-5" }
   },
   "categories": {
-    "deep-low": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
+    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
     "quick": { "model": "fast", "reasoning": "high" } // site tuning wins over the entry
   }
 }
@@ -692,7 +692,7 @@ A record of profile name to a partial view (`schema/config.ts` `OmoConfigProfile
   "profiles": {
     "kimi": {
       "categories": {
-        "deep-low": { "model": "kimi-for-coding/kimi-k3" }
+        "deep": { "model": "kimi-for-coding/kimi-k3" }
       },
       "[native]": {
         "agents": {
@@ -736,7 +736,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "wait": { "default_ms": 90000 }
   },
   "categories": {
-    "deep-low": {
+    "deep": {
       "models": [
         { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
         "anthropic/claude-sonnet-4-5"
@@ -754,7 +754,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "reviewers": {
       "leadAgentId": "lead",
       "members": [
-        { "kind": "category", "name": "quick", "category": "deep-low", "prompt": "Review the diff." }
+        { "kind": "category", "name": "quick", "category": "deep", "prompt": "Review the diff." }
       ]
     }
   }

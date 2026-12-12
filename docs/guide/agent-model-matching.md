@@ -62,7 +62,7 @@ The harness ships a prompt preset per model family. When your session model matc
 | `claude-opus-5-5` | Claude Opus 5.5 | Current best Opus. Steerable and literal. The reference configuration. |
 | `claude-opus-5` | Other Claude Opus 5 ids | The Opus 5 core. |
 | `claude-opus-4-5` and later 4.x presets | The Claude Opus 4.x line | One preset per 4.x release; `claude-opus-4-6` is still the second `writing` rung. |
-| `gpt-6-astra` | Every GPT-6 model: Astra, Sol, Sol Fast, GPT-6.1 Sol, Luna | The GPT-6 family shares one prompting guide, so they share one preset. This is what Obsessive · Heavy, Obsessive · Normal's Astra and GPT-6.1 Sol rungs, and the `ultrabrain`, `deep-low`, `deep-high` and `quick` categories run, GPT-6.2 Astra and Sol included (the key keeps its name). |
+| `gpt-6-astra` | Every GPT-6 model: Astra, Sol, Sol Fast, GPT-6.1 Sol, Luna | The GPT-6 family shares one prompting guide, so they share one preset. This is what Obsessive · Heavy, Obsessive · Normal's Astra and GPT-6.1 Sol rungs, and the `ultrabrain`, `deep` and `quick` categories run, GPT-6.2 Astra and Sol included (the key keeps its name). |
 | `gpt-5.6` / `gpt-5.5` | GPT-5.6 ids (Sol, Terra) and GPT-5.5 | GPT-native prompt: concise principles, explicit decision criteria. Obsessive · Normal's GPT-5.6 Sol fallback runs on it. |
 | `gpt-5.4`, `gpt-5.3-codex` and older GPT-5 presets | Older GPT-5 ids | Kept for configs that still pin them. |
 | `kimi-k3` | Kimi K3 (`k3` on Kimi Code) and Devin SWE-2 | Instruction-following mirrors Claude closely. The preset is calibrated to stop overthinking and keep work moving, so expect thinking-token cost. |
@@ -91,7 +91,7 @@ The `/ulw-plan` skill used to mirror this split with separate model-family promp
 
 ## Curated agents and categories keep their own chains
 
-A model profile picks the main session model and nothing else. Every delegated child, curated agent or category, takes its model from its own chain, and `model_profile` is never read on that path. A user who sets `categories.deep-low.model` sees identical behavior with or without a profile active.
+A model profile picks the main session model and nothing else. Every delegated child, curated agent or category, takes its model from its own chain, and `model_profile` is never read on that path. A user who sets `categories.deep.model` sees identical behavior with or without a profile active.
 
 ### Curated agents
 
@@ -111,8 +111,8 @@ The ulw-loop reviewers have no hand-written chains. Each one names categories on
 | Agent | Categories, in order |
 | --- | --- |
 | `omo-native-code-reviewer` | `unspecified-high` |
-| `omo-native-gate-reviewer` | `deep-high`, then `unspecified-high` |
-| `omo-native-qa-executor` | `deep-low`, then `unspecified-low` |
+| `omo-native-gate-reviewer` | `deep` at high effort, then `unspecified-high` |
+| `omo-native-qa-executor` | `deep`, then `unspecified-low` |
 
 Overriding one of those categories in `omo.json` moves the reviewer with it.
 
@@ -120,7 +120,7 @@ Overriding one of those categories in `omo.json` moves the reviewer with it.
 
 If one premium model is quota-limited while your other models are effectively unlimited:
 
-1. **Match the family to the role.** Claude-family models fit the communicative roles: the main agent and `plan-consultant`. GPT-family models fit `plan-reviewer`, `ultrabrain`, `deep-low` and `deep-high`.
+1. **Match the family to the role.** Claude-family models fit the communicative roles: the main agent and `plan-consultant`. GPT-family models fit `plan-reviewer`, `ultrabrain`, `deep`.
 2. **Prefer a low-frequency, high-leverage role.** `plan-consultant` contributes one gap-analysis pass per plan generation. High-accuracy planning runs one `plan-reviewer` pass per round and repeats after any rejection. Both are far cheaper places for a rare model than the main agent, which runs throughout the workflow.
 3. **Avoid execution-heavy slots.** The category worker, `explore`, and `librarian` are high-volume. They're usually poor homes for the rarest model.
 
@@ -149,8 +149,7 @@ When the main agent delegates implementation work, it doesn't pick a model name.
 | `architect` | Big-picture system design and broad debugging across many sources; implements when the task needs changes, advisory-only on request | `anthropic/claude-fable-5-2 (xhigh)` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` -> same providers `/claude-fable-5-1 (xhigh)` |
 | `visual-engineering` | Frontend, UI/UX, CSS, animation, design systems | `google/gemini-4-argon (low)` | `google\|google-vertex\|opencode/gemini-4-argon (low)` -> `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-5 (max)` -> `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)`; the Argon rung resolves once the engine catalog carries the model |
 | `ultrabrain` | Genuinely hard, logic-heavy tasks; goals only, no step-by-step | `chatgpt-subscription/gpt-6.2-astra (max)` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)`, no fallback model |
-| `deep-low` | Default deep lane: 3D graphics, computer use, browser use, backend, algorithms, multimodal work; decisions settled from evidence | `chatgpt-subscription/gpt-6.2-sol (medium)` | `chatgpt-subscription\|openai/gpt-6.2-sol (medium)`, no fallback model |
-| `deep-high` | Escalation deep lane: a central decision evidence cannot settle | `chatgpt-subscription/gpt-6.2-astra (high)` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)`, no fallback model |
+| `deep` | One goal and one deliverable whose mechanism must be traced before it changes | `chatgpt-subscription/gpt-6.2-astra (medium)` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)`, no fallback model |
 | `artistry` | Unconventional, creative problem-solving | `anthropic/claude-fable-5-2 (max)` | `claude-fable-5-2 (max)` -> `claude-fable-5-1 (max)` -> `claude-opus-5-5 (max)` -> `kimi-k3.1-pro (max)` |
 | `quick` | Trivial tasks: single-file changes, typos | `chatgpt-subscription/gpt-6-luna-fast (low)` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (off)` -> `qwen3.6-flash (low)` -> cheaper utility rungs -> `xai/grok-4.20-0309-non-reasoning` -> `zai\|zai-coding-cn/glm-5.3-flash (low)` -> `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | Doesn't fit elsewhere, low effort | `anthropic/claude-sonnet-5-5 (medium)` | `claude-sonnet-5-5 (medium)` -> `xiaomi\|opencode-go/mimo-v2.6-pro (max)` -> `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` -> `zai-coding-plan\|opencode-go/glm-5.3 (high)` -> `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` -> `openai\|chatgpt-subscription/gpt-6.1-sol (medium)` -> `gpt-5.6-sol (medium)` -> `claude-sonnet-5 (low)` -> `qwen3.8-max-preview (max)` -> `deepseek\|opencode-go/deepseek-v4-pro (max)` -> `xiaomi\|opencode-go/mimo-v2.5-pro (max)` |
@@ -159,9 +158,9 @@ When the main agent delegates implementation work, it doesn't pick a model name.
 
 Every Claude rung is headed by `anthropic-subscription` and every GPT rung by `chatgpt-subscription`, so a subscription login always outranks an API key for the same model.
 
-A category you haven't configured is offered to the main agent only when your providers can run it. Four categories are gated on a model: `ultrabrain` and `deep-high` need `gpt-6.2-astra`, `deep-low` needs `gpt-6.2-sol` (an older Sol or a Fast tier doesn't count), and `architect` needs `claude-fable-5-2` or `claude-fable-5-1`. An account without those models never sees the matching deep lane. Every other builtin category is listed only while at least one rung of its chain resolves, which is how `writing` disappears without its Claude models. Writing `categories.<name>` yourself lifts both checks: the category is always listed and runs what you set.
+A category you haven't configured is offered to the main agent only when your providers can run it. Three categories are gated on a model: `ultrabrain` and `deep` need `gpt-6.2-astra`, and `architect` needs `claude-fable-5-2` or `claude-fable-5-1`. An account without those models never sees the matching deep lane. Every other builtin category is listed only while at least one rung of its chain resolves, which is how `writing` disappears without its Claude models. Writing `categories.<name>` yourself lifts both checks: the category is always listed and runs what you set.
 
-The `quick` category ships a caller warning: small fast models need an explicit prompt with numbered must-do steps, forbidden deviations, and concrete success criteria. `deep-low` and `deep-high` take one goal plus one deliverable per call; fan out several goals as parallel `deep-low` calls, and escalate to `deep-high` only when the central decision can't be settled from evidence.
+The `quick` category ships a caller warning: small fast models need an explicit prompt with numbered must-do steps, forbidden deviations, and concrete success criteria. `deep` takes one goal plus one deliverable per call; fan out several goals as parallel `deep` calls. When unsure which category fits, use `unspecified-low`.
 
 See the [Orchestration System Guide](./orchestration.md) for how the main agent decides between a category and a curated agent.
 
@@ -186,7 +185,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
 
   "categories": {
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
-    "deep-high": { "model": "openai/gpt-6.2-astra", "reasoning": "high" },
+    "deep": { "model": "openai/gpt-6.2-astra", "reasoning": "medium" },
     "ultrabrain": { "model": "openai/gpt-6.2-astra", "reasoning": "max" },
     "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" }
   }
@@ -217,7 +216,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
 ```jsonc
 {
   "categories": {
-    "deep-low": {
+    "deep": {
       "models": [
         { "model": "openai/gpt-6-sol", "reasoning": "medium" },
         { "model": "deepseek/deepseek-v4-pro", "reasoning": "max" }
@@ -227,7 +226,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
 }
 ```
 
-Because this is your own configuration, `deep-low` stays on the list even on a machine with no GPT-6, and DeepSeek V4 Pro serves it there.
+Because this is your own configuration, `deep` stays on the list even on a machine with no GPT-6, and DeepSeek V4 Pro serves it there.
 
 ---
 
@@ -249,7 +248,7 @@ Because this is your own configuration, `deep-low` stays on the list even on a m
 **Risky**, family or role mismatch:
 
 - **Main agent on a model outside the recommended models above.** Maintainers don't test it. Can break at the very next patch. A prompt cannot fix a model.
-- **`ultrabrain`, `deep-low` or `deep-high` on Claude or Kimi.** These categories are built for GPT's autonomous style. Other families finish eventually but don't shine.
+- **`ultrabrain`, `deep` on Claude or Kimi.** These categories are built for GPT's autonomous style. Other families finish eventually but don't shine.
 - **`plan-reviewer` on a small or fast model.** Review needs sustained reasoning; small models drift and rubber-stamp.
 - **`explore` / `librarian` on Opus or Fable.** Massive cost waste. Search needs speed, not intelligence.
 - **`visual-engineering` on utility or search models.** Keep it on the Fable 5.2 -> Fable 5.1 -> Opus 5.5 -> Kimi K3 chain.
@@ -274,7 +273,7 @@ For every delegated child (a category or a curated agent), omo tries the chain's
 
 ```
 1. omo.json override   -> categories.<name>.model(s) / agents.<name>.model(s); a configured category skips step 2
-2. Category gate       -> ultrabrain, deep-low, deep-high and architect need their gate model; other builtin categories need one live rung
+2. Category gate       -> ultrabrain, deep and architect need their gate model; other builtin categories need one live rung
 3. Builtin chain       -> category/fallback-chains.ts or agents/builtin/fallback-chains.ts
 4. First serviceable rung wins; reasoning and variant are normalized to what the model supports
 ```

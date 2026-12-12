@@ -436,8 +436,7 @@ describe("builtin category defaults", () => {
       ["visual-engineering", "google/gemini-4-argon", "low"],
       ["artistry", "anthropic/claude-fable-5-2", "max"],
       ["ultrabrain", "chatgpt-subscription/gpt-6.2-astra", "max"],
-      ["deep-low", "chatgpt-subscription/gpt-6.2-sol", "medium"],
-      ["deep-high", "chatgpt-subscription/gpt-6.2-astra", "high"],
+      ["deep", "chatgpt-subscription/gpt-6.2-astra", "medium"],
       ["quick", "chatgpt-subscription/gpt-6-luna-fast", "low"],
       ["unspecified-low", "anthropic/claude-sonnet-5-5", "medium"],
       ["unspecified-high", "anthropic/claude-opus-5-5", "medium"],
@@ -449,15 +448,13 @@ describe("builtin category defaults", () => {
     expect(BUILTIN_CATEGORY_REQUIRES_MODEL).toEqual({
       architect: ["claude-fable-5-2", "claude-fable-5-1"],
       ultrabrain: ["gpt-6.2-astra"],
-      "deep-low": ["gpt-6.2-sol"],
-      "deep-high": ["gpt-6.2-astra"],
+      deep: ["gpt-6.2-astra"],
     })
 
-    // then: only the three GPT deep lanes resolve on exact ids; architect keeps its chain matching
+    // then: only the two GPT lanes resolve on exact ids; architect keeps its chain matching
     expect(defaults.filter((definition) => definition.exactModels === true).map(({ name }) => name)).toEqual([
       "ultrabrain",
-      "deep-low",
-      "deep-high",
+      "deep",
     ])
   })
 })

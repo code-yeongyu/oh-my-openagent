@@ -1,4 +1,6 @@
 import { callSignal, commandWaitMs, dispatchCall, preparesMutation } from "../call-budget/call-deadline"
+import { createHash } from "node:crypto"
+import { readTuiTurn, TUI_TURN_TTL_MS } from "./tui-turn"
 import { createConnection, type Socket } from "node:net"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -14,7 +16,7 @@ import { resolveThreadSocket } from "./live-surface-paths"
 import { holderVersion } from "./tools/thread-state"
 import { engineEvidence } from "./tools/row-liveness"
 import { resumeLocalSocket } from "./control/resume"
-import { isIdentityRefusal } from "./tools/session-error"
+import { isHostTimeout, isIdentityRefusal } from "./tools/session-error"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { readDiskSessionAsync, type AddressBookHost, type DiskSession } from "./address-book"
@@ -35,6 +37,7 @@ import type { ThreadHostView, ThreadHostViewRequest, ThreadSessionPort } from ".
 import type { SessionWatchHandlers, SessionWatchOutcome } from "./control/wait-settled"
 import type { JsonObject } from "./remote/ports"
 import { retireRefusalOf } from "./remote/holder-retire"
+import { localEntryPage } from "./local-entry-page"
 import { acceptedControls, LEGACY_TUI_COMMANDS, tuiCommandsFrom } from "./endpoint-controls"
 import { fencedCommand } from "./attachment-fence"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
@@ -81,6 +84,12 @@ function dataRecord(frame: RpcFrame, command: unknown): Record<string, unknown> 
     (command === "set_session_name" || command === "set_thinking_level" || command === "set_session_archived")
   )
     return {}
+  if (!frame.success && (command === "get_entries" || command === "get_messages")) {
+    const code = frame.errorCode ?? frame.error
+    if (command === "get_entries" && (code === "unknown_command" || code === "unknown_type" || code === "unsupported"))
+      throw new Error("unsupported:get_entries")
+    throw Object.assign(new Error("Thread transcript RPC refused"), { code })
+  }
   if (!frame.success || !record(frame.data))
     throw new Error(`thread RPC request failed: ${JSON.stringify(frame.error ?? frame)}`)
   return frame.data
@@ -327,6 +336,7 @@ type SharedEnumeration = {
 const processEnumerations = new Map<string, SharedEnumeration>()
 
 export type LiveThreadSurfaceOptions = {
+  readonly onTuiFailure?: (message: string) => void
   readonly keyRoot?: string
   /** Socket already resolved by a synchronous registrar before the runtime is loaded. */
   readonly socket?: string
@@ -435,6 +445,8 @@ export function createLiveThreadSurface(
   // Session files each endpoint listed on its last answer: a host that stopped cleanly released its
   // claims, and this is then the only record of which threads it held.
   const lastListed = new Map<string, readonly string[]>()
+  const tuiFailures = new Map<string, string>()
+  const reportTuiFailure = options.onTuiFailure ?? console.warn
   // What serves each socket, as the last enumeration said; a socket's name decides before that.
   const kinds = new Map<string, EndpointKind>()
 
@@ -777,6 +789,17 @@ export function createLiveThreadSurface(
     error: unknown,
     reason: "live_unresponsive" | "dead" | "identity_unproven" | null,
   ): Promise<EndpointListing> => {
+    if (endpoint.kind === "tui" && reason !== null && tuiFailures.get(endpoint.socket) !== reason) {
+      tuiFailures.set(endpoint.socket, reason)
+      const host = createHash("sha256").update(endpoint.socket).digest("hex").slice(0, 16)
+      const verdict = reason === "live_unresponsive" ? "host_not_answering" : reason
+      const message = `thread tui: host=${host} verdict=${verdict} reason=${reason} probe_ms=${TUI_REQUEST_TIMEOUT_MS} turn_ttl_ms=${TUI_TURN_TTL_MS}`
+      try {
+        reportTuiFailure(message)
+      } catch {
+        // Diagnostics must not change a listing.
+      }
+    }
     // One file at a time for this endpoint, off the event loop: a host that died holding many claims costs time, not file
     // descriptors. listView lists endpoints concurrently, so open files are bounded by the endpoint count (#13579, #13584).
     const known = new Set(endpoint.paths)
@@ -805,46 +828,63 @@ export function createLiveThreadSurface(
 
   const listEndpoint = async (endpoint: KnownEndpoint): Promise<EndpointListing> => {
     const tui = endpoint.kind === "tui"
-    // The engine already probed a terminal under its 1.5 s budget and found it not answering: a
-    // suspended or remote terminal is reported, never dialed again, reaped or reopened elsewhere.
-    if (tui && endpoint.verdict.alive === false)
-      return degraded(
-        endpoint,
-        new Error(endpoint.verdict.reason ?? "live_unresponsive"),
-        endpoint.verdict.reason ?? "live_unresponsive",
-      )
+    // A negative engine probe is already a full socket attempt. Only the independent turn
+    // proof can supersede a timeout, never an explicit dead or identity verdict.
+    const probed = tui && endpoint.verdict.alive === false
+    if (probed && endpoint.verdict.reason === "dead") return degraded(endpoint, new Error("dead"), "dead")
+    const terminalListing = async (): Promise<RpcFrame> => {
+      if (!probed) {
+        try {
+          return await callFrame(endpoint.socket, "list_sessions", {}, TUI_REQUEST_TIMEOUT_MS)
+        } catch (error) {
+          if (!isHostTimeout(error)) throw error
+        }
+      }
+      const turn = await readTuiTurn(endpoint.socket, now, readSecret)
+      if (turn === undefined) throw new Error("thread RPC request timed out")
+      return { success: true, data: { sessions: [{ ...turn, busyTurn: true }] } }
+    }
     try {
       // An rpc_host connection opens with get_protocol_info: this listing's own answer names the engine, at no extra call.
       let hostVersion: string | undefined
       let rowHold = false
       const [listed, commands] = await Promise.all([
-        callFrame(
-          endpoint.socket,
-          "list_sessions",
-          tui ? {} : LIST_HOST_SESSIONS,
-          tui ? TUI_REQUEST_TIMEOUT_MS : ENDPOINT_LIST_TIMEOUT_MS,
-          undefined,
-          undefined,
-          undefined,
-          (protocol) => {
-            hostVersion = engineVersionOf(protocol)
-            rowHold = Array.isArray(protocol.capabilities) && protocol.capabilities.includes("session_row_hold")
-          },
-        ),
-        tui ? learnTuiCommands(endpoint.socket).catch(() => LEGACY_TUI_COMMANDS) : Promise.resolve(undefined),
+        tui
+          ? terminalListing()
+          : callFrame(
+              endpoint.socket,
+              "list_sessions",
+              LIST_HOST_SESSIONS,
+              ENDPOINT_LIST_TIMEOUT_MS,
+              undefined,
+              undefined,
+              undefined,
+              (protocol) => {
+                hostVersion = engineVersionOf(protocol)
+                rowHold = Array.isArray(protocol.capabilities) && protocol.capabilities.includes("session_row_hold")
+              },
+            ),
+        tui && !probed
+          ? learnTuiCommands(endpoint.socket).catch(() => LEGACY_TUI_COMMANDS)
+          : Promise.resolve(undefined),
       ])
       const { sessions } = dataRecord(listed, "list_sessions") as { sessions: ThreadHostSession[] }
       const version = tui ? tuiVersions.get(resolve(endpoint.socket)) : hostVersion
       const controls = acceptedControls(endpoint.kind, commands)
       const tagged = sessions.map((session) => ({
         ...session,
-        row_evidence: engineEvidence(rowHold, session, Reflect.get(session, "hold")).row_evidence,
+        row_evidence: engineEvidence(
+          rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
+          session,
+          Reflect.get(session, "hold"),
+        ).row_evidence,
         socket: endpoint.socket,
         endpoint_kind: endpoint.kind,
         controls,
         ...(version === undefined ? {} : { engine_version: version }),
         ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
       }))
+      if (tui) tuiFailures.delete(endpoint.socket)
       lastListed.set(
         endpoint.socket,
         tagged.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
@@ -873,7 +913,7 @@ export function createLiveThreadSurface(
       if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
         return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
-      const timedOut = error instanceof Error && error.message === "thread RPC request timed out"
+      const timedOut = isHostTimeout(error)
       return degraded(
         endpoint,
         error,
@@ -885,6 +925,8 @@ export function createLiveThreadSurface(
   const listView = async (request: ThreadHostViewRequest = {}): Promise<ThreadHostView> => {
     const found = await endpoints()
     const listed = await Promise.all(found.map((endpoint) => listEndpoint(endpoint)))
+    for (const socket of tuiFailures.keys())
+      if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
     for (const socket of [...lastListed.keys()])
       if (!found.some((endpoint) => endpoint.socket === socket)) lastListed.delete(socket)
     // Nothing answered: the same failure a single-endpoint client has always raised, legacy first -
@@ -904,6 +946,14 @@ export function createLiveThreadSurface(
     socket: string | undefined,
     send: <T>(type: string, data?: Record<string, unknown>, durableSessionId?: string) => Promise<T>,
   ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => ({
+    readEntryPage: async (sessionId, read) => {
+      try {
+        return await localEntryPage((request) => send("get_entries", { ...request, sessionId }), read)
+      } catch (error) {
+        if (error instanceof Error && error.message === "unsupported:get_entries") return { kind: "unsupported" }
+        throw error
+      }
+    },
     getMessages: async (sessionId) =>
       (await send<{ messages: ThreadTranscriptEntry[] }>("get_messages", { sessionId })).messages,
     getState: (sessionId, durableId) => send("get_state", { sessionId }, durableId),
