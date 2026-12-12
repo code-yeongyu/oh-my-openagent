@@ -42,6 +42,7 @@ export interface ReflectionIntegrationResult {
   readonly outcome: "merged" | "parent_dirty" | "merge_conflict" | "failed"
   readonly integrationSha?: string
   readonly detail?: string
+  readonly conflictPaths?: readonly string[]
 }
 
 export type WriterLock = <T>(operation: () => Promise<T>) => Promise<T>
