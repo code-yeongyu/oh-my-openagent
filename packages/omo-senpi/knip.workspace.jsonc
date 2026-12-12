@@ -62,6 +62,9 @@
         "src/components/memory/sync-runtime.ts",
         // spawned by path as the supervisor in spawn-supervisor-exit.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-exits-unpublished.ts",
+        // spawned by path as the signal-observing supervisor in memory-run-supervisor.ic8.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-signal-spy.ts",
+        "src/components/memory/worker/__fixtures__/supervisor-cross-deadline-on-status.cjs",
         "src/components/onboarding/session-history/runtime.ts",
         "src/components/onboarding/session-history/test-support.ts",
         "src/components/onboarding/test-harness.ts",
@@ -552,8 +555,8 @@
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-alt.mjs": ["runAltRootSuccessorScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MOCK_ENTRY, scenarioConfig, requestView, batchTaskStep, heldTaskStep, writeParentScript, handoff, sessionRow, privateHostSocket, supervisorCount and 2 more
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-support.mjs": ["MOCK_ENTRY", "scenarioConfig", "requestView", "batchTaskStep", "heldTaskStep", "writeParentScript", "handoff", "sessionRow", "privateHostSocket", "supervisorCount", "nextSockets", "sessionFile"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, crossEndpointHazardPassed, idleGcIndexResumePassed, finishRow
-    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "crossEndpointHazardPassed", "idleGcIndexResumePassed", "finishRow"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, idleGcIndexResumePassed, finishRow
+    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "idleGcIndexResumePassed", "finishRow"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REATTACH_TAG, requestCount, fail
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-support.mjs": ["REATTACH_TAG", "requestCount", "fail"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CHILD_PROMPT, hostConfig, spawnScript, holdParent, CHILD_BUSY, CHILD_DONE, TERMINAL_STATUSES, childrenSettled, toolDetails, transcriptSizes and 3 more
@@ -606,8 +609,8 @@
     "packages/omo-senpi/src/components/fallback-architect/detection.ts": ["FABLE_FIVE_ID_PREFIX", "isDemotedEmptyToolUse"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TRANSCRIPT_MESSAGE_LIMIT, LOG_WINDOW_MS
     "packages/omo-senpi/src/components/feedback/collect.ts": ["TRANSCRIPT_MESSAGE_LIMIT", "LOG_WINDOW_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_RETENTION_DAYS, byteLength
-    "packages/omo-senpi/src/components/feedback/draft.ts": ["REPORT_RETENTION_DAYS", "byteLength"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_RETENTION_DAYS
+    "packages/omo-senpi/src/components/feedback/draft.ts": ["REPORT_RETENTION_DAYS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_SECTION_IDS, REPORT_KINDS, REPORT_MAX_BYTES, ANONYMOUS_REPORT_MAX_BYTES, REPORT_IDEMPOTENCY_HEADER, REPORT_IDEMPOTENCY_KEY, REPORT_DELETE_TOKEN_HEADER, readCreateReportRequest, createReportResponseSchema, reportListSchema and 1 more
     "packages/omo-senpi/src/components/feedback/fixtures/service-contract/reports.ts": ["REPORT_SECTION_IDS", "REPORT_KINDS", "REPORT_MAX_BYTES", "ANONYMOUS_REPORT_MAX_BYTES", "REPORT_IDEMPOTENCY_HEADER", "REPORT_IDEMPOTENCY_KEY", "REPORT_DELETE_TOKEN_HEADER", "readCreateReportRequest", "createReportResponseSchema", "reportListSchema", "compareReportVersions"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ContractError, isRecord, readBoolean, readTrue, readNullable, HTTP_URL, HOSTNAME, ENVIRONMENT_NAME
