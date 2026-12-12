@@ -39,7 +39,7 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     // given / when
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [primary],
       scripts: { [primary]: ["quota"] },
       userFallbackChains: userChains,
@@ -56,7 +56,7 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     // given / when
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [primary, opus55],
       scripts: { [primary]: ["refusal"], [opus55]: ["refusal"] },
       userFallbackChains: userChains,
@@ -96,7 +96,7 @@ describe.each(["in-process", "process", "host"] as const)("senpi's shipped defau
     expect(shipped[modelId(opus55)]?.map((rung) => rung.split(":")[0])).toContain(modelId(shippedRung))
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [opus55],
       scripts: { [opus55]: ["quota"] },
     })
@@ -119,7 +119,7 @@ describe("a process child whose engine cannot hold its designated chain (#12759)
     // when
     const { record, world } = await runCategoryChild({
       runner: "process",
-      category: "deep-high",
+      category: "deep",
       chain: [primary],
       scripts: { [primary]: ["quota"] },
       userFallbackChains: { [primary]: [parent, second] },
@@ -149,7 +149,7 @@ describe("each child's designated chain on one socket host stays its own session
     const { records, world: oneHost } = await runCategoryChildren(
       [
         { runner: "host", category: "unspecified-low", chain: [primary, second], scripts, userFallbackChains },
-        { runner: "host", category: "deep-high", chain: [opus55], scripts, userFallbackChains },
+        { runner: "host", category: "deep", chain: [opus55], scripts, userFallbackChains },
       ],
       (adopted) => {
         world = adopted

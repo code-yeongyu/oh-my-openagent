@@ -47,8 +47,8 @@ describe("builtin categories follow the newest family member (#16240)", () => {
     expect(resolvedModel(result)).toBe("chatgpt-subscription/gpt-6.3-astra")
   })
 
-  test("#given only a newer Sol Fast #when the exact deep-low lane resolves #then the Fast tier never serves it", () => {
-    const result = resolveCategory("deep-low", {}, registry(["chatgpt-subscription/gpt-6.3-sol-fast"]))
+  test("#given only a newer Astra Fast #when the exact deep lane resolves #then the Fast tier never serves it", () => {
+    const result = resolveCategory("deep", {}, registry(["chatgpt-subscription/gpt-6.3-astra-fast"]))
 
     expect(result.kind).toBe("model_unavailable")
   })

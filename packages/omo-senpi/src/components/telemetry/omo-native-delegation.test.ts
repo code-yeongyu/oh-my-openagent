@@ -44,7 +44,7 @@ function record(overrides: Partial<TaskRecord> = {}): TaskRecord {
     notify_on_terminal: false,
     notification: { run_epoch: 0, notified_epoch: -1 },
     task_seq: 7,
-    category: "deep-low",
+    category: "deep",
     background_mode: "foreground",
     spawn_spec: { version: 1, cwd: "/repo", prompt: "work" },
     run_stats: {

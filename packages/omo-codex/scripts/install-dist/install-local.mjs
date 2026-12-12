@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:be9bb8b870945b776d0b8433b7a9a0a6cf5a1e08ba88d6fffcf51d5146471efb:15e7354c997a0e028327d1053c3957b7954ff4f1f12b81809ccc18fd7d9a4326
+// omo-codex-install:f81ce1da94e3200bbd56d1719a1ddb41db0a1ddace59ac58c3012b2d33a6ee1b:a6c15669d20817473bf5081ba1cbcd3f658eed44fd76b8aa9da6f2cb36c22591
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -7305,7 +7305,7 @@ function canonicalizeCategoriesRecord(categories, path, renames) {
       result[name] = definition;
       continue;
     }
-    const dropped = Object.hasOwn(categories, canonical);
+    const dropped = Object.hasOwn(categories, canonical) || Object.hasOwn(result, canonical);
     renames.push({ canonical, dropped, legacy: name, path: joinPath(path, name) });
     if (!dropped)
       result[canonical] = definition;
@@ -7343,7 +7343,10 @@ function canonicalizeLegacyCategoryNames(document) {
 }
 var LEGACY_CATEGORY_NAME_ALIASES;
 var init_legacy_category_names = __esm(() => {
-  LEGACY_CATEGORY_NAME_ALIASES = { deep: "deep-low" };
+  LEGACY_CATEGORY_NAME_ALIASES = {
+    "deep-low": "deep",
+    "deep-high": "deep"
+  };
 });
 
 // packages/omo-config-core/src/schema/legacy-harness-names.ts

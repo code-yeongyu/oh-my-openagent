@@ -79,27 +79,21 @@ describe("config.check curated_agent_model", () => {
   })
 })
 
-describe("config.check deep_low_changed", () => {
-  test("#given an edit of a deep-low routing key #when it is checked #then it blocks", async () => {
+describe("config.check deep routing edits", () => {
+  test("#given an edit of a deep routing key #when it is checked #then the retired deep_low_changed rule never fires", async () => {
     sandbox = configSandbox()
-    const list = await findings([{ path: "categories.deep-low.variant", value: "high" }])
-    expect(finding(list, "deep_low_changed")).toMatchObject({ severity: "block", path: "categories.deep-low.variant" })
-  })
-
-  test("#given an edit of deep-high #when it is checked #then deep_low_changed stays silent", async () => {
-    sandbox = configSandbox()
-    const list = await findings([{ path: "categories.deep-high.model", value: "openai/gpt-5.5" }])
+    const list = await findings([{ path: "categories.deep.variant", value: "high" }])
     expect(rules(list)).not.toContain("deep_low_changed")
   })
 })
 
 describe("config.check deep_family", () => {
-  test("#given a deep-high entry on a Claude model #when the files are checked #then it warns", async () => {
+  test("#given a deep entry on a Claude model #when the files are checked #then it warns", async () => {
     sandbox = configSandbox()
-    sandbox.userConfig({ categories: { "deep-high": { model: OPUS_55 } } })
+    sandbox.userConfig({ categories: { deep: { model: OPUS_55 } } })
     expect(finding(await findings(), "deep_family")).toMatchObject({
       severity: "warn",
-      path: "categories.deep-high.model",
+      path: "categories.deep.model",
     })
   })
 
@@ -107,8 +101,7 @@ describe("config.check deep_family", () => {
     sandbox = configSandbox()
     sandbox.userConfig({
       categories: {
-        "deep-high": { model: "openai/gpt-5.5" },
-        "deep-low": { models: ["deepseek/deepseek-v4", "openai/gpt-5.5"] },
+        deep: { models: ["deepseek/deepseek-v4", "openai/gpt-5.5"] },
       },
     })
     expect(rules(await findings())).not.toContain("deep_family")
