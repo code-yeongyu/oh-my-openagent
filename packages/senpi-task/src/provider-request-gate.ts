@@ -16,7 +16,7 @@ class ProviderRequestRefusal extends Error {
 }
 
 /** `task.allowedProviders` is set, but the running engine would send a request a handler refuses (senpi < #8465). */
-export class DelegationRefusedEngineCannotEnforce extends Error {
+class DelegationRefusedEngineCannotEnforce extends Error {
   constructor() {
     super(
       "task.allowedProviders is set in omo.json, but the running senpi engine cannot refuse a provider request, so a " +
