@@ -38,7 +38,10 @@ function portOf(server: Server): string {
 export async function recordBridgeTimeline(): Promise<void> {
   const { ExtensionRunner } = await loadSenpiBarrel()
   const emit = ExtensionRunner.prototype.emit
-  ExtensionRunner.prototype.emit = function (this: InstanceType<typeof ExtensionRunner>, ...args: Parameters<typeof emit>) {
+  ExtensionRunner.prototype.emit = function (
+    this: InstanceType<typeof ExtensionRunner>,
+    ...args: Parameters<typeof emit>
+  ) {
     const event: unknown = args[0]
     const type = typeof event === "object" && event !== null && "type" in event ? String(event.type) : "?"
     if (type.startsWith("session_")) {
