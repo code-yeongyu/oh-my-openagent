@@ -20,6 +20,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly dormant?: boolean
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
   readonly sessionId: string
   readonly durableSessionId?: string
@@ -71,6 +72,7 @@ export type ThreadHostSession = {
 export type ThreadSessionPort = Pick<
   ThreadHost,
   | "getMessages"
+  | "readEntryPage"
   | "getState"
   | "resumeGuarded"
   | "prompt"
@@ -132,6 +134,10 @@ export type ThreadHost = {
     /** An explicit reopen of a session its engine retired (senpi#7581). */
     readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
+  readonly readEntryPage?: (
+    sessionId: string,
+    read: import("../paged-reader").EntryRead,
+  ) => Promise<import("../paged-reader").EntryPageRead>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
     sessionId: string,
@@ -228,6 +234,7 @@ export type ThreadHost = {
 }
 
 export type ThreadToolSurfaceOptions = {
+  readonly onReadFailure?: (line: string, cause?: unknown) => void
   readonly env?: Readonly<Record<string, string | undefined>>
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
