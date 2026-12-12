@@ -7,6 +7,7 @@
 
 pub mod look;
 pub mod motion;
+pub mod path;
 pub mod units;
 
 use omo_computer_core::backend::{Backend, Presence};

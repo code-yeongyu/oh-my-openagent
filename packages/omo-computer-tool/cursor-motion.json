@@ -1,10 +1,13 @@
 {
-  "v": 1,
+  "v": 2,
   "minMs": 150,
   "maxMs": 450,
   "baseMs": 150,
   "perDoublingMs": 75,
   "distanceUnitPoints": 16,
   "easing": [0.2, 0, 0, 1],
+  "retargetEasing": [0.33, 0.33, 0, 1],
+  "bendRatio": 0.12,
+  "bendMaxPt": 48,
   "fadeMs": 150
 }

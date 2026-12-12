@@ -1,5 +1,5 @@
 {
-  "v": 1,
+  "v": 2,
   "arrow": {
     "viewBox": [0, 0, 24, 24],
     "hotspot": [3, 2],
@@ -14,6 +14,7 @@
   "footprintPt": 42,
   "sessionColours": ["#155dfc", "#7f22fe", "#009689", "#e60076"],
   "badges": ["idle", "navigate", "click", "drag", "scroll", "text", "key"],
+  "runOpacity": 1,
   "idleOpacity": 0.35,
   "idleAfterMs": 700
 }

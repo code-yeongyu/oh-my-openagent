@@ -3,7 +3,7 @@
 
 /** The agent cursor's glide: clamp(minMs, maxMs, baseMs + perDoublingMs * log2(1 + d / distanceUnitPoints)) ms. */
 export const CURSOR_MOTION = {
-	"v": 1,
+	"v": 2,
 	"minMs": 150,
 	"maxMs": 450,
 	"baseMs": 150,
@@ -15,5 +15,13 @@ export const CURSOR_MOTION = {
 		0,
 		1
 	],
+	"retargetEasing": [
+		0.33,
+		0.33,
+		0,
+		1
+	],
+	"bendRatio": 0.12,
+	"bendMaxPt": 48,
 	"fadeMs": 150
 } as const

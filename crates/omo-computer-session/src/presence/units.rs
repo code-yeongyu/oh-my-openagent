@@ -33,6 +33,39 @@ impl PixelPoint {
     }
 }
 
+/// The display's frame in backing pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PixelRect {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+impl PixelRect {
+    #[must_use]
+    pub fn contains(self, point: PixelPoint) -> bool {
+        (self.left..=self.right).contains(&point.x) && (self.top..=self.bottom).contains(&point.y)
+    }
+
+    /// The largest fraction in `0..=1` of the way from `from` (on the frame) toward `to` that
+    /// stays on the frame.
+    #[must_use]
+    pub fn reach(self, from: PixelPoint, to: PixelPoint) -> f64 {
+        let axis = |start: f64, end: f64, low: f64, high: f64| {
+            let delta = end - start;
+            if end > high {
+                (high - start) / delta
+            } else if end < low {
+                (low - start) / delta
+            } else {
+                1.0
+            }
+        };
+        axis(from.x, to.x, self.left, self.right).min(axis(from.y, to.y, self.top, self.bottom)).clamp(0.0, 1.0)
+    }
+}
+
 /// A display value that is not a finite number above zero.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InvalidDisplay {
@@ -73,6 +106,11 @@ impl Scale {
     #[must_use]
     pub fn to_points(self, length: Pixels) -> Points {
         Points(length.0 / self.0)
+    }
+
+    #[must_use]
+    pub fn to_pixels(self, length: Points) -> Pixels {
+        Pixels(length.0 * self.0)
     }
 }
 
