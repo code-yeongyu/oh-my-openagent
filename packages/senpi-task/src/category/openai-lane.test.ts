@@ -32,8 +32,8 @@ function expectResolved(
 }
 
 const GPT_CATEGORY_CASES = [
-  { category: "ultrabrain", modelId: "gpt-6.2-astra", variant: "max" },
-  { category: "deep", modelId: "gpt-6.2-astra", variant: "medium" },
+  { category: "ultrabrain", modelId: "gpt-6.3-astra", variant: "max" },
+  { category: "deep", modelId: "gpt-6.3-astra", variant: "medium" },
 ] as const
 
 describe("openai lane policy", () => {
@@ -53,9 +53,10 @@ describe("openai lane policy", () => {
       })
     }
 
-    test("#when the API lane is listed first beside older GPT models #then chatgpt-subscription still wins and no lane carries a cross-model fallback", () => {
+    test("#when the API lane is listed first beside older GPT models #then chatgpt-subscription still wins and both lanes retain the previous Astra", () => {
       // given
       const models = registry([
+        model("openai", "gpt-6.3-astra"),
         model("openai", "gpt-6.2-astra"),
         model("openai", "gpt-6.2-sol"),
         model("openai", "gpt-6-astra"),
@@ -63,7 +64,7 @@ describe("openai lane policy", () => {
         model("chatgpt-subscription", "gpt-5.6-sol"),
         model("chatgpt-subscription", "gpt-6-astra"),
         model("chatgpt-subscription", "gpt-6.2-sol"),
-        model("chatgpt-subscription", "gpt-6.2-astra"),
+        model("chatgpt-subscription", "gpt-6.3-astra"),
       ])
 
       // when
@@ -71,10 +72,12 @@ describe("openai lane policy", () => {
 
       // then
       expect(results.map((result) => `${result.spec.provider}/${result.spec.modelId}`)).toEqual([
-        "chatgpt-subscription/gpt-6.2-astra",
-        "chatgpt-subscription/gpt-6.2-astra",
+        "chatgpt-subscription/gpt-6.3-astra",
+        "chatgpt-subscription/gpt-6.3-astra",
       ])
-      for (const result of results) expect(result.spec.fallback_models ?? []).toEqual([])
+      for (const result of results) {
+        expect(result.spec.fallback_models?.map((entry) => entry.model_id)).toEqual(["gpt-6.2-astra"])
+      }
     })
   })
 
@@ -99,15 +102,15 @@ describe("openai lane policy", () => {
   describe("#given only chatgpt-subscription", () => {
     test("#when deep resolves #then the subscription lane is the requested model", () => {
       // given
-      const models = registry([model("chatgpt-subscription", "gpt-6.2-astra")])
+      const models = registry([model("chatgpt-subscription", "gpt-6.3-astra")])
 
       // when
       const result = expectResolved(resolveCategory("deep", {}, models))
 
       // then
       expect(result.spec.provider).toBe("chatgpt-subscription")
-      expect(result.spec.modelId).toBe("gpt-6.2-astra")
-      expect(result.spec.requested_model?.display).toBe("chatgpt-subscription/gpt-6.2-astra")
+      expect(result.spec.modelId).toBe("gpt-6.3-astra")
+      expect(result.spec.requested_model?.display).toBe("chatgpt-subscription/gpt-6.3-astra")
     })
   })
 })
