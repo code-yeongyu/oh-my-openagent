@@ -7064,12 +7064,7 @@
       "type": "message_start",
       "message": {
        "role": "assistant",
-       "content": [
-        {
-         "type": "text",
-         "text": "E22-DONE"
-        }
-       ],
+       "content": [],
        "api": "openai-completions",
        "provider": "mock",
        "model": "mock-model",
@@ -8101,7 +8096,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.11",
+     "engineVersion": "2026.12.11-2",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
