@@ -2,12 +2,15 @@ declare const require: (name: string) => any
 const { describe, test, expect } = require("bun:test")
 
 import {
-  DEEP_CATEGORY_PROMPT_APPEND,
-  DEEP_CATEGORY_PROMPT_APPEND_GPT,
+  DEEP_HIGH_CATEGORY_PROMPT_APPEND,
+  DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT,
+  DEEP_LOW_CATEGORY_PROMPT_APPEND,
+  DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT,
   OPENAI_CATEGORIES,
   ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
   UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
-  resolveDeepCategoryPromptAppend,
+  resolveDeepHighCategoryPromptAppend,
+  resolveDeepLowCategoryPromptAppend,
   resolveUltrabrainCategoryPromptAppend,
   resolveUnspecifiedHighCategoryPromptAppend,
 } from "./openai-categories"
@@ -16,35 +19,39 @@ const ASTRA_IDS = ["gpt-6-astra", "openai/gpt-6-astra", "openai-codex/gpt-6-astr
 const GPT_5_IDS = ["openai/gpt-5.5", "openai/gpt-5.5 medium", "openai/gpt-5-5", "openai/gpt-5.6-sol"]
 const NON_GPT_IDS = ["openai/gpt-5.4", "anthropic/claude-opus-4-7", undefined]
 
-describe("deep prompt append resolver", () => {
-  test("every GPT deep-lane model resolves the GPT append", () => {
+describe("deep lane prompt append resolvers", () => {
+  test("the lane artifacts are distinct, so lane routing is observable", () => {
+    //#then
+    expect(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT).not.toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND)
+    expect(DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT).not.toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT)
+  })
+
+  test("every GPT deep-lane model resolves its lane's GPT append", () => {
     for (const id of [...ASTRA_IDS, ...GPT_5_IDS]) {
       //#then
-      expect(resolveDeepCategoryPromptAppend(id)).toBe(DEEP_CATEGORY_PROMPT_APPEND_GPT)
+      expect(resolveDeepLowCategoryPromptAppend(id)).toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND_GPT)
+      expect(resolveDeepHighCategoryPromptAppend(id)).toBe(DEEP_HIGH_CATEGORY_PROMPT_APPEND_GPT)
     }
   })
 
   test("a non-GPT or unknown model resolves the generic append", () => {
     for (const id of NON_GPT_IDS) {
       //#then
-      expect(resolveDeepCategoryPromptAppend(id)).toBe(DEEP_CATEGORY_PROMPT_APPEND)
+      expect(resolveDeepLowCategoryPromptAppend(id)).toBe(DEEP_LOW_CATEGORY_PROMPT_APPEND)
+      expect(resolveDeepHighCategoryPromptAppend(id)).toBe(DEEP_HIGH_CATEGORY_PROMPT_APPEND)
     }
   })
 })
 
-describe("OPENAI_CATEGORIES deep", () => {
-  test("deep runs the latest Astra at medium, gates on it alone and exposes its resolver", () => {
+describe("OPENAI_CATEGORIES deep lanes", () => {
+  test("each lane exposes its own resolvePromptAppend hook", () => {
     //#given
-    const deep = OPENAI_CATEGORIES.find((c) => c.name === "deep")
-    const highCat = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")
+    const low = OPENAI_CATEGORIES.find((c) => c.name === "deep-low")
+    const high = OPENAI_CATEGORIES.find((c) => c.name === "deep-high")
 
     //#then
-    expect(deep?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "medium" })
-    expect(deep?.requiresModel).toEqual(["gpt-6.2-astra"])
-    expect(deep?.resolvePromptAppend).toBe(resolveDeepCategoryPromptAppend)
-    expect(OPENAI_CATEGORIES.some((c) => c.name === "deep-low" || c.name === "deep-high")).toBe(false)
-    expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
-    expect(highCat?.resolvePromptAppend).toBe(resolveUnspecifiedHighCategoryPromptAppend)
+    expect(low?.resolvePromptAppend).toBe(resolveDeepLowCategoryPromptAppend)
+    expect(high?.resolvePromptAppend).toBe(resolveDeepHighCategoryPromptAppend)
   })
 
   test("ultrabrain category exposes the Astra-aware resolvePromptAppend hook", () => {
@@ -56,6 +63,21 @@ describe("OPENAI_CATEGORIES deep", () => {
     expect(ultraCat?.resolvePromptAppend).toBe(resolveUltrabrainCategoryPromptAppend)
     expect(ultraCat?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "max" })
     expect(ultraCat?.requiresModel).toEqual(["gpt-6.2-astra"])
+  })
+
+  test("each deep lane carries its own model and gates on it alone", () => {
+    //#given
+    const low = OPENAI_CATEGORIES.find((c) => c.name === "deep-low")
+    const high = OPENAI_CATEGORIES.find((c) => c.name === "deep-high")
+    const highCat = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")
+
+    //#then
+    expect(low?.config).toEqual({ model: "openai/gpt-6.2-sol", variant: "medium" })
+    expect(low?.requiresModel).toEqual(["gpt-6.2-sol"])
+    expect(high?.config).toEqual({ model: "openai/gpt-6.2-astra", variant: "high" })
+    expect(high?.requiresModel).toEqual(["gpt-6.2-astra"])
+    expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
+    expect(highCat?.resolvePromptAppend).toBe(resolveUnspecifiedHighCategoryPromptAppend)
   })
 
   test("quick category does not expose a resolvePromptAppend hook", () => {

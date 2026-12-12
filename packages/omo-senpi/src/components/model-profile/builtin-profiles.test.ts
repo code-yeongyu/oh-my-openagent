@@ -157,7 +157,7 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-heavy as gpt-6.2-astra high only, with the same provider ranking as deep", () => {
+  it("runs geeky-heavy as gpt-6.2-astra high only, with the same provider ranking as deep-high", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-heavy"]?.models).toEqual([
       { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
     ])

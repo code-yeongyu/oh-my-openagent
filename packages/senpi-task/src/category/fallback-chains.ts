@@ -68,10 +68,10 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "xhigh",
     },
   ],
-  // The two GPT lanes run one exact model each (#14155): no older GPT, no Fast tier and no other family
-  // behind it. The single rung lists every provider serving that exact id, in preference order
-  // (subscription, then API key, then OpenCode Zen); Copilot does not serve GPT-6.2. A registry without
-  // the model leaves the lane gated off.
+  // The three GPT deep lanes run one exact model each (#14155): no older GPT, no Fast tier and no other
+  // family behind it. The single rung lists every provider serving that exact id, in preference order
+  // (subscription, then API key, then OpenCode Zen); Copilot does not serve GPT-6.2 and GPT-6.2 Sol is
+  // served only on the two OpenAI lanes. A registry without the model leaves the lane gated off.
   ultrabrain: [
     {
       providers: ["chatgpt-subscription", "openai", "opencode"],
@@ -79,11 +79,14 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "max",
     },
   ],
-  deep: [
+  "deep-low": [
+    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
+  ],
+  "deep-high": [
     {
       providers: ["chatgpt-subscription", "openai", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.gptAstra,
-      variant: "medium",
+      variant: "high",
     },
   ],
   artistry: [

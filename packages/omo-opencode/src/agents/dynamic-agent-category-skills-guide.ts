@@ -128,10 +128,9 @@ task(category="quick", load_skills=[], run_in_background=true, prompt="Redesign 
 |---|---|
 | Visual design, UI, styling, animations, layout, design systems | \`visual-engineering\` |
 | Hard logic and architecture decisions | \`ultrabrain\` |
-| One autonomous goal whose mechanism must be traced before it changes | \`deep\` |
+| 3D graphics, computer use, browser use, backend, logic, algorithms, CAPTCHA solving, multimodal, autonomous research + end-to-end implementation | \`deep-low\` |
+| Any of the above whose central decision cannot be settled from evidence: a trade-off, a contract crossing a package boundary, a mechanism with no in-repo pattern, correctness argued from invariants | \`deep-high\` |
 | Single-file typo, trivial config change | \`quick\` |
-| Substantial work spanning systems or modules | \`unspecified-high\` |
-| Anything else | \`unspecified-low\` |
 
-**When unsure which category fits, use \`unspecified-low\`.**`
+**When in doubt about category, it is almost never \`quick\` or \`unspecified-*\`. Match the domain.**`
 }

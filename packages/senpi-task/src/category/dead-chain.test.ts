@@ -155,14 +155,14 @@ describe("dead-chain category disabling", () => {
   describe("#given a gateway-prefixed registry id", () => {
     test("#when the gateway is not a rung provider #then its copy keeps the chain dead", () => {
       // given
-      const models = registry([model("vercel", "openai/gpt-6.2-astra")])
+      const models = registry([model("vercel", "openai/gpt-5.6-sol")])
 
       // when
-      const result = resolveCategory("deep", {}, models)
+      const result = resolveCategory("deep-low", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("deep")
+      expect(result.availableCategories).not.toContain("deep-low")
     })
   })
 
@@ -203,7 +203,8 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("disabled")
       expect(result.availableCategories).toContain("quick")
       expect(result.availableCategories).toContain("visual-engineering")
-      expect(result.availableCategories).not.toContain("deep")
+      expect(result.availableCategories).not.toContain("deep-low")
+      expect(result.availableCategories).not.toContain("deep-high")
     })
 
     test("#when the category is unknown #then the result still returns the gated list", () => {
@@ -214,7 +215,8 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("not_found")
       expect(result.availableCategories).toContain("visual-engineering")
       expect(result.availableCategories).not.toContain("quick")
-      expect(result.availableCategories).not.toContain("deep")
+      expect(result.availableCategories).not.toContain("deep-low")
+      expect(result.availableCategories).not.toContain("deep-high")
     })
   })
 })

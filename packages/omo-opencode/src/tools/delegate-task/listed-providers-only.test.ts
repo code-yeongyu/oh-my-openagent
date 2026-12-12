@@ -27,7 +27,8 @@ const BUILTIN_CATEGORIES = [
   "unspecified-high",
   "writing",
   "ultrabrain",
-  "deep",
+  "deep-high",
+  "deep-low",
   "quick",
   "unspecified-low",
 ]

@@ -195,16 +195,18 @@ describe("sisyphus-task", () => {
       expect(category.variant).toBe("max")
     })
 
-    test("deep runs the latest Astra at medium and the split lanes are gone", () => {
+    test("the deep lanes each carry their own model and variant config", () => {
       // given
-      const deep = DEFAULT_CATEGORIES["deep"]
+      const low = DEFAULT_CATEGORIES["deep-low"]
+      const high = DEFAULT_CATEGORIES["deep-high"]
 
       // when / #then
-      expect(deep).toBeDefined()
-      expect(deep.model).toBe("openai/gpt-6.2-astra")
-      expect(deep.variant).toBe("medium")
-      expect(DEFAULT_CATEGORIES["deep-low"]).toBeUndefined()
-      expect(DEFAULT_CATEGORIES["deep-high"]).toBeUndefined()
+      expect(low).toBeDefined()
+      expect(low.model).toBe("openai/gpt-6.2-sol")
+      expect(low.variant).toBe("medium")
+      expect(high).toBeDefined()
+      expect(high.model).toBe("openai/gpt-6.2-astra")
+      expect(high.variant).toBe("high")
     })
 
     test("unspecified-high category uses Claude Opus 5.5 medium as primary", () => {
@@ -921,9 +923,9 @@ describe("sisyphus-task", () => {
       expect(result?.model).toBe("anthropic/claude-fable-5-2")
     })
 
-    test("returns null for deep when gpt-6.2-astra is not available and no user config overrides it", () => {
+    test("returns null for deep-high when gpt-6.2-astra is not available and no user config overrides it", () => {
       // #given
-      const categoryName = "deep"
+      const categoryName = "deep-high"
       const availableModels = new Set<string>(["anthropic/claude-opus-4-7"])
 
       // #when
@@ -936,23 +938,59 @@ describe("sisyphus-task", () => {
       expect(result).toBeNull()
     })
 
-    test.each([["openai/gpt-6.2-sol"], ["openai/gpt-6-sol"], ["openai/gpt-6.2-astra-fast"]])(
-      "gates deep closed on a model other than exact gpt-6.2-astra (%s)",
-      (modelId: string) => {
-        // #given: deep runs exactly gpt-6.2-astra (#14155); Sol, a Fast tier or an older Astra never opens it
-        const availableModels = new Set<string>([modelId])
+    test.each([
+      ["openai/gpt-6.2-sol-fast"],
+      ["openai/gpt-6.1-sol"],
+      ["openai/gpt-6.1-sol-fast"],
+      ["openai/gpt-5.6-sol-fast"],
+      ["openai/gpt-5.6-sol"],
+    ])("gates deep-low closed on a Sol tier other than exact gpt-6.2-sol (%s)", (solId) => {
+      // #given: deep-low runs exactly gpt-6.2-sol (#14155); a Fast or older Sol tier never opens it
+      const availableModels = new Set<string>([solId])
 
-        // #when
-        const result = resolveCategoryConfig("deep", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels })
+      // #when
+      const result = resolveCategoryConfig("deep-low", {
+        systemDefaultModel: SYSTEM_DEFAULT_MODEL,
+        availableModels,
+      })
 
-        // #then
-        expect(result).toBeNull()
-      },
-    )
+      // #then
+      expect(result).toBeNull()
+    })
 
-    test("gates deep closed when only gpt-6-astra is present and opens it on gpt-6.2-astra", () => {
+    test("opens deep-low on exact gpt-6.2-sol while deep-high stays Astra-only", () => {
       // #given
-      const categoryName = "deep"
+      const availableModels = new Set<string>(["openai/gpt-6.2-sol"])
+
+      // #when
+      const result = resolveCategoryConfig("deep-low", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels })
+
+      // #then
+      const resolved = expectResolvedCategoryConfig(result)
+      expect(resolved.config.model).toBe("openai/gpt-6.2-sol")
+      expect(resolved.config.variant).toBe("medium")
+      expect(
+        resolveCategoryConfig("deep-high", { systemDefaultModel: SYSTEM_DEFAULT_MODEL, availableModels }),
+      ).toBeNull()
+    })
+
+    test("gates deep-low closed when the registry only carries GPT-6 Sol", () => {
+      // #given
+      const availableModels = new Set<string>(["openai/gpt-6-sol"])
+
+      // #when
+      const result = resolveCategoryConfig("deep-low", {
+        systemDefaultModel: SYSTEM_DEFAULT_MODEL,
+        availableModels,
+      })
+
+      // #then
+      expect(result).toBeNull()
+    })
+
+    test("gates deep-high closed when only gpt-6-astra is present and opens it on gpt-6.2-astra", () => {
+      // #given
+      const categoryName = "deep-high"
       const olderOnly = new Set<string>(["openai/gpt-6-astra"])
       const availableModels = new Set<string>(["openai/gpt-6.2-astra"])
 
@@ -968,7 +1006,7 @@ describe("sisyphus-task", () => {
       ).toBeNull()
       const resolved = expectResolvedCategoryConfig(result)
       expect(resolved.config.model).toBe("openai/gpt-6.2-astra")
-      expect(resolved.config.variant).toBe("medium")
+      expect(resolved.config.variant).toBe("high")
     })
 
     test("bypasses requiresModel when explicit user config provided", () => {

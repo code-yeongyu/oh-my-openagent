@@ -48,6 +48,7 @@ const ANTHROPIC_MODELS = [
 // The GPT-6.2 Astra lanes list the providers serving that exact model; Copilot does not serve GPT-6.2.
 const ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"]
 // GPT-6.2 Sol is served only on the two OpenAI lanes.
+const SOL_PROVIDERS = ["chatgpt-subscription", "openai"]
 
 describe("resolveCategoryCoverage", () => {
   describe("#given a zai-only registry", () => {
@@ -59,7 +60,8 @@ describe("resolveCategoryCoverage", () => {
         expect(coverage.unusable.map((gap) => gap.name)).toEqual([
           "architect",
           "artistry",
-          "deep",
+          "deep-high",
+          "deep-low",
           "ultrabrain",
           "visual-engineering",
           "writing",
@@ -72,7 +74,7 @@ describe("resolveCategoryCoverage", () => {
           "github-copilot",
           "opencode",
         ])
-        expect(providersOf("deep")).toEqual(ASTRA_PROVIDERS)
+        expect(providersOf("deep-high")).toEqual(ASTRA_PROVIDERS)
         expect(providersOf("writing")).not.toContain("zai")
       })
     })
@@ -80,7 +82,7 @@ describe("resolveCategoryCoverage", () => {
 
   describe("#given an anthropic-only registry", () => {
     describe("#when coverage is resolved with no user categories", () => {
-      it("#then the seven claude-served categories are usable and the two GPT lanes name the GPT providers", () => {
+      it("#then the seven claude-served categories are usable and the three GPT lanes name the GPT providers", () => {
         const coverage = resolveCategoryCoverage({}, registryOf("anthropic", ANTHROPIC_MODELS))
 
         expect(coverage.usable).toEqual([
@@ -93,7 +95,8 @@ describe("resolveCategoryCoverage", () => {
           "writing",
         ])
         expect(coverage.unusable).toEqual([
-          { name: "deep", providers: ASTRA_PROVIDERS },
+          { name: "deep-high", providers: ASTRA_PROVIDERS },
+          { name: "deep-low", providers: SOL_PROVIDERS },
           { name: "ultrabrain", providers: ASTRA_PROVIDERS },
         ])
       })
@@ -117,10 +120,10 @@ describe("resolveCategoryCoverage", () => {
 
   describe("#given an openai registry that lacks every GPT-6 model", () => {
     describe("#when coverage is resolved", () => {
-      it("#then deep is unusable and its needed providers leave out the connected openai", () => {
+      it("#then deep-high is unusable and its needed providers leave out the connected openai", () => {
         const coverage = resolveCategoryCoverage({}, registryOf("openai", ["gpt-4o"]))
 
-        expect(coverage.unusable.find((gap) => gap.name === "deep")?.providers).toEqual([
+        expect(coverage.unusable.find((gap) => gap.name === "deep-high")?.providers).toEqual([
           "chatgpt-subscription",
           "opencode",
         ])

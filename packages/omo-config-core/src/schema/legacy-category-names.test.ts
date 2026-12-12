@@ -3,39 +3,21 @@ import { describe, expect, test } from "bun:test"
 import { canonicalCategoryName, canonicalizeLegacyCategoryNames, hasLegacyCategoryNames } from "./legacy-category-names"
 
 describe("canonicalCategoryName", () => {
-  test("#given either retired split key #when canonicalized #then it becomes deep", () => {
-    expect(canonicalCategoryName("deep-low")).toBe("deep")
-    expect(canonicalCategoryName("deep-high")).toBe("deep")
+  test("#given the retired deep key #when canonicalized #then it becomes deep-low", () => {
+    expect(canonicalCategoryName("deep")).toBe("deep-low")
   })
 
   test("#given a live category name #when canonicalized #then it is returned unchanged", () => {
-    for (const name of ["deep", "quick", "ultrabrain", "my-custom-lane"]) {
+    for (const name of ["deep-low", "deep-high", "quick", "ultrabrain", "my-custom-lane"]) {
       expect(canonicalCategoryName(name)).toBe(name)
     }
   })
 })
 
 describe("canonicalizeLegacyCategoryNames", () => {
-  test("#given a split name in every layer a category key can appear #when canonicalized #then each one is renamed and reported", () => {
+  test("#given deep in every layer a category key can appear #when canonicalized #then each one is renamed and reported", () => {
     // given
     const document = {
-      categories: { "deep-low": { model: "a/b" }, quick: { model: "c/d" } },
-      "[senpi]": { categories: { "deep-high": { reasoning: "high" } } },
-      "[opencode]": { categories: { "deep-low": { model: "e/f" } } },
-      "[codex]": { categories: { "deep-high": { model: "g/h" } } },
-      profiles: {
-        kimi: {
-          categories: { "deep-low": { model: "i/j" } },
-          "[senpi]": { categories: { "deep-high": { model: "k/l" } } },
-        },
-      },
-    }
-
-    // when
-    const result = canonicalizeLegacyCategoryNames(document)
-
-    // then
-    expect(result.document).toEqual({
       categories: { deep: { model: "a/b" }, quick: { model: "c/d" } },
       "[senpi]": { categories: { deep: { reasoning: "high" } } },
       "[opencode]": { categories: { deep: { model: "e/f" } } },
@@ -46,30 +28,47 @@ describe("canonicalizeLegacyCategoryNames", () => {
           "[senpi]": { categories: { deep: { model: "k/l" } } },
         },
       },
+    }
+
+    // when
+    const result = canonicalizeLegacyCategoryNames(document)
+
+    // then
+    expect(result.document).toEqual({
+      categories: { "deep-low": { model: "a/b" }, quick: { model: "c/d" } },
+      "[senpi]": { categories: { "deep-low": { reasoning: "high" } } },
+      "[opencode]": { categories: { "deep-low": { model: "e/f" } } },
+      "[codex]": { categories: { "deep-low": { model: "g/h" } } },
+      profiles: {
+        kimi: {
+          categories: { "deep-low": { model: "i/j" } },
+          "[senpi]": { categories: { "deep-low": { model: "k/l" } } },
+        },
+      },
     })
     expect(result.renames.map(({ path }) => path)).toEqual([
-      "categories.deep-low",
-      "[senpi].categories.deep-high",
-      "[opencode].categories.deep-low",
-      "[codex].categories.deep-high",
-      "profiles.kimi.categories.deep-low",
-      "profiles.kimi.[senpi].categories.deep-high",
+      "categories.deep",
+      "[senpi].categories.deep",
+      "[opencode].categories.deep",
+      "[codex].categories.deep",
+      "profiles.kimi.categories.deep",
+      "profiles.kimi.[senpi].categories.deep",
     ])
   })
 
-  test("#given a split name as a category VALUE on a team member or a memory reflection #when canonicalized #then the value is renamed too", () => {
+  test("#given deep as a category VALUE on a team member or a memory reflection #when canonicalized #then the value is renamed too", () => {
     // given
     const document = {
       teams: {
         reviewers: {
           leadAgentId: "lead",
           members: [
-            { name: "one", kind: "category", category: "deep-high", prompt: "go" },
+            { name: "one", kind: "category", category: "deep", prompt: "go" },
             { name: "two", kind: "category", category: "quick", prompt: "go" },
           ],
         },
       },
-      "[senpi]": { memory: { reflection: { category: "deep-low" } } },
+      "[senpi]": { memory: { reflection: { category: "deep" } } },
     }
 
     // when
@@ -81,12 +80,12 @@ describe("canonicalizeLegacyCategoryNames", () => {
         reviewers: {
           leadAgentId: "lead",
           members: [
-            { name: "one", kind: "category", category: "deep", prompt: "go" },
+            { name: "one", kind: "category", category: "deep-low", prompt: "go" },
             { name: "two", kind: "category", category: "quick", prompt: "go" },
           ],
         },
       },
-      "[senpi]": { memory: { reflection: { category: "deep" } } },
+      "[senpi]": { memory: { reflection: { category: "deep-low" } } },
     })
     expect(result.renames.map(({ path }) => path)).toEqual([
       "teams.reviewers.members.0.category",
@@ -94,40 +93,23 @@ describe("canonicalizeLegacyCategoryNames", () => {
     ])
   })
 
-  test("#given deep next to a split name #when canonicalized #then the canonical entry wins and the legacy one is reported as dropped", () => {
+  test("#given both deep and deep-low configured #when canonicalized #then the canonical entry wins and the legacy one is reported as dropped", () => {
     // given
-    const document = { categories: { "deep-high": { model: "legacy/model" }, deep: { model: "canonical/model" } } }
+    const document = { categories: { deep: { model: "legacy/model" }, "deep-low": { model: "canonical/model" } } }
 
     // when
     const result = canonicalizeLegacyCategoryNames(document)
 
     // then
-    expect(result.document).toEqual({ categories: { deep: { model: "canonical/model" } } })
-    expect(result.renames).toEqual([
-      { canonical: "deep", dropped: true, legacy: "deep-high", path: "categories.deep-high" },
-    ])
-  })
-
-  test("#given both split names without deep #when canonicalized #then the first one becomes deep and the later one is dropped", () => {
-    // given
-    const document = { categories: { "deep-high": { model: "first/model" }, "deep-low": { model: "second/model" } } }
-
-    // when
-    const result = canonicalizeLegacyCategoryNames(document)
-
-    // then
-    expect(result.document).toEqual({ categories: { deep: { model: "first/model" } } })
-    expect(result.renames).toEqual([
-      { canonical: "deep", dropped: false, legacy: "deep-high", path: "categories.deep-high" },
-      { canonical: "deep", dropped: true, legacy: "deep-low", path: "categories.deep-low" },
-    ])
+    expect(result.document).toEqual({ categories: { "deep-low": { model: "canonical/model" } } })
+    expect(result.renames).toEqual([{ canonical: "deep-low", dropped: true, legacy: "deep", path: "categories.deep" }])
   })
 
   test("#given a config that never names a retired category #when canonicalized #then the document is unchanged and nothing is reported", () => {
     // given
     const document = {
-      categories: { deep: { model: "a/b" }, quick: { model: "c/d" } },
-      teams: { r: { members: [{ name: "one", kind: "category", category: "deep", prompt: "go" }] } },
+      categories: { "deep-low": { model: "a/b" }, "deep-high": { model: "c/d" } },
+      teams: { r: { members: [{ name: "one", kind: "category", category: "deep-high", prompt: "go" }] } },
     }
 
     // when
@@ -139,9 +121,9 @@ describe("canonicalizeLegacyCategoryNames", () => {
     expect(hasLegacyCategoryNames(document)).toBe(false)
   })
 
-  test("#given a prompt_append that merely mentions a split name #when canonicalized #then free text is never rewritten", () => {
+  test("#given a prompt_append that merely mentions the word deep #when canonicalized #then free text is never rewritten", () => {
     // given
-    const document = { categories: { deep: { prompt_append: "deep-low and deep-high work lands here" } } }
+    const document = { categories: { "deep-low": { prompt_append: "route deep work here; deep means deep" } } }
 
     // when
     const result = canonicalizeLegacyCategoryNames(document)
