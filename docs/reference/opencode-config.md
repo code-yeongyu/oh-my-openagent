@@ -318,8 +318,8 @@ fallback still apply. This option does not rotate accounts within one provider.
     }
   },
   "categories": {
-    "deep-low": {
-      "prompt_append": "file:///path/to/deep-low-category-append.md"
+    "deep": {
+      "prompt_append": "file:///path/to/deep-category-append.md"
     }
   }
 }

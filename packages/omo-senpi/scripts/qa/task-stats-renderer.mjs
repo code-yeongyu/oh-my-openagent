@@ -132,7 +132,7 @@ function failedLines() {
     name: "failed-stats",
     task_summary: "Failed provider attempts",
     status: "running",
-    category: "deep-low",
+    category: "deep",
     execution_mode: "in-process",
     model: "apitopia/z-ai/glm-5.2-ultrafast-unlocked",
     resolved_model: "apitopia/z-ai/glm-5.2-ultrafast-unlocked",

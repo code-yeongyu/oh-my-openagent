@@ -49,7 +49,7 @@ describe("transformHarnessNativeRename", () => {
   test("#given a config that never named [senpi] #when transformed #then the document is unchanged with no diagnostics", () => {
     // given
     const document = {
-      categories: { "deep-low": { model: "openai/gpt-6-astra" } },
+      categories: { deep: { model: "openai/gpt-6-astra" } },
       "[native]": { telemetry: { enabled: false } },
       "[codex]": { model_profile: "codex" },
     }

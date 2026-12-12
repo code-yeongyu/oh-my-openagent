@@ -31,17 +31,15 @@ describe("gated category listing", () => {
       expect(entry?.description).toContain(requiredAnnotation("ultrabrain"))
     })
 
-    test("#when the categories are listed #then each deep lane carries its own required model annotation", () => {
+    test("#when the categories are listed #then deep carries its required model annotation", () => {
       // given / when
-      const low = entryFor("deep-low", {})
-      const high = entryFor("deep-high", {})
+      const deep = entryFor("deep", {})
 
       // then
-      expect(low?.description).toContain("(requires gpt-6.2-sol)")
-      expect(low?.description).toContain(requiredAnnotation("deep-low"))
-      expect(low?.description).not.toContain("gpt-6-sol")
-      expect(high?.description).toContain("(requires gpt-6.2-astra)")
-      expect(high?.description).toContain(requiredAnnotation("deep-high"))
+      expect(deep?.description).toContain("(requires gpt-6.2-astra)")
+      expect(deep?.description).toContain(requiredAnnotation("deep"))
+      expect(entryFor("deep-low", {})).toBeUndefined()
+      expect(entryFor("deep-high", {})).toBeUndefined()
     })
   })
 
