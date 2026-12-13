@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { existing } from "../src/fsx.ts"
 import { sessionsGet, sessionsList, sessionsSearch } from "../src/ops.ts"
 import type { SessionRow } from "../src/rows.ts"
 import type { Runtime } from "../src/runtime.ts"
@@ -113,6 +114,49 @@ describe("omo-harness threads", () => {
 
     // then
     expect(found.map((row) => row.id).sort()).toEqual(["th-env", "th-root"])
+  })
+
+  test("a thread in the old omo-harness folder alone is still found through the fap-drivers alias", async () => {
+    // given
+    writeThread(state(), { thread: "th-old", harness: "codex", turns: [{ message: "old layout" }] })
+
+    // when
+    const found = await rows("fap-drivers")
+
+    // then
+    expect(found.map((row) => [row.platform, row.id])).toEqual([["omo-harness", "th-old"]])
+  })
+
+  test("the fap-drivers folder with the old path a symlink to it is scanned once and lists each thread once", async () => {
+    // given
+    const renamed = join(home, ".local", "state", "fap-drivers")
+    writeThread(renamed, { thread: "th-new", harness: "claude", turns: [{ message: "new layout" }] })
+    symlinkSync(renamed, state())
+
+    // when
+    const found = await rows("omo-harness")
+
+    // then
+    expect(existing([renamed, state()])).toEqual([renamed])
+    expect(found.map((row) => row.id)).toEqual(["th-new"])
+  })
+
+  test("FAP_DRIVERS_STATE is read, and with both variables set both folders are read", async () => {
+    // given
+    const fap = join(home, "fap-state")
+    const legacy = join(home, "legacy-state")
+    writeThread(fap, { thread: "th-fap", harness: "agy", turns: [{ message: "fap" }] })
+    writeThread(legacy, { thread: "th-legacy", harness: "agy", turns: [{ message: "legacy" }] })
+
+    // when
+    vars = { FAP_DRIVERS_STATE: fap }
+    const fapOnly = await rows("omo-harness")
+    vars = { FAP_DRIVERS_STATE: fap, OMO_HARNESS_STATE: legacy }
+    const both = await rows("omo-harness")
+
+    // then
+    expect(fapOnly.map((row) => row.id)).toEqual(["th-fap"])
+    expect(both.map((row) => row.id).sort()).toEqual(["th-fap", "th-legacy"])
   })
 
   test("a machine without a harness state dir has no harness sessions", async () => {

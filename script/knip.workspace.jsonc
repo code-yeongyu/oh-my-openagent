@@ -104,6 +104,8 @@
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -283,8 +285,8 @@
     "script/omob-desktop-engine.ts": ["DESKTOP_ENGINE_SOURCE_PATHS", "desktopEngineFingerprint"],
     // pre-existing at origin dev 4686e425b5: unused export(s) binaryIdentity
     "script/omob-provenance.ts": ["binaryIdentity"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir, ProcessListUnavailableError
-    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir", "ProcessListUnavailableError"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir
+    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveSenpiWorkspaceDirs
     "script/omob-senpi-workspace-reset.ts": ["resolveSenpiWorkspaceDirs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parityDir
