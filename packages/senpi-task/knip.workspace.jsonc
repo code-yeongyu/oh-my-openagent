@@ -11,6 +11,8 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        // Spawned by child-shutdown.integration.test.ts in a fresh process per bridge scenario.
+        "src/runners/in-process/__fixtures__/bridge-run.ts",
         // run by path by src/runners/in-process/cancel-active-turn.integration.test.ts (Bun.spawn), one fresh process per case (#15191)
         "src/runners/in-process/__fixtures__/cancel-run.ts",
       ],
@@ -33,8 +35,6 @@
         "src/manager/__fixtures__/hanging-child.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/manager/__fixtures__/seed-floor-child.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "src/runners/in-process/__fixtures__/bridge-run.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/runners/in-process/__fixtures__/print-run.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
