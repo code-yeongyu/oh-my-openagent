@@ -216,3 +216,49 @@ describe("release-state landing", () => {
     expect(result.stdout).toMatch(/only the release PR may edit the changelog/)
   })
 })
+
+// The published landing is itself the marked PR. A later refresh merges dev into it, so its second parent
+// is now dev and there is no separate open PR to identify the stamp (#16661).
+describe("published release-state PR", () => {
+  test.each([
+    { scenario: "refreshed PR head", mergeRef: false, pass: true },
+    { scenario: "CI merge ref after dev advances again", mergeRef: true, pass: true },
+    { scenario: "missing version tag", pass: false },
+    { scenario: "stamp absent from PR ancestry", pass: false },
+    { scenario: "changed shipped code", pass: false },
+    { scenario: "changed package log", pass: false },
+    { scenario: "changed later fragment", pass: false },
+    { scenario: "deleted all later fragments", pass: false },
+    { scenario: "fork with the same marker", pass: false },
+  ])("$scenario", ({ scenario, pass, mergeRef }) => {
+    const fixture = landingFixture({ squash: scenario === "stamp absent from PR ancestry" })
+    const { git, write, stamp, root } = fixture
+    if (scenario !== "missing version tag") git("tag", "v5.1.51", stamp)
+    git("checkout", "-q", "dev")
+    write("changes/unreleased/4.md", "After publication. (#4)\n")
+    git("add", ".")
+    git("commit", "-qm", "advance dev")
+    let base = git("rev-parse", "HEAD")
+    git("checkout", "-q", "release/v5.1.51-land-stamp")
+    git("merge", "-q", "--no-commit", "dev")
+    if (scenario === "changed shipped code") write("packages/fixture/src/feature.js", "export const feature = 2\n")
+    if (scenario === "changed package log") write("packages/fixture/changes.md", "Unexpected log edit\n")
+    if (scenario === "changed later fragment") write("changes/unreleased/2.md", "Changed. (#2)\n")
+    if (scenario === "deleted all later fragments") rmSync(join(root, "changes/unreleased"), { recursive: true })
+    git("commit", "-qam", "Merge dev into the release branch")
+    const head = git("rev-parse", "HEAD")
+    if (mergeRef) base = checkoutMergeRef({ ...fixture, head }, { devGainsFragment: true })
+
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_HEAD_SHA: head,
+      CHANGELOG_GATE_BRANCH: "release/v5.1.51-source-state",
+      CHANGELOG_GATE_TITLE: "release: v5.1.51",
+      CHANGELOG_GATE_BODY: releaseBody,
+      CHANGELOG_GATE_RELEASE: scenario === "fork with the same marker" ? "0" : "1",
+      CHANGELOG_GATE_LANDING_PR: "",
+    })
+    expect(result.status, result.stdout + result.stderr).toBe(pass ? 0 : 1)
+    if (pass) expect(result.stdout).toMatch(/changelog-gate: PASS[\s\S]*package logs PASS/)
+  })
+})
