@@ -121,9 +121,12 @@ async function removeOrName(dir, outcome) {
   } catch (cause) {
     const holders = process.platform === "win32" ? processesUnder(dir) : "(not Windows)"
     const result = outcome.ok ? "the case passed" : `the case failed: ${outcome.error?.message ?? outcome.error}`
-    throw new Error(`could not remove ${dir} (${cause.code ?? cause}); ${result}\nprocesses running from it:\n${holders}`, {
-      cause: outcome.ok ? cause : outcome.error,
-    })
+    throw new Error(
+      `could not remove ${dir} (${cause.code ?? cause}); ${result}\nprocesses running from it:\n${holders}`,
+      {
+        cause: outcome.ok ? cause : outcome.error,
+      },
+    )
   }
 }
 
