@@ -87,6 +87,18 @@ describe("windowsPowerShellPath", () => {
     expect(windowsPowerShellPath(env, planted)).toBe(SHIPPED_WINDOWS_POWERSHELL)
   })
 
+  // The root is written unquoted into every hook's commandWindows line, so its FORM is refused before the disk is read:
+  // here a powershell.exe exists exactly where each root points, and only the format rule can turn it away.
+  test.each([
+    ["a root with a space", "D:\\My Win"],
+    ["a root with a shell metacharacter", "D:\\a&b"],
+    ["a root with a quote", 'D:\\a"b'],
+    ["a relative root", "Windows"],
+    ["a UNC root", "\\\\server\\share"],
+  ] as const)("#given %s whose powershell.exe exists #when resolving #then the literal shipped path", (_label, root) => {
+    expect(windowsPowerShellPath({ SystemRoot: root }, disk([POWERSHELL_UNDER(root)]))).toBe(SHIPPED_WINDOWS_POWERSHELL)
+  })
+
   test("#given a PowerShell under the root that is a junction out of System32 #when resolving #then the literal shipped path", () => {
     const candidate = POWERSHELL_UNDER("D:\\Win")
     const facts = disk([candidate], { [candidate]: "C:\\Users\\me\\repo\\powershell.exe" })
