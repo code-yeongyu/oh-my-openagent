@@ -1,98 +1,105 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, onTestFinished, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { removeTreeSync } from "../test-support/remove-tree"
 
 // #14818: the release-state landing contract of the changelog gate, driven through the workflow's real entry point.
-const roots: string[] = []
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
 const changelog = "# Changelog\n\n## [Unreleased]\n\n## [5.1.50] - 2026-10-23\n\nPublished.\n"
 const repo = "code-yeongyu/oh-my-openagent"
 const releaseBody = "Automated release-state PR for v5.1.51. This must merge before npm publication starts."
 
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
+const gitEnv = { ...process.env, GIT_MASTER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }
 
-function landingFixture({ extraChangelogEdit = false, squash = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "release-landing-"))
-  roots.push(root)
-  const git = (...args: string[]) =>
-    execFileSync("git", args, {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, GIT_MASTER: "1" },
-    }).trim()
-  const write = (path: string, content: string) => {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), content)
-  }
-  git("init", "-q", "-b", "dev")
-  git("config", "user.name", "Landing test")
-  git("config", "user.email", "landing@example.invalid")
-  write("package.json", JSON.stringify({ files: ["packages/fixture/src"] }))
-  write("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.50'\n")
-  write("packages/fixture/changes.md", "# fixture\n")
-  write("CHANGELOG.md", changelog)
-  write("changes/unreleased/1.md", "Fragment. (#1)\n")
-  git("add", ".")
-  git("commit", "-qm", "pin")
-  // given: the stamp, cut from the pin on its own branch, consumes the fragment and stamps both logs
-  git("checkout", "-qb", "release/v5.1.51-source-state")
-  git("rm", "-q", "changes/unreleased/1.md")
-  write(
-    "CHANGELOG.md",
-    changelog.replace("## [Unreleased]\n", "## [Unreleased]\n\n## [5.1.51] - 2026-10-31\n\nFragment. (#1)\n"),
-  )
-  write("packages/fixture/changes.md", "# fixture\n\n## 2026-10-31 - Stamped\n")
-  write("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.51'\n")
-  git("commit", "-qam", "release: v5.1.51")
-  const stamp = git("rev-parse", "HEAD")
-  // and: dev moves on after the pin with its own fragment and a regenerated file
-  git("checkout", "-q", "dev")
-  write("changes/unreleased/2.md", "Next. (#2)\n")
-  write("packages/fixture/src/feature.js", "export const feature = 1\n")
-  git("add", ".")
-  git("commit", "-qm", "post-pin change (#2)")
-  const base = git("rev-parse", "HEAD")
-  // and: the landing branch merges the unchanged stamp into dev
-  git("checkout", "-qb", "release/v5.1.51-land-stamp")
-  if (squash) git("merge", "-q", "--squash", stamp)
-  else git("merge", "-q", "--no-ff", "--no-commit", stamp)
-  if (extraChangelogEdit) write("changes.md", "# Extra log\n")
-  git("add", ".")
-  git("commit", "-qm", "Merge release: v5.1.51 stamp into dev")
-  return { root, git, write, base, stamp, head: git("rev-parse", "HEAD") }
+function file(path: string, body: string) {
+  return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
 }
 
-// CI checks out refs/pull/<n>/merge: the landing merged into the base tip, which may have moved since the cut.
-function checkoutMergeRef(
-  fixture: ReturnType<typeof landingFixture>,
-  { devGainsFragment }: { devGainsFragment: boolean },
-) {
-  const { git, write, head } = fixture
-  git("checkout", "-q", "dev")
-  if (devGainsFragment) {
-    write("changes/unreleased/3.md", "After the landing branch was cut. (#3)\n")
-    git("add", ".")
-    git("commit", "-qm", "post-cut change (#3)")
+// Build real commits in one fast-import stream, as in publish-release-state-landing.test.ts.
+// The gate reads committed trees, so none of the intermediate branches needs a working-tree checkout.
+function landingFixture({
+  extraChangelogEdit = false,
+  squash = false,
+  mergeRef = false,
+  devGainsFragment = false,
+  published = false,
+  tagged = false,
+  edits = "",
+} = {}) {
+  const root = mkdtempSync(join(tmpdir(), "release-landing-"))
+  onTestFinished(() => removeTreeSync(root))
+  const options = { cwd: root, env: gitEnv, windowsHide: true, timeout: 10_000 }
+  execFileSync("git", ["init", "-q", "-b", "checked"], options)
+  let stream = ""
+  let mark = 0
+  const commit = (name: string, parents: number[], files: string) => {
+    mark++
+    stream += `commit refs/heads/${name}\nmark :${mark}\ncommitter t <t@example.invalid> 1700000000 +0000\n`
+    stream += `data ${name.length}\n${name}\n`
+    for (const [index, parent] of parents.entries()) stream += `${index ? "merge" : "from"} :${parent}\n`
+    stream += files + "\n"
+    return mark
   }
-  const baseTip = git("rev-parse", "HEAD")
-  git("checkout", "-q", "--detach")
-  git("merge", "-q", "--no-ff", "-m", "Merge landing into dev", head)
-  return baseTip
+
+  const pin = commit(
+    "pin",
+    [],
+    [
+      file("package.json", JSON.stringify({ files: ["packages/fixture/src"] })),
+      file("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.50'\n"),
+      file("packages/fixture/changes.md", "# fixture\n"),
+      file("CHANGELOG.md", changelog),
+      file("changes/unreleased/1.md", "Fragment. (#1)\n"),
+    ].join(""),
+  )
+  const stampFiles = [
+    "D changes/unreleased/1.md\n",
+    file(
+      "CHANGELOG.md",
+      changelog.replace("## [Unreleased]\n", "## [Unreleased]\n\n## [5.1.51] - 2026-10-31\n\nFragment. (#1)\n"),
+    ),
+    file("packages/fixture/changes.md", "# fixture\n\n## 2026-10-31 - Stamped\n"),
+    file("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.51'\n"),
+  ].join("")
+  const stamp = commit("stamp", [pin], stampFiles)
+  if (tagged) stream += `reset refs/tags/v5.1.51\nfrom :${stamp}\n\n`
+  let base = commit(
+    "dev",
+    [pin],
+    file("changes/unreleased/2.md", "Next. (#2)\n") +
+      file("packages/fixture/src/feature.js", "export const feature = 1\n"),
+  )
+  const landingFiles = stampFiles + (extraChangelogEdit ? file("changes.md", "# Extra log\n") : "")
+  let head = commit("landing", squash ? [base] : [base, stamp], landingFiles)
+  if (published) {
+    const later = file("changes/unreleased/4.md", "After publication. (#4)\n")
+    base = commit("refresh", [base], later)
+    head = commit("published", [head, base], later + edits)
+  }
+  if (devGainsFragment) base = commit("advanced", [base], file("changes/unreleased/3.md", "After the cut. (#3)\n"))
+  const checkout = mergeRef ? commit("ci", [base, head], landingFiles + edits) : head
+  stream += `reset refs/heads/checked\nfrom :${checkout}\n\nget-mark :${base}\nget-mark :${stamp}\nget-mark :${head}\n`
+  const [baseSha, stampSha, headSha] = execFileSync("git", ["fast-import", "--quiet"], {
+    ...options,
+    input: stream,
+    encoding: "utf8",
+  })
+    .trim()
+    .split(/\r?\n/)
+  if (!baseSha || !stampSha || !headSha) throw new Error("Missing landing fixture commit")
+  return { root, base: baseSha, stamp: stampSha, head: headSha }
 }
 
 function runGate(root: string, env: Record<string, string>) {
-  return spawnSync(process.execPath, [runner], {
+  const result = spawnSync(process.execPath, [runner], {
     cwd: root,
     encoding: "utf8",
     timeout: 10_000,
     env: {
-      ...process.env,
-      GIT_MASTER: "1",
+      ...gitEnv,
       CHANGELOG_GATE_BASE_REF: "",
       CHANGELOG_GATE_LABELS: "[]",
       CHANGELOG_GATE_PR: "14848",
@@ -105,6 +112,8 @@ function runGate(root: string, env: Record<string, string>) {
       ...env,
     },
   })
+  if (result.error) throw result.error
+  return result
 }
 
 const landedPr = (stamp: string, overrides: Record<string, unknown> = {}) =>
@@ -137,11 +146,10 @@ describe("release-state landing", () => {
   test.each([{ devGainsFragment: false }, { devGainsFragment: true }])(
     "on the merge ref the landing passes, devGainsFragment=$devGainsFragment",
     ({ devGainsFragment }) => {
-      const fixture = landingFixture()
-      const baseTip = checkoutMergeRef(fixture, { devGainsFragment })
+      const fixture = landingFixture({ mergeRef: true, devGainsFragment })
 
       const result = runGate(fixture.root, {
-        CHANGELOG_GATE_BASE: baseTip,
+        CHANGELOG_GATE_BASE: fixture.base,
         CHANGELOG_GATE_HEAD_SHA: fixture.head,
         CHANGELOG_GATE_LANDING_PR: landedPr(fixture.stamp),
       })
@@ -225,29 +233,28 @@ describe("published release-state PR", () => {
     { scenario: "CI merge ref after dev advances again", mergeRef: true, pass: true },
     { scenario: "missing version tag", pass: false },
     { scenario: "stamp absent from PR ancestry", pass: false },
-    { scenario: "changed shipped code", pass: false },
-    { scenario: "changed package log", pass: false },
-    { scenario: "changed later fragment", pass: false },
-    { scenario: "deleted all later fragments", pass: false },
+    {
+      scenario: "changed shipped code",
+      pass: false,
+      edits: file("packages/fixture/src/feature.js", "export const feature = 2\n"),
+    },
+    {
+      scenario: "changed package log",
+      pass: false,
+      edits: file("packages/fixture/changes.md", "Unexpected log edit\n"),
+    },
+    { scenario: "changed later fragment", pass: false, edits: file("changes/unreleased/2.md", "Changed. (#2)\n") },
+    { scenario: "deleted all later fragments", pass: false, edits: "D changes/unreleased\n" },
     { scenario: "fork with the same marker", pass: false },
-  ])("$scenario", ({ scenario, pass, mergeRef }) => {
-    const fixture = landingFixture({ squash: scenario === "stamp absent from PR ancestry" })
-    const { git, write, stamp, root } = fixture
-    if (scenario !== "missing version tag") git("tag", "v5.1.51", stamp)
-    git("checkout", "-q", "dev")
-    write("changes/unreleased/4.md", "After publication. (#4)\n")
-    git("add", ".")
-    git("commit", "-qm", "advance dev")
-    let base = git("rev-parse", "HEAD")
-    git("checkout", "-q", "release/v5.1.51-land-stamp")
-    git("merge", "-q", "--no-commit", "dev")
-    if (scenario === "changed shipped code") write("packages/fixture/src/feature.js", "export const feature = 2\n")
-    if (scenario === "changed package log") write("packages/fixture/changes.md", "Unexpected log edit\n")
-    if (scenario === "changed later fragment") write("changes/unreleased/2.md", "Changed. (#2)\n")
-    if (scenario === "deleted all later fragments") rmSync(join(root, "changes/unreleased"), { recursive: true })
-    git("commit", "-qam", "Merge dev into the release branch")
-    const head = git("rev-parse", "HEAD")
-    if (mergeRef) base = checkoutMergeRef({ ...fixture, head }, { devGainsFragment: true })
+  ])("$scenario", ({ scenario, pass, mergeRef, edits }) => {
+    const { root, base, head } = landingFixture({
+      published: true,
+      tagged: scenario !== "missing version tag",
+      squash: scenario === "stamp absent from PR ancestry",
+      mergeRef,
+      devGainsFragment: mergeRef,
+      edits,
+    })
 
     const result = runGate(root, {
       CHANGELOG_GATE_BASE: base,
@@ -259,6 +266,8 @@ describe("published release-state PR", () => {
       CHANGELOG_GATE_LANDING_PR: "",
     })
     expect(result.status, result.stdout + result.stderr).toBe(pass ? 0 : 1)
+    if (scenario === "changed later fragment")
+      expect(result.stdout).toContain("release notes differ from the published stamp")
     if (pass) expect(result.stdout).toMatch(/changelog-gate: PASS[\s\S]*package logs PASS/)
   })
 })

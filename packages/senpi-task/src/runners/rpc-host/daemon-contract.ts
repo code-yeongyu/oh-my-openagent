@@ -101,6 +101,7 @@ export interface TaskDaemonPorts {
   readonly platform?: NodeJS.Platform
   readonly bunRuntimeAvailable?: boolean
   readonly now?: () => number
+  readonly scheduleCacheExpiry?: (callback: () => void, delay: number) => () => void
 }
 
 export interface EnsureTaskDaemonInput {

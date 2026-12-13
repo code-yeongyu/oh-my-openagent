@@ -28,7 +28,7 @@ import { daemonLaunchOptions, daemonLaunchProfileId } from "./launch-options"
 import { DAEMON_LAUNCH_SPEC_FILENAME, DaemonLaunchSpecError, readDaemonLaunchSpec } from "./launch-spec"
 import { shareDaemonEnsure } from "./daemon-single-flight"
 import { classifyEnsureFailure } from "./ensure-failure"
-import { ensureHostClaimingOwner } from "./owner-claim"
+import { ensureHostClaimingOwner, forgetOwnerClaimRefusal } from "./owner-claim"
 import { writeStartedShardSidecar } from "./shard-sidecar"
 import { log } from "@oh-my-opencode/utils"
 
@@ -58,6 +58,7 @@ interface DaemonCacheEntry {
   readonly socket: string
   readonly expiresAt: number
   readonly ensured: EnsuredTaskDaemon
+  readonly cancelExpiry: () => void
   // The host generation the entry vouches for, when the ensure learned it.
   readonly hostInstanceId?: string
 }
@@ -75,7 +76,9 @@ export function forgetTaskDaemon(socket: string, instanceId?: string): void {
   const entry = cached.get(socket)
   if (entry === undefined) return
   if (instanceId !== undefined && entry.hostInstanceId !== undefined && entry.hostInstanceId !== instanceId) return
+  entry.cancelExpiry()
   cached.delete(socket)
+  forgetOwnerClaimRefusal(socket)
 }
 
 /**
@@ -99,8 +102,17 @@ export async function ensureTaskDaemon(input: EnsureTaskDaemonInput): Promise<En
   const now = ports.now ?? Date.now
   const hit = cached.get(socket)
   if (hit !== undefined && hit.expiresAt > now()) return hit.ensured
+  if (hit !== undefined) forgetTaskDaemon(socket)
 
-  return shareDaemonEnsure(socket, () => ensureTaskDaemonOnce(input, socket, now))
+  return shareDaemonEnsure(socket, async () => {
+    try {
+      return await ensureTaskDaemonOnce(input, socket, now)
+    } catch (error) {
+      // A failed ensure never acquires a cache entry to own the refusal marker.
+      forgetOwnerClaimRefusal(socket)
+      throw error
+    }
+  })
 }
 
 async function ensureTaskDaemonOnce(
@@ -193,13 +205,24 @@ async function ensureTaskDaemonOnce(
     ...(capabilities === undefined ? {} : { capabilities }),
   }
   if (decision.action === "start") await recordStartedEndpoint(input, ensured.socket, now)
-  cached.set(socket, {
+  const schedule = ports.scheduleCacheExpiry ?? scheduleCacheExpiry
+  const entry: DaemonCacheEntry = {
     socket,
     expiresAt: now() + TASK_DAEMON_CACHE_TTL_MS,
     ensured: result,
     ...(hostInstanceId === undefined ? {} : { hostInstanceId }),
-  })
+    cancelExpiry: schedule(() => {
+      if (cached.get(socket) === entry) forgetTaskDaemon(socket)
+    }, TASK_DAEMON_CACHE_TTL_MS),
+  }
+  cached.set(socket, entry)
   return result
+}
+
+function scheduleCacheExpiry(callback: () => void, delay: number): () => void {
+  const timer = setTimeout(callback, delay)
+  timer.unref()
+  return () => clearTimeout(timer)
 }
 
 // The sidecar is informational (the agent-dir store index is authoritative), so a write failure is
