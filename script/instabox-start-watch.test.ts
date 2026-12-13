@@ -5,7 +5,13 @@ import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
 import { z } from "zod"
 
-import { INSTABOX_START_TIMEOUT_MINUTES, judgeStarts, watch } from "../.github/scripts/instabox-start-watch.mjs"
+import {
+  hasStarted,
+  INSTABOX_MACOS_LABEL,
+  INSTABOX_START_TIMEOUT_MINUTES,
+  judgeStarts,
+  watch,
+} from "../.github/scripts/instabox-start-watch.mjs"
 
 // #16569 / #16412: an instabox-macos job that has not started within the deadline fails the release loudly (or, on dev,
 // falls back to hosted) instead of hanging the run. The loop runs on a virtual clock against a fake jobs API.
@@ -22,7 +28,7 @@ type Job = {
   steps: unknown[]
   labels: string[]
 }
-const queued = (name: string, since: number, label = "instabox-macos"): Job => ({
+const queued = (name: string, since: number, label: string = INSTABOX_MACOS_LABEL): Job => ({
   name,
   status: "queued",
   created_at: at(since),
@@ -30,7 +36,7 @@ const queued = (name: string, since: number, label = "instabox-macos"): Job => (
   steps: [],
   labels: [label],
 })
-const running = (name: string, since: number, label = "instabox-macos"): Job => ({
+const running = (name: string, since: number, label: string = INSTABOX_MACOS_LABEL): Job => ({
   name,
   status: "in_progress",
   created_at: at(since),
@@ -83,6 +89,8 @@ describe("judgeStarts (#16569)", () => {
 
   test("#given a job with a runner name but no step yet #then it has not started", () => {
     const job = { ...queued("keychain-helper", T0), status: "in_progress", runner_name: "runner-x" }
+    expect(hasStarted(job)).toBe(false)
+    expect(hasStarted({ ...job, steps: [{ name: "Set up job" }] })).toBe(true)
     expect(judgeStarts([job], T0 + timeout + 1000, timeout, { expect: 1, self: "" }).expired).toEqual([
       "keychain-helper",
     ])
