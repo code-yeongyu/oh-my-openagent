@@ -95,9 +95,14 @@ describe("windowsPowerShellPath", () => {
     ["a root with a quote", 'D:\\a"b'],
     ["a relative root", "Windows"],
     ["a UNC root", "\\\\server\\share"],
-  ] as const)("#given %s whose powershell.exe exists #when resolving #then the literal shipped path", (_label, root) => {
-    expect(windowsPowerShellPath({ SystemRoot: root }, disk([POWERSHELL_UNDER(root)]))).toBe(SHIPPED_WINDOWS_POWERSHELL)
-  })
+  ] as const)(
+    "#given %s whose powershell.exe exists #when resolving #then the literal shipped path",
+    (_label, root) => {
+      expect(windowsPowerShellPath({ SystemRoot: root }, disk([POWERSHELL_UNDER(root)]))).toBe(
+        SHIPPED_WINDOWS_POWERSHELL,
+      )
+    },
+  )
 
   test("#given a PowerShell under the root that is a junction out of System32 #when resolving #then the literal shipped path", () => {
     const candidate = POWERSHELL_UNDER("D:\\Win")
