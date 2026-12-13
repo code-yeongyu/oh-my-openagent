@@ -25,7 +25,8 @@ async function writeRuntimeWrapperFixture({ withNodeCli = false } = {}) {
     )
   }
   await mkdir(homeDir, { recursive: true })
-  // Only node goes on the wrapper's PATH: node's own directory can also hold a bun (for example /usr/local/bin).
+  // The wrapper's PATH holds only this node symlink. The wrapper itself needs only shell builtins and node, and any
+  // host directory (node's own, /usr/local/bin, /usr/bin) can also hold a bun.
   const nodeBinDir = join(root, "node-bin")
   await mkdir(nodeBinDir, { recursive: true })
   if (process.platform !== "win32") await symlink(process.execPath, join(nodeBinDir, "node"))
@@ -45,7 +46,7 @@ async function withoutHostBunCandidates(link, root) {
 }
 
 function runtimeWrapperEnv({ homeDir, nodeBinDir }) {
-  return { PATH: `${nodeBinDir}:/usr/bin:/bin`, HOME: homeDir }
+  return { PATH: nodeBinDir, HOME: homeDir }
 }
 
 test("#given the generated installer #when linking the root runtime #then writes only the canonical wrapper with marker and edition exports", async () => {
@@ -97,14 +98,15 @@ test("#given an unmarked user-owned omo #when linking twice #then preserves it b
 
 test("#given bun absent from PATH but present in ~/.bun/bin #when running the omo-agent-toolkit runtime wrapper #then resolves the bun fallback", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link } = await writeRuntimeWrapperFixture()
+  const fixture = await writeRuntimeWrapperFixture()
+  const { homeDir, link } = fixture
   await mkdir(join(homeDir, ".bun", "bin"), { recursive: true })
   await writeFile(join(homeDir, ".bun", "bin", "bun"), '#!/bin/sh\necho "fake-bun-ran $2"\n')
   await chmod(join(homeDir, ".bun", "bin", "bun"), 0o755)
 
   const result = spawnSync(link.path, ["--version"], {
     encoding: "utf8",
-    env: { PATH: "/usr/bin:/bin", HOME: homeDir },
+    env: runtimeWrapperEnv(fixture),
   })
 
   assert.equal(result.status, 0, result.stderr)
@@ -113,12 +115,12 @@ test("#given bun absent from PATH but present in ~/.bun/bin #when running the om
 
 test("#given bun absent everywhere #when running the omo runtime wrapper #then fails with an actionable install hint", async (t) => {
   if (process.platform === "win32") return t.skip("posix wrapper execution")
-  const { homeDir, link, root } = await writeRuntimeWrapperFixture()
-  await withoutHostBunCandidates(link, root)
+  const fixture = await writeRuntimeWrapperFixture()
+  await withoutHostBunCandidates(fixture.link, fixture.root)
 
-  const result = spawnSync(link.path, ["--version"], {
+  const result = spawnSync(fixture.link.path, ["--version"], {
     encoding: "utf8",
-    env: { PATH: "/usr/bin:/bin", HOME: homeDir },
+    env: runtimeWrapperEnv(fixture),
   })
 
   assert.equal(result.status, 127)
