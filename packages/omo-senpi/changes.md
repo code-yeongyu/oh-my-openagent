@@ -1,3 +1,11 @@
+## 2026-12-12 - GPT-6.3 Astra profiles (#16625)
+
+The Obsessive profiles lead with GPT-6.3 Astra and keep GPT-6.2 Astra right behind it at the same effort, so a provider list without 6.3 still runs the lane. Telemetry exports the GPT-6.3 Astra ids.
+
+## 2026-10-28 - Feedback identifiers follow consent at send time (#11658)
+
+Submit re-runs the feedback identity-hash gate (fresh env and omo config for the draft's cwd) and drops the install and session hashes, and their identity lines, when consent is gone; the report itself is still sent. `hashSessionId` takes the caller's env (default `process.env`) and creates the salt next to its own path, so an injected env no longer reads or writes the process default's salt. Fixes #11638.
+
 ## 2026-11-22 - Report partial Resume failures (#10864)
 
 Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
