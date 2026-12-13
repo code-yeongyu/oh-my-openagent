@@ -11,7 +11,7 @@ import { buildRpcSpawn } from "../../runners/rpc/spawn"
 import { RpcProcessRunner } from "../../runners/rpc-process"
 import { createRpcManagedRunner } from "../runner"
 import type { ManagedRunner } from "../types"
-import type { Step } from "./model-chain-answers"
+import type { ProviderCall, Step } from "./model-chain-answers"
 import { ENGINE_MODELS, startHttpProviders } from "./model-chain-http"
 
 const HOST_READY_LINE = "senpi rpc listening on"
@@ -34,7 +34,7 @@ export type EngineInput = {
 
 export type EngineRunner = {
   readonly runner: ManagedRunner
-  readonly calls: readonly string[]
+  readonly calls: readonly ProviderCall[]
   stop(): Promise<void>
 }
 
