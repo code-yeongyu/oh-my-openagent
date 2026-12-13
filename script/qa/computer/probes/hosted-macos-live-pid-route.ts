@@ -8,7 +8,7 @@ import type { Answer, Fixture, Invoke } from "./hosted-macos-live-questions.ts"
 // hover-and-tap prologue), with and without the authentication message, the dual post, and key priming, against a
 // fixture that is front, behind another app, or on another Space. The q3 recipe runs as the legacy baseline.
 
-export const RECIPES = ["legacy-cg", "legacy-sl", "stamped", "stamped-auth", "stamped-dual"] as const
+const RECIPES = ["legacy-cg", "legacy-sl", "stamped", "stamped-auth", "stamped-dual"] as const
 const ON_SPACE_FOCUS = ["front", "back", "back-primed"] as const
 const OFF_SPACE_FOCUS = ["back", "back-primed"] as const
 type Focus = (typeof ON_SPACE_FOCUS)[number]
