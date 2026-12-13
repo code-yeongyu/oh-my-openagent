@@ -11,7 +11,13 @@ interface WorkflowJob {
   readonly if?: string
   readonly "runs-on"?: string
   readonly strategy?: { readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>> } }
-  readonly steps?: ReadonlyArray<{ readonly id?: string; readonly run?: string }>
+  readonly steps?: ReadonlyArray<{
+    readonly id?: string
+    readonly run?: string
+    readonly if?: string
+    readonly "continue-on-error"?: boolean
+    readonly "timeout-minutes"?: number
+  }>
 }
 
 // The arguments of every `windows-ci-telemetry.ps1 -Invocation <name>` call in a job, keyed by invocation name.
@@ -107,6 +113,19 @@ function assertWindowsTelemetryContract(script: string): void {
 }
 
 describe("root test CI partition", () => {
+  test("#given Windows CI #then Node exercises real npm resolution outside the Bun test budget", () => {
+    const steps = Object.values(workflowJobs)
+      .filter((job) => job["runs-on"] === "windows-latest")
+      .flatMap((job) => job.steps ?? [])
+      .filter((step) => step.run?.trim() === "node --test script/qa/npm-invocation.integration.mjs")
+
+    expect(steps).toHaveLength(1)
+    const [step] = steps
+    expect(step?.if).toBeUndefined()
+    expect(step?.["continue-on-error"] ?? false).toBe(false)
+    expect(step?.["timeout-minutes"]).toBeGreaterThan(0)
+  })
+
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {
     for (const [statusId, parts, shard] of [
       ["windows-test-1-status", "test-windows-1", "1/2"],
