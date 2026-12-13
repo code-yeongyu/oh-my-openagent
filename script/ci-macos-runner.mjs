@@ -12,7 +12,7 @@ export const MONTHLY_LIMIT_USD = 3000
 export const DAILY_MAC_HOURS_LIMIT = 24
 
 /** Whole minutes InstaBox bills for one job: start to end, rounded up per job. */
-export function billedMinutes(startedAt, completedAt) {
+function billedMinutes(startedAt, completedAt) {
   return Math.ceil((Date.parse(completedAt) - Date.parse(startedAt)) / 60_000)
 }
 
