@@ -383,6 +383,22 @@ test.skipIf(process.platform === "win32")(
   },
 )
 
+// LEAD read of #11925: an unresolved traversal inside a memory area is not provably the caller's own. Here the lexical
+// form lies in the own repo and no link is involved, so only that rule (not the canonical-prefix one) can deny it.
+test("#given a missing segment and dot-dot inside the own memory area #when an external tool opens it #then it is denied", async () => {
+  const setup = fixture()
+  const raw = `${setup.own.identityPaths.repo}/missing/../system/persona.md`
+
+  for (const tool of ["vendor_read", "vendor_write"]) {
+    const result = await dispatch(setup, tool, { path: raw })
+
+    expect(result).toEqual({
+      block: true,
+      reason: `cross-identity memory access denied: ${tool} to ${raw} belongs to another memory identity`,
+    })
+  }
+})
+
 // The case from the LEAD read of #11925: a relative path through a workspace link into another identity, a missing segment
 // and `..` cannot be canonicalized, and its lexical form lies outside every memory area. The existing prefix still
 // resolves into foreign memory, so the call is denied, as dev denied it.
