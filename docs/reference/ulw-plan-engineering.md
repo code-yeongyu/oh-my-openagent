@@ -14,7 +14,7 @@
 | Codex (lazycodex) | the `ulw-plan-engineering` skill (`(OmO) ulw-plan-engineering` in the picker) | copied by `omo-codex/plugin/scripts/sync-skills.mjs` with the Codex compatibility section and `agents/openai.yaml` |
 | OpenCode | `skill(name="ulw-plan-engineering")` or naming it in the prompt | loaded from `@oh-my-opencode/shared-skills` by skills-loader-core |
 
-Keyword recognition (Senpi): `ulw plan engineering` / `ulw-plan-engineering` in a prompt injects the `omo-ulw-plan-engineering:skill-pointer` message; the plain `ulw-plan` pointer does not fire on it. The name counts as a ulw keyword for ultrawork arming exactly like `ulw-plan` does, and the same quoting, code, relay and negation rules apply (`docs/guide/keywords.md`).
+Keyword recognition (Senpi): `ulw plan engineering` / `ulw-plan-engineering` in a prompt injects the `omo-ulw-plan-engineering:skill-pointer` message; the plain `ulw-plan` pointer does not fire on it. The spaced spelling is taken wherever it appears, so "ulw plan engineering tasks for docs" selects the engineering pointer (accepted; see the architecture note's limitations). The name counts as a ulw keyword for ultrawork arming exactly like `ulw-plan` does, and the same quoting, code, relay and negation rules apply (`docs/guide/keywords.md`).
 
 ## Announcement
 
@@ -41,7 +41,7 @@ node <skill-root>/scripts/engineering-profile.mjs resolve --args "<typed text>" 
 node <skill-root>/scripts/engineering-profile.mjs check-plan .omo/plans/<slug>.md [--spec .omo/specs/<slug>.md]
 ```
 
-Checks, on the native plan format: every `- [ ] N.` row under `## Todos` carries `Slice: SLICE-nnn` (unique), `Requirements:` with REQ ids, `Acceptance:` with AC ids, an `Engineering contract:` block and a `Worker skills (load_skills):` line; every REQ/AC named is defined (`- REQ-001:` / `- AC-001 (...)` / table rows) in `## Scope` or the spec; every defined REQ/AC is delivered by a todo; `## Success criteria` has a `### Traceability` table with a row per REQ. Exit 0 when `ok`, 1 otherwise, 2 on usage errors. A plain ulw-plan plan is reported as "not an engineering plan" rather than passing.
+Checks, on the native plan format: every `- [ ] N.` row under `## Todos` carries `Slice: SLICE-nnn` (unique), `Requirements:` with REQ ids, `Acceptance:` with AC ids, an `Engineering contract:` block and a `Worker skills (load_skills):` line; every REQ/AC named is defined (`- REQ-001:` / `- AC-001 (...)` / table rows) in `## Scope` or the spec; every defined REQ/AC is delivered by a todo; `## Success criteria` has a `### Traceability` table naming every REQ and every AC; with `--spec`, every `ADR-nnn` an `ADRs:` line names is defined in the spec (`- ADR-001:`, a table row or a heading). A field nested deeper than the todo's own lines (inside the `Engineering contract:` block) never counts as the todo's field. Exit 0 when `ok`, 1 otherwise, 2 on usage errors. A plain ulw-plan plan is reported as "not an engineering plan" rather than passing.
 
 ## Artifacts
 
@@ -57,7 +57,7 @@ The plan uses ulw-plan's `PLAN_SECTION_HEADERS` unchanged. Engineering content l
 
 ## Plan gate
 
-`plan-consultant` and `plan-reviewer` are spawnable when the user explicitly requested the ulw-plan workflow through either entry point (`PLAN_WORKFLOW_SKILLS = ["ulw-plan", "ulw-plan-engineering"]` in `senpi-task`), a `.omo/plans/*.md` file was touched this session, and `ulw-execute` was never invoked. The Senpi tracker records the user-request channel from the typed `/skill:ulw-plan-engineering` command, an expanded `<skill name="ulw-plan-engineering">` block, or the name in the user's own words after injected blocks and quoted / code / block-quoted / relayed / URL spans are masked. Extension-sourced input never arms it. The bootstrap path of `/ulw-execute` stays locked exactly as for `/ulw-plan`.
+`plan-consultant` and `plan-reviewer` are spawnable when the user explicitly requested the ulw-plan workflow through either entry point (`PLAN_WORKFLOW_SKILLS = ["ulw-plan", "ulw-plan-engineering"]` in `senpi-task`), a `.omo/plans/*.md` file was touched this session, and `ulw-execute` was never invoked. The Senpi tracker records the user-request channel from the typed `/skill:ulw-plan-engineering` command, an expanded `<skill name="ulw-plan-engineering">` block, or the name in the user's own words after injected `<ultrawork-mode>` / `<system-reminder>` blocks are stripped, exactly as for `ulw-plan` (no additional masking). Extension-sourced input never arms it. The bootstrap path of `/ulw-execute` stays locked exactly as for `/ulw-plan`.
 
 ## ulw-execute propagation
 

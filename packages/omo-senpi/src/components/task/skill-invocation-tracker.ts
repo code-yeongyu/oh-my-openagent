@@ -1,7 +1,6 @@
 import type { SkillInvocationState } from "@oh-my-opencode/senpi-task"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
-import { stripQuotedSpans } from "../skill-pointers/strip-quoted-regions"
 import {
   depositSessionHandoff,
   discardSessionHandoff,
@@ -15,11 +14,9 @@ import {
 // - invoked: a `read` tool result on skills/<name>/SKILL.md or an expanded `<skill name="...">`
 //   block; feeds only the forbids check (ulw-execute), never the requires check.
 // - user-requested: raw USER input requesting the skill AFTER stripping injected
-//   <ultrawork-mode>/<system-reminder> blocks and masking quoted, fenced, inline-code, block-quoted,
-//   relayed and URL spans (`stripQuotedSpans`, the same mask the skill pointers and ultrawork use), so
-//   a directive, a pasted transcript or a quoted file name that merely references ulw-plan cannot arm
-//   the gate. Two sub-channels, both user-input only: the explicit skill token (`ulw-plan`/`ulw plan`,
-//   `ulw-plan-engineering`, or an expanded skill block naming it), and an own-words request for a
+//   <ultrawork-mode>/<system-reminder> blocks, so a directive that merely references ulw-plan
+//   cannot arm the gate. Two sub-channels, both user-input only: the explicit skill token
+//   (`ulw-plan`/`ulw plan`, `ulw-plan-engineering`, or an expanded skill block naming it), and an own-words request for a
 //   plan before coding - the clause the ulw-plan SKILL.md contract promises in both editions and
 //   which previously had no implementation, denying plan-consultant/plan-reviewer to users who simply asked for a
 //   plan. Input whose `source` is "extension" is programmatically injected by an extension and is
@@ -182,7 +179,7 @@ export function createSkillInvocationTracker(pi: SenpiExtensionAPI): SkillInvoca
       record(invokedBySession, sessionId, skill)
       record(requestedBySession, sessionId, skill)
     }
-    const visible = stripQuotedSpans(stripInjectedBlocks(text))
+    const visible = stripInjectedBlocks(text)
     for (const [skill, pattern] of Object.entries(USER_REQUEST_PATTERNS)) {
       if (pattern.test(visible)) record(requestedBySession, sessionId, skill)
     }

@@ -19,7 +19,7 @@ Status: implemented (branch `feat/ulw-plan-engineering`). Scope: how the enginee
 | Codex ship | `omo-codex/plugin/scripts/sync-skills.mjs` (remaining shared skills) | no code change; `expectedSkills` in the sync test |
 | OpenCode ship | skills-loader-core over `sharedSkillsRootPath()` | no change |
 | Plan gate policy | `senpi-task/src/agents/invocation-guard.ts` | `requiresSkills` (all-of) became `requiresAnySkill` (any-of) over `PLAN_WORKFLOW_SKILLS = ["ulw-plan", "ulw-plan-engineering"]`; denials name both commands |
-| Plan gate observation | `omo-senpi/src/components/task/skill-invocation-tracker.ts` | user-request pattern for the profile; text channel now masks quoted / code / block-quote / relay / URL spans (`stripQuotedSpans`) before matching, for every plan skill |
+| Plan gate observation | `omo-senpi/src/components/task/skill-invocation-tracker.ts` | user-request pattern for the profile; the text channel is otherwise unchanged (same injected-block stripping as for `ulw-plan`, no new masking) |
 | Keyword routing | `omo-senpi/src/components/skill-pointers/{index,strip-quoted-regions}.ts` | new pointer target; `plan-engineering` joins the ulw skill-word chain list (`ULW_SKILL_WORDS`, one place); the ulw-plan pointer excludes the `... engineering` continuation |
 | Telemetry | `omo-senpi/src/components/telemetry/event-schemas.ts` + generated schemas | skill name added to `BUILTIN_SKILL_NAMES`; artifacts regenerated with `telemetry-schema-artifact.ts` |
 | Execution | `shared-skills/skills/ulw-execute/SKILL.md` | "Engineering contract propagation" section; conditional on the todo lines, no-op for existing plans |
@@ -33,7 +33,7 @@ The plan-gated agents are spawnable only after a USER request for the ulw-plan w
 - Rejected: a second gate condition set for a second workflow. There is one workflow.
 - Chosen: the guard (classification data, harness-neutral) declares the workflow's entry skills and requires any one of them; the tracker (observation) records exactly the name the user typed. The guard's deny messages lead with `ulw-plan` and list both commands as the user-driven unlock.
 
-Hardening that came with it: the tracker's text channel previously matched a plan skill name inside quotes or code; it now masks those spans the way the skill pointers and ultrawork already did. The slash command and expanded-block channels are unchanged. Negation masking (`do not use ...`) was deliberately not added to the tracker: its broad clause mask would also swallow own-words plan requests such as "don't start coding, plan it first".
+The tracker's text channel is deliberately NOT hardened in this change: `/ulw-plan` must stay behaviourally identical, and the shapes that armed it before (a bare own-words request, a backticked or double-quoted skill name, a message opening with a `[TAG]`) keep arming both plan skills; regression tests in `skill-invocation-tracker.test.ts` pin that parity. See "Known limitations" for the masking that was considered.
 
 ## Plan format mapping
 
@@ -72,6 +72,9 @@ The scaffold was not extended: adding sections would have changed `PLAN_SECTION_
 - Telemetry: `BUILTIN_SKILL_NAMES` gained a value; the generated schema artifacts and `docs/reference/senpi-telemetry.md` were regenerated with `bun packages/omo-senpi/scripts/telemetry-schema-artifact.ts`.
 
 ## Known limitations
+
+- The tracker's user-request text channel matches a plan skill name inside quotes, inline code or a message that opens with a `[TAG]` - the same behaviour `/ulw-plan` has had. Masking those spans with `stripQuotedSpans` (the mask the skill pointers and ultrawork use) was tried and reverted because it also silenced genuine requests (`run \`ulw-plan\` for this`, `[BUG] make a plan first ...`); a narrower hardening is a possible follow-up, outside this change.
+- The skill pointer for `ulw plan engineering` fires on the spaced spelling wherever it appears, so a prompt such as "ulw plan engineering tasks for docs" (meaning: plan the engineering tasks) selects the engineering pointer rather than ulw-plan's. Accepted: the pointer is conditional ("if the user is asking to run ..."), the engineering skill reads ulw-plan and plans the same work, and the alternatives (dropping the spaced form, or a noun-continuation heuristic) either break keyword consistency with `ulw loop` / `ulw research` or are not small.
 
 - Argument text reaches the skill as prose; the profile flag is parsed by the skill's script when the model runs it, not by harness code (no harness parses skill arguments today).
 - The announcement and the phase order are prompt contracts, verified by review and QA-by-read, not by a text-pinning test (repo rule).

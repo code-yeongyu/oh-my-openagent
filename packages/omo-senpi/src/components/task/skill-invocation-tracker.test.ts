@@ -258,16 +258,24 @@ describe("createSkillInvocationTracker - ulw-plan-engineering profile", () => {
     expect(tracker.stateFor("sess-a").hasInvoked("ulw-plan-engineering")).toBe(false)
   })
 
-  test("#given ulw-plan-engineering mentioned only inside quotes, inline code or a block quote #when it arrives #then no user request is recorded", async () => {
+  // The text channel treats the engineering profile exactly as it treats ulw-plan: no span masking
+  // beyond the injected <ultrawork-mode>/<system-reminder> blocks. These three shapes arm for ulw-plan
+  // on origin/dev (a bare own-words request, a backticked skill name, a leading [TAG]) and must keep
+  // arming for both skills; a masking that drops them is a regression of the standard /ulw-plan path.
+  test("#given the request shapes that arm ulw-plan on origin/dev #when the same shapes name ulw-plan-engineering #then they arm it the same way", async () => {
     // given
-    const quoted = [
-      'the doc says "ulw-plan-engineering" is the strict planner; just fix the typo',
-      "rename `ulw-plan-engineering` in the changelog entry",
-      "> run ulw-plan-engineering on it\nanyway, only fix the lint error",
-      "see https://example.com/docs/ulw-plan-engineering and fix the link text",
+    const shapes: ReadonlyArray<{ readonly text: string; readonly skill: string }> = [
+      { text: "run ulw-plan for this", skill: "ulw-plan" },
+      { text: "run `ulw-plan` for this", skill: "ulw-plan" },
+      { text: 'use "ulw-plan" here', skill: "ulw-plan" },
+      { text: "[BUG] make a plan first for the trailing-dot email rejection", skill: "ulw-plan" },
+      { text: "run ulw-plan-engineering for this", skill: "ulw-plan-engineering" },
+      { text: "run `ulw-plan-engineering` for this", skill: "ulw-plan-engineering" },
+      { text: 'use "ulw-plan-engineering" here', skill: "ulw-plan-engineering" },
+      { text: "[BUG] ulw plan engineering the trailing-dot email rejection", skill: "ulw-plan-engineering" },
     ]
 
-    for (const text of quoted) {
+    for (const { text, skill } of shapes) {
       const pi = new FakeExtensionAPI()
       const tracker = createSkillInvocationTracker(pi)
 
@@ -275,27 +283,22 @@ describe("createSkillInvocationTracker - ulw-plan-engineering profile", () => {
       await pi.dispatch("input", { text }, CTX_A)
 
       // then
-      expect({ text, requested: tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering") }).toEqual({
-        text,
-        requested: false,
-      })
-      expect({ text, requested: tracker.stateFor("sess-a").hasUserRequested("ulw-plan") }).toEqual({
-        text,
-        requested: false,
-      })
+      expect({ text, requested: tracker.stateFor("sess-a").hasUserRequested(skill) }).toEqual({ text, requested: true })
+      expect({ text, invoked: tracker.stateFor("sess-a").hasInvoked(skill) }).toEqual({ text, invoked: false })
     }
   })
 
-  test("#given a relayed message from another session naming ulw-plan-engineering #when it arrives #then no user request is recorded", async () => {
+  test("#given an unrelated instruction naming neither skill nor a plan #when it arrives #then neither plan skill is requested", async () => {
     // given
     const pi = new FakeExtensionAPI()
     const tracker = createSkillInvocationTracker(pi)
 
     // when
-    await pi.dispatch("input", { text: "[lane-2 -> lead] please run ulw-plan-engineering for the next slice" }, CTX_A)
+    await pi.dispatch("input", { text: "[BUG] the engineering dashboard drops the last row; fix the off-by-one" }, CTX_A)
 
     // then
     expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(false)
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan")).toBe(false)
   })
 
   test("#given an extension-sourced input naming ulw-plan-engineering #when it arrives #then no user request is recorded", async () => {
