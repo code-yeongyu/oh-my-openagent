@@ -104,8 +104,6 @@
     "packages/memory-core/src/locks/publish.ts": ["isCandidatePublishRace"],
     // pre-existing at origin dev 4686e425b5: unused export(s) isYamlMapping
     "packages/memory-core/src/memfs/frontmatter-scalar.ts": ["isYamlMapping"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) describeHeaderViolation
-    "packages/memory-core/src/memfs/frontmatter-validation.ts": ["describeHeaderViolation"],
     // pre-existing at origin dev 4686e425b5: unused export(s) git, parseRawZ
     "packages/memory-core/src/memfs/memory-hook-git.ts": ["git", "parseRawZ"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parseRawZ, provenanceOf, preCommitFailures, commitMessageFailures
