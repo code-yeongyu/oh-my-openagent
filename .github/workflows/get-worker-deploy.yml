@@ -15,8 +15,7 @@ concurrency:
 jobs:
   deploy:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9943.
-    runs-on: ubuntu-24.04
+    runs-on: instabox-small
     # The Sisyphus Labs account (moved 2026-10-09). The token in this environment can edit Workers scripts and
     # the omo.dev zone's routes; it has NO D1 access, so migrations are applied by a separate reviewed step.
     environment:
@@ -37,12 +36,12 @@ jobs:
       - name: Refuse to deploy over a pending D1 migration
         run: bash scripts/check-migrations-applied.sh migrations
       - name: Deploy
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 6511ce566bfe27228f536a8fb9448be5
-          workingDirectory: packages/get-worker
-          command: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 6511ce566bfe27228f536a8fb9448be5
+        run: |
+          set +x
+          bunx wrangler deploy
       - name: Smoke the live endpoints
         run: |
           set -euo pipefail
