@@ -715,6 +715,36 @@ describe("#given the start watcher of dev's platform run", () => {
     expect(Number(/--expect=(\d+)/.exec(String(watch?.["run"]))?.[1])).toBe(legs.length)
   })
 
+  // fail mode cancels and exits 1 inside the script, so the expired output and this job's own cancel step would not run.
+  test("#then it watches in fallback mode", () => {
+    const watch = (job("ci.yml", "macos-start-watchdog")["steps"] as Record<string, unknown>[]).find((step) =>
+      String(step["run"] ?? "").includes("instabox-start-watch.mjs"),
+    )
+    expect(/--on-expire=(\w+)/.exec(String(watch?.["run"]))?.[1]).toBe("fallback")
+  })
+
+  // It holds actions: write and can cancel its own run: a pull request's run and a release's own CI run (which has its
+  // own watcher in publish-platform.yml, #16657) must never start it, even when ci-mode answered instabox-macos.
+  test.each([
+    ["dev's platform run", { ...push, ref: "refs/heads/dev" }, { platform_run: true }, true],
+    ["a pull request", pullRequest(), { platform_run: true }, false],
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent"), { platform_run: true }, false],
+    [
+      "a release's own CI run (release-ci dispatch)",
+      {
+        ...push,
+        event_name: "workflow_dispatch",
+        ref: "refs/heads/release-ci/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1-1",
+      },
+      {},
+      false,
+    ],
+    ["a plain dev push", { ...push, ref: "refs/heads/dev" }, {}, false],
+  ] as const)("#then the watchdog for %s runs: %p", (_name, github, inputs, runs) => {
+    const needs = { "ci-mode": { result: "success", outputs: { macos_runner: "instabox-macos" } } }
+    expect(Boolean(evaluate(job("ci.yml", "macos-start-watchdog")["if"], { github, needs, inputs }))).toBe(runs)
+  })
+
   test("#then the shared start-watch script is the release lane's file byte for byte", () => {
     const bytes = readFileSync(new URL("../.github/scripts/instabox-start-watch.mjs", import.meta.url))
     expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe(
