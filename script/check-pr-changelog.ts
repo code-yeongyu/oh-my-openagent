@@ -35,7 +35,6 @@ function run(): number {
   if (prRaw && !/^\d+$/.test(prRaw)) throw new Error("CHANGELOG_GATE_PR must be a PR number")
   const prNumber = prRaw ? Number(prRaw) : 0
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 })
-  const head = git("rev-parse", "--verify", "--end-of-options", "HEAD^{commit}").trim()
   fetchBaseIfMissing((args) => git(...args), base)
   const resolveBaseBranch = (): string | null => {
     if (!baseRef) return null
@@ -57,6 +56,7 @@ function run(): number {
     )
   }
   const baseHead = baseBranchHead ?? git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim()
+  const [head, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ")
   const mergeBase = git("merge-base", baseHead, head).trim()
   const reverted = exactRevertOf(branch, mergeBase, head, git)
   if (reverted !== null) {
@@ -66,7 +66,6 @@ function run(): number {
     console.log("changelog-gate: package logs PASS - exact revert")
     return 0
   }
-  const [, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", head).trim().split(" ")
   // #14818: a PR that lands an open release-state PR's unchanged stamp is judged as that release PR. The facts about
   // the landed PR come from the workflow; every git fact is re-derived here, and any gap means "not a landing".
   const prHead = process.env["CHANGELOG_GATE_HEAD_SHA"] ?? ""
@@ -100,6 +99,46 @@ function run(): number {
     )
   }
   const isReleaseWorkflow = releaseTag !== null || landing?.landing === true
+  // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
+  // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
+  // publish.yml also opens the landing itself as the release PR. Once dev merges into that branch its
+  // merge base moves, but the published tag still identifies the original cut (#16661).
+  let cut = mergeBase
+  let postCutBase: string | undefined
+  if (publishedStamp !== null) {
+    const [pin, otherParent] = landingGit.parents(publishedStamp)
+    if (
+      !pin ||
+      otherParent ||
+      (prHead && prHead !== head && prHead !== prSide) ||
+      !isAncestor(pin, mergeBase) ||
+      !isAncestor(publishedStamp, prHead || head) ||
+      isAncestor(publishedStamp, mergeBase)
+    ) {
+      console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
+      return 1
+    }
+    if (landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head)) {
+      console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
+      return 1
+    }
+    cut = pin
+    postCutBase = mergeBase
+    console.log(`changelog-gate: published stamp ${releaseTag} at ${publishedStamp}, cut ${cut}`)
+  } else if (landing?.landing === true) {
+    // On a merge ref the base may have gained fragments since the landing's first parent.
+    cut = git("merge-base", baseHead, landing.stamp).trim()
+    postCutBase = prHead === prSide ? baseSide : landing.firstParent
+  } else if (
+    baseSide !== undefined &&
+    prSide !== undefined &&
+    extraParents.length === 0 &&
+    isAncestor(baseSide, baseHead)
+  ) {
+    cut = git("merge-base", baseHead, prSide).trim()
+    postCutBase = baseSide
+  }
+  // A rejected stamp needs no file inventory or manifest reads. Keep those Git processes off its failure path.
   const list = (filter: string) =>
     git("diff", "--no-renames", "--name-only", "--diff-filter=" + filter, "-z", mergeBase, head)
       .split("\0")
@@ -131,42 +170,6 @@ function run(): number {
     } catch {
       return []
     }
-  }
-  // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
-  // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
-  const mergedIntoBase =
-    baseSide !== undefined && prSide !== undefined && extraParents.length === 0 && isAncestor(baseSide, baseHead)
-  // publish.yml also opens the landing itself as the release PR. Once dev merges into that branch its
-  // merge base moves, but the published tag still identifies the original cut (#16661).
-  let cut = mergeBase
-  let postCutBase: string | undefined
-  if (publishedStamp !== null) {
-    const [pin, otherParent] = landingGit.parents(publishedStamp)
-    if (
-      !pin ||
-      otherParent ||
-      (prHead && prHead !== head && prHead !== prSide) ||
-      !isAncestor(pin, mergeBase) ||
-      !isAncestor(publishedStamp, prHead || head) ||
-      isAncestor(publishedStamp, mergeBase)
-    ) {
-      console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
-      return 1
-    }
-    if (landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head)) {
-      console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
-      return 1
-    }
-    cut = pin
-    postCutBase = mergeBase
-    console.log(`changelog-gate: published stamp ${releaseTag} at ${publishedStamp}, cut ${cut}`)
-  } else if (landing?.landing === true) {
-    // On a merge ref the base may have gained fragments since the landing's first parent.
-    cut = git("merge-base", baseHead, landing.stamp).trim()
-    postCutBase = prHead === prSide ? baseSide : landing.firstParent
-  } else if (mergedIntoBase) {
-    cut = git("merge-base", baseHead, prSide).trim()
-    postCutBase = baseSide
   }
   const baseFragments = dirNames(cut)
   const postCut = postCutBase === undefined ? [] : dirNames(postCutBase).filter((name) => !baseFragments.includes(name))
