@@ -134,8 +134,8 @@ describe("Ubuntu runner pin policy (#9928)", () => {
     ).jobs["desktop-engine"]
     if (publishPlatform === undefined) throw new Error("publish-platform.yml has no desktop-engine job")
     expect(matrixValues(publishPlatform, "runner")).toEqual([
-      "macos-15",
-      "macos-15",
+      "instabox-macos",
+      "instabox-macos",
       "ubuntu-22.04",
       "ubuntu-22.04-arm",
       "windows-latest",

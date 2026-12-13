@@ -42,7 +42,7 @@ describe("keychain helper release workflows (#11262)", () => {
     const tarball = stepAt(steps, "Upload keychain helper artifact")
     const asset = stepAt(steps, "Upload keychain helper release asset artifact")
 
-    expect(job?.["runs-on"]).toBe("macos-latest")
+    expect(job?.["runs-on"]).toBe("instabox-macos")
     // Skipped only when verified operator-built darwin artifacts replace it (#13921).
     expect(job?.if).toBe(
       "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",

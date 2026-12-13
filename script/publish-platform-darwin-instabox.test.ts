@@ -27,7 +27,14 @@ const Step = z.object({
   uses: z.string().optional(),
   with: z.record(z.string(), z.unknown()).optional(),
 })
-const Job = z.object({ "runs-on": z.string().optional(), steps: z.array(Step).default([]) })
+const Job = z.object({
+  "runs-on": z.string().optional(),
+  strategy: z
+    .object({ matrix: z.record(z.string(), z.unknown()) })
+    .partial()
+    .optional(),
+  steps: z.array(Step).default([]),
+})
 const jobs = z.object({ jobs: z.record(z.string(), Job) }).parse(load(readFileSync(workflowPath, "utf8"))).jobs
 const build = jobs.build
 if (!build) throw new Error("publish-platform.yml has no build job")
@@ -112,7 +119,37 @@ function signOnly(box: ReturnType<typeof sandbox>, shellArgs: readonly string[] 
   )
 }
 
+const HOSTED_MACOS = /^macos-/
+
+/** The darwin runner labels a job can name: a literal runs-on, or each darwin entry of a JSON include matrix. */
+function darwinRunners(name: string, job: z.infer<typeof Job>): string[] {
+  const runsOn = job["runs-on"] ?? ""
+  if (runsOn.includes("matrix.runner")) {
+    const include = JSON.stringify(job.strategy?.matrix ?? {})
+    return [...include.matchAll(/\\?"host\\?":\\?"darwin-[^"\\]+\\?",\\?"runner\\?":\\?"([^"\\]+)/g)].map(
+      (m) => m[1] ?? "",
+    )
+  }
+  if (name === "build") return ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"].map((p) => runnerFor(p, ""))
+  return [runsOn]
+}
+
 describe("publish-platform darwin build legs on InstaBox macOS (#16569)", () => {
+  test("#then every job that signs with Developer ID runs its darwin legs on instabox-macos, never a hosted macOS label", () => {
+    const signers = Object.entries(jobs).filter(([, job]) =>
+      job.steps.some((step) => (step.run ?? "").includes("macos-sign-and-notarize.sh")),
+    )
+    expect(signers.map(([name]) => name).sort()).toEqual(["build", "desktop-engine", "keychain-helper"])
+    for (const [name, job] of signers) {
+      const runners = darwinRunners(name, job)
+      expect({ name, count: runners.length > 0 }).toEqual({ name, count: true })
+      for (const runner of runners)
+        expect({ name, runner, hosted: HOSTED_MACOS.test(runner) }).toEqual({ name, runner, hosted: false })
+      const cleanup = job.steps.find((step) => (step.run ?? "").includes("macos-signing-cleanup.sh"))
+      expect({ name, cleanupAlways: (cleanup?.if ?? "").includes("always()") }).toEqual({ name, cleanupAlways: true })
+    }
+  })
+
   test.each(["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])(
     "#given %s with hosted darwin artifacts #then it builds on a fresh, unsnapshotted instabox-macos VM",
     (platform) => {
@@ -167,7 +204,7 @@ describe("publish-platform darwin build legs on InstaBox macOS (#16569)", () => 
     () => {
       const steps = build.steps
       const sign = steps.findIndex((step) => step.name === "Sign and notarize Darwin release binary")
-      const cleanup = steps.findIndex((step) => step.name === "Remove Darwin signing keychain")
+      const cleanup = steps.findIndex((step) => (step.run ?? "").includes("macos-signing-cleanup.sh"))
       expect(cleanup).toBeGreaterThan(sign)
       expect(steps[cleanup]?.if ?? "").toContain("always()")
       expect(steps[cleanup]?.if ?? "").toContain("startsWith(matrix.platform, 'darwin-')")
@@ -178,7 +215,7 @@ describe("publish-platform darwin build legs on InstaBox macOS (#16569)", () => 
       writeFileSync(join(work, "original-keychains"), "/Users/runner/Library/Keychains/login.keychain-db\n")
 
       const result = spawnSync("bash", ["-e", "-c", steps[cleanup]?.run ?? ""], {
-        cwd: box.root,
+        cwd: new URL("..", import.meta.url).pathname,
         env: box.env,
         encoding: "utf8",
       })

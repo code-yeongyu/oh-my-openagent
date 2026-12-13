@@ -71,7 +71,7 @@ jobs:
         # operator-darwin job then uploads verified desktop-engine-darwin-* artifacts under the same names.
         # Native arm64 Linux runners, so --selftest executes the arm64 build itself; 22.04 keeps the same glibc
         # floor as the x64 engine.
-        include: ${{ fromJSON(format('[{0}{1}]', inputs.operator_darwin_artifacts == '' && '{"host":"darwin-arm64","runner":"macos-15","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"macos-15","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},' || '', '{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}')) }}
+        include: ${{ fromJSON(format('[{0}{1}]', inputs.operator_darwin_artifacts == '' && '{"host":"darwin-arm64","runner":"instabox-macos","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"instabox-macos","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},' || '', '{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}')) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -259,6 +259,10 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      - name: Remove Darwin signing keychain
+        if: always() && startsWith(matrix.host, 'darwin-')
+        run: bash .github/scripts/macos-signing-cleanup.sh
+
       - name: Write job summary
         if: always()
         shell: bash
@@ -278,7 +282,8 @@ jobs:
   # GitHub release asset the desktop fetches.
   keychain-helper:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
-    runs-on: macos-latest
+    # Signs with Developer ID on a fresh InstaBox macOS VM (#16569), under the same contract as the darwin build legs.
+    runs-on: instabox-macos
     defaults:
       run:
         shell: bash
@@ -313,6 +318,10 @@ jobs:
 
       - name: Verify keychain helper signature
         run: bun script/keychain-helper-release.ts verify "$KEYCHAIN_HELPER"
+
+      - name: Remove Darwin signing keychain
+        if: always()
+        run: bash .github/scripts/macos-signing-cleanup.sh
 
       - name: Package keychain helper artifacts
         run: |
@@ -899,18 +908,7 @@ jobs:
       # deletes any signing keychain left under RUNNER_TEMP and restores the search list the script recorded (#16569).
       - name: Remove Darwin signing keychain
         if: always() && startsWith(matrix.platform, 'darwin-')
-        run: |
-          set -euo pipefail
-          for work in "${RUNNER_TEMP:?}"/macos-signing.*; do
-            [ -d "$work" ] || continue
-            if [ -s "$work/original-keychains" ]; then
-              original=()
-              while IFS= read -r line; do [ -n "$line" ] && original+=("$line"); done < "$work/original-keychains"
-              [ "${#original[@]}" -eq 0 ] || security list-keychains -d user -s "${original[@]}" || true
-            fi
-            security delete-keychain "$work/signing.keychain-db" 2>/dev/null || true
-            rm -rf "$work"
-          done
+        run: bash .github/scripts/macos-signing-cleanup.sh
 
       - name: Smoke test release binary
         if: steps.release-assets.outputs.binary_exists != 'true'
