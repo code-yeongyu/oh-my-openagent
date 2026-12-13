@@ -41,7 +41,7 @@ export default async function InstallDocsPage(): Promise<JSX.Element> {
         <section key={section.id}>
           <article
             lang="en"
-            className="docs-content"
+            className="docs-content [&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap [&_table]:wrap-anywhere [&_th]:whitespace-normal"
             dangerouslySetInnerHTML={{ __html: section.html }}
           />
         </section>

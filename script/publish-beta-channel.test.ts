@@ -128,8 +128,8 @@ describe("publish.yml beta channel (#16562)", () => {
     expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.event == 'push'")
   })
 
-  test("#then a beta stands on the dev push run that triggered it instead of dispatching another CI run", () => {
-    expect(job("pin-ci").if ?? "").toContain("inputs.channel != 'beta'")
+  test("#then a beta dispatches its own full CI run at the pin: a superseded dev push run cannot prove it (#16412)", () => {
+    expect(job("pin-ci").if ?? "").not.toContain("inputs.channel")
   })
 
   test("#then a beta never takes the Latest badge or moves master; promotion does", () => {

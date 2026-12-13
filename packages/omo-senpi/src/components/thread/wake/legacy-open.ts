@@ -3,7 +3,8 @@ import { createConnection } from "node:net"
 
 import { resolveRpcSocketTransport } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { resolveAgentHome } from "../../agent-home/resolve-agent-home"
-import { requestFrame, type RpcFrame } from "../live-surface"
+import { requestFrame } from "../live-surface-request"
+import type { RpcFrame } from "../live-surface-wire"
 import { resolveThreadSocket } from "../live-surface-paths"
 
 export type WakeOpenRequest = { readonly sessionPath: string; readonly cwd: string }
