@@ -213,6 +213,119 @@ describe("createSkillInvocationTracker - user-request channel", () => {
   })
 })
 
+describe("createSkillInvocationTracker - ulw-plan-engineering profile", () => {
+  test("#given the bare slash command rewritten to /skill:ulw-plan-engineering #when it arrives #then the profile counts as invoked and user-requested", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch("input", { text: "/skill:ulw-plan-engineering --strict add idempotent bet settlement" }, CTX_A)
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(true)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-plan-engineering")).toBe(true)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-execute")).toBe(false)
+  })
+
+  test("#given an expanded ulw-plan-engineering skill block #when it arrives #then it counts as invocation and user request", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch(
+      "input",
+      { text: '<skill name="ulw-plan-engineering" path="/x/SKILL.md">\nplanning body\n</skill>\nplan the ledger rewrite' },
+      CTX_A,
+    )
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(true)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-plan-engineering")).toBe(true)
+  })
+
+  test("#given a plain user input naming ulw-plan-engineering #when it arrives #then it is a user request but not an invocation", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch("input", { text: "run ulw plan engineering on the settlement service" }, CTX_A)
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(true)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-plan-engineering")).toBe(false)
+  })
+
+  test("#given ulw-plan-engineering mentioned only inside quotes, inline code or a block quote #when it arrives #then no user request is recorded", async () => {
+    // given
+    const quoted = [
+      'the doc says "ulw-plan-engineering" is the strict planner; just fix the typo',
+      "rename `ulw-plan-engineering` in the changelog entry",
+      "> run ulw-plan-engineering on it\nanyway, only fix the lint error",
+      "see https://example.com/docs/ulw-plan-engineering and fix the link text",
+    ]
+
+    for (const text of quoted) {
+      const pi = new FakeExtensionAPI()
+      const tracker = createSkillInvocationTracker(pi)
+
+      // when
+      await pi.dispatch("input", { text }, CTX_A)
+
+      // then
+      expect({ text, requested: tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering") }).toEqual({
+        text,
+        requested: false,
+      })
+      expect({ text, requested: tracker.stateFor("sess-a").hasUserRequested("ulw-plan") }).toEqual({
+        text,
+        requested: false,
+      })
+    }
+  })
+
+  test("#given a relayed message from another session naming ulw-plan-engineering #when it arrives #then no user request is recorded", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch("input", { text: "[lane-2 -> lead] please run ulw-plan-engineering for the next slice" }, CTX_A)
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(false)
+  })
+
+  test("#given an extension-sourced input naming ulw-plan-engineering #when it arrives #then no user request is recorded", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch("input", { text: "/skill:ulw-plan-engineering plan it", source: "extension" }, CTX_A)
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(false)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-plan-engineering")).toBe(false)
+  })
+
+  test("#given a ulw-plan-engineering request followed by a ulw-execute SKILL.md read #when queried #then both channels are visible to the guard", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+
+    // when
+    await pi.dispatch("input", { text: "/skill:ulw-plan-engineering plan the migration" }, CTX_A)
+    await pi.dispatch("tool_result", readResult("/repo/plugin/skills/ulw-execute/SKILL.md"), CTX_A)
+
+    // then
+    expect(tracker.stateFor("sess-a").hasUserRequested("ulw-plan-engineering")).toBe(true)
+    expect(tracker.stateFor("sess-a").hasInvoked("ulw-execute")).toBe(true)
+  })
+})
+
 describe("createSkillInvocationTracker - plan-artifact channel", () => {
   function toolResult(toolName: string, input: Record<string, unknown>, isError = false) {
     return { type: "tool_result", toolCallId: "c9", toolName, input, content: [], isError }

@@ -209,6 +209,8 @@ describe("omo-senpi ultrawork component", () => {
       "ultrawork",
       "ULTRAWORK",
       "ulw-plan",
+      "ulw-plan-engineering",
+      "ulw-plan-engineering.md",
       "ulw-loop",
       "ulw-research",
       "ulwultrawork",
@@ -246,6 +248,8 @@ describe("omo-senpi ultrawork component", () => {
       { text: "ulwultrawork", matchedUlw: false, matchedUltrawork: false, occurrenceCount: 0 },
       { text: "ULW ulw Ultrawork", matchedUlw: true, matchedUltrawork: true, occurrenceCount: 3 },
       { text: "ulw-plan", matchedUlw: true, matchedUltrawork: false, occurrenceCount: 1 },
+      { text: "ulw-plan-engineering", matchedUlw: true, matchedUltrawork: false, occurrenceCount: 1 },
+      { text: "ulw-plan-engineering.md", matchedUlw: false, matchedUltrawork: false, occurrenceCount: 0 },
     ] as const
 
     for (const { text, ...expected } of cases) {

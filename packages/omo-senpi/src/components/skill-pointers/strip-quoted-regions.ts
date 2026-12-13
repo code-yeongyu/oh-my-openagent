@@ -24,7 +24,10 @@ const NEGATED_INVOCATION =
 // "don't ulw this", a pasted rule list) is not a request either (#14389). Only the keyword list the prohibition
 // names is masked: "ulw or mass-ulw", "ulw, ulw-loop and ultrawork". A comma that is not part of such a list ends it,
 // so "No ulw-loop, just ulw this" and "avoid regressions, ulw the fix" still arm.
-const PROHIBITED_ITEM = String.raw`(?:mass[-\s]?)?(?:ultrawork|ulw)(?:[-_](?:loop|plan|research|execute|mass))?\b`
+// The ulw skill words a keyword may chain into (`ulw-loop`, `ulw-plan-engineering`); one list feeds both the
+// prohibition mask and `NOT_INTO_IDENTIFIER`, so a new ulw skill is added in exactly one place.
+const ULW_SKILL_WORDS = String.raw`(?:loop|plan-engineering|plan|research|execute|mass)`
+const PROHIBITED_ITEM = String.raw`(?:mass[-\s]?)?(?:ultrawork|ulw)(?:[-_]${ULW_SKILL_WORDS})?\b`
 const PROHIBITED_KEYWORD = new RegExp(
   String.raw`\b(?:avoid(?:ing)?|skip(?:ping)?|without|no|never|do\s+not|don['\u2019]t|dont)\s+(?:(?:using|use\s+of|the)\s+)?` +
     String.raw`${PROHIBITED_ITEM}(?:(?:\s*,\s*${PROHIBITED_ITEM})*\s*,?\s*(?:or|and|nor|\/)\s*${PROHIBITED_ITEM})?`,
@@ -37,9 +40,9 @@ export const NOT_AFTER_IDENTIFIER = String.raw`(?<![A-Za-z0-9][-_.]|[/\\])`
 export const NOT_BEFORE_PATH = String.raw`(?![-_.]?[A-Za-z0-9]*[/\\])`
 // The keyword or skill name must end its own word: not continue into a longer identifier or file name
 // (`ulw-plan-refactor`, `ulw-plan.md`). A chained skill word may follow if it, too, ends there
-// (`mass ulw-loop`, `ulw-mass`), so `mass-ulw-loop-runner` is still an identifier.
+// (`mass ulw-loop`, `ulw-plan-engineering`, `ulw-mass`), so `mass-ulw-loop-runner` is still an identifier.
 const SEGMENT_END = String.raw`(?![-_.]?[A-Za-z0-9])`
-export const NOT_INTO_IDENTIFIER = String.raw`(?![-_](?!(?:loop|plan|research|execute|mass)${SEGMENT_END})[A-Za-z0-9]|\.[A-Za-z0-9])`
+export const NOT_INTO_IDENTIFIER = String.raw`(?![-_](?!${ULW_SKILL_WORDS}${SEGMENT_END})[A-Za-z0-9]|\.[A-Za-z0-9])`
 
 // Preserve offsets for the ultrawork /skill: argument check. Non-whitespace masking also prevents
 // a skill name from being fabricated across removed text, such as "ulw `not a request` loop".
