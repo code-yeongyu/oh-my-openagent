@@ -3,7 +3,7 @@
 # Admission of a pinned release source (source_sha). publish.yml runs it read-only before anything is written or
 # dispatched for that source (pin-ci) and again in gate-reuse, from the dispatch commit's checkout (full history), so
 # both judge the same canonical SHA. Exits the step on refusal; on success SOURCE_SHA holds the canonical lowercase SHA.
-# env: SOURCE_SHA, LAZYCODEX_ONLY, PREPARED_RELEASE_SHA, GITHUB_SHA
+# env: SOURCE_SHA, LAZYCODEX_ONLY, RELEASE_CHANNEL, PREPARED_RELEASE_SHA, GITHUB_SHA
 admit_release_source() {
   if ! [[ "$SOURCE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
     echo "::error::A release needs source_sha: a full dev commit SHA with green CI (LazyCodex-only releases too, #16412)."
@@ -14,7 +14,11 @@ admit_release_source() {
     echo "::error::source_sha ${SOURCE_SHA} is not on dev."
     exit 1
   fi
-  if ! git merge-base --is-ancestor refs/remotes/origin/master "$SOURCE_SHA"; then
+  # A stable release fast-forwards master to its tag, so its pin must contain master. A beta or a LazyCodex-only release
+  # never pushes master (the mirror step skips both), so a stable stamp on master that has not landed on dev yet must not
+  # refuse them (#16666).
+  if [ "${RELEASE_CHANNEL:-}" != beta ] && [ "${LAZYCODEX_ONLY:-}" != true ] &&
+    ! git merge-base --is-ancestor refs/remotes/origin/master "$SOURCE_SHA"; then
     echo "::error::Pinned source ${SOURCE_SHA} does not contain origin/master; refusing a release that cannot fast-forward the mirror."
     exit 1
   fi

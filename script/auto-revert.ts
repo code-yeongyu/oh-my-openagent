@@ -77,6 +77,14 @@ function title(commit: Commit): string {
   return prTitle ?? lines[0] ?? commit.sha
 }
 
+// What a green head proves in each chain (#16412): a dev push's ci.yml run is the light set, so a revert never claims
+// tests passed at a commit where none ran.
+const GREEN_MEANS: Readonly<Record<JudgedWorkflow, string>> = {
+  "ci.yml":
+    "ci.yml's light set (Lint ratchet, typecheck, build) passed at that commit; no Linux tests ran there on dev",
+  "ci-platform.yml": "ci-platform.yml's full run (every leg, Linux tests, macOS and Windows) passed at that commit",
+}
+
 export function runAutoRevert(input: {
   readonly trigger: TriggerRun
   /** The CI workflow whose runs judge this head: ci.yml (Linux legs) or ci-platform.yml (all legs). */
@@ -123,6 +131,7 @@ export function runAutoRevert(input: {
   const context = [
     `CI on \`dev\` went red in [run ${redRun.id}](${redRun.url}) at \`${redRun.headSha.slice(0, 10)}\`.`,
     `Culprit: ${label} (\`${culprit.sha.slice(0, 10)}\`), ${verdict.reason}.`,
+    `Green here means ${GREEN_MEANS[workflow]}.`,
   ].join("\n")
   if (!git.createRevert(culprit.sha, branch)) {
     const reason = `git revert -m 1 ${culprit.sha.slice(0, 10)} does not apply cleanly on dev`

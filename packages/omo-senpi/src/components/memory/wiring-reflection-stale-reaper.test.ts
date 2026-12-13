@@ -11,6 +11,7 @@ import {
   activeRunId,
   cleanupStaleLockFixtures,
   deadPid,
+  recoveryFinished,
   settleTurn,
   staleLockFixture,
 } from "./wiring-reflection-stale-lock.test-support"
@@ -144,6 +145,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(await activeRunId(item)).not.toBe(runId)
@@ -156,12 +158,15 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await launchInterrupted(item)
     const before = item.reconciles.count
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(item.reconciles.count).toBe(before + 1)
@@ -176,10 +181,12 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await processesDied(item)
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(await activeRunId(item)).not.toBe(runId)
@@ -193,6 +200,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     await mkdir(item.paths.reflection, { recursive: true })
     await writeFile(join(item.paths.reflection, "active.lock"), '{"runId":"reflection-run-64","req', { mode: 0o600 })
     const old = new Date(Date.now() - 2 * 60 * 60_000)
@@ -200,6 +208,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(existsSync(join(item.paths.reflection, "active.lock"))).toBe(false)
@@ -238,6 +247,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await processesDied(item)
     const before = item.reconciles.count
     item.reconciles.onStart = (pass) => {
@@ -246,8 +256,10 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
     const afterThrow = await activeRunId(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(afterThrow).toBe(runId)

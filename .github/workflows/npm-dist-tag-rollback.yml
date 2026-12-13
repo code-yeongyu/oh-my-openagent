@@ -106,7 +106,7 @@ jobs:
   installer-channel:
     needs: retag
     if: needs.retag.outputs.installer_channels != '' && needs.retag.outputs.installer_channels != '[]'
-    runs-on: ubuntu-24.04
+    runs-on: instabox-small
     timeout-minutes: 10
     strategy:
       fail-fast: false
