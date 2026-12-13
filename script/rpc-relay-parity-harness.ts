@@ -2,7 +2,7 @@ import { expect } from "bun:test"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 
@@ -43,8 +43,23 @@ function openedSession(reply: Readonly<Record<string, unknown>> | undefined): st
   return data.sessionId
 }
 
-/** A fresh session on each leg, on one foreground engine. No credentials, network model or installed daemon. */
-export async function withRpcPair(check: (pair: Pair) => Promise<void>): Promise<void> {
+// The engine runs with a private HOME, which would also give bun a private runtime transpiler cache: every start
+// then re-transpiled the whole senpi bundle (about 0.3 s of each ~1 s start). The cache is keyed by source content,
+// so the engine reuses the cache this test process would use (bun's own default order) and nothing else crosses over.
+function transpilerCache(): string {
+  const { BUN_RUNTIME_TRANSPILER_CACHE_PATH: path, XDG_CACHE_HOME: xdg } = process.env
+  if (path !== undefined) return path
+  return xdg ? join(xdg, "bun", "@t@") : join(homedir(), ".bun", "install", "cache", "@t@")
+}
+
+export type RpcPair = { readonly ready: Promise<Pair>; readonly close: () => Promise<void> }
+
+/**
+ * A fresh session on each leg, on one foreground engine. No credentials, network model or installed daemon.
+ * The engine is spawned before this returns, and close() kills it first, so close() also ends a startup still in
+ * flight (a timed-out beforeAll) and every exit path tears down the engine, relay, service and private home.
+ */
+export function startRpcPair(): RpcPair {
   const home = mkdtempSync(join(tmpdir(), "rp-"))
   const socket = join(home, "h.sock")
   const stateDir = join(home, "d")
@@ -63,25 +78,35 @@ export async function withRpcPair(check: (pair: Pair) => Promise<void>): Promise
         SENPI_CODING_AGENT_DIR: home,
         PI_CODING_AGENT_DIR: home,
         OMO_CODING_AGENT_DIR: home,
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: transpilerCache(),
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
   )
   const exited = once(child, "close", { signal: AbortSignal.timeout(120_000) })
-  const ready = Promise.withResolvers<void>()
+  const listening = Promise.withResolvers<void>()
   const streams = [child.stdout, child.stderr].map((input) => createInterface({ input }))
   for (const stream of streams)
     stream.on("line", (line: string) => {
-      if (line.includes("listening on")) ready.resolve()
+      if (line.includes("listening on")) listening.resolve()
     })
-  const deadline = setTimeout(() => ready.reject(new Error("parity engine did not listen")), WAIT_MS)
+  const deadline = setTimeout(() => listening.reject(new Error("parity engine did not listen")), WAIT_MS)
   let local: CarrierHostConnection | undefined
   let delegated: CarrierHostConnection | undefined
   let relay: FakeRelay | undefined
   let service: DeviceService | undefined
-  try {
+  const release = async () => {
+    service?.close()
+    try {
+      await relay?.stop()
+    } finally {
+      local?.close()
+      delegated?.close()
+    }
+  }
+  const start = async (): Promise<Pair> => {
     await Promise.race([
-      ready.promise,
+      listening.promise,
       exited.then(([code, signal]) => {
         throw new Error(`parity engine exited: ${code ?? signal}`)
       }),
@@ -115,13 +140,17 @@ export async function withRpcPair(check: (pair: Pair) => Promise<void>): Promise
     })
     const client = await connectDeviceService({ stateDir, version: "1.0.0" })
     service = client
+    // Each leg opens its own session; the engine warms up on the first open, so both open at once.
     const open = { type: "open_session", cwd: home }
-    const sessionId = openedSession(await direct.request(open))
-    const there = await client.endpointCommand(DEVICE_B.id, open, { locate: true, waitMs: WAIT_MS })
+    const [opened, there] = await Promise.all([
+      direct.request(open),
+      client.endpointCommand(DEVICE_B.id, open, { locate: true, waitMs: WAIT_MS }),
+    ])
+    const sessionId = openedSession(opened)
     const peerSession = openedSession(there.response)
     const key = there.located?.key
     if (!key) throw new Error("relay did not locate its fixture session")
-    await check(async (record) => {
+    return async (record) => {
       const here = await direct.request({ ...record, sessionId })
       const there = await client.sessionCommand(DEVICE_B.id, key, record, { waitMs: WAIT_MS })
       expect(there.outcome.state).toBe("engine_applied")
@@ -130,18 +159,18 @@ export async function withRpcPair(check: (pair: Pair) => Promise<void>): Promise
       const result = outcome(here as JsonObject, sessionId)
       expect(outcome(there.response, peerSession)).toEqual(result)
       return result
-    })
-  } finally {
+    }
+  }
+  const ready = start().finally(() => clearTimeout(deadline))
+  const close = async () => {
     clearTimeout(deadline)
-    service?.close()
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
+      process.kill(-child.pid, "SIGKILL")
     try {
-      await relay?.stop()
+      await ready.catch(() => undefined)
+      await release()
     } finally {
-      local?.close()
-      delegated?.close()
       for (const stream of streams) stream.close()
-      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
-        process.kill(-child.pid, "SIGKILL")
       try {
         await exited
       } finally {
@@ -149,4 +178,5 @@ export async function withRpcPair(check: (pair: Pair) => Promise<void>): Promise
       }
     }
   }
+  return { ready, close }
 }
