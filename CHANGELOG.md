@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.110] - 2026-12-13
+
+**The isolated task QA driver exercises children again instead of quitting before they start.** `task-e2e.mjs` parents now hold their turn through an `eval` cell (senpi runs bash only inside eval, so the old top-level `bash` holds were refused at once and every child was cut off mid-start), the main flow waits for its background child before print mode exits, and the quit->resume lanes pin in-process children and revive finished witnesses by messaging them. Isolated, the driver goes from 7/26 to 25/26 checks. ([#16645](https://github.com/code-yeongyu/oh-my-openagent/pull/16645), part of [#8975](https://github.com/code-yeongyu/oh-my-openagent/issues/8975))
+
+**Internal: the thread client's socket surface is split into smaller modules.** No behaviour change; `live-surface.ts` keeps every export it had. ([#16618](https://github.com/code-yeongyu/oh-my-openagent/pull/16618), fixes [#10944](https://github.com/code-yeongyu/oh-my-openagent/issues/10944))
+
+### Changed
+
+- Connector units are no longer part of omo ([#16653](https://github.com/code-yeongyu/oh-my-openagent/pull/16653)): the Dori connector registration that #16611 added to `device-service-core` moves to the Dori extension. Nothing in omo used it.
+- MCP env grants store: the code comment on the lock's owner-token step now states the residual window (a whole-process freeze of at least the 30 s stale bound between the lock's creation and the token write) and why it is accepted, instead of pointing at a closed issue. Comment-only; no behavior change. ([#16641](https://github.com/code-yeongyu/oh-my-openagent/pull/16641))
+- The facts batch selector's prefix-closure note now states the current rule: holding a conversation's newer entries behind an older one keeps snapshot order, and moving the consumed watermark past an older range loses nothing. No behavior change; the facts child's `terminate` path is now tested through the real in-process runner ([#16615](https://github.com/code-yeongyu/oh-my-openagent/pull/16615))
+- The config schemas at `https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` now describe the last release instead of the tip of `dev`: only the release writes them, so pull requests no longer regenerate them. Existing `"$schema"` lines keep working unchanged. ([#16257](https://github.com/code-yeongyu/oh-my-openagent/pull/16257))
+
+### Fixed
+
+- Every release is now pinned and proven by a completed full CI run at its exact commit, LazyCodex-only releases and automatic betas included: a beta no longer fails because its commit's platform run was superseded by a newer dev commit, and no release proves its platforms through another commit's dev push run. ([#16640](https://github.com/code-yeongyu/oh-my-openagent/pull/16640), [#16637](https://github.com/code-yeongyu/oh-my-openagent/issues/16637), [#16412](https://github.com/code-yeongyu/oh-my-openagent/issues/16412))
+- A release no longer stops because its gate gave up on CI that was still running: the gate now waits as long as recent full CI runs actually take (p90 plus half again, 90 to 240 minutes) instead of about 31 minutes, and when it does give up it names the CI runs and jobs it was still waiting for. ([#16628](https://github.com/code-yeongyu/oh-my-openagent/pull/16628), [#16603](https://github.com/code-yeongyu/oh-my-openagent/issues/16603))
+- The Codex installer no longer writes the deprecated `[features].multi_agent` key and removes it when present, so Codex stops warning on every start; sub-agents stay on because Codex enables them by default ([#16432](https://github.com/code-yeongyu/oh-my-openagent/pull/16432), fixes #16429).
+- macOS: `omo remote bootstrap` no longer fails cold wake with `service_restart: Bootstrap failed: 5: Input/output error` when OmO Desktop reinstalls the device service during the restart. omo waits for launchd to unload the job and never bootstraps over a job another writer loaded. When that reinstall drops the cold-wake entry, omo now prints a notice to run the command again instead of a launchd error or a false success. ([#16264](https://github.com/code-yeongyu/oh-my-openagent/pull/16264))
+- A turn no longer waits about two seconds at its end on memory reflection recovery: the identity-wide recovery pass now runs beside the turn, once per session, outlives later turns, and is cancelled only when the session is rebound or shut down ([#14782](https://github.com/code-yeongyu/oh-my-openagent/pull/14782), fixes #12355).
+- On senpi, `agents.<name>.prompt_append` in `omo.json` now reaches the agent's instructions (with `file://` values resolved from the project directory, `~/.omo` or `~/.senpi`), matching the OpenCode edition; an unresolvable value is reported as a config diagnostic and shown by `omo doctor` instead of being silently ignored. A `file://` path that, after following symlinks, lands outside those directories is rejected the same way. Thanks @itokun99 ([#9560](https://github.com/code-yeongyu/oh-my-openagent/pull/9560)).
+
+### Added
+
+- A local install from a checkout now warns, in one line naming `bun run build:senpi-plugin`, when the plugin build predates a later commit that changed a plugin build input and the checkout does not carry that commit's build: while the bundles are tracked, a pull that brings the regenerated bundles stays silent. The in-tree plugin build records the commit it was made from in the ignored `plugin/.build-stamp`; the launcher reads the checkout's commit from `.git` without spawning a process and compares only when it moved. It never blocks the start, and a packed or published install is unaffected. Uncommitted edits are not compared. ([#16266](https://github.com/code-yeongyu/oh-my-openagent/pull/16266))
+
 ## [5.1.108] - 2026-12-12
 
 **A bug report no longer sends your install or session identifiers after you turn telemetry off.** `/bug`, `/feedback` and the desktop's report read your telemetry setting again when you press Send, not only when the report was prepared, so turning telemetry off in between leaves both identifiers out; the rest of the report is still sent. The session identifier is also hashed with the salt of the agent directory the caller was given, instead of the process default. ([#11658](https://github.com/code-yeongyu/oh-my-openagent/pull/11658), fixes [#11638](https://github.com/code-yeongyu/oh-my-openagent/issues/11638))
