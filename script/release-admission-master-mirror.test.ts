@@ -109,7 +109,8 @@ function masterAheadOfDev(helper?: string) {
     })
     return { status: result.status ?? -1, text: `${result.stdout}${result.stderr}` }
   }
-  return { pin, stamp, run }
+  const tag = (name: string, sha: string) => git(work, ["tag", "-f", name, sha])
+  return { pin, stamp, run, tag }
 }
 
 function admit(history: ReturnType<typeof masterAheadOfDev>, extra: Record<string, string>) {
@@ -165,8 +166,48 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
       })
 
       expect(result.status).not.toBe(0)
-      expect(result.text).toContain("does not contain origin/master")
+      expect(result.text).toContain("the admission helper its tagged child runs predates #16666")
       expect(result.text).not.toContain("requires the prepared source on dev")
+    })
+
+    test("#given a LazyCodex-only release whose pin carries a helper from before #16666 #when the parent checks the child's admission #then it refuses and names master", () => {
+      const history = masterAheadOfDev(preFixAdmission)
+
+      const result = history.run(step("prepare-release-state", "child_admission").run ?? "", {
+        PIN: history.pin,
+        STAMP: history.pin,
+        LAZYCODEX_ONLY: "true",
+        RELEASE_CHANNEL: "stable",
+      })
+
+      expect(result.status).not.toBe(0)
+      expect(result.text).toContain("the admission helper its tagged child runs predates #16666")
+      expect(result.text).not.toContain("predates #16640")
+    })
+
+    test("#given a beta admitted while master is ahead #when it is promoted #then the promotion is refused before npm, the installer or the badge move", () => {
+      const history = masterAheadOfDev()
+      expect(admit(history, { RELEASE_CHANNEL: "beta" }).status).toBe(0)
+      history.tag("v9.9.9", history.stamp)
+
+      const result = history.run(step("promote", "master-ff").run ?? "", { VERSION: "9.9.9" })
+
+      expect(result.status).not.toBe(0)
+      expect(result.text).toContain(
+        "does not contain origin/master, so its promotion could not fast-forward the master mirror",
+      )
+      const ids = (jobs["promote"]?.steps ?? []).map((candidate) => candidate.id ?? "")
+      expect(ids.indexOf("master-ff")).toBeGreaterThanOrEqual(0)
+      expect(ids.indexOf("master-ff")).toBeLessThan(ids.indexOf("move"))
+    })
+
+    test("#given a beta whose tag contains master #when it is promoted #then the check passes", () => {
+      const history = masterAheadOfDev()
+      history.tag("v9.9.8", "refs/remotes/origin/master")
+
+      const result = history.run(step("promote", "master-ff").run ?? "", { VERSION: "9.9.8" })
+
+      expect(result.status, result.text).toBe(0)
     })
 
     test("#then every admission call passes the release channel to the helper", () => {

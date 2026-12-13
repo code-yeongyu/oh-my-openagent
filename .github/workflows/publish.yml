@@ -3488,6 +3488,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -3504,6 +3506,26 @@ jobs:
             echo "::error::promote_version cannot run with dry_run=true; nothing was moved."
             exit 1
           fi
+
+      # promote-finish fast-forwards master to the promoted tag. A beta may be cut while a stable release's stamp is on
+      # master but not yet on dev (#16666), so its tag need not contain master; refuse here, before npm, the installer
+      # channel or the Latest badge move, instead of failing at the push after the badge was set.
+      - name: Refuse a promotion that cannot fast-forward master
+        id: master-ff
+        env:
+          VERSION: ${{ inputs.promote_version }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin "+refs/heads/master:refs/remotes/origin/master"
+          if ! tag="$(git rev-parse --verify --quiet "refs/tags/v${VERSION}^{commit}")"; then
+            echo "::error::Tag v${VERSION} does not exist; nothing was moved."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor refs/remotes/origin/master "$tag"; then
+            echo "::error::v${VERSION} (${tag}) does not contain origin/master, so its promotion could not fast-forward the master mirror. Nothing was moved: npm latest, the installer channel and the Latest badge are unchanged. Land the pending stable release-state PR, then cut a new beta from a dev commit that contains it."
+            exit 1
+          fi
+          echo "v${VERSION} contains origin/master; promotion can fast-forward the mirror."
 
       - name: Move latest to the beta and read it back
         id: move
