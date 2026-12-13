@@ -81,6 +81,7 @@ export async function executeLspDiagnostics(
         totalDiagnostics: output.totalDiagnostics,
         truncated: false,
         fileFailures: [...output.fileFailures],
+        ...(output.unconfirmedFiles.length ? { unconfirmedFiles: output.unconfirmedFiles } : {}),
       }
       return text(output.output, details)
     }

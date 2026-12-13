@@ -133,6 +133,11 @@ export type LspDiagnosticsDetails = {
 	readonly errorKind?: "freshness_timeout" | "missing_dependency" | "no_files" | "invalid_path";
 	/** The server did not republish for the current edit; `diagnostics` are its last publish for an earlier state (#9271). */
 	readonly unconfirmed?: string;
+	readonly unconfirmedFiles?: readonly {
+		readonly file: string;
+		readonly kind: "not_republished";
+		readonly message: string;
+	}[];
 	readonly fileFailures?: readonly { readonly file: string; readonly error: string }[];
 };
 
