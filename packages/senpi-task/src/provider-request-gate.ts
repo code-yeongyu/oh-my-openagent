@@ -90,6 +90,39 @@ export function refuseCompactionWhenEngineCannotEnforce(
   return allowed === undefined || engineRefuses() ? undefined : { cancel: true }
 }
 
+/**
+ * A process launch under `task.allowedProviders` (omo#10378, LEAD read of #16403 F2): its model must be on the list. The
+ * planner already refuses an unlisted model at spawn, but a respawn or a record replayed after the list narrowed reaches
+ * the launch directly, and a child without the omo extension has no gate of its own to catch the first request.
+ */
+export function refuseLaunchOutsideAllowedProviders(
+  model: string | undefined,
+  allowed: readonly string[] | undefined,
+): void {
+  if (allowed === undefined || model === undefined || model.length === 0) return
+  if (disallowedProvider(model, allowed) === undefined) return
+  const refusal = new ProviderRequestRefusal(allowedProvidersRefusal(model, allowed))
+  throw new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
+}
+
+/** A DAG-owned child on the per-child runner loads no omo extension, so nothing gates its provider requests. */
+class DagChildUngated extends Error {
+  constructor() {
+    super(
+      "task.allowedProviders is set in omo.json, and this DAG node would run as its own process without the omo " +
+        "extension, so nothing could hold its provider requests to the list. It is refused; run it on the task host " +
+        '(task.process_runner: "host") or remove task.allowedProviders.',
+    )
+    this.name = "DagChildUngated"
+  }
+}
+
+export function refuseUngatedDagChild(dagOwned: boolean, allowed: readonly string[] | undefined): void {
+  if (allowed === undefined || !dagOwned) return
+  const refusal = new DagChildUngated()
+  throw new RunnerError({ kind: "model_unavailable", message: refusal.message, cause: refusal })
+}
+
 function abortTurn(eventCtx: unknown): void {
   const abort = isRecord(eventCtx) ? eventCtx.abort : undefined
   if (typeof abort === "function") Reflect.apply(abort, eventCtx, ["system"])

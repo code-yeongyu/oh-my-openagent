@@ -101,3 +101,63 @@ describe("process runner on an engine that refuses a provider request", () => {
     },
   )
 })
+
+// LEAD read of #16403 (F2): a launch whose model sits outside task.allowedProviders is refused at the launch, not left to
+// the child's own gate, which a child without the omo extension does not have.
+describe("process runner launch under task.allowedProviders", () => {
+  const unlisted = "opengateway/deepseek/deepseek-v4-pro"
+  const modelLaunches: readonly {
+    readonly path: string
+    readonly start: (build: RunnerBuildContext, model: string) => Promise<unknown>
+  }[] = [
+    {
+      path: "respawned",
+      start: (build, model) => buildRespawnRunner(build).start(rpcSpec({ parent_session_id: "parent", model })),
+    },
+    {
+      path: "spawned fresh",
+      start: (build, model) =>
+        DEFAULT_RUNNER_FACTORIES.process(build).start({
+          taskId: "st_characterize",
+          cwd: "/project",
+          stateDir: "/state/children/st_characterize",
+          prompt: "characterize",
+          depth: 1,
+          parentSessionId: "parent",
+          rootSessionId: "parent",
+          model,
+        }),
+    },
+  ]
+
+  test.each(modelLaunches)(
+    "#given a model outside the list #when a process child is $path #then it is refused before anything spawns",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext({ allowedProviders: () => ["opencodex"], engineRefusesProviderRequests: () => true })
+
+      // when
+      const error = await start(build, unlisted).catch((caught: unknown) => caught)
+
+      // then
+      expect(refusalCause(error)).toBe("ProviderRequestRefusedError")
+      expect(seen).toEqual([])
+    },
+  )
+
+  test.each(modelLaunches)(
+    "#given a model on the list #when a process child is $path #then it reaches the spawn",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext({ allowedProviders: () => ["opencodex"], engineRefusesProviderRequests: () => true })
+
+      // when
+      await expect(start(build, "opencodex/gpt-6")).rejects.toThrow("stop before spawning")
+
+      // then
+      expect(seen.map((spec: RpcRunnerSpec) => spec.model)).toEqual(["opencodex/gpt-6"])
+    },
+  )
+})

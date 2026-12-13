@@ -85,6 +85,27 @@ describe("the task component's engine wiring", () => {
     for (const context of contexts) expect(context.allowedProviders?.()).toEqual(["opencodex"])
   })
 
+  // LEAD read of #16403 (F3): a malformed list saved mid-session is rejected as a reload, but that must never leave the
+  // session less restricted than a fresh load of the same file, which allows nothing.
+  test.each([
+    ["a malformed list over no list", undefined],
+    ["a malformed list over a list", ["opencodex"]],
+  ] as const)(
+    "#given %s #when the next child launch reads the list #then it allows nothing",
+    async (_label, before) => {
+      // given
+      const cwd = project(before === undefined ? {} : { task: { allowedProviders: before } })
+      const { contexts } = await registered(cwd)
+      expect(contexts[0]?.allowedProviders?.()).toEqual(before)
+
+      // when - saved as a string, not a list
+      writeFileSync(join(cwd, ".omo", "omo.json"), `${JSON.stringify({ task: { allowedProviders: "opencodex" } })}\n`)
+
+      // then
+      for (const context of contexts) expect(context.allowedProviders?.()).toEqual([])
+    },
+  )
+
   // #9560: a file:// prompt_append is resolved by the component, not read from omo.json by the engine, so it reaches a
   // child only if the component hands the resolved appends to its engine.
   test("#given a file:// prompt_append for an agent #when the task tool spawns that agent #then the child's instructions end with the file's text", async () => {

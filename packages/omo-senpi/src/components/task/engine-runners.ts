@@ -9,6 +9,7 @@ import {
   createRpcManagedRunner,
   parseExtensionEntries,
   refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
   selectPackageExtensionPaths,
   withoutExcludedFallbacks,
   withoutExcludedSelectors,
@@ -197,6 +198,7 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
 async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext): Promise<RpcRunnerSpec> {
   const allowed = build.allowedProviders?.()
   await refuseChildWhenEngineCannotEnforce(allowed, build.engineRefusesProviderRequests)
+  refuseLaunchOutsideAllowedProviders(spec.model, allowed)
   const filtered =
     spec.fallbackModels === undefined
       ? spec
@@ -244,6 +246,7 @@ export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunne
   }
   const perChild = new RpcProcessRunner({
     inheritedExtensions,
+    ...(build.allowedProviders === undefined ? {} : { allowedProviders: build.allowedProviders }),
     ...modelAdmission,
     ...parentLink,
     ...(build.onHostWarning === undefined ? {} : { onWarning: build.onHostWarning }),

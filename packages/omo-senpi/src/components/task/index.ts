@@ -29,7 +29,7 @@ import { createLateSendOutcomeDeliverer } from "./late-send-outcome"
 import { CATEGORY_UNAVAILABLE_MESSAGE_TYPE } from "./category-unavailable-warning"
 import { registerTaskCommands } from "./commands"
 import { registerDagCommands } from "./dag-commands"
-import { createLiveConfigProvider } from "./live-config-provider"
+import { createLiveConfigProvider, stricterAllowedProviders } from "./live-config-provider"
 import { createDagReloadSource } from "./dag-reload-source"
 import { createDagRuntime, type DagRuntime } from "./dag-runtime"
 import { registerDagTool } from "./register-workflow-tool"
@@ -99,6 +99,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
         initialResult: loaded,
         logger: ctx.logger,
         cacheTtlMs: 0,
+        onRejectedReload: stricterAllowedProviders,
       })
       // Before every gate below: a DAG child, a team member and a session with the task engine off are task
       // children all the same, and task.allowedProviders holds each of their provider requests (omo#10378).

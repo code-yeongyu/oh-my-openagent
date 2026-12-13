@@ -87,7 +87,7 @@ export function resolveChildSessionDir(stateDir: string, taskId: string): string
  * the parent-only question tools, then ONLY the threaded `-e` extensions, then the
  * threaded `--model` so the separate process resolves the requested provider/modelId.
  */
-function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
+export function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
   if (basename(dirname(spec.state_dir)) !== "children" || basename(spec.state_dir) !== spec.task_id) return false
   const stateDir = dirname(dirname(spec.state_dir))
   const record = JSON.parse(readFileSync(join(stateDir, "tasks", `${spec.task_id}.json`), "utf8")) as unknown

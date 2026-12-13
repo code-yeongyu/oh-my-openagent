@@ -177,6 +177,7 @@ export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/ex
 export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
 export {
   refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
   refuseCompactionWhenEngineCannotEnforce,
   refuseUnlistedProviderRequest,
   type EngineRefusalProbe,
