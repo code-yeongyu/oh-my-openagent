@@ -370,6 +370,8 @@ describe("publish.yml child path release tag", () => {
         "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
         "inputs.operator_darwin_artifacts": "",
         "inputs.operator_darwin_manifest_sha256": "",
+        "inputs.lazycodex_only": false,
+        "inputs.emergency_prs": "",
         "needs.verify-exact-pinned-stamp.result": verify,
       }
       for (const job of Object.values(workflow.jobs))
@@ -379,17 +381,29 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
-  test("#given a child without a source #when verify-exact-pinned-stamp is skipped #then the tag job still runs", () => {
-    const values: Record<string, string | boolean> = {
-      "github.repository": "code-yeongyu/oh-my-openagent",
-      "inputs.source_sha": "",
-      "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
-      "needs.verify-exact-pinned-stamp.result": "skipped",
-    }
-    for (const name of workflow.jobs[TAG_JOB]?.if?.match(/needs\.[\w-]+\.result/g) ?? [])
-      if (!(name in values)) values[name] = "success"
-    expect(runsWhen(TAG_JOB, values)).toBe(true)
-  })
+  test.each([
+    [
+      "a LazyCodex-only child (pinned, nothing stamped)",
+      { "inputs.lazycodex_only": true, "inputs.emergency_prs": "" },
+      true,
+    ],
+    ["an emergency child", { "inputs.lazycodex_only": false, "inputs.emergency_prs": "15700" }, true],
+    ["an omo child", { "inputs.lazycodex_only": false, "inputs.emergency_prs": "" }, false],
+  ] as const)(
+    "#given %s whose verify-exact-pinned-stamp is skipped #then the tag job runs: %s",
+    (_name, kind, runs) => {
+      const values: Record<string, string | boolean> = {
+        "github.repository": "code-yeongyu/oh-my-openagent",
+        "inputs.source_sha": "0123456789abcdef0123456789abcdef01234567",
+        "inputs.prepared_release_sha": "0123456789abcdef0123456789abcdef01234567",
+        ...kind,
+        "needs.verify-exact-pinned-stamp.result": "skipped",
+      }
+      for (const name of workflow.jobs[TAG_JOB]?.if?.match(/needs\.[\w-]+\.result/g) ?? [])
+        if (!(name in values)) values[name] = "success"
+      expect(runsWhen(TAG_JOB, values)).toBe(runs)
+    },
+  )
 
   test.each(Object.keys(PRE_TAG_WRITERS))(
     "#given the pre-tag writer %s #then its guard keeps every write off the child run",

@@ -257,7 +257,8 @@ describe("CI fast-path workflow wiring", () => {
       expect(guard?.["if"]).toBe("always()")
       const env = guard?.["env"]
       if (!isRecord(env)) throw new Error(`${group} status guard must receive step outcomes`)
-      expect(env["TEST_OUTCOMES"]).toContain("${{ steps.coverage.outcome || 'missing' }}")
+      // The coverage step's outcome is judged wherever the tests run (a light dev push runs none, #16412).
+      expect(env["TEST_OUTCOMES"]).toContain("steps.coverage.outcome || 'missing'")
     }
 
     const save = jobs["save-shard-timings"]
