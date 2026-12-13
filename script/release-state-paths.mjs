@@ -87,7 +87,7 @@ const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 2
 // Every `<commit>:<path>` blob a check reads, in one `git cat-file --batch`: a `git show` per manifest made the spawn
 // count grow with the release inventory, and on a loaded Windows runner each git start costs hundreds of milliseconds
 // (#16336). A missing path is absent from the map; any other non-blob is an error.
-function readBlobs(specs) {
+export function readBlobs(specs) {
   const unique = [...new Set(specs)]
   const out = execFileSync("git", ["cat-file", "--batch"], {
     input: unique.map((spec) => `${spec}\n`).join(""),
