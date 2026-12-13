@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext, ComponentLogger } from "../../extension/types"
+import { renderDiagnosticsResult } from "./adapter/renderers-diagnostics"
 import { createLspComponent } from "./index"
 
 const EXPECTED_TOOL_NAMES = [
@@ -47,3 +48,30 @@ describe("omo-senpi lsp TUI renderers", () => {
     }
   })
 })
+
+for (const mode of ["file", "directory"] as const) {
+  it(`warns about an unconfirmed empty ${mode} result in both views`, () => {
+    const message = "Earlier diagnostics for a.ts may not reflect this edit."
+    const details = {
+      mode,
+      filePath: mode === "file" ? "a.ts" : ".",
+      severity: "all" as const,
+      diagnostics: [],
+      totalDiagnostics: 0,
+      truncated: false,
+      ...(mode === "file"
+        ? { unconfirmed: message }
+        : { unconfirmedFiles: [{ file: "a.ts", kind: "not_republished" as const, message }] }),
+    }
+    for (const expanded of [false, true]) {
+      const result = renderDiagnosticsResult(
+        { details, content: [{ type: "text", text: message }] },
+        { expanded },
+        { fg: (color, text) => `${color} ${text}` },
+      )
+      expect(result.text).toContain("warning")
+      expect(result.text).not.toContain("success")
+      if (expanded) expect(result.text).toContain(message)
+    }
+  })
+}
