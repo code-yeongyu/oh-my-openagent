@@ -12,6 +12,7 @@ html {
   text-size-adjust: 100%;
   scroll-behavior: smooth;
   scroll-padding-top: 80px;
+  scrollbar-color: var(--ink-soft) var(--bg);
 }
 
 body {
@@ -86,7 +87,7 @@ pre kbd {
 }
 
 .skip:focus {
-  top: var(--space-4);
+  top: 80px;
 }
 
 .tabular {
@@ -103,7 +104,11 @@ main:focus {
 .caption a {
   color: var(--ink);
   text-underline-offset: 3px;
-  text-decoration-color: var(--line-strong);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ink-soft);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .caption a:hover {
   text-decoration-color: currentColor;
