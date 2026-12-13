@@ -73,7 +73,7 @@ export function isGrantedProjectMemoryRead(
     // A note that does not exist yet stays readable (the read reports it missing). A dot-free opener is
     // faithful through realpath alone; anything carrying `..` is walked segment by segment, because
     // realpath collapses it before the kernel resolves a link first.
-    if (!input.split(paths.sep).includes("..")) {
+    if (!windows && !input.split(paths.sep).includes("..")) {
       try {
         return canonicalPath(input)
       } catch (error) {

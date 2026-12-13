@@ -106,7 +106,9 @@ export function registerMemoryGuard(
       // under-block such an extension, never deny a built-in's legitimate read.
       const name = normalizeToolName(event.toolName)
       const target =
-        name === operation || name === "apply_patch"
+        name === operation ||
+        name === "apply_patch" ||
+        (process.platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(rawPath))
           ? resolve(cwd, rawPath)
           : isAbsolute(rawPath)
             ? rawPath
@@ -345,7 +347,10 @@ function classifyTarget(
   const lexical = resolve(cwd, rawPath)
   // The raw sequence is what the opener walks; `resolve` has already collapsed any `..` after a link.
   const rawAbsolute = isAbsolute(rawPath) ? rawPath : `${cwd}${sep}${rawPath}`
-  const canonical = canonicalizeThroughLinks(withoutNoopSegments(rawAbsolute))
+  const canonical = canonicalizeThroughLinks(process.platform === "win32" ? lexical : withoutNoopSegments(rawAbsolute))
+  // Ordinary Windows openers normalize before lookup. A missing leaf beneath a verified
+  // directory already has a canonical destination; any remaining lookup error is not an allow.
+  if (process.platform === "win32" && canonical === undefined) return { kind: "inside" }
   // An unresolved traversal within a memory area is not provably ours.
   if (
     canonical === undefined &&

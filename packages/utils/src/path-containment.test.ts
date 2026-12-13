@@ -220,6 +220,12 @@ describe("resolveSegmentwise resolves in the order open(2) does", () => {
       expect(resolveSegmentwise(`${repo}\\missing\\..\\note.md`, { platform: "win32", realpath, lstat })).toBe(note)
     })
 
+    test("a dot-dot in the existing prefix does not invalidate a plain missing suffix", () => {
+      expect(resolveSegmentwise(`${repo}/..\\repo/new/note.md`, { platform: "win32", realpath, lstat })).toBe(
+        "C:\\repo\\new\\note.md",
+      )
+    })
+
     test("keeps a plain missing remainder", () => {
       expect(resolveSegmentwise(`${repo}/new/note.md`, { platform: "win32", realpath, lstat })).toBe(
         "C:\\repo\\new\\note.md",

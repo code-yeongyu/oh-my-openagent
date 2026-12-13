@@ -147,9 +147,25 @@ function isEntry(input: string, lstat: (path: string) => unknown): boolean {
   }
 }
 
-/** The target's segments after its root, split on both Windows separator spellings. */
-function rawWindowsSegments(target: string): string[] {
-  return target.slice(win32.parse(target).root.length).split(/[\\/]/)
+/** A missing note may have a plain missing suffix, not a traversal through an unverified directory. */
+function checkWindowsMissingSuffix(
+  target: string,
+  realpath: (path: string) => string,
+  lstat: (path: string) => { isDirectory(): boolean },
+): void {
+  const root = win32.parse(target).root
+  let prefix = win32.resolve(root || ".")
+  for (const segment of target.slice(root.length).split(/[\\/]/)) {
+    if (segment === "" || segment === "." || segment === "..") {
+      try {
+        if (!lstat(realpath(prefix)).isDirectory()) throw notDirectory(target)
+      } catch (error) {
+        if ((error as { code?: unknown }).code === "ENOENT") throw unresolvable(target)
+        throw error
+      }
+    }
+    prefix = win32.resolve(prefix, segment)
+  }
 }
 
 function resolveWindowsLexical(
@@ -158,6 +174,8 @@ function resolveWindowsLexical(
   lstat: (path: string) => { isDirectory(): boolean },
   allowMissing: boolean | undefined,
 ): string {
+  // Device namespaces do not have the ordinary DOS path normalization contract.
+  if (/^[\\/]{2}[?.][\\/]/.test(target)) throw pathError("EINVAL", "unsupported Windows device path")
   const lexical = win32.resolve(target)
   const root = win32.parse(lexical).root
   const missing: string[] = []
@@ -182,11 +200,7 @@ function resolveWindowsLexical(
     }
     if (!lstat(ancestor).isDirectory()) throw notDirectory(ancestor)
     if (allowMissing === false) throw unresolvable(target)
-    // win32.resolve above already collapsed `.`, `..` and empty segments, so the missing remainder is judged on the
-    // raw target: a remainder spelled with one of them names a path the caller never asked for, as on POSIX.
-    if (rawWindowsSegments(target).some((segment) => segment === "" || segment === "." || segment === "..")) {
-      throw unresolvable(target)
-    }
+    checkWindowsMissingSuffix(target, realpath, lstat)
     return win32.join(ancestor, ...missing)
   }
 }
