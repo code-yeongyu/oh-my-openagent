@@ -10,19 +10,22 @@ import { z } from "zod"
  * workflow_run (which also fires for a fork PR's CI) only the beta dispatcher, on a hosted runner, may run.
  */
 
-const DEDICATED = /instabox|blacksmith|self-hosted/
+// Release CI routes both Linux and macOS through ci-mode outputs, including inside matrix expressions.
+const DEDICATED = /instabox|blacksmith|self-hosted|needs\.ci-mode\.outputs\.(?:linux|macos)_runner/i
 const REUSABLE = ["publish-platform.yml", "installer-mirror.yml"]
 
+const Permissions = z.union([z.enum(["read-all", "write-all"]), z.record(z.string(), z.string())]).optional()
 const Job = z
   .object({
     if: z.string().optional(),
+    permissions: Permissions,
     needs: z.union([z.string(), z.array(z.string())]).optional(),
     "runs-on": z.unknown().optional(),
     uses: z.string().optional(),
     strategy: z.unknown().optional(),
   })
   .passthrough()
-const Workflow = z.object({ on: z.unknown(), jobs: z.record(z.string(), Job) }).passthrough()
+const Workflow = z.object({ on: z.unknown(), permissions: Permissions, jobs: z.record(z.string(), Job) }).passthrough()
 
 const dir = new URL("../.github/workflows/", import.meta.url)
 const workflows = readdirSync(dir)
@@ -39,16 +42,40 @@ function asksForDedicated(job: z.infer<typeof Job>): boolean {
   return DEDICATED.test(JSON.stringify(job["runs-on"] ?? "")) || DEDICATED.test(JSON.stringify(job.strategy ?? ""))
 }
 
+function canRequestOidc(workflow: z.infer<typeof Workflow>, job: z.infer<typeof Job>): boolean {
+  // A job permissions block replaces the workflow defaults, including when the block is empty.
+  const permissions = job.permissions ?? workflow.permissions
+  return permissions === "write-all" || (typeof permissions === "object" && permissions["id-token"] === "write")
+}
+
+const allDedicated = workflows.flatMap(({ name, workflow }) =>
+  Object.entries(workflow.jobs)
+    .filter(([, job]) => asksForDedicated(job))
+    .map(([job]) => ({ file: name, job, workflow })),
+)
+
 // ci.yml's release routing (dispatch on a release-ci/ ref) is pinned per event by ci-platform-runner-allocation.test.ts.
-const dedicated = workflows
-  .filter(({ name }) => name !== "ci.yml")
-  .flatMap(({ name, workflow }) =>
-    Object.entries(workflow.jobs)
-      .filter(([, job]) => asksForDedicated(job))
-      .map(([job]) => ({ file: name, job })),
-  )
+const dedicated = allDedicated.filter(({ file }) => file !== "ci.yml")
 
 describe("dedicated release runners (#16569)", () => {
+  for (const { file, job, workflow } of allDedicated) {
+    test(`#then ${file}/${job} cannot request an OIDC token`, () => {
+      const definition = workflow.jobs[job]
+      expect(canRequestOidc(workflow, definition)).toBe(false)
+      for (const permissions of [{ "id-token": "write" }, "write-all"] as const) {
+        expect(canRequestOidc(workflow, { ...definition, permissions })).toBe(true)
+        expect(canRequestOidc({ ...workflow, permissions }, { ...definition, permissions: undefined })).toBe(true)
+      }
+    })
+  }
+
+  test("#then the hosted npm publisher retains OIDC for provenance", () => {
+    const platform = workflows.find(({ name }) => name === "publish-platform.yml")?.workflow
+    if (!platform) throw new Error("publish-platform.yml is missing")
+    expect(platform.jobs.publish["runs-on"]).toMatch(/^ubuntu-/)
+    expect(canRequestOidc(platform, platform.jobs.publish)).toBe(true)
+  })
+
   test("#then only the release build and production Cloudflare jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "cutover-target-deploy.yml/deploy",
