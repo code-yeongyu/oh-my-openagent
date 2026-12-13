@@ -37,7 +37,7 @@ function inherited(shard: ShardEndpoint): ShardResolution {
 function answering(
   instanceId: string,
   protocolVersion = 1,
-  core: Readonly<Record<string, unknown>> = { no_extensions: true },
+  core: Readonly<Record<string, unknown>> | null = { no_extensions: true },
 ): () => Promise<SenpiHostProtocolInfo> {
   return () =>
     Promise.resolve({
@@ -47,7 +47,8 @@ function answering(
       engineVersion: "2026.9.27",
       engineOrdinal: [2026, 9, 27, 0, 0],
       capabilities: ["multi_session", "extension_events", "session_context", "session_kind", "generation_handoff"],
-      launch_profile: { profile_id: "probe-profile", core },
+      // null: an older host that reports no launch profile at all.
+      ...(core === null ? {} : { launch_profile: { profile_id: "probe-profile", core } }),
     })
 }
 
@@ -105,6 +106,7 @@ describe("a child inside a host attaches to its tree's shard and never ensures i
   const discovering = [
     { name: "discovers extensions", core: { extensions: [] } },
     { name: "reports no launch profile core", core: {} },
+    { name: "reports no launch profile at all (an older host)", core: null },
   ] as const
   for (const host of discovering) {
     test(`#given an inherited shard whose host ${host.name} #when a grandchild starts #then it is refused profile_isolation_unmet and starts in its own process`, async () => {
