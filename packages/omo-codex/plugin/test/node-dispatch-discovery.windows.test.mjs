@@ -51,6 +51,10 @@ async function dispatchIsolated(prepare, shell = "cmd") {
         const base = {
           SystemRoot: SYSTEM_ROOT,
           ComSpec: process.env.ComSpec ?? join(SYSTEM32, "cmd.exe"),
+          // Every Windows session carries PATHEXT, and PowerShell decides by it whether a path is a program: without it
+          // a -Command host shell opens powershell.exe as a document (ShellExecute), returns 0 at once and leaves the hook
+          // running in this directory. cmd runs an .exe either way, which is why only the PowerShell case showed it.
+          PATHEXT: process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC",
           PATH: `${decoyPath};${SYSTEM32};${WINDOWS_POWERSHELL}`,
           ProgramFiles: empty,
           LOCALAPPDATA: empty,
