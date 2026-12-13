@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { RunnerError, type RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
 
@@ -160,4 +163,48 @@ describe("process runner launch under task.allowedProviders", () => {
       expect(seen.map((spec: RpcRunnerSpec) => spec.model)).toEqual(["opencodex/gpt-6"])
     },
   )
+})
+
+// LEAD read of #16403: engine-runners.ts hands task.allowedProviders to the production per-child runner, which refuses a
+// DAG-owned child (it runs without the omo extension, so without a gate of its own). Built through the real factory, so
+// dropping that hand-off fails here. The parent's approval mode is read right after the refusal, so it stops the launch
+// before anything spawns. No model: a named one would make the runner's model admission probe a real catalog.
+describe("per-child process runner built by the engine", () => {
+  test("#given task.allowedProviders #when a DAG-owned child starts #then it is refused before anything spawns", async () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "engine-runners-dag-"))
+    restores.push(() => rmSync(root, { recursive: true, force: true }))
+    const taskId = "st_dagchild"
+    mkdirSync(join(root, "tasks"), { recursive: true })
+    writeFileSync(join(root, "tasks", `${taskId}.json`), JSON.stringify({ owner: { kind: "dag", runId: "run-1" } }))
+    const reachedSpawn: string[] = []
+    const build = processContext({
+      allowedProviders: () => ["opencodex"],
+      engineRefusesProviderRequests: () => true,
+      parentPermission: {
+        current: () => {
+          reachedSpawn.push(taskId)
+          throw new Error("stop before spawning")
+        },
+        onChange: () => () => {},
+      },
+    })
+
+    // when
+    const error = await DEFAULT_RUNNER_FACTORIES.process(build)
+      .start({
+        taskId,
+        cwd: root,
+        stateDir: join(root, "children", taskId),
+        prompt: "work",
+        depth: 1,
+        parentSessionId: "parent",
+        rootSessionId: "parent",
+      })
+      .catch((caught: unknown) => caught)
+
+    // then
+    expect(refusalCause(error)).toBe("DagChildUngated")
+    expect(reachedSpawn).toEqual([])
+  })
 })
