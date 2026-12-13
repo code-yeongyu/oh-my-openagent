@@ -30,6 +30,12 @@ const ERRORS = {
 export type Step =
   keyof typeof ERRORS | "complete" | "silent" | { readonly tool: string } | { readonly partialTool: string }
 
+/** One provider request: the model it named and how many tool results its context carried. */
+export type ProviderCall = {
+  readonly model: string
+  readonly toolResults: number
+}
+
 // `claude-opus-5-5` and `claude-fable-5-2` are the ids senpi's shipped default chain names
 // (`claude-opus-5-5` -> `claude-fable-5-2:medium`, senpi 2026.11.15-2). The rung lives on another account, so a usage limit on the
 // first never makes the default unreachable by itself: only the child's own fallback policy can.

@@ -11,7 +11,7 @@ import {
   type DesignatedChildInput,
 } from "./__fixtures__/designated-child"
 import { chainIds } from "./__fixtures__/model-chain-ids"
-import type { ModelChainWorld } from "./__fixtures__/model-chain-world"
+import { COUNT_TOOL, type ModelChainWorld } from "./__fixtures__/model-chain-world"
 
 // #12006 / #11781 on every runner: a process child and a host session build their settings from the
 // user's settings file, where senpi's own fallback (user chains over the shipped defaults) is on, and
@@ -73,13 +73,31 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     // given / when
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-low",
+      category: "unspecified-low",
       chain: [primary, second],
       scripts: { [primary]: ["unknownProvider"] },
     })
 
     // then
     expect(calledModels(world)).toEqual([primary, second])
+    expect(record.status).toBe("completed")
+  }, 60_000)
+
+  test("#given the first model ran a tool and then its gateway answers 400 unknown provider #when the turn fails #then the child continues the same transcript on the next designated model (#10832)", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      runner,
+      category: "unspecified-low",
+      chain: [primary, second],
+      scripts: { [primary]: [{ tool: runner === "in-process" ? COUNT_TOOL : "ls" }, "unknownProvider"] },
+    })
+
+    // then
+    expect(world.calls).toEqual([
+      { model: primary, toolResults: 0 },
+      { model: primary, toolResults: 1 },
+      { model: second, toolResults: 1 },
+    ])
     expect(record.status).toBe("completed")
   }, 60_000)
 

@@ -92,24 +92,4 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(record.status).toBe("completed")
     expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, SECOND])
   }, 30_000)
-
-  // Pending a senpi release with `retry.modelConfigFallback` (code-yeongyu/senpi PR for #10832): the pinned engine
-  // ends a turn on a model configuration error, so after a tool ran the manager cannot walk without re-running it.
-  test.todo(
-    "#given the first model ran a tool and then its gateway answers 400 unknown provider #when the turn fails #then the child completes on the next designated model and the tool ran once (#10832)",
-    async () => {
-      // given / when
-      const { record, world } = await runCategoryChild({
-        category: "deep-low",
-        chain: [PRIMARY, SECOND],
-        scripts: { [PRIMARY]: [{ tool: COUNT_TOOL }, "unknownProvider"] },
-      })
-
-      // then
-      expect(world.calls.map((call) => call.model)).toEqual([PRIMARY, PRIMARY, SECOND])
-      expect(world.toolRuns()).toBe(1)
-      expect(record.status).toBe("completed")
-    },
-    30_000,
-  )
 })
