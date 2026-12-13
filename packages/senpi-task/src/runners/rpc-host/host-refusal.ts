@@ -32,6 +32,18 @@ export class RpcHostRefusalError extends Error {
   }
 }
 
+/**
+ * The host's admission refused the handshake as `host_unavailable` (a draining or unserved host): the wire code of what
+ * the thread tools and SDK name `device_unavailable`. Read by its `code`, not `instanceof`: the thread SDK and the thread
+ * client sidecar each bundle their own copy of the class, and the dial's error crosses between them. Answers what the
+ * refusal says after its code (the endpoint and why), or undefined for any other error.
+ */
+export function hostUnavailableRefusal(error: unknown): string | undefined {
+  const code = "host_unavailable"
+  if (!(error instanceof Error) || Reflect.get(error, "code") !== code) return undefined
+  return error.message.startsWith(`${code}:`) ? error.message.slice(code.length + 1) : error.message
+}
+
 /** A refusal's `errorData.retry_after_ms`, when it is a usable wait. */
 export function refusalRetryAfter(errorData: unknown): number | undefined {
   const value =

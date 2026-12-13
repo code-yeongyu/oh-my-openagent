@@ -3,6 +3,7 @@ import { type ThreadToolResult } from "../../contracts"
 import { isIdentityRefusal, isHostTimeout } from "../../tools/session-error"
 import type { HostEnsureFailure } from "../../wake/host-ensure"
 import { failure } from "../../tools/internals"
+import { hostUnavailableRefusal } from "../../../../../../senpi-task/src/runners/rpc-host/host-refusal"
 
 const SOCKET_ERROR_CODES: ReadonlySet<string> = new Set([
   "ECONNRESET",
@@ -55,6 +56,14 @@ export function sessionFailure(
     return failure(
       "device_unavailable",
       `The thread host is unavailable at ${message.slice("device_unavailable:".length)}.`,
+      "Retry when the shared Senpi host is running.",
+    )
+  }
+  const refused = hostUnavailableRefusal(error)
+  if (refused !== undefined) {
+    return failure(
+      "device_unavailable",
+      `The thread host is unavailable: ${refused}.`,
       "Retry when the shared Senpi host is running.",
     )
   }

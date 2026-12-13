@@ -9,6 +9,7 @@ import {
   type ThreadToolFailure,
 } from "../errors"
 import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
+import { hostUnavailableRefusal } from "../../../../../senpi-task/src/runners/rpc-host/host-refusal"
 
 export type Failure = { readonly kind: "error"; readonly error: ThreadToolFailure }
 
@@ -35,6 +36,13 @@ export function thrown(error: unknown): Failure {
     return fail(
       "device_unavailable",
       `The thread host is unavailable at ${message.slice("device_unavailable:".length)}.`,
+      "Retry when a host or terminal session is running.",
+    )
+  const refused = hostUnavailableRefusal(error)
+  if (refused !== undefined)
+    return fail(
+      "device_unavailable",
+      `The thread host is unavailable: ${refused}.`,
       "Retry when a host or terminal session is running.",
     )
   if (message.startsWith("unsupported:"))
