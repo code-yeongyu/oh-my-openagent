@@ -40,9 +40,9 @@ export function fakeProtocolInfo(options: FakeHostIdentityOptions): Readonly<Rec
     capabilities: [...(options.capabilities ?? FAKE_HOST_CAPABILITIES)],
     // A task host runs without extension discovery (omo#8975), so the fake one reports it the way the real one does.
     launch_profile: options.launchProfile ?? {
-        profile_id: "fake-profile",
-        core: { extensions: [], multi_session: true, session_runtime: "in-process", no_extensions: true },
-      },
+      profile_id: "fake-profile",
+      core: { extensions: [], multi_session: true, session_runtime: "in-process", no_extensions: true },
+    },
   }
 }
 
