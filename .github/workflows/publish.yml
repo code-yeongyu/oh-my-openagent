@@ -207,6 +207,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -436,6 +437,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id || (inputs.prepared_release_sha != '' && inputs.source_ci_run) || '' }}
@@ -1353,8 +1355,15 @@ jobs:
           PIN: ${{ inputs.source_sha }}
           STAMP: ${{ inputs.lazycodex_only == true && steps.prepare.outputs.release_sha || steps.prepare.outputs.stamp_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
+          # The tagged child runs the pin's own helper. One from before #16666 refuses a beta or LazyCodex-only pin that does
+          # not contain origin/master, which is the case while a stable release's stamp has not landed on dev yet.
+          master_reason() {
+            git merge-base --is-ancestor refs/remotes/origin/master "$PIN" && return 1
+            echo "::error::Pin ${PIN} does not contain origin/master (a stable release's stamp not yet landed on dev), and the admission helper its tagged child runs predates #16666, so the child would refuse this release. Nothing was written. Land that release-state PR, or pin a dev commit that includes #16666."
+          }
           helper="$(mktemp "$RUNNER_TEMP/child-admission.XXXXXXXXXX")"
           if [ "$LAZYCODEX_ONLY" = true ]; then
             if ! git show "${PIN}:.github/scripts/release-source-admission.sh" > "$helper" || ! (
@@ -1363,6 +1372,7 @@ jobs:
               source "$helper"
               admit_release_source
             ); then
+              master_reason && exit 1
               echo "::error::Pin ${PIN} cannot admit a pinned LazyCodex-only release: its own admission helper (which the tagged child runs) predates #16640. Nothing was tagged. Pin a dev commit that includes #16640."
               exit 1
             fi
@@ -1379,6 +1389,7 @@ jobs:
             source "$helper"
             admit_release_source
           ); then
+            master_reason && exit 1
             echo "::error::Pin ${PIN} is too old for a pinned release: its tagged child would refuse this stamp (its admission requires the prepared source on dev). Nothing was written. Pin a dev commit that includes #16566."
             exit 1
           fi
