@@ -5,7 +5,8 @@
 
 import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs"
-import { join, sep, win32 } from "node:path"
+import { join, sep } from "node:path"
+import { listWindowsProcessImages } from "./windows-process-images"
 
 export interface PruneEntry {
   readonly name: string
@@ -44,16 +45,22 @@ export function selectPruneEntries(entries: readonly PruneEntry[], keep: number)
     .map((entry) => entry.name)
 }
 
-/** Runtime dir names whose provisioned executable is the image of a live process. */
+/**
+ * Runtime dir names whose provisioned executable is the image of a live process. Windows paths compare without case:
+ * its process list reports each image in its on-disk case, which need not be the case the runtime root is spelled in.
+ */
 export function runtimesInUse(
   runtimeRoot: string,
   names: readonly string[],
   processCommands: readonly string[],
+  pathsIgnoreCase = sep === "\\",
 ): ReadonlySet<string> {
+  const fold = (path: string) => (pathsIgnoreCase ? path.toLowerCase() : path)
+  const commands = processCommands.map(fold)
   const inUse = new Set<string>()
   for (const name of names) {
-    const executablePrefix = join(runtimeRoot, name) + sep
-    if (processCommands.some((command) => command.startsWith(executablePrefix))) inUse.add(name)
+    const executablePrefix = fold(join(runtimeRoot, name) + sep)
+    if (commands.some((command) => command.startsWith(executablePrefix))) inUse.add(name)
   }
   return inUse
 }
@@ -68,21 +75,6 @@ export class ProcessListUnavailableError extends Error {
   }
 }
 
-/**
- * Windows PowerShell by absolute path under %SystemRoot% (falling back to %windir%, then C:\Windows), never by name:
- * Windows resolves a bare name in the working directory before PATH (#13526).
- */
-function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
-  const root = [env.SystemRoot, env.SYSTEMROOT, env.windir, env.WINDIR].find(
-    (value) => value !== undefined && win32.isAbsolute(value) && /^[A-Za-z]:/.test(value),
-  )
-  return win32.join(root ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-}
-
-// Win32_Process.ExecutablePath comes from one WMI query; Get-Process .Path (or Process.MainModule) opens a handle
-// to every process for its main module, which is what made a loaded CI runner exceed 30 s (#16659).
-const WINDOWS_PROCESS_QUERY =
-  "Get-CimInstance -ClassName Win32_Process -Property ExecutablePath | ForEach-Object { $_.ExecutablePath }"
 const PROCESS_LIST_TIMEOUT_MS = 15_000
 
 type SpawnProcessList = (
@@ -93,23 +85,25 @@ type SpawnProcessList = (
 
 export interface ProcessListOptions {
   readonly platform?: NodeJS.Platform
-  readonly env?: NodeJS.ProcessEnv
   readonly timeoutMs?: number
   readonly spawn?: SpawnProcessList
 }
 
-/** Command line of every live process, executable path first. Bounded: a slow process query is unavailable, not a hang. */
+/**
+ * Command line of every live process, executable path first (on Windows the executable path alone, read in-process).
+ * Bounded: a slow `ps` is unavailable, not a hang.
+ */
 export function listProcessCommands(options: ProcessListOptions = {}): readonly string[] {
-  const {
-    platform = process.platform,
-    env = process.env,
-    timeoutMs = PROCESS_LIST_TIMEOUT_MS,
-    spawn = spawnSync,
-  } = options
-  const command = platform === "win32" ? windowsPowerShellPath(env) : "ps"
-  const args =
-    platform === "win32" ? ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROCESS_QUERY] : ["-axo", "command="]
-  const result = spawn(command, args, {
+  const { platform = process.platform, timeoutMs = PROCESS_LIST_TIMEOUT_MS, spawn = spawnSync } = options
+  if (platform === "win32") {
+    try {
+      return listWindowsProcessImages()
+    } catch (error) {
+      throw new ProcessListUnavailableError("kernel32", error instanceof Error ? error.message : String(error))
+    }
+  }
+  const command = "ps"
+  const result = spawn(command, ["-axo", "command="], {
     encoding: "utf8",
     timeout: timeoutMs,
     killSignal: "SIGKILL",
