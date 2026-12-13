@@ -36,7 +36,8 @@ export function checkShippedTree(
 
 if (import.meta.main) {
   const started = performance.now()
-  const files = collectShippedSourceFiles()
+  const builtRoots = process.argv.slice(2).flatMap((arg) => (arg.startsWith("--built-root=") ? [arg.slice(13)] : []))
+  const files = collectShippedSourceFiles(builtRoots.length > 0 ? builtRoots : undefined)
   const result = checkShippedTree(WORKSPACE_ROOT, files, ALLOWLIST)
   const seconds = ((performance.now() - started) / 1000).toFixed(1)
   if (result.offenders.length > 0) console.error(`${result.offenders.join("\n")}\n\n${OFFENDER_GUIDANCE}\n`)
