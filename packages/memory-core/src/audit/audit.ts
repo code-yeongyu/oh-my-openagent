@@ -4,6 +4,7 @@ import { join, posix } from "node:path"
 import { FRONTMATTER_RE } from "../memfs/frontmatter-scalar"
 import { describeFrontmatterViolation } from "../memfs/frontmatter-validation"
 import { isMemoryContentPath } from "../memfs/paths"
+import { hasNestedFrontmatter } from "./nested-frontmatter"
 
 export type MemoryAuditCode =
   "link_dangling" | "frontmatter_invalid" | "content_duplicate" | "path_orphan" | "file_unreadable" | "system_pressure"
@@ -25,6 +26,7 @@ export interface MemoryAuditReport {
 export interface MemoryAuditOptions {
   readonly systemTokens?: { readonly totalTokens: number }
   readonly budgetTokens?: number
+  readonly onNestedFrontmatter?: (path: string) => void
 }
 
 const HOMES = new Set(["system", "reference", "notes", "people", "skills"])
@@ -68,6 +70,9 @@ export async function auditMemoryRepo(repoDir: string, options: MemoryAuditOptio
       if (violation !== null) issues.push({ code: "frontmatter_invalid", path, detail: violation })
     }
     const body = FRONTMATTER_RE.exec(content)?.[2] ?? content
+    if (options.onNestedFrontmatter !== undefined && hasNestedFrontmatter(path, content)) {
+      options.onNestedFrontmatter(path)
+    }
     if (body.trim() !== "") {
       const hash = createHash("sha256").update(body).digest("hex")
       const group = bodies.get(hash)
