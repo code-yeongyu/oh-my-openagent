@@ -1,8 +1,10 @@
+import { ChildProcess } from "node:child_process"
 import { Server } from "node:http"
 
 import { loadSenpiBarrel } from "../../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../in-process"
 import type { ChildSession } from "../child-handle"
+import { discardUnstartedChildSession } from "../child-session-shutdown"
 import {
   acceptsConnections,
   createBuiltinChildMachine,
@@ -10,6 +12,7 @@ import {
   openBoundSession,
   watchHttpServers,
 } from "./builtin-child"
+import { exitKernel, runOpeningCell } from "./bridge.platform"
 import { TIMELINE_PREFIX } from "./bridge-timeline"
 
 // #9413, run in its own process so no other test file's module state can hide the bridge: start an
@@ -19,10 +22,8 @@ import { TIMELINE_PREFIX } from "./bridge-timeline"
 // discards the session unstarted.
 // Codemode starts its bridge server lazily, on the first cell of a subprocess (Python) kernel, so each
 // child runs one real Python eval cell through its own session before the teardown under test.
-const scenario = process.argv[2] === "ac3" ? "ac3" : "ac1"
-// #16604: AC1 fails on win32 in roughly 1 of 40 runs with no reproduction yet. This records the
-// bridge lifecycle (session events, server close/listening/error) so a failing run's output names
-// what closed the bridge. Lines go to stderr as `TIMELINE +<ms> ...`, relative to markIdleStart().
+const scenario = process.argv[2] ?? "ac1"
+// #16604: distinguish failure before listen from a close before idle. Times reset at markIdleStart().
 
 let origin = performance.now()
 
@@ -67,6 +68,15 @@ async function recordBridgeTimeline(): Promise<void> {
     return Reflect.apply(emit, this, args)
   } as typeof emit
 
+  // execFile requests termination on timeout. On Windows the exit code alone loses the signal.
+  const kill = ChildProcess.prototype.kill
+  ChildProcess.prototype.kill = function (signal) {
+    if (this.spawnargs?.includes("--version") && /^(python3?|py)(\.exe)?$/i.test(this.spawnfile)) {
+      timeline(`version probe kill command=${this.spawnfile} signal=${signal ?? "SIGTERM"}`)
+    }
+    return kill.call(this, signal)
+  }
+
   const close = Server.prototype.close
   Server.prototype.close = function (this: Server, ...args: unknown[]) {
     timeline(`server.close() port=${portOf(this)} listening=${this.listening} via ${senpiFrames(new Error().stack)}`)
@@ -97,66 +107,102 @@ async function recordBridgeTimeline(): Promise<void> {
 await recordBridgeTimeline()
 const watch = watchHttpServers()
 const machine = await createBuiltinChildMachine()
+// Codemode reads pyInterpreter from the user home independently of agentDir.
+process.env.HOME = machine.agentDir
+process.env.USERPROFILE = machine.agentDir
 const listening = (): number[] => watch.servers.filter((server) => server.listening).map(loopbackPort)
-let bridges: number[] = []
-let startError: string | undefined
+let opened: Server | undefined
 // The child has no UI to answer a permission ask, so its own approval mode allows the one eval it runs.
 const bridgeSpec = (taskId: string) => ({
   ...machine.spec(taskId, "succeeds"),
   ownApprovalMode: { allowTools: ["eval"] },
 })
+
 async function openSessionWithBridge(options: Parameters<typeof openBoundSession>[0]) {
   const session = await openBoundSession(options)
-  const cell = await session.executeTool("eval", { language: "py", code: "1", summary: "open the codemode bridge" })
-  if (cell.isError === true) throw new Error(`the bridge-opening eval cell failed: ${JSON.stringify(cell.content)}`)
-  return session
+  try {
+    const cell = await runOpeningCell(session, scenario === "probe-exit" ? machine.cwd : undefined)
+    // Senpi's executeTool maps a thrown interpreter probe error to details.isError.
+    if (cell.isError || cell.details?.isError) {
+      timeline(`eval failed isError=${cell.isError} details.isError=${cell.details?.isError}`)
+      throw new Error(`the bridge-opening eval cell failed: ${JSON.stringify(cell.content)}`)
+    }
+    const live = watch.servers.filter((server) => server.listening)
+    if (live.length !== 1) throw new Error(`expected one bridge after eval, found ${live.length}`)
+    opened = live[0]
+    timeline(`eval complete, listening port=${portOf(opened)}`)
+    if (scenario === "kernel-exit") {
+      await exitKernel(session)
+      timeline("kernel exited")
+    }
+    return session
+  } catch (error) {
+    // createSession hasn't returned yet, so the runner has no session to discard on this path.
+    await discardUnstartedChildSession(session)
+    throw error
+  }
 }
-if (scenario === "ac1") {
-  const runner = new InProcessRunner({ createSession: openSessionWithBridge })
-  const handle = await runner.start(bridgeSpec("ac1-child"))
-  markIdleStart()
-  await handle.waitForIdle()
-  bridges = listening()
-  timeline(`waitForIdle end, listening bridges=${bridges.length}`)
-  await handle.dispose()
-  timeline("dispose end")
-} else {
-  const runner = new InProcessRunner({
-    createSession: async (options): Promise<ChildSession> => {
-      const session = await openSessionWithBridge(options)
-      bridges = listening()
-      // The real session with only handle construction made to fail: every other member is bound to it.
-      return new Proxy(session, {
-        get(target, property) {
-          if (property === "subscribe") {
-            return () => {
-              throw new Error("handle construction failed")
+
+async function runScenario() {
+  let bridges: number[] = []
+  let startError: string | undefined
+  if (scenario !== "ac3") {
+    const runner = new InProcessRunner({ createSession: openSessionWithBridge })
+    const handle = await runner.start(bridgeSpec("ac1-child")).catch((error: unknown) => {
+      if (scenario !== "probe-exit") throw error
+      startError = error instanceof Error ? error.message : String(error)
+    })
+    if (handle) {
+      markIdleStart()
+      try {
+        await handle.waitForIdle()
+        bridges = listening()
+        timeline(`waitForIdle end, listening bridges=${bridges.length}`)
+        if (!opened?.listening) throw new Error("the original bridge closed before idle")
+      } finally {
+        await handle.dispose()
+      }
+      timeline("dispose end")
+    }
+  } else {
+    const runner = new InProcessRunner({
+      createSession: async (options): Promise<ChildSession> => {
+        const session = await openSessionWithBridge(options)
+        bridges = listening()
+        // The real session with only handle construction made to fail: every other member is bound to it.
+        return new Proxy(session, {
+          get(target, property) {
+            if (property === "subscribe") {
+              return () => {
+                throw new Error("handle construction failed")
+              }
             }
-          }
-          const value: unknown = Reflect.get(target, property, target)
-          return typeof value === "function" ? value.bind(target) : value
-        },
-      })
-    },
-  })
-  startError = await runner.start(bridgeSpec("ac3-child")).then(
-    () => undefined,
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  )
+            const value: unknown = Reflect.get(target, property, target)
+            return typeof value === "function" ? value.bind(target) : value
+          },
+        })
+      },
+    })
+    startError = await runner.start(bridgeSpec("ac3-child")).then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
+  }
+  const stillListening = listening()
+  const stillOpen = (
+    await Promise.all(bridges.map(async (port) => ((await acceptsConnections(port)) ? [port] : [])))
+  ).flat()
+  return { bridges: bridges.length, stillListening: stillListening.length, stillOpen: stillOpen.length, startError }
 }
-const stillListening = listening()
-const stillOpen = (
-  await Promise.all(bridges.map(async (port) => ((await acceptsConnections(port)) ? [port] : [])))
-).flat()
-for (const server of watch.servers) {
-  server.closeAllConnections()
-  server.close()
-}
-watch.stop()
-machine.cleanup()
+
+const result = await runScenario().finally(() => {
+  for (const server of watch.servers) {
+    server.closeAllConnections()
+    server.close()
+  }
+  watch.stop()
+  machine.cleanup()
+})
 // Exit only once the line is flushed: on Windows a write to a pipe completes asynchronously, and
 // process.exit() would drop it. The explicit exit still ends the run if a leaked handle would keep it alive.
-process.stdout.write(
-  `${JSON.stringify({ bridges: bridges.length, stillListening: stillListening.length, stillOpen: stillOpen.length, startError })}\n`,
-  () => process.exit(0),
-)
+process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0))
