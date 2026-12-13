@@ -1,5 +1,5 @@
 // allow: SIZE_OK - register() is the remaining host-wiring graph after engine/runners/liveness splits; further cuts would scatter the register surface.
-import { loadSenpiOmoConfig } from "../config-resolution"
+import { loadSenpiOmoConfig, resolveSenpiAgentPromptAppends } from "../config-resolution"
 import {
   TEAM_LEAD_SENTINEL,
   buildLeadTeamTools,
@@ -130,11 +130,19 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
       // this bundle's dynamic import alive through minification and covers a standalone load.
       await loadPiTui()
 
+      const promptAppends = resolveSenpiAgentPromptAppends(loaded, { cwd })
+      for (const diagnostic of promptAppends.diagnostics) {
+        ctx.logger.warn("omo-senpi task: agent prompt_append dropped", {
+          path: diagnostic.path,
+          message: diagnostic.message,
+        })
+      }
       const loadSkills = options.loadSkills ?? createTaskSkillLoader({ logger: ctx.logger })
 
       const engine = composeTaskEngine({
         pi,
         omoConfig: loaded.config,
+        agentPromptAppends: promptAppends.appends,
         // Re-read the user/project chain per plan so mid-session omo.json(c) category edits
         // reach the planner seam instead of pinning the register-time snapshot forever, while
         // caching within the plan window and retaining the last good config on diagnostics.
