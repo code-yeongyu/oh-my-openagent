@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:077fba9de3d54f9e073aa33683967da874dc5fac02917cce8215206957d3d702:e4066edd58398b0b4c9e98b8593c619c9a8eb0046237f94faca6b5f7068430ac
+// omo-codex-install:3df33399f69f5066b8ff31620be6117c4b6c74612ac731072dd7ccfbada270cc:a93ec8db5beb2b9737371377fa67cd5b5ce4b3a2406d203f28bead2aea08560c
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -7284,7 +7284,7 @@ function canonicalizeCategoriesRecord(categories, path, renames) {
       result[name] = definition;
       continue;
     }
-    const dropped = Object.hasOwn(categories, canonical);
+    const dropped = Object.hasOwn(categories, canonical) || Object.hasOwn(result, canonical);
     renames.push({ canonical, dropped, legacy: name, path: joinPath(path, name) });
     if (!dropped)
       result[canonical] = definition;
@@ -7322,7 +7322,10 @@ function canonicalizeLegacyCategoryNames(document) {
 }
 var LEGACY_CATEGORY_NAME_ALIASES;
 var init_legacy_category_names = __esm(() => {
-  LEGACY_CATEGORY_NAME_ALIASES = { deep: "deep-low" };
+  LEGACY_CATEGORY_NAME_ALIASES = {
+    "deep-low": "deep",
+    "deep-high": "deep"
+  };
 });
 
 // packages/omo-config-core/src/schema/legacy-harness-names.ts
@@ -19395,7 +19398,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.107",
+    version: "5.1.110",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -22154,7 +22157,7 @@ function ensureMarketplaceBlock(config, marketplaceName, source) {
 }
 
 // packages/omo-codex/src/install/codex-config-permissions.ts
-var AUTONOMOUS_FEATURES = ["multi_agent", "unified_exec", "goals"];
+var AUTONOMOUS_FEATURES = ["unified_exec", "goals"];
 function ensureAutonomousPermissions(config) {
   let next = replaceOrInsertRootSetting(config, "approval_policy", JSON.stringify("never"));
   next = replaceOrInsertRootSetting(next, "sandbox_mode", JSON.stringify("danger-full-access"));
@@ -22412,7 +22415,7 @@ function isRootSetting(line, key) {
 // packages/omo-codex/src/install/codex-model-catalog.ts
 import { readFile as readFile10 } from "node:fs/promises";
 import { join as join17 } from "node:path";
-var CODEX_ASTRA_MODEL = "gpt-6.2-astra";
+var CODEX_ASTRA_MODEL = "gpt-6.3-astra";
 var FALLBACK_CODEX_MODEL_CATALOG = {
   current: {
     model: CODEX_ASTRA_MODEL,
@@ -22442,6 +22445,12 @@ var FALLBACK_CODEX_MODEL_CATALOG = {
     },
     {
       model: "gpt-6-astra",
+      modelContextWindow: 600000,
+      modelReasoningEffort: "high",
+      planModeReasoningEffort: "xhigh"
+    },
+    {
+      model: "gpt-6.2-astra",
       modelContextWindow: 600000,
       modelReasoningEffort: "high",
       planModeReasoningEffort: "xhigh"
@@ -22693,7 +22702,7 @@ async function updateCodexConfig(input) {
   config = removeStaleManagedAgentBlocks(config, new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name)));
   config = ensureFeatureEnabled(config, "plugins");
   config = ensureFeatureEnabled(config, "plugin_hooks");
-  config = ensureFeatureEnabled(config, "multi_agent");
+  config = removeFeature(config, "multi_agent");
   config = removeFeature(config, "child_agents_md");
   config = removeUnsupportedCodexMultiAgentModeConfig(config);
   config = ensureCodexReasoningConfig(config, applyReasoningOverride(await readCodexModelCatalog(input.repoRoot), input.reasoning));
@@ -22993,7 +23002,17 @@ import { lstat as lstat8, readFile as readFile13, readdir as readdir7, writeFile
 import { join as join24 } from "node:path";
 
 // packages/omo-codex/src/install/managed-agent-reasoning-defaults.ts
-var PREVIOUS_CODEX_ASTRA_MODEL = "gpt-6-astra";
+var PREVIOUS_CODEX_ASTRA_MODELS = ["gpt-6-astra", "gpt-6.2-astra"];
+var FIRST_CODEX_ASTRA_MODEL = PREVIOUS_CODEX_ASTRA_MODELS[0];
+function astraModelBumps(effort) {
+  const steps = [];
+  let previous = FIRST_CODEX_ASTRA_MODEL;
+  for (const model of [...PREVIOUS_CODEX_ASTRA_MODELS.slice(1), CODEX_ASTRA_MODEL]) {
+    steps.push({ previous: { model: previous, effort }, current: { model, effort } });
+    previous = model;
+  }
+  return steps;
+}
 var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
   [
     "explorer",
@@ -23008,10 +23027,10 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
       {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
+        previous: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
         current: { model: "gpt-6-luna", effort: "low" }
       }
     ]
@@ -23029,10 +23048,10 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
       {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
+        previous: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" },
         current: { model: "gpt-6-luna", effort: "low" }
       }
     ]
@@ -23042,12 +23061,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
     [
       {
         previous: { model: "gpt-5.6-sol", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23055,12 +23071,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
     [
       {
         previous: { model: "gpt-5.6-luna", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23076,12 +23089,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23097,12 +23107,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23118,12 +23125,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23135,12 +23139,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "medium" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "medium" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "medium" }
-      }
+      ...astraModelBumps("medium")
     ]
   ],
   [
@@ -23152,12 +23153,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "medium" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "medium" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "medium" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "medium" }
-      }
+      ...astraModelBumps("medium")
     ]
   ],
   [
@@ -23169,12 +23167,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-terra", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23186,12 +23181,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-luna", effort: "high" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "high" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "high" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "high" }
-      }
+      ...astraModelBumps("high")
     ]
   ],
   [
@@ -23207,12 +23199,9 @@ var MANAGED_REASONING_DEFAULT_UPGRADES = new Map([
       },
       {
         previous: { model: "gpt-5.6-sol", effort: "low" },
-        current: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" }
+        current: { model: FIRST_CODEX_ASTRA_MODEL, effort: "low" }
       },
-      {
-        previous: { model: PREVIOUS_CODEX_ASTRA_MODEL, effort: "low" },
-        current: { model: CODEX_ASTRA_MODEL, effort: "low" }
-      }
+      ...astraModelBumps("low")
     ]
   ]
 ]);
