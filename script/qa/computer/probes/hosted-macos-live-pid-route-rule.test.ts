@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { offSpaceProof } from "./hosted-macos-live-pid-route.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 
 // The P2 decision rule as behaviour: a row CONFIRMS only when the fixture window's own event log shows the cell's
@@ -76,5 +77,45 @@ describe("pid-route row verdict", () => {
       "CONFIRMS",
     )
     expect(decidePidRow([cell("stamped", "back", 10, [])], control, { offSpace: proof }).verdict).toBe("CONTRADICTS")
+  })
+})
+
+describe("pid-route off-Space placement", () => {
+  const placed = { activeSpace: 1, createdSpace: 8, moved: true, onScreen: false, windowSpaces: [8] }
+  const control = { reached: true, note: "global click reached" }
+
+  test.each([
+    { activeSpace: 1, createdSpace: 8, moved: true, onScreen: false, windowSpaces: [] },
+    { activeSpace: 1, createdSpace: 11, moved: true, onScreen: false, windowSpaces: [] },
+  ])("hosted report %j cannot confirm even with a tagged pair", (report) => {
+    const answer = decidePidRow([cell("stamped", "back", 10, pair(10))], control, {
+      offSpace: offSpaceProof(report),
+    })
+    expect(answer.verdict).toBe("UNMEASURED")
+  })
+
+  test("a failed membership read stays distinct from an empty result", () => {
+    const failed = offSpaceProof({ ...placed, windowSpaces: null })
+    expect(failed.note).toContain("query failed")
+    expect(decidePidRow([], control, { offSpace: failed }).verdict).toBe("UNMEASURED")
+    expect(offSpaceProof({ ...placed, windowSpaces: [] }).note).not.toContain("query failed")
+  })
+
+  test.each([
+    { windowSpaces: [9] },
+    { windowSpaces: [1, 8] },
+    { windowSpaces: [8, "1"] },
+    { activeSpace: 0 },
+    { activeSpace: undefined },
+    { createdSpace: 0, windowSpaces: [0] },
+    { createdSpace: 1, windowSpaces: [1] },
+    { moved: false },
+    { onScreen: true },
+  ])("rejects ambiguous or inconsistent placement %j", (change) => {
+    expect(offSpaceProof({ ...placed, ...change }).proven).toBe(false)
+  })
+
+  test("membership in the created Space with the active Space excluded proves placement", () => {
+    expect(offSpaceProof(placed).proven).toBe(true)
   })
 })

@@ -120,7 +120,7 @@ async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json>
   return text === "" ? { moved: false, why: `no answer to "${order}" in 10 s` } : JSON.parse(text)
 }
 
-function offSpaceProof(read: Json): { proven: boolean; note: string } {
+export function offSpaceProof(read: Json): { proven: boolean; note: string } {
   const spaces = Array.isArray(read.windowSpaces) ? read.windowSpaces : []
   const proven = read.moved === true && read.onScreen === false && !spaces.includes(read.activeSpace)
   return { proven, note: `window spaces ${short(spaces)} active ${String(read.activeSpace)} onScreen ${String(read.onScreen)} ${short(read)}` }
