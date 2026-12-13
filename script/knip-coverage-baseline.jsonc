@@ -2504,7 +2504,7 @@
         "src/runners/rpc-host/busy-host.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) shardIdentityMissing
         "src/runners/rpc-host/child-endpoint.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId, TASK_DAEMON_CACHE_TTL_MS
+        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId
         "src/runners/rpc-host/daemon.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) readTextIfPresent, readTextIfPresentAsync, writeTextDurablyAsync
         "src/runners/rpc-host/durable-json.ts": ["exports"],
