@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
+import { remainingTestTime } from "../test-support/test-deadline"
 
 // #14818: the release-state landing contract of the changelog gate, driven through the workflow's real entry point.
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
@@ -13,6 +14,11 @@ const repo = "code-yeongyu/oh-my-openagent"
 const releaseBody = "Automated release-state PR for v5.1.51. This must merge before npm publication starts."
 
 const gitEnv = { ...process.env, GIT_MASTER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }
+
+// Every child is bounded by the test's own remaining budget, not a fixed stopwatch: a loaded Windows runner can take
+// longer than 10 s for one cold git or gate run while the test itself still has time (#16703). spawnSync takes a
+// whole number of milliseconds, and 0 would mean no bound at all.
+const childBudget = () => Math.max(1, Math.floor(remainingTestTime()))
 
 function file(path: string, body: string, mode = "100644") {
   return `M ${mode} inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
@@ -34,8 +40,8 @@ function landingFixture({
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "release-landing-"))
   onTestFinished(() => removeTreeSync(root))
-  const options = { cwd: root, env: gitEnv, windowsHide: true, timeout: 10_000 }
-  execFileSync("git", ["init", "-q", "-b", "checked"], options)
+  const options = { cwd: root, env: gitEnv, windowsHide: true }
+  execFileSync("git", ["init", "-q", "-b", "checked"], { ...options, timeout: childBudget() })
   let stream = ""
   let mark = 0
   const commit = (name: string, parents: number[], files: string) => {
@@ -111,6 +117,7 @@ function landingFixture({
   stream += `reset refs/heads/checked\nfrom :${checkout}\n\nget-mark :${base}\nget-mark :${stamp}\nget-mark :${head}\n`
   const [baseSha, stampSha, headSha] = execFileSync("git", ["fast-import", "--quiet"], {
     ...options,
+    timeout: childBudget(),
     input: stream,
     encoding: "utf8",
   })
@@ -124,7 +131,7 @@ function runGate(root: string, env: Record<string, string>) {
   const result = spawnSync(process.execPath, [runner], {
     cwd: root,
     encoding: "utf8",
-    timeout: 10_000,
+    timeout: childBudget(),
     env: {
       ...gitEnv,
       CHANGELOG_GATE_BASE_REF: "",
