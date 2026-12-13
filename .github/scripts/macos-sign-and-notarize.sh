@@ -21,6 +21,11 @@
 # files are ad-hoc signed with the same identifier, which keeps every signature
 # valid (a cross-compiled Bun executable otherwise carries Bun's invalidated one).
 # Bare Mach-O files cannot be stapled; Gatekeeper fetches the ticket online.
+#
+# Signing runs on InstaBox macOS VMs too (#16569), so no secret may reach an xtrace log or any argv: the
+# .p12 and the API key go through files under RUNNER_TEMP, and the .p12 password only through openssl's env: input.
+# The original keychain search list is recorded in the work dir so the workflow's always() step can restore it.
+set +x
 set -euo pipefail
 
 identifier=""
@@ -75,6 +80,7 @@ while IFS= read -r line; do
   line="${line%\"}"
   original_keychains+=("${line#\"}")
 done < <(security list-keychains -d user)
+printf '%s\n' "${original_keychains[@]}" > "$work/original-keychains"
 
 cleanup() {
   if [ "${#original_keychains[@]}" -gt 0 ]; then
@@ -90,8 +96,18 @@ security create-keychain -p "$keychain_password" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
 printf '%s' "$CSC_LINK" | base64 --decode > "$work/certificate.p12"
-security import "$work/certificate.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -f pkcs12 -T /usr/bin/codesign >/dev/null
-rm -f "$work/certificate.p12"
+# security import only takes a passphrase on argv, so re-wrap the identity under a throwaway one; the real password
+# reaches openssl only through its environment. /usr/bin/openssl is macOS's LibreSSL, whose PKCS#12 encoding security
+# accepts (OpenSSL 3's default AES encoding is refused).
+OMO_P12_WRAP="$(openssl rand -hex 24)"
+export OMO_P12_WRAP
+openssl_bin=/usr/bin/openssl
+"$openssl_bin" pkcs12 -in "$work/certificate.p12" -passin env:CSC_KEY_PASSWORD -nodes -out "$work/identity.pem"
+"$openssl_bin" pkcs12 -export -in "$work/identity.pem" -passout env:OMO_P12_WRAP -out "$work/identity.p12"
+rm -f "$work/certificate.p12" "$work/identity.pem"
+security import "$work/identity.p12" -k "$keychain" -P "$OMO_P12_WRAP" -f pkcs12 -T /usr/bin/codesign >/dev/null
+rm -f "$work/identity.p12"
+unset OMO_P12_WRAP
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
 

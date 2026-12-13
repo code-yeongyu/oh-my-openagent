@@ -110,7 +110,7 @@ describe("macOS signing in the platform publish workflow", () => {
       const step = runBlock(
         workflow,
         "      - name: Sign and notarize Darwin release binary\n",
-        "      - name: Smoke test release binary\n",
+        "      - name: Remove Darwin signing keychain\n",
       )
 
       const result = spawnSync("bash", ["-e", "-c", step], {

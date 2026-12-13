@@ -230,7 +230,7 @@ describe("operator darwin wiring", () => {
     expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
     expect(build.if).toContain("inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success'")
     expect(build["runs-on"]).toContain(
-      "startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest'",
+      "startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'instabox-macos'",
     )
   })
 

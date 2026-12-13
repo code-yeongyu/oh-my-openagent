@@ -600,7 +600,10 @@ jobs:
     # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
     # Only the publish workflows may use InstaBox, and this one never runs for a pull request
     # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
+    # Darwin legs that sign run on instabox-macos (#16569): a fresh macOS VM per job, deleted after it, never a snapshot;
+    # the signing contract (no secret on argv or in logs, always() keychain cleanup, no key upload) is pinned by
+    # script/publish-platform-darwin-instabox.test.ts. Windows stays hosted: InstaBox has no Windows runner.
+    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'instabox-macos' || 'instabox-large' }}
     defaults:
       run:
         shell: bash
@@ -891,6 +894,23 @@ jobs:
             ".omo/release-binaries/${BINARY}"
           # Signing rewrites the bytes the build step digested.
           (cd .omo/release-binaries && shasum -a 256 "$BINARY" > SHA256SUMS)
+
+      # The signing script removes its keychain in an EXIT trap; a cancelled or killed step skips that trap, so this step
+      # deletes any signing keychain left under RUNNER_TEMP and restores the search list the script recorded (#16569).
+      - name: Remove Darwin signing keychain
+        if: always() && startsWith(matrix.platform, 'darwin-')
+        run: |
+          set -euo pipefail
+          for work in "${RUNNER_TEMP:?}"/macos-signing.*; do
+            [ -d "$work" ] || continue
+            if [ -s "$work/original-keychains" ]; then
+              original=()
+              while IFS= read -r line; do [ -n "$line" ] && original+=("$line"); done < "$work/original-keychains"
+              [ "${#original[@]}" -eq 0 ] || security list-keychains -d user -s "${original[@]}" || true
+            fi
+            security delete-keychain "$work/signing.keychain-db" 2>/dev/null || true
+            rm -rf "$work"
+          done
 
       - name: Smoke test release binary
         if: steps.release-assets.outputs.binary_exists != 'true'
