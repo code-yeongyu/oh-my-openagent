@@ -80,8 +80,8 @@ The plan is the plain ulw-plan plan: same scaffold script, same `PLAN_SECTION_HE
 
 - `## Scope` gains a `### Engineering contract` subsection: the spec path (or the compact spec), the REQ / AC / ADR index, interface contracts and invariants.
 - `## Verification strategy` records the TDD decision and the RED-evidence rule.
-- Every `- [ ] N.` todo is one slice and carries, nested, `Slice: SLICE-nnn`, `Requirements: REQ-...`, `Acceptance: AC-...`, `ADRs: ...` (or `none`), `Risk:`, `Testing strategy:`, an `Engineering contract:` block, and `Worker skills (load_skills): programming[, ...]`.
-- `## Success criteria` gains a `### Traceability` table: REQ -> AC -> slice todo -> evidence.
+- Every `- [ ] N.` todo is one slice and carries, nested, `Slice: SLICE-nnn`, `Requirements: REQ-...`, `Acceptance: AC-...`, `ADRs: ...` (or `none`), `Risk:`, `Testing strategy: tdd | non-unit (...)`, an `Engineering contract:` block whose evidence line matches the strategy (`TDD:` or `Verification:`), and `Worker skills (load_skills): programming[, ...]`.
+- `## Success criteria` gains a `### Traceability` table with a todo column: one row per active REQ / AC naming the todo(s) that deliver it; withdrawn ids get no row.
 
 Before the handoff self-check, run the traceability validator and fix every error it reports:
 

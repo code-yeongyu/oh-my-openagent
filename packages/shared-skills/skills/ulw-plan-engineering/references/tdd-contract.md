@@ -12,7 +12,12 @@ One slice -> one RED test -> one minimal implementation -> repeat. Never all tes
 
 ## What the plan records
 
-In `## Verification strategy`: `Test decision: TDD` (per ulw-plan's field) plus the RED-evidence rule: every slice's todo names its RED test, the reason it fails before the change, and the evidence path. In each todo's `Engineering contract:` block: the `TDD:` line (see vertical-slicing.md).
+Every slice todo carries `Testing strategy:` opening with `tdd` or `non-unit`; the executor keys the evidence rule on it.
+
+- `tdd` (a testable behaviour at a code seam): in `## Verification strategy`, `Test decision: TDD` (per ulw-plan's field) plus the RED-evidence rule; in the todo's `Engineering contract:` block, the `TDD:` line naming the RED test, the reason it fails before the change, and the evidence path (see vertical-slicing.md).
+- `non-unit` (the change classes in the table below): the `Engineering contract:` block carries a `Verification:` line with the exact command and the binary observable. No RED is demanded, because these checks may legitimately pass before and after the change; the evidence is the command's output meeting the observable.
+
+A slice with both a unit-testable behaviour and infrastructure takes `tdd` and lists the non-unit command as an additional contract line.
 
 ## Public-behaviour tests only
 

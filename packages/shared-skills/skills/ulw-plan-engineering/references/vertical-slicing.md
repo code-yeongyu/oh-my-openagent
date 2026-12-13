@@ -14,7 +14,8 @@ The plan stays a plain ulw-plan plan. Each slice is one `- [ ] N. <title>` row i
 - [ ] 3. Settle a bet exactly once
   What to do / Must NOT do: ...
   Closes: GAP-2
-  Slice: SLICE-003 | Risk: high | Testing strategy: unit + contract (settlement API)
+  Slice: SLICE-003 | Risk: high
+  Testing strategy: tdd (unit + contract, settlement API)
   Requirements: REQ-002, REQ-004
   Acceptance: AC-003, AC-004
   ADRs: ADR-001
@@ -31,7 +32,7 @@ The plan stays a plain ulw-plan plan. Each slice is one `- [ ] N. <title>` row i
   Recommended task executor category: unspecified-high
 ```
 
-`Slice:`, `Requirements:` and `Acceptance:` are the machine-checked lines (`check-plan`); `Engineering contract:` and `Worker skills (load_skills):` are what `ulw-execute` copies into the worker brief. Native waves and the dependency matrix order the slices; `depends_on` is expressed through `Blocked by:`.
+`Slice:`, `Testing strategy:`, `Requirements:` and `Acceptance:` are the machine-checked lines (`check-plan`). `Testing strategy:` opens with `tdd` or `non-unit` and decides the contract's evidence line: `TDD:` for `tdd`, `Verification:` (exact command + PASS observable) for `non-unit`, e.g. `Testing strategy: non-unit (helm render + kubeconform + conftest)` with `Verification: helm template chart | kubeconform -strict; PASS when exit 0`. `Engineering contract:` and `Worker skills (load_skills):` are what `ulw-execute` copies into the worker brief. Native waves and the dependency matrix order the slices; `depends_on` is expressed through `Blocked by:`.
 
 ## Sizing
 

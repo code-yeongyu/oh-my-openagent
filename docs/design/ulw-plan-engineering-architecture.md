@@ -40,7 +40,7 @@ The tracker's text channel is deliberately NOT hardened in this change: `/ulw-pl
 | Engineering concept | Native plan location |
 | --- | --- |
 | spec link / compact spec, REQ / AC / ADR index, interfaces, invariants, cross-repo graph | `## Scope` > `### Engineering contract` |
-| TDD decision, RED-evidence rule | `## Verification strategy` |
+| TDD decision, RED-evidence rule | `## Verification strategy`; per slice, `Testing strategy: tdd \| non-unit` keys the executor's evidence rule (RED/GREEN vs the named `Verification:` command) |
 | slice metadata (id, requirements, acceptance, ADRs, risk, testing strategy), engineering contract block, worker skills | nested lines of each `- [ ] N.` todo |
 | dependencies (`depends_on`) | `Blocked by:` / dependency matrix |
 | REQ -> AC -> slice -> evidence | `## Success criteria` > `### Traceability` |
