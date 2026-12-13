@@ -18,6 +18,23 @@ export function bundleCandidates(moduleUrl: string): readonly string[] {
   return [join(root, "bin", "darwin", "omo-keychain"), join(root, "omo-keychain")]
 }
 
+/** Every candidate in trust-neutral search order; each one is still pinned and signature-verified by `locateHelper`. */
+export function storeCandidates(input: {
+  readonly registered: readonly string[]
+  readonly moduleUrl: string
+  readonly execPath: string
+  readonly home: string
+}): readonly string[] {
+  return [
+    ...input.registered,
+    ...bundleCandidates(input.moduleUrl),
+    ...(new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
+      ? [join(dirname(input.execPath), "omo-keychain")]
+      : []),
+    ...machineCandidates(input.home),
+  ]
+}
+
 // A release runtime directory: semver core with an optional dot-separated prerelease (omo-native release-version.ts).
 const RELEASE = /^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$/
 
