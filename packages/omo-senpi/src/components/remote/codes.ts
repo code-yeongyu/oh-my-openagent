@@ -40,6 +40,8 @@ type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<st
 const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   handshake_timeout: { code: "host_unavailable" },
   request_timeout: { code: "timeout" },
+  // relay-daemon#1643: the caller's own signal ended a read or listing.
+  aborted: { code: "cancelled" },
   closed: { code: "host_unavailable" },
   insecure_state_dir: { code: "host_unavailable" },
   server_proof_invalid: { code: "host_unavailable" },
