@@ -32,6 +32,7 @@ export const expectedSkills = [
   "ulw-execute",
   "ulw-loop",
   "ulw-plan",
+  "ulw-plan-engineering",
   "ulw-research",
   "visual-qa",
 ]

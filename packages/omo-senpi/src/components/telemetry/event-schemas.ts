@@ -58,6 +58,7 @@ export const BUILTIN_SKILL_NAMES = Object.freeze([
   "ultrawork",
   "ulw-loop",
   "ulw-plan",
+  "ulw-plan-engineering",
   "ulw-research",
   "visual-qa",
   "visualize",

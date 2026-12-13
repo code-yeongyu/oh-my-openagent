@@ -74,6 +74,7 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("skills", "ulw-execute", "SKILL.md"),
   join("skills", "ulw-loop", "SKILL.md"),
   join("skills", "ulw-plan", "SKILL.md"),
+  join("skills", "ulw-plan-engineering", "SKILL.md"),
   join("skills", "ulw-research", "SKILL.md"),
   join("skills", "visual-qa", "SKILL.md"),
   join("skills-conditional", "x-search", "SKILL.md"),

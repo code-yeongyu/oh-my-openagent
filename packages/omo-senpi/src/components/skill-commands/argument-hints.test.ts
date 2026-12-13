@@ -20,6 +20,7 @@ const ARGUMENT_READING_SKILLS = [
   "ulw-execute",
   "ulw-loop",
   "ulw-plan",
+  "ulw-plan-engineering",
   "ulw-research",
 ]
 
