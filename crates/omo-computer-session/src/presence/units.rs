@@ -29,7 +29,10 @@ impl PixelPoint {
     /// The point `progress` of the way from `self` to `to`.
     #[must_use]
     pub fn toward(self, to: Self, progress: f64) -> Self {
-        Self { x: self.x + (to.x - self.x) * progress, y: self.y + (to.y - self.y) * progress }
+        Self {
+            x: self.x + (to.x - self.x) * progress,
+            y: self.y + (to.y - self.y) * progress,
+        }
     }
 }
 
@@ -43,8 +46,13 @@ pub enum InvalidDisplay {
 impl fmt::Display for InvalidDisplay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Scale(value) => write!(f, "display scale {value} is not a finite number above zero"),
-            Self::RefreshRate(value) => write!(f, "refresh rate {value} Hz is not a finite number above zero"),
+            Self::Scale(value) => {
+                write!(f, "display scale {value} is not a finite number above zero")
+            }
+            Self::RefreshRate(value) => write!(
+                f,
+                "refresh rate {value} Hz is not a finite number above zero"
+            ),
         }
     }
 }

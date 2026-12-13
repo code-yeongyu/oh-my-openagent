@@ -34,6 +34,7 @@ const EditFile = Type.Union([
 const PolicyRule = Type.Union([
   Type.Literal("quota_swap"),
   Type.Literal("curated_agent_model"),
+  // Retired with the deep-low lane (#16620): never emitted, still accepted in an `acknowledge` list.
   Type.Literal("deep_low_changed"),
   Type.Literal("deep_family"),
   Type.Literal("unspecified_openai"),

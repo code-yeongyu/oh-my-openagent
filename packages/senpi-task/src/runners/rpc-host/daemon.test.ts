@@ -17,8 +17,10 @@ import {
   HostUnavailableError,
   resolveTaskHostSocket,
   TASK_DAEMON_REQUIRED_CAPABILITIES,
+  TASK_DAEMON_CACHE_TTL_MS,
   TASK_HOST_SOCKET_ENV_NAMES,
 } from "./daemon"
+import { shardSocketPath, shardKey } from "./shard-socket"
 
 const ENGINE_TEXT = "2026.9.18+1758000000.abc1234"
 
@@ -179,6 +181,38 @@ describe("daemonLaunchOptions", () => {
 })
 
 describe("ensureTaskDaemon", () => {
+  test("#given distinct ensured endpoints #when their trust expires #then the cache releases every entry", async () => {
+    const host = fakeHostPort({ host: protocolInfo() })
+    const expiration = new Set<() => void>()
+    let clock = 1_000
+    const common = ensureInput(host, { now: () => clock })
+    const ensureOwner = (index: number) => {
+      const ownerSessionId = `owner-${index}`
+      return ensureTaskDaemon({
+        ...common,
+        socket: shardSocketPath(join(common.agentDir, "rpc", "shards"), "p", ownerSessionId),
+        owner: { kind: "p", key: shardKey("p", ownerSessionId), ownerSessionId },
+        ports: {
+          ...common.ports,
+          scheduleCacheExpiry(callback, delay) {
+            expect(delay).toBe(TASK_DAEMON_CACHE_TTL_MS)
+            expiration.add(callback)
+            return () => {
+              expiration.delete(callback)
+            }
+          },
+        },
+      })
+    }
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
+    expect(new Set(host.ensured.map((input) => input.socket)).size).toBe(20)
+    expect(expiration.size).toBe(20)
+    // The clock stays inside the trust window: only an evicted entry sends the next ensure to the host.
+    for (const expire of [...expiration]) expire()
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
+    expect(host.ensured).toHaveLength(40)
+  })
+
   test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {
     // given
     const host = fakeHostPort({ host: protocolInfo() })
