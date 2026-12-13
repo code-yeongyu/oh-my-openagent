@@ -25,13 +25,7 @@ jobs:
       - name: Fetch download stats
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun run script/stats.ts --dry-run
-
-      - name: Send download stats
-        env:
-          GH_TOKEN: ${{ github.token }}
-          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
-        run: bun run script/stats.ts
+        run: bun run script/stats.ts >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
@@ -41,6 +35,6 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Fetches npm package downloads and GitHub release asset downloads.
-            - Sends aggregate download counts to PostHog when POSTHOG_KEY is available.
-          JOB_SUMMARY_NEXT: Check the fetch step for API issues, then the send step for PostHog upload failures.
+            - Writes the weekly counts to this summary as a table (not sent to PostHog: only the omo collector writes there, #15976).
+          JOB_SUMMARY_NEXT: Check the fetch step for npm or GitHub API issues.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

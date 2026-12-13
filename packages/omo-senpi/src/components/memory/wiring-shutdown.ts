@@ -15,7 +15,7 @@ export interface MemorySessionShutdownParts {
   readonly corpusCache: Settles
   readonly promptCache: Settles
   readonly launches: Settles
-  /** Every memory hook, bind-time reconcile and detached dream request still running (hook-work.ts). */
+  /** Every memory hook, bind-time or post-turn reconcile and detached dream request still running (hook-work.ts). */
   readonly work: InFlightReads
   readonly sessions: MemoryWiringOptions["sessions"]
   readonly kibitzerRef: { readonly current?: { onSessionShutdown(sessionId: string): Promise<void> } }
@@ -74,5 +74,7 @@ export async function runMemorySessionShutdown(
     await parts.work.settled()
     await Promise.all([parts.reflectionLive.settled(), parts.corpusCache.settled(), parts.promptCache.settled()])
   })
+  // The last settle has been raced: the session's detached-step record can go (#11696).
+  drain.releaseDetached(input.sessionId)
   parts.resetSession(input.sessionId)
 }

@@ -18,10 +18,11 @@ export const rulesetOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, org, parents, limit }) => {
       const sc = await scopeOf(gh, repo, org);
-      const raw = await gh.list(`${sc.path}/rulesets`, limit ?? 30, {
+      const max = limit ?? 30;
+      const raw = await gh.list(`${sc.path}/rulesets`, max + 1, {
         query: org === undefined ? { includes_parents: parents ?? true } : {},
       });
-      return { ...sc.out, items: raw.map(summary) };
+      return { ...sc.out, items: raw.slice(0, max).map(summary), truncated: raw.length > max };
     },
   }),
   view: op({
@@ -59,14 +60,16 @@ export const rulesetOps = (gh: GitHub) => ({
       const name =
         branch ??
         str(await gh.rest("GET", `repos/${r.full}`), "default_branch");
+      const max = 1000;
       const raw = await gh.list(
         `repos/${r.full}/rules/branches/${enc(name)}`,
-        1000,
+        max + 1,
       );
       return {
         repo: r.full,
         branch: name,
-        items: raw.map((x) => ({
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((x) => ({
           type: str(x, "type"),
           parameters: at(x, "parameters") ?? null,
           rulesetId: num(x, "ruleset_id"),

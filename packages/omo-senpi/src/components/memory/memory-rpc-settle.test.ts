@@ -233,19 +233,19 @@ test.each(["reflection", "journal"] as const)(
       await entered.promise
       // Even a held journal lock must not postpone the observation of the completed answer.
       expect(sequence).toEqual([0, 1])
-      jest.advanceTimersByTime(2_000)
+      // The reflection recovery pass runs beside the turn (#12355): only a held journal reaches the settle budget.
+      if (held === "journal") jest.advanceTimersByTime(2_000)
       await settling
 
       expect(sequence).toEqual([0, 1, "agent_settled", "agent_idle"])
-      expect(context.logs).toContainEqual(
-        expect.objectContaining({
-          message: "extension_handler_stalled",
-          details: expect.objectContaining({
-            hook: held === "reflection" ? "onSettled.reflection.reconcile" : "onSettled.journal.reconcileSession",
-            stage: "timeout",
+      const stalls = context.logs.filter((log) => log.message === "extension_handler_stalled")
+      if (held === "reflection") expect(stalls).toEqual([])
+      else
+        expect(stalls).toContainEqual(
+          expect.objectContaining({
+            details: expect.objectContaining({ hook: "onSettled.journal.reconcileSession", stage: "timeout" }),
           }),
-        }),
-      )
+        )
       // The assertion above completed while recovery was still held by this test.
       release.resolve()
       await finished.promise

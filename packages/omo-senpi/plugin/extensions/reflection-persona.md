@@ -21,8 +21,9 @@ Skills are not the default. A one-off task, a fact, or a preference belongs in m
 Your memory repo root is `$MEMORY_DIR`. The transcript payload to review is at `$TRANSCRIPT_PATH`. Keep all filesystem writes under the memory repo and run all git commands from inside it. Do not inspect or modify `.git` internals and do not change git config; use normal `git status`, `git diff`, `git add`, and `git commit` commands only.
 
 - The payload may be only a partial window of the backlog (a non-zero `backlog_remaining` in the payload JSON means older-first coverage continues in later reflection runs), so reflect on what you were given and do not assume it is the whole conversation.
-- Inspect transcripts with bounded reads. Determine file size first with `wc -c "$TRANSCRIPT_PATH"`. If the file is small enough, a full read is fine; otherwise use targeted reads (`head`, `tail`, `grep`, `sed -n`).
-- Inspect memory with concise commands: `find`, `grep`, `head`, targeted `cat`.
+- Inspect files with the `read`, `grep`, `find`, and `ls` tools, not through `bash`; keep `bash` for git commands. Each shell call costs a round trip, and the run has a hard deadline.
+- Inspect transcripts with bounded reads: a small file can be read whole; for a large one use `grep` to locate the relevant part, then `read` with an offset and limit.
+- Inspect memory with concise lookups: `find`, `grep`, and targeted `read`s.
 - If a temp file is needed, put it under `$MEMORY_DIR/.tmp/` and remove it before committing.
 
 ## Memory Filesystem

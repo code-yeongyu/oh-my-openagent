@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
-import { collectDownloadStats, createPostHogDownloadEvents } from "./stats"
+import { collectDownloadStats, downloadStatsTable } from "./stats"
 
 describe("download stats automation", () => {
   test("#given package and release counts #when collected #then stats use aggregate download sources", async () => {
@@ -14,23 +14,17 @@ describe("download stats automation", () => {
     })
 
     // when
-    const events = createPostHogDownloadEvents(stats, "test-key")
+    const table = downloadStatsTable(stats)
 
     // then
-    expect(events).toContainEqual({
-      api_key: "test-key",
-      event: "omo_download_stats",
-      distinct_id: "download",
-      properties: {
-        $process_person_profile: false,
-        count: 19,
-        package_name: "code-yeongyu/oh-my-openagent",
-        source: "github_release",
-      },
-    })
-    expect(
-      events.filter((event) => event.properties.source === "npm").map((event) => event.properties.package_name),
-    ).toEqual(["oh-my-opencode", "oh-my-openagent", "omo-ai", "lazycodex-ai"])
+    expect(table.split("\n")).toContain("| github_release | code-yeongyu/oh-my-openagent | 19 |")
+    expect(stats.filter((stat) => stat.source === "npm").map((stat) => stat.packageName)).toEqual([
+      "oh-my-opencode",
+      "oh-my-openagent",
+      "omo-ai",
+      "lazycodex-ai",
+    ])
+    expect(table).not.toMatch(/posthog|api_key/i)
   })
 
   test("#given slurped GitHub release pages #when collected #then stats aggregate every page", async () => {
@@ -54,23 +48,16 @@ describe("download stats automation", () => {
     })
   })
 
-  test("#given stats workflow #when inspected #then it is weekly manual and scopes POSTHOG_KEY to send only", async () => {
+  test("#given stats workflow #when inspected #then it is weekly manual, read-only, and sends nothing to PostHog", async () => {
     // given
     const workflow = await readFile(".github/workflows/stats.yml", "utf8")
-    const fetchStepIndex = workflow.indexOf("name: Fetch download stats")
-    const sendStepIndex = workflow.indexOf("name: Send download stats")
 
     // when / then
-    expect(workflow).toContain("schedule:")
     expect(workflow).toContain('cron: "0 0 * * 0"')
     expect(workflow).toContain("workflow_dispatch:")
     expect(workflow).not.toContain("pull_request")
     expect(workflow).toContain("contents: read")
-    expect(fetchStepIndex).toBeGreaterThanOrEqual(0)
-    expect(sendStepIndex).toBeGreaterThan(fetchStepIndex)
-    expect(workflow.slice(fetchStepIndex, sendStepIndex)).toContain("GH_TOKEN: ${{ github.token }}")
-    expect(workflow.slice(fetchStepIndex, sendStepIndex)).not.toContain("POSTHOG_KEY")
-    expect(workflow.slice(sendStepIndex)).toContain("GH_TOKEN: ${{ github.token }}")
-    expect(workflow.slice(sendStepIndex)).toContain("POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}")
+    expect(workflow).toContain('bun run script/stats.ts >> "$GITHUB_STEP_SUMMARY"')
+    expect(workflow).not.toContain("POSTHOG_KEY")
   })
 })

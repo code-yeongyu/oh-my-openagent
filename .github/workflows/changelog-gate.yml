@@ -5,8 +5,6 @@ on:
     branches: [dev]
     # edited: the release marker reads the title and body, so a correction re-runs the gate.
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
-  merge_group:
-    types: [checks_requested]
 
 permissions:
   contents: read
@@ -57,7 +55,6 @@ jobs:
 
       - name: Check this PR's changelog fragment
         env:
-          EVENT_NAME: ${{ github.event_name }}
           CHANGELOG_GATE_BASE: ${{ github.event.pull_request.base.sha }}
           CHANGELOG_GATE_BASE_REF: ${{ github.event.pull_request.base.ref }}
           CHANGELOG_GATE_BRANCH: ${{ github.head_ref }}
@@ -73,10 +70,6 @@ jobs:
           CHANGELOG_GATE_REPO: ${{ github.repository }}
           CHANGELOG_GATE_LANDING_PR: ${{ steps.landing.outputs.pr }}
         run: |
-          if [ "$EVENT_NAME" = "merge_group" ]; then
-            echo "changelog-gate: PASS - queued PRs have already passed their PR gate"
-            exit 0
-          fi
           # The gate that judges a PR is the BASE branch's copy (#10710): a PR cannot change its own verdict by
           # editing the runner or its config. Only a base that predates the runner falls back to the PR's copy.
           gate="$RUNNER_TEMP/changelog-gate-base"

@@ -30,7 +30,7 @@ Safety and failure handling:
 
 The root schema accepts an optional `$schema` string key (`packages/omo-config-core/src/schema/config.ts`, on both `OmoConfigSchema` and `OmoConfigLayerSchema`); both the per-layer parse (`OmoConfigLayerSchema.safeParse`) and the final merged parse (`OmoConfigSchema.safeParse` in `packages/omo-config-core/src/loader/loader.ts`) carry it through and otherwise ignore it, so an editor pointer is safe to add.
 
-A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by the root `build:omo-schema` script (`script/build-omo-schema.ts`, `script/build-omo-schema-document.ts`); run `bun run build:omo-schema` to regenerate it. Point your editor at the raw dev-branch URL:
+A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by `script/build-omo-schema-document.ts`. Only the release writes it: each release regenerates and commits it, and a pull request never changes it. `bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`. Point your editor at the raw dev-branch URL; the file at that URL describes the last release, not the tip of `dev`:
 
 ```
 https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json
@@ -64,7 +64,7 @@ No default profiles ship. A profile exists only when you write one under `profil
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
   "categories": {
-    "deep-low": {
+    "deep": {
       "description": "Deep analysis",
       "model": "anthropic/claude",
       "reasoning": "high"
@@ -113,6 +113,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "enabled_skills": [],  // the only skills a run lists, whatever their source; layers narrow (Native harness)
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
+  "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -185,6 +186,17 @@ Turns prompt keywords off. `disabled_keywords` lists the keyword types that must
 // <project>/.omo/omo.jsonc
 {
   "keyword_detector": { "disabled_keywords": ["ultrawork"] }
+}
+```
+
+### `github_cli_reminder` (Native harness)
+
+When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string whose segment runs `gh`, such as `gh pr view`, `cd repo && gh api ...`, or `... | gh api --input -`), OmO Native appends one short reminder to that tool result: use the built-in `github` skill instead, and report anything the skill lacks or gets wrong to omo. The command itself still runs. The reminder appears at most once per agent run, and never for a line that runs the `github` skill's own scripts. Set `enabled` to `false` to turn it off; the `--omo-senpi-github-cli-reminder-disabled` launch flag turns it off for one launch.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "github_cli_reminder": { "enabled": false }
 }
 ```
 
@@ -407,7 +419,7 @@ A record of short name to catalog entry (`schema/model-catalog.ts`). The canonic
     "fast": { "model": "anthropic/claude-haiku-5-5" }
   },
   "categories": {
-    "deep-low": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
+    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
     "quick": { "model": "fast", "reasoning": "high" } // site tuning wins over the entry
   }
 }
@@ -432,8 +444,8 @@ Four builtin lanes ship (`packages/omo-senpi/src/components/model-profile/builti
 |----|--------------|-------|
 | `daily-normal` | Daily · Normal | `claude-opus-5-5` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
 | `daily-heavy` | Daily · Heavy | `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
-| `geeky-normal` | Obsessive · Normal | `gpt-6.2-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
-| `geeky-heavy` | Obsessive · Heavy | `gpt-6.2-astra` (high), no other rung |
+| `geeky-normal` | Obsessive · Normal | `gpt-6.3-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-astra` (medium, same providers, for a registry without 6.3), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
+| `geeky-heavy` | Obsessive · Heavy | `gpt-6.3-astra` (high), then `gpt-6.2-astra` (high) for a registry without 6.3 |
 
 GPT profiles use the same provider coverage as the corresponding task lanes:
 ChatGPT subscription takes priority over the `openai` API/proxy lane. A user
@@ -618,7 +630,7 @@ Task engine settings. The whole object is optional, but `provider_concurrency`, 
 
 OpenGateway has a built-in unlimited provider concurrency default, so it does not inherit `default_concurrency`. Explicit `model_concurrency` and `provider_concurrency` settings still take precedence. OpenGateway tasks still consume slots under `global_concurrency`.
 
-`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` + `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
+`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` and either `handoff_admission` or the older `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
 
 | Field | Type | Default |
 |-------|------|---------|
@@ -680,7 +692,7 @@ A record of profile name to a partial view (`schema/config.ts` `OmoConfigProfile
   "profiles": {
     "kimi": {
       "categories": {
-        "deep-low": { "model": "kimi-for-coding/kimi-k3" }
+        "deep": { "model": "kimi-for-coding/kimi-k3" }
       },
       "[native]": {
         "agents": {
@@ -724,7 +736,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "wait": { "default_ms": 90000 }
   },
   "categories": {
-    "deep-low": {
+    "deep": {
       "models": [
         { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
         "anthropic/claude-sonnet-4-5"
@@ -742,7 +754,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "reviewers": {
       "leadAgentId": "lead",
       "members": [
-        { "kind": "category", "name": "quick", "category": "deep-low", "prompt": "Review the diff." }
+        { "kind": "category", "name": "quick", "category": "deep", "prompt": "Review the diff." }
       ]
     }
   }

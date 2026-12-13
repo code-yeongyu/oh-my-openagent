@@ -1,17 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { conformanceProblems } from "./conformance"
-import {
-  built,
-  builtRows,
-  CONTEXT,
-  open,
-  pair,
-  run,
-  scenario,
-  headEvidence,
-  headScenarios,
-} from "./conformance-fixture"
+import { built, builtRows, CONTEXT, open, pair, run, scenario, headScenarios } from "./conformance-fixture"
 import { runEffectScenarios, type ScenarioRun } from "./conformance-run"
 import type { ObservedCall, TableScenario } from "./expectation"
 import { rows } from "./gate-fixture"
@@ -25,8 +15,8 @@ import { runs as deviceRuns } from "./runs/devices"
 // trace of effect operations, the effect/refusal split, an answer that never replaces an effect, a refusal read where
 // the scenario says, the stream terminal, the virtual-clock abort, and a table valid apart from a row being built.
 
-const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = builtRows) =>
-  conformanceProblems(target, open, [...(await headEvidence()), ...(await runEffectScenarios(target, runs))], CONTEXT)
+const problems = async (runs: readonly ScenarioRun[], target: readonly Row[] = [built]) =>
+  conformanceProblems(target, open, await runEffectScenarios(target, runs), CONTEXT)
 const withLocate = (change: Partial<Row>): Row[] =>
   rows.map((row) => (row.id === "threads.locate" ? { ...built, ...change } : row))
 const custom = (table: TableScenario, member: (calls: ObservedCall[], input: unknown) => unknown): ScenarioRun =>
@@ -125,7 +115,7 @@ describe("conformance: the row's split and the answer (H2)", () => {
       refusal_from: "value",
       expect: [{ port: "host", op: "kill", count: 0 }],
     }
-    const target = withLocate(release)
+    const target = [release]
     const rooted = await problems(
       [...pair, run(fromValue, { kind: "error", error: { code: "release_unsupported" } })],
       target,
@@ -289,7 +279,7 @@ describe("the scenario table, valid apart from a row being built (design lane ru
 
   test("#given addressScope on a row outside the closed host-local list #then the schema refuses it", () => {
     expect(rowProblems({ ...built, addressScope: "this_device", addressReason: "x" })).toContainEqual(
-      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.unload may declare addressScope; this row addresses threads on every device",
+      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.retract, threads.unload may declare addressScope; this row addresses threads on every device",
     )
   })
 })

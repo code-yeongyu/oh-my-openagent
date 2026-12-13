@@ -9,7 +9,7 @@ import type { OmoResult } from "../result"
 import type { Expectation } from "../contract/behaviour-changes"
 import { launchBlocked } from "./account"
 import type { MemberOf } from "./members"
-import { admitted, inputShape, invalidInput, ownCopy } from "./assemble"
+import { admitted, copiedInput, invalidInput } from "./assemble"
 import type { AccountRuntime } from "./account-runtime-file"
 
 type RootSignedIn =
@@ -105,7 +105,7 @@ export function accountSignIn(
   ): Promise<OmoResult<SignedIn> | OmoValue<RootSignedIn>> {
     // Bad input answers a refusal and never throws: the boundary copies the caller's object once (review 6075306724),
     // and every check below reads only that copy.
-    const copied = ownCopy(input, await inputShape("account.signIn"))
+    const copied = await copiedInput("account.signIn", input)
     if (copied === undefined) {
       await custody.refused("account.signIn", "invalid_arguments").catch(() => false)
       return { kind: "error", error: invalidInput("account.signIn") }

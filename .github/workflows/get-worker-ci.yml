@@ -27,12 +27,6 @@ env:
   OMO_INSTALL_QA: "1"
 
 jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
-
   worker:
     runs-on: ubuntu-26.04
     defaults:
@@ -75,13 +69,13 @@ jobs:
 
   # Runs the installer from this checkout against the live get.omo.dev, the way users run it.
   install-unix:
-    needs: [worker, platform]
+    needs: [worker]
     strategy:
       fail-fast: false
       matrix:
-        # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
+        # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
         include: >-
-          ${{ fromJSON(needs.platform.outputs.full_matrix != 'true' && '[{"os": "ubuntu-latest", "name": "linux-glibc"},
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-latest", "name": "linux-glibc"},
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}]' || '[{"os": "ubuntu-latest", "name": "linux-glibc"},
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}, {"os": "macos-latest", "name": "macos-arm64"}]') }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-26.04' || matrix.os }}
@@ -151,9 +145,9 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   install-windows:
-    needs: [worker, platform]
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    needs: [worker]
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -167,6 +161,19 @@ jobs:
       OMO_INSTALL_ALLOW_SUDO: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.shell == 'powershell'
+        with:
+          bun-version: "1.4.4"
+      # Executes install.ps1's binary check and downloader under Windows PowerShell 5.1 and pwsh (#12344).
+      - name: install.ps1 under Windows PowerShell
+        if: matrix.shell == 'powershell'
+        working-directory: packages/get-worker
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun test test/install-ps1-version-check.test.ts test/install-ps1-downloader-pwsh.test.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install into an isolated profile, twice
         run: |
           $ErrorActionPreference = 'Stop'
@@ -200,6 +207,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Runs install.ps1 twice under the matrix shell into an isolated directory.
+            - On the powershell leg, executes the install.ps1 version-check and downloader tests under Windows PowerShell 5.1 and pwsh.
             - Checks the channel version, idempotence and one user PATH entry.
           JOB_SUMMARY_NEXT: Read the install.ps1 output; the runner is elevated, so OMO_INSTALL_ALLOW_SUDO=1 is set.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

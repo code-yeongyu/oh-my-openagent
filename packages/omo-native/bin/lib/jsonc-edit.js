@@ -62,8 +62,15 @@ function scanObject(text, open) {
     const keyEnd = stringEnd(text, cursor)
     cursor = skipBlank(text, keyEnd)
     if (text[cursor] !== ":") throw new SyntaxError(`expected : at ${cursor}`)
-    const value = scanValue(text, skipBlank(text, cursor + 1))
-    members.push({ key: JSON.parse(text.slice(keyStart, keyEnd)), keyStart, valueEnd: value.end, object: value.object })
+    const valueStart = skipBlank(text, cursor + 1)
+    const value = scanValue(text, valueStart)
+    members.push({
+      key: JSON.parse(text.slice(keyStart, keyEnd)),
+      keyStart,
+      valueStart,
+      valueEnd: value.end,
+      object: value.object,
+    })
     cursor = skipBlank(text, value.end)
     trailingComma = text[cursor] === ","
     if (trailingComma) cursor = skipBlank(text, cursor + 1)
@@ -125,6 +132,35 @@ function setIn(document, path, key, value) {
   return next
 }
 
+function verified(text, next, path, key, value) {
+  if (!isDeepStrictEqual(parseJsonc(next), setIn(parseJsonc(text), path, key, value))) {
+    throw new JsoncEditRefusal("the edited document does not parse back to the intended value")
+  }
+  return next
+}
+
+/**
+ * `text` with the object at `path` holding `key: value`: an existing member's value is replaced in place
+ * (the rest of the text, comments included, is kept byte for byte), a missing one is added as
+ * `insertJsoncMember` adds it. Throws when the text is not an object document or a `path` segment is not an object.
+ */
+export function setJsoncMember(text, path, key, value) {
+  const start = skipBlank(text, 0)
+  if (text[start] !== "{") throw new JsoncEditRefusal("the document is not an object")
+  let node = scanObject(text, start).object
+  for (const [depth, segment] of path.entries()) {
+    const member = node.members.find((candidate) => candidate.key === segment)
+    if (member === undefined) return insertJsoncMember(text, path, key, value)
+    if (member.object === undefined)
+      throw new JsoncEditRefusal(`${path.slice(0, depth + 1).join(".")} is not an object`)
+    node = member.object
+  }
+  const existing = node.members.findLast((member) => member.key === key)
+  if (existing === undefined) return insertJsoncMember(text, path, key, value)
+  const next = `${text.slice(0, existing.valueStart)}${JSON.stringify(value)}${text.slice(existing.valueEnd)}`
+  return verified(text, next, path, key, value)
+}
+
 /**
  * `text` with `key: value` added to the object at `path` (created, nested, when missing). Throws when
  * the text is not an object document, when a `path` segment is not an object, or when `key` exists.
@@ -147,8 +183,5 @@ export function insertJsoncMember(text, path, key, value) {
     depth === path.length
       ? insertInto(text, node, key, value)
       : insertInto(text, node, path[depth], nest(path.slice(depth + 1), key, value))
-  if (!isDeepStrictEqual(parseJsonc(next), setIn(parseJsonc(text), path, key, value))) {
-    throw new JsoncEditRefusal("the edited document does not parse back to the intended value")
-  }
-  return next
+  return verified(text, next, path, key, value)
 }

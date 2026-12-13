@@ -3,9 +3,9 @@
 // provisioned runtime dir and reads plugin assets (skills, personas, sidecars) lazily, so a
 // runtime that any live process still executes from must survive every prune.
 
-import { spawnSync } from "node:child_process"
+import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs"
-import { join, sep } from "node:path"
+import { join, sep, win32 } from "node:path"
 
 export interface PruneEntry {
   readonly name: string
@@ -68,12 +68,55 @@ export class ProcessListUnavailableError extends Error {
   }
 }
 
-/** Command line of every live process, executable path first. */
-export function listProcessCommands(platform: NodeJS.Platform = process.platform): readonly string[] {
-  const command = platform === "win32" ? "powershell" : "ps"
+/**
+ * Windows PowerShell by absolute path under %SystemRoot% (falling back to %windir%, then C:\Windows), never by name:
+ * Windows resolves a bare name in the working directory before PATH (#13526).
+ */
+function windowsPowerShellPath(env: NodeJS.ProcessEnv): string {
+  const root = [env.SystemRoot, env.SYSTEMROOT, env.windir, env.WINDIR].find(
+    (value) => value !== undefined && win32.isAbsolute(value) && /^[A-Za-z]:/.test(value),
+  )
+  return win32.join(root ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+}
+
+// Win32_Process.ExecutablePath comes from one WMI query; Get-Process .Path (or Process.MainModule) opens a handle
+// to every process for its main module, which is what made a loaded CI runner exceed 30 s (#16659).
+const WINDOWS_PROCESS_QUERY =
+  "Get-CimInstance -ClassName Win32_Process -Property ExecutablePath | ForEach-Object { $_.ExecutablePath }"
+const PROCESS_LIST_TIMEOUT_MS = 15_000
+
+type SpawnProcessList = (
+  command: string,
+  args: readonly string[],
+  options: SpawnSyncOptionsWithStringEncoding,
+) => SpawnSyncReturns<string>
+
+export interface ProcessListOptions {
+  readonly platform?: NodeJS.Platform
+  readonly env?: NodeJS.ProcessEnv
+  readonly timeoutMs?: number
+  readonly spawn?: SpawnProcessList
+}
+
+/** Command line of every live process, executable path first. Bounded: a slow process query is unavailable, not a hang. */
+export function listProcessCommands(options: ProcessListOptions = {}): readonly string[] {
+  const {
+    platform = process.platform,
+    env = process.env,
+    timeoutMs = PROCESS_LIST_TIMEOUT_MS,
+    spawn = spawnSync,
+  } = options
+  const command = platform === "win32" ? windowsPowerShellPath(env) : "ps"
   const args =
-    platform === "win32" ? ["-NoProfile", "-Command", "Get-Process | ForEach-Object { $_.Path }"] : ["-axo", "command="]
-  const result = spawnSync(command, args, { encoding: "utf8" })
+    platform === "win32" ? ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROCESS_QUERY] : ["-axo", "command="]
+  const result = spawn(command, args, {
+    encoding: "utf8",
+    timeout: timeoutMs,
+    killSignal: "SIGKILL",
+    windowsHide: true,
+  })
+  if (result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT")
+    throw new ProcessListUnavailableError(command, `timed out after ${timeoutMs} ms`)
   if (result.error !== undefined) throw new ProcessListUnavailableError(command, result.error.message)
   if (result.status !== 0)
     throw new ProcessListUnavailableError(command, `exit ${result.status ?? result.signal ?? "unknown"}`)
@@ -88,6 +131,7 @@ export interface PruneRequest {
   readonly keep: number
   readonly currentVersion: string
   readonly processCommands?: readonly string[]
+  readonly listProcesses?: () => readonly string[]
 }
 
 /**
@@ -103,7 +147,7 @@ export function pruneOmobRuntimes(request: PruneRequest): string[] {
   }))
   let processCommands: readonly string[]
   try {
-    processCommands = request.processCommands ?? listProcessCommands()
+    processCommands = request.processCommands ?? (request.listProcesses ?? listProcessCommands)()
   } catch (error) {
     if (!(error instanceof ProcessListUnavailableError)) throw error
     console.warn(`skipped dev runtime prune: ${error.message}`)

@@ -7,6 +7,7 @@ import type { SenpiHostProtocolInfo } from "../../../lazy/senpi-barrel"
 import { FakeSessionTable, type FakeDrainedSession, type FakeHostSession } from "./fake-host-sessions"
 import { fakeProtocolInfo, probeFakeHost, type FakeHostIdentityOptions } from "./fake-host-probe"
 import { fakeHostTransport, type FakeHostTransport } from "./fake-host-transport"
+import { FakeInputAdmissions } from "./fake-input-admissions"
 import {
   handleWireLine,
   writeFrame,
@@ -14,7 +15,6 @@ import {
   type FakeHostOpenFailure,
   type FakeHostWarmAnswer,
 } from "./fake-host-wire"
-import { FakeInputAdmissions } from "./fake-input-admissions"
 
 /**
  * In-process unix-socket JSONL daemon: enough of the senpi multi-session wire for a child session
@@ -108,7 +108,6 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
   // On win32 the pipe instance can outlive `server.close()` while a client handle lingers, so one
   // fixed derivation makes restart race itself with EADDRINUSE. Re-deriving also rotates
   // `<path>.secret`, which is how the real host behaves and how clients already resolve the address.
-  let transport: FakeHostTransport
   const drainRetryAfterMs = options.drainRetryAfterMs ?? 2_000
   const table = new FakeSessionTable({
     transcripts: options.transcripts === true,
@@ -122,9 +121,6 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
     readonly resolve: (command: FakeHostCommand) => void
   }> = []
   const sockets = new Set<Socket>()
-  // Every connection the listener accepted, authenticated or not: on win32 a connection still waiting for its secret is
-  // not in `sockets` yet, and stop() must end it too or server.close() waits on whatever its client does next (#14906).
-  const accepted = new Set<Socket>()
   const connectionWaiters: Array<{ readonly count: number; readonly resolve: () => void }> = []
   const withheld = new Set<string>()
   const held = new Map<string, Array<() => void>>()
@@ -132,7 +128,6 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
   let identity = fakeProtocolInfo(options)
   let generation = typeof identity.generation === "number" ? identity.generation : 1
   let openFailure = options.openFailure
-  let server: Server
 
   const record = (command: FakeHostCommand): void => {
     commands.push(command)
@@ -167,12 +162,34 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
     }
   }
 
-  const listen = async (): Promise<void> => {
-    transport = (options.transport ?? fakeHostTransport)(socketPath)
-    server = createServer((socket) => {
+  const listen = async () => {
+    const transport = (options.transport ?? ((path) => fakeHostTransport(path, process.platform, true)))(socketPath)
+    // Every connection this listener accepted, authenticated or not: on win32 a connection still waiting for its
+    // secret is not in `sockets` yet, and closing must end it too or server.close() waits on whatever its client
+    // does next (#14906). A Windows connection belongs to this listener before its handshake completes (#9955).
+    const accepted = new Set<Socket>()
+    const drop = () => {
+      for (const socket of [...accepted]) socket.destroy()
+    }
+    let closing = false
+    const server: Server = createServer((socket) => {
       accepted.add(socket)
-      socket.once("close", () => accepted.delete(socket))
+      socket.on("error", () => undefined)
+      socket.on("close", () => {
+        accepted.delete(socket)
+        sockets.delete(socket)
+        table.detach(socket)
+        settleConnectionWaiters()
+      })
+      if (closing) {
+        socket.destroy()
+        return
+      }
       transport.authenticate(socket, () => {
+        if (closing || socket.destroyed) {
+          socket.destroy()
+          return
+        }
         sockets.add(socket)
         settleConnectionWaiters()
         let buffer = ""
@@ -187,17 +204,29 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
             if (line) handleWireLine(ports, socket, line)
           }
         })
-        socket.on("error", () => undefined)
-        socket.on("close", () => {
-          sockets.delete(socket)
-          table.detach(socket)
-          settleConnectionWaiters()
-        })
       })
     })
-    await new Promise<void>((resolve) => server.listen(transport.listenAddress, resolve))
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject)
+      server.listen(transport.listenAddress, () => {
+        server.off("error", reject)
+        resolve()
+      })
+    })
+    let closed: Promise<void> | undefined
+    return {
+      publish: transport.publish,
+      drop,
+      close: () =>
+        (closed ??= new Promise<void>((resolve) => {
+          closing = true
+          server.close(() => resolve())
+          drop()
+        })),
+    }
   }
-  await listen()
+  let listener = await listen()
+  listener.publish?.()
 
   // The routing tag goes FIRST so a payload may carry a foreign `sessionId` on purpose - that is
   // how a suite proves a client drops records addressed to another session.
@@ -210,19 +239,10 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
     for (const socket of session.attachments) writeFrame(socket, { sessionId: session.routingId, ...payload })
   }
 
-  const dropConnections = (): void => {
-    for (const socket of [...accepted]) socket.destroy()
-  }
-
   /** A drain closes its connections gracefully, so the records it just wrote still arrive. */
   const endConnections = (): void => {
     for (const socket of [...sockets]) socket.end()
   }
-
-  const closeServer = (): Promise<void> =>
-    new Promise<void>((resolve) => {
-      server.close(() => resolve())
-    })
 
   return {
     socketPath,
@@ -317,17 +337,19 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
       }
       endConnections()
     },
-    cutConnections: () => dropConnections(),
+    cutConnections: () => listener.drop(),
     crash: () => {
       table.clear()
-      dropConnections()
-      server.close()
+      void listener.close()
     },
     restart: async () => {
-      table.clear()
-      dropConnections()
-      await closeServer()
-      await listen()
+      const previous = listener
+      // POSIX reuses the same socket name. Windows prepares a distinct pipe, then publishes it
+      // before dropping the previous listener's peers. Retained session rows belong to the host.
+      if (process.platform !== "win32") await previous.close()
+      listener = await listen()
+      listener.publish?.()
+      await previous.close()
     },
     waitForCommand: (type, count = 1) =>
       new Promise<FakeHostCommand>((resolve) => {
@@ -341,8 +363,7 @@ export async function startFakeHost(options: FakeHostOptions = {}): Promise<Fake
           }),
     stop: async () => {
       table.clear()
-      dropConnections()
-      await closeServer()
+      await listener.close()
       rmSync(dir, { recursive: true, force: true })
     },
   }

@@ -31,10 +31,10 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
     ],
   },
-  // The three GPT deep lanes run one exact model each (#14155): no older GPT, no Fast tier and no other
-  // family behind it. The single rung lists every provider serving that exact id, in preference order;
-  // Copilot does not serve GPT-6.2 and GPT-6.2 Sol is served only on the two OpenAI lanes. A registry
-  // without the model leaves the lane unavailable instead of resolving another model.
+  // The two GPT lanes run one exact model each (#14155): no older GPT, no Fast tier and no other family
+  // behind it. The single rung lists every provider serving that exact id, in preference order; Copilot
+  // does not serve GPT-6.2. A registry without the model leaves the lane unavailable instead of resolving
+  // another model.
   ultrabrain: {
     requiresAnyModel: true,
     fallbackChain: [
@@ -45,19 +45,13 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       },
     ],
   },
-  "deep-low": {
-    requiresAnyModel: true,
-    fallbackChain: [
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
-    ],
-  },
-  "deep-high": {
+  deep: {
     requiresAnyModel: true,
     fallbackChain: [
       {
         providers: ["openai", "chatgpt-subscription", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.gptAstra,
-        variant: "high",
+        variant: "medium",
       },
     ],
   },

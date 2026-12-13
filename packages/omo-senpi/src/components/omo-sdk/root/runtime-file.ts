@@ -3,6 +3,7 @@ import type * as AccountRuntimeEntry from "../account/runtime-entry"
 import type * as ConfigRuntimeEntry from "../config/runtime-entry"
 import type * as CustodyRuntimeEntry from "../custody/runtime-entry"
 import type * as EnrollRuntimeEntry from "../enroll/runtime-entry"
+import type * as TopicsRuntimeEntry from "../topics/runtime-entry"
 import type { InProcessSignIn } from "./account-sign-in"
 import type { OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
@@ -41,6 +42,7 @@ export type RuntimeFileExports = {
     "RUNTIME_STAMP" | "accountMembers" | "accountWhoami" | "openCustodyLog" | "replaceFromSessionExpectation"
   >
   readonly custody: Pick<typeof CustodyRuntimeEntry, "RUNTIME_STAMP" | "custodyHandOver">
+  readonly topics: Pick<typeof TopicsRuntimeEntry, "RUNTIME_STAMP" | "personTopics">
   /** The sign-in file (account/sign-in-runtime-entry.ts), typed by its contract so the root never types the launcher. */
   readonly signIn: { readonly RUNTIME_STAMP: string; readonly signInInLauncher: InProcessSignIn }
 }

@@ -60,6 +60,9 @@ export type World = {
   readonly endpointCommand?: { readonly data: JsonObject; readonly outcome: readonly CommandOutcome[] }
   // omo#13037: an owner that takes delivery consumers; absent, every deliveries request answers unsupported.
   readonly deliveries?: WorldDeliveries
+  // #16192: an owner that serves machine.batch toward these devices; absent, every machine request answers unsupported.
+  // `result` replaces the op_result response the service would give (a refusal or an uncertain timeout).
+  readonly machine?: { readonly devices: readonly string[]; readonly result?: JsonObject }
 }
 
 type WorldHandOff = {

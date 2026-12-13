@@ -121,7 +121,7 @@ import { HeldAdmissions, type HeldAdmissionResult } from "./held-admissions"
 import type { PauseParticipant } from "../pause/registry"
 import { launchTask, type LaunchContext, type LaunchOutcome } from "./launch-task"
 import { respawnWithWorkpool } from "./workpool-respawn"
-import { NameRegistry } from "./names"
+import { namesForStore, type NameRegistry } from "./names"
 import { newestSessionPath } from "../lifecycle/session-path"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 import { TaskSequence } from "./task-sequence"
@@ -143,6 +143,7 @@ import type {
 } from "./types"
 import { describeStartFailure } from "./start-failure"
 import { settledWithin } from "./settled-within"
+import { persistSpawnRefusal, spawnFailureMessage } from "./spawn-failure"
 import { failStrandedHandoff, type StrandedHandoffFailure } from "./fail-stranded-handoff"
 
 type PreparedIsolation = Extract<IsolationPreparation, { readonly ok: true }>
@@ -214,7 +215,7 @@ class TaskManagerImpl implements TaskManager {
   readonly #hostPid: number
   readonly #concurrency: TaskConcurrency
   readonly #rpcRespawnRunner: RpcRespawnRunner
-  readonly #names = new NameRegistry()
+  readonly #names: NameRegistry
   readonly #taskSequence = new TaskSequence()
   readonly #live = new Map<string, LiveTask>()
   readonly #continuedRuns = new ContinuedRuns()
@@ -260,6 +261,7 @@ class TaskManagerImpl implements TaskManager {
   constructor(inputOptions: TaskManagerImplOptions) {
     const options = { ...inputOptions, admissionBarrier: inputOptions.admissionBarrier ?? new AdmissionBarrier() }
     this.#options = options
+    this.#names = namesForStore(options.store)
     this.#limits = options.usageLimits ?? createUsageLimitMemory(() => this.#now())
     this.#barrier = options.admissionBarrier
     this.#startAdmissions = createStartAdmissions(
@@ -651,6 +653,7 @@ class TaskManagerImpl implements TaskManager {
 
     const registration =
       requestedRegistration ?? this.#names.register(spec.parent_session_id, undefined, claimed.task_id)
+    this.#names.bind(spec.parent_session_id, registration.name, claimed.task_id)
     spec.admission?.bind(claimed.task_id)
     // An earlier child already found these rungs spent: only the rungs the memory clears compete for capacity, so the
     // lane a lease holds is always the lane of the model that launches (#11383).
@@ -717,7 +720,7 @@ class TaskManagerImpl implements TaskManager {
       this.#options.store.replace(finalRecord)
       if (isolation !== undefined) this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
       if (spec.run_in_background === true) this.#background.add(finalRecord.task_id)
-    } catch {
+    } catch (cause) {
       if (isolation !== undefined) await this.#isolation.discard(claimed.task_id)
       return this.#failSpawn({
         claimed,
@@ -725,7 +728,8 @@ class TaskManagerImpl implements TaskManager {
         spec,
         executionMode,
         lease,
-        error_message: "spawn bookkeeping failed",
+        error_message: spawnFailureMessage(cause),
+        cause,
       })
     }
     releaseResidency?.()
@@ -1416,7 +1420,13 @@ class TaskManagerImpl implements TaskManager {
       isShuttingDown: () => this.#shutdownStarted,
       release: (context) =>
         this.#releaseSlot(context.record.task_id, context.model, context.record.notification.run_epoch),
-      settleWaiters: (taskId) => this.#settleWaiters(taskId),
+      settleWaiters: (taskId, terminal) => {
+        if (terminal !== undefined && isTerminalRecord(terminal)) {
+          this.#names.release(terminal.parent_session_id, terminal.name ?? taskId)
+          this.#background.delete(taskId)
+        }
+        this.#settleWaiters(taskId, terminal)
+      },
       dropPending: (taskId) => this.#steering.dropPending(taskId, "cancelled"),
       advance: (context, error) => this.#advanceStartFallback(context, error),
       failure: (record, error) => this.#recordStartFailure(record, error),
@@ -1624,6 +1634,7 @@ class TaskManagerImpl implements TaskManager {
     readonly executionMode: ExecutionMode
     readonly lease: { release(): void } | undefined
     readonly error_message: string
+    readonly cause?: unknown
     readonly failure_kind?: Extract<StartResult, { kind: "start_failed" }>["failure_kind"]
   }): StartResult {
     const { claimed, registration, spec, executionMode, lease } = input
@@ -1631,14 +1642,14 @@ class TaskManagerImpl implements TaskManager {
     if (registration.name !== claimed.name) this.#names.release(spec.parent_session_id, registration.name)
     this.#background.delete(claimed.task_id)
     const timestamp = nowIso(this.#now)
-    const started = this.#options.store.transition(claimed.task_id, { type: "start", timestamp })
-    const failed = this.#options.store.transition(claimed.task_id, {
-      type: "fail",
+    const errorMessage = persistSpawnRefusal(this.#options.store, claimed, {
       timestamp,
-      error_message: input.error_message,
-      ...(input.failure_kind === "usage_limit" ? { failure_kind: input.failure_kind } : {}),
+      message: input.error_message,
+      ...(input.failure_kind === "usage_limit" ? { failureKind: input.failure_kind } : {}),
+      ...(input.cause === undefined ? {} : { cause: input.cause }),
     })
-    if (!started.applied || !failed.applied) throw new Error("spawn bookkeeping failure transitions were not applied")
+    const terminal = this.#tryLoad(claimed.task_id)
+    if (terminal !== null && isTerminalRecord(terminal)) this.#names.release(spec.parent_session_id, registration.name)
     return {
       kind: "start_failed",
       task_id: claimed.task_id,
@@ -1649,7 +1660,7 @@ class TaskManagerImpl implements TaskManager {
       model: claimed.model,
       ...(claimed.resolved_model !== undefined ? { resolved_model: claimed.resolved_model } : {}),
       run_in_background: spec.run_in_background === true,
-      error_message: input.error_message,
+      error_message: errorMessage,
       ...(input.failure_kind === undefined ? {} : { failure_kind: input.failure_kind }),
     }
   }

@@ -16,17 +16,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
-
   probe:
     name: hosted macos live probe (${{ matrix.os }})
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -67,8 +60,8 @@ jobs:
 
   ledger:
     name: hosted macos live ledger
-    needs: [platform, probe]
-    if: always() && needs.platform.outputs.full_matrix == 'true'
+    needs: [probe]
+    if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

@@ -21,6 +21,7 @@ export interface ReflectionReservationLockOptions {
 
 export interface ReflectionReservationCompleteOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
+  readonly deferPending?: true
 }
 
 export interface ReflectionReservationPort {

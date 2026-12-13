@@ -1,28 +1,24 @@
 export type CiMode = {
   readonly generatedReleasePush: boolean
-  readonly releaseStateOnGreenBase: boolean
   readonly webOnly: boolean
   readonly runHeavy: boolean
-  readonly linuxLegs: boolean
-  readonly linuxHeavy: boolean
   readonly fullMatrix: boolean
+  /** The Linux test jobs run: false on a light dev push (#16412) and a web-only pull request. */
+  readonly runTests: boolean
   readonly runtimeTouching: boolean
-  readonly labelRefused: boolean
-  readonly labelHonoredOverFileCap: boolean
 }
 
 export function isRuntimePath(path: string): boolean
+export function isPlatformSensitivePath(path: string): boolean
 export function classifyCiMode(input: {
   readonly eventName: string
+  readonly ref?: string
+  readonly platformRun?: boolean
   readonly headCommitMessage: string
   readonly changedPaths: readonly string[]
   readonly diffAvailable: boolean
   readonly mergeParentCount: number
-  readonly headRef?: string
-  readonly labels?: readonly string[]
-  readonly body?: string
-  readonly changedFiles?: number
-  readonly basePlatformGreen?: boolean
-  readonly ref?: string
-  readonly platforms?: "all" | "non-linux"
+  readonly readChangedFile?: (path: string) => string | undefined
+  /** The unified diff of one changed file; the platform probe reads its hunks instead of the whole file. */
+  readonly readChangedDiff?: (path: string) => string | undefined
 }): CiMode

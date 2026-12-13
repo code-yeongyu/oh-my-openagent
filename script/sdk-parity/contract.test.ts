@@ -1,8 +1,14 @@
+import {
+  CODE_NAMESPACES,
+  CODE_REGISTRY,
+} from "../../packages/omo-senpi/src/components/omo-sdk/contract/code-namespaces"
+import type { ThreadPublicInput } from "../../packages/omo-senpi/src/components/thread/contracts/aliases"
 import { describe, expect, test } from "bun:test"
+import { scenarioInputAccepts } from "../../packages/omo-senpi/test-support/scenario-input-accepts"
 
 import type { SetupPlan } from "../../packages/omo-senpi/src/components/omo-sdk/contract/results/host"
 import type { ReleaseSessionReply } from "../../packages/omo-senpi/src/components/thread/gateway/adapter"
-import type { FollowOutcome } from "../../packages/omo-senpi/src/components/remote/types"
+import type { FollowEvent, FollowOutcome } from "../../packages/omo-senpi/src/components/remote/types"
 import type {
   CallOptions,
   OmoFailure,
@@ -20,7 +26,6 @@ import {
   HONOURED_CALLS,
   HELD_CODES,
   inputAccepts,
-  OMO_CODE_REGISTRY,
   PORT_OPERATIONS,
   ROOT_CALLS,
   ROOT_OPTION_NAMES,
@@ -50,10 +55,10 @@ const contract: Contract = {
   ports: PORT_OPERATIONS,
   sections: SECURITY_SECTIONS,
   rootOptions: ROOT_OPTION_NAMES,
-  registry: OMO_CODE_REGISTRY,
+  registry: CODE_REGISTRY,
   heldCodes: HELD_CODES,
   sourceCodes: SOURCE_CODES,
-  accepts: (call, input) => inputAccepts(call, input),
+  accepts: (call, input, exempt) => scenarioInputAccepts(call, input, exempt),
   ahead: TYPED_AHEAD_INPUTS,
 }
 
@@ -67,7 +72,7 @@ type Leaves<T, Prefix extends string = ""> = {
 }[keyof T & string]
 type FollowEventOf<Stream> =
   Stream extends OmoStream<unknown, unknown> ? (Stream extends AsyncIterable<infer E> ? E : never) : never
-type FollowStep = FollowEventOf<ReturnType<OmoSdkRoot["threads"]["follow"]>>
+type FollowStep = FollowEventOf<OmoStream<Exclude<FollowEvent, { kind: "end" | "failed" }>, FollowOutcome>>
 type AttachmentBytes = Extract<
   NonNullable<RootCallInput<"threads.send">["attachments"]>[number],
   { readonly bytes: unknown }
@@ -106,12 +111,18 @@ const rootTypeChecks: readonly true[] = [
     true
   >,
   true satisfies Equal<Exclude<Leaves<OmoSdkRoot>, "close" | "dispose">, RootCallKey>,
-  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["setModel"]>[0], RootCallInput<"threads.setModel">>,
+  true satisfies Equal<
+    Parameters<OmoSdkRoot["threads"]["setModel"]>[0],
+    ThreadPublicInput<"threads.setModel", RootCallInput<"threads.setModel">>
+  >,
   true satisfies Equal<
     Extract<Awaited<ReturnType<OmoSdkRoot["devices"]["rename"]>>, OmoFailure>,
     OmoFailure & Extract<OmoValue<never>, OmoFailure>
   >,
-  true satisfies ReturnType<OmoSdkRoot["threads"]["follow"]> extends OmoStream<unknown, unknown> ? true : false,
+  true satisfies Equal<
+    Extract<RootCallKey, "threads.receipt" | "threads.readAfterWait" | "threads.sendAndFollow">,
+    never
+  >,
   // Review 6061342489 H2: threads.release answers the engine's own reply as its value (design 4.4).
   true satisfies Equal<Awaited<ReturnType<OmoSdkRoot["threads"]["release"]>>, OmoValue<ReleaseSessionReply>>,
   // H3: one terminal event ends a follow; no nonterminal event carries the remote stream's own end or failure.
@@ -121,7 +132,7 @@ const rootTypeChecks: readonly true[] = [
     Extract<OmoStreamEvent<never, FollowOutcome>, { readonly outcome: unknown }>
   >,
   // H4: every call takes the wait options of 4.4; a call whose input already names deadline_ms takes only the signal.
-  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["readAfterWait"]>[1], CallOptions | undefined>,
+  true satisfies Equal<Parameters<OmoSdkRoot["threads"]["read"]>[1], CallOptions | undefined>,
   true satisfies Equal<Parameters<OmoSdkRoot["threads"]["wait"]>[1], Omit<CallOptions, "deadline_ms"> | undefined>,
   // A call that answers at once from this process takes no wait options.
   true satisfies Equal<Parameters<OmoSdkRoot["install"]["version"]>["length"], 0 | 1>,
@@ -237,7 +248,7 @@ describe("producers and sequences (review 6062113819)", () => {
   test("#given internal_error #then the registry names threads, whose create answers it in a shipped test", () => {
     // thread/control/thread-create-remote-lost-reply.test.ts:218-229: a remote create whose recovery admission reply is
     // lost answers internal_error, so threads returns the code today.
-    expect(OMO_CODE_REGISTRY.internal_error.namespaces).toContain("threads")
+    expect(CODE_NAMESPACES.internal_error).toContain("threads")
   })
 
   test("#given the lost-acknowledgement create retry #then its last step answers the original thread and device", () => {

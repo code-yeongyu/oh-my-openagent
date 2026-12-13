@@ -153,17 +153,20 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   // that a model only an extension-registered provider serves keeps extensions (#9175; the
   // SENPI_MEMORY_REFLECTION sentinel still disables memory inside the child);
   // --session-dir isolates JSONL storage; --model/--thinking select the category result; @file
-  // loads the mechanics prompt as the initial non-interactive message.
+  // loads the mechanics prompt as the initial non-interactive message. --no-model-fallback pins that
+  // model (a named --model alone may still fall back, senpi#8416): the runner walks the category's
+  // candidates itself across attempts and records each attempt's model (#13243).
   const args = [
     "-p",
     "--system-prompt",
     persona,
     "--tools",
-    "bash,edit",
+    REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
     "--no-skills",
     "--no-prompt-templates",
     "--no-context-files",
+    "--no-model-fallback",
     "--session-dir",
     sessionDir,
     "--model",
@@ -200,6 +203,11 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   }
 }
 
+// The personas inspect the transcript and memory tree (read/grep/find/ls), edit or create notes and
+// skills (edit/write), and commit through git (bash). Inspection through bash alone pays a shell
+// round trip per step, which exhausted the run deadline on win32 (#15772).
+const REFLECTION_CHILD_TOOLS = "read,grep,find,ls,edit,write,bash"
+
 // Fork mode reuses the parent session's request prefix so the provider cache can hit. That cache
 // is keyed on the exact system prompt, tool list, and cwd, so this variant must NOT pass
 // --system-prompt/--tools/--no-*/--no-context-files and must run in the PARENT cwd. The reflection
@@ -217,6 +225,7 @@ export async function prepareReflectionForkSpawn(input: PrepareReflectionSpawnIn
     "-p",
     "--fork",
     parentSessionFile,
+    "--no-model-fallback",
     "--session-dir",
     base.paths.sessionDir,
     "--model",

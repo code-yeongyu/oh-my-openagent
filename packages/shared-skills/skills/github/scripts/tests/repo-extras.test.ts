@@ -36,6 +36,7 @@ describe("repo autolink", () => {
     expect(await ops.list.invoke({})).toEqual({
       repo: "acme/widgets",
       items: [mapped],
+      truncated: false,
     });
     expect(await ops.view.invoke({ id: 5 })).toEqual({
       repo: "acme/widgets",
@@ -82,6 +83,7 @@ describe("repo deployKey", () => {
     };
     expect(await ops.list.invoke({})).toEqual({
       repo: "acme/widgets",
+      truncated: false,
       items: [mapped],
     });
     const added = await ops.add.invoke({
@@ -115,7 +117,7 @@ describe("gitignore and license catalogs", () => {
       ),
     ]);
     const ops = repoExtraOps(gh).gitignore;
-    expect(await ops.list.invoke({})).toEqual({ items: ["Go", "Node"] });
+    expect(await ops.list.invoke({})).toEqual({ items: ["Go", "Node"], truncated: false });
     expect(await ops.view.invoke({ name: "Node" })).toEqual({
       name: "Node",
       source: "node_modules\n",
@@ -125,7 +127,7 @@ describe("gitignore and license catalogs", () => {
 
   test("license list, and view by SPDX id lowercased to the key", async () => {
     const { gh, seen } = fakeGitHub([
-      on("GET", /^\/licenses$/, () =>
+      on("GET", /^\/licenses\?per_page=31$/, () =>
         json([{ key: "mit", name: "MIT License", spdx_id: "MIT" }]),
       ),
       on("GET", /^\/licenses\/apache-2\.0$/, () =>
@@ -146,6 +148,7 @@ describe("gitignore and license catalogs", () => {
     const ops = repoExtraOps(gh).license;
     expect(await ops.list.invoke({})).toEqual({
       items: [{ key: "mit", name: "MIT License", spdxId: "MIT" }],
+      truncated: false,
     });
     expect(await ops.view.invoke({ license: "Apache-2.0" })).toEqual({
       key: "apache-2.0",
@@ -159,6 +162,6 @@ describe("gitignore and license catalogs", () => {
       body: "Apache License",
       url: "http://choosealicense.com/licenses/apache-2.0/",
     });
-    expect(calls(seen)).toEqual(["GET /licenses", "GET /licenses/apache-2.0"]);
+    expect(calls(seen)).toEqual(["GET /licenses?per_page=31", "GET /licenses/apache-2.0"]);
   });
 });

@@ -2,6 +2,7 @@ import { userHomeDir } from "../../../../utils/src/home-directory.ts"
 
 import {
   isOmoTelemetryEnabled,
+  isTelemetrySwitchedOffInUserConfig,
   loadOmoConfig,
   type LoadOmoConfigOptions,
   type MigrationEnvironment,
@@ -57,6 +58,7 @@ export function runCodexStartupMigration(options: CodexStartupMigrationOptions):
  * unreadable config keeps the documented default (on).
  */
 export function isCodexTelemetryConfigEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   try {
     return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config)
   } catch {

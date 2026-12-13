@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join, win32 } from "node:path"
 
 import { GitNotFoundError } from "./errors"
+import { resolveHooksDir } from "./git-dir"
 import { createNodeGitExec, type GitExecResult, type NodeGitExecRuntime } from "./exec"
 import { GitBatchArgumentError } from "./win32-git-launch"
 import { resolveWin32Executable } from "./win32-executable"
@@ -34,11 +35,13 @@ function windowsLaunches(executable: string, cwd: string, isFile: (path: string)
 
 function recording(result: GitExecResult = OK) {
   const calls: { executable: string; argv: readonly string[]; verbatim: boolean }[] = []
-  const run: Runner = async (executable, argv, _options, _environment, _platform, launch) => {
+  const environments: NodeJS.ProcessEnv[] = []
+  const run: Runner = async (executable, argv, _options, environment, _platform, launch) => {
     calls.push({ executable, argv, verbatim: launch?.verbatimArguments === true })
+    environments.push(environment)
     return result
   }
-  return { calls, run }
+  return { calls, environments, run }
 }
 
 describe("memory git on Windows starts from PATH only (#12146, #15784)", () => {
@@ -113,11 +116,42 @@ describe("memory git on Windows starts from PATH only (#12146, #15784)", () => {
     expect(calls).toEqual([
       {
         executable: CMD_EXE,
-        argv: ["/d", "/s", "/c", '""C:\\Tools\\git.cmd" "-c" "core.fsmonitor=false" "status" "--porcelain""'],
+        // The hooks pin (#12367) travels in the environment, so argv holds no path (#15981).
+        argv: ["/d", "/s", "/c", `""C:\\Tools\\git.cmd" "-c" "core.fsmonitor=false" "status" "--porcelain""`],
         verbatim: true,
       },
     ])
   })
+
+  for (const wrapper of ["C:\\Tools\\git.cmd", "C:\\Tools\\git.bat"]) {
+    test(`#given a memory root whose path holds & and % #when memory git runs through ${wrapper} #then it starts and the hooks pin reaches git through the environment`, async () => {
+      // given: a root cmd.exe would read as command syntax if it were an argument
+      const root = "C:\\Users\\ann\\R&D 100%\\.omo\\memory\\repo"
+      const { calls, environments, run } = recording()
+      const exec = createNodeGitExec({ platform: "win32", runCommand: run, isFile: onDisk([wrapper]) })
+
+      // when
+      await exec.run(["commit", "-m", "note"], {
+        cwd: root,
+        timeoutMs: 5000,
+        env: { PATH: "C:\\Tools", SystemRoot: "C:\\Windows" },
+      })
+
+      // then
+      expect(calls).toEqual([
+        {
+          executable: CMD_EXE,
+          argv: ["/d", "/s", "/c", `""${wrapper}" "-c" "core.fsmonitor=false" "commit" "-m" "note""`],
+          verbatim: true,
+        },
+      ])
+      expect(environments[0]).toMatchObject({
+        GIT_CONFIG_COUNT: "1",
+        GIT_CONFIG_KEY_0: "core.hooksPath",
+        GIT_CONFIG_VALUE_0: resolveHooksDir(root),
+      })
+    })
+  }
 
   for (const argument of ['a"b', "50%", "a&b", "a|b", "a<b", "a>b", "a^b", "a\nb"]) {
     test(`#given a batch-wrapper git #when an argument holds ${JSON.stringify(argument)} #then it is refused before anything starts`, async () => {

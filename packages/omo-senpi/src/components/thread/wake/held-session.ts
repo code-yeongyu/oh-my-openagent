@@ -17,6 +17,20 @@ export function sessionFileSize(path: string): number {
  * allows one new probe. The carrier asks this before it opens a session, and a send asks it before promising a wake
  * (#15457).
  */
+/**
+ * Whether a session the carrier found waiting for a person is still waiting (#15290): its file has not changed since the
+ * probe (a person's answer lands in it) and the probe is younger than `maxAgeMs`, so the re-check opens nothing. A
+ * changed file, or an old probe, allows one new probe.
+ */
+export function waitingSinceLastProbe(
+  wait: SessionWaitState | null,
+  sessionPath: string,
+  now: number,
+  maxAgeMs: number,
+): boolean {
+  return wait?.wait === "waiting" && now - wait.written_at < maxAgeMs && wait.file_size === sessionFileSize(sessionPath)
+}
+
 export function heldSinceLastProbe(wait: SessionWaitState | null, sessionPath: string): boolean {
   return wait?.wait === "held" && waitBlocksDelivery(wait) && wait.file_size === sessionFileSize(sessionPath)
 }

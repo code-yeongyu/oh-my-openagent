@@ -105,6 +105,8 @@ Settings, read from the environment:
 
 In a pipe, set the variable on the `bash` side: `curl -fsSL https://get.omo.dev/install.sh | OMO_INSTALL_DIR="$HOME/bin" bash`.
 
+The installer records what it installed in `.omo-install.json` beside the binary. A program that installs OmO for its own use reads that file; the [install contract](https://github.com/code-yeongyu/oh-my-openagent/blob/dev/docs/reference/omo-install-contract.md) says what it holds.
+
 ## Update
 
 Run the install command again. It replaces the binary when the channel has a newer version and does nothing otherwise.
@@ -114,7 +116,7 @@ Run the install command again. It replaces the binary when the channel has a new
 macOS, Linux and WSL:
 
 ```bash
-rm ~/.local/bin/omo
+rm ~/.local/bin/omo ~/.local/bin/.omo-install.json
 rm -rf ~/.omo/binary-runtime ~/.omo/install.json
 ```
 
@@ -123,7 +125,7 @@ Then delete the `# >>> omo installer >>>` block from the shell file listed in [F
 Windows PowerShell:
 
 ```powershell
-Remove-Item "$HOME\.local\bin\omo.exe"
+Remove-Item "$HOME\.local\bin\omo.exe", "$HOME\.local\bin\.omo-install.json"
 Remove-Item -Recurse "$HOME\.omo\binary-runtime", "$HOME\.omo\install.json"
 ```
 

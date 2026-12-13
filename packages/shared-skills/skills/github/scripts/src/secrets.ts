@@ -75,11 +75,13 @@ export const secretOps = (gh: GitHub) => ({
     annotations: reads,
     run: async (input) => {
       const { app, scope } = await scopeOf(gh, input);
-      const raw = await gh.list(scope.base, 1000, { key: "secrets" });
+      const max = 1000;
+      const raw = await gh.list(scope.base, max + 1, { key: "secrets" });
       return {
         ...scope.fields,
         app,
-        items: raw.map((x) => ({
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((x) => ({
           name: str(x, "name"),
           createdAt: optStr(x, "created_at"),
           updatedAt: optStr(x, "updated_at"),
