@@ -25,7 +25,7 @@ function outcome(record: JsonObject, session: string) {
   const { id: _id, authority: _authority, ...rest } = record
   if ("sessionId" in rest) {
     expect(rest.sessionId).toBe(session)
-    rest.sessionId = "<fixture>"
+    return { ...rest, sessionId: "<fixture>" }
   }
   return rest
 }
