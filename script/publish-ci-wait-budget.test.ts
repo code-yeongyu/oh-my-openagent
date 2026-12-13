@@ -123,7 +123,8 @@ function runGate(gate: Gate): { status: number; output: string } {
   const script = join(root, "gate.sh")
   const proof = `source ${JSON.stringify(`${SCRIPTS}release-push-proof.sh`)}\n`
   writeFileSync(script, `${STUBS}${sourcedHelpers()}\n${proof}${gateFunctions()}\n${gate.call}\n`)
-  const result = spawnSync("bash", ["-eo", "pipefail", script], {
+  // The step runs under `set -euo pipefail`; -u keeps an unset or empty-array expansion fatal here too (#16650).
+  const result = spawnSync("bash", ["-euo", "pipefail", script], {
     encoding: "utf8",
     timeout: SPAWN_TIMEOUT_MS,
     env: {

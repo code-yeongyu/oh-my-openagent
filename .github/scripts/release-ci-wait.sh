@@ -29,11 +29,12 @@ release_ci_wait_budget() {
 # plus the release's own workflow_dispatch CI run (<owned> run id, #15094), which no push listing includes.
 release_ci_pending_report() {
   local repo="$1" sha="$2" event="${3:-}" owned="${4:-}" workflow listed runs="" run_id run_status jobs
+  # filter stays empty off the push path; bash < 4.4 under set -u aborts on a bare "${filter[@]}" of it (#16650).
   local workflows=(ci.yml) filter=()
   if [ "$event" = push ]; then workflows+=(ci-platform.yml); filter=(-f event=push); fi
   for workflow in "${workflows[@]}"; do
     listed="$(retry_gh "Read ${workflow} runs still running" gh api --method GET "repos/${repo}/actions/workflows/${workflow}/runs" \
-      -f head_sha="$sha" "${filter[@]}" -f per_page=100 \
+      -f head_sha="$sha" ${filter[@]+"${filter[@]}"} -f per_page=100 \
       --jq '.workflow_runs[] | select(.status != "completed") | [.id, .status] | @tsv')" || {
       echo "Could not list the ${workflow} runs still running at ${sha}."
       continue
