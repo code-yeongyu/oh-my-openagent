@@ -132,6 +132,7 @@ describe("respawn of a child whose last turn waited on its own async work (omo#1
     // given - the session file records the cell as still pending after the note
     const c = await detachedChild(PROGRESS_NOTE)
     appendLifecycle(c.session.sessionPath, DETACHED_CELL_WAITS)
+    c.host.crash()
     await c.host.restart()
 
     // when
@@ -148,6 +149,7 @@ describe("respawn of a child whose last turn waited on its own async work (omo#1
     // given
     const c = await detachedChild(FINAL_RESULT)
     appendLifecycle(c.session.sessionPath)
+    c.host.crash()
     await c.host.restart()
 
     // when
@@ -191,6 +193,7 @@ describe("respawn of a child whose last turn waited on its own async work (omo#1
     const c = await detachedChild(PROGRESS_NOTE)
     appendLifecycle(c.session.sessionPath, DETACHED_CELL_WAITS)
     appendLifecycle(c.session.sessionPath)
+    c.host.crash()
     await c.host.restart()
 
     // when
