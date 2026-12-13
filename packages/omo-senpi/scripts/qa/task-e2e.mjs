@@ -40,6 +40,9 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "task-e2e-mock-provider.ts")
 const realSenpiAgentDir = join(homedir(), ".senpi", "agent")
 const OMO_CONFIG = {
+  // Children run on the task host, the path whose extension isolation `extension_suppression` guards (#8975):
+  // under `auto` the mock category resolves in-process, where the check cannot fail.
+  task: { default_execution_mode: "process" },
   categories: {
     mockcat: { description: "Local mock category pinned to the mock provider.", model: "omo-mock/mock-1" },
   },
