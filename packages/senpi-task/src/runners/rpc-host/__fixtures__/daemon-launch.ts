@@ -4,9 +4,10 @@ import type { DaemonLaunchSpec } from "../launch-spec"
 /**
  * The ONE expectation fixture for `daemonLaunchOptions`.
  *
- * `omo daemon run` (packages/omo-native) and a child-triggered `ensureTaskDaemon` must produce a
- * byte-identical daemon launch, so both test suites import THIS module instead of writing their own
- * expected argv. A change here is a change to the daemon's launch contract and fails both suites.
+ * `omo daemon run` (packages/omo-native) and a child-triggered `ensureTaskDaemon` must produce the
+ * same daemon launch from the shipped spec, so both test suites import THIS module instead of writing
+ * their own expected argv. A change here is a change to the daemon's launch contract and fails both
+ * suites. The one difference is `taskHostArgs`: a task host runs without extension discovery (#8975).
  *
  * The spec below mirrors `packages/omo-senpi/plugin/daemon-launch-spec.json`; the launch-spec suite
  * proves the shipped file parses, this fixture proves what the shipped shape turns into.
@@ -77,4 +78,13 @@ export const DAEMON_LAUNCH_FIXTURE = {
     policy: { coldStart: "transient", idleExitMs: 900_000 },
     upgrade: "if-engine-differs",
   },
+  taskHostArgs: [
+    "--session-runtime",
+    "in-process",
+    "--extension",
+    SPEC_DIR,
+    "--extension",
+    join(SPEC_DIR, "extensions", "omo-member.js"),
+    "--no-extensions",
+  ],
 } as const

@@ -34,6 +34,8 @@ const daemonLaunchSpecSchema = z
         session_runtime: z.literal("in-process"),
         multi_session: z.literal(true),
         extensions: z.array(z.string().min(1)).min(1),
+        // senpi#8586: the host runs `--no-extensions`, so its sessions load `extensions` and nothing discovered.
+        no_extensions: z.literal(true).optional(),
       })
       .strict(),
     tunables: z
@@ -47,6 +49,16 @@ const daemonLaunchSpecSchema = z
   .strict()
 
 export type DaemonLaunchSpec = z.infer<typeof daemonLaunchSpecSchema>
+
+/**
+ * The spec a TASK host runs: the shipped spec without extension discovery (#8975). In-process children
+ * (`noExtensions`) and per-child RPC children (`--no-extensions`) load only the extensions omo names, so a child on
+ * the task host must too: agent-dir, project and settings extensions never run inside a task child. The shipped
+ * file itself stays discovering, because `omo daemon run` and Desktop thread hosts serve user sessions from it.
+ */
+export function taskHostLaunchSpec(spec: DaemonLaunchSpec): DaemonLaunchSpec {
+  return { ...spec, core: { ...spec.core, no_extensions: true } }
+}
 
 export function resolveDaemonLaunchSpecPath(pluginRoot: string): string {
   return join(pluginRoot, DAEMON_LAUNCH_SPEC_FILENAME)

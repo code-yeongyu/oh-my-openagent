@@ -128,6 +128,8 @@ export interface HostDecisionClient {
   readonly requiredCapabilities: readonly string[]
   readonly identity: EngineBuildIdentity
   readonly launchProfileId?: string
+  // The client's host runs `--no-extensions`: a running host that discovers is refused (senpi#8586).
+  readonly requiresNoExtensions?: boolean
   readonly startedByUs: boolean
 }
 

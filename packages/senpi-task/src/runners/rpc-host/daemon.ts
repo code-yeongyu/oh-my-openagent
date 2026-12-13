@@ -25,7 +25,12 @@ import {
   type LoadedDaemonLaunchSpec,
 } from "./daemon-contract"
 import { daemonLaunchOptions, daemonLaunchProfileId } from "./launch-options"
-import { DAEMON_LAUNCH_SPEC_FILENAME, DaemonLaunchSpecError, readDaemonLaunchSpec } from "./launch-spec"
+import {
+  DAEMON_LAUNCH_SPEC_FILENAME,
+  DaemonLaunchSpecError,
+  readDaemonLaunchSpec,
+  taskHostLaunchSpec,
+} from "./launch-spec"
 import { shareDaemonEnsure } from "./daemon-single-flight"
 import { classifyEnsureFailure } from "./ensure-failure"
 import { ensureHostClaimingOwner } from "./owner-claim"
@@ -111,8 +116,10 @@ async function ensureTaskDaemonOnce(
   const ports = input.ports ?? {}
   const host = ports.host ?? (await loadTaskDaemonHostPort())
   const launchSpec = ports.launchSpec ?? loadDaemonLaunchSpec(ports.launchSpecPath)
+  // A task host serves task children only, so it never discovers extensions (#8975).
+  const spec = taskHostLaunchSpec(launchSpec.spec)
   const launch = daemonLaunchOptions({
-    spec: launchSpec.spec,
+    spec,
     specPath: launchSpec.path,
     parentEnv: input.env,
     idleExitMs: ports.idleExitMs ?? launchSpec.spec.tunables.idleExitMs,
@@ -128,7 +135,9 @@ async function ensureTaskDaemonOnce(
       protocolVersion: TASK_DAEMON_PROTOCOL_VERSION,
       requiredCapabilities: TASK_DAEMON_REQUIRED_CAPABILITIES,
       identity: host.engineBuildIdentity(),
-      launchProfileId: daemonLaunchProfileId(launchSpec.spec, launchSpec.path),
+      launchProfileId: daemonLaunchProfileId(spec, launchSpec.path),
+      // senpi#8586: a running host that discovers extensions is refused `profile_isolation_unmet`, never attached to.
+      requiresNoExtensions: true,
       startedByUs: false,
     },
     running,
