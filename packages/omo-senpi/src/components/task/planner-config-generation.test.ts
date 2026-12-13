@@ -19,7 +19,7 @@ function registry(models: readonly FakeModel[]): TaskModelRegistry {
 const CONFIG: OmoConfig = {
   categories: {
     quick: { model: "kimi-coding/kimi-for-coding-highspeed-unlocked", reasoningEffort: "minimal" },
-    "deep-low": { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" },
+    deep: { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" },
   },
 }
 
@@ -51,7 +51,7 @@ describe("category config generations at the planner seam", () => {
     // when
     const first = plan(planner, "quick")
     const firstGeneration = generations.current()?.generation
-    const second = plan(planner, "deep-low")
+    const second = plan(planner, "deep")
 
     // then
     expect(first.kind).toBe("resolved")
@@ -72,7 +72,7 @@ describe("category config generations at the planner seam", () => {
 
     // when
     models.splice(0, 1)
-    plan(planner, "deep-low")
+    plan(planner, "deep")
 
     // then
     expect(before).toBe(0)
@@ -84,7 +84,7 @@ describe("category config generations at the planner seam", () => {
     const config: OmoConfig = {
       categories: {
         quick: { model: "kimi-coding/kimi-for-coding-highspeed-unlocked" },
-        "deep-low": { disable: true },
+        deep: { disable: true },
       },
     }
     const generations = createCategoryConfigGenerations()
@@ -95,7 +95,7 @@ describe("category config generations at the planner seam", () => {
 
     // then
     expect(snapshot.categories["quick"]).toBe("unavailable")
-    expect(snapshot.categories["deep-low"]).toBe("disabled")
+    expect(snapshot.categories["deep"]).toBe("disabled")
   })
 
   test("#given a resolved category #when canonicalized #then the value encodes provider, model and reasoning", () => {
@@ -105,12 +105,12 @@ describe("category config generations at the planner seam", () => {
 
     // when
     const snapshot = generations.observe({
-      omoConfig: { categories: { "deep-low": { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" } } },
+      omoConfig: { categories: { deep: { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" } } },
       registry: registry(models),
     })
 
     // then
-    expect(snapshot.categories["deep-low"]).toBe("anthropic/claude-opus-5-5/high")
+    expect(snapshot.categories["deep"]).toBe("anthropic/claude-opus-5-5/high")
   })
 
   test("#given an injected masking function #when a category resolves to an unknown provider #then the canonical value is masked", () => {
@@ -120,12 +120,12 @@ describe("category config generations at the planner seam", () => {
 
     // when
     const snapshot = generations.observe({
-      omoConfig: { categories: { "deep-low": { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" } } },
+      omoConfig: { categories: { deep: { model: "anthropic/claude-opus-5-5", reasoningEffort: "high" } } },
       registry: registry(models),
     })
 
     // then
-    expect(snapshot.categories["deep-low"]).toBe("custom/custom/high")
+    expect(snapshot.categories["deep"]).toBe("custom/custom/high")
   })
 
   test("#given an unresolvable target #when planned #then the planner error passes through untouched and no generation is recorded", () => {
