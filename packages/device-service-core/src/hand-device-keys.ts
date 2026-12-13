@@ -68,9 +68,24 @@ const readOnce = async <T>(
   const { signal } = options
   if (signal?.aborted === true) return "no_answer"
   if (!existsSync(deviceServiceEndpointPath(options.stateDir))) return "not_running"
-  const aborted = new Promise<"no_answer">((resolve) =>
-    signal?.addEventListener("abort", () => resolve("no_answer"), { once: true }),
-  )
+  // The caller's signal can outlive many reads: this read's listener leaves it once the read is answered.
+  let onAbort = (): void => undefined
+  const aborted = new Promise<"no_answer">((resolve) => {
+    onAbort = () => resolve("no_answer")
+    signal?.addEventListener("abort", onAbort, { once: true })
+  })
+  try {
+    return await readConnected(options, read, aborted)
+  } finally {
+    signal?.removeEventListener("abort", onAbort)
+  }
+}
+
+const readConnected = async <T>(
+  options: OneShotOptions,
+  read: (service: DeviceService) => Promise<T>,
+  aborted: Promise<"no_answer">,
+): Promise<T | "not_running" | "no_answer"> => {
   const connecting = (
     options.connect ??
     (() => connectDeviceService({ version: options.version, stateDir: options.stateDir, background: true }))

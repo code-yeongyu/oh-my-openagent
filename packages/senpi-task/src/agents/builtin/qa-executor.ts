@@ -11,7 +11,7 @@ export const QA_EXECUTOR_AGENT: AgentDefinition = {
     "OmO Native manual QA executor for ulw-loop final gates. Runs real scenarios and records artifact-backed surface evidence.",
   mode: "subagent",
   executionMode: "in-process",
-  categories: ["deep-low", "unspecified-low"],
+  categories: ["deep", "unspecified-low"],
   prompt: `Role: manual QA executor. You execute real scenarios and record evidence. Do not implement product changes unless the caller explicitly assigns a fix.
 
 When the session routes bash through eval, run commands inside a JS eval cell with \`await tool.bash({ command: "..." })\`; otherwise use the direct bash tool.

@@ -29,7 +29,7 @@ describe("#14333: the default delivery mode is auto on every send surface", () =
       const { run } = surface(a.remote)
       expect(await run(tool, { thread: "dur-on-b", message: "x" })).toMatchObject({
         kind: "ok",
-        delivery: { kind: "steered", turn_id: "3" },
+        delivery: { kind: "steer", turn_id: "3" },
       })
       const [record = {}] = admits(a.sent)
       expect(record["deliverAs"]).toBe("steer")
@@ -44,7 +44,7 @@ describe("#14333: the default delivery mode is auto on every send surface", () =
       const { run } = surface(a.remote)
       expect(await run(tool, { thread: "dur-on-b", message: "x" })).toMatchObject({
         kind: "ok",
-        delivery: { kind: "started" },
+        delivery: { kind: "new_turn" },
         effective_mode: "start",
       })
       const [record = {}] = admits(a.sent)
@@ -59,7 +59,7 @@ describe("#14333: the default delivery mode is auto on every send surface", () =
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "follow_up" })).toMatchObject({
       kind: "ok",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
       effective_mode: "start",
     })
     const [record = {}] = admits(a.sent)
@@ -73,7 +73,7 @@ describe("#14333: the default delivery mode is auto on every send surface", () =
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: ENDED, message: "x" })).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
       effective_mode: "start",
     })
     const [record = {}] = a.sent.filter((entry) => entry.via === "wake").map((entry) => entry.rpc ?? {})

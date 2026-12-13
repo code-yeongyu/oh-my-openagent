@@ -647,7 +647,7 @@ describe("device-service adapter: a session created on another device is address
   })
 
   // Review M1 at 6ce7397: a locate that could not answer (b not reachable) is not proof the session is gone, or a close
-  // would report a running session not_live.
+  // would report a running session already_closed.
   test("#given locate for a durable id fails with a transport code #when a command addresses it #then that code is the refusal, never unknown_session", async () => {
     const service = {
       ...fakeService([], []),
@@ -1055,7 +1055,7 @@ describe("device-service adapter: relay round trips per thread op", () => {
     const w = relayWorld()
     const r = relayOver(w.surface, () => 2)
     try {
-      expect(await r.send()).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "started", turn_id: "7" } })
+      expect(await r.send()).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "new_turn", turn_id: "7" } })
       const admitted = w.records.filter((record) => record["type"] === "admit_external_message")
       expect(admitted).toHaveLength(1)
       const [record = {}] = admitted

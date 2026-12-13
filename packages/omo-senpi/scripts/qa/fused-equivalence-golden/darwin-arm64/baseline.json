@@ -1,11 +1,11 @@
 {
  "repo": {
-  "head": "1ac2860c9eb71a3253993e7ce248e4670cdb7ac3",
+  "head": "ac93bcf175560826c196afd5ac7edaa248ffb67d",
   "harness": "9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f"
  },
  "platform": "darwin-arm64",
  "runtimes": {
-  "harness": "node@24.22.3",
+  "harness": "node@24.22.0",
   "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.9 (pinned)"
  },
  "hashes": {

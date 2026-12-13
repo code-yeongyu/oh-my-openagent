@@ -400,7 +400,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -571,7 +571,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "after the restart" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     // One reopen, by b's own file; the second call finds the session running and opens nothing more.
     expect(
@@ -609,7 +609,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -648,7 +648,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       expect(await run("thread_send", { thread: "dur-on-b", message: "wake up", delivery })).toMatchObject({
         kind: "ok",
         thread: "dur-on-b",
-        delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } },
       })
       const woken = a.sent.filter((entry) => entry.via === "wake")
       expect(woken.map((entry) => entry.session)).toEqual(["dur-on-b"])
@@ -690,7 +690,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "wake up" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "open_session").map((entry) => entry.rpc?.["sessionPath"]),
@@ -712,7 +712,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       })
       const { run } = surface(a.remote)
       const result = await run("thread_send", { thread: "dur-on-b", message: "are you there", delivery })
-      expect(result).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b", delivery: { kind: "started" } })
+      expect(result).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b", delivery: { kind: "new_turn" } })
       expect(a.sent.filter((entry) => entry.via === "wake")).toEqual([])
       const admitted = a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")
       expect(admitted.map((entry) => entry.session)).toEqual(["rk-held-elsewhere"])
@@ -744,7 +744,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -788,7 +788,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
         kind: "ok",
         thread: closed,
-        delivery: { kind: "started" },
+        delivery: { kind: "new_turn" },
       })
       expect(
         a.sent.flatMap((entry) =>
@@ -819,7 +819,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: closed,
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.flatMap((entry) =>
