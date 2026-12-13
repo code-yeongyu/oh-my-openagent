@@ -34,7 +34,11 @@ function inherited(shard: ShardEndpoint): ShardResolution {
   }
 }
 
-function answering(instanceId: string, protocolVersion = 1): () => Promise<SenpiHostProtocolInfo> {
+function answering(
+  instanceId: string,
+  protocolVersion = 1,
+  core: Readonly<Record<string, unknown>> = { no_extensions: true },
+): () => Promise<SenpiHostProtocolInfo> {
   return () =>
     Promise.resolve({
       protocolVersion,
@@ -43,6 +47,7 @@ function answering(instanceId: string, protocolVersion = 1): () => Promise<Senpi
       engineVersion: "2026.9.27",
       engineOrdinal: [2026, 9, 27, 0, 0],
       capabilities: ["multi_session", "extension_events", "session_context", "session_kind", "generation_handoff"],
+      launch_profile: { profile_id: "probe-profile", core },
     })
 }
 
@@ -94,6 +99,37 @@ describe("a child inside a host attaches to its tree's shard and never ensures i
         await handle.terminate()
       },
     )
+  }
+
+  // omo#8975: a nested child never attaches to a host that discovers extensions; it runs as its own isolated process.
+  const discovering = [
+    { name: "discovers extensions", core: { extensions: [] } },
+    { name: "reports no launch profile core", core: {} },
+  ] as const
+  for (const host of discovering) {
+    test(`#given an inherited shard whose host ${host.name} #when a grandchild starts #then it is refused profile_isolation_unmet and starts in its own process`, async () => {
+      // given
+      const fake = await fakeHost()
+      const shard = shardEndpoint(fake, TREE_KEY)
+      const ensure = ensureRecorder()
+      const fallback = fakeFallbackRunner()
+      const runner = runnerOver(fake, {
+        ensureDaemon: ensure.ensure,
+        fallback,
+        shardResolver: () => inherited(shard),
+        ownHostSocket: () => shard.socket,
+        probeHost: answering("H1", 1, host.core),
+      })
+
+      // when
+      const handle = await runner.start(childSpec())
+
+      // then
+      expect(ensure.inputs).toEqual([])
+      expect(openContexts(fake.commands)).toEqual([])
+      expect(fallback.starts).toHaveLength(1)
+      await handle.terminate()
+    })
   }
 
   const refusals = [

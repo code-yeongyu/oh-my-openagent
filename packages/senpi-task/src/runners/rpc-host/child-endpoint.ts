@@ -3,7 +3,12 @@ import { log } from "@oh-my-opencode/utils"
 import type { HostEnginePolicy, SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import { RunnerError } from "../in-process/runner-error"
 import type { RpcRunnerSpec } from "../types"
-import { TASK_DAEMON_PROTOCOL_VERSION, type EnsureTaskDaemonInput, type EnsuredTaskDaemon } from "./daemon"
+import {
+  HostUnavailableError,
+  TASK_DAEMON_PROTOCOL_VERSION,
+  type EnsureTaskDaemonInput,
+  type EnsuredTaskDaemon,
+} from "./daemon"
 import type { HostNoticeKind } from "./host-notice"
 import { attachOnlyEndpoint } from "./own-endpoint"
 import { registerSidecarStore, type ShardOwner } from "./shard-sidecar"
@@ -144,7 +149,16 @@ function ownHostUnreachable(socket: string, detail: string, cause?: unknown): Ru
  */
 export async function ensureChildEndpoint(ports: ChildEndpointPorts, endpoint: ChildEndpoint): Promise<string> {
   if (!isEnsuredEndpoint(ports, endpoint)) {
-    await attachOwnEndpoint(ports.probeHost, endpoint.socket)
+    const info = await attachOwnEndpoint(ports.probeHost, endpoint.socket)
+    // A task host runs without extension discovery (omo#8975); the host this session lives in may not. A nested child
+    // is never attached to one that discovers: it would load the extensions the task host excludes. It runs as its
+    // own --no-extensions process instead, the same verdict the ensure path reaches through profile_isolation_unmet.
+    if (!runsIsolated(info)) {
+      throw new HostUnavailableError("profile_isolation_unmet", {
+        fallbackAllowed: true,
+        detail: `${endpoint.socket} discovers extensions`,
+      })
+    }
     return endpoint.socket
   }
   const daemon = await ports.ensureDaemon({
@@ -156,6 +170,12 @@ export async function ensureChildEndpoint(ports: ChildEndpointPorts, endpoint: C
     ...(endpoint.sidecarNotice === undefined ? {} : { sidecarNotice: endpoint.sidecarNotice }),
   })
   return daemon.socket
+}
+
+/** Whether the host's own launch profile, as `get_protocol_info` reported it, runs without extension discovery. */
+function runsIsolated(info: SenpiHostProtocolInfo): boolean {
+  const core: unknown = info.launch_profile?.core
+  return typeof core === "object" && core !== null && Reflect.get(core, "no_extensions") === true
 }
 
 /** Whether `ensureChildEndpoint` ensures this endpoint, or only attaches to the host it lives on. */
