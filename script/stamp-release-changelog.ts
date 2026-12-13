@@ -5,8 +5,15 @@
  * release commit. Refuses to release an empty fragment set and refuses to silently drop
  * hand-written Unreleased content: Unreleased is machine-assembled from fragments (#9961).
  */
-import { readdir, rm } from "node:fs/promises"
-import { FRAGMENT_DIR, mergeUnreleased, parseFragment, readFragments, unreleasedBody } from "./changelog-fragments"
+import { rm } from "node:fs/promises"
+import {
+  FRAGMENT_DIR,
+  listFragmentNames,
+  mergeUnreleased,
+  parseFragment,
+  readFragments,
+  unreleasedBody,
+} from "./changelog-fragments"
 import { stampUnreleased } from "./changelog-release-notes"
 import { assembleRelease } from "./changelog-release-assembly.ts"
 import { compileBlocks, splitFragment } from "./package-log-blocks.ts"
@@ -20,7 +27,7 @@ async function main(): Promise<void> {
   }
   const changelogPath = new URL("../CHANGELOG.md", import.meta.url)
   const fragmentDir = new URL(`../${FRAGMENT_DIR}/`, import.meta.url)
-  const names = await readdir(fragmentDir)
+  const names = listFragmentNames(fragmentDir)
   // Every entry is validated (README.md allowed, <pr>.md required): a stray non-markdown name is
   // refused here instead of being silently skipped at release time.
   const contents = new Map<string, string>()

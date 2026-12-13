@@ -77,6 +77,6 @@ export async function farExtensionRequest(
     (answer) => answer.outcome,
     (error: unknown) => (error instanceof ControlRefusal ? error.failure.code : String(error)),
   )
-  if (result.kind !== "answered" || closed === "closed" || closed === "not_live") return result
+  if (result.kind !== "answered" || closed === "closed" || closed === "already_closed") return result
   return { ...result, leftOpen: `${key} (${closed})` }
 }

@@ -190,6 +190,6 @@ test("#given a target session whose store worker retired #when a peer sends to i
     .engine.deliver({ sender: { kind: "session", durable_id: "A" }, target: "B", text: "after the retire" })
   await h.quiesce()
 
-  expect(result.kind === "ok" ? result.delivery.kind : result.error.code).toBe("started")
+  expect(result.kind === "ok" ? result.delivery.kind : result.error.code).toBe("new_turn")
   expect((await target.store.list({ target_durable_id: "B" })).map((row) => row.state)).toEqual(["applied"])
 })

@@ -25,6 +25,7 @@ import { type ThreadHostView, type ThreadToolSurfaceOptions } from "../../tools/
 import { failure } from "../../tools/internals"
 import { createSessionExecution } from "./execution"
 import { renderSend } from "./send-result"
+import { withTargetEngineOutdated } from "../../tools/engine-outdated"
 export type SessionInvocation = {
   readonly id?: string | undefined
   readonly callerId: string
@@ -56,11 +57,17 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
       resolvedBy === "fuzzy" ? "fuzzy" : "exact",
       envelope,
     )
-    if (operator !== undefined && resolvedBy === undefined && routed.kind !== "error" && routed.sent.kind === "ok") {
+    if (routed.kind === "error") return routed
+    let answer: ThreadToolResult
+    if (operator !== undefined && resolvedBy === undefined && routed.sent.kind === "ok") {
       const { thread_id, ...facts } = routed.sent
-      return inSendResultOrder({ ...facts, thread: thread_id, link: sentThreadLink(thread_id, current, routed.target) })
-    }
-    return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
+      answer = inSendResultOrder({
+        ...facts,
+        thread: thread_id,
+        link: sentThreadLink(thread_id, current, routed.target),
+      }) as ThreadToolResult
+    } else answer = renderSend(options, current, routed.target, routed.sent, resolvedBy)
+    return withTargetEngineOutdated(answer, routed.target, current, options.installedEngineVersion)
   }
   return {
     dispose,

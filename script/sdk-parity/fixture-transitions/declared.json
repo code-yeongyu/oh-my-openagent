@@ -298,5 +298,785 @@
       "err": [],
       "sent": []
     }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_close | ended here",
+    "before": {
+      "kind": "ok",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "not_live"
+    },
+    "after": {
+      "kind": "ok",
+      "thread": "0aa00002-0000-4000-8000-000000000002",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "already_closed"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_close | ended on b",
+    "before": {
+      "kind": "ok",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "not_live"
+    },
+    "after": {
+      "kind": "ok",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "dropped_deliveries": [],
+      "closed": false,
+      "reason": "already_closed"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send | ended on b",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send keyed twice | b live",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": true,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": true,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send keyed twice | ended on b",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": true,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": true,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send keyed past the horizon | b live",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send keyed past the horizon | ended on b",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "delivery_id": "<id>",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false,
+        "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)"
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_handoff | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
+      "name": "beta",
+      "status": "live",
+      "state": "idle",
+      "cwd": "/work/b",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "resolved_by": "exact_name"
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)",
+      "name": "beta",
+      "status": "live",
+      "state": "idle",
+      "cwd": "/work/b",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "resolved_by": "exact_name"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_handoff | ended on b",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
+      "name": "beta old",
+      "status": "live",
+      "state": "inactive",
+      "cwd": "/work/b",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "resolved_by": "exact_name"
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "delivery_id": "<id>",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta old](omo-thread://v1/0bb00002-0000-4000-8000-000000000002)",
+      "name": "beta old",
+      "status": "live",
+      "state": "inactive",
+      "cwd": "/work/b",
+      "created_at": "<time>",
+      "updated_at": "<time>",
+      "resolved_by": "exact_name"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send | ended on b",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "started",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "new_turn",
+        "turn_id": "turn-b"
+      },
+      "effective_mode": "start",
+      "thread": "0bb00002-0000-4000-8000-000000000002",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send keyed twice | b live",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send keyed twice | ended on b",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send keyed past the horizon | b live",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00001-0000-4000-8000-000000000001",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send keyed past the horizon | ended on b",
+    "before": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "started",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ],
+    "after": [
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      },
+      {
+        "kind": "ok",
+        "delivery": {
+          "kind": "new_turn",
+          "turn_id": "turn-b"
+        },
+        "effective_mode": "start",
+        "thread": "0bb00002-0000-4000-8000-000000000002",
+        "device": "b7c41e09d2a64f1e",
+        "deduplicated": false
+      }
+    ]
+  },
+  {
+    "inventory": "legacy",
+    "id": "tool thread_send steer with turn 7, target running turn 7 | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steered",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steer",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "delivery_id": "<id>",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false,
+      "link": "[beta](omo-thread://v1/0bb00001-0000-4000-8000-000000000001)"
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send steer with turn 7, target running turn 7 | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steered",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steer",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    }
+  },
+  {
+    "inventory": "legacy",
+    "id": "sdk send steer without a turn id, target running turn 7 | b live",
+    "before": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steered",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    },
+    "after": {
+      "kind": "ok",
+      "delivery": {
+        "kind": "steer",
+        "turn_id": "7"
+      },
+      "effective_mode": "steer",
+      "thread": "0bb00001-0000-4000-8000-000000000001",
+      "device": "b7c41e09d2a64f1e",
+      "deduplicated": false
+    }
   }
 ]

@@ -30,8 +30,13 @@ function executableNames(name) {
     .map((extension) => `${name}${extension.toLowerCase()}`)
 }
 
-export async function startCaptureServer() {
+/**
+ * `onRoot` receives the capture root the moment it exists, before startup is awaited, so a caller whose
+ * test times out mid-startup can still remove it (#11564). closeCaptureServer removes it on the normal path.
+ */
+export async function startCaptureServer({ onRoot } = {}) {
   const root = mkdtempSync(join(tmpdir(), "omo-native-telemetry-capture-"))
+  onRoot?.(root)
   let child = null
   try {
     const capturePath = join(root, "requests.jsonl")

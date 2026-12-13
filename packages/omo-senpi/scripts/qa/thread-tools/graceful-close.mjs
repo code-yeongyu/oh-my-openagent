@@ -100,7 +100,11 @@ async function busyDaemonSession({ report, scratch, install, fake }) {
   await waitFor(() => fake.heldTags().includes("d-busy"), { label: "daemon turn held" })
 
   const queued = await cliSend(scratch, install, target.durableId, "QA-TOKEN-d-queued", ["--mode", "follow_up"])
-  report.assert("daemon-send-queued-while-busy", queued.json?.delivery?.kind === "queued", queued.stdout.slice(0, 300))
+  report.assert(
+    "daemon-send-queued-while-busy",
+    queued.json?.delivery?.kind === "follow_up",
+    queued.stdout.slice(0, 300),
+  )
 
   const closing = omo(scratch, install, ["thread", "close", target.durableId, ...GRACEFUL_CLOSE])
   await fenced(closing, target.sessionPath, "daemon")
