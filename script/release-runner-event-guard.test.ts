@@ -85,6 +85,7 @@ describe("dedicated release runners (#16569)", () => {
       "npm-dist-tag-rollback.yml/installer-channel",
       "publish-platform.yml/build",
       "publish-platform.yml/desktop-engine",
+      "publish-platform.yml/instabox-start-watch",
       "publish-platform.yml/keychain-helper",
       "web-deploy.yml/deploy",
     ])

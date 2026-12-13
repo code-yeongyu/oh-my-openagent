@@ -283,6 +283,42 @@ jobs:
   # notarized, then gated on its exact designated requirement. Every darwin output takes these bytes:
   # the darwin build legs (compiled payload and platform packages), publish-main (omo-ai) and the
   # GitHub release asset the desktop fetches.
+  # A job's timeout-minutes counts only once it has started, so an instabox-macos job waiting for a VM could hang the
+  # release (#16569: the vendor is short on macOS capacity). This watcher, on the dedicated Linux runner because hosted
+  # Linux queues too, fails the run loudly when a darwin leg (desktop-engine, keychain-helper, the later-queued build legs)
+  # has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback: signing never moves to hosted.
+  instabox-start-watch:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    runs-on: instabox-small
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/instabox-start-watch.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Fail the release if an InstaBox macOS job does not start
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect=6
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: InstaBox macOS start watch
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits for this release's six instabox-macos jobs (desktop-engine, keychain-helper, the darwin build legs) to get a runner.
+            - Fails and cancels the run when one has not started within 10 minutes of being queued; signing never moves to hosted.
+          JOB_SUMMARY_NEXT: The error names the jobs that did not start; retry the release once InstaBox macOS capacity is back.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   keychain-helper:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
     permissions:
