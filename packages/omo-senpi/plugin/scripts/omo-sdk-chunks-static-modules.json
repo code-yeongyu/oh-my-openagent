@@ -689,6 +689,7 @@
     "packages/model-core/src/model-string-parser.ts",
     "packages/model-core/src/provider-model-id-transform.ts",
     "packages/model-core/src/reasoning-level.ts",
+    "packages/omo-config-core/src/schema/legacy-category-names.ts",
     "packages/omo-native/account-cli.ts",
     "packages/omo-native/account-show.ts",
     "packages/omo-native/bin/lib/agent-dir.js",

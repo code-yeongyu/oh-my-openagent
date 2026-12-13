@@ -529,12 +529,12 @@
         "file": "omo_user",
         "edits": [
           {
-            "path": "categories.deep-low.model",
+            "path": "categories.unspecified-low.model",
             "value": "openai/gpt-5.5"
           }
         ],
         "acknowledge": [
-          "deep_low_changed"
+          "unspecified_openai"
         ]
       },
       "expect": [
@@ -592,7 +592,7 @@
         "file": "omo_user",
         "edits": [
           {
-            "path": "categories.deep-low.model",
+            "path": "categories.unspecified-low.model",
             "value": "openai/gpt-5.5"
           }
         ]
