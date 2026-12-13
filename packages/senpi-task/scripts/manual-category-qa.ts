@@ -1,3 +1,5 @@
+import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
+
 import { resolveCategory } from "../src/category"
 import type { SenpiModelRegistryPort } from "../src/category"
 
@@ -117,27 +119,32 @@ requireCondition(unspecifiedHighPrimary.spec.provider === "kimi-coding", "unspec
 requireCondition(unspecifiedHighPrimary.spec.modelId === "k3.1-pro", "unspecified-high primary model mismatch")
 requireCondition(unspecifiedHighPrimary.spec.variant === "max", "unspecified-high primary variant is not max")
 
-const deepSolRegistry = resolveCategory("deep", {}, registry([model("openai", "gpt-6.2-sol")]))
-requireCondition(deepSolRegistry.kind === "resolved", "deep did not resolve on a gpt-6.2-sol registry")
-if (deepSolRegistry.kind !== "resolved") {
-  throw new Error("deep did not resolve on a gpt-6.2-sol registry")
+const deepAstra = LATEST_MODEL_BY_FAMILY.gptAstra
+const deepAstraRegistry = resolveCategory("deep", {}, registry([model("openai", deepAstra)]))
+requireCondition(deepAstraRegistry.kind === "resolved", "deep did not resolve on a latest-Astra registry")
+if (deepAstraRegistry.kind !== "resolved") {
+  throw new Error("deep did not resolve on a latest-Astra registry")
 }
-requireCondition(deepSolRegistry.spec.modelId === "gpt-6.2-sol", "deep model mismatch")
-requireCondition(deepSolRegistry.spec.variant === "medium", "deep variant is not medium")
+requireCondition(deepAstraRegistry.spec.modelId === deepAstra, "deep model mismatch")
+requireCondition(deepAstraRegistry.spec.variant === "medium", "deep variant is not medium")
 
-const noSolRegistry = registry([
+const noAstraRegistry = registry([
   model("kimi-coding", "k3.1-pro"),
   model("anthropic", "claude-opus-5-5"),
-  model("chatgpt-subscription", "gpt-6.2-sol-fast"),
+  model("chatgpt-subscription", "gpt-6.2-sol"),
   model("openai", "gpt-5.6-sol"),
 ])
-const deepGated = resolveCategory("deep", {}, noSolRegistry)
-requireCondition(deepGated.kind === "model_unavailable", "deep did not gate on a registry without gpt-6.2-sol")
+const deepGated = resolveCategory("deep", {}, noAstraRegistry)
+requireCondition(deepGated.kind === "model_unavailable", "deep did not gate on a registry without the latest Astra")
 if (deepGated.kind !== "model_unavailable") {
-  throw new Error("deep did not gate on a registry without gpt-6.2-sol")
+  throw new Error("deep did not gate on a registry without the latest Astra")
 }
-requireCondition(deepGated.attemptedModel === "chatgpt-subscription/gpt-6.2-sol", "deep gate attempted model mismatch")
-requireCondition(!deepGated.availableCategories.includes("deep-low"), "deep stayed listed without gpt-6.2-sol")
+requireCondition(deepGated.attemptedModel === `chatgpt-subscription/${deepAstra}`, "deep gate attempted model mismatch")
+requireCondition(!deepGated.availableCategories.includes("deep"), "deep stayed listed without the latest Astra")
+requireCondition(
+  resolveCategory("deep-low", {}, registry([model("openai", deepAstra)])).kind === "resolved",
+  "legacy deep-low did not load as deep",
+)
 
 const disabled = resolveCategory(
   "ultrabrain",
@@ -336,7 +343,7 @@ console.log(
       artistryKimiFallback,
       artistryOpusFallback,
       unspecifiedHighPrimary,
-      deepSolRegistry,
+      deepAstraRegistry,
       deepGated,
       disabled,
       unavailable,

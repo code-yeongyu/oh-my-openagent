@@ -113,7 +113,7 @@ describe("omo setup model choices", () => {
       expect(loaded.diagnostics).toEqual([])
       expect(loaded.config.model_profile).toBe("kimi-coding/k3")
       expect(loaded.config.categories?.quick).toEqual({ model: "opencode-go/glm-5.2" })
-      expect(loaded.config.categories?.["deep-low"]).toEqual({
+      expect(loaded.config.categories?.deep).toEqual({
         models: ["kimi-coding/k3", "opencode-go/kimi-k3"],
         reasoning: "max",
       })
@@ -124,7 +124,7 @@ describe("omo setup model choices", () => {
       expect(nativeView(item, "opencode").config.categories?.quick).toBeUndefined()
       expect(readJson(item.settings)).toEqual({ defaultProvider: "kimi-coding", defaultModel: "k3" })
       expect(stdout).toContain(
-        "model-choices-carried: default model, model_profile, category deep-low, category quick, agent explore, agent librarian",
+        "model-choices-carried: default model, model_profile, category deep, category quick, agent explore, agent librarian",
       )
       expect(stdout).toContain("model-choices-not-carried: 4")
     })
@@ -161,7 +161,7 @@ describe("omo setup model choices", () => {
       expect(existsSync(item.omoConfig)).toBe(false)
       expect(existsSync(item.settings)).toBe(false)
       expect(stdout).toContain(
-        "planned-model-choices: default model, model_profile, category deep-low, category quick, agent explore, agent librarian",
+        "planned-model-choices: default model, model_profile, category deep, category quick, agent explore, agent librarian",
       )
     })
   })
@@ -187,7 +187,7 @@ describe("omo setup model choices", () => {
       // then
       expect(readFileSync(item.omoConfig, "utf8")).toContain("// keep me")
       expect(loaded.config.categories?.quick?.model).toBe("anthropic/claude-haiku-4-5")
-      expect(loaded.config.categories?.["deep-low"]?.models?.[0]).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.deep?.models?.[0]).toBe("kimi-coding/k3")
       expect(loaded.config.telemetry?.enabled).toBe(false)
       expect(readJson(item.settings)).toEqual({ defaultProvider: "anthropic", defaultModel: "claude-opus-5-5" })
       expect(readdirSync(join(item.home, ".omo")).filter((name) => name.startsWith("omo.jsonc.bak-"))).toHaveLength(1)

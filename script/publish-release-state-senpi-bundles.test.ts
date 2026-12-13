@@ -77,13 +77,17 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state staging of the committed Sen
   })
 
   // Release contract (#16464): the traced bundle-inputs map names the omo-sdk chunks a bump renames, so the stamp must
-  // retrace it after every bundle build it reads and stage it, or the release-state PR fails bundle-inputs:check.
-  test("retraces the bundle-inputs map after the bundle builds and stages it", () => {
+  // retrace it after every bundle build it reads and stage it, or the release-state PR fails bundle-inputs:check. The
+  // trace runs `build-extension --check`, which requires every output in the git index (#9568), so it also follows the
+  // staging of the renamed chunks (5.1.106 run 48666763738).
+  test("retraces the bundle-inputs map after the bundle builds and the chunk staging, and stages it", () => {
     const at = (pattern: RegExp) => stampProcedure.findIndex((line) => pattern.test(line))
     const trace = at(/^node packages\/omo-senpi\/plugin\/scripts\/bundle-inputs\.mjs$/)
     expect(trace).toBeGreaterThan(at(/^node packages\/omo-senpi\/plugin\/scripts\/build-extension\.mjs$/))
     expect(trace).toBeGreaterThan(at(/^bun run build:codex-install$/))
     expect(trace).toBeGreaterThan(at(/^bun script\/build-remote-sdk\.ts$/))
+    expect(trace).toBeGreaterThan(at(/^git add packages\/omo-senpi\/plugin\/runtime\/omo-sdk$/))
+    expect(trace).toBeGreaterThan(at(/^git add -f packages\/omo-senpi\/plugin\/extensions$/))
     expect(at(/^git add packages\/omo-senpi\/bundle-inputs\.json$/)).toBeGreaterThan(trace)
   })
 

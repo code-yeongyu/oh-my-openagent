@@ -52,7 +52,7 @@ export const HELD_CODES: Readonly<Record<string, HeldCode>> = {
   prompt_not_started: {
     because: "inside-ok-answer",
     row: "threads.create",
-    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error",
+    note: "carried inside an ok answer: the thread is created and the first prompt's failure is its prompt.error; a send to another device's session whose engine has no model credential there also fails with it (#15887), which no one-device parity scenario reaches",
   },
   reply_target_mismatch: {
     because: "principal-only",

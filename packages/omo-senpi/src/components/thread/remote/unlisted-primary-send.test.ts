@@ -64,7 +64,7 @@ for (const api of ["sdk", "tool"] as const)
       async (primary) => {
         const w = scenario(api, primary, ["disk-only", "owner"])
         for (let call = 0; call < 2; call++)
-          expect(await w.send()).toMatchObject({ kind: "ok", thread: "dur-on-b", delivery: { kind: "started" } })
+          expect(await w.send()).toMatchObject({ kind: "ok", thread: "dur-on-b", delivery: { kind: "new_turn" } })
         expect(w.lookups).toStrictEqual(["primary", "disk-only", "owner"])
         expect(w.accepted).toEqual([
           expect.objectContaining(

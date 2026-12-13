@@ -56,6 +56,7 @@ The receiving agent sees who sent the message. Asked to "reply with the word pon
 ```js
 await tool.thread_interrupt({ thread, all_scope: true }) // idle: { kind: "ok", interrupted: false, ... }
 await tool.thread_close({ thread, all_scope: true })     // { kind: "ok", closed: true, reason: "closed", dropped_deliveries: [] }
+                                                          // nothing live held it: closed: false, reason: "already_closed"
 ```
 
 Close the threads you created, then read the list back: each should show `state: "inactive"`.

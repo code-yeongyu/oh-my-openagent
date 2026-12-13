@@ -1,3 +1,15 @@
+## 2026-11-22 - Report partial Resume failures (#10864)
+
+Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
+
+## 2026-12-10 - A device updating its device service is a wait, not a denied grant (#16539, fixes #16538)
+
+`thread/remote/outcome.ts` `outcomeFailure` reads the cause a device service names beside a grant refusal: `draining` (the service is installing or still verifying its own update and takes no new command) answers `overloaded` with `details { reason: "draining", state: "updating", effect: "none", retry_after_ms }` and the busy-device next action; a grant refusal that names no cause, or another one, still answers `scope_denied`. The refusals given before any engine took a send (`route_unlisted`, `host_not_answering`, and now `draining`) move out of `thread/remote/relay-transport.ts` into `thread/remote/undispatched.ts`; a send refused this way has its receipt released, so a retry under the same `idempotency_key` is a fresh send.
+
+## 2026-12-10 - Send receipts use FAP's delivery kinds (#16509)
+
+A `thread_send`, `thread_handoff` and `thread_create` prompt receipt (`ThreadDelivery`, the gateway's `GatewayDeliveryDelivery`) names its delivery `new_turn`, `steer` or `follow_up` instead of `started`, `steered` or `queued`; `queued_offline` is unchanged. The store's `admission_kind`, the engine's admission answers and the cross-device wake envelope keep their own words: `gateway/result.ts` `turnDeliveryKind` maps a turn admission at each receipt the gateway and the relay build. `omo remote send`'s `lane` is a separate field and is unchanged.
+
 ## 2026-11-12 - Read and set a folder's model_profile over RPC (#13193, fixes #13188)
 
 `model-profile/project-model-profile-rpc.ts` registers `omo.project.model_profile.get` / `.set` through `pi.rpc.handle`; a client reaches them as `extension_request`, which the engine classes `device_admin`. The model-profile component records the session's cwd and its `isProjectTrusted()` inside its existing `session_start` handler (the component keeps exactly one `session_start` handler). A set writes only `model_profile` through omo-config-core's `updateOmoConfig` (atomic, comment-preserving, refuses symlinks) and answers the file as read back; `null` removes the key. It refuses, writing nothing: an untrusted folder (`project_not_trusted`), a file that does not parse (`project_config_parse_error`), a value that is not a builtin or configured profile id or a literal `provider/model` pin (`invalid_model_profile`), and a call with no bound session (`no_session`). Must not break: no other omo.jsonc key is ever written by these verbs, and `settings.json` `defaultProvider`/`defaultModel` stay "last used" (`index.ts`), not a pin.
