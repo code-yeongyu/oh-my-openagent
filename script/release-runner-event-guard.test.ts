@@ -78,6 +78,7 @@ describe("dedicated release runners (#16569)", () => {
 
   test("#then only the release build and production Cloudflare jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
+      "ci-platform-rerun.yml/rerun",
       "cutover-target-deploy.yml/deploy",
       "get-worker-deploy.yml/deploy",
       "installer-mirror.yml/channel-maintenance",
@@ -93,6 +94,14 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        // ci-platform-rerun.yml (#16672) answers only CI platform, a workflow no pull request can start, and its job
+        // acts only on a dev push of this repository (pinned clause by clause in ci-platform-rerun.test.ts).
+        if (event === "workflow_run" && file === "ci-platform-rerun.yml") {
+          expect(z.object({ workflows: z.array(z.string()) }).parse(filter).workflows).toEqual(["CI platform"])
+          const platform = workflows.find((entry) => entry.name === "ci-platform.yml")?.workflow
+          expect(Object.keys(triggers(platform?.on)).filter((name) => name.startsWith("pull_request"))).toEqual([])
+          continue
+        }
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
           const branches = z
             .object({ branches: z.array(z.string()), tags: z.never().optional() })

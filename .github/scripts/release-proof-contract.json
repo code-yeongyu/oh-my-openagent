@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "389d3b1f701690de7c801778fc8c52d1695df41a96ffbbfbb1984a8f66f4bca0",
+  "workflowSha256": "e6ee4b91cef83fcc4688c3b8f6bde943f259473b427bf217a2394561a77a8ece",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -428,6 +428,12 @@
       "Dry-run publish",
       "Write job summary"
     ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Watch the instabox-macos legs start",
+      "Cancel the run so its rerun takes hosted macOS",
+      "Write job summary"
+    ],
     "native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
@@ -620,6 +626,10 @@
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Runs only in dev's platform run when ci-mode routed macOS to instabox-macos (#16672); a release's own CI and a push that routes macOS to hosted skip it whole."
     }
   ],
   "platformAdvisory": {

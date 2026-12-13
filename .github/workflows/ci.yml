@@ -2026,6 +2026,50 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
+  # dev's platform run only (#16672): an instabox-macos leg that has no VM 10 minutes after it was queued would hang
+  # dev's macOS verdict. The watcher cancels the run; ci-platform-rerun.yml reruns it once, and ci-mode then routes
+  # the rerun's macOS legs to hosted macOS. On the dedicated Linux runner, because hosted Linux queues for up to an hour.
+  macos-start-watchdog:
+    needs: [ci-mode]
+    if: inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.ci-mode.outputs.macos_runner == 'instabox-macos'
+    runs-on: ${{ inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/instabox-start-watch.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+      - name: Watch the instabox-macos legs start
+        id: watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # --expect: the instabox-macos legs of a platform run (macos-combined-1/2/3 and the darwin binary parity leg).
+        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fallback --expect=4
+      - name: Cancel the run so its rerun takes hosted macOS
+        if: steps.watch.outputs.expired != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPIRED: ${{ steps.watch.outputs.expired }}
+        run: |
+          echo "::warning title=macOS runner::instabox-macos did not start within 10 minutes: ${EXPIRED}; cancelling so the rerun uses hosted macOS."
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: InstaBox macOS start watcher
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Watches the instabox-macos legs of dev's platform run until each has a runner.
+            - Expired legs: ${{ steps.watch.outputs.expired || 'none' }}.
+          JOB_SUMMARY_NEXT: An expired leg cancels this run; ci-platform-rerun.yml reruns it once on hosted macOS.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   native-binary-parity:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'

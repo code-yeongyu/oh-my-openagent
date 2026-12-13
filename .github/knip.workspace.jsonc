@@ -2,10 +2,19 @@
 {
   "workspaces": {
     ".": {
+      "entry": [
+        // run by path by ci.yml's macos-start-watchdog (#16672) and publish-platform.yml's watcher (#16657)
+        ".github/scripts/instabox-start-watch.mjs",
+      ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         ".github/scripts/cla-first-signature-replay.mjs",
       ]
     }
+  },
+  "preExistingExports": {
+    // #16672 carries a byte-for-byte copy of #16657's file without #16657's unit test, which is what uses these three.
+    // Remove this entry when #16657 is on dev (the copy and its test then come from dev).
+    ".github/scripts/instabox-start-watch.mjs": ["INSTABOX_MACOS_LABEL", "judgeStarts", "watch"],
   }
 }

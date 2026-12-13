@@ -1,0 +1,62 @@
+name: CI platform rerun
+
+# dev's platform run (#16412, #16672): when an instabox-macos leg never got a VM, the start watcher cancels the run;
+# this reruns that run once, and ci-mode routes the rerun's macOS legs to hosted macOS. API calls only: no checkout,
+# no repository code, no secret (the LEAD's condition). It acts only on a CI platform run of a dev push of this
+# repository, at its first attempt, that ended cancelled with an instabox-macos job that had no runner and no step
+# at least START_TIMEOUT_SECONDS after it was queued (a person's early cancel or a started leg never qualifies).
+on:
+  workflow_run:
+    workflows: ["CI platform"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: instabox-small
+    timeout-minutes: 3
+    steps:
+      - name: Rerun once when an instabox-macos leg never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          # Equals INSTABOX_START_TIMEOUT_MINUTES (10) of .github/scripts/instabox-start-watch.mjs, pinned by a test.
+          START_TIMEOUT_SECONDS: "600"
+        run: |
+          set -euo pipefail
+          jobs="$(gh api --paginate "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100")"
+          unstarted="$(jq -r --arg limit "$START_TIMEOUT_SECONDS" '.jobs[]
+              | select((.labels | index("instabox-macos")) and .conclusion == "cancelled")
+              | select((.runner_name // "") == "" and ((.steps // []) | length) == 0)
+              | select(((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) >= ($limit | tonumber))
+              | .name' <<< "$jobs")"
+          if [ -z "$unstarted" ]; then
+            echo "::notice title=CI platform rerun::run ${RUN_ID} was not cancelled by an unstarted instabox-macos leg; nothing to do."
+            exit 0
+          fi
+          echo "::notice title=CI platform rerun::instabox-macos did not start within $((START_TIMEOUT_SECONDS / 60)) minutes in run ${RUN_ID}: $(tr '\n' ',' <<< "$unstarted" | sed 's/,$//'); rerunning it once on hosted macOS."
+          gh api --method POST "repos/${REPOSITORY}/actions/runs/${RUN_ID}/rerun"
+
+      # Inline on purpose: this workflow runs no repository file, so the shared summary script is not used.
+      - name: Write job summary
+        if: always()
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## CI platform rerun"
+            echo
+            echo "- Run ${RUN_ID} (first attempt, cancelled): status ${JOB_STATUS}."
+            echo "- Reruns once when an instabox-macos leg never got a runner within 10 minutes of being queued."
+          } >> "$GITHUB_STEP_SUMMARY"

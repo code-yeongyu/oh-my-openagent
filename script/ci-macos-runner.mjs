@@ -4,7 +4,12 @@
 // platform run that ran on `instabox-macos`, billed as InstaBox bills it (whole minutes per job, $0.04 a minute).
 // Every other event keeps the runner ci.yml already gives it; this script only answers for platform_run.
 
+// One rule for "started" with the start watcher: a runner took the job and it ran a step. A job cancelled while queued
+// reports its queue time as started_at (run 49076781582) but cost InstaBox nothing.
+import { hasStarted, INSTABOX_START_TIMEOUT_MINUTES } from "../.github/scripts/instabox-start-watch.mjs"
+
 export const INSTABOX_MACOS = "instabox-macos"
+export const START_TIMEOUT_REASON = `instabox-macos did not start within ${INSTABOX_START_TIMEOUT_MINUTES} minutes`
 export const HOSTED_MACOS = "macos-latest"
 export const USD_PER_MINUTE = 0.04
 export const MONTHLY_LIMIT_USD = 3000
@@ -21,9 +26,19 @@ function billedMinutes(startedAt, completedAt) {
  * (`[{ day: "YYYY-MM-DD", minutes }]`) and the current time. A ledger that could not be read is `undefined`: the spend
  * is unknown, so the run goes to hosted macOS rather than spend past a limit nobody checked.
  */
-export function decideMacosRunner({ ledger, now, limits = {} }) {
+export function decideMacosRunner({ ledger, now, limits = {}, unstartedLastAttempt = [] }) {
   const monthlyUSD = limits.monthlyUSD ?? MONTHLY_LIMIT_USD
   const dailyHours = limits.dailyMacHours ?? DAILY_MAC_HOURS_LIMIT
+  // The start watcher cancelled the previous attempt because an instabox-macos leg never got a VM: this attempt is the
+  // rerun, and it runs on hosted macOS.
+  if (unstartedLastAttempt.length > 0) {
+    return {
+      runner: HOSTED_MACOS,
+      reason: `${START_TIMEOUT_REASON} (${unstartedLastAttempt.join(", ")})`,
+      monthUSD: null,
+      dayHours: null,
+    }
+  }
   if (ledger === undefined) {
     return {
       runner: HOSTED_MACOS,
@@ -91,13 +106,13 @@ export async function readLedger({ request, repository, now, known = {} }) {
         if (body.jobs.length < 100) break
       }
       entries = jobs
-        .filter((job) => job.labels.includes(INSTABOX_MACOS) && job.started_at && job.completed_at)
+        .filter((job) => job.labels.includes(INSTABOX_MACOS) && hasStarted(job) && job.completed_at)
         .map((job) => ({ day: job.started_at.slice(0, 10), minutes: billedMinutes(job.started_at, job.completed_at) }))
       if (run.status !== "completed") {
         // Jobs still running count from their start to now, so a long run is not invisible to today's cap.
         entries.push(
           ...jobs
-            .filter((job) => job.labels.includes(INSTABOX_MACOS) && job.started_at && !job.completed_at)
+            .filter((job) => job.labels.includes(INSTABOX_MACOS) && hasStarted(job) && !job.completed_at)
             .map((job) => ({
               day: job.started_at.slice(0, 10),
               minutes: billedMinutes(job.started_at, now.toISOString()),
@@ -109,6 +124,15 @@ export async function readLedger({ request, repository, now, known = {} }) {
     ledger.push(...entries)
   }
   return { ledger, runsRead }
+}
+
+/** The instabox-macos jobs of the previous attempt of this run that were cancelled before a runner took them. */
+export async function previousAttemptUnstarted({ request, repository, runId, attempt }) {
+  if (!(attempt > 1)) return []
+  const body = await request(`/repos/${repository}/actions/runs/${runId}/attempts/${attempt - 1}/jobs?per_page=100`)
+  return body.jobs
+    .filter((job) => job.labels.includes(INSTABOX_MACOS) && job.conclusion === "cancelled" && !hasStarted(job))
+    .map((job) => job.name)
 }
 
 if (import.meta.main) {
@@ -135,7 +159,19 @@ if (import.meta.main) {
     console.log(`::warning title=macOS runner::cannot read this month's InstaBox macOS jobs (${error.message})`)
   }
   if (read && cacheFile) writeFileSync(cacheFile, JSON.stringify(read.runsRead))
-  const decision = decideMacosRunner({ ledger: read?.ledger, now })
+  let unstartedLastAttempt = []
+  try {
+    unstartedLastAttempt = await previousAttemptUnstarted({
+      request,
+      repository: process.env.GITHUB_REPOSITORY,
+      runId: process.env.GITHUB_RUN_ID,
+      attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+    })
+  } catch (error) {
+    // Unreadable: route to hosted rather than send a rerun back to a VM that did not start.
+    if (Number(process.env.GITHUB_RUN_ATTEMPT) > 1) unstartedLastAttempt = [`unknown (${error.message})`]
+  }
+  const decision = decideMacosRunner({ ledger: read?.ledger, now, unstartedLastAttempt })
   const level = decision.runner === INSTABOX_MACOS ? "notice" : "warning"
   console.log(`::${level} title=macOS runner::${decision.runner}: ${decision.reason}`)
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `platform_macos_runner=${decision.runner}\n`)

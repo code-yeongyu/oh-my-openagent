@@ -698,3 +698,27 @@ describe("#given every workflow a pull request can trigger (Q: no paid cloud for
     expect(paidOnPullRequest("ci.yml", parsed).length).toBeGreaterThan(0)
   })
 })
+
+// #16672: the start watcher of dev's platform run expects exactly the legs this run sends to instabox-macos, and the
+// script it runs is the release lane's file byte for byte (shared design; #16657 owns it, this PR carries a copy until
+// #16657 is on dev).
+describe("#given the start watcher of dev's platform run", () => {
+  test("#then its --expect equals the number of instabox-macos legs the run schedules", () => {
+    const platformPush = { ...push, ref: "refs/heads/dev" }
+    const steps = { pick_macos_runner: { outputs: { platform_macos_runner: "instabox-macos" } } }
+    const legs = scheduledRunners("ci.yml", platformPush, "true", { platform_run: true }, steps).filter((entry) =>
+      entry.endsWith(": instabox-macos"),
+    )
+    const watch = (job("ci.yml", "macos-start-watchdog")["steps"] as Record<string, unknown>[]).find((step) =>
+      String(step["run"] ?? "").includes("instabox-start-watch.mjs"),
+    )
+    expect(Number(/--expect=(\d+)/.exec(String(watch?.["run"]))?.[1])).toBe(legs.length)
+  })
+
+  test("#then the shared start-watch script is the release lane's file byte for byte", () => {
+    const bytes = readFileSync(new URL("../.github/scripts/instabox-start-watch.mjs", import.meta.url))
+    expect(new Bun.CryptoHasher("sha256").update(bytes).digest("hex")).toBe(
+      "6e90c90ae43dec85ae706b5edd5cad5636ca0ef1067822948d7b85356d427e5d",
+    )
+  })
+})

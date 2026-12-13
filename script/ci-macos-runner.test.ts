@@ -11,7 +11,9 @@ import {
   HOSTED_MACOS,
   INSTABOX_MACOS,
   MONTHLY_LIMIT_USD,
+  previousAttemptUnstarted,
   readLedger,
+  START_TIMEOUT_REASON,
   USD_PER_MINUTE,
 } from "./ci-macos-runner.mjs"
 
@@ -67,10 +69,12 @@ describe("#given the two InstaBox macOS limits", () => {
 })
 
 describe("#given GitHub's job history of CI platform runs", () => {
-  const job = (labels: string[], startedAt: string, completedAt: string | null) => ({
+  const job = (labels: string[], startedAt: string, completedAt: string | null, runner = "instabox-1") => ({
     labels,
     started_at: startedAt,
     completed_at: completedAt,
+    runner_name: runner,
+    steps: runner === "" ? [] : [{ number: 1 }],
   })
   const runsPage = (runs: { id: number; status: string }[]) => ({ workflow_runs: runs })
   const jobsOf: Record<number, ReturnType<typeof job>[]> = {
@@ -78,6 +82,8 @@ describe("#given GitHub's job history of CI platform runs", () => {
       job([INSTABOX_MACOS], "2026-12-20T10:00:00Z", "2026-12-20T10:30:10Z"),
       job(["ubuntu-26.04"], "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z"),
       job([HOSTED_MACOS], "2026-12-20T10:00:00Z", "2026-12-20T11:00:00Z"),
+      // Cancelled before a VM took it: GitHub reports the queue time as started_at. It cost nothing.
+      job([INSTABOX_MACOS], "2026-12-20T10:00:00Z", "2026-12-20T10:19:00Z", ""),
     ],
     2: [job([INSTABOX_MACOS], "2026-12-20T11:30:00Z", null)],
   }
@@ -106,5 +112,46 @@ describe("#given GitHub's job history of CI platform runs", () => {
     await readLedger({ request, repository: "o/r", now, known: { 1: [day("2026-12-20", 31)] } })
     expect(calls.filter((path) => path.includes("/runs/1/jobs"))).toEqual([])
     expect(calls.filter((path) => path.includes("/runs/2/jobs")).length).toBe(1)
+  })
+})
+
+describe("#given a rerun after the start watcher cancelled the first attempt", () => {
+  const attemptJobs = (jobs: unknown[]) => async () => ({ jobs })
+  const unstarted = {
+    name: "platform / macos-combined-2",
+    labels: [INSTABOX_MACOS],
+    conclusion: "cancelled",
+    runner_name: "",
+    steps: [],
+  }
+  const started = {
+    ...unstarted,
+    name: "platform / macos-combined-1",
+    runner_name: "instabox-1",
+    steps: [{ number: 1 }],
+  }
+
+  test("#when attempt 1 left an instabox-macos leg unstarted #then attempt 2 runs on hosted macOS with the named notice", async () => {
+    const names = await previousAttemptUnstarted({
+      request: attemptJobs([unstarted, started]),
+      repository: "o/r",
+      runId: 7,
+      attempt: 2,
+    })
+    expect(names).toEqual(["platform / macos-combined-2"])
+    const decision = decideMacosRunner({ ledger: [], now, unstartedLastAttempt: names })
+    expect(decision.runner).toBe(HOSTED_MACOS)
+    expect(decision.reason.startsWith(START_TIMEOUT_REASON)).toBe(true)
+    expect(START_TIMEOUT_REASON).toBe("instabox-macos did not start within 10 minutes")
+  })
+
+  test("#when this is the first attempt or every leg had a runner #then the caps alone decide", async () => {
+    expect(
+      await previousAttemptUnstarted({ request: attemptJobs([unstarted]), repository: "o/r", runId: 7, attempt: 1 }),
+    ).toEqual([])
+    expect(
+      await previousAttemptUnstarted({ request: attemptJobs([started]), repository: "o/r", runId: 7, attempt: 2 }),
+    ).toEqual([])
+    expect(decideMacosRunner({ ledger: [], now, unstartedLastAttempt: [] }).runner).toBe(INSTABOX_MACOS)
   })
 })

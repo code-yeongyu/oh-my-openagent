@@ -103,6 +103,48 @@ describe("#given B's Linux failure deferred while its ancestor A was running", (
     expect(calls.comments[0]?.[1]).toContain("ci-platform.yml's full run (every leg, Linux tests, macOS and Windows)")
   })
 
+  // #16672: C's platform run was cancelled by the start watcher, and its rerun was superseded in the CI platform group by
+  // the newer push D (both attempts read as cancelled). C has a light ci.yml green and no platform verdict of its own.
+  describe("#given C's start-watcher rerun superseded by the newer push D", () => {
+    const chain = [merge("d", 4), merge("c", 3), merge("g", 1)]
+    const light = [run("d", "success"), run("c", "success"), run("g", "success")]
+
+    test("#when D's platform run is still pending #then nothing is judged red and nothing is reverted", () => {
+      const { git, github, calls } = fakes({
+        history: chain,
+        runs: light,
+        platformRuns: [run("d", "pending"), run("c", "cancelled"), run("g", "success")],
+      })
+      expect(
+        reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github }).map((o) => o.action),
+      ).toEqual(["skipped"])
+      expect(calls.reverted).toEqual([])
+    })
+
+    test("#when D's platform run is red #then the range from G to D holds C and the newest merge D is named", () => {
+      const { git, github, calls } = fakes({
+        history: chain,
+        runs: light,
+        platformRuns: [run("d", "failure"), run("c", "cancelled"), run("g", "success")],
+      })
+      const outcomes = reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github })
+      expect(outcomes).toContainEqual(expect.objectContaining({ action: "opened", culprit: sha("d") }))
+      expect(calls.comments[0]?.[1]).toContain("#3")
+    })
+
+    test("#when D's platform run is green #then it covers C and nothing is reverted", () => {
+      const { git, github, calls } = fakes({
+        history: chain,
+        runs: light,
+        platformRuns: [run("d", "success"), run("c", "cancelled"), run("g", "success")],
+      })
+      expect(
+        reconcileAutoRevert({ trigger: platformGreenOfG, baseHead: "HEAD", git, github }).map((o) => o.action),
+      ).toEqual(["skipped"])
+      expect(calls.reverted).toEqual([])
+    })
+  })
+
   test("#when no dev head is red #then it touches nothing", () => {
     const { git, github, calls } = fakes({ history, runs: [run("b", "success"), run("a", "success")] })
     expect(

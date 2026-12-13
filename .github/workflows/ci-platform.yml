@@ -16,8 +16,9 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
-  # ci-mode reads this workflow's job history for the InstaBox macOS limits (#16412).
-  actions: read
+  # ci-mode reads this workflow's job history for the InstaBox macOS limits (#16412); the start watcher cancels a run
+  # whose instabox-macos leg never started (#16672).
+  actions: write
 
 jobs:
   platform:
