@@ -41,7 +41,7 @@ node <skill-root>/scripts/engineering-profile.mjs resolve --args "<typed text>" 
 node <skill-root>/scripts/engineering-profile.mjs check-plan .omo/plans/<slug>.md [--spec .omo/specs/<slug>.md]
 ```
 
-Checks, on the native plan format: every `- [ ] N.` row under `## Todos` carries `Slice: SLICE-nnn` (unique), `Requirements:` with REQ ids, `Acceptance:` with AC ids, an `Engineering contract:` block and a `Worker skills (load_skills):` line; every REQ/AC named is defined (`- REQ-001:` / `- AC-001 (...)` / table rows) in `## Scope` or the spec; every defined REQ/AC is delivered by a todo; `## Success criteria` has a `### Traceability` table naming every REQ and every AC; with `--spec`, every `ADR-nnn` an `ADRs:` line names is defined in the spec (`- ADR-001:`, a table row or a heading). A field nested deeper than the todo's own lines (inside the `Engineering contract:` block) never counts as the todo's field. Exit 0 when `ok`, 1 otherwise, 2 on usage errors. A plain ulw-plan plan is reported as "not an engineering plan" rather than passing.
+Checks, on the native plan format: every `- [ ] N.` row under `## Todos` carries `Slice: SLICE-nnn` (unique), `Testing strategy:` opening with `tdd` or `non-unit` (and the matching `TDD:` / `Verification:` line inside its `Engineering contract:` block), `Requirements:` with REQ ids, `Acceptance:` with AC ids, an `Engineering contract:` block and a `Worker skills (load_skills):` line; every REQ/AC named is defined (`- REQ-001:` / `- AC-001 (...)` / table rows) in `## Scope` or the spec; every active REQ/AC is delivered by a todo; the `### Traceability` subsection of `## Success criteria` is parsed as a table with a todo column, and every active REQ and AC needs a row there whose todo(s) exist in `## Todos` (prose mentions trace nothing); an id marked `(withdrawn)` on its definition line is history, carries no obligation, and is an error when a todo or a row still references it; with `--spec`, every `ADR-nnn` an `ADRs:` line names is defined in the spec (`- ADR-001:`, a table row or a heading). A field nested deeper than the todo's own lines (inside the `Engineering contract:` block) never counts as the todo's field. Exit 0 when `ok`, 1 otherwise, 2 on usage errors. A plain ulw-plan plan is reported as "not an engineering plan" rather than passing.
 
 ## Artifacts
 
@@ -61,7 +61,7 @@ The plan uses ulw-plan's `PLAN_SECTION_HEADERS` unchanged. Engineering content l
 
 ## ulw-execute propagation
 
-When a todo carries `Engineering contract:` and `Worker skills (load_skills):` lines, ulw-execute copies the block into the worker brief, passes the skills as `load_skills`, and requires RED evidence before GREEN in the completion contract (`ulw-execute/SKILL.md`, "Engineering contract propagation"). Plans without those lines run unchanged.
+When a todo carries `Engineering contract:` and `Worker skills (load_skills):` lines, ulw-execute copies the block into the worker brief, passes the skills as `load_skills`, and keys the completion contract on `Testing strategy:`: RED evidence before GREEN for `tdd` slices, the `Verification:` command's output meeting its observable for `non-unit` slices (`ulw-execute/SKILL.md`, "Engineering contract propagation"). Plans without those lines run unchanged.
 
 ## Evaluation scenarios
 

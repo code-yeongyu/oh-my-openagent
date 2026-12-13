@@ -9,7 +9,7 @@ Adapted from the `to-spec` skill (see ATTRIBUTION.md): synthesis of what explora
 
 ## Stable ids
 
-`REQ-nnn` requirement, `AC-nnn` acceptance criterion, `ADR-nnn` decision, `SLICE-nnn` slice. Three digits, zero-padded, never renumbered once written; a dropped item is marked `(withdrawn)`, not deleted. Every AC names the REQ ids it proves; every slice names the REQ and AC ids it delivers; the traceability table in the plan closes the loop and `scripts/engineering-profile.mjs check-plan` verifies it.
+`REQ-nnn` requirement, `AC-nnn` acceptance criterion, `ADR-nnn` decision, `SLICE-nnn` slice. Three digits, zero-padded, never renumbered once written; a dropped item is marked `(withdrawn)` on its definition line (`- REQ-002: obsolete page (withdrawn)`, `- AC-002 (REQ-002): obsolete acceptance (withdrawn)`), not deleted. A withdrawn id is history: it needs no delivering todo and no Traceability row, and `check-plan` reports an error when a todo or a Traceability row still references it, because the executor would deliver a dropped item. Every AC names the REQ ids it proves; every slice names the REQ and AC ids it delivers; the traceability table in the plan closes the loop and `scripts/engineering-profile.mjs check-plan` verifies it.
 
 ## Template
 

@@ -150,7 +150,8 @@ function todo(number: number, lines: readonly string[]): string {
 }
 
 const ENGINEERING_LINES = [
-  "Slice: SLICE-001 | Risk: high | Testing strategy: unit",
+  "Slice: SLICE-001 | Risk: high",
+  "Testing strategy: tdd (unit, settlement API)",
   "Requirements: REQ-001, REQ-002",
   "Acceptance: AC-001, AC-002",
   "ADRs: none",
@@ -257,6 +258,110 @@ describe("checkPlanTraceability", () => {
     expect(result.ok).toBe(false)
     expect(result.errors).toContain("todo 1: missing `Slice:` line")
     expect(result.errors).toContain("todo 1: missing `Requirements:` line")
+  })
+})
+
+describe("checkPlanTraceability - the Traceability table is parsed, not searched", () => {
+  test("#given REQ and AC ids only in prose under the Traceability heading and elsewhere in Success criteria #when checked #then nothing counts as traced", () => {
+    const prose = "\n### Traceability\nTODO: REQ-001 and AC-001 mappings will go here, then REQ-002 and AC-002.\n"
+    const result = checkPlanTraceability(engineeringPlan({ traceability: prose }))
+    expect(result.ok).toBe(false)
+    expect(result.errors).toEqual([
+      "`### Traceability` has no table",
+      "REQ-001 has no row in the `### Traceability` table",
+      "REQ-002 has no row in the `### Traceability` table",
+      "AC-001 has no row in the `### Traceability` table",
+      "AC-002 has no row in the `### Traceability` table",
+    ])
+  })
+
+  test("#given a well-formed table whose rows name existing todos #when checked #then it passes", () => {
+    const table = "\n### Traceability\n| REQ | AC | Slice todo | Evidence |\n| :--- | --- | ---: | --- |\n| REQ-001 | AC-001 | 1 | task-1 |\n| REQ-002 | AC-002 | #1 | task-1 |\n"
+    expect(checkPlanTraceability(engineeringPlan({ traceability: table }))).toMatchObject({ ok: true, errors: [] })
+  })
+
+  test("#given a row naming a todo the plan does not have, and a row naming none #when checked #then each row is reported", () => {
+    const table = TRACEABILITY.replace("| REQ-001 | AC-001 | 1 | task-1 |", "| REQ-001 | AC-001 | 7 | task-7 |").replace(
+      "| REQ-002 | AC-002 | 1 | task-1 |",
+      "| REQ-002 | AC-002 | - | task-1 |",
+    )
+    expect(checkPlanTraceability(engineeringPlan({ traceability: table })).errors).toEqual([
+      "`### Traceability` row for REQ-001, AC-001 names todo 7, which is not in `## Todos`",
+      "`### Traceability` row for REQ-002, AC-002 names no todo",
+    ])
+  })
+
+  test("#given a table without a todo column #when checked #then the missing column is reported", () => {
+    const table = "\n### Traceability\n| REQ | AC | Evidence |\n| --- | --- | --- |\n| REQ-001 | AC-001 | task-1 |\n| REQ-002 | AC-002 | task-1 |\n"
+    expect(checkPlanTraceability(engineeringPlan({ traceability: table })).errors).toEqual([
+      "`### Traceability` table has no todo column",
+    ])
+  })
+})
+
+describe("checkPlanTraceability - withdrawn ids are history", () => {
+  const WITHDRAWN_PAIR = "- REQ-003: obsolete page (withdrawn)\n- AC-003 (REQ-003): obsolete acceptance (withdrawn)\n"
+
+  test("#given a withdrawn REQ / AC pair alongside active items #when checked #then it passes and counts them as withdrawn", () => {
+    const result = checkPlanTraceability(engineeringPlan({ contract: `${CONTRACT}${WITHDRAWN_PAIR}` }))
+    expect(result).toMatchObject({ ok: true, errors: [], summary: { requirements: 2, acceptance_criteria: 2, withdrawn: 2 } })
+  })
+
+  test("#given a todo that still delivers a withdrawn id #when checked #then it is reported", () => {
+    const lines = ENGINEERING_LINES.map((line) => (line.startsWith("Requirements:") ? "Requirements: REQ-001, REQ-002, REQ-003" : line))
+    const result = checkPlanTraceability(engineeringPlan({ contract: `${CONTRACT}${WITHDRAWN_PAIR}`, todos: [todo(1, lines)] }))
+    expect(result.errors).toEqual(["todo 1: REQ-003 is withdrawn; no todo may deliver it"])
+  })
+
+  test("#given a Traceability row that still names a withdrawn id #when checked #then it is reported", () => {
+    const table = `${TRACEABILITY}| REQ-003 | AC-003 | 1 | task-1 |\n`
+    const result = checkPlanTraceability(engineeringPlan({ contract: `${CONTRACT}${WITHDRAWN_PAIR}`, traceability: table }))
+    expect(result.errors).toEqual([
+      "`### Traceability` row for REQ-003, AC-003 names withdrawn REQ-003",
+      "`### Traceability` row for REQ-003, AC-003 names withdrawn AC-003",
+    ])
+  })
+})
+
+describe("checkPlanTraceability - testing strategy", () => {
+  const withLines = (replace: Record<string, string | null>) =>
+    ENGINEERING_LINES.flatMap((line) => {
+      const key = Object.keys(replace).find((prefix) => line.startsWith(prefix))
+      if (key === undefined) return [line]
+      const value = replace[key]
+      return value === null ? [] : [value]
+    })
+
+  test("#given a non-unit slice whose contract names its Verification command #when checked #then it passes without a TDD line", () => {
+    const lines = withLines({
+      "Testing strategy:": "Testing strategy: non-unit (helm render + kubeconform + conftest)",
+      "  TDD:": "  Verification: helm template chart | kubeconform -strict; PASS when exit 0 and 0 invalid resources",
+    })
+    expect(checkPlanTraceability(engineeringPlan({ todos: [todo(1, lines)] }))).toMatchObject({ ok: true, errors: [] })
+  })
+
+  test("#given a slice without a Testing strategy line #when checked #then it is reported", () => {
+    const result = checkPlanTraceability(engineeringPlan({ todos: [todo(1, withLines({ "Testing strategy:": null }))] }))
+    expect(result.errors).toEqual(["todo 1: missing `Testing strategy:` line"])
+  })
+
+  test("#given a Testing strategy that opens with neither tdd nor non-unit #when checked #then it is reported", () => {
+    const result = checkPlanTraceability(
+      engineeringPlan({ todos: [todo(1, withLines({ "Testing strategy:": "Testing strategy: unit + contract" }))] }),
+    )
+    expect(result.errors).toEqual(["todo 1: `Testing strategy:` must open with `tdd` or `non-unit`"])
+  })
+
+  test("#given a strategy whose contract line is missing #when checked #then each strategy names the line it needs", () => {
+    const tddWithoutRed = checkPlanTraceability(engineeringPlan({ todos: [todo(1, withLines({ "  TDD:": null }))] }))
+    expect(tddWithoutRed.errors).toEqual(["todo 1: a `tdd` slice needs a `TDD:` line in its `Engineering contract:` block"])
+
+    const nonUnitWithoutVerification = checkPlanTraceability(
+      engineeringPlan({ todos: [todo(1, withLines({ "Testing strategy:": "Testing strategy: non-unit (docs build + link check)" }))] }),
+    )
+    expect(nonUnitWithoutVerification.errors).toEqual([
+      "todo 1: a `non-unit` slice needs a `Verification:` line in its `Engineering contract:` block",
+    ])
   })
 })
 

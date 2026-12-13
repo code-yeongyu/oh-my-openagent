@@ -106,21 +106,65 @@ const ID_LIST = (prefix) => new RegExp(`\\b${prefix}-\\d{3}\\b`, "g")
 // A definition line: a bullet, a table row or a heading that opens with the id (`- REQ-001:`,
 // `| AC-001 |`, `# ADR-001:`).
 const DEFINED_ID = /^\s*(?:[-*]\s*|\|\s*|#+\s*)?((?:REQ|AC|ADR)-\d{3})\b/
+// references/spec-template.md keeps a dropped item as history: `- REQ-002: ... (withdrawn)`.
+const WITHDRAWN = /\(withdrawn\)/i
+// The todo-level `Testing strategy:` line opens with the strategy the executor keys on; each strategy
+// names the `Engineering contract:` line that carries its evidence rule (ulw-execute SKILL.md).
+const STRATEGY_CONTRACT_LINE = { tdd: "TDD", "non-unit": "Verification" }
 
 function idsIn(text, prefix) {
   return [...text.matchAll(ID_LIST(prefix))].map((match) => match[0])
 }
 
+const indentOf = (line) => /^\s*/.exec(line ?? "")[0].length
+
 // A todo's own field sits at the todo's first nesting level; a line nested deeper belongs to a block
 // such as `Engineering contract:` and must not stand in for it. The first nested line fixes that level.
 function nestedField(lines, label) {
   const pattern = new RegExp(`^(\\s+)${label}:\\s*(.*)$`)
-  const level = /^\s*/.exec(lines[0] ?? "")[0].length
+  const level = indentOf(lines[0])
   for (const line of lines) {
     const match = pattern.exec(line)
     if (match && match[1].length === level) return match[2]
   }
   return undefined
+}
+
+// The lines nested under the todo's own `Engineering contract:` line, up to the next own-level line.
+function contractBlock(lines) {
+  const level = indentOf(lines[0])
+  const start = lines.findIndex((line) => indentOf(line) === level && /^\s+Engineering contract:/.test(line))
+  if (start === -1) return []
+  const block = []
+  for (const line of lines.slice(start + 1)) {
+    if (indentOf(line) <= level) break
+    block.push(line)
+  }
+  return block
+}
+
+const tableCells = (line) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim())
+
+// The `### Traceability` subsection of `## Success criteria` as a table: its header, the index of the
+// column naming the delivering todo(s), and its data rows. Prose under the heading is not a table, so
+// an id mentioned there traces nothing. Undefined when the subsection is missing.
+function traceabilityTable(successLines) {
+  const start = successLines.findIndex((line) => /^###\s+Traceability\s*$/.test(line))
+  if (start === -1) return undefined
+  const rows = []
+  for (const line of successLines.slice(start + 1)) {
+    if (/^#{1,3}\s/.test(line)) break
+    if (/^\s*\|/.test(line)) rows.push(tableCells(line))
+  }
+  const [header, ...rest] = rows
+  const data = rest.filter((cells) => !cells.every((cell) => /^:?-{3,}:?$/.test(cell)))
+  return { header, todoColumn: header?.findIndex((cell) => /todo/i.test(cell)) ?? -1, rows: data }
 }
 
 // Splits the plan into its `## ` sections and the todo rows under `## Todos` with their nested lines.
@@ -156,11 +200,20 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
   const errors = []
   const { sections, todos } = parsePlan(planMarkdown)
   const contractText = [...(sections.get("scope") ?? []), ...specMarkdown.split(/\r?\n/)].join("\n")
+  // `defined` holds the ACTIVE ids; a withdrawn REQ / AC stays history in `withdrawn` and carries no
+  // delivery or traceability obligation. Once withdrawn anywhere, an id stays withdrawn (ids are never
+  // reused). ADR status lives in the ADR itself (superseded), so every ADR line defines it.
   const defined = { REQ: new Set(), AC: new Set(), ADR: new Set() }
+  const withdrawn = { REQ: new Set(), AC: new Set() }
   for (const line of contractText.split("\n")) {
     const match = DEFINED_ID.exec(line)
-    if (match) defined[match[1].slice(0, match[1].indexOf("-"))].add(match[1])
+    if (!match) continue
+    const kind = match[1].slice(0, match[1].indexOf("-"))
+    if (kind !== "ADR" && WITHDRAWN.test(line)) withdrawn[kind].add(match[1])
+    else defined[kind].add(match[1])
   }
+  for (const kind of ["REQ", "AC"]) for (const id of withdrawn[kind]) defined[kind].delete(id)
+  const isWithdrawn = (id) => withdrawn.REQ.has(id) || withdrawn.AC.has(id)
   // ADR ids are defined by the spec (or the repository's ADR files, which this validator cannot see);
   // they are resolved only when a spec is given, so a plan without one is not failed for a decision
   // recorded elsewhere.
@@ -197,8 +250,21 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
       const ids = idsIn(value, prefix)
       if (ids.length === 0) errors.push(`${where}: \`${label}:\` names no ${prefix}-nnn id`)
       for (const id of ids) {
-        if (!defined[prefix].has(id)) errors.push(`${where}: ${id} is not defined in the engineering contract or spec`)
+        if (isWithdrawn(id)) errors.push(`${where}: ${id} is withdrawn; no todo may deliver it`)
+        else if (!defined[prefix].has(id)) errors.push(`${where}: ${id} is not defined in the engineering contract or spec`)
         covered[prefix].add(id)
+      }
+    }
+    const strategy = nestedField(todo.nested, "Testing strategy")
+    const strategyKey = strategy === undefined ? undefined : /^\s*([a-z-]+)/i.exec(strategy)?.[1]?.toLowerCase()
+    if (strategy === undefined) {
+      errors.push(`${where}: missing \`Testing strategy:\` line`)
+    } else if (strategyKey === undefined || !(strategyKey in STRATEGY_CONTRACT_LINE)) {
+      errors.push(`${where}: \`Testing strategy:\` must open with \`tdd\` or \`non-unit\``)
+    } else {
+      const required = STRATEGY_CONTRACT_LINE[strategyKey]
+      if (!contractBlock(todo.nested).some((line) => new RegExp(`^\\s+${required}:`).test(line))) {
+        errors.push(`${where}: a \`${strategyKey}\` slice needs a \`${required}:\` line in its \`Engineering contract:\` block`)
       }
     }
     const adrs = nestedField(todo.nested, "ADRs")
@@ -221,12 +287,38 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
   }
   if (defined.REQ.size === 0) errors.push("no REQ-nnn ids are defined in `## Scope` or the spec")
   if (defined.AC.size === 0) errors.push("no AC-nnn ids are defined in `## Scope` or the spec")
-  const success = (sections.get("success criteria") ?? []).join("\n")
-  if (!/^###\s+Traceability\s*$/m.test(success)) {
+  const trace = traceabilityTable(sections.get("success criteria") ?? [])
+  if (trace === undefined) {
     errors.push("`## Success criteria` has no `### Traceability` table")
   } else {
+    // An id is traced only by a table row; each row must name the todo(s) that deliver it, and every
+    // todo it names must exist. A row's own defects are reported once, on the row.
+    const traced = new Set()
+    const todoNumbers = new Set(todos.map((todo) => todo.number))
+    if (trace.header === undefined) errors.push("`### Traceability` has no table")
+    else if (trace.todoColumn === -1) errors.push("`### Traceability` table has no todo column")
+    trace.rows.forEach((cells, index) => {
+      const ids = cells
+        .filter((_, column) => column !== trace.todoColumn)
+        .flatMap((cell) => [...idsIn(cell, "REQ"), ...idsIn(cell, "AC")])
+      const row = ids.length === 0 ? `row ${index + 1}` : `row for ${ids.join(", ")}`
+      if (ids.length === 0) errors.push(`\`### Traceability\` ${row} names no REQ-nnn or AC-nnn id`)
+      for (const id of ids) {
+        traced.add(id)
+        if (isWithdrawn(id)) errors.push(`\`### Traceability\` ${row} names withdrawn ${id}`)
+        else if (!defined.REQ.has(id) && !defined.AC.has(id)) {
+          errors.push(`\`### Traceability\` ${row} names ${id}, which is not defined in the engineering contract or spec`)
+        }
+      }
+      if (trace.todoColumn === -1) return
+      const refs = [...(cells[trace.todoColumn] ?? "").matchAll(/(?<![-\w])\d+\b/g)].map((match) => Number(match[0]))
+      if (refs.length === 0) errors.push(`\`### Traceability\` ${row} names no todo`)
+      for (const ref of refs) {
+        if (!todoNumbers.has(ref)) errors.push(`\`### Traceability\` ${row} names todo ${ref}, which is not in \`## Todos\``)
+      }
+    })
     for (const id of [...defined.REQ, ...defined.AC]) {
-      if (!success.includes(id)) errors.push(`${id} has no row in the \`### Traceability\` table`)
+      if (!traced.has(id)) errors.push(`${id} has no row in the \`### Traceability\` table`)
     }
   }
   return {
@@ -237,6 +329,7 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
       slices: slices.size,
       requirements: defined.REQ.size,
       acceptance_criteria: defined.AC.size,
+      withdrawn: withdrawn.REQ.size + withdrawn.AC.size,
     },
   }
 }
