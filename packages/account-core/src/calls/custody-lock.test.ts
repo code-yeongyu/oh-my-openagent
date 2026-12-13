@@ -62,6 +62,68 @@ const retries = (onRetry: (now: number) => void = () => undefined) => {
     },
   } satisfies LockClock & { readonly advance: (ms: number) => void }
 }
+// One virtual clock for a crowd of waiters: time passes only when every waiter still waiting is asleep on it, so a
+// holder's real I/O (its take, its work, its release) freezes everyone's patience. With one clock per waiter, each
+// setImmediate spin cost 5 ms, and on a loaded runner a single pending unlink of the holder outlasted the 400 spins a
+// 2000 ms patience buys: the waiters behind it gave up while it was still releasing (#16586).
+const crowd = (waiters: number) => {
+  let now = 0
+  let waiting = waiters
+  const asleep: { readonly until: number; readonly wake: () => void }[] = []
+  const tick = () => {
+    if (asleep.length === 0 || asleep.length < waiting) return
+    now = Math.min(...asleep.map((sleeper) => sleeper.until))
+    for (const sleeper of asleep.filter((each) => each.until <= now)) {
+      asleep.splice(asleep.indexOf(sleeper), 1)
+      sleeper.wake()
+    }
+  }
+  const clock: LockClock = {
+    now: () => now,
+    sleep: (ms) =>
+      new Promise<void>((wake) => {
+        asleep.push({ until: now + ms, wake })
+        tick()
+      }),
+  }
+  const leave = () => {
+    waiting--
+    tick()
+  }
+  return { clock, leave }
+}
+
+// Twenty waiters over one dead holder's lock; each hold spans `holdTurns` event-loop turns of the holder's own work.
+async function contend(holdTurns: number) {
+  const { log, lock } = lockAt(await temporaryHome(), {
+    pid: await deadPid(),
+    start: null,
+    scope: await processScope(),
+  })
+  const { clock, leave } = crowd(20)
+  let inside = 0
+  let most = 0
+  const taken = await Promise.all(
+    Array.from({ length: 20 }, () =>
+      withCustodyLock(
+        log,
+        async () => {
+          inside++
+          most = Math.max(most, inside)
+          const record = readFileSync(lock, "utf8")
+          for (let turn = 0; turn < holdTurns; turn++) await new Promise<void>((resolve) => setImmediate(resolve))
+          inside--
+          return record
+        },
+        wait(2000, 10_000),
+        clock,
+      ).finally(leave),
+    ),
+  )
+  const acquired = taken.filter((record) => record !== undefined)
+  return { most, taken: acquired.length, distinct: new Set(acquired).size }
+}
+
 const held = (log: string, patienceMs: number) => withCustodyLock(log, async () => "held", wait(patienceMs), retries())
 
 describe("the custody log's lock", () => {
@@ -123,38 +185,18 @@ describe("the custody log's lock", () => {
 
   test("#given twenty waiters over one dead holder's lock, ten rounds #then every acquisition is distinct and exclusive", async () => {
     for (let round = 0; round < 10; round++) {
-      const { log, lock } = lockAt(await temporaryHome(), {
-        pid: await deadPid(),
-        start: null,
-        scope: await processScope(),
-      })
-      let inside = 0
-      let most = 0
-      const taken = await Promise.all(
-        Array.from({ length: 20 }, () =>
-          withCustodyLock(
-            log,
-            async () => {
-              inside++
-              most = Math.max(most, inside)
-              const record = readFileSync(lock, "utf8")
-              await new Promise<void>((resolve) => setImmediate(resolve))
-              inside--
-              return record
-            },
-            wait(2000, 10_000),
-            retries(),
-          ),
-        ),
-      )
-      const acquired = taken.filter((record) => record !== undefined)
-      expect({ round, most, taken: acquired.length, distinct: new Set(acquired).size }).toEqual({
+      expect({ round, ...(await contend(1)) }).toEqual({
         round,
         most: 1,
         taken: 20,
         distinct: 20,
       })
     }
+  })
+
+  // The loaded-runner stall of #16586, made deterministic: each hold outlasts the 400 spins of a 2000 ms patience.
+  test("#given twenty waiters whose holder's work spans more event-loop turns than a patience has retries #then every waiter still acquires", async () => {
+    expect(await contend(20_000)).toEqual({ most: 1, taken: 20, distinct: 20 })
   })
 
   test("#given a holder that keeps changing for longer than the patience #then the waiter is not starved and gets the lock", async () => {
