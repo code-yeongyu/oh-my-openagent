@@ -228,9 +228,7 @@ describe("scanSecretLikeMaterial / redactSecretLikeMaterial with format and cont
       const masked = redactSecretLikeMaterial(embedded)
 
       // then
-      expect(masked).not.toContain("hunt")
-      expect(masked).not.toContain("er2xyz")
-      expect(masked.endsWith(" after")).toBe(true)
+      expect(masked).toBe(`note x${glue}*** after`)
     })
 
     it.each(inner)("#then an AWS access key id after two glued AKIA words is masked whole with %s", (_label, mid) => {
@@ -241,9 +239,7 @@ describe("scanSecretLikeMaterial / redactSecretLikeMaterial with format and cont
       const masked = redactSecretLikeMaterial(embedded)
 
       // then
-      expect(masked).not.toContain("QWERTYUI")
-      expect(masked).not.toContain("OPASDFGH")
-      expect(masked.endsWith(" after")).toBe(true)
+      expect(masked).toBe("note *** after")
     })
   })
 

@@ -468,7 +468,11 @@ describe("sessions controls", () => {
   test("#given the live session #when its model and reasoning are set #then set_model has scope session and set_thinking_level scope turn", async () => {
     const { owner, sent } = await onWorld()
     const client = clientOn(owner.stateDir, fakeClock())
-    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+    expect(await valueOf(client.sessions.setModel(LIVE, "anthropic/claude"))).toEqual({
+      model: "anthropic/claude",
+      model_switch: "applied",
+      in_effect: { model: "anthropic/claude", thinking_level: "high" },
+    })
     expect(await valueOf(client.sessions.setReasoning(LIVE, "high"))).toEqual({ reasoning: "high" })
     expect(sent("set_model")).toEqual([
       expect.objectContaining({ provider: "anthropic", modelId: "claude", scope: "session" }),
@@ -539,7 +543,11 @@ describe("durable-id addressing", () => {
       const { client, sent } = await opened()
       const thread = handleOf(PEER, session)
       expect(await valueOf(client.sessions.send(thread, { text: "go" }))).toMatchObject({ lane: "started" })
-      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({ model: "anthropic/claude" })
+      expect(await valueOf(client.sessions.setModel(thread, "anthropic/claude"))).toEqual({
+        model: "anthropic/claude",
+        model_switch: "applied",
+        in_effect: { model: "anthropic/claude", thinking_level: "high" },
+      })
       expect(await valueOf(client.sessions.interrupt(thread))).toMatchObject({ interrupted: true })
       expect(await valueOf(client.sessions.close(thread))).toEqual({ closed: true, dropped_deliveries: [] })
       for (const type of ["prompt", "set_model", "interrupt", "unload_session"])
@@ -1007,8 +1015,10 @@ describe("an open on this device", () => {
     })
   })
 
-  test("#given a session opened on this device #when send, get, read, interrupt, setReasoning and close address it #then each runs on this device's own host and the relay is never asked (#13787)", async () => {
-    await withContractHost({ auth: true }, async (host) => {
+  test("#given a session opened on this device #when send, get, read, interrupt, setReasoning, setModel and close address it #then each runs on this device's own host and the relay is never asked (#13787, #13437)", async () => {
+    // The engine's get_state names the session's model, which setModel reads back to confirm the switch.
+    const state = { isStreaming: false, model: { provider: "p", id: "m" }, thinkingLevel: "high" }
+    await withContractHost({ auth: true, state }, async (host) => {
       const { owner, client } = await localClient(host)
       expect((await valueOf(client.sessions.open({ device: SELF, workspace: host.root }))).thread).toBe(SELF_SESSION)
       const receipt = await valueOf(client.sessions.send(SELF_SESSION, { text: "hello here" }))
@@ -1030,13 +1040,17 @@ describe("an open on this device", () => {
         device: SELF,
       })
       expect(await valueOf(client.sessions.setReasoning(SELF_SESSION, "high"))).toEqual({ reasoning: "high" })
+      expect(await valueOf(client.sessions.setModel(SELF_SESSION, "p/m"))).toMatchObject({ model: "p/m" })
       expect(await valueOf(client.sessions.close(SELF_SESSION))).toEqual({ closed: true, dropped_deliveries: [] })
       expect(host.mutations.map((frame) => frame["type"])).toEqual([
         "prompt",
         "interrupt",
         "set_thinking_level",
+        "set_model",
         "unload_session",
       ])
+      // Only this session switches: a set_model without the scope would change the device's default model.
+      expect(host.mutations[3]).toMatchObject({ provider: "p", modelId: "m", scope: "session" })
       expect(host.mutations[0]).toMatchObject({ message: "hello here", streamingBehavior: "followUp" })
       expect(typeof host.mutations[0]?.["clientMessageId"]).toBe("string")
       expect(host.mutations[0]?.["clientMessageId"]).toBe(receipt.delivery_id)
@@ -1044,13 +1058,9 @@ describe("an open on this device", () => {
     })
   })
 
-  test("#given a session on this device #when setModel addresses it, or a session client sends to it #then each is refused, typed, before anything runs (#13787)", async () => {
+  test("#given a session on this device #when a session client sends to it #then it is refused, typed, before anything runs (#13787)", async () => {
     await withContractHost({ durableId: UNLISTED_KEY }, async (host) => {
-      const { owner, client } = await localClient(host)
-      expect(failureOf(await client.sessions.setModel(UNLISTED_SESSION, "p/m"))).toMatchObject({
-        code: "unsupported",
-        details: { feature: "session_model_on_this_device" },
-      })
+      const { owner } = await localClient(host)
       const session = clientOn(owner.stateDir, fakeClock(), { kind: "session", id: "dur-caller" })
       expect(failureOf(await session.sessions.send(UNLISTED_SESSION, { text: "x" })).code).toBe("local_only")
       expect(host.mutations).toEqual([])

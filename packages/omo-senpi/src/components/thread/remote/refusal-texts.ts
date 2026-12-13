@@ -238,6 +238,24 @@ export const RELAY_TEXTS = {
     message: "A steer needs expected_turn_id (the target's current turn_epoch).",
     next_action: "Fix the arguments and send again.",
   },
+  // #15887: an engine refusal of a command, by what the reason names. Only an older build there is told to update omo.
+  "relay.engine_outdated": {
+    code: "unsupported",
+    message: "Device {device} refused the command ({reason}).",
+    next_action: "Update omo on that device, or address a thread on this device.",
+  },
+  "relay.engine_no_credentials": {
+    code: "prompt_not_started",
+    message:
+      "Device {device} refused the command ({reason}): the session there has no model credential it can use, so nothing ran.",
+    next_action:
+      "Sign in to a model provider on device {device}, or set that session's model to one whose provider is signed in there, then send again; or address another thread.",
+  },
+  "relay.engine_refused": {
+    code: "unsupported",
+    message: "Device {device} refused the command ({reason}).",
+    next_action: "Act on that reason on device {device}, or address another thread.",
+  },
   "relay.caller_context_missing": {
     code: "caller_context_missing",
     message: "A gateway send needs the calling session's durable id.",

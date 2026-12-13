@@ -61,7 +61,7 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
       ).toBe(true)
     }
     const positioned = findRawTlsClients('const a = 1;\n\nawait tls.connect({ host: "x", port: 1 });')
-    expect(positioned).toEqual([{ line: 3, id: "tls.connect(", text: 'tls.connect({ host: "x", port: 1})' }])
+    expect(positioned).toEqual([{ line: 3, id: "tls.connect(", text: 'tls.connect({host: "x", port: 1})' }])
   })
 
   test("#given inert neighbors #when scanned #then nothing is flagged", () => {
@@ -116,7 +116,7 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
 
   test("#given calls with tricky strings #when normalized #then string contents stay distinct", () => {
     const paren = findRawTlsClients('tls.connect({ host: ")" + h });')
-    expect(paren[0]?.text).toBe('tls.connect({ host: ")" + h})')
+    expect(paren[0]?.text).toBe('tls.connect({host: ")" + h})')
     const withSpaces = findRawTlsClients('tls.connect({ host: "a  b" });')
     const single = findRawTlsClients('tls.connect({ host: "a b" });')
     expect(withSpaces[0]?.text).not.toBe(single[0]?.text)
@@ -157,7 +157,7 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
       ]
       const verdict = evaluateShippedSource(scan, [pinnedCallEntry()])
       expect(
-        verdict.offenders.some((line) => line.includes('tls.connect({ host: "x", port: 1})')),
+        verdict.offenders.some((line) => line.includes('tls.connect({host: "x", port: 1})')),
         "expected the new tls.connect to be flagged: " + JSON.stringify(verdict),
       ).toBe(true)
     })
@@ -221,6 +221,15 @@ describe("no raw TLS client calls in shipped source (CVE-2026-48618, Bun 1.4.2)"
         { path: "pkg/a.ts", content: "http2.connect(\n  baseUrl,\n);\nhttp2.connect( baseUrl );\n" },
       ]
       expect(evaluateShippedSource(scan, [pinnedCallEntry()])).toEqual({ offenders: [], stale: [] })
+      // senpi#3116 L8: whitespace after `{` is stripped like whitespace before `}`.
+      const braced: AllowlistEntry = { file: "pkg/a.ts", call: 'tls.connect({ host: "x" })', count: 3, reason: "x" }
+      const reflowed: ScanItem[] = [
+        {
+          path: "pkg/a.ts",
+          content: 'tls.connect({host: "x"});\ntls.connect({ host: "x" });\ntls.connect({\n  host: "x",\n});\n',
+        },
+      ]
+      expect(evaluateShippedSource(reflowed, [braced])).toEqual({ offenders: [], stale: [] })
     })
   })
 

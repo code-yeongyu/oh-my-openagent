@@ -1,3 +1,39 @@
+## 2026-10-01 - `omo update` on npm 11+ explains the allowScripts notice and never passes `--allow-scripts` (#9281)
+
+npm 11+ ends a global install with a notice that some packages have install scripts not covered by `allowScripts` (npm 12
+blocks them, npm 11 runs them), and its suggested command fails because it has no package name. The update argv stays
+`npm i -g <spec>` on every npm version and never passes `--allow-scripts`. npm keeps the inherited terminal (colour and
+progress); `omo update` points `npm_config_logs_dir` at a fresh temp directory and reads npm's own debug log there on
+every path (success, failure, signal), because npm writes the same `install-scripts` warning lines to it. The directory is
+removed afterwards, except when npm exits non-zero and wrote a log there: its error output points at that log, so a
+failed install keeps it. A signal or timeout leaves no pointer, so that path removes it too, including the path where `runChild`
+re-raises the signal on `omo` itself (`onBeforeSignalExit`). If the temp directory cannot be created, npm runs exactly as
+before with no guidance, and a cleanup failure never changes the exit code. The package names come from those lines:
+`omo-ai` (its own postinstall; the launcher prepares the engine on first launch), `esbuild`, `@google/genai` and
+`protobufjs` are described as not needed by omo ("blocked, omo works without them" on npm 12, "ran, informational" on npm
+11), any other package gets a neutral line saying omo has not reviewed it, and the reinstall hint with the package spec
+is unchanged. No notice, no message. The bun path is untouched. On Windows the same logs directory is used across the
+held-file retries (#10090). The npm path lives in `bin/lib/install-global.js` (the global package-manager half of
+`install.update`) and the notice reaches `omo update` as an `install_scripts` progress event.
+
+## 2026-11-25 - omo remote model says when a switch waits for compaction (#14997)
+
+`omo remote model` prints that the session switches at its next compaction, names the model it stays on until then, and says when an asked thinking level was not sent. The `--json` answer carries `model_switch`, `in_effect` and `pending`; a held switch exits 0, `not_applied` and `idempotency_uncertain` exit 1.
+
+## 2026-12-04 - `omo remote topic` (#16192)
+
+`remote-topic.ts` parses `send` and `watch`, reads a `-` body from stdin, and reaches the topic core through the remote module's `admin` entry. Both launchers route `omo remote topic` before the general `remote` handler, so the code shared with the sign-in runtime carries no topic code.
+
+## 2026-11-25 - The install namespace as typed calls (#14985)
+
+`bin/lib/install-calls.js` holds one body per install operation; each takes its input, then its ports as one argument with real defaults, and answers a typed value or failure without printing, exiting or reading a terminal. `self-update.js` (`runSelfUpdate`), `setup-import.js` (`runSetup`), the launcher's `--version` and the compiled entry render those answers byte for byte; `compiled-update.ts` keeps `compiledUpdate` as the renderer of the compiled edition's update. `install.setup.apply` with `consent: "each"` asks `decide` once per pending stage before that stage writes. The setup plan carries a typed summary whose phrases `summaryPhrase` builds from the same fields, and typed `{ key, value }` entries for the dry-run and count lines (`setupEntryText`); it never holds the stage plans, file bytes or keys. The launcher's unreachable `setup` branch and `updateVersionedInstall` are removed.
+
+## 2026-12-04 - Adapt endpoint inventory and withdrawal in the native CLI (#16194)
+
+The remote command lists endpoints and forgets one through the published SDK
+root, loaded only when that command runs. It reads no account and carries no
+additional relay client.
+
 ## 2026-11-29 - the device service client lists and withdraws registered agent dirs (#15666)
 
 `DeviceService` gains `endpoints()` (`endpoints.list`) and `unregisterEndpoints()` (`endpoints.unregister`). The SDK calls and the `omo remote endpoints` command on top of them are a follow-up (#15665). Fixes #15665.

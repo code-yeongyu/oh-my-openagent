@@ -34,6 +34,10 @@ export function createLazyLiveThreadSurface(
       return endpoint === undefined ? host : host.endpoint(endpoint)
     }
     return {
+      readEntryPage: async (sessionId, read) => {
+        const port = await target()
+        return port.readEntryPage?.(sessionId, read) ?? { kind: "unsupported" }
+      },
       getMessages: async (sessionId) => {
         const port = await target()
         return await port.getMessages(sessionId)
@@ -59,9 +63,9 @@ export function createLazyLiveThreadSurface(
         if (port.setSessionArchived === undefined) throw new Error("unsupported:set_session_archived")
         return await port.setSessionArchived(sessionId, archived, durableId)
       }),
-      setModel: preparesMutation(async (sessionId, provider, modelId, durableId) => {
+      setModel: preparesMutation(async (sessionId, provider, modelId, durableId, effectId) => {
         const port = await target()
-        return await port.setModel(sessionId, provider, modelId, durableId)
+        return await port.setModel(sessionId, provider, modelId, durableId, effectId)
       }),
       getAvailableModels: async (sessionId) => {
         const port = await target()

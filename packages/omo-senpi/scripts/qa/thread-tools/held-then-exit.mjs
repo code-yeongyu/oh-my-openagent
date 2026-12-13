@@ -39,7 +39,7 @@ await runScenario("held-then-exit", async ({ report, scratch, install, startTui 
   const deliveryId = sent.json?.delivery_id
   report.assert(
     "send-held",
-    sent.json?.kind === "ok" && sent.json.delivery?.kind === "queued",
+    sent.json?.kind === "ok" && sent.json.delivery?.kind === "follow_up",
     sent.stdout.trim().slice(0, 300),
   )
   const flat = (text) => text.replace(/\s+/g, "")

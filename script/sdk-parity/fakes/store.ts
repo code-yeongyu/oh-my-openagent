@@ -5,7 +5,8 @@ import type { Recorder } from "./recorder"
 
 // The gateway store port over one recorder. Only the members the P1b cores reach are faked: the extension channel
 // (store.register_extension {name, migrations: <count>, wakeDir?, sessionCallable?}, store.extension_call {name, op,
-// args}), the receipt book and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
+// args}), the receipt book, the delivery rows a retract reads and refuses (store.list_deliveries, store.delivery_view,
+// store.refuse_queued, over the `deliveries` of the store's given state) and the lifetime members. Any other member throws, naming itself, so a core that starts using one shows up as a
 // failed run instead of a silent pass. A stated `{ code }` is the store's refusal with that code.
 
 const answer = (result: unknown, fallback: unknown): StoreExtensionResult<never> => {
@@ -15,8 +16,9 @@ const answer = (result: unknown, fallback: unknown): StoreExtensionResult<never>
 }
 
 // The receipt book every keyed thread control admits through (thread/control/receipts.ts, #14995): kept in memory with the
-// real store's answers and never recorded, because bookkeeping is no scenario's effect; a repeated key then acts once, as
-// on the real store (gateway/store-tool-receipts.ts).
+// real store's answers, because bookkeeping is no scenario's effect; a repeated key then acts once, as on the real store
+// (gateway/store-tool-receipts.ts). Only a replay is recorded, as the read store.idempotency_get { key }: it is the one
+// observable trace of a repeat that acted once.
 type Receipt = {
   readonly hash: string
   status: "prepared" | "completed" | "uncertain"

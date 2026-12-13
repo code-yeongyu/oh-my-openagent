@@ -1,7 +1,7 @@
 import type { JSX } from "react"
 import { getTranslations } from "next-intl/server"
 
-import { DISCORD_URL, GITHUB_URL, LEGAL_BASE, RELEASES_URL, X_URL } from "@/components/home/links"
+import { DISCORD_URL, GITHUB_URL, RELEASES_URL, X_URL } from "@/components/home/links"
 import { LanguageLinks } from "@/components/home/language-links"
 import { Link } from "@/i18n/routing"
 
@@ -10,8 +10,6 @@ const EXTERNAL = [
   ["github", GITHUB_URL],
   ["discord", DISCORD_URL],
   ["x", X_URL],
-  ["privacy", `${LEGAL_BASE}/privacy-policy.md`],
-  ["terms", `${LEGAL_BASE}/terms-of-service.md`],
 ] as const
 
 /** doriterm's footer: the wordmark and one row of links, then the languages and the licence line. */
@@ -47,6 +45,8 @@ export async function HomeFooter({
               {t(key)}
             </a>
           ))}
+          <Link href="/privacy">{t("privacy")}</Link>
+          <Link href="/terms">{t("terms")}</Link>
         </nav>
       </div>
       <div className="wrap footer__meta">

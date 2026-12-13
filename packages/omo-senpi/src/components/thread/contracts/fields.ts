@@ -10,7 +10,7 @@ export { THREAD_TAIL_MAX_ITEMS } from "../../../../../omo-native/bin/lib/thread-
 
 export const ThreadAddress = Type.String({
   description:
-    "Recipient thread: the thread value of a thread_list row (tool.thread_list() in an eval cell) or of any thread tool result, an alias, a unique name, or the first 8+ characters of a thread value when only one thread starts with them. A name or prefix shared by several threads returns ambiguous_target with candidates. self addresses the caller's own session.",
+    "Recipient thread: the thread value of a thread_list row (tool.thread_list() in an eval cell) or of any thread tool result, an alias, or a unique name. A name shared by several threads returns ambiguous_target with candidates. self addresses the caller's own session.",
 })
 
 /** A call budget, in milliseconds, never a request to wait for a reply. */

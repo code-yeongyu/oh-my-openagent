@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { EventEmitter, once } from "node:events"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
@@ -7,15 +7,15 @@ import { createTaskLifecycle } from "../create"
 import { runTaskOutput } from "../../tools/output/output"
 import { FakeRegistry, seedRecord, settings, tempStore } from "./lifecycle-fakes"
 import { NO_HOST_ENDPOINT } from "../host-session"
+import { processAgentDir } from "./process-agent-dir"
 
 /** Restores a deterministic real AgentSession; never sends a prompt or calls a provider. */
 export async function parkRealSession() {
   const { ModelRuntime, SessionManager, createAgentSession } = await loadSenpiBarrel()
   const store = tempStore()
   const id = "st_00000701"
-  const agentDir = join(store.stateDir, "isolated-agent")
+  const agentDir = processAgentDir("senpi-task-idle-park-agent-")
   const sessionDir = join(store.stateDir, "children", id, "sessions", id)
-  mkdirSync(agentDir, { recursive: true })
   const sessionManager = SessionManager.create(store.stateDir, sessionDir)
   sessionManager.appendMessage({ role: "user", content: "fixture", timestamp: 1000 })
   sessionManager.appendMessage({

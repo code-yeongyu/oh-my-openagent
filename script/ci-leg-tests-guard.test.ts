@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { fileURLToPath } from "node:url"
 
 const guardPath = fileURLToPath(new URL("./ci-leg-tests-guard.mjs", import.meta.url))
@@ -171,7 +172,7 @@ describe("a leg that skipped tests on purpose", () => {
   })
 })
 
-describe("macOS status jobs forwarding combined-job outcomes", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("macOS status jobs forwarding combined-job outcomes", () => {
   test.each([
     ["all passed", "success", "success success", "true", "true", "true", 0],
     ["another part failed", "failure", "success success", "true", "true", "true", 0],

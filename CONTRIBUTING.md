@@ -229,7 +229,8 @@ bun run clean
 # Rebuild from scratch
 bun run clean && bun run build
 
-# Build schema only (after modifying packages/omo-opencode/src/config/schema/)
+# Build the config schemas into dist/ (after modifying a config schema). Never commit assets/*.schema.json:
+# only the release writes them (#13256).
 bun run build:schema
 
 # Run the root Bun test suite
@@ -271,7 +272,7 @@ Tests are co-located as `*.test.ts` files and follow a given/when/then style.
 3. Set the static `.mode` property on the factory to `"primary"`, `"subagent"`, or `"all"`
 4. Add the factory to the `agentSources` record in `packages/omo-opencode/src/agents/builtin-agents.ts`
 5. Add the new name to the `BuiltinAgentName` union in `packages/omo-opencode/src/agents/types.ts` AND to `BuiltinAgentNameSchema` (plus `OverridableAgentNameSchema` if it should be user-overridable) in `packages/omo-opencode/src/config/schema/agent-names.ts`. The schema enum is what `build:schema` emits, so updating only `types.ts` will not change the published JSON schema.
-6. Run `bun run build:schema` to regenerate the JSON schema
+6. Run `bun run build:schema` to check the generated JSON schema in `dist/`; do not commit `assets/*.schema.json`, the next release regenerates it (#13256)
 7. Special agents (Sisyphus, Hephaestus, Atlas, Prometheus) have dedicated wiring under `packages/omo-opencode/src/agents/builtin-agents/`; a plain subagent only needs the `agentSources` entry from step 4
 
 ```typescript
@@ -368,7 +369,7 @@ Any change to `packages/omo-opencode` (the OpenCode side) must be QA'd with the 
 
 ### CI: Linux on pull requests, every OS after merge
 
-Pull request CI runs the light Linux checks: lint ratchet, typecheck, build, the Linux test parts and the Linux Codex/Senpi compatibility suites. A pull request merges once they are green. Every push to `dev` runs the full matrix (Linux, macOS, Windows). If that run goes red, the `Auto-revert` workflow opens a pull request that reverts the merge that turned `dev` red, comments on the original pull request, and merges the revert once its own CI is green. Land the change again in a new pull request that carries the fix.
+Pull request CI runs the light Linux checks: lint ratchet, typecheck, build, the Linux test parts and the Linux Codex/Senpi compatibility suites. A pull request merges once they are green. A pull request that touches platform-sensitive code (process spawning, shell or hook scripts, MemFS, git and lock helpers, platform-split tests; the list lives in `script/ci-fast-path.mjs`) also runs the macOS and Windows legs before merge (#16456). Every push to `dev` runs the full matrix (Linux, macOS, Windows). If that run goes red, the `Auto-revert` workflow opens a pull request that reverts the merge that turned `dev` red, comments on the original pull request, and merges the revert once its own CI is green. Land the change again in a new pull request that carries the fix.
 
 ## Publishing
 

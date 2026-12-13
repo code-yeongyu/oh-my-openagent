@@ -74,3 +74,27 @@ describe("thread_create fork_from with an engine that forks (#13031)", () => {
     })
   })
 })
+
+// FAP's host table: a fork_from works exactly where the harness lists fork: true, and a harness that lists fork: false
+// answers unsupported. The omo row (tools/harnesses.ts) reads the same engine capability thread_create checks.
+describe("the omo harness row's fork matches what thread_create does with fork_from (FAP)", () => {
+  test.each([
+    ["forks on open_session", true],
+    ["opens blank sessions", false],
+  ] as const)(
+    "#given this device's engine %s #when harnesses lists omo and thread_create forks #then both agree",
+    async (_label, forks) => {
+      const { run } = surface(account().remote, forks ? { forks: true } : {})
+
+      const listed = await run("harnesses", {})
+      const created = await run("thread_create", { fork_from: "dur-local" })
+
+      expect(listed).toMatchObject({ kind: "ok", harnesses: [{ id: "omo", capabilities: { fork: forks } }] })
+      expect(created).toMatchObject(
+        forks
+          ? { kind: "ok", thread: "dur-fork-here" }
+          : { kind: "error", error: { code: "unsupported", details: { reason: "fork_unsupported" } } },
+      )
+    },
+  )
+})

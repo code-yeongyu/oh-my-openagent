@@ -17,7 +17,8 @@ type Step = NonNullable<Workflow["jobs"][string]["steps"]>[number] & { "working-
 const steps = (job: string): Step[] => [...(workflow.jobs[job]?.steps ?? [])]
 const runs = (step: Step, command: string) => (step.run ?? "").includes(command)
 const isWrapperPublish = (step: Step) =>
-  runs(step, "npm publish") && step["working-directory"] === "packages/oh-my-openagent-wrapper"
+  (runs(step, "npm publish") || runs(step, "release_npm_publish")) &&
+  step["working-directory"] === "packages/oh-my-openagent-wrapper"
 
 describe("oh-my-openagent wrapper publish order", () => {
   test("#given publish.yml #when every npm publish is read #then only publish-wrapper publishes the wrapper", () => {

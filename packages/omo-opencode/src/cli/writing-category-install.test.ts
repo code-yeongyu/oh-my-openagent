@@ -4,7 +4,7 @@ import { generateModelConfig } from "./model-fallback"
 import type { InstallConfig } from "./types"
 
 // writing is written only when one of its Claude chain providers is available; otherwise the installer
-// leaves the lane out instead of pinning it to another family or the opencode/gpt-5-nano last resort.
+// leaves the lane out instead of pinning it to another family or the opencode/gpt-6-luna last resort.
 
 function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
   return {
@@ -51,6 +51,6 @@ describe("installer writing category", () => {
     const result = generateModelConfig(createConfig())
 
     expect(result.categories?.writing).toBeUndefined()
-    expect(result.categories?.quick).toEqual({ model: "opencode/gpt-5-nano" })
+    expect(result.categories?.quick).toEqual({ model: "opencode/gpt-6-luna" })
   })
 })

@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 import { getProcessCommandName } from "@oh-my-opencode/memory-core/process-identity"
 import {
+  type LockClock,
   type LockHolder,
   type LockLease,
   LockWaitTimeoutError,
@@ -106,6 +107,7 @@ export async function withCredentialLock<T>(
   action: (lease: LockLease) => Promise<T>,
   home = accountHome(),
   ownerTag = "cli-session",
+  clock?: LockClock,
 ): Promise<T> {
   const { directory, lock } = credentialLockPaths(api, home)
   const owned = held.getStore()
@@ -124,7 +126,7 @@ export async function withCredentialLock<T>(
           queue.heldSince = null
         }
       },
-      { ownerTag, staleAfterMs: CREDENTIAL_LOCK_STALE_AFTER_MS },
+      { ownerTag, staleAfterMs: CREDENTIAL_LOCK_STALE_AFTER_MS, ...(clock === undefined ? {} : { clock }) },
     )
   } catch (error) {
     // Only this acquire's own wait: a timeout raised inside `action` belongs to another lock and keeps its own error.

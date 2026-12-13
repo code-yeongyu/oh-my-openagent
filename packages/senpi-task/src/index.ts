@@ -110,6 +110,7 @@ export {
   formatStatusTarget,
   formatTargetIdentity,
   formatTargetWithModel,
+  formatTaskModel,
   taskIdentityLabel,
   toolCountSuffix,
 } from "./status-line"

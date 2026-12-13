@@ -4,7 +4,8 @@ import { principalOf } from "../address/principal"
 import { resolve } from "../address/lazy"
 import { createRelayControl } from "../remote/lazy-ops"
 import type { RemoteSessionRow } from "../remote/ports"
-import { addressBook, failure, sendBookFor, targetSession } from "../tools/internals"
+import { refusal } from "../refusal-texts"
+import { addressBook, failureResult, sendBookFor, targetSession } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createLocalControl } from "./local-control"
 import { notLiveRow, type NotLive } from "./not-live"
@@ -31,7 +32,7 @@ export async function locateControl(
 ): Promise<LocatedControl> {
   // Decision 0027: the entries are the ones a send resolves against, session files no engine runs included, so every
   // tool finds the thread a send finds. A thread id no device lists gets the per-device probe (A4.3.3, #13215): a
-  // session another device holds but runs nowhere is its ended row, so it answers not_live there as here.
+  // session another device holds but runs nowhere is its ended row, so it answers as ended there as here.
   const localFor = sendBookFor(options, current)
   const entries = localFor(address)
   const resolved = await resolve(
@@ -59,17 +60,18 @@ export async function locateControl(
     // A thread whose endpoint answered but was refused for its host's identity is not ended: the refusal is the answer.
     const refusal = addressBook(options, current).find((entry) => entry.thread_id === resolved.id)?.identity_refusal
     if (refusal !== undefined) throw refusal
-    return { kind: "not_live", thread_id: resolved.id, title: resolved.entry.name }
+    return { kind: "ended", thread_id: resolved.id, title: resolved.entry.name }
   }
   if (session.status === "opening")
     return {
       kind: "error",
       result: unacted(
-        failure(
-          "host_unavailable",
-          `Thread ${resolved.id} is opening on its host and cannot accept controls yet.`,
-          "Retry once the thread is open.",
-          { thread: resolved.id, reason: "session_opening" },
+        failureResult(
+          refusal(
+            "control.thread_opening",
+            { thread: resolved.id },
+            { thread: resolved.id, reason: "session_opening" },
+          ),
         ),
       ),
     }

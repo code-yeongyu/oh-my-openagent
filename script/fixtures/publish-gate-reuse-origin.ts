@@ -1,6 +1,7 @@
-import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from "node:child_process"
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { appendFileSync, cpSync, mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { hermeticGitEnv, runWorkflowBash, writeHermeticGitConfig } from "./workflow-shell"
 
 // A real git origin for the gate-reuse tests: the release-source admission and stamp checks fetch, check
 // ancestry and diff real commits, so their rules are exercised against git, not a stub.
@@ -57,20 +58,7 @@ const COMMITS = [
 
 export type CommitName = (typeof COMMITS)[number][0]
 
-// Git Bash's mktemp and native children must agree on a directory owned by
-// this case, even when the hermetic subprocess env has no Windows TEMP.
-export function runReleaseBash(root: string, script: string, options: SpawnSyncOptionsWithStringEncoding) {
-  const temp = mkdtempSync(join(root, "runner-temp-"))
-  try {
-    const command = process.platform === "win32" ? 'RUNNER_TEMP="$(cygpath -u "$RUNNER_TEMP")"; source "$(cygpath -u "$1")"' : 'source "$1"'
-    return spawnSync("bash", ["-eo", "pipefail", "-c", command, "bash", script], {
-      ...options,
-      env: { ...options.env, RUNNER_TEMP: temp, TMPDIR: temp, TEMP: temp, TMP: temp },
-    })
-  } finally {
-    rmSync(temp, { recursive: true, force: true })
-  }
-}
+export { runWorkflowBash as runReleaseBash } from "./workflow-shell"
 
 export interface GitOrigin {
   readonly origin: string
@@ -83,11 +71,8 @@ export interface GitOrigin {
 
 export function createGitOrigin(root: string, seed?: GitOrigin): GitOrigin {
   const gitConfig = join(root, "gitconfig")
-  // This global config replaces the test preload's, so it repeats what that one sets for every git child (#11742):
-  // git >= 2.47 follows a commit, fetch or push with a detached `git maintenance run --auto`, which outlives the test
-  // and writes into the scratch repository after it was removed, leaving it behind for the temp-root check (#15495).
-  writeFileSync(gitConfig, "[maintenance]\n\tauto = false\n\tautoDetach = false\n[gc]\n\tautoDetach = false\n")
-  const gitEnv = { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }
+  writeHermeticGitConfig(gitConfig)
+  const gitEnv = hermeticGitEnv({ home: root, gitConfig, tempDir: join(root, "tmp") })
   const git = (cwd: string, args: readonly string[], input?: string): void => {
     const result = spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8", input })
     if (result.status !== 0) {

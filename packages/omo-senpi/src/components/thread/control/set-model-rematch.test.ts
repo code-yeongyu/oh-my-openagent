@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { answered, setModelOn } from "./operations"
+import { answered } from "./operations"
+import { setModelOn } from "./set-model"
 import { refuse, type SessionControl, type SessionModelState } from "./port"
 
 function unused(name: string): () => never {

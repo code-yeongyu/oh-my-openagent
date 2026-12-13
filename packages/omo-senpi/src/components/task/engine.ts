@@ -38,6 +38,7 @@ import {
   type CategoryConfigGenerations,
 } from "./category-config-generation"
 import { createCategoryUnavailableWarningPlanner } from "./category-unavailable-warning"
+import { createCmuxCompletionNotice } from "./cmux-notify"
 import { createTaskStoreChain } from "./engine-store-chain"
 import type { StoreMutation } from "./store-mutation-observer"
 import { createEngineKernelTools } from "./engine-kernel-tools"
@@ -113,6 +114,9 @@ export interface ComposeTaskEngineDeps {
   readonly childCreationPort?: ChildCreationPort
   readonly pi: SenpiExtensionAPI
   readonly omoConfig: OmoConfig
+  // Resolved `agents.<name>.prompt_append` `file://` contents by agent (resolveSenpiAgentPromptAppends); the config
+  // view keeps the reference.
+  readonly agentPromptAppends?: Readonly<Record<string, string>>
   // Live user-config source for the planner seam. Defaults to the composition-time snapshot;
   // the task component passes a re-loader so mid-session omo.json(c) edits apply to new plans.
   readonly getOmoConfig?: () => OmoConfig
@@ -162,7 +166,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     stateDir,
     settings,
   })
-  const agents = resolveTaskAgents(deps.omoConfig)
+  const agents = resolveTaskAgents(deps.omoConfig, deps.agentPromptAppends)
 
   // The coordinator's async receipt closes the loop on batched delivery: a completion the coordinator
   // accepted but never delivered (failed flush, or a batch window dropped when /reload retires it)
@@ -174,6 +178,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     () => runtime.parentState().kind === "streaming",
     (taskIds, error) => notifier.recordDeliveryFailure({ taskIds, error }),
     () => runtime.parentModel(),
+    createCmuxCompletionNotice(),
   )
   const notifier = createCompletionNotifier({
     notifier: parentNotifier,

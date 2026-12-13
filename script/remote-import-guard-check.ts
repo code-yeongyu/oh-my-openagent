@@ -55,21 +55,24 @@ function guardedExports(
     const own = origins.filter((origin) => under(module, origin.modules)).flatMap((origin) => origin.names)
     return new Set([...own, ...(propagated.get(module) ?? [])])
   }
+  // Resolved once up front: the loop below only re-reads `propagated`, so each pass costs no disk access.
+  const valueEdges = facts.flatMap((fact) =>
+    fact.edges
+      .filter((edge) => !edge.typeOnly && (edge.kind === "export-from" || edge.kind === "import"))
+      .map((edge) => ({ fact, edge, target: resolve(fact.file, edge.specifier) })),
+  )
   let changed = true
   while (changed) {
     changed = false
-    for (const fact of facts) {
-      for (const edge of fact.edges) {
-        if (edge.typeOnly || (edge.kind !== "export-from" && edge.kind !== "import")) continue
-        const exported = exportsOf(resolve(fact.file, edge.specifier))
-        if (exported.size === 0) continue
-        if (edge.kind === "export-from" && edge.whole)
-          for (const name of exported) changed ||= add(propagated, fact.file, name)
-        for (const named of edge.names) {
-          if (named.typeOnly || !exported.has(named.name)) continue
-          const reExportedAs = edge.kind === "export-from" ? named.local : fact.localExports.get(named.local)
-          if (reExportedAs !== undefined) changed ||= add(propagated, fact.file, reExportedAs)
-        }
+    for (const { fact, edge, target } of valueEdges) {
+      const exported = exportsOf(target)
+      if (exported.size === 0) continue
+      if (edge.kind === "export-from" && edge.whole)
+        for (const name of exported) changed ||= add(propagated, fact.file, name)
+      for (const named of edge.names) {
+        if (named.typeOnly || !exported.has(named.name)) continue
+        const reExportedAs = edge.kind === "export-from" ? named.local : fact.localExports.get(named.local)
+        if (reExportedAs !== undefined) changed ||= add(propagated, fact.file, reExportedAs)
       }
     }
   }

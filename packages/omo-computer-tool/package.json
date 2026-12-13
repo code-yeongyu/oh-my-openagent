@@ -20,7 +20,7 @@
 	],
 	"scripts": {
 		"generate": "bun scripts/generate-cursor-tables.ts",
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},
 	"dependencies": {

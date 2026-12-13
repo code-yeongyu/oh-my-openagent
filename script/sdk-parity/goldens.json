@@ -460,6 +460,26 @@
       }
     }
   },
+  "unknown-field-thread_retract": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_retract({\"thread\":\"missing-thread\",\"turn_id\":\"1\"}). It takes: thread, turn_id, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "turn_id",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_retract({\"thread\":\"missing-thread\",\"turn_id\":\"1\"})"
+        }
+      }
+    }
+  },
   "unknown-field-thread_read": {
     "result": {
       "kind": "error",
@@ -622,17 +642,11 @@
               ]
             },
             {
-              "name": "deep-high",
+              "name": "deep",
               "source": "builtin",
               "chain": [
+                "gpt-6.3-astra",
                 "gpt-6.2-astra"
-              ]
-            },
-            {
-              "name": "deep-low",
-              "source": "builtin",
-              "chain": [
-                "gpt-6.2-sol"
               ]
             },
             {
@@ -654,6 +668,7 @@
               "name": "ultrabrain",
               "source": "builtin",
               "chain": [
+                "gpt-6.3-astra",
                 "gpt-6.2-astra"
               ]
             },
@@ -759,8 +774,7 @@
               "name": "plan-reviewer",
               "source": "builtin",
               "chain": [
-                "gpt-6.2-astra",
-                "gpt-6-astra",
+                "gpt-6.3-astra",
                 "claude-opus-5-5",
                 "gemini-4-argon",
                 "gemini-3.1-pro",
