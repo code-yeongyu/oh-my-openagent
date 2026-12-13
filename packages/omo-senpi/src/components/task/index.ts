@@ -33,7 +33,7 @@ import { createLiveConfigProvider } from "./live-config-provider"
 import { createDagReloadSource } from "./dag-reload-source"
 import { createDagRuntime, type DagRuntime } from "./dag-runtime"
 import { registerDagTool } from "./register-workflow-tool"
-import { composeTaskEngine, type TaskEngine } from "./engine"
+import { composeTaskEngine, type TaskEngine, type TaskRunnerFactories } from "./engine"
 import { registerEvalHandleHost } from "./eval-handle-host"
 import { TASK_USAGE_HINT_FLAG, wireEventBridge, type EventBridge } from "./event-bridge"
 import { wireHostPrewarm } from "./host-prewarm"
@@ -72,6 +72,9 @@ export interface TaskComponentOptions {
   // Whether the engine refuses a provider request the task.allowedProviders gate throws on; absent, the loaded engine
   // is asked at each request.
   readonly engineRefusesProviderRequests?: EngineRefusalProbe
+  // The runners the engine launches children through; the real ones when absent. Lets a suite capture what a child is
+  // started with (its instructions, the allow-list its launch reads) at the component's own boundary.
+  readonly runnerFactories?: TaskRunnerFactories
 }
 
 export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenpiComponent {
@@ -152,6 +155,7 @@ export function createTaskComponent(options: TaskComponentOptions = {}): OmoSenp
         loadSkills,
         sharedParentTools: () => ctx.getCapturedTools?.() ?? [],
         ...(ctx.idleCoordinator !== undefined && { coordinator: ctx.idleCoordinator }),
+        ...(options.runnerFactories !== undefined && { runnerFactories: options.runnerFactories }),
       })
 
       // The same inputs the planner resolves a spawn against: the register-time cwd its live config reads,
