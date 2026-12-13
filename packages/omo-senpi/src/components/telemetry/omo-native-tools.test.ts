@@ -149,7 +149,7 @@ describe("OmO Native tool telemetry", () => {
     await pi.dispatch(
       "tool_result",
       result("omo/task", {
-        category: "deep-low",
+        category: "deep",
         run_in_background: true,
         tasks: [{ prompt: "one" }, { prompt: "two" }, { prompt: "three" }],
       }),
@@ -160,21 +160,21 @@ describe("OmO Native tool telemetry", () => {
       {
         $session_id: "hashed:session-a",
         kind: "category",
-        name: "deep-low",
+        name: "deep",
         background: true,
         batch_size_bucket: "2_4",
       },
       {
         $session_id: "hashed:session-a",
         kind: "category",
-        name: "deep-low",
+        name: "deep",
         background: true,
         batch_size_bucket: "2_4",
       },
       {
         $session_id: "hashed:session-a",
         kind: "category",
-        name: "deep-low",
+        name: "deep",
         background: true,
         batch_size_bucket: "2_4",
       },

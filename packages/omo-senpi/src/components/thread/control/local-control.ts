@@ -1,4 +1,5 @@
 import { callMutation } from "../../call-budget/call-deadline"
+import { largeTranscript, transcriptTooLarge } from "../local-read-failure"
 import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
 import { threadRow } from "../tools/thread-row"
@@ -24,7 +25,7 @@ const ARCHIVE_UNSUPPORTED = "unsupported:set_session_archived"
 
 /** A thread this device's endpoint holds, controlled through the endpoint that listed it (`sessionPort`). */
 export function createLocalControl(
-  options: ThreadToolSurfaceOptions,
+  options: Pick<ThreadToolSurfaceOptions, "host" | "waitTimers">,
   session: ThreadHostSession,
   threadId: string,
   title: string,
@@ -72,7 +73,11 @@ export function createLocalControl(
         )
       }
     },
-    getMessages: () => port.getMessages(routing),
+    readEntryPage: async (read) => port.readEntryPage?.(routing, read) ?? { kind: "unsupported" },
+    getMessages: async () => {
+      if (await largeTranscript(session.sessionPath)) throw refuseWith(transcriptTooLarge())
+      return port.getMessages(routing)
+    },
     waitSettled: async (timeoutMs, signal) => {
       const { watchSession } = port
       if (watchSession === undefined)

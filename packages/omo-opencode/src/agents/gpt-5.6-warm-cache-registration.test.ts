@@ -7,9 +7,13 @@ import { createMomusAgent } from "./momus"
 type AgentSources = Parameters<typeof collectPendingBuiltinAgents>[0]["agentSources"]
 
 describe("Momus GPT-6 Astra warm-cache registration", () => {
-  test("registers Copilot astra ahead of transformed Vercel astra", () => {
+  test("registers no GPT-6 Astra lane: a Copilot setup with Copilot and Vercel Astra gets the Copilot Claude Opus rung", () => {
     // given
-    const availableModels = new Set(["github-copilot/gpt-6-astra", "vercel/openai/gpt-6-astra"])
+    const availableModels = new Set([
+      "github-copilot/gpt-6-astra",
+      "vercel/openai/gpt-6-astra",
+      "github-copilot/claude-opus-5-5",
+    ])
 
     // when
     const { pendingAgentConfigs } = collectPendingBuiltinAgents({
@@ -24,7 +28,7 @@ describe("Momus GPT-6 Astra warm-cache registration", () => {
     const config = pendingAgentConfigs.get("momus")
 
     // then
-    expect(config?.model).toBe("github-copilot/gpt-6-astra")
-    expect(config?.variant).toBe("high")
+    expect(config?.model).toBe("github-copilot/claude-opus-5-5")
+    expect(config?.variant).toBe("max")
   })
 })

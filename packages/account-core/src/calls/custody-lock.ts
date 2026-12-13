@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto"
 import { link, open, readFile, stat, unlink } from "node:fs/promises"
 import { setTimeout as delay } from "node:timers/promises"
 
+import type { LockClock } from "@oh-my-opencode/team-core/team-state-store/locks"
+
 import { type NamedProcess, processScope, processStart, processState } from "./process-scope"
 
 // The custody log's own lock (security design 8.2, decision D22-17; reviews 6065710236 N1 and N4, 6066498814 Y2,
@@ -24,7 +26,7 @@ export const HOLDERLESS_BREAK_AGE_MS = 5000
 export const FOREIGN_SCOPE_BREAK_AGE_MS = 60_000
 
 export type LockWait = { readonly patienceMs: number; readonly capMs: number }
-export type LockClock = { readonly now: () => number; readonly sleep: (ms: number) => Promise<void> }
+export type { LockClock } from "@oh-my-opencode/team-core/team-state-store/locks"
 export const DEFAULT_WAIT: LockWait = { patienceMs: PATIENCE_MS, capMs: WAIT_CAP_MS }
 /** One attempt, no waiting: for a step that may be skipped while another call holds the lock. */
 export const NO_WAIT: LockWait = { patienceMs: 0, capMs: 0 }

@@ -24,12 +24,15 @@
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
+        "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
         "script/ci-shard-coverage.ts",
+        // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
+        "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
@@ -101,6 +104,8 @@
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [

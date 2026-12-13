@@ -102,7 +102,7 @@ export async function claimableWithOwner(stateDir: string, seams?: ClaimOwnerSea
   return state.completedAt === null && !state.inProgress
 }
 
-export function isSessionStartEvent(v: unknown): v is SessionStartEvent {
+function isSessionStartEvent(v: unknown): v is SessionStartEvent {
   return isRecord(v) && "reason" in v
 }
 

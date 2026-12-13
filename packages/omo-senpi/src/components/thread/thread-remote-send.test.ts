@@ -28,7 +28,7 @@ describe("#12882: a send to another device is one admit_external_message, admitt
       kind: "ok",
       thread: "dur-on-b",
       device: "b",
-      delivery: { kind: "started", turn_id: "turn-b" },
+      delivery: { kind: "new_turn", turn_id: "turn-b" },
       deduplicated: false,
     })
     // The default mode reads b's state once before the record (gateway/decision.ts: it steers a running turn), then one admit.
@@ -143,7 +143,7 @@ describe("remote == local: the same call answers the same on b as on this device
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
   })
 
@@ -151,7 +151,7 @@ describe("remote == local: the same call answers the same on b as on this device
     const a = account({ engine: { ...ENGINE, streaming: true, pending: 3 } })
     const { run } = surface(a.remote)
     const sent = await run("thread_send", { thread: "dur-on-b", message: "later" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued", queue_position: 3 } })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "follow_up", queue_position: 3 } })
     expect("message_seq" in sent).toBe(false)
     expect(commands(a.sent)).toEqual(["get_state", ADMIT, "get_state"])
   })
@@ -285,7 +285,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     const { run } = surface(a.remote)
     expect(
       await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "steer", expected_turn_id: "3" }),
-    ).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "steered", turn_id: "3" } })
+    ).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "steer", turn_id: "3" } })
     expect(admits(a.sent).map((record) => [record["deliverAs"], record["expectedTurnId"]])).toEqual([["steer", "3"]])
     const [record = {}] = admits(a.sent)
     expect(String(record["text"])).toContain(" requested=steer effective=steer ")
@@ -315,7 +315,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
       kind: "ok",
       device: "b",
       deduplicated: false,
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", "get_state", ADMIT])
   })
@@ -336,7 +336,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
       kind: "ok",
       device: "b",
       deduplicated: false,
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", "get_state", ADMIT])
   })
@@ -356,7 +356,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     expect(await run("thread_send", { thread: "dur-on-b", message: "x" })).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "steered", turn_id: "3" },
+      delivery: { kind: "steer", turn_id: "3" },
     })
     expect(commands(a.sent)).toEqual(["get_state", ADMIT])
     expect(admits(a.sent).map((record) => [record["deliverAs"], record["expectedTurnId"]])).toEqual([["steer", "3"]])
@@ -380,7 +380,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     expect(await run("thread_send", { thread: "dur-on-b", message: "x" })).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
       // The result names the lane b's answer proves; the header went out before b answered and keeps the lane asked for.
       effective_mode: "start",
     })
@@ -398,7 +398,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
     const { run } = surface(a.remote)
     expect(await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "follow_up" })).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
     })
     const [record = {}] = admits(a.sent)
     expect(record["deliverAs"]).toBe("followUp")
@@ -413,7 +413,7 @@ describe("remote == local, round 2: send modes, handoff and the unknown caller",
       resolved_by: "exact_name",
       thread: "dur-on-b",
       device: "b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(admits(a.sent).map((record) => String(record["text"]).split("\n").at(-1))).toEqual([
       JSON.stringify("take this"),

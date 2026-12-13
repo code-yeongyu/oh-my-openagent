@@ -324,9 +324,9 @@ export type RecordOutcomeRequest = {
 }
 
 export type GatewayDeliveryDelivery =
-  | { readonly kind: "started" | "steered"; readonly turn_id: string }
+  | { readonly kind: "new_turn" | "steer"; readonly turn_id: string }
   | {
-      readonly kind: "queued"
+      readonly kind: "follow_up"
       readonly queue_position: number
       readonly waiting_on?: DeliveryWait
       /** A follow-up's own turn id, promised at enqueue (#15871). */

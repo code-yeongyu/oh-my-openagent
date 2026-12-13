@@ -8,12 +8,15 @@ const REPORT_MAX_BYTES = 64 * 1024
 // The worker's own steps are each bounded: two download rounds of up to 120 s, then up to 120 s of install-service, plus
 // a 5 s account read and the local handshakes. Ten minutes outlasts all of them with room; past it the child is stopped.
 const BOOTSTRAP_DEADLINE_MS = 10 * 60_000
+// SIGTERM at the deadline lets the worker stop cleanly, but while the account read's `run()` is active it only becomes an
+// abort; a worker still running this long after it is killed.
+const SIGKILL_GRACE_MS = 5_000
 
-/** Schedules `expire` and returns its cancel; the default is an unref'd timer at the deadline. */
-export type DeadlineScheduler = (expire: () => void) => () => void
+/** Schedules `expire` after `delayMs` and returns its cancel; the default is an unref'd timer. */
+export type DeadlineScheduler = (expire: () => void, delayMs: number) => () => void
 
-const atDeadline: DeadlineScheduler = (expire) => {
-  const timer = setTimeout(expire, BOOTSTRAP_DEADLINE_MS)
+const afterDelay: DeadlineScheduler = (expire, delayMs) => {
+  const timer = setTimeout(expire, delayMs)
   timer.unref()
   return () => clearTimeout(timer)
 }
@@ -54,7 +57,7 @@ function parseBootstrapReport(stdout: string): BootstrapReport | undefined {
  * Starts `<omo> __device-service-bootstrap --json` and resolves with its report. An npm launcher (`bin/omo.js`) runs under
  * this runtime; a compiled omo runs directly. The child never keeps the engine alive: a session that ends first
  * simply leaves it to finish. Rejects when the binary cannot be started, and with BootstrapWorkerTimeout once the child
- * was stopped at its deadline.
+ * was stopped at its deadline (SIGTERM, then SIGKILL after a grace).
  */
 export function runBootstrapWorker(
   omoBin: string,
@@ -67,10 +70,17 @@ export function runBootstrapWorker(
   return new Promise((resolve, reject) => {
     const child = spawn(command ?? omoBin, args, { stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
     let timedOut = false
-    const cancel = (options.schedule ?? atDeadline)(() => {
+    const schedule = options.schedule ?? afterDelay
+    let cancelKill = (): void => {}
+    const cancelDeadline = schedule(() => {
       timedOut = true
       child.kill()
-    })
+      cancelKill = schedule(() => child.kill("SIGKILL"), SIGKILL_GRACE_MS)
+    }, BOOTSTRAP_DEADLINE_MS)
+    const cancel = (): void => {
+      cancelDeadline()
+      cancelKill()
+    }
     const chunks: Buffer[] = []
     let bytes = 0
     child.stdout.on("data", (chunk: Buffer) => {

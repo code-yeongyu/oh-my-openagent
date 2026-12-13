@@ -112,7 +112,7 @@
     "packages/omo-senpi/src/components/memory/reflection-stale-active.ts: omo doctor x3",
     "packages/omo-senpi/plugin/extensions/omo-thread-client.js: omo doctor x3",
     "packages/omo-senpi/plugin/runtime/omo-sdk/sdk.js: omo doctor x3",
-    "packages/omo-senpi/plugin/runtime/omo-sdk/sign-in.js: /bin/omo",
+    "packages/omo-senpi/plugin/runtime/omo-sdk/chunk-*.js: /bin/omo",
     "packages/omo-senpi/plugin/runtime/thread-sdk/sdk.js: omo doctor x3",
     "packages/omo-native/bin/lib/omo-sdk.generated.js: omo doctor x2",
     "packages/omo-senpi/src/components/omo-sdk/root/pending-cells.ts: omo doctor x2",
@@ -187,7 +187,7 @@
   ],
   "literal-label": [
     "packages/account-core/src/keyring/keystore.ts: =omo",
-    "packages/device-service-core/test/cold-wake/session-host-unit.test.ts: /bin/omo x8",
+    "packages/device-service-core/test/cold-wake/session-host-unit.test.ts: /bin/omo x17",
     "packages/device-service-core/test/local-api/conformance/fixtures/refresher.register.json: /bin/omo x2",
     "packages/omo-native/test/remote-background.test.ts: /bin/omo x2",
     "packages/omo-native/test/remote-bootstrap-published-release.test.ts: /bin/omo",

@@ -228,7 +228,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "wake up and answer")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     // The exact frame: the wake open carries its path, the target session's cwd and retain_on_disconnect, and
@@ -251,7 +251,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "no setting needed")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toEqual([expect.objectContaining({ sessionPath: w.path })])
@@ -330,7 +330,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(second, "after the first session ended")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toEqual([expect.objectContaining({ sessionPath: w.path })])
@@ -416,7 +416,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "your project asked for this")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toHaveLength(1)

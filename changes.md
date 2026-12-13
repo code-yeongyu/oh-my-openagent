@@ -1,3 +1,13 @@
+## 2026-10-25 - Windows task record contention and terminal spawn failures (#11274)
+
+Extended the existing Windows record rename backoff and made prelaunch write failures durable without replacing or deleting the held target. Queued waiters and completion observers receive the terminal failure, and temporary files are cleaned up.
+
+Spawn failures preserve sanitized causes in task output and one diagnostic log. Unexpected transition failures remain distinct from Windows contention.
+
+## 2026-10-21 - Release cancelled facts claims before the next session retries (#10813)
+
+`FactsExtractorRunner` releases its own batch claim after a cancelled in-process child stops and the run is abandoned. The cancellation return previously bypassed the normal finalization cleanup, leaving saved input claimed until the 15-minute stale-claim expiry. Cancellation still retains the queued transcript and does not record an extraction failure. The real-engine regression closes a session during an event-gated facts request and verifies that the next session's first settled prompt consumes the inherited input. Queue coverage preserves crash expiry and prevents an old owner from releasing a replacement owner's claim.
+
 ## 2026-10-29 - Finish sweep fixtures before removing their parents
 
 The shared removal helpers, synchronous and async, check the path with lstat after rm, so a disappearing child cannot make Bun report cleanup success while the parent remains. Silent leftovers use the existing bounded ENOTEMPTY retry path. The held-root recovery cases await their sweep remover before fixture cleanup, and both fixture groups assert their parent directory is absent afterward.

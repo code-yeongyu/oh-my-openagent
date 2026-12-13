@@ -24,8 +24,15 @@ pub enum Action {
 
 #[cfg(test)]
 impl Action {
-    pub const ALL: [Self; 7] =
-        [Self::Idle, Self::Navigate, Self::Click, Self::Drag, Self::Scroll, Self::Text, Self::Key];
+    pub const ALL: [Self; 7] = [
+        Self::Idle,
+        Self::Navigate,
+        Self::Click,
+        Self::Drag,
+        Self::Scroll,
+        Self::Text,
+        Self::Key,
+    ];
 }
 
 /// The arrow as one vector path; the view box is in points and the hotspot is the point that
@@ -70,9 +77,14 @@ impl CursorLook {
     /// # Panics
     /// Never for the compiled-in file: `packaged_cursor_look_is_byte_equal_to_the_crate_description` parses it.
     #[must_use]
-    #[expect(clippy::expect_used, reason = "the look is compiled in and its tests parse it")]
+    #[expect(
+        clippy::expect_used,
+        reason = "the look is compiled in and its tests parse it"
+    )]
     pub fn shipped() -> &'static Self {
         static LOOK: OnceLock<CursorLook> = OnceLock::new();
-        LOOK.get_or_init(|| serde_json::from_str(LOOK_JSON).expect("the shipped cursor-look.json parses"))
+        LOOK.get_or_init(|| {
+            serde_json::from_str(LOOK_JSON).expect("the shipped cursor-look.json parses")
+        })
     }
 }

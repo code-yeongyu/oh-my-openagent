@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { createCredentialStore, KeychainApprovalPendingError, KeychainLockedError } from "../keystore"
+import {
+  createCredentialStore,
+  CredentialStoreError,
+  KeychainApprovalPendingError,
+  KeychainLockedError,
+} from "../keystore"
+import type { HelperAccess } from "./access"
 import { A, API, credentials, fakeKeychain, helperSession } from "./fake-keychain.test-support"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -92,6 +98,29 @@ describe("sign-in through the signed keychain helper (#11262 design 3, addendum)
       keychainHelper: { access: async () => ({ kind: "missing" }), ownerMarker: async () => "helper-owned" },
     })
     await expect(store.read()).rejects.toThrow("Reinstall omo")
+    expect(keychain.stats.approves).toBe(0)
+  })
+
+  test("#given only a helper that fails its signature check (a dev build's unsigned copy) and a helper-owned item #when read #then the notice names that cause instead of asking for a reinstall, no dialog (#13749)", async () => {
+    const keychain = fakeKeychain()
+    keychain.put(A, stored, "helper")
+    const notice = async (access: HelperAccess) => {
+      const store = createCredentialStore(API, {
+        secrets: keychain.secrets,
+        platform: "darwin",
+        lockProbe: async () => "unlocked",
+        keychainHelper: { access: async () => access, ownerMarker: async () => "helper-owned" },
+      })
+      return (await store.read().then(
+        () => undefined,
+        (error: unknown) => error,
+      )) as Error
+    }
+    const missing = await notice({ kind: "missing" })
+    const unsigned = await notice({ kind: "invalid", rejected: ["/dev/omo-keychain"] })
+    expect(unsigned).toBeInstanceOf(CredentialStoreError)
+    expect(unsigned.message).not.toBe(missing.message)
+    expect(unsigned.message).not.toContain("Reinstall omo")
     expect(keychain.stats.approves).toBe(0)
   })
 

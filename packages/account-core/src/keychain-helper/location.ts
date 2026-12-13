@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { SignatureVerdict } from "./signature"
@@ -17,13 +18,48 @@ export function bundleCandidates(moduleUrl: string): readonly string[] {
   return [join(root, "bin", "darwin", "omo-keychain"), join(root, "omo-keychain")]
 }
 
+// A release runtime directory: semver core with an optional dot-separated prerelease (omo-native release-version.ts).
+const RELEASE = /^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$/
+
+/** Newest release first: the semver core, then a release before its own prereleases, then the prerelease text. */
+function newestFirst(left: string, right: string): number {
+  const a = RELEASE.exec(left)
+  const b = RELEASE.exec(right)
+  if (a === null || b === null) return 0
+  for (const part of [1, 2, 3]) {
+    const order = Number(b[part]) - Number(a[part])
+    if (order !== 0) return order
+  }
+  if (a[4] === undefined || b[4] === undefined) return a[4] === undefined ? (b[4] === undefined ? 0 : -1) : 1
+  return b[4].localeCompare(a[4], "en", { numeric: true })
+}
+
+/** The release versions a standalone omo provisioned under `~/.omo/binary-runtime/`; none when it has none. */
+function standaloneRuntimeVersions(home: string): readonly string[] {
+  try {
+    return readdirSync(posix.join(home, ".omo", "binary-runtime"))
+  } catch {
+    return []
+  }
+}
+
 /**
  * Other signature-valid copies on this machine, tried after the bundle's own (addendum rows 9 and 10): the desktop
- * app's copies and a bun-global omo-ai install. These are macOS paths, so they are joined with POSIX separators on
- * every host.
+ * app's copies, a bun-global omo-ai install, and each runtime a standalone omo provisioned, whose signed helper sits
+ * beside its binary (`binary-runtime/<version>/omo-keychain`, newest release first). A dev build's own helper is
+ * unsigned, so these are the copies it can use (#13749). These are macOS paths, so they are joined with POSIX
+ * separators on every host.
  */
-export function machineCandidates(home: string, arch: string = process.arch): readonly string[] {
+export function machineCandidates(
+  home: string,
+  arch: string = process.arch,
+  runtimeVersions: readonly string[] = standaloneRuntimeVersions(home),
+): readonly string[] {
   const runtimeArch = arch === "arm64" ? "arm64" : "x64"
+  const standalone = runtimeVersions
+    .filter((version) => RELEASE.test(version))
+    .sort(newestFirst)
+    .map((version) => posix.join(home, ".omo", "binary-runtime", version, "omo-keychain"))
   return [
     `/Applications/OmO.app/Contents/Resources/omo-runtime/darwin-${runtimeArch}/omo-keychain`,
     posix.join(
@@ -37,6 +73,7 @@ export function machineCandidates(home: string, arch: string = process.arch): re
       "omo-keychain",
     ),
     posix.join(home, ".bun", "install", "global", "node_modules", "omo-ai", "bin", "darwin", "omo-keychain"),
+    ...standalone,
   ]
 }
 

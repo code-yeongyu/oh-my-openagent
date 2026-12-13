@@ -46,17 +46,35 @@ const LINUX_VERIFIED_GENERATED_PATHS = [
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/(?:enroll|custody|topics)\.js$/,
   // The build stamp those files carry, written beside them for omo-ai/sdk's script root (#15737); build-extension --check.
   /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/stamp\.json$/,
+  // The chunks those files share (#15857), named for the bundler's content hash and the build stamp. A release stamp
+  // gives every chunk a new name, so the stamp deletes the old chunks (listed only by the base's stamp.json) and adds
+  // the new ones: the name's exact form is admitted, nothing else; build-extension --check compares each listed chunk.
+  /^packages\/omo-senpi\/plugin\/runtime\/omo-sdk\/chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/,
   /^packages\/omo-senpi\/plugin\/runtime\/rollback-migrate\.js$/,
+  // The traced bundle-inputs map names those chunks, so a stamp rewrites it; senpi-compatibility (ubuntu-latest)
+  // "bun run bundle-inputs:check" retraces it and compares.
+  /^packages\/omo-senpi\/bundle-inputs\.json$/,
   /^packages\/omo-codex\/scripts\/install-dist\/install-local\.mjs$/,
   /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
   /^packages\/omo-native\/bin\/lib\/(?:remote|omo)-sdk\.generated\.js$/,
 ]
 
+// The committed config schemas the documented raw URL serves (#13256): only the release writes them (the stamp runs
+// `bun script/build-schema.ts assets`), so they describe the last release. No code reads them at run time; the
+// release-state pull request's build job (ubuntu) compares them with a fresh generator run, and
+// verify-release-stamp-tree.mjs rebuilds them at a pinned stamp.
+export const RELEASE_SCHEMA_FILES = ["assets/omo.schema.json", "assets/oh-my-opencode.schema.json"]
+
 const matches = (patterns, path) => patterns.some((pattern) => pattern.test(path))
+
+export const isReleaseSchemaPath = (path) => RELEASE_SCHEMA_FILES.includes(path)
 
 export function isReleaseStatePath(path) {
   return (
-    matches(PROSE_PATHS, path) || matches(VERSION_STAMPED_PATHS, path) || matches(LINUX_VERIFIED_GENERATED_PATHS, path)
+    matches(PROSE_PATHS, path) ||
+    matches(VERSION_STAMPED_PATHS, path) ||
+    matches(LINUX_VERIFIED_GENERATED_PATHS, path) ||
+    isReleaseSchemaPath(path)
   )
 }
 
