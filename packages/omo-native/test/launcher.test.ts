@@ -480,11 +480,13 @@ await runLauncher(["say", "hi"])
         expect(Buffer.from(brand.logo.slice("data:image/svg+xml;base64,".length), "base64").toString("utf8")).toBe(icon)
       })
 
-      test("#then Google per-user quota requests carry omo/<version> while the provider stays off (#16504)", () => {
+      test("#then Google subscription requests carry omo/<version> while both providers stay off (#16504)", () => {
         const fixture = createFixture()
         expect(run(fixture, ["say", "hi"]).status).toBe(0)
         const { env } = capture(fixture)
         expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+        expect(env.OMO_GOOGLE_ANTIGRAVITY_USER_AGENT).toBe("omo/1.2.3-test.0")
+        expect(env.OMO_GOOGLE_ANTIGRAVITY).toBeUndefined()
         expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
       })
 

@@ -39,7 +39,11 @@ export function remapSenpiEnvironment(
     // Google identifies apps on its per-user quota route by `<product>/<semver>`: the stamped package version, never a
     // dev build label. The engine registers that provider only when OMO_GOOGLE_PER_USER_QUOTA and omo's own client
     // are also set, so this alone turns nothing on (#16504).
-    if (typeof stamped.version === "string") env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = `omo/${stamped.version}`
+    if (typeof stamped.version === "string") {
+      const googleUserAgent = `omo/${stamped.version}`
+      env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = googleUserAgent
+      env.OMO_GOOGLE_ANTIGRAVITY_USER_AGENT = googleUserAgent
+    }
     const info = parseBuildInfo(stamped.omoBuild)
     if (info !== undefined) {
       devCommand = info.command

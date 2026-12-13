@@ -192,11 +192,13 @@ describe("compiled omo entry launcher parity", () => {
     expect(env.OMO_PACKAGE_DIR ?? env.SENPI_PACKAGE_DIR).toBe("/provisioned/root")
   })
 
-  test("identifies Google per-user quota requests as omo/<package version> and leaves the provider off (#16504)", () => {
+  test("identifies Google subscription requests as omo/<package version> and leaves both providers off (#16504)", () => {
     const execDir = temp()
     writeFileSync(join(execDir, "package.json"), JSON.stringify({ version: "1.2.3-test.0" }))
     const env = remapSenpiEnvironment({}, execDir)
     expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+    expect(env.OMO_GOOGLE_ANTIGRAVITY_USER_AGENT).toBe("omo/1.2.3-test.0")
+    expect(env.OMO_GOOGLE_ANTIGRAVITY).toBeUndefined()
     expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
   })
 

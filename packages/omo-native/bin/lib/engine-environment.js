@@ -107,7 +107,9 @@ export function senpiEnvironment(senpiRoot, overrides = {}) {
   env.SENPI_BRAND = JSON.stringify(brandProfile())
   // Google identifies apps on its per-user quota route by `<product>/<semver>`; the engine registers that provider
   // only when OMO_GOOGLE_PER_USER_QUOTA and omo's own client are also set, so this alone turns nothing on (#16504).
-  env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = `omo/${packageManifest().version}`
+  const googleUserAgent = `omo/${packageManifest().version}`
+  env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = googleUserAgent
+  env.OMO_GOOGLE_ANTIGRAVITY_USER_AGENT = googleUserAgent
   const binDir = nearestNodeBin(senpiRoot)
   if (binDir) {
     const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH"
