@@ -103,17 +103,22 @@ export function resolveProfile({ requested = null, auto = null, confirmDowngrade
 const TODO_ROW = /^- \[[ xX]\] (\d+)\. (.*)$/
 const SECTION = /^## (.+?)\s*$/
 const ID_LIST = (prefix) => new RegExp(`\\b${prefix}-\\d{3}\\b`, "g")
-const DEFINED_ID = /^\s*(?:[-*]\s*|\|\s*)?((?:REQ|AC)-\d{3})\b/
+// A definition line: a bullet, a table row or a heading that opens with the id (`- REQ-001:`,
+// `| AC-001 |`, `# ADR-001:`).
+const DEFINED_ID = /^\s*(?:[-*]\s*|\|\s*|#+\s*)?((?:REQ|AC|ADR)-\d{3})\b/
 
 function idsIn(text, prefix) {
   return [...text.matchAll(ID_LIST(prefix))].map((match) => match[0])
 }
 
+// A todo's own field sits at the todo's first nesting level; a line nested deeper belongs to a block
+// such as `Engineering contract:` and must not stand in for it. The first nested line fixes that level.
 function nestedField(lines, label) {
-  const pattern = new RegExp(`^\\s+${label}:\\s*(.*)$`)
+  const pattern = new RegExp(`^(\\s+)${label}:\\s*(.*)$`)
+  const level = /^\s*/.exec(lines[0] ?? "")[0].length
   for (const line of lines) {
     const match = pattern.exec(line)
-    if (match) return match[1]
+    if (match && match[1].length === level) return match[2]
   }
   return undefined
 }
@@ -151,11 +156,15 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
   const errors = []
   const { sections, todos } = parsePlan(planMarkdown)
   const contractText = [...(sections.get("scope") ?? []), ...specMarkdown.split(/\r?\n/)].join("\n")
-  const defined = { REQ: new Set(), AC: new Set() }
+  const defined = { REQ: new Set(), AC: new Set(), ADR: new Set() }
   for (const line of contractText.split("\n")) {
     const match = DEFINED_ID.exec(line)
-    if (match) defined[match[1].startsWith("REQ") ? "REQ" : "AC"].add(match[1])
+    if (match) defined[match[1].slice(0, match[1].indexOf("-"))].add(match[1])
   }
+  // ADR ids are defined by the spec (or the repository's ADR files, which this validator cannot see);
+  // they are resolved only when a spec is given, so a plan without one is not failed for a decision
+  // recorded elsewhere.
+  const resolveAdrs = specMarkdown.trim().length > 0
   if (todos.length === 0) errors.push("no `- [ ] N.` rows under `## Todos`")
   const engineeringTodos = todos.filter((todo) => nestedField(todo.nested, "Slice") !== undefined)
   if (todos.length > 0 && engineeringTodos.length === 0) {
@@ -192,6 +201,12 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
         covered[prefix].add(id)
       }
     }
+    const adrs = nestedField(todo.nested, "ADRs")
+    if (adrs !== undefined && resolveAdrs) {
+      for (const id of idsIn(adrs, "ADR")) {
+        if (!defined.ADR.has(id)) errors.push(`${where}: ${id} is not defined in the spec`)
+      }
+    }
     if (nestedField(todo.nested, "Engineering contract") === undefined) {
       errors.push(`${where}: missing \`Engineering contract:\` block`)
     }
@@ -210,7 +225,7 @@ export function checkPlanTraceability(planMarkdown, specMarkdown = "") {
   if (!/^###\s+Traceability\s*$/m.test(success)) {
     errors.push("`## Success criteria` has no `### Traceability` table")
   } else {
-    for (const id of defined.REQ) {
+    for (const id of [...defined.REQ, ...defined.AC]) {
       if (!success.includes(id)) errors.push(`${id} has no row in the \`### Traceability\` table`)
     }
   }

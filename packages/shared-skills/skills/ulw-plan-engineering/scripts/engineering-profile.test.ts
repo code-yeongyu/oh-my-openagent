@@ -208,13 +208,55 @@ describe("checkPlanTraceability", () => {
     const result = checkPlanTraceability(
       engineeringPlan({ traceability: TRACEABILITY.split("\n").filter((line) => !line.includes("REQ-002")).join("\n") }),
     )
-    expect(result.errors).toEqual(["REQ-002 has no row in the `### Traceability` table"])
+    expect(result.errors).toEqual([
+      "REQ-002 has no row in the `### Traceability` table",
+      "AC-002 has no row in the `### Traceability` table",
+    ])
   })
 
   test("#given ids defined only in a standalone spec #when checked with the spec #then the spec supplies the definitions", () => {
     const planWithoutIds = engineeringPlan({ contract: "### Engineering contract\nSpec: .omo/specs/settle-once.md" })
     expect(checkPlanTraceability(planWithoutIds).ok).toBe(false)
     expect(checkPlanTraceability(planWithoutIds, CONTRACT).ok).toBe(true)
+  })
+
+  test("#given a traceability table missing an AC row #when checked #then the missing AC row is reported like a REQ row", () => {
+    const result = checkPlanTraceability(
+      engineeringPlan({ traceability: TRACEABILITY.replace("| REQ-002 | AC-002 | 1 | task-1 |", "| REQ-002 | - | 1 | task-1 |") }),
+    )
+    expect(result.errors).toEqual(["AC-002 has no row in the `### Traceability` table"])
+  })
+
+  test("#given a todo naming an ADR #when checked with a spec that defines it #then it passes, and an undefined ADR is reported", () => {
+    const withAdr = ENGINEERING_LINES.map((line) => (line.startsWith("ADRs:") ? "ADRs: ADR-001" : line))
+    const spec = `${CONTRACT}\n## Decisions\n- ADR-001: settle through the ledger, never the bet row\n`
+    expect(checkPlanTraceability(engineeringPlan({ todos: [todo(1, withAdr)] }), spec).ok).toBe(true)
+
+    const dangling = ENGINEERING_LINES.map((line) => (line.startsWith("ADRs:") ? "ADRs: ADR-001, ADR-007" : line))
+    const result = checkPlanTraceability(engineeringPlan({ todos: [todo(1, dangling)] }), spec)
+    expect(result.errors).toEqual(["todo 1: ADR-007 is not defined in the spec"])
+  })
+
+  test("#given a todo naming an ADR #when checked without a spec #then the ADR is not resolved and nothing is reported for it", () => {
+    const withAdr = ENGINEERING_LINES.map((line) => (line.startsWith("ADRs:") ? "ADRs: ADR-007" : line))
+    expect(checkPlanTraceability(engineeringPlan({ todos: [todo(1, withAdr)] })).ok).toBe(true)
+  })
+
+  test("#given Slice and Requirements lines only inside the Engineering contract block #when checked #then they do not count as the todo's own fields", () => {
+    const buried = [
+      "Acceptance: AC-001, AC-002",
+      "ADRs: none",
+      "Engineering contract:",
+      "  Slice: SLICE-001 | Risk: high | Testing strategy: unit",
+      "  Requirements: REQ-001, REQ-002",
+      "  TDD: RED test fails for AlreadySettled missing -> GREEN -> REFACTOR",
+      "Worker skills (load_skills): programming",
+      "Recommended task executor category: unspecified-high",
+    ]
+    const result = checkPlanTraceability(engineeringPlan({ todos: [todo(1, buried)] }))
+    expect(result.ok).toBe(false)
+    expect(result.errors).toContain("todo 1: missing `Slice:` line")
+    expect(result.errors).toContain("todo 1: missing `Requirements:` line")
   })
 })
 
