@@ -7,6 +7,7 @@ import { emitMemoryReceipt } from "../receipts-port"
 import { readRunJson } from "./run-artifacts"
 import { isLauncherDead } from "./run-liveness"
 import type { ReconcileContext } from "./run-reconciliation"
+import { launcherIsLocal } from "./run-reconciliation-prelaunch"
 import { parseReservationRunLedger } from "./reservation-run-ledger"
 
 /** How long past its holder's lease a queued run may still launch; a reboot mid-run is recovered well inside it. */
@@ -16,7 +17,8 @@ const LAUNCH_WINDOW_MS = 60_000
 /**
  * A run queued behind a reservation whose holder is gone must not be replayed days later (#15917). Before
  * anything promotes `pending.json`, it is set aside (moved, never deleted, with a receipt) when either:
- * - the active reservation's launcher is proven dead on this host and its lease (the launch window after
+ * - the active reservation's launcher is proven dead on this machine (by the shared machine-aware ownership rule,
+ *   launcherHostOwnership, as prelaunch release uses) and its lease (the launch window after
  *   `reservedAt`, extended to the run ledger's hard deadline) ended more than `STALE_QUEUE_GRACE_MS` ago; or
  * - no reservation is active, no run dir holds an unfinished run (no lease record of any kind, on any host), and
  *   `pending.json` was last written more than `STALE_QUEUE_GRACE_MS` ago.
@@ -38,7 +40,7 @@ export async function setAsideStaleQueue(context: ReconcileContext): Promise<voi
       if (leaseEndedAt === undefined || now - leaseEndedAt <= STALE_QUEUE_GRACE_MS) return false
       return (
         active.launcherPid !== undefined &&
-        active.launcherHostname === context.hostname() &&
+        (await launcherIsLocal(context, active)) &&
         (await isLauncherDead(active.launcherPid, active.launcherProcessStart, context))
       )
     },

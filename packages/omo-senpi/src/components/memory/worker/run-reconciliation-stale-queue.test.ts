@@ -38,13 +38,15 @@ async function reconcileAt(
   item: Awaited<ReturnType<typeof reconciliationFixture>>,
   now: number,
   alive: ReadonlySet<number> = new Set(),
+  machine: { readonly hostname?: string; readonly machineId?: string | null } = {},
 ) {
   const launched: ReservedRun[] = []
   const results = await reconcileReflectionRuns({
     identity: item.identity,
     reservation: item.store,
     now: () => now,
-    hostname: () => "fixture-host",
+    hostname: () => machine.hostname ?? "fixture-host",
+    ...(machine.machineId === undefined ? {} : { machineId: async () => machine.machineId ?? null }),
     getPidLiveness: (pid) => (alive.has(pid) ? "alive" : "dead"),
     getProcessStartIdentity: async (pid) =>
       pid === FIXTURE_LAUNCHER_PID ? "launcher-start" : pid === SUPERVISOR_PID ? "supervisor-start" : null,
@@ -148,6 +150,53 @@ describe("a run queued behind a stale reservation (#15917)", () => {
     await reconcileAt(item, Date.now(), new Set([SUPERVISOR_PID]))
 
     expect(await setAside(item.identity.paths.reflection)).toEqual([])
+  })
+})
+
+describe("the stale-queue check uses the machine-aware launcher ownership rule (#11818, #11822)", () => {
+  // The reservation's launcher is dead by PID and its lease ended 19 days ago; only who owns the launcher differs.
+  async function stalePendingWithMachineId(launcherMachineId: string) {
+    const item = await staleDreamWithQueuedRun({ hardDeadlineAt: RESERVED_AT + 15 * 60_000 })
+    await rm(item.runDir, { recursive: true })
+    const activePath = join(item.identity.paths.reflection, "active.lock")
+    const active = JSON.parse(await readFile(activePath, "utf8")) as ReservedRun
+    await writeFile(activePath, `${JSON.stringify({ ...active, launcherMachineId }, null, 2)}\n`)
+    return item
+  }
+
+  test("#given the same hostname but a different machine id #when the session reconciles #then the foreign reservation and its queued run are kept", async () => {
+    const item = await stalePendingWithMachineId("machine-a")
+
+    const { launched, state } = await reconcileAt(item, RESERVED_AT + 19 * DAY, new Set(), { machineId: "machine-b" })
+
+    expect(launched).toEqual([])
+    expect(state.active?.runId).toBe(item.ledger.runId)
+    expect(state.pending?.runId).toBe("run-pending")
+    expect(await setAside(item.identity.paths.reflection)).toEqual([])
+  })
+
+  test("#given a reservation with a machine id while this machine's id is unavailable #when the session reconciles #then the reservation and its queued run are kept", async () => {
+    const item = await stalePendingWithMachineId("machine-a")
+
+    const { launched, state } = await reconcileAt(item, RESERVED_AT + 19 * DAY, new Set(), { machineId: null })
+
+    expect(launched).toEqual([])
+    expect(state.active?.runId).toBe(item.ledger.runId)
+    expect(state.pending?.runId).toBe("run-pending")
+    expect(await setAside(item.identity.paths.reflection)).toEqual([])
+  })
+
+  test("#given the same machine id under a changed hostname #when the session reconciles #then the stale queued run is set aside and nothing launches", async () => {
+    const item = await stalePendingWithMachineId("machine-a")
+
+    const { launched } = await reconcileAt(item, RESERVED_AT + 19 * DAY, new Set(), {
+      hostname: "renamed-host",
+      machineId: "machine-a",
+    })
+
+    expect(launched).toEqual([])
+    expect(existsSync(join(item.identity.paths.reflection, "pending.json"))).toBe(false)
+    expect(await setAside(item.identity.paths.reflection)).toHaveLength(1)
   })
 })
 
