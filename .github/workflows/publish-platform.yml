@@ -60,6 +60,9 @@ permissions:
 jobs:
   desktop-engine:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
+    # Its darwin legs sign on instabox-macos (#16569); like the build legs, they must not inherit the npm publisher's OIDC.
+    permissions:
+      contents: read
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -282,6 +285,8 @@ jobs:
   # GitHub release asset the desktop fetches.
   keychain-helper:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    permissions:
+      contents: read
     # Signs with Developer ID on a fresh InstaBox macOS VM (#16569), under the same contract as the darwin build legs.
     runs-on: instabox-macos
     defaults:
@@ -591,7 +596,6 @@ jobs:
   # =============================================================================
   # Job 1: Build binaries for all platforms
   # - Windows builds on windows-latest (avoid bun cross-compile segfault)
-  # - All other platforms build on ubuntu-latest
   # - Uploads compressed artifacts for the publish job
   # =============================================================================
   build:
@@ -607,8 +611,9 @@ jobs:
     # Linux legs (and operator-built darwin legs, which only package the npm launcher and need no macOS) run on
     # InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's ubuntu-24.04 image,
     # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
-    # Only the publish workflows may use InstaBox, and this one never runs for a pull request
-    # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
+    # The hosted npm publisher needs OIDC for provenance. Build legs must not inherit that permission.
+    permissions:
+      contents: read
     # Darwin legs that sign run on instabox-macos (#16569): a fresh macOS VM per job, deleted after it, never a snapshot;
     # the signing contract (no secret on argv or in logs, always() keychain cleanup, no key upload) is pinned by
     # script/publish-platform-darwin-instabox.test.ts. Windows stays hosted: InstaBox has no Windows runner.
