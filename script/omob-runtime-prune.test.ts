@@ -1,13 +1,14 @@
 // Contract tests for script/omob-runtime-prune.ts.
 
 import { describe, expect, test } from "bun:test"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import {
   listProcessCommands,
+  ProcessListUnavailableError,
   planRuntimePrune,
   pruneOmobRuntimes,
   runtimesInUse,
@@ -123,6 +124,50 @@ describe("listProcessCommands", () => {
       await exited
     }
   })
+
+  test("throws ProcessListUnavailableError when the process query outlives its timeout", () => {
+    // The real spawnSync timeout against a child that sleeps far past it: the bound, not luck, ends the wait.
+    const slow = () =>
+      listProcessCommands({
+        timeoutMs: 200,
+        spawn: (_command, _args, options) =>
+          spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 20_000)"], options),
+      })
+    expect(slow).toThrow(ProcessListUnavailableError)
+    expect(slow).toThrow(/timed out after 200 ms/)
+  })
+
+  test("starts Windows PowerShell by its absolute path under SystemRoot, never by name", () => {
+    const launched: string[] = []
+    const record = (systemRoot: NodeJS.ProcessEnv) =>
+      listProcessCommands({
+        platform: "win32",
+        env: systemRoot,
+        spawn: (command, args, options) => {
+          launched.push(command)
+          expect(args.join(" ")).toContain("Win32_Process")
+          expect(options.timeout).toBeGreaterThan(0)
+          return {
+            pid: 1,
+            output: [],
+            stdout: "C:\\a\\omo.exe\r\n\r\n",
+            stderr: "",
+            status: 0,
+            signal: null,
+          }
+        },
+      })
+    expect(record({ SystemRoot: "D:\\Win" })).toEqual(["C:\\a\\omo.exe"])
+    record({ windir: "E:\\Windows" })
+    record({})
+    record({ SystemRoot: "relative\\Windows" })
+    expect(launched).toEqual([
+      "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "E:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    ])
+  })
 })
 
 describe("pruneOmobRuntimes", () => {
@@ -157,6 +202,25 @@ describe("pruneOmobRuntimes", () => {
       expect(existsSync(dir("0.0.0-omob.new0000.new0000"))).toBe(false)
       expect(existsSync(dir("5.0.0-beta.40"))).toBe(true)
       expect(kept).toEqual(["0.0.0-omob.old0000.old0000"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("skips pruning and deletes nothing when the process list times out", () => {
+    const { root, dir } = runtimeFixture()
+    try {
+      const kept = pruneOmobRuntimes({
+        runtimeRoot: root,
+        keep: 1,
+        currentVersion: "0.0.0-omob.cur0000.cur0000",
+        listProcesses: () => {
+          throw new ProcessListUnavailableError("powershell.exe", "timed out after 15000 ms")
+        },
+      })
+      expect(kept).toEqual([])
+      for (const name of ["0.0.0-omob.old0000.old0000", "0.0.0-omob.mid0000.mid0000", "0.0.0-omob.new0000.new0000"])
+        expect(existsSync(dir(name))).toBe(true)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

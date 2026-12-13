@@ -18,8 +18,7 @@ const expectedAgents = [
 const expectedCategories = [
   "visual-engineering",
   "ultrabrain",
-  "deep-low",
-  "deep-high",
+  "deep",
   "artistry",
   "quick",
   "unspecified-low",

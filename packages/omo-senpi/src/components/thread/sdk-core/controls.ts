@@ -204,7 +204,7 @@ export function createControls(context: ThreadCoreContext) {
       control("thread_interrupt", request, async (value) => {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
-        if (found.kind === "not_live") return NOT_LIVE
+        if (found.kind === "ended") return NOT_LIVE
         return await interruptThread(found.control, value.turn_id)
       }),
     // FAP thread_retract (#15871): the tool's body, so the SDK and the tool withdraw the same queued follow-up the same way.
@@ -275,7 +275,7 @@ export function createControls(context: ThreadCoreContext) {
       control("thread_set_model", request, async (value) => {
         const found = await located(value.thread, value.all_scope)
         if (found.kind === "error") return found.result
-        if (found.kind === "not_live") return NOT_LIVE
+        if (found.kind === "ended") return NOT_LIVE
         // #14939: the key is the switch's effect id, so a repeat under it is answered from the holder's effect ledger.
         return await setModelOn(
           found.control,

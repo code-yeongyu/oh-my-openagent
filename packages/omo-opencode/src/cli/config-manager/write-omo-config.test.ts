@@ -38,6 +38,7 @@ describe("writeOmoConfig", () => {
   let homeDirectory = ""
   let originalHome: string | undefined
   let originalXdgConfigHome: string | undefined
+  let originalCwd = ""
 
   beforeEach(() => {
     homeDirectory = join(tmpdir(), `omo-write-config-${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -46,10 +47,14 @@ describe("writeOmoConfig", () => {
     mkdirSync(homeDirectory, { recursive: true })
     process.env.HOME = homeDirectory
     process.env.XDG_CONFIG_HOME = join(homeDirectory, ".config")
+    // The project-layer walk starts at cwd; outside the temp home it would reach the developer's real ~/.omo.
+    originalCwd = process.cwd()
+    process.chdir(homeDirectory)
     resetConfigContext()
   })
 
   afterEach(() => {
+    process.chdir(originalCwd)
     rmSync(homeDirectory, { recursive: true, force: true })
     resetConfigContext()
     if (originalHome === undefined) delete process.env.HOME

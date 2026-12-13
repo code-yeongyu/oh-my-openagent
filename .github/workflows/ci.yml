@@ -9,13 +9,20 @@ on:
   # publish.yml dispatches CI on a release-ci/<sha>-<run>-<attempt> ref at a pinned release source, so the release owns a run that no
   # later dev merge can cancel while it is pending (#15094). A dispatched run runs every leg.
   workflow_dispatch:
+  # ci-platform.yml calls this workflow on the newest dev commit with platform_run, so macOS and Windows judge dev
+  # without a full matrix per commit (#10362).
+  workflow_call:
+    inputs:
+      platform_run:
+        type: boolean
+        default: false
 
 concurrency:
-  # Queue refs are unique per group, so unrelated groups never cancel each other. One group per ref: a push to
-  # master/dev is never cancelled, so the running dev run always finishes (the baseline PR failures are judged
-  # against), and GitHub keeps only the newest pending push run, so at most two dev runs exist at a time. PR runs
-  # still cancel their superseded run on the same ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
+  # so a per-ref group cancelled every dev push that was still queued when the next merge landed. Each push now has
+  # its own group, runs to a verdict and gives auto-revert a judged head per commit. PR runs share one group per ref
+  # and still cancel their superseded run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
@@ -65,7 +72,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -75,10 +82,13 @@ jobs:
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
+      run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runner of the heavy Linux jobs: GitHub-hosted for every event. This repository is public; only its publish
-      # workflows may use InstaBox runners (#15898).
-      linux_runner: ${{ '"ubuntu-26.04"' }}
+      # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
+      # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
+      # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
+      linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,6 +100,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
+          PLATFORM_RUN: ${{ inputs.platform_run == true }}
         run: |
           set -euo pipefail
 
@@ -106,6 +117,8 @@ jobs:
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
           MODE_JSON="$(node script/ci-fast-path.mjs \
             --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" \
+            --platform-run "$PLATFORM_RUN" \
             --message "$HEAD_COMMIT_MESSAGE" \
             --diff-available "$DIFF_AVAILABLE" \
             --merge-parents "$MERGE_PARENTS" \
@@ -115,6 +128,7 @@ jobs:
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
 
@@ -148,7 +162,7 @@ jobs:
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for every push and dispatch; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
           JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -275,6 +289,12 @@ jobs:
         if: matrix.part == 'b'
         run: npm test
         working-directory: packages/lsp-daemon
+
+      # Codemode probes Python before opening its lazy bridge. Keep the first cold tool-cache read
+      # outside its three-second version probe, as in the packaged Windows smoke (#10904, #16604).
+      - name: Prepare the Python kernel for the in-process child tests
+        if: matrix.part == 'a'
+        run: bun script/qa/python-kernel-warmup.mjs
 
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
       # PowerShell/cmd execution path, so both parts run under pwsh.
@@ -419,7 +439,7 @@ jobs:
   test-linux:
     name: test-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 15
     strategy:
@@ -591,7 +611,8 @@ jobs:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ needs.test-linux.result }}
           TEST_OUTCOMES: ${{ needs.test-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
+          # A light dev push runs no Linux test job on purpose (#16412); the guard reads that as an intended skip.
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
@@ -611,7 +632,7 @@ jobs:
   macos-combined-1:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -701,7 +722,7 @@ jobs:
   macos-combined-2:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 64
@@ -769,7 +790,7 @@ jobs:
   macos-combined-3:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 42
@@ -1535,7 +1556,7 @@ jobs:
 
   senpi-eq:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 11
     steps:
@@ -1595,7 +1616,7 @@ jobs:
   senpi-tests-linux:
     name: senpi-tests-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 18
     strategy:
@@ -1698,7 +1719,8 @@ jobs:
         env:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ (needs.senpi-bundle-check.result == 'skipped' && needs.senpi-eq.result == 'skipped' && needs.senpi-tests-linux.result == 'skipped') && 'skipped' || 'success' }}
-          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.senpi-eq.result }} ${{ needs.senpi-tests-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
+          # senpi-bundle-check is light and runs on every dev push; senpi-eq and senpi-tests-linux run only with run_tests (#16412).
+          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.ci-mode.outputs.run_tests == 'true' && format('{0} {1} {2}', needs.senpi-eq.result, needs.senpi-tests-linux.result, steps.coverage.outcome || 'missing') || '' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
@@ -1841,6 +1863,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # The merge ref and its two parents: verify-release-written-schemas.ts diffs the PR and builds at its head.
+          fetch-depth: 2
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -1874,17 +1898,19 @@ jobs:
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run check:tls-client
 
-      # `bun run build` regenerates both JSON Schema artifacts, and every job
-      # builds before it tests, so tests/omo-schema-freshness.test.ts compares
-      # the regenerated file with itself in CI. Diffing against the commit is
-      # what actually catches a stale committed schema.
-      - name: Verify generated schema artifacts are committed
+      # Only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json (#13256): `bun run build`
+      # writes its schemas under dist/, and the changelog gate refuses them in any PR that is not the release-state PR or a
+      # judged landing. A pull request whose own diff changes them (whatever its branch is called) must carry exactly a
+      # fresh generator run at its head commit; every other run leaves them alone. The step always runs so the release push
+      # proof sees it succeed. Needs the merge ref's two parents (checkout fetch-depth: 2).
+      - name: Verify release-written schema artifacts
         if: needs.ci-mode.outputs.run_heavy == 'true'
         run: |
-          if ! git diff --exit-code -- assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "::error::Committed JSON Schema artifacts are stale. Run 'bun run build:schema && bun run build:omo-schema' and commit assets/*.schema.json."
-            exit 1
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request: assets/*.schema.json describe the last release and are not compared."
+            exit 0
           fi
+          bun script/verify-release-written-schemas.ts HEAD
 
       - name: Verify dist bundle tests
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -1899,9 +1925,9 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds the distributable OpenCode/Codex packages.
             - Confirms `dist/index.js` and `dist/index.d.ts` exist.
-            - Fails when the build regenerates `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differently from the committed copy.
+            - In the release-state PR only, fails when `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differ from a fresh generator run.
             - Runs dist bundle regression tests.
-          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact is fixed by `bun run build:schema && bun run build:omo-schema` plus committing the result.
+          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact in the release-state PR means its stamp did not run `bun script/build-schema.ts assets` on the merged tree.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   omo-ai-payload-check:
@@ -2089,57 +2115,6 @@ jobs:
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  auto-commit-schema:
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9947.
-    runs-on: ubuntu-24.04
-    needs: [ci-mode, lint-ratchet, windows-test-1-status, windows-test-2-status, linux-test-status, macos-test-1-status, macos-test-2-status, typecheck, codex-compatibility, macos-codex-status, windows-senpi-status, linux-senpi-status, macos-senpi-status, build, omo-ai-payload-check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Build
-        run: bun run build
-
-      - name: Auto-commit schema changes
-        run: |
-          if git diff --quiet assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "No schema changes to commit"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add assets/oh-my-opencode.schema.json assets/omo.schema.json
-            git commit -m "chore: auto-update schema.json"
-            git push
-          fi
-
-      - name: Write job summary
-        if: always()
-        shell: bash
-        env:
-          JOB_SUMMARY_TITLE: Schema auto-commit
-          JOB_SUMMARY_STATUS: ${{ job.status }}
-          JOB_SUMMARY_DETAILS: |
-            - Rebuilds the schema artifacts on `master` pushes.
-            - Commits `assets/oh-my-opencode.schema.json` and `assets/omo.schema.json` only when generation changes them.
-          JOB_SUMMARY_NEXT: If this fails, inspect schema generation first, then check bot write permissions.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
-
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
     runs-on: ubuntu-24.04
@@ -2149,7 +2124,8 @@ jobs:
       github.ref == 'refs/heads/dev' &&
       needs.ci-mode.outputs.generated_release_push == 'false' &&
       needs.ci-mode.outputs.web_only == 'false' &&
-      needs.ci-mode.outputs.run_heavy == 'true'
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true'
     permissions:
       contents: write
     steps:

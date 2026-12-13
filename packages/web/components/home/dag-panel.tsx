@@ -21,7 +21,7 @@ export async function DagPanel({
     <MassUlwGraph
       variant={variant}
       testId={testId}
-      regionLabel={t("dag.region")}
+      regionLabel={variant === "panel" ? t("dag.workflow") : t("dag.region")}
       frame={{
         windowTitle: t("dag.windowTitle"),
         threads: t("dag.threads"),

@@ -42,13 +42,23 @@ export interface MemoryIdentityRuntimeDeps {
   readonly resolveAgentDir?: () => string
 }
 
+/**
+ * How one reconcile pass meets a held reflection-scheduler lock. `defer` (the default) skips what the lock guards, so
+ * a pass on a turn's budget never waits on another holder; `wait` takes the lock's bounded wait instead, for a pass
+ * that runs beside the turn and would otherwise lose to the settle's own short reads (#12355).
+ */
+export interface MemoryReconcileOptions {
+  readonly waitPolicy?: "deadline" | "none"
+  readonly onContention?: "defer" | "wait"
+}
+
 export interface MemoryIdentityRuntime {
   readonly identity: MemoryIdentityContext
   readonly store: ReflectionReservationStore
   readonly reservationPort: ReflectionReservationPort
   readonly runner: SenpiSubprocessRunner
   launch(run: ReservedRun): Promise<void>
-  reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void>
+  reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
@@ -189,7 +199,7 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal, options?: { readonly waitPolicy?: "deadline" | "none" }): Promise<void> {
+    async reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void> {
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options?.waitPolicy === "none") {
         await reconcileReflectionRuns({
@@ -203,24 +213,36 @@ export function createIdentityRuntime(
         return
       }
       // One identity-wide pass, including any already-admitted durable transition. Its first
-      // observer owns cancellation; an independent caller retries a foreign abort once.
-      // Never clear the flight on timeout alone: a committed transition may still be finishing.
+      // observer owns cancellation; an independent caller retries a foreign abort once, and that
+      // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
+      // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
+      // never fail it. Never clear the flight on timeout alone: a committed transition may still
+      // be finishing. The caller that opens a flight decides how it meets a held scheduler lock; a joiner shares it.
+      const startFlight = (owner: AbortSignal | undefined) => {
+        const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
+          signal: owner,
+          promise: Promise.resolve(),
+        }
+        flight.promise = reconcileReflectionRuns({
+          identity: asMemoryIdentity(identity),
+          reservation: store,
+          launch,
+          deferOnSchedulerContention: options?.onContention !== "wait",
+          ...(owner === undefined ? {} : { signal: owner }),
+        })
+          .then(() => undefined)
+          .finally(() => {
+            if (reconciliation === flight) reconciliation = undefined
+          })
+        return flight
+      }
       for (let attempt = 0; ; attempt += 1) {
         signal?.throwIfAborted()
-        const flight = (reconciliation ??= {
-          signal,
-          promise: reconcileReflectionRuns({
-            identity: asMemoryIdentity(identity),
-            reservation: store,
-            launch,
-            deferOnSchedulerContention: true,
-            ...(signal === undefined ? {} : { signal }),
-          })
-            .then(() => undefined)
-            .finally(() => {
-              reconciliation = undefined
-            }),
-        })
+        if (attempt > 0) {
+          while (reconciliation !== undefined) await reconciliation.promise.catch(() => {})
+        }
+        signal?.throwIfAborted()
+        const flight = attempt === 0 ? (reconciliation ??= startFlight(signal)) : (reconciliation = startFlight(signal))
         try {
           await flight.promise
         } catch (error) {

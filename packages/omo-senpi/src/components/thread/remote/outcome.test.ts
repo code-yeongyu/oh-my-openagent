@@ -19,8 +19,19 @@ describe("outcomeFailure for a session the other device no longer runs", () => {
     })
   }
 
-  test("#given an unknown refusal #when it is explained #then it stays unsupported", () => {
-    expect(outcomeFailure({ kind: "refused", reason: "method_unclassified" }, "b").error.code).toBe("unsupported")
+  // #15887: only a reason that names an older build there carries the update remedy; any other is that device's refusal.
+  for (const reason of ["method_unclassified", "unknown_type", "unsupported"]) {
+    test(`#given a refusal ${reason} that names an older build #when it is explained #then it is unsupported with the update remedy`, () => {
+      const failure = outcomeFailure({ kind: "refused", reason }, "b")
+      expect(failure.error.code).toBe("unsupported")
+      expect(failure.error.details).toEqual({ device: "b", reason, remedy: "update_omo" })
+    })
+  }
+
+  test("#given a refusal reason this device does not know #when it is explained #then it names the reason with no update remedy", () => {
+    const failure = outcomeFailure({ kind: "refused", reason: "admission_paused" }, "b")
+    expect(failure.error.code).toBe("unsupported")
+    expect(failure.error.details).toEqual({ device: "b", reason: "admission_paused" })
   })
 })
 
@@ -70,7 +81,10 @@ describe("outcomeFailure for engine_capability_missing with a named cause", () =
     })
   }
 
-  test("#given a refusal naming no cause #when it is explained #then it stays unsupported", () => {
-    expect(outcomeFailure({ kind: "refused", reason: "engine_capability_missing" }, "b").error.code).toBe("unsupported")
+  test("#given a refusal naming no cause #when it is explained #then it stays unsupported with the update remedy", () => {
+    expect(outcomeFailure({ kind: "refused", reason: "engine_capability_missing" }, "b").error).toMatchObject({
+      code: "unsupported",
+      details: { remedy: "update_omo" },
+    })
   })
 })
