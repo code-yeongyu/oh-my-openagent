@@ -120,10 +120,25 @@ async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json>
   return text === "" ? { moved: false, why: `no answer to "${order}" in 10 s` } : JSON.parse(text)
 }
 
+function validSpace(id: unknown): id is number {
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0
+}
+
 export function offSpaceProof(read: Json): { proven: boolean; note: string } {
-  const spaces = Array.isArray(read.windowSpaces) ? read.windowSpaces : []
-  const proven = read.moved === true && read.onScreen === false && !spaces.includes(read.activeSpace)
-  return { proven, note: `window spaces ${short(spaces)} active ${String(read.activeSpace)} onScreen ${String(read.onScreen)} ${short(read)}` }
+  const { activeSpace, createdSpace, windowSpaces } = read
+  if (!Array.isArray(windowSpaces))
+    return { proven: false, note: `Space membership query failed: ${short(read)}` }
+
+  // The add/remove calls return void. Only WindowServer's membership read can establish the destination.
+  const proven =
+    read.moved === true &&
+    read.onScreen === false &&
+    validSpace(activeSpace) &&
+    validSpace(createdSpace) &&
+    windowSpaces.every(validSpace) &&
+    windowSpaces.includes(createdSpace) &&
+    !windowSpaces.includes(activeSpace)
+  return { proven, note: short(read) }
 }
 
 export async function askPidRouteOffSpace(rig: PidRouteRig, spaceFile: string) {

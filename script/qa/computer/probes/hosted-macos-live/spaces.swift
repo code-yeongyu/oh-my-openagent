@@ -16,10 +16,10 @@ enum OffSpace {
   static var original: UInt64 = 0
 }
 
-func spacesOf(_ window: UInt32, _ cid: Int32) -> [UInt64] {
+func spacesOf(_ window: UInt32, _ cid: Int32) -> [UInt64]? {
   guard let copy = skySymbol("SLSCopySpacesForWindows", as: CopySpaces.self),
     let list = copy(cid, 7, [NSNumber(value: window)] as CFArray)?.takeRetainedValue() as? [NSNumber]
-  else { return [] }
+  else { return nil }
   return list.map { $0.uint64Value }
 }
 
@@ -31,7 +31,7 @@ func onScreen(_ window: UInt32) -> Bool {
 func placementReport(_ window: UInt32, _ cid: Int32, _ extra: [String: Any]) -> [String: Any] {
   let active = skySymbol("SLSGetActiveSpace", as: ActiveSpace.self)?(cid) ?? 0
   return extra.merging([
-    "windowSpaces": spacesOf(window, cid), "activeSpace": active, "onScreen": onScreen(window),
+    "windowSpaces": spacesOf(window, cid) ?? NSNull(), "activeSpace": active, "onScreen": onScreen(window),
     "createdSpace": OffSpace.created,
   ]) { $1 }
 }
