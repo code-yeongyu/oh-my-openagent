@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:caefec17f77be2b5cb10f63250ee5fbce9a14b435134623122c84de27c1057a9:dd962e1d1175fe126a4b2ff920d470eaedd4af6d1b629d2091bdbb87e8f44282
+// omo-codex-install:ce3a163ca5eb2deb7189d8b7870f5857b3158094d3e82691816e64ab4b437dc2:125f1a9650acb08ae48c0bfa6f8f3b88f711b375bbcda8de4d7a39345d55c7a8
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19329,8 +19329,8 @@ function parseWindowsMachineGuid(regOutput) {
 }
 function readRawDeviceId(deps) {
   const platform = deps.platform ?? process.platform;
-  const readFile = deps.readFile ?? defaultReadFile;
-  const runCommand = deps.runCommand ?? defaultRunCommand2;
+  const readFile = deps.readFile ?? osReaders.readFile;
+  const runCommand = deps.runCommand ?? osReaders.runCommand;
   try {
     if (platform === "linux") {
       for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
@@ -19381,18 +19381,22 @@ function getTelemetryDeviceHash(deps = {}) {
   }
   return cachedDefault.value;
 }
-var TELEMETRY_DEVICE_ID_ENV = "OMO_TELEMETRY_DEVICE_ID", DEVICE_HASH_DOMAIN = "omo:device:v1\x00", UUID_PATTERN, HEX32_PATTERN, HEX64_PATTERN, DISABLE_VALUES, COMMAND_TIMEOUT_MS = 2000, defaultReadFile = (path) => readFileSync6(path, "utf8"), defaultRunCommand2 = (command, args) => execFileSync2(command, [...args], {
-  encoding: "utf8",
-  maxBuffer: 1024 * 1024,
-  stdio: ["ignore", "pipe", "ignore"],
-  timeout: COMMAND_TIMEOUT_MS,
-  windowsHide: true
-}), cachedDefault;
+var TELEMETRY_DEVICE_ID_ENV = "OMO_TELEMETRY_DEVICE_ID", DEVICE_HASH_DOMAIN = "omo:device:v1\x00", UUID_PATTERN, HEX32_PATTERN, HEX64_PATTERN, DISABLE_VALUES, COMMAND_TIMEOUT_MS = 2000, osReaders, cachedDefault;
 var init_device_id = __esm(() => {
   UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   HEX32_PATTERN = /^[0-9a-f]{32}$/;
   HEX64_PATTERN = /^[0-9a-f]{64}$/;
   DISABLE_VALUES = new Set(["0", "false", "no", "none", "off"]);
+  osReaders = {
+    readFile: (path) => readFileSync6(path, "utf8"),
+    runCommand: (command, args) => execFileSync2(command, [...args], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: COMMAND_TIMEOUT_MS,
+      windowsHide: true
+    })
+  };
 });
 
 // packages/telemetry-core/src/install-id.ts

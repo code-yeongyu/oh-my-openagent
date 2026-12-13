@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import {
   __resetTelemetryDeviceHashCacheForTesting,
+  __withOsReadersForTesting,
   TELEMETRY_DEVICE_ID_ENV,
   getTelemetryDeviceHash,
   hashDeviceId,
@@ -141,10 +142,28 @@ describe("getTelemetryDeviceHash", () => {
   })
 
   test("#given the default deps #when read twice #then the OS is consulted once per process", () => {
-    const first = getTelemetryDeviceHash({ env: NO_ENV })
-    const second = getTelemetryDeviceHash({ env: NO_ENV })
+    // Counted at the OS boundary the default path reads through; injected deps would bypass the cache.
+    let osReads = 0
+    const readers = {
+      readFile: (): string => {
+        osReads += 1
+        return `${LINUX_ID}\n`
+      },
+      runCommand: (command: string): string => {
+        osReads += 1
+        return command === "reg" ? REG : IOREG
+      },
+    }
+    const rawId = { linux: LINUX_ID, darwin: MAC_UUID, win32: WIN_GUID }[process.platform as string]
+
+    const [first, second] = __withOsReadersForTesting(readers, () => [
+      getTelemetryDeviceHash({ env: NO_ENV }),
+      getTelemetryDeviceHash({ env: NO_ENV }),
+    ])
+
+    expect(osReads).toBe(1)
+    expect(first).toBe(rawId === undefined ? undefined : expectedHash(rawId))
     expect(second).toBe(first)
-    if (first !== undefined) expect(first).toMatch(/^[0-9a-f]{64}$/)
   })
 })
 

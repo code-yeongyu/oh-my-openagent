@@ -31,16 +31,17 @@ export type TelemetryDeviceIdDeps = {
   readonly runCommand?: (command: string, args: readonly string[]) => string
 }
 
-const defaultReadFile = (path: string): string => readFileSync(path, "utf8")
-
-const defaultRunCommand = (command: string, args: readonly string[]): string =>
-  execFileSync(command, [...args], {
-    encoding: "utf8",
-    maxBuffer: 1024 * 1024,
-    stdio: ["ignore", "pipe", "ignore"],
-    timeout: COMMAND_TIMEOUT_MS,
-    windowsHide: true,
-  })
+const osReaders: Required<Pick<TelemetryDeviceIdDeps, "readFile" | "runCommand">> = {
+  readFile: (path) => readFileSync(path, "utf8"),
+  runCommand: (command, args) =>
+    execFileSync(command, [...args], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: COMMAND_TIMEOUT_MS,
+      windowsHide: true,
+    }),
+}
 
 function normalizeDeviceId(value: string, pattern: RegExp): string | undefined {
   const normalized = value.trim().toLowerCase()
@@ -63,8 +64,8 @@ export function parseWindowsMachineGuid(regOutput: string): string | undefined {
 
 function readRawDeviceId(deps: TelemetryDeviceIdDeps): string | undefined {
   const platform = deps.platform ?? process.platform
-  const readFile = deps.readFile ?? defaultReadFile
-  const runCommand = deps.runCommand ?? defaultRunCommand
+  const readFile = deps.readFile ?? osReaders.readFile
+  const runCommand = deps.runCommand ?? osReaders.runCommand
   try {
     if (platform === "linux") {
       for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
@@ -136,4 +137,21 @@ export function getTelemetryDeviceHash(deps: TelemetryDeviceIdDeps = {}): string
 /** @internal test-only */
 export function __resetTelemetryDeviceHashCacheForTesting(): void {
   cachedDefault = undefined
+}
+
+/**
+ * @internal test-only: replaces the OS boundary the default (non-injected) path reads through, so a test can count
+ * OS reads on the cached path. Injected deps bypass the cache by design, so they cannot show it.
+ */
+export function __withOsReadersForTesting<T>(
+  readers: Required<Pick<TelemetryDeviceIdDeps, "readFile" | "runCommand">>,
+  run: () => T,
+): T {
+  const saved = { ...osReaders }
+  Object.assign(osReaders, readers)
+  try {
+    return run()
+  } finally {
+    Object.assign(osReaders, saved)
+  }
 }
