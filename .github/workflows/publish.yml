@@ -207,6 +207,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -436,6 +437,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
           PREPARED_RELEASE_SHA: ${{ inputs.prepared_release_sha }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_CI_RUN: ${{ needs.pin-ci.outputs.ci_run_id || (inputs.prepared_release_sha != '' && inputs.source_ci_run) || '' }}
@@ -1353,8 +1355,15 @@ jobs:
           PIN: ${{ inputs.source_sha }}
           STAMP: ${{ inputs.lazycodex_only == true && steps.prepare.outputs.release_sha || steps.prepare.outputs.stamp_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
+          # The tagged child runs the pin's own helper. One from before #16666 refuses a beta or LazyCodex-only pin that does
+          # not contain origin/master, which is the case while a stable release's stamp has not landed on dev yet.
+          master_reason() {
+            git merge-base --is-ancestor refs/remotes/origin/master "$PIN" && return 1
+            echo "::error::Pin ${PIN} does not contain origin/master (a stable release's stamp not yet landed on dev), and the admission helper its tagged child runs predates #16666, so the child would refuse this release. Nothing was written. Land that release-state PR, or pin a dev commit that includes #16666."
+          }
           helper="$(mktemp "$RUNNER_TEMP/child-admission.XXXXXXXXXX")"
           if [ "$LAZYCODEX_ONLY" = true ]; then
             if ! git show "${PIN}:.github/scripts/release-source-admission.sh" > "$helper" || ! (
@@ -1363,6 +1372,7 @@ jobs:
               source "$helper"
               admit_release_source
             ); then
+              master_reason && exit 1
               echo "::error::Pin ${PIN} cannot admit a pinned LazyCodex-only release: its own admission helper (which the tagged child runs) predates #16640. Nothing was tagged. Pin a dev commit that includes #16640."
               exit 1
             fi
@@ -1379,6 +1389,7 @@ jobs:
             source "$helper"
             admit_release_source
           ); then
+            master_reason && exit 1
             echo "::error::Pin ${PIN} is too old for a pinned release: its tagged child would refuse this stamp (its admission requires the prepared source on dev). Nothing was written. Pin a dev commit that includes #16566."
             exit 1
           fi
@@ -3477,6 +3488,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -3493,6 +3506,26 @@ jobs:
             echo "::error::promote_version cannot run with dry_run=true; nothing was moved."
             exit 1
           fi
+
+      # promote-finish fast-forwards master to the promoted tag. A beta may be cut while a stable release's stamp is on
+      # master but not yet on dev (#16666), so its tag need not contain master; refuse here, before npm, the installer
+      # channel or the Latest badge move, instead of failing at the push after the badge was set.
+      - name: Refuse a promotion that cannot fast-forward master
+        id: master-ff
+        env:
+          VERSION: ${{ inputs.promote_version }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin "+refs/heads/master:refs/remotes/origin/master"
+          if ! tag="$(git rev-parse --verify --quiet "refs/tags/v${VERSION}^{commit}")"; then
+            echo "::error::Tag v${VERSION} does not exist; nothing was moved."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor refs/remotes/origin/master "$tag"; then
+            echo "::error::v${VERSION} (${tag}) does not contain origin/master, so its promotion could not fast-forward the master mirror. Nothing was moved: npm latest, the installer channel and the Latest badge are unchanged. Land the pending stable release-state PR, then cut a new beta from a dev commit that contains it."
+            exit 1
+          fi
+          echo "v${VERSION} contains origin/master; promotion can fast-forward the mirror."
 
       - name: Move latest to the beta and read it back
         id: move
