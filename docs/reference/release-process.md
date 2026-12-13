@@ -20,7 +20,7 @@ For the `omo-ai` package (OmO Native), see the [omo-ai publishing runbook](./omo
 
 ## Releasing a green commit
 
-Every omo release is pinned: `source_sha` is required (only `lazycodex_only` and the emergency route take none).
+Every release is pinned: `source_sha` is required, LazyCodex-only releases included (they publish the pin itself, unstamped); only the emergency route takes none. The pin is proven by a completed full `ci.yml` run at that exact commit, which `pin-ci` dispatches; no release proves its platforms through another commit's dev push run (#16412).
 
 ```bash
 gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=patch
