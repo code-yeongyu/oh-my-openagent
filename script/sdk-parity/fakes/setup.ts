@@ -7,6 +7,7 @@ import { assembleOmoSdk } from "../../../packages/omo-senpi/src/components/omo-s
 import type { RemoteThreadSurface } from "../../../packages/omo-senpi/src/components/thread/remote/ports"
 import type { OmoSdkOptions, OmoSdkPorts } from "../../../packages/omo-senpi/src/components/omo-sdk/options"
 import type { CoreLoaders } from "../../../packages/omo-senpi/src/components/omo-sdk/root/members"
+import type { ThreadHost } from "../../../packages/omo-senpi/src/components/thread/tools/ports"
 import type { ScenarioRun, ScenarioSetup } from "../conformance-run"
 import type { TableScenario } from "../expectation"
 import { loadScenarioTable } from "../scenario-table"
@@ -40,6 +41,8 @@ export type SetupOptions = {
   /** The engine was launched by the desktop app: a fact of the fixture the table states no `given` for yet. */
   readonly desktopLaunch?: boolean
   readonly cores?: (fakes: ScenarioFakes) => CoreLoaders
+  /** A control's change to what reaches the host fake (#14939: an adapter that drops the effect id). */
+  readonly wrapHost?: (host: ThreadHost) => ThreadHost
 }
 
 const FIXED_NOW = 1_764_000_000_000
@@ -151,13 +154,15 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     ...(scenario.root as Partial<OmoSdkOptions> | undefined),
     ports: {
       ...accountPorts(recorder, { desktopLaunch: options.desktopLaunch === true, clock: deviceService.clock }),
-      host: hostPort(recorder, {
-        agentDir,
-        cwd: home,
-        elsewhere,
-        advance: (ms) => deviceService.clock.advance(ms),
-        store,
-      }),
+      host: (options.wrapHost ?? ((host: ThreadHost) => host))(
+        hostPort(recorder, {
+          agentDir,
+          cwd: home,
+          elsewhere,
+          advance: (ms) => deviceService.clock.advance(ms),
+          store,
+        }),
+      ),
       store,
       remote: withMode(remoteSurface, recorder.given("session")["mode"]),
       ...callerOf(recorder.given("session")["reply_to"]),

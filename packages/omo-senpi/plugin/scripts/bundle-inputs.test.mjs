@@ -238,6 +238,26 @@ describe("under an install lifecycle", () => {
   }
 })
 
+describe("on Windows", () => {
+  test("refuses to trace, while Linux and macOS outside an install lifecycle may", () => {
+    expect(bundleInputs.traceRefusal({ lifecycle: undefined, platform: "win32" })).toEqual(expect.any(String))
+    expect(bundleInputs.traceRefusal({ lifecycle: undefined, platform: "linux" })).toBeUndefined()
+    expect(bundleInputs.traceRefusal({ lifecycle: undefined, platform: "darwin" })).toBeUndefined()
+  })
+})
+
+// The backstop for a recipe step that never returns (#11100): the trace fails naming the step instead of holding the
+// caller until its job timeout.
+describe("a recipe step that never finishes", () => {
+  test("fails the trace naming the step once the step bound passes", () => {
+    const stalled = { name: "stalled step", command: "node", args: ["-e", "setInterval(() => {}, 1_000)"] }
+
+    expect(() => bundleInputs.traceBundleInputs({ recipe: [stalled], stepTimeoutMs: 500 })).toThrow(
+      "bundle-inputs: recipe step 'stalled step' did not finish within 500ms",
+    )
+  })
+})
+
 // A caller's environment (build:omo-native sets OMO_SENPI_PLUGIN_OUTPUT=<buildRoot>/plugin) or a developer shell must
 // not steer the traced generators at a staged copy outside the repo: those reads would drop out of the map.
 describe("the recipe environment", () => {

@@ -1,10 +1,8 @@
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { LspClientConnection } from "./connection.js"
-import type { LspClientTimeoutOptions } from "./transport.js"
+import { LspClientDiagnostics, type LspClientOptions } from "./client-diagnostics.js"
 import type {
-  Diagnostic,
   DocumentSymbol,
   FormattingOptions,
   Location,
@@ -17,52 +15,18 @@ import type {
   TextEdit,
   WorkspaceEdit,
 } from "./types.js"
-import { LspRequestTimeoutError } from "./errors.js"
-import { WorkspaceDocumentState } from "./workspace-document-state.js"
-import type { TimerProvider } from "./timer-provider.js"
 import type { LspRenameResult, WorkspaceEditCommitIo } from "./workspace-edit-types.js"
 import { WorkspaceMutationController } from "./workspace-mutation-controller.js"
 
-const DIAGNOSTICS_FRESHNESS_TIMEOUT_MS = 3_000
-const VERSIONLESS_PUBLISH_QUIESCENCE_MS = 250
+export type { LspClientOptions, LspDiagnosticsResult } from "./client-diagnostics.js"
 
-export interface LspDiagnosticsResult {
-  readonly items: Diagnostic[]
-  readonly transientError?: {
-    readonly kind: "freshness_timeout"
-    readonly message: string
-  }
-}
-
-export interface LspClientOptions extends LspClientTimeoutOptions {
-  readonly diagnosticsFreshnessTimeoutMs?: number
-  readonly versionlessPublishQuiescenceMs?: number
-  readonly timerProvider?: TimerProvider
-}
-
-export class LspClient extends LspClientConnection {
-  private readonly diagnosticPullErrors: Error[] = []
-  private readonly documents: WorkspaceDocumentState
+export class LspClient extends LspClientDiagnostics {
   private readonly workspaceMutations: WorkspaceMutationController
-  private readonly diagnosticsFreshnessTimeoutMs: number
 
   constructor(root: string, server: ResolvedServer, options: LspClientOptions = {}) {
     super(root, server, options)
-    this.diagnosticsFreshnessTimeoutMs = options.diagnosticsFreshnessTimeoutMs ?? DIAGNOSTICS_FRESHNESS_TIMEOUT_MS
-    this.documents = new WorkspaceDocumentState(
-      (method, params) => this.sendNotification(method, params),
-      (uri) => this.diagnosticsStore.delete(uri),
-      {
-        timerProvider: this.timerProvider,
-        versionlessPublishQuiescenceMs: options.versionlessPublishQuiescenceMs ?? VERSIONLESS_PUBLISH_QUIESCENCE_MS,
-      },
-    )
     this.workspaceMutations = new WorkspaceMutationController(root, this.documents)
     this.setWorkspaceApplyEditHandler((params) => this.workspaceMutations.handleApplyEdit(params))
-  }
-
-  getDiagnosticPullErrors(): readonly Error[] {
-    return this.diagnosticPullErrors
   }
 
   async openFile(filePath: string): Promise<void> {
@@ -74,21 +38,8 @@ export class LspClient extends LspClientConnection {
     return this.documents.getVersion(this.resolveWorkspacePath(filePath))
   }
 
-  override getStoredDiagnostics(uri: string): Diagnostic[] {
-    return [...this.documents.getStoredDiagnostics(uri)]
-  }
-
   setWorkspaceEditIo(io: Partial<WorkspaceEditCommitIo>): void {
     this.workspaceMutations.setIo(io)
-  }
-
-  protected override handlePublishDiagnostics(params: {
-    readonly uri: string
-    readonly diagnostics: readonly Diagnostic[]
-    readonly version?: number
-  }): void {
-    super.handlePublishDiagnostics(params)
-    this.documents.recordPublishedDiagnostics(params)
   }
 
   async definition(
@@ -169,124 +120,6 @@ export class LspClient extends LspClientConnection {
     return this.sendRequest<SymbolInfo[]>("workspace/symbol", { query }, options)
   }
 
-  private isUnsupportedDiagnosticPullError(error: unknown): boolean {
-    if (!(error instanceof Error)) return false
-    const code = "code" in error && typeof error.code === "number" ? error.code : undefined
-    if (code === -32601) return true
-    return /unsupported|not supported|method not found|unknown request/i.test(error.message)
-  }
-
-  private freshnessTimeout(absPath: string): LspDiagnosticsResult {
-    return {
-      items: [],
-      transientError: {
-        kind: "freshness_timeout",
-        message: `Timed out waiting for fresh diagnostics for ${absPath} within ${this.diagnosticsFreshnessTimeoutMs}ms.`,
-      },
-    }
-  }
-
-  private parseDiagnosticPullReport(value: { items?: Diagnostic[]; kind?: string; resultId?: string }):
-    | {
-        readonly type: "full"
-        readonly diagnostics: readonly Diagnostic[]
-        readonly resultId?: string
-      }
-    | {
-        readonly type: "unchanged"
-        readonly resultId?: string
-      } {
-    if (value.kind === "unchanged") {
-      return {
-        type: "unchanged",
-        ...(value.resultId === undefined ? {} : { resultId: value.resultId }),
-      }
-    }
-    return {
-      type: "full",
-      diagnostics: value.items ?? [],
-      ...(value.resultId === undefined ? {} : { resultId: value.resultId }),
-    }
-  }
-
-  async diagnostics(filePath: string, signal?: AbortSignal): Promise<LspDiagnosticsResult> {
-    signal?.throwIfAborted()
-    const absPath = this.resolveWorkspacePath(filePath)
-    const uri = pathToFileURL(absPath).href
-    await this.openFile(absPath)
-    const deadlineAt = this.timerProvider.now() + this.diagnosticsFreshnessTimeoutMs
-
-    for (;;) {
-      signal?.throwIfAborted()
-      const snapshot = this.documents.captureDiagnosticSnapshot(absPath)
-      if (!snapshot) return this.freshnessTimeout(absPath)
-      const push = this.documents.resolvePushDiagnostics(snapshot)
-      if (push.status === "ready") return { items: [...push.diagnostics] }
-
-      let pushFallbackOnly = !this.isDiagnosticPullSupported()
-      if (!pushFallbackOnly) {
-        const cached = this.documents.getPullCache(snapshot)
-        try {
-          const remainingMs = deadlineAt - this.timerProvider.now()
-          if (remainingMs <= 0) return this.freshnessTimeout(absPath)
-          const result = await this.sendRequest<{ items?: Diagnostic[]; kind?: string; resultId?: string }>(
-            "textDocument/diagnostic",
-            {
-              textDocument: { uri },
-              ...(cached?.resultId === undefined ? {} : { previousResultId: cached.resultId }),
-            },
-            { timeoutMs: remainingMs, ...(signal === undefined ? {} : { signal }) },
-          )
-          if (!this.documents.isCurrentSnapshot(snapshot)) continue
-          const report = this.parseDiagnosticPullReport(result)
-          if (report.type === "full") {
-            this.documents.recordPullDiagnostics(snapshot, {
-              kind: "full",
-              diagnostics: report.diagnostics,
-              ...(report.resultId === undefined ? {} : { resultId: report.resultId }),
-            })
-            return { items: [...report.diagnostics] }
-          }
-          if (cached !== null && cached.documentVersion === snapshot.version && cached.resultId === report.resultId) {
-            return { items: [...cached.diagnostics] }
-          }
-        } catch (error) {
-          if (this.isUnsupportedDiagnosticPullError(error)) {
-            this.setDiagnosticPullSupported(false)
-            // A publish may have landed while the pull was in flight. Re-capture the
-            // snapshot and re-resolve push state instead of deciding on the stale ones.
-            continue
-          } else if (error instanceof LspRequestTimeoutError) {
-            pushFallbackOnly = true
-          } else {
-            this.diagnosticPullErrors.push(error instanceof Error ? error : new Error(String(error)))
-            throw error
-          }
-        }
-      }
-
-      if (!pushFallbackOnly) continue
-
-      const remainingMs = deadlineAt - this.timerProvider.now()
-      if (remainingMs <= 0) {
-        // A server that never advertised pull diagnostics (or rejected the pull
-        // method) and has never published for this document stays silent for a
-        // clean file (e.g. Marksman, #6131). Resolve with the version-current
-        // pull cache or explicit empty instead of a freshness timeout; a stale
-        // pull cache from an older document version is never returned. Servers
-        // that have published before keep timing out via publishGeneration > 0,
-        // and a hung advertised pull keeps timing out because pull stays supported.
-        if (!this.isDiagnosticPullSupported() && snapshot.publishGeneration === 0) {
-          const cached = this.documents.getPullCache(snapshot)
-          return { items: cached === null ? [] : [...cached.diagnostics] }
-        }
-        return this.freshnessTimeout(absPath)
-      }
-      const waitMs = push.status === "wait" ? Math.min(push.waitMs, remainingMs) : remainingMs
-      await waitForDiagnosticsActivity(this.documents.waitForDiagnosticsActivity(snapshot, waitMs), signal)
-    }
-  }
-
   async prepareRename(
     filePath: string,
     line: number,
@@ -344,28 +177,6 @@ export class LspClient extends LspClientConnection {
   }
 }
 
-function waitForDiagnosticsActivity(wait: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
-  if (!signal) return wait
-  if (signal.aborted) return Promise.reject(abortError(signal))
-  return new Promise((resolve, reject) => {
-    const onAbort = (): void => {
-      signal.removeEventListener("abort", onAbort)
-      reject(abortError(signal))
-    }
-    signal.addEventListener("abort", onAbort, { once: true })
-    wait.then(
-      () => {
-        signal.removeEventListener("abort", onAbort)
-        resolve()
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      },
-    )
-  })
-}
-
 function createPreCommitAbortSignal(
   source: AbortSignal | undefined,
   isBeforeCommit: () => boolean,
@@ -387,12 +198,4 @@ function preCommitAbortReason(source: AbortSignal): Error {
   const reason = source.reason
   if (reason instanceof Error && reason.name !== "AbortError") return reason
   return new Error("LSP request cancelled before workspace edit commit")
-}
-
-function abortError(signal: AbortSignal): Error {
-  const reason = signal.reason
-  if (reason instanceof Error) return reason
-  const error = new Error(typeof reason === "string" ? reason : "operation cancelled")
-  error.name = "AbortError"
-  return error
 }

@@ -81,6 +81,7 @@ export const CODE_NAMESPACES: { readonly [Code in keyof typeof OMO_CODE_REGISTRY
     "worktrees",
   ],
   not_online_before_deadline: ["devices"],
+  not_applied: THREADS_ONLY,
   not_resumable: THREADS_ONLY,
   target_retired: THREADS_ONLY,
   not_steerable: THREADS_ONLY,

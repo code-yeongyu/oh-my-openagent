@@ -1,7 +1,18 @@
 #!/usr/bin/env node
 // allow: SIZE_OK - this live driver keeps its before/run/after isolation evidence lifecycle in one auditable flow.
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -72,6 +83,25 @@ export function seedSandbox({ cwd, agentDir, xdgConfigHome, xdgDataHome, xdgCach
   }
   writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`)
   writeFileSync(join(agentDir, "trust.json"), `${JSON.stringify({ [canonicalCwd]: true }, null, 2)}\n`)
+}
+
+// Process-mode task children run as sessions of the task daemon, and the daemon loads extensions from
+// its launch spec ONLY (never the parent's `-e`). So a driver whose children need a mock provider gives
+// the sandbox its own copy of the plugin, lists the provider in that copy's daemon launch spec, and points
+// the sandbox settings at the copy. The repo's plugin and any real install stay untouched.
+export function seedDaemonMockProvider(sandbox, providerEntry, providerName) {
+  const sandboxPlugin = join(sandbox.root, "plugin")
+  cpSync(pluginRoot, sandboxPlugin, { recursive: true })
+  copyFileSync(providerEntry, join(sandboxPlugin, providerName))
+  const specPath = join(sandboxPlugin, "daemon-launch-spec.json")
+  const spec = JSON.parse(readFileSync(specPath, "utf8"))
+  spec.core.extensions.push(`./${providerName}`)
+  writeFileSync(specPath, `${JSON.stringify(spec, null, 2)}\n`)
+  chmodSync(specPath, 0o600)
+  const settingsPath = join(sandbox.agentDir, "settings.json")
+  const settings = JSON.parse(readFileSync(settingsPath, "utf8"))
+  writeFileSync(settingsPath, `${JSON.stringify({ ...settings, packages: [sandboxPlugin] }, null, 2)}\n`)
+  return sandboxPlugin
 }
 
 export function resolveCommentCheckerBin() {

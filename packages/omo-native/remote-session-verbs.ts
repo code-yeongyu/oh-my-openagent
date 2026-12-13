@@ -65,7 +65,7 @@ export async function runSession(
       const set = await sessions.setModel(thread, args.model)
       return set.kind === "error"
         ? answer.refuse(set, label)
-        : answer.ok({ thread, ...set.value }, modelLines(label, set.value.model))
+        : answer.ok({ thread, ...set.value }, modelLines(label, set.value))
     }
     case "interrupt": {
       const interrupted = await sessions.interrupt(thread)

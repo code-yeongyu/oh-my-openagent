@@ -62,7 +62,11 @@ export function createRuntimeFallbackSettings(
         : {}),
     },
   }
-  return manager.fromStorage(new SnapshotSettingsStorage(childGlobal, project))
+  // The child holds the caller's decision, never the engine's default: a manager given none is trusted on older senpi
+  // and untrusted since senpi#8334, and either default would be wrong for one side (project MCP, hooks, packages).
+  return manager.fromStorage(new SnapshotSettingsStorage(childGlobal, project), {
+    projectTrusted: caller.projectTrusted,
+  })
 }
 
 // A project layer merges over global, so a child-owned key left there would beat the child's value.

@@ -82,17 +82,18 @@ describe("omo-senpi package shape", () => {
     expect(Object.keys(exportsMap).toSorted()).toEqual([
       ".",
       "./agent-home",
+      "./config-resolution",
       "./extension",
       "./install",
       "./onboarding/session-history",
     ])
     expect(scripts).toMatchObject({
-      typecheck: "tsgo --noEmit -p tsconfig.json",
+      typecheck: "bun check --no-script --all -p tsconfig.json",
       test: "bun test src/**/*.test.ts",
     })
-    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.12.5")
+    expect(peerDependencies["@code-yeongyu/senpi"]).toBe("2026.12.12")
     expect(peerDependenciesMeta["@code-yeongyu/senpi"]).toMatchObject({ optional: true })
-    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.12.5")
+    expect(devDependencies["@code-yeongyu/senpi"]).toBe("2026.12.12")
     expect(dependencies).toMatchObject({
       "@oh-my-opencode/utils": "workspace:*",
       "@oh-my-opencode/comment-checker-core": "workspace:*",

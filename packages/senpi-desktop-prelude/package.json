@@ -13,7 +13,7 @@
 	"types": "./src/index.ts",
 	"scripts": {
 		"generate": "node scripts/generate-assets.ts",
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},
 	"devDependencies": {

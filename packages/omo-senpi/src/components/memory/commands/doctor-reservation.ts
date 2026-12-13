@@ -1,8 +1,8 @@
 // /doctor ghost active-reservation check: surfaces a wedged `active.lock` whose launcher is
 // gone (the post-#7095 repair state reconcile now reclaims automatically at session start).
 
+import { launcherHostOwnership } from "@oh-my-opencode/memory-core"
 import { existsSync, readFile } from "@oh-my-opencode/memory-core/fs"
-import { hostname } from "node:os"
 import { join } from "node:path"
 
 import type { DoctorCheck } from "./doctor-checks"
@@ -13,7 +13,10 @@ const GHOST_REMEDIATION =
 
 export async function checkGhostReservation(
   identityPaths: MemoryCommandIdentity["identityPaths"],
-  deps: { readonly isProcessAlive?: (pid: number) => boolean },
+  deps: {
+    readonly isProcessAlive?: (pid: number) => boolean
+    readonly machineId?: () => Promise<string | null>
+  },
 ): Promise<DoctorCheck> {
   const activePath = join(identityPaths.reflection, "active.lock")
   if (!existsSync(activePath)) return { name: "reservation", level: "ok", detail: "no active reservation" }
@@ -45,7 +48,17 @@ export async function checkGhostReservation(
   }
   if (Date.now() - reservedAtMs <= 60_000)
     return { name: "reservation", level: "ok", detail: `reservation ${runId} is recent` }
-  if (launcherHostname !== hostname())
+  const owner = await launcherHostOwnership(
+    { hostname: launcherHostname, machineId: record.launcherMachineId },
+    deps.machineId === undefined ? {} : { machineId: deps.machineId },
+  )
+  if (owner === "machine-unknown")
+    return {
+      name: "reservation",
+      level: "ok",
+      detail: `reservation ${runId} is owned by ${launcherHostname}, whose machine cannot be identified here`,
+    }
+  if (owner === "other-host")
     return { name: "reservation", level: "ok", detail: `reservation ${runId} is owned by ${launcherHostname}` }
   const alive = (deps.isProcessAlive ?? defaultIsProcessAlive)(launcherPid)
   if (alive)

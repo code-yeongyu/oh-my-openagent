@@ -102,7 +102,17 @@ export interface MemoryRpcBridgeDeps {
   readonly applyFacts?: MemoryFactsApplier
   /** The repository's sync status for the snapshot's `sync` field; absent omits the field. */
   readonly syncStatus?: SyncStatusReader
+  /** `omo.memory.reflections`' page reader; defaults to the completion-record walk. */
+  readonly readReflections?: typeof readMemoryReflections
+  /** How long a reflections read may take before it answers `unavailable`; defaults to MEMORY_REFLECTIONS_DEADLINE_MS. */
+  readonly reflectionsDeadlineMs?: number
 }
+
+/**
+ * An optional read must not hold a client: a cold engine walks every completion record, so a read still running at this
+ * deadline answers `unavailable` and the client may ask again (#12829).
+ */
+export const MEMORY_REFLECTIONS_DEADLINE_MS = 3_000
 
 export interface MemoryRpcBridge {
   /** Binds the bridge to a session; a later attach replaces the binding and clears the dedupe. */
@@ -197,19 +207,37 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
   }
 
   registerStatusHandler(pi, buildSnapshot)
-  pi.rpc?.handle?.(MEMORY_REFLECTIONS_RPC_METHOD, async (request) => {
-    const boundSession = sessionId
-    const generation = bindingGeneration
-    const context = boundSession === undefined ? undefined : deps.resolveContext(boundSession)
-    if (disposed || boundSession === undefined || context === undefined) {
-      return { kind: "unavailable", reason: "No bound memory session." }
-    }
-    const page = await readMemoryReflections(context, boundSession, request)
-    if (disposed || generation !== bindingGeneration || context !== deps.resolveContext(boundSession)) {
-      return { kind: "unavailable", reason: "Memory session binding changed." }
-    }
-    return page
-  })
+  const readReflections = deps.readReflections ?? readMemoryReflections
+  const reflectionsDeadlineMs = deps.reflectionsDeadlineMs ?? MEMORY_REFLECTIONS_DEADLINE_MS
+  // A side-effect-free read of the bound session's state: `observe: "session"` lets `read_extension_state` reach it in
+  // the short observe class instead of an unbounded extension request (#12829).
+  pi.rpc?.handle?.(
+    MEMORY_REFLECTIONS_RPC_METHOD,
+    async (request) => {
+      const boundSession = sessionId
+      const generation = bindingGeneration
+      const context = boundSession === undefined ? undefined : deps.resolveContext(boundSession)
+      if (disposed || boundSession === undefined || context === undefined) {
+        return { kind: "unavailable", reason: "No bound memory session." }
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const deadline = new Promise<MemoryRpcUnavailable>((resolve) => {
+        timer = setTimeout(
+          () => resolve({ kind: "unavailable", reason: "Memory reflections are not ready yet." }),
+          reflectionsDeadlineMs,
+        )
+        timer.unref?.()
+      })
+      const page = await Promise.race([readReflections(context, boundSession, request), deadline]).finally(() =>
+        clearTimeout(timer),
+      )
+      if (disposed || generation !== bindingGeneration || context !== deps.resolveContext(boundSession)) {
+        return { kind: "unavailable", reason: "Memory session binding changed." }
+      }
+      return page
+    },
+    { observe: "session" },
+  )
 
   const applyFacts = deps.applyFacts
   if (applyFacts !== undefined) {

@@ -474,8 +474,8 @@
     "packages/omo-opencode/src/shared/posthog.ts": ["__setOsProviderForTesting", "createPluginPostHog"],
     // pre-existing at origin dev 4686e425b5: unused export(s) shellSingleQuote
     "packages/omo-opencode/src/shared/shell-env.ts": ["shellSingleQuote"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isServerRunning, markServerRunningInProcess, getPaneDimensions, sweepTmuxSessionsWith, buildTmuxAttachCommand, buildTmuxPlaceholderCommand
-    "packages/omo-opencode/src/shared/tmux/tmux-utils.ts": ["isServerRunning", "markServerRunningInProcess", "getPaneDimensions", "sweepTmuxSessionsWith", "buildTmuxAttachCommand", "buildTmuxPlaceholderCommand"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isServerRunning, markServerRunningInProcess, getPaneDimensions, sweepTmuxSessionsWith
+    "packages/omo-opencode/src/shared/tmux/tmux-utils.ts": ["isServerRunning", "markServerRunningInProcess", "getPaneDimensions", "sweepTmuxSessionsWith"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig, buildSystemContent, buildTaskPrompt
     "packages/omo-opencode/src/tools/delegate-task/index.ts": ["resolveCategoryConfig", "buildSystemContent", "buildTaskPrompt"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig

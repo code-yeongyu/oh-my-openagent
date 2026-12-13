@@ -27,7 +27,8 @@ const REASONS = {
   code_signature: 1,
   register_failed: 1,
   suppress_failed: 1,
-} satisfies Record<AcquireRefusal | "register_failed" | "suppress_failed", 1>
+  newer_installed: 1,
+} satisfies Record<AcquireRefusal | "register_failed" | "suppress_failed" | "newer_installed", 1>
 
 /** A release refusal, one of install-service's outcome reasons, or `other` for any reason outside that closed set. */
 export type SetupFailureReason = keyof typeof REASONS | "other"
@@ -47,6 +48,7 @@ export type SetupFailureCode =
   | "not_published"
   | "account_unavailable"
   | "update_required"
+  | "newer_installed"
   | "internal_error"
   | "unknown"
 
@@ -68,6 +70,11 @@ const FAILURES: Readonly<Record<SetupFailureCode, { readonly message: string; re
   update_required: {
     message: "This omo is too old for the OmO device service release.",
     next: `Update omo, then ${ENABLE}`,
+  },
+  newer_installed: {
+    message:
+      "A newer OmO device service than the one this omo pins is already installed on this device; it was left in place.",
+    next: "Update omo, then run omo remote enable.",
   },
   internal_error: { message: "The setup stopped on an unexpected error.", next: ENABLE },
   unknown: { message: "The setup failed for a reason this omo does not recognize.", next: ENABLE },

@@ -67,6 +67,7 @@ const REMOTE: SurfaceExits = {
       "model_not_found",
       "name_conflict",
       "not_a_machine_device",
+      "not_applied",
       "not_creator",
       "not_editable_here",
       "not_found",

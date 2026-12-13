@@ -1,8 +1,31 @@
 import { exitOf, INSTALL_UPDATE_EXITS, readInstalledVersion, update } from "./install-calls.js"
+import { classifyAllowScriptsNotice, parseAllowScriptsNotice } from "./npm-install-scripts.js"
 import { isPrintOnlyUpdate, updateUsageAnswer } from "./update-args.js"
 import { versionedUpdateLines } from "./versioned-install.js"
 
-export { isPrintOnlyUpdate, readInstalledVersion }
+export { classifyAllowScriptsNotice, isPrintOnlyUpdate, parseAllowScriptsNotice, readInstalledVersion }
+
+/** Guidance lines; empty when the log named no package, so a notice header alone prints nothing. */
+export function formatAllowScriptsGuidance(update, notice) {
+  const { blocked, known, other } = classifyAllowScriptsNotice(notice)
+  if (known.length + other.length === 0) return []
+  const spec = update.argv[update.argv.length - 1]
+  const lines = []
+  if (known.length > 0) {
+    lines.push(
+      blocked
+        ? `omo: npm blocked the install scripts of ${known.join(", ")}; omo works without them`
+        : `omo: npm ran the install scripts of ${known.join(", ")}; omo does not need them, so the notice is informational`,
+    )
+  }
+  if (other.length > 0) {
+    lines.push(
+      `omo: npm ${blocked ? "blocked" : "ran"} the install scripts of ${other.join(", ")}; omo has not reviewed them`,
+    )
+  }
+  lines.push(`omo: if npm suggested a command without a package name, ignore it; to reinstall use: npm i -g ${spec}`)
+  return lines
+}
 
 export function formatUpdateCommand(update) {
   return `omo is updated via ${update.manager}: ${update.command}`
@@ -89,7 +112,9 @@ function renderProgress(event, log, error) {
       `omo: could not confirm the ${event.channel} omo-ai version from the npm registry; installing the unpinned ${event.spec}`,
     )
   } else if (event.kind === "installing") log(formatUpdateCommand(event))
-  else if (event.kind === "retrying") {
+  else if (event.kind === "install_scripts") {
+    for (const line of formatAllowScriptsGuidance({ argv: event.argv }, event.notice)) log(line)
+  } else if (event.kind === "retrying") {
     log(
       `omo: ${event.file ?? "a package file"} is held by another process; retrying in ${event.delay_ms / 1000}s (attempt ${event.attempt} of ${event.attempts})`,
     )

@@ -52,6 +52,7 @@ async function run(args: readonly string[], world: World = personWorld()) {
         install: async () => ({ kind: "installed", serviceRestarted: false }),
         uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
         status: async () => undefined,
+        retireLegacyAgent: async () => ({ kind: "absent" as const }),
       },
       linkDevice: async () => "linked",
       optOut: { read: () => false, record: () => {}, clear: () => {} },

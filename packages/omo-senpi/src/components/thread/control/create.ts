@@ -14,6 +14,7 @@ import type {
   ThreadToolResult,
 } from "../contracts"
 import { gatewaySchemaRefusal, threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { refusal as refusalText } from "../refusal-texts"
 import type { DeliveryTarget } from "../gateway/transport"
 import { checkInitialSkills } from "../initial-skills"
 import { createdDeviceRow } from "../remote/address-book"
@@ -28,6 +29,7 @@ import { resolve } from "../address/lazy"
 import {
   addressBook,
   failure,
+  failureResult,
   noteCause,
   sendAddressBook,
   sendBookFor,
@@ -137,11 +139,8 @@ export async function createThread(
     const skills =
       value.skills === undefined || value.skills.length === 0 ? undefined : checkInitialSkills(value.skills)
     if (skills?.kind === "invalid")
-      return failure(
-        "invalid_arguments",
-        `Not a skill name: ${skills.names.join(", ")}. Pass the names of installed skills, never a path or text.`,
-        "Pass skill names as listed by the skill index.",
-        { invalid: skills.names },
+      return failureResult(
+        refusalText("control.create_skill_names", { names: skills.names.join(", ") }, { invalid: skills.names }),
       )
     const loaded = skills?.kind === "ok" ? skills.names : undefined
     const entries = toThreadAddressEntries(addressBook(options, current))
@@ -437,12 +436,12 @@ async function promptThatRan(
 ): Promise<ThreadCreatePrompt | { readonly not_started: ThreadToolFailure }> {
   if ("error" in prompt) return prompt
   const { delivery } = prompt
-  if (delivery.kind === "started" || delivery.kind === "steered") return prompt
+  if (delivery.kind === "new_turn" || delivery.kind === "steer") return prompt
   const local = thread.device === undefined
   // #14648: a session this create opened here is live in the host that opened it, so a wake adds nothing while that host
   // has not registered it with the gateway: the prompt is waited for as any other not yet admitted, never stored as runnable.
   if (
-    delivery.kind === "queued" &&
+    delivery.kind === "follow_up" &&
     delivery.waiting_on?.kind === "wake" &&
     !(local && unregistered !== undefined && (await unregistered.check()))
   )
@@ -450,13 +449,13 @@ async function promptThatRan(
       ...prompt,
       next_action: `The prompt is stored${local ? "" : ` on device ${thread.device}`} and runs when ${thread.thread_id} wakes: do not send it again. Check it with thread_read (tool.thread_read({ thread }) in an eval cell).`,
     }
-  if (!local && delivery.kind === "queued") return behindCap(prompt, thread)
+  if (!local && delivery.kind === "follow_up") return behindCap(prompt, thread)
   const admittedAs = (waited: PromptStart | undefined): ThreadCreatePrompt | undefined => {
     if (waited?.kind === "started") return { ...prompt, delivery: waited.delivery }
     if (waited?.kind !== "queued") return undefined
-    const position = delivery.kind === "queued" ? delivery.queue_position : 1
+    const position = delivery.kind === "follow_up" ? delivery.queue_position : 1
     const waiting = waited.waiting_on === undefined ? {} : { waiting_on: waited.waiting_on }
-    return behindCap({ ...prompt, delivery: { kind: "queued", queue_position: position, ...waiting } }, thread)
+    return behindCap({ ...prompt, delivery: { kind: "follow_up", queue_position: position, ...waiting } }, thread)
   }
   let waited =
     local && prompt.delivery_id !== undefined ? await context.awaitPromptStart(prompt.delivery_id) : undefined
@@ -477,13 +476,17 @@ async function promptThatRan(
     if (late !== undefined) return late
   }
   const state = waited?.kind === "not_started" ? waited.state : delivery.kind
-  const waitingOn = delivery.kind === "queued" ? delivery.waiting_on : undefined
+  const waitingOn = delivery.kind === "follow_up" ? delivery.waiting_on : undefined
   const where = local ? "" : ` on device ${thread.device}`
   return {
-    not_started: threadToolFailure(
-      "prompt_not_started",
-      `Thread ${thread.thread_id} was created${where}, but its first prompt did not start a turn (its delivery is ${state}${waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`}).`,
-      `The thread exists: read it with thread_read (tool.thread_read({ thread }) in an eval cell) to see whether the prompt ran, then send the prompt again with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell) if it did not. Do not create the thread again.`,
+    not_started: refusalText(
+      "control.create_prompt_not_started",
+      {
+        thread: thread.thread_id,
+        where,
+        state,
+        waiting: waitingOn === undefined ? "" : `, waiting on its ${waitingOn.kind}`,
+      },
       {
         thread: thread.thread_id,
         ...(thread.device === undefined ? {} : { device: thread.device }),
@@ -534,7 +537,7 @@ async function refuseUnregistered(
     return undefined
   const failures: string[] = []
   const located = await locateControl(options, await context.view(), thread.thread_id, true, context.callerId)
-  let ended = located.kind === "not_live"
+  let ended = located.kind === "ended"
   if (located.kind === "error")
     failures.push(`locating it failed: ${located.result.kind === "error" ? located.result.error.code : "unknown"}`)
   if (located.kind === "control") {
@@ -626,7 +629,7 @@ function sessionFilesOf(options: ThreadToolSurfaceOptions, durableId: string): s
  * and a resend would deliver it twice: the answer says so.
  */
 function behindCap(prompt: ThreadCreatePrompt, thread: HostedThread): ThreadCreatePrompt {
-  if ("error" in prompt || prompt.delivery.kind !== "queued") return prompt
+  if ("error" in prompt || prompt.delivery.kind !== "follow_up") return prompt
   const wait = prompt.delivery.waiting_on
   if (wait?.kind !== "engine_turn_cap") return prompt
   return {
@@ -671,20 +674,20 @@ async function firstPrompt(
     return {
       error:
         refusal === undefined
-          ? threadToolFailure(
-              "internal_error",
-              `The thread was created, but its first prompt was not delivered: ${message}.`,
-              `Send it with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell); read the thread first if the prompt may have arrived.`,
+          ? refusalText(
+              "control.create_prompt_undelivered",
+              { thread: thread.thread_id, error: message },
               { thread: thread.thread_id },
             )
-          : threadToolFailure(
-              refusal.code,
-              `The thread was created, but its first prompt was not delivered: this omo build reads gateway schema ${
-                (error as { readonly details?: { readonly supported?: unknown } }).details?.supported
-              }, while this machine's gateway store is at schema ${
-                (error as { readonly details?: { readonly found?: unknown } }).details?.found
-              }: a newer omo build already upgraded it.`,
-              `Update omo with \`omo update\`, then send the prompt with thread_send to ${thread.thread_id} (tool.thread_send({ thread, message }) in an eval cell).`,
+          : refusalText(
+              "control.create_prompt_schema_too_new",
+              {
+                thread: thread.thread_id,
+                supported: String(
+                  (error as { readonly details?: { readonly supported?: unknown } }).details?.supported,
+                ),
+                found: String((error as { readonly details?: { readonly found?: unknown } }).details?.found),
+              },
               { ...refusal.details, thread: thread.thread_id },
             ),
     }
@@ -753,7 +756,7 @@ async function nameCreatedThread(
   )
   if (conflict.kind === "error") return { code: conflict.code }
   const located = await locateControl(options, await view(), threadId, true, callerId)
-  if (located.kind === "not_live") return { code: "not_resumable" }
+  if (located.kind === "ended") return { code: "not_resumable" }
   if (located.kind === "error")
     return { code: located.result.kind === "error" ? located.result.error.code : "host_unavailable" }
   try {

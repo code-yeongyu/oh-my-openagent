@@ -2,6 +2,7 @@ import { isGpt6AstraModel } from "@oh-my-opencode/model-core"
 import {
   ASTRA_DAG_VERIFICATION_DIRECTIVE,
   buildCompletionMessage,
+  type CompletionDetails,
   type ParentNotifier,
   type ParentNotifierMessage,
 } from "@oh-my-opencode/senpi-task"
@@ -27,6 +28,10 @@ export const TASK_COMPLETION_MESSAGE_TYPE = "senpi-task.completion"
  * - throws. Both paths keep `notified_epoch` from being persisted for a completion the parent never
  * saw, which is what lets the post-reload `session_start` reconcile redeliver it instead of skipping
  * the record forever.
+ *
+ * `onDelivered` is the success side of that same receipt: it runs once per completion the parent actually received
+ * (the injection's `onFlushed`, or a direct steer that returned), never at enqueue, so a side effect such as the cmux
+ * notice can never announce a completion that is later rolled back.
  */
 export function createParentNotifier(
   pi: SenpiExtensionAPI,
@@ -34,6 +39,7 @@ export function createParentNotifier(
   isStreaming?: () => boolean,
   onDeliveryFailed?: (taskIds: readonly string[], error: unknown) => void,
   getReceiverModel?: () => string | undefined,
+  onDelivered?: (detail: CompletionDetails) => void,
 ): ParentNotifier {
   return {
     enqueue(message: ParentNotifierMessage): void {
@@ -66,6 +72,7 @@ export function createParentNotifier(
             display: message.display,
             details: [detail],
             ...(detail.dag === undefined ? {} : { contextScoped: true }),
+            ...(onDelivered === undefined ? {} : { onFlushed: () => onDelivered(detail) }),
             onDeliveryFailed: (error) => onDeliveryFailed?.([detail.task_id], error),
           })
           if (accepted === false) throw new IdleInjectionRetiredError()
@@ -85,6 +92,7 @@ export function createParentNotifier(
         },
         { triggerTurn: true, deliverAs: "steer" },
       )
+      for (const detail of message.details) onDelivered?.(detail)
     },
   }
 }

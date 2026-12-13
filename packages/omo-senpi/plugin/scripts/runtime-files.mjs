@@ -222,7 +222,9 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    ceiling: 344_244,
+    // 344,289 with #14939's not_applied thread code (code registry, +59 on dev 344,230; measured, LEAD-approved)
+    // 344,307 with #15871's threads.retract call registration (code registry, +18 on 344,289; measured, LEAD-approved)
+    ceiling: 344_307,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -274,3 +276,33 @@ export const RUNTIME_IMPORT_MAP = "package.json"
 /** Every row's output under one plugin output root, by row name. */
 export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
   Object.fromEntries(table.map((row) => [row.name, join(root, ...row.output.split("/"))]))
+
+// The chunks the runtime files share (#15857): one bun --splitting build emits what two or more files use once, and each
+// file imports its chunks by a static relative import. A chunk is named for the bundler's content hash and the build
+// stamp, so a chunk of another build never has a name this build's files import. `ceiling` is the bytes of all chunks
+// together, `staticSet` the modules they keep. The list of a build's chunks is its stamp.json's `chunks`.
+export const SDK_RUNTIME_CHUNKS = {
+  name: "chunks",
+  // 742,115 measured at this change's build (bun 1.4.4): the 32 chunks of the split build of dev's seven files.
+  ceiling: 742_115,
+  staticSet: "omo-sdk-chunks-static-modules.json",
+}
+
+export const SDK_RUNTIME_CHUNK_FILE = /^chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+
+/** The stamp file beside the runtime files, relative to the plugin root. */
+export const SDK_RUNTIME_STAMP = join("runtime", "omo-sdk", "stamp.json")
+
+/**
+ * The chunk files a build's stamp.json lists, relative to the plugin root and joined with `pathJoin` (`path.win32.join`
+ * on Windows). A name that is not a chunk name is refused: the list names files beside the runtime files, never a path.
+ */
+export function sdkRuntimeChunkPaths(stampText, pathJoin = join) {
+  const { chunks } = JSON.parse(stampText)
+  if (!Array.isArray(chunks)) throw new Error("stamp.json lists no chunks")
+  return chunks.map((name) => {
+    if (typeof name !== "string" || !SDK_RUNTIME_CHUNK_FILE.test(name))
+      throw new Error(`stamp.json names ${String(name)}`)
+    return pathJoin("runtime", "omo-sdk", name)
+  })
+}

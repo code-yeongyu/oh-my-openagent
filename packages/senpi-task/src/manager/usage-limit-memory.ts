@@ -5,7 +5,7 @@ import { usageLimitScope } from "./credential-failure"
 export const LIMIT_MEMORY_DEFAULT_MS = 60 * 60_000
 /** How long the one same-provider probe rung may stay silent before its provider counts as spent. */
 export const LIMIT_PROBE_TIMEOUT_MS = 60_000
-/** Routing evidence from a silent or otherwise failed probe expires quickly, not at the original reset. */
+/** Routing evidence from a silent probe expires quickly, not at the original reset. */
 export const LIMIT_PROBE_FAILURE_MEMORY_MS = 30 * 60_000
 
 const RESETS_AT = /\bresets?\s+(?:at\s+)?(\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)/i
@@ -27,8 +27,9 @@ export type UsageLimitProbe = {
  * Usage-limit verdicts the task manager has already paid for, shared by every child it runs (#11383): a provider
  * whose account is spent and a model family whose own limit is spent, each until its stated reset (`Resets at
  * <ISO>`) or LIMIT_MEMORY_DEFAULT_MS. A later child skips them instead of re-probing the family or re-discovering
- * the account limit. `probe` marks a task whose ambiguous limit hopped onto a same-provider rung: ANY failure of
- * that rung (a limit, an error or the probe timeout) confirms the provider's account limit. A probe belongs to the run
+ * the account limit. `probe` marks a task whose ambiguous limit hopped onto a same-provider rung: a limit or the probe
+ * timeout on that rung confirms the provider's account limit, while a transient error with no limit signal (a 5xx, a
+ * dropped connection) proves nothing and is not remembered (#12454). A probe belongs to the run
  * it was begun for: when both the probe and the caller name a run epoch, every read, settle and end addresses only
  * that run's probe, so a late callback of an ended run never touches a newer one; a side that names no epoch addresses
  * the task's probe whatever its run. A probe is forgotten LIMIT_MEMORY_DEFAULT_MS after it began.
@@ -83,12 +84,10 @@ export function createUsageLimitMemory(now: () => number): UsageLimitMemory {
       const probe = probeOf(taskId, epoch)
       endProbe(taskId, epoch)
       const scope = usageLimitScope(message)
-      if (probe?.provider === provider) {
-        spent.set(provider, {
-          until: scope !== undefined && !probeTimedOut ? until(message) : now() + LIMIT_PROBE_FAILURE_MEMORY_MS,
-          message,
-        })
-      } else if (scope === "account") {
+      const probing = probe?.provider === provider
+      if (probing && probeTimedOut) {
+        spent.set(provider, { until: now() + LIMIT_PROBE_FAILURE_MEMORY_MS, message })
+      } else if (scope === "account" || (probing && scope !== undefined)) {
         spent.set(provider, { until: until(message), message })
       } else if (scope !== undefined) {
         spent.set(`${provider}/${modelFamily(modelId)}`, { until: until(message), message })

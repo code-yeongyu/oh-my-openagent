@@ -56,7 +56,7 @@ host, not a Bun-callable clone operation.
 
 Run focused files with `bun test packages/isolation-core/src/<name>.test.ts`.
 The package suite is `bun test packages/isolation-core`; typecheck uses
-`tsgo --noEmit -p packages/isolation-core/tsconfig.json`.
+`bun check --no-script --all -p packages/isolation-core/tsconfig.json`.
 Tests use fake native/CLI boundaries against actual directories, plus injected
 device/liveness probes. `started_at` is an ISO timestamp recorded after successful
 start; old `{ backend }` markers remain readable by the sweeper. ZFS markers also

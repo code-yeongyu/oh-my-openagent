@@ -44,6 +44,7 @@ export function canaryHost(fault: boolean): ThreadHost {
     socket: `/tmp/${CANARIES.socketSecret}.sock`,
     listSessions: fault ? reject : async () => [],
     listView: fault ? reject : async () => ({ sessions: [], hosts: [], disk: [] }),
+    capabilities: fault ? reject : async () => [],
     openSession: reject,
     getMessages: reject,
     getState: reject,

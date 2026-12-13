@@ -4,7 +4,13 @@ import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
 import { audited, custodyLog, custodyLogPath } from "./custody-log"
-import { FOREIGN_SCOPE_BREAK_AGE_MS, HOLDERLESS_BREAK_AGE_MS, type LockWait, withCustodyLock } from "./custody-lock"
+import {
+  FOREIGN_SCOPE_BREAK_AGE_MS,
+  HOLDERLESS_BREAK_AGE_MS,
+  type LockClock,
+  type LockWait,
+  withCustodyLock,
+} from "./custody-lock"
 import { ok } from "./outcome"
 import { processScope, processStart } from "./process-scope"
 
@@ -40,7 +46,23 @@ const self = async (): Promise<Holder> => ({
 })
 
 const wait = (patienceMs: number, capMs = patienceMs * 4): LockWait => ({ patienceMs, capMs })
-const held = (log: string, patienceMs: number) => withCustodyLock(log, async () => "held", wait(patienceMs))
+// A wait's patience counts the waiter's own retries, never the wall clock: on Windows every take and every holder check
+// reads a start identity, so a loaded runner can stall past a real-time patience while the lock still moves (#16414).
+const retries = (onRetry: (now: number) => void = () => undefined) => {
+  let now = 0
+  return {
+    now: () => now,
+    sleep: async (ms: number) => {
+      now += ms
+      onRetry(now)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    },
+    advance: (ms: number) => {
+      now += ms
+    },
+  } satisfies LockClock & { readonly advance: (ms: number) => void }
+}
+const held = (log: string, patienceMs: number) => withCustodyLock(log, async () => "held", wait(patienceMs), retries())
 
 describe("the custody log's lock", () => {
   test("#given a lock a live holder in this scope has, aged past every break age #then it is never broken", async () => {
@@ -121,6 +143,7 @@ describe("the custody log's lock", () => {
               return record
             },
             wait(2000, 10_000),
+            retries(),
           ),
         ),
       )
@@ -137,25 +160,28 @@ describe("the custody log's lock", () => {
   test("#given a holder that keeps changing for longer than the patience #then the waiter is not starved and gets the lock", async () => {
     const own = await self()
     const { log, lock } = lockAt(await temporaryHome(), own)
+    let now = 0
     let turn = 0
-    const moving = setInterval(() => writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn })), 60)
-    const release = setTimeout(() => {
-      clearInterval(moving)
-      rmSync(lock, { force: true })
-    }, 600)
-    try {
-      expect(await withCustodyLock(log, async () => "held", wait(200, 2000))).toBe("held")
-    } finally {
-      clearTimeout(release)
-      clearInterval(moving)
+    const clock = {
+      now: () => now,
+      sleep: async () => {
+        now += 60
+        if (now >= 600) {
+          rmSync(lock, { force: true })
+        } else {
+          writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn }))
+        }
+      },
     }
+    expect(await withCustodyLock(log, async () => "held", wait(200, 2000), clock)).toBe("held")
+    expect(now).toBeGreaterThanOrEqual(600)
   })
 
   test("#given the lock held by a live process #when a sign-out runs #then it writes no record and says the audit was unavailable", async () => {
     const home = await temporaryHome()
     const { log } = lockAt(home, await self())
     const answer = await audited(
-      custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(50) }),
+      custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(50), clock: retries() }),
       "account.signOut",
       async () => ok({ signedOut: true, revoked: true }),
     )
@@ -168,14 +194,18 @@ describe("the custody log's lock", () => {
   test("#given a holder that keeps changing for longer than the wait's cap #then the wait ends at the cap while the holder is still there", async () => {
     const own = await self()
     const { log, lock } = lockAt(await temporaryHome(), own)
+    let now = 0
     let turn = 0
-    const moving = setInterval(() => writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn })), 40)
-    try {
-      expect(await withCustodyLock(log, async () => "held", wait(300, 600))).toBeUndefined()
-      expect(existsSync(lock)).toBe(true)
-    } finally {
-      clearInterval(moving)
+    const clock = {
+      now: () => now,
+      sleep: async () => {
+        now += 40
+        writeFileSync(lock, JSON.stringify({ ...own, turn: ++turn }))
+      },
     }
+    expect(await withCustodyLock(log, async () => "held", wait(300, 600), clock)).toBeUndefined()
+    expect(now).toBeGreaterThanOrEqual(600)
+    expect(existsSync(lock)).toBe(true)
   })
 
   test("#given a lock this process takes #then the lock file names its pid, start identity and scope", async () => {
@@ -199,11 +229,14 @@ describe("the custody log's lock", () => {
 
   test("#given an operation that outlasts the wait and a brief holder at its end #then its terminal record waits and is kept", async () => {
     const home = await temporaryHome()
-    const log = custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(300) })
+    let release: { readonly lock: string; readonly at: number } | undefined
+    const clock = retries((now) => {
+      if (release !== undefined && now >= release.at) rmSync(release.lock, { force: true })
+    })
+    const log = custodyLog({ home, principal: { kind: "person", id: "501" }, wait: wait(300), clock })
     const answer = await audited(log, "account.signIn", async () => {
-      await Bun.sleep(400)
-      const { lock } = lockAt(home, await self())
-      setTimeout(() => rmSync(lock, { force: true }), 50)
+      clock.advance(400)
+      release = { lock: lockAt(home, await self()).lock, at: clock.now() + 50 }
       return ok({ signedIn: true })
     })
     const phases = readFileSync(custodyLogPath(home), "utf8")

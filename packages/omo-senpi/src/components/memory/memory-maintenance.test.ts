@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -24,6 +24,7 @@ import { createMemoryMaintenance } from "./memory-maintenance"
 import { rmEfaultTolerant } from "./teardown.test-support"
 
 const roots: string[] = []
+const templateRoots = new Map<number, Promise<string>>()
 
 afterEach(async () => {
   await Promise.all(
@@ -33,9 +34,41 @@ afterEach(async () => {
   )
 })
 
+afterAll(async () => {
+  const dirs = await Promise.all([...templateRoots.values()].map((promise) => promise.catch(() => undefined)))
+  templateRoots.clear()
+  await Promise.all(
+    dirs
+      .filter((dir): dir is string => dir !== undefined)
+      .map((dir) => rmEfaultTolerant(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  )
+})
+
+function historyTemplate(commits: number): Promise<string> {
+  let pending = templateRoots.get(commits)
+  if (pending === undefined) {
+    pending = (async () => {
+      const root = realpathSync.native(await mkdtemp(join(tmpdir(), `omo-memory-maintenance-tpl-${commits}-`)))
+      const identity = "maintained-agent"
+      const identityPaths = buildIdentityPaths(root, identity)
+      const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
+      await repo.init()
+      for (let index = 0; index < commits; index += 1) {
+        await writeFile(join(repo.dir, `note-${index}.md`), `note ${index}\n`)
+        await repo.commitWrite([`note-${index}.md`], `note ${index}`, { agentId: identity, authorName: identity })
+      }
+      return root
+    })()
+    templateRoots.set(commits, pending)
+  }
+  return pending
+}
+
 async function identityWithHistory(commits: number) {
+  const template = await historyTemplate(commits)
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-maintenance-")))
   roots.push(root)
+  await cp(template, root, { recursive: true })
   const identity = "maintained-agent"
   const identityPaths = buildIdentityPaths(root, identity)
   const context = createMemoryIdentityContext({
@@ -44,11 +77,6 @@ async function identityWithHistory(commits: number) {
     binding: createMemoryBinding({ identity, repoPath: identityPaths.repo, boundAt: 1 }),
   })
   const repo = new GitMemoryRepo({ dir: identityPaths.repo, agentId: identity })
-  await repo.init()
-  for (let index = 0; index < commits; index += 1) {
-    await writeFile(join(repo.dir, `note-${index}.md`), `note ${index}\n`)
-    await repo.commitWrite([`note-${index}.md`], `note ${index}`, { agentId: identity, authorName: identity })
-  }
   return { context, repo }
 }
 

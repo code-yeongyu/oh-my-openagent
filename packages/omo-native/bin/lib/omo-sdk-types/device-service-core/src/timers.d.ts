@@ -12,3 +12,5 @@ export type Timers = {
 export declare const realTimers: Timers;
 /** The local API client's handshake and request bounds (`ConnectOptions.handshakeTimer`/`requestTimer`) on `timers`. */
 export declare const deadlineTimerOf: (timers: Timers) => DeadlineTimer;
+/** Bounds `work` on `timers`, rejecting with `onTimeout()` once `waitMs` elapses. */
+export declare const withDeadline: <T>(work: Promise<T>, timers: Timers, waitMs: number, onTimeout: () => Error) => Promise<T>;

@@ -531,7 +531,12 @@ describe("runtime retention: journals of an in-flight reservation (J0, A32)", ()
       config: { stepCount: 1, onCompaction: true },
       getJournal: journalFor,
       createRunId: () => `reflection-run-${(runs += 1)}`,
-      launcherIdentity: async () => ({ pid: process.pid, hostname: "fixture-host", processStart: "fixture" }),
+      launcherIdentity: async () => ({
+        pid: process.pid,
+        hostname: "fixture-host",
+        machineId: null,
+        processStart: "fixture",
+      }),
     })
     const reserve = async (id: string) => {
       const snapshot = await (await journalFor(id)).captureReflectionSnapshot()
@@ -800,7 +805,12 @@ describe("runtime retention: a capture racing a journal claim (N1, A35)", () => 
       config: { stepCount: 1, onCompaction: true },
       getJournal: async (id) => new TranscriptJournal({ journalDir: join(paths.transcripts, id) }),
       createRunId: () => "reflection-run-1",
-      launcherIdentity: async () => ({ pid: process.pid, hostname: "fixture-host", processStart: "fixture" }),
+      launcherIdentity: async () => ({
+        pid: process.pid,
+        hostname: "fixture-host",
+        machineId: null,
+        processStart: "fixture",
+      }),
     })
     return store
   }

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { removeTreeSync } from "../test-support/remove-tree"
 
 const workflowDirectory = ".github/workflows"
 const WINDOWS_INTEGRATION_TEST_TIMEOUT = process.platform === "win32" ? 20_000 : 5_000
@@ -160,7 +161,7 @@ describe("GitHub workflow job summaries", () => {
           "[Open run](https://github.com/code-yeongyu/oh-my-openagent/actions/runs/42/attempts/2)",
         )
       } finally {
-        rmSync(tempDir, { recursive: true, force: true })
+        removeTreeSync(tempDir, { maxRetries: 10, retryDelay: 200 })
       }
     },
     WINDOWS_INTEGRATION_TEST_TIMEOUT,

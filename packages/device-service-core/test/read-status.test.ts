@@ -86,3 +86,30 @@ test("#given a running service #when its devices are read #then each row answers
     expect(closed).toBe(1)
   })
 })
+
+// #16582 F6: a caller keeps one signal across many reads, so each read's abort listener on it must leave once the read
+// is answered; a listener left behind holds the read's answer for as long as the caller keeps the signal.
+test("#given one caller signal kept across reads #when 200 status reads answer #then the signal holds no listener of theirs", async () => {
+  await withStateDir(true, async (stateDir) => {
+    const caller = new AbortController()
+    const signal = caller.signal
+    let listening = 0
+    const add = signal.addEventListener.bind(signal)
+    const remove = signal.removeEventListener.bind(signal)
+    signal.addEventListener = ((...args: Parameters<AbortSignal["addEventListener"]>) => {
+      listening += 1
+      add(...args)
+    }) as AbortSignal["addEventListener"]
+    signal.removeEventListener = ((...args: Parameters<AbortSignal["removeEventListener"]>) => {
+      listening -= 1
+      remove(...args)
+    }) as AbortSignal["removeEventListener"]
+    const service = {
+      status: async () => ({ payload: new Uint8Array(16_384) }),
+      close: () => undefined,
+    } as unknown as DeviceService
+    for (let i = 0; i < 200; i++)
+      await readDeviceServiceStatus({ stateDir, version: "0.0.0-test", signal, connect: async () => service })
+    expect(listening).toBe(0)
+  })
+})

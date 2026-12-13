@@ -155,8 +155,8 @@ describe("omo#13037 A7.2.6: how the single probe's answers are read", () => {
   )
 
   test.each([
-    ["the post-create locate", "post-create", { kind: "refused", reason: "locate_failed" }],
-    ["an attach's locate of a durable id", "attach", { kind: "refused" }],
+    ["the post-create locate", "post-create", { kind: "refused", reason: "lookup_fence_timeout" }],
+    ["an attach's locate of a durable id", "attach", { kind: "refused", reason: "lookup_fence_timeout" }],
   ] as const)(
     "#14748 review round 6: #given a solo locate that never settles #when %s waits past one lookup cap #then it answers its typed refusal and nothing is sent beside the solo",
     async (_label, sender, expected) => {

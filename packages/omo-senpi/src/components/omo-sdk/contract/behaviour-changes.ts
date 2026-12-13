@@ -93,6 +93,7 @@ export const BEHAVIOUR_CHANGES: readonly BehaviourChange[] = [
       "threads.wait",
       "threads.resume",
       "threads.interrupt",
+      "threads.retract",
       "threads.close",
       "threads.setModel",
       "threads.setReasoning",

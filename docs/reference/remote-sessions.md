@@ -51,6 +51,16 @@ connected; with no device service, or one that does not report this device, the 
 `kind: "local"`) that reads online. While the device service answers, `sessions --device D` for a device that is
 neither this device nor on the account fails with exit 2 and names it.
 
+`model` answers one of three outcomes, read from the session's state after the switch. Applied: the model is in
+effect (`model_switch: "applied"`, exit 0). Held until the session's next compaction, because its context fits the
+new model only after one: it keeps running on the old model, which the answer names (`model_switch:
+"after_compaction"`, `in_effect`, `pending`, exit 0); nothing more needs doing, and a thinking level asked with it
+(`provider/id:high`) was not sent. The switch has landed when `omo thread list --json` shows the session's `model` as
+the asked one; then set the level with the agent tool `thread_set_reasoning` (no `omo remote` verb sets a level yet).
+Not applied:
+the session answered and the switch is not in effect (`not_applied`, exit 1; repeating is safe). A state that cannot be read
+back is `idempotency_uncertain` (exit 1): read the session's model before repeating.
+
 `open` runs the new session in `MODE` (default: this device's own setting, else full-access), on the
 model and thinking level given (default: that device's own); a model that device cannot run opens
 nothing and fails with `model_not_found`. `--worktree` starts the session in a new git worktree of the
@@ -252,6 +262,20 @@ release moved into place as a whole under `<state dir>/bin/<version>/`. A downlo
 fails verification is not installed and the command says so. The state dir is `~/.omo/device-service`
 (macOS and Linux) or `%LOCALAPPDATA%\OmO\device-service` (Windows).
 
+An omo never installs a device service older than one already on the device. Before it downloads
+anything, the install looks in `<state dir>/bin/` for a release newer than its own pin that still
+passes the same checks (the signature over `checksums.txt`, each file's sha256, `latest.json` naming
+that version and, on macOS, the binary's code signature). When it finds one, even a stopped one, it
+leaves it in place and stops with `newer_installed`: the bootstrap's stop state, and the
+`setup_failed` code `omo remote status --json` reports for a background setup
+(`packages/device-service-core/src/release/installed.ts`, `src/background-setup.ts`). Update omo to
+use that release. A newer directory that fails any check, such as an unsigned build, does not count.
+
+Older omo builds could leave a KeepAlive LaunchAgent `ai.omo.primary-host` that ran
+`omo host ensure` in a loop. Every bootstrap on macOS unloads it (`launchctl bootout`) and deletes
+`~/Library/LaunchAgents/ai.omo.primary-host.plist`, signed in or not; no other agent is touched
+(`packages/device-service-core/src/cold-wake/legacy-primary-host.ts`).
+
 ## Session host unit and cold wake
 
 `omo remote bootstrap` (and the same bootstrap at every omo start) and `omo remote enable` install and start one fixed, always-on
@@ -282,6 +306,12 @@ configured.
 
 The device service's installer rewrites its macOS plist on every install and update, which drops the entry;
 the next bootstrap (every omo start, or `omo remote bootstrap`) writes it back. The Linux drop-in survives an install.
+On macOS the restart waits for launchd to unload the job before it bootstraps it again. OmO Desktop reinstalls the
+device service when it stops, so a restart can race that reinstall: a job another writer loaded is never bootstrapped
+over, and when the reinstalled plist's table no longer carries omo's change to the entry (read after the reload, and for
+3 s after omo's own bootstrap; the entry is compared, not the table's bytes, so a writer that re-emits the table with its
+own entries still counts as kept) the command prints a notice to quit or update OmO Desktop and run it again instead of
+a launchd error or a false success.
 
 `omo remote disable` disables and removes the unit and the entry, and while remote sessions are off,
 `omo remote bootstrap` removes them again instead of installing them. Removing the unit also stops the host

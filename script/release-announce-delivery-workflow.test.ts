@@ -5,13 +5,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
 import { evaluateExpression } from "./release-announce-workflow-test-support"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const failures = [
   { failure: "missing secret", reason: "DISCORD_OMO_RELEASES_WEBHOOK_URL is missing" },
   { failure: "failed post", reason: "Discord POST returned HTTP 500" },
   { failure: "uncertain post", reason: "Discord POST did not return a created message" },
 ]
-test.each(failures.flatMap((failure) => [true, false].map((automatic) => ({ ...failure, automatic }))))(
+test
+  .skipIf(POSIX_WORKFLOW_ONLY)
+  .each(failures.flatMap((failure) => [true, false].map((automatic) => ({ ...failure, automatic }))))(
   "#given $failure and automatic=$automatic #when the real CLI fails #then automatic errors are tolerated and warn while manual errors stay strict",
   ({ automatic, failure, reason }) => {
     const workflow = z
@@ -119,35 +122,38 @@ test.each([
   expect(evaluateExpression(z.string().parse(warning?.if), { inputs }, ["failure"])).toBe(false)
 })
 
-test("#given skipped or cancelled automatic announcement #when recovery runs #then the summary writer warns and names the command", () => {
-  const workflow = z
-    .object({
-      jobs: z.object({
-        "release-announce-recovery": z
-          .object({
-            steps: z.array(z.object({ name: z.string(), run: z.string() }).passthrough()),
-          })
-          .passthrough(),
-      }),
-    })
-    .parse(Bun.YAML.parse(readFileSync(".github/workflows/publish.yml", "utf8")))
-  const step = workflow.jobs["release-announce-recovery"].steps.find((item) => item.name === "Write job summary")
-  if (!step) throw new Error("Missing recovery summary writer")
-  const directory = mkdtempSync(join(tmpdir(), "omo-announcement-recovery-"))
-  const summary = join(directory, "summary")
-  writeFileSync(summary, "")
-  try {
-    const result = spawnSync("bash", ["-c", step.run], {
-      encoding: "utf8",
-      timeout: 5000,
-      env: { ...process.env, RELEASE_TAG: "v5.1.29", GITHUB_STEP_SUMMARY: summary },
-    })
-    expect(result.status).toBe(0)
-    const command = "gh workflow run release-announce.yml -f tag=v5.1.29 -f dry_run=false"
-    expect(result.stdout).toContain("::warning::")
-    expect(result.stdout).toContain(command)
-    expect(readFileSync(summary, "utf8")).toContain(command)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "#given skipped or cancelled automatic announcement #when recovery runs #then the summary writer warns and names the command",
+  () => {
+    const workflow = z
+      .object({
+        jobs: z.object({
+          "release-announce-recovery": z
+            .object({
+              steps: z.array(z.object({ name: z.string(), run: z.string() }).passthrough()),
+            })
+            .passthrough(),
+        }),
+      })
+      .parse(Bun.YAML.parse(readFileSync(".github/workflows/publish.yml", "utf8")))
+    const step = workflow.jobs["release-announce-recovery"].steps.find((item) => item.name === "Write job summary")
+    if (!step) throw new Error("Missing recovery summary writer")
+    const directory = mkdtempSync(join(tmpdir(), "omo-announcement-recovery-"))
+    const summary = join(directory, "summary")
+    writeFileSync(summary, "")
+    try {
+      const result = spawnSync("bash", ["-c", step.run], {
+        encoding: "utf8",
+        timeout: 5000,
+        env: { ...process.env, RELEASE_TAG: "v5.1.29", GITHUB_STEP_SUMMARY: summary },
+      })
+      expect(result.status).toBe(0)
+      const command = "gh workflow run release-announce.yml -f tag=v5.1.29 -f dry_run=false"
+      expect(result.stdout).toContain("::warning::")
+      expect(result.stdout).toContain(command)
+      expect(readFileSync(summary, "utf8")).toContain(command)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  },
+)

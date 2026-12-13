@@ -49,7 +49,7 @@ const stageMarker = "      - name: Stage engine trust helper for compiled payloa
 const afterStageMarker = "      - name: Stage target-specific Rust engine for compiled payload\n"
 const identifier = "ai.sisyphuslabs.omo-engine-trust-helper"
 const material = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as const
-const bashRuns = spawnSync("bash", ["-c", "exit 0"]).status === 0
+const bashRuns = process.platform !== "win32" && spawnSync("bash", ["-c", "exit 0"]).status === 0
 // The run blocks below execute against PATH stubs, which Windows bash cannot shadow reliably.
 const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 
