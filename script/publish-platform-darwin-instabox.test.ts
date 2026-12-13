@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { load } from "js-yaml"
 import { z } from "zod"
-import { testSigningIdentity } from "./fixtures/test-signing-identity"
+import { testSigningIdentity } from "./fixtures/signing-identity"
 
 /**
  * #16569 security contract: publish-platform's darwin build legs sign on InstaBox macOS (a third-party VM) under the
