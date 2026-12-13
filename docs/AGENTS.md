@@ -23,6 +23,7 @@
 | Workflows (mass ulw) for users, omo.dev/docs/workflows | [docs/guide/workflows.md](guide/workflows.md) |
 | Delegated agents and the Desktop Agents panel, omo.dev/docs/agents | [docs/guide/agents.md](guide/agents.md) |
 | Reserved keywords (ulw, ulw loop, ulw plan, ulw research, mass ulw), omo.dev/docs/keywords | [docs/guide/keywords.md](guide/keywords.md) |
+| Planning with engineering discipline (`/ulw-plan-engineering`: profiles, spec ids, slices, TDD contract) | [docs/guide/ulw-plan-engineering.md](guide/ulw-plan-engineering.md) |
 | Telemetry in plain words and how to opt out, omo.dev/docs/telemetry | [docs/guide/telemetry.md](guide/telemetry.md) |
 | OmO Desktop updates, release notes and tracks, omo.dev/docs/desktop-updates | [docs/guide/desktop-updates.md](guide/desktop-updates.md) |
 | Configuration field reference | [docs/reference/configuration.md](reference/configuration.md) |
@@ -57,6 +58,8 @@
 | Senpi telemetry internals | [docs/reference/senpi-telemetry.md](reference/senpi-telemetry.md) |
 | `omo-ai` npm publishing playbook | [docs/reference/omo-ai-publishing.md](reference/omo-ai-publishing.md) |
 | mass-ULW dag protocol (events, catch-up, overflow) | [docs/reference/mass-ulw-protocol.md](reference/mass-ulw-protocol.md) |
+| `/ulw-plan-engineering` command, profile parser, traceability validator, plan gate | [docs/reference/ulw-plan-engineering.md](reference/ulw-plan-engineering.md) |
+| ulw-plan-engineering architecture and capability map (OmO has / Pocock adds / overlap) | [docs/design/ulw-plan-engineering-architecture.md](design/ulw-plan-engineering-architecture.md) |
 | Monitor tool reference | [docs/reference/monitor.md](reference/monitor.md) |
 | Web-terminal visual QA helper | [docs/reference/web-terminal-visual-qa.md](reference/web-terminal-visual-qa.md) |
 | Sample configs | [docs/examples/](examples) (default, coding-focused, planning-focused) |

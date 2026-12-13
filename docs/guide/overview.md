@@ -145,6 +145,8 @@ Then run `/ulw-execute [plan-name] [--worktree <path>] [--make-pr] [--ship]`. Th
 
 Use `/ulw-plan` for multi-day projects, critical production changes, complex refactoring, or when you want a documented decision trail.
 
+When the plan has to carry engineering rigour as well (a spec with stable requirement ids, interface contracts, ADRs, vertical slices with a TDD contract, a 14-point review checklist), run `/ulw-plan-engineering [--light|--standard|--strict|--critical] <request>` instead. It is the same planner under an engineering profile and hands off to the same `/ulw-execute`. See the [engineering planning guide](./ulw-plan-engineering.md).
+
 ---
 
 ## Agent Model Matching
@@ -259,6 +261,7 @@ It does not semantically classify requests as research, implementation, investig
 
 - **[Installation Guide](./installation.md)**: complete setup instructions, provider authentication, and troubleshooting
 - **[Orchestration Guide](./orchestration.md)**: deep dive into delegation, planning with `/ulw-plan`, and execution with `/ulw-execute`
+- **[Engineering Planning Guide](./ulw-plan-engineering.md)**: `/ulw-plan-engineering`, the engineering profile of the planner (profiles, spec ids, slices, TDD contract, review checklist)
 - **[Agent-Model Matching Guide](./agent-model-matching.md)**: which models each role runs on and how to customize
 - **[Team Mode Guide](./team-mode.md)**: parallel multi-agent coordination (OFF by default); 12 `team_*` tools, shared mailbox, shared task list, optional tmux layout
 - **[Configuration Reference](../reference/configuration.md)**: full config options with examples

@@ -9,6 +9,7 @@ A few words in your message switch OmO into a special way of working. You don't 
 | `ulw` or `ultrawork` | Plans the job, does the work, checks the result on the real thing, and keeps going until the task is done. |
 | `ulw loop` | Sets a goal with checks that prove it is done, then works step by step until every check passes. |
 | `ulw plan` | Explores the code first and writes one complete plan before changing anything. |
+| `ulw plan engineering` | The same planner with engineering discipline: a spec with stable ids, interface contracts, vertical slices with a test-first contract, and an engineering review checklist. See [ulw-plan-engineering](ulw-plan-engineering.md). |
 | `ulw research` | Sends a team of agents across many sources and hands back one report with its sources. |
 | `mass ulw` | Splits a large job into tasks and runs them side by side as a [workflow](workflows.md). |
 

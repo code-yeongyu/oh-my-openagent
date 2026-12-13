@@ -13,6 +13,7 @@ omo-senpi turns one coding session into a coordinated team by separating plannin
 | Quick fix, single file | Just prompt | The main agent does it directly. |
 | Complex, and explaining the context is tedious | Type `ulw` (or `ultrawork`) | The main agent enters ultrawork mode: explores, plans in a notepad, delegates, verifies with evidence. |
 | Complex, and you want a written, reviewed plan first | `/ulw-plan`, then `/ulw-execute` | The Ultrawork Planner interviews you and writes `.omo/plans/<slug>.md`. `/ulw-execute` then runs that plan in the same session. |
+| Complex, and the plan must carry a spec, interface contracts, ADRs and a TDD contract | `/ulw-plan-engineering [--light\|--standard\|--strict\|--critical]`, then `/ulw-execute` | The same planner under its engineering profile: grilling, domain model, traceable spec (REQ/AC/ADR ids), vertical slices, engineering review checklist, the same plan file and handoff. See [ulw-plan-engineering](./ulw-plan-engineering.md). |
 | Many tasks where some must wait on others | `mass-ulw` | The main agent defines a dependency graph and drives it through the `workflow` tool, one run per phase. |
 | Several lanes that touch the same module and need to talk mid-flight | Team mode (`team_create`) | The main agent leads background member children. See [Team Mode](./team-mode.md). |
 
@@ -135,7 +136,7 @@ The spawn is contract-driven: the harness replaces the `plan-reviewer` prompt wi
 
 ### Plan-gate rules
 
-- `plan-consultant` and `plan-reviewer` open only when you explicitly requested the ulw-plan workflow, a plan artifact under `.omo/plans/` was touched this session, and `/ulw-execute` hasn't been invoked.
+- `plan-consultant` and `plan-reviewer` open only when you explicitly requested the ulw-plan workflow (`/ulw-plan` or its engineering profile `/ulw-plan-engineering`), a plan artifact under `.omo/plans/` was touched this session, and `/ulw-execute` hasn't been invoked.
 - A bare `ulw` run never gets them, however big the work feels. It records a self-review in its notepad instead.
 - When `/ulw-execute` finds no plan and bootstraps `/ulw-plan` itself, the gate stays locked: that bootstrap plan is written without gap analysis or review, and the planner says so.
 
@@ -235,7 +236,7 @@ task({ category: "visual-engineering", load_skills: ["frontend"], prompt: "..." 
 task({ category: "deep", load_skills: ["playwright"], prompt: "..." });
 ```
 
-The main agent's own skills (`ulw-plan`, `ulw-execute`, `ulw-loop`, `mass-ulw`, `hyperplan`, `ultrawork`, `ulw-research`) are invoked by name; workers get skills only through `load_skills`.
+The main agent's own skills (`ulw-plan`, `ulw-plan-engineering`, `ulw-execute`, `ulw-loop`, `mass-ulw`, `hyperplan`, `ultrawork`, `ulw-research`) are invoked by name; workers get skills only through `load_skills`.
 
 ### Dependency graphs: `mass-ulw`
 
