@@ -39,6 +39,13 @@ const SECRET_VALUE_TAIL = "[^\\s\"'<>,}\\])]"
 const VALUE_END = "(?![^\\s\"'<>,}\\])])"
 
 /**
+ * One opening quote before an assignment value. The pre-commit hook screens a value that opens with a quote
+ * (memfs/hooks-scripts.ts), so this screen must refuse it too, before the write lands (#9982). The reference
+ * exclusion still applies to the quoted value, as the hook's exclusion allows one opening quote.
+ */
+const OPENING_QUOTE = "[\"']?"
+
+/**
  * An assignment whose value only REFERS to a secret (an environment lookup, a shell variable, a template
  * slot, an already-masked `[FILTERED]`, the `Bearer` scheme word, a literal such as null or example) holds no
  * credential, so describing credentials in notes and scripts is not a hit. Each reference must be the WHOLE
@@ -64,7 +71,7 @@ export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [ScannedPatternClass
   ["aws_access_key", "\\bAKIA[0-9A-Z]{16}\\b", ""],
   [
     "credential_assignment",
-    `\\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\\s*[=:]\\s*${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{1,256}`,
+    `\\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\\s*[=:]\\s*${OPENING_QUOTE}${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{1,256}`,
     "i",
   ],
   ["authorization_header", `\\bAuthorization\\s*:\\s*Bearer\\s+${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{1,256}`, "i"],
@@ -94,7 +101,7 @@ export const SEAM_SKIPS_STARTS_INSIDE_MATCH: Readonly<Record<ScannedPatternClass
  * which the unsplit class cannot match. Applied only where no plain match
  * covers the span, so a normal assignment is never double-reported.
  */
-const SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE = `(?:a\\s*u\\s*t\\s*h\\s*o\\s*r\\s*i\\s*z\\s*a\\s*t\\s*i\\s*o\\s*n|p\\s*a\\s*s\\s*s\\s*w\\s*(?:o\\s*r\\s*)?d|s\\s*e\\s*c\\s*r\\s*e\\s*t|t\\s*o\\s*k\\s*e\\s*n|a\\s*p\\s*i\\s*[_-]?\\s*k\\s*e\\s*y)\\s*[:=]\\s*${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{6,256}`
+const SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE = `(?:a\\s*u\\s*t\\s*h\\s*o\\s*r\\s*i\\s*z\\s*a\\s*t\\s*i\\s*o\\s*n|p\\s*a\\s*s\\s*s\\s*w\\s*(?:o\\s*r\\s*)?d|s\\s*e\\s*c\\s*r\\s*e\\s*t|t\\s*o\\s*k\\s*e\\s*n|a\\s*p\\s*i\\s*[_-]?\\s*k\\s*e\\s*y)\\s*[:=]\\s*(?:["']${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{5,256}|${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{6,256})`
 
 const FORMAT_CHARACTER = /\p{Cf}/u
 

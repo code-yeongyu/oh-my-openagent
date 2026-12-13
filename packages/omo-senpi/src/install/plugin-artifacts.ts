@@ -25,6 +25,7 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-session-history.js"),
   join("extensions", "omo-recall-store.js"),
   join("extensions", "omo-device-service.js"),
+  join("extensions", "omo-claude-code.js"),
   join("extensions", "omo-telemetry-posthog.js"),
   join("extensions", "omo-telemetry-otlp.js"),
   // The sync engine sidecar and the Loro wasm it loads from beside itself.
@@ -104,6 +105,10 @@ export async function ensurePluginArtifacts(context: {
 }): Promise<void> {
   if (context.allowBuild) {
     await context.runCommand("node", [join(context.pluginPath, "scripts", "build-extension.mjs")], {
+      cwd: context.repoRoot,
+    })
+    // #13232: record the commit this in-tree build was made from, for the local launcher's stale-build warning.
+    await context.runCommand("node", [join(context.pluginPath, "scripts", "build-stamp.mjs")], {
       cwd: context.repoRoot,
     })
     await context.runCommand(

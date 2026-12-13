@@ -3,13 +3,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { preflightMemoryModels, resetModelPreflightCacheForTests } from "./model-preflight"
+import { preflightMemoryModels } from "./model-preflight"
 import type { MemoryModelChain } from "./memory-model-attempts"
 
 const roots: string[] = []
 
 afterEach(async () => {
-  resetModelPreflightCacheForTests()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 

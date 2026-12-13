@@ -4,13 +4,13 @@
 
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { load } from "js-yaml"
 import { SDK_RUNTIME_CHUNK_FILE, SDK_RUNTIME_FILES } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
-import { wrapperPinRefusals } from "./release-state-paths.mjs"
+import { RELEASE_SCHEMA_FILES, wrapperPinRefusals } from "./release-state-paths.mjs"
 
 const checker = fileURLToPath(new URL("./release-state-paths.mjs", import.meta.url))
 const root = mkdtempSync(join(tmpdir(), "release-state-paths-"))
@@ -59,6 +59,8 @@ describe("#given the release stamp's path check", () => {
     const chunk = "chunk-abc123xy-l-FDoaehH2sk7VzD.js"
     expect(SDK_RUNTIME_CHUNK_FILE.test(chunk)).toBe(true)
     expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${chunk}`]).status).toBe(0)
+    // The traced bundle-inputs map names every chunk, so the renamed chunks rewrite it too (#16464).
+    expect(check(["package.json", "packages/omo-senpi/bundle-inputs.json"]).status).toBe(0)
     for (const name of ["chunk-abc123xy.js", "chunk-abc123xy-short.js", "chunk-ABC-l-FDoaehH2sk7VzD.js"])
       expect(check(["package.json", `packages/omo-senpi/plugin/runtime/omo-sdk/${name}`]).status).toBe(1)
   })
@@ -67,6 +69,42 @@ describe("#given the release stamp's path check", () => {
     const run = check(["package.json", "packages/omo-senpi/plugin/runtime/omo-sdk/stray.js"])
     expect(run.status).toBe(1)
     expect(run.stderr).toContain("packages/omo-senpi/plugin/runtime/omo-sdk/stray.js")
+  })
+
+  // #13256: only the release writes the two committed config schemas, so its stamp carries them, and a landing on a
+  // newer base rebuilds them there instead of merging the stamp's copy.
+  test("#then the release-written config schemas are inside the stamp and rebuilt by a landing", () => {
+    expect(RELEASE_SCHEMA_FILES).toEqual(["assets/omo.schema.json", "assets/oh-my-opencode.schema.json"])
+    expect(check(["package.json", ...RELEASE_SCHEMA_FILES]).status).toBe(0)
+    const selected = spawnSync("node", [checker, "--select-regenerated"], {
+      encoding: "utf8",
+      input: `CHANGELOG.md\0${RELEASE_SCHEMA_FILES.join("\0")}\0assets/help/acp.schema.json\0`,
+    })
+    expect(selected.stdout.split("\0").filter(Boolean)).toEqual([...RELEASE_SCHEMA_FILES])
+  })
+
+  test("#then the stamp procedure regenerates the release-written schemas into assets and stages exactly them", () => {
+    const procedure = readFileSync(new URL("../.github/scripts/release-state-stamp.sh", import.meta.url), "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+    const generate = procedure.indexOf("bun script/build-schema.ts assets")
+    const stage = procedure.findIndex((line) => line.startsWith("git add assets/"))
+    expect(generate).toBeGreaterThan(-1)
+    expect(stage).toBeGreaterThan(generate)
+    expect(procedure[stage]?.split(" ").slice(2)).toEqual([...RELEASE_SCHEMA_FILES])
+  })
+
+  // Release contract: the stamp procedure is the one write path to the committed schemas (no auto-commit job).
+  test("#then no workflow or CI script but the stamp procedure stages a release-written schema", () => {
+    const github = fileURLToPath(new URL("../.github/", import.meta.url))
+    const writers = ["workflows", "scripts"]
+      .flatMap((dir) => readdirSync(join(github, dir)).map((name) => `${dir}/${name}`))
+      .filter((path) =>
+        readFileSync(join(github, path), "utf8")
+          .split("\n")
+          .some((line) => /\bgit add\b/.test(line) && RELEASE_SCHEMA_FILES.some((file) => line.includes(file))),
+      )
+    expect(writers).toEqual(["scripts/release-state-stamp.sh"])
   })
 
   test("#then prepare-release-state pipes its staged stamp through the check before committing", () => {

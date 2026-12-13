@@ -69,6 +69,8 @@ describe("reflection fork-mode spawn", () => {
       expect(spawn?.fork).toEqual({ parentSessionFile: parent })
       expect(spawn?.args).toContain("--fork")
       expect(spawn?.args).toContain(parent)
+      // The fork argv is built apart from the sandboxed one and must pin the attempt's model too (#13243).
+      expect(spawn?.args).toContain("--no-model-fallback")
       for (const flag of PREFIX_BREAKING_FLAGS) {
         expect(spawn?.args).not.toContain(flag)
       }

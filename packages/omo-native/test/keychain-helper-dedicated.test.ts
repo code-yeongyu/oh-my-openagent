@@ -11,13 +11,21 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
-import { ACCOUNT, createHarness, type Harness, isDarwin, userSearchList } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+  userSearchList,
+} from "./keychain-helper.test-support"
 
 const request = (verb: string, extra: Record<string, string> = {}) => ({ v: 1, verb, account: ACCOUNT, ...extra })
 const omo = (verb: string, extra: Record<string, string> = {}) => request(verb, { ...extra, store: "omo" })
 const migrate = (verb: string, extra: Record<string, string> = {}) => request(verb, { ...extra, store: "omo-migrate" })
 
 describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 design r2)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
   let searchListBefore = ""
   let parent = ""
@@ -33,10 +41,10 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
 
   beforeAll(async () => {
     searchListBefore = await userSearchList()
-    harness = await createHarness()
+    harness = await lifecycle.setup()
     parent = join(harness.dir, "OmO")
     root = join(parent, "credential-keychain")
-  })
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   beforeEach(async () => {
     if (existsSync(dedicatedKeychain())) await harness.fixtureAt("destroy", dedicatedKeychain())
@@ -45,8 +53,9 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
   })
 
   afterAll(async () => {
-    if (existsSync(dedicatedKeychain())) await harness.fixtureAt("destroy", dedicatedKeychain())
-    await harness.dispose()
+    await lifecycle.dispose(async (made) => {
+      if (existsSync(dedicatedKeychain())) await made.fixtureAt("destroy", dedicatedKeychain())
+    })
     expect(await userSearchList()).toBe(searchListBefore)
   })
 

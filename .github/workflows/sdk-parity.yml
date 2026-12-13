@@ -15,9 +15,8 @@ permissions:
 
 jobs:
   sdk-parity:
-    # A PR whose head branch lives in this repository runs on InstaBox CI (a fresh 8 vCPU / 16 GiB machine per job,
-    # deleted after it; the label must be a size alone); a fork PR stays on a GitHub-hosted runner, so fork code never
-    # reaches a self-hosted box.
+    # Every sdk-parity job, for a same-repo PR or a fork PR alike, runs on a GitHub-hosted ubuntu-26.04 runner and
+    # shares the account's hosted-runner concurrency with the other workflows (#15900).
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:

@@ -480,6 +480,14 @@ await runLauncher(["say", "hi"])
         expect(Buffer.from(brand.logo.slice("data:image/svg+xml;base64,".length), "base64").toString("utf8")).toBe(icon)
       })
 
+      test("#then Google per-user quota requests carry omo/<version> while the provider stays off (#16504)", () => {
+        const fixture = createFixture()
+        expect(run(fixture, ["say", "hi"]).status).toBe(0)
+        const { env } = capture(fixture)
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
+      })
+
       test("#then the brand names exactly the plugin the launcher prepends (#14465)", () => {
         const fixture = createFixture()
         expect(run(fixture, ["say", "hi"]).status).toBe(0)
@@ -722,7 +730,16 @@ await runLauncher(["say", "hi"])
         const fixture = createFixture()
         stubRegistry(fixture)
         stubPackageManagerSpawn(fixture)
-        const result = run(fixture, ["update"], { ...REGISTRY_ENV, FAKE_EXIT: "7" })
+        // A failed npm exit keeps its log dir on purpose, so it goes under the fixture root that afterEach removes.
+        const temp = join(fixture.root, "tmp")
+        mkdirSync(temp)
+        const result = run(fixture, ["update"], {
+          ...REGISTRY_ENV,
+          FAKE_EXIT: "7",
+          TMPDIR: temp,
+          TEMP: temp,
+          TMP: temp,
+        })
         expect(result.status).toBe(7)
         expect(result.stdout).toContain(NPM_UPDATE_HINT)
         expect(result.stderr).toContain(`retry with: npm i -g omo-ai@${PUBLISHED_BETA}`)

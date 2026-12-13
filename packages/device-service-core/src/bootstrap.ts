@@ -18,6 +18,8 @@ export type BootstrapStopState =
   | "not_published"
   | "account_unavailable"
   | "update_required"
+  /** A newer verified release is already installed; the install refused to replace it with this omo's older pin (omo#13114). */
+  | "newer_installed"
 
 export type BootstrapOutcome =
   | { readonly kind: "connected"; readonly status: Status; readonly service: DeviceService }

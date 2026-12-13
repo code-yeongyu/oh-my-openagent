@@ -97,7 +97,32 @@ function readManifest(files: ResolverFiles, dir: string): PackageManifest | unde
   }
 }
 
-export function createResolver(repoRoot: string, files: ResolverFiles = DISK): Resolver {
+// One resolver serves one guard run over a tree that does not change under it, so every disk answer is kept for the
+// run: a candidate path is checked once, a probe base settles once, and an import is resolved once however many fixed-
+// point passes ask for it again (#16521: uncached stats on a loaded Windows runner pushed one run past 30 s).
+function memoizedFiles(files: ResolverFiles): ResolverFiles {
+  const known = new Map<string, boolean>()
+  return {
+    ...files,
+    isFile: (path) => {
+      const cached = known.get(path)
+      if (cached !== undefined) return cached
+      const found = files.isFile(path)
+      known.set(path, found)
+      return found
+    },
+  }
+}
+
+export function createResolver(repoRoot: string, diskFiles: ResolverFiles = DISK): Resolver {
+  const files = memoizedFiles(diskFiles)
+  const probes = new Map<string, string | undefined>()
+  const probed = (base: string): string | undefined => {
+    if (probes.has(base)) return probes.get(base)
+    const found = probe(files, base)
+    probes.set(base, found)
+    return found
+  }
   const packagesRoot = join(repoRoot, "packages")
   const workspace = new Map<string, PackageManifest>()
   for (const name of files.directories(packagesRoot)) {
@@ -116,17 +141,15 @@ export function createResolver(repoRoot: string, files: ResolverFiles = DISK): R
   const inRepo = (absolute: string | undefined): string | undefined =>
     absolute === undefined ? undefined : toPosix(relative(repoRoot, absolute))
 
-  return (fromFile, specifier) => {
+  const resolveOnce: Resolver = (fromFile, specifier) => {
     const fromDir = dirname(join(repoRoot, fromFile))
     if (specifier.startsWith("./") || specifier.startsWith("../") || specifier === "." || specifier === "..") {
-      return inRepo(probe(files, join(fromDir, specifier)))
+      return inRepo(probed(join(fromDir, specifier)))
     }
     if (specifier.startsWith("#")) {
       const manifest = nearestManifest(fromDir)
       const target = manifest === undefined ? undefined : mapTarget(manifest.imports, specifier)
-      return manifest === undefined || target === undefined
-        ? undefined
-        : inRepo(probe(files, join(manifest.dir, target)))
+      return manifest === undefined || target === undefined ? undefined : inRepo(probed(join(manifest.dir, target)))
     }
     const parts = specifier.split("/")
     const nameLength = specifier.startsWith("@") ? 2 : 1
@@ -134,6 +157,14 @@ export function createResolver(repoRoot: string, files: ResolverFiles = DISK): R
     if (manifest === undefined) return undefined
     const subpath = parts.length > nameLength ? `./${parts.slice(nameLength).join("/")}` : "."
     const target = mapTarget(manifest.exports, subpath)
-    return inRepo(probe(files, join(manifest.dir, target ?? subpath)))
+    return inRepo(probed(join(manifest.dir, target ?? subpath)))
+  }
+  const resolutions = new Map<string, string | undefined>()
+  return (fromFile, specifier) => {
+    const key = `${fromFile}\0${specifier}`
+    if (resolutions.has(key)) return resolutions.get(key)
+    const resolved = resolveOnce(fromFile, specifier)
+    resolutions.set(key, resolved)
+    return resolved
   }
 }

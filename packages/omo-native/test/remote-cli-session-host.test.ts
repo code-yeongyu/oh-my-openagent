@@ -52,6 +52,7 @@ describe("omo remote and the cold-wake unit", () => {
       install: async () => ({ kind: "failed", step: "service_restart", detail: "Failed to restart" }),
       uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     }
     const { code, out, err } = await run(["enable", "--json"], undefined, SIGNED_IN, testBootstrap(), {
       coldWake: failing,
@@ -109,6 +110,7 @@ describe("omo remote enable: the one command after sign-in", () => {
       install: async () => ({ kind: "installed", serviceRestarted: false }),
       uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
       status: async () => local,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     }
     const json = await run(["status", "--json"], undefined, SIGNED_IN, testBootstrap(), { coldWake })
     expect(JSON.parse(json.out.join(""))).toEqual({ ...defaultWorld().status, service_version: "1.4.0", local })

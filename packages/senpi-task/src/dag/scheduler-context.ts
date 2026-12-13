@@ -8,6 +8,7 @@ import type { DagNodeResultArtifact } from "./results"
 import type { InfrastructureRetries } from "./infrastructure-retry"
 import type { DagExecutionModeSources } from "./execution-mode"
 import type { DagNodeSpawnPolicy } from "./scheduler"
+import type { SettlementMailbox } from "./scheduler-settlements"
 import { dagNodeTransitionedEvent } from "./events"
 import type { DagNode, DagNodeId, DagNodeState, DagNodeError, DagNodeErrorCode, DagNodeTransitionReason } from "./types"
 import type { DagRunRecordV1 } from "./manager"
@@ -45,7 +46,6 @@ export type RevivalFenceRequest =
 export type AttachedTask = {
   readonly nodeId: DagNodeId
   selfResumed: boolean
-  readonly settled: Promise<AttachedTaskSettlement>
   readonly folded: Promise<void>
   readonly resolveFolded: () => void
 }
@@ -74,10 +74,7 @@ export type SchedulerContext = {
   readonly pendingTerminalResults: Map<DagNodeId, PendingTerminalResult>
   readonly attachedTaskIds: Map<DagNodeId, string>
   readonly attachedTasks: Map<DagNodeId, AttachedTask>
-  readonly settlementChanged: () => Promise<void>
-  readonly resolveSettlementChanged: () => void
-  readonly cancellationRequested: Promise<void>
-  readonly resolveCancellationRequested: () => void
+  readonly settlements: SettlementMailbox
   readonly cancellationCompleted: Promise<void>
   readonly resolveCancellationCompleted: () => void
   cancellationStarted: boolean
@@ -173,16 +170,4 @@ export function deferredSignal(): { readonly promise: Promise<void>; readonly re
     resolve = done
   })
   return { promise, resolve }
-}
-
-export function repeatableSignal(): { readonly wait: () => Promise<void>; readonly resolve: () => void } {
-  let signal = deferredSignal()
-  return {
-    wait: () => signal.promise,
-    resolve: () => {
-      const current = signal
-      signal = deferredSignal()
-      current.resolve()
-    },
-  }
 }
