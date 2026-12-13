@@ -284,9 +284,7 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// This repository is public: its Actions jobs run on GitHub-hosted runners. A pull request runs the Linux legs, a push
-// runs every OS (#16077). Only the publish workflows may use InstaBox, for a rare release run stuck in the hosted queue
-// (#15898). Security and cost contract.
+// Ordinary CI stays hosted. release-runner-event-guard.test.ts limits dedicated runners to trusted release and deploy jobs.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -300,21 +298,10 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
-  // Free GitHub-hosted runners only: no self-hosted or InstaBox runner outside the publish workflows, and no paid
-  // third-party runner anywhere.
-  const PUBLISH_WORKFLOWS = new Set(["publish.yml", "publish-platform.yml"])
   const runsOnLines = (file: string) =>
     readFileSync(new URL(file, workflowsDir), "utf8")
       .split("\n")
       .filter((line) => /^\s*runs-on:/.test(line))
-
-  // #16569: ci.yml may name InstaBox only for a release's own CI run (a dispatch on a release-ci/ ref), checked below.
-  test("#then only the publish workflows and ci.yml's release routing may ask for a self-hosted or InstaBox runner", () => {
-    const offenders = readdirSync(workflowsDir)
-      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file) && file !== "ci.yml")
-      .filter((file) => runsOnLines(file).some((line) => /self-hosted|instabox/.test(line)))
-    expect(offenders).toEqual([])
-  })
 
   test("#then no workflow asks for a paid third-party runner", () => {
     const offenders = readdirSync(workflowsDir)
@@ -325,12 +312,63 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(offenders).toEqual([])
   })
 
-  test.each([...PUBLISH_WORKFLOWS])(
+  test.each(["publish.yml", "publish-platform.yml"])(
     "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
     (file) => {
       expect(pullRequestWorkflows()).not.toContain(file)
     },
   )
+})
+
+describe("#given production Cloudflare Workers and R2 deploys", () => {
+  // Require a literal Linux label. A conditional with a hosted fallback still competes with ordinary CI.
+  const deployJobs = [
+    ["web-deploy.yml", "deploy"],
+    ["get-worker-deploy.yml", "deploy"],
+    ["cutover-target-deploy.yml", "deploy"],
+    ["installer-mirror.yml", "mirror"],
+    ["installer-mirror.yml", "channel-maintenance"],
+    ["npm-dist-tag-rollback.yml", "installer-channel"],
+  ]
+  const onDedicatedLinux = (definition: Record<string, unknown>) => {
+    const label = definition["runs-on"]
+    return typeof label === "string" && /^instabox-(small|medium|large)$/.test(label)
+  }
+
+  test.each(deployJobs)("#then %s / %s runs only on dedicated Linux", (file, name) => {
+    const definition = job(file, name)
+    expect(onDedicatedLinux(definition)).toBe(true)
+    for (const label of [
+      "ubuntu-24.04",
+      "ubuntu-latest",
+      `\${{ inputs.manual && 'instabox-large' || 'ubuntu-26.04' }}`,
+    ]) {
+      expect(onDedicatedLinux({ ...definition, "runs-on": label })).toBe(false)
+    }
+  })
+
+  test.each([
+    ["web-deploy.yml", "CLOUDFLARE_API_TOKEN", 1],
+    ["get-worker-deploy.yml", "CLOUDFLARE_API_TOKEN", 1],
+    ["cutover-target-deploy.yml", "CF_DEST_API_TOKEN", 2],
+  ] as const)("#then %s passes its token only through deploy step environments", (file, secret, count) => {
+    const parsed = workflow(file)
+    const steps = isRecord(parsed.jobs) && isRecord(parsed.jobs.deploy) && parsed.jobs.deploy.steps
+    if (!Array.isArray(steps)) throw new Error(`${file} must have deploy steps`)
+    const deploys = steps
+      .filter(isRecord)
+      .filter((step) => /\bbunx (wrangler|opennextjs-cloudflare) deploy\b/.test(String(step.run)))
+    expect(deploys).toHaveLength(count)
+    for (const step of deploys) {
+      expect(step.run).toMatch(/^set \+x\n/)
+      expect(step.run).not.toMatch(/\bset\s+-(?:\w*x\w*|o\s+xtrace)\b/)
+      if (!isRecord(step.env)) throw new Error(`${file} must set a deploy environment`)
+      expect(step.env.CLOUDFLARE_API_TOKEN).toBe("${{ secrets." + secret + " }}")
+      delete step.env.CLOUDFLARE_API_TOKEN
+    }
+    // After accounting for the deploy environments, no other field (including shell commands) can use the token.
+    expect(JSON.stringify(parsed)).not.toMatch(/CLOUDFLARE_API_TOKEN|CF_DEST_API_TOKEN/)
+  })
 })
 
 // #16569: a release's own CI run (pin-ci dispatches ci.yml on release-ci/<sha>-<run>-<attempt>) runs on InstaBox, so PR

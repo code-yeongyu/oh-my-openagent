@@ -5,13 +5,13 @@ import { readdirSync, readFileSync } from "node:fs"
 import { z } from "zod"
 
 /**
- * Security contract (#16569): the release path may run on third-party runners (InstaBox) because this public repository
+ * Security contract (#16569): release and deploy jobs may run on third-party runners (InstaBox) because this public repository
  * lets only trusted events reach them. A job on such a runner must sit in a workflow no pull_request can start, and on a
  * workflow_run (which also fires for a fork PR's CI) only the beta dispatcher, on a hosted runner, may run.
  */
 
 const DEDICATED = /instabox|blacksmith|self-hosted/
-const TRUSTED_TRIGGERS = new Set(["workflow_dispatch", "workflow_call", "workflow_run"])
+const REUSABLE = ["publish-platform.yml", "installer-mirror.yml"]
 
 const Job = z
   .object({
@@ -49,42 +49,51 @@ const dedicated = workflows
   )
 
 describe("dedicated release runners (#16569)", () => {
-  test("#then only release workflows ask for them", () => {
-    expect([...new Set(dedicated.map((entry) => entry.file))].sort()).toEqual(["publish-platform.yml"])
+  test("#then only the release build and production Cloudflare jobs ask for them", () => {
+    expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
+      "cutover-target-deploy.yml/deploy",
+      "get-worker-deploy.yml/deploy",
+      "installer-mirror.yml/channel-maintenance",
+      "installer-mirror.yml/mirror",
+      "npm-dist-tag-rollback.yml/installer-channel",
+      "publish-platform.yml/build",
+      "web-deploy.yml/deploy",
+    ])
   })
 
-  test("#then no workflow that holds a dedicated job can be started by a pull request or a push outside dev, master and release refs", () => {
+  test("#then dedicated jobs run only on dispatch, reviewed reusable calls or trusted branch pushes", () => {
     for (const file of new Set(dedicated.map((entry) => entry.file))) {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
-        if (event === "push") {
-          const branches = z.object({ branches: z.array(z.string()) }).parse(filter).branches
-          for (const branch of branches)
-            expect({ file, branch }).toMatchObject({ branch: expect.stringMatching(/^(dev|master|release\/.+)$/) })
+        if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
+          const branches = z
+            .object({ branches: z.array(z.string()), tags: z.never().optional() })
+            .parse(filter).branches
+          for (const branch of branches) expect(["dev", "master"]).toContain(branch)
           continue
         }
-        expect({ file, event, trusted: TRUSTED_TRIGGERS.has(event) }).toEqual({ file, event, trusted: true })
+        expect({ file, event }).toEqual({ file, event: "workflow_dispatch" })
       }
     }
   })
 
-  test("#then publish-platform is called only from publish.yml jobs that a workflow_dispatch alone can reach", () => {
-    const publish = workflows.find((entry) => entry.name === "publish.yml")?.workflow
-    if (!publish) throw new Error("publish.yml is missing")
-    const callers = Object.entries(publish.jobs).filter(([, job]) => job.uses?.endsWith("/publish-platform.yml"))
+  test.each(REUSABLE)("#then only dispatch-gated publish.yml jobs call %s", (file) => {
+    const callers = workflows.flatMap(({ name, workflow }) =>
+      Object.entries(workflow.jobs)
+        .filter(([, job]) => job.uses?.split("@")[0].endsWith(`/${file}`))
+        .map(([id, job]) => ({ name, id, job, workflow })),
+    )
     expect(callers.length).toBeGreaterThan(0)
-    for (const [name, job] of callers)
-      expect({ name, dispatchOnly: (job.if ?? "").includes("inputs.prepared_release_sha != ''") }).toEqual({
-        name,
-        dispatchOnly: true,
-      })
-    for (const { name, workflow } of workflows.filter((entry) => entry.name !== "publish.yml"))
-      for (const [job, definition] of Object.entries(workflow.jobs))
-        expect({ name, job, calls: definition.uses?.endsWith("/publish-platform.yml") ?? false }).toEqual({
-          name,
-          job,
-          calls: false,
-        })
+    for (const { name, id, job, workflow } of callers) {
+      expect(name).toBe("publish.yml")
+      if (id === "promote-installer") {
+        expect(job.needs).toEqual(["promote"])
+        expect(workflow.jobs.promote.if).toContain("github.event_name == 'workflow_dispatch'")
+      } else {
+        expect(job.if).toContain("inputs.prepared_release_sha != ''")
+      }
+    }
   })
 
   test("#then on a workflow_run only the hosted beta dispatcher runs, and every other root job requires workflow_dispatch", () => {
