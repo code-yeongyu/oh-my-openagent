@@ -95,12 +95,14 @@ describe("windowsPowerShellPath", () => {
     ["a root with a quote", 'D:\\a"b'],
     ["a relative root", "Windows"],
     ["a UNC root", "\\\\server\\share"],
+    ["a drive-relative root", "C:foo"],
+    ["a device path root", "\\\\.\\C:\\"],
   ] as const)(
     "#given %s whose powershell.exe exists #when resolving #then the literal shipped path",
     (_label, root) => {
-      expect(windowsPowerShellPath({ SystemRoot: root }, disk([POWERSHELL_UNDER(root)]))).toBe(
-        SHIPPED_WINDOWS_POWERSHELL,
-      )
+      // The file is planted where the resolver would look: the root without its trailing separators.
+      const planted = POWERSHELL_UNDER(root.replace(/\\+$/, ""))
+      expect(windowsPowerShellPath({ SystemRoot: root }, disk([planted]))).toBe(SHIPPED_WINDOWS_POWERSHELL)
     },
   )
 
