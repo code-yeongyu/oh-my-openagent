@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "8ca779e61c6029bd7ebfd611b1927448888451e7e27b3ba7d7088e7cf9bf0beb",
+  "workflowSha256": "d863f02ab4226e982215a131344395361d35c255b109760773b4c241ce5a0916",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -422,6 +422,7 @@
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
+      "Run built-runtime guard over the omo-native tree",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
