@@ -10,7 +10,7 @@ export type ChildScopedModel = NonNullable<CreateAgentSessionOptions["scopedMode
 type AvailableModels = { readonly getAvailable: () => readonly ChildScopedModel["model"][] }
 
 /** `task.allowedProviders` is set, and the parent's registry has no usable model from any listed provider. */
-export class ChildModelScopeEmptyError extends Error {
+class ChildModelScopeEmptyError extends Error {
   readonly allowedProviders: readonly string[]
 
   constructor(allowedProviders: readonly string[]) {
