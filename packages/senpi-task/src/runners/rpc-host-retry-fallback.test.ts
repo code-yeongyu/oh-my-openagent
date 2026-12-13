@@ -28,6 +28,7 @@ describe("a daemon-hosted child's own fallback chain (#9512)", () => {
     // then
     expect(openPayloads(host.commands)[0]?.["retryFallback"]).toEqual({
       modelFallback: true,
+      modelConfigFallback: true,
       fallbackChains: {
         "anthropic/claude-sonnet-4-5": ["openai/gpt-5.6-sol:high", "zai/glm-5.3"],
         "openai/gpt-5.6-sol": [],
@@ -89,6 +90,7 @@ describe("a daemon-hosted child's own fallback chain (#9512)", () => {
     expect(opens).toHaveLength(2)
     const profile = {
       modelFallback: true,
+      modelConfigFallback: true,
       fallbackChains: { "anthropic/claude-sonnet-4-5": ["openai/gpt-5.6-sol"], "openai/gpt-5.6-sol": [] },
     }
     expect(opens.map((payload) => payload["retryFallback"])).toEqual([profile, profile])
