@@ -9,7 +9,7 @@ export const HOSTED_MACOS = "macos-latest"
 export const USD_PER_MINUTE = 0.04
 export const MONTHLY_LIMIT_USD = 3000
 // The LEAD's daily cap on this job's Mac-hours (UTC day); one named constant so a ruling changes one line.
-export const DAILY_MAC_HOURS_LIMIT = 8
+export const DAILY_MAC_HOURS_LIMIT = 24
 
 /** Whole minutes InstaBox bills for one job: start to end, rounded up per job. */
 export function billedMinutes(startedAt, completedAt) {

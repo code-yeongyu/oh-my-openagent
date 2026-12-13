@@ -20,9 +20,9 @@ const day = (date: string, minutes: number) => ({ day: date, minutes })
 const minutesFor = (usd: number) => Math.ceil(usd / USD_PER_MINUTE)
 
 describe("#given the two InstaBox macOS limits", () => {
-  test("#then they are $3,000 a month and the daily cap is one named constant of 8 Mac-hours", () => {
+  test("#then they are $3,000 a month and the daily cap is one named constant of 24 Mac-hours", () => {
     expect(MONTHLY_LIMIT_USD).toBe(3000)
-    expect(DAILY_MAC_HOURS_LIMIT).toBe(8)
+    expect(DAILY_MAC_HOURS_LIMIT).toBe(24)
     expect(USD_PER_MINUTE).toBe(0.04)
   })
 
