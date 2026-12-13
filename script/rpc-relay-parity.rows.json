@@ -28,7 +28,7 @@
   },
   "admit_external_message": {
     "relay": "same: session admit_external_message needs deliveryId both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts)",
-    "test": "packages/omo-senpi/src/components/thread/route-parity.test.ts (fakes)"
+    "test": "script/rpc-relay-parity-engine.test.ts"
   },
   "append_session_entry": {
     "relay": "same: session append_session_entry entry is malformed. both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts)"
