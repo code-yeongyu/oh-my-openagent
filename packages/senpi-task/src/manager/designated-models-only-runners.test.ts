@@ -69,52 +69,34 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     expect(record.failure_kind).toBe("model_chain_exhausted")
   }, 60_000)
 
-  test("#given a gateway that answers 400 unknown provider for the first model #when the turn fails #then the child completes on the next designated model (#10832)", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "unspecified-low",
-      chain: [primary, second],
-      scripts: { [primary]: ["unknownProvider"] },
-    })
+  // A tool that runs in the child's own engine: the parent's shared tool in process, a builtin elsewhere.
+  const tool = { tool: runner === "in-process" ? COUNT_TOOL : "ls" }
+  test.each([
+    ["is spent", ["quota"], 0],
+    ["answers 400 unknown provider (#10832)", ["unknownProvider"], 0],
+    ["ran a tool and then answers 400 unknown provider (#10832)", [tool, "unknownProvider"], 1],
+  ] as const)(
+    "#given a two-model chain whose first model %s #when the second works #then the child completes on the second with the same transcript and calls nothing else",
+    async (_why, steps, toolResults) => {
+      // given / when
+      const { record, world } = await runCategoryChild({
+        runner,
+        category: "unspecified-low",
+        chain: [primary, second],
+        scripts: { [primary]: steps },
+        userFallbackChains: userChains,
+      })
 
-    // then
-    expect(calledModels(world)).toEqual([primary, second])
-    expect(record.status).toBe("completed")
-  }, 60_000)
-
-  test("#given the first model ran a tool and then its gateway answers 400 unknown provider #when the turn fails #then the child continues the same transcript on the next designated model (#10832)", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "unspecified-low",
-      chain: [primary, second],
-      scripts: { [primary]: [{ tool: runner === "in-process" ? COUNT_TOOL : "ls" }, "unknownProvider"] },
-    })
-
-    // then
-    expect(world.calls).toEqual([
-      { model: primary, toolResults: 0 },
-      { model: primary, toolResults: 1 },
-      { model: second, toolResults: 1 },
-    ])
-    expect(record.status).toBe("completed")
-  }, 60_000)
-
-  test("#given a two-model chain whose first model is spent #when the second works #then the child completes on the second and calls nothing else", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "unspecified-low",
-      chain: [primary, second],
-      scripts: { [primary]: ["quota"] },
-      userFallbackChains: userChains,
-    })
-
-    // then
-    expect(record.status).toBe("completed")
-    expect(calledModels(world)).toEqual([primary, second])
-  }, 60_000)
+      // then: every call after the tool carried its result, so the second model continued the same transcript.
+      expect(record.status).toBe("completed")
+      expect(world.calls).toEqual([
+        { model: primary, toolResults: 0 },
+        ...(toolResults > 0 ? [{ model: primary, toolResults }] : []),
+        { model: second, toolResults },
+      ])
+    },
+    60_000,
+  )
 })
 
 describe.each(["in-process", "process", "host"] as const)("senpi's shipped default chain on a %s child", (runner) => {
