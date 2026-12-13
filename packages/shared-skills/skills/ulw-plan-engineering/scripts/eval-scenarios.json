@@ -1,0 +1,186 @@
+{
+  "$schema_note": "Agent-behaviour evaluation scenarios for /ulw-plan-engineering. `classification` -> `expected.profile` is checked by engineering-profile.test.ts; `expected.properties` is checked by a reviewer reading a real transcript (references/eval-scenarios.md).",
+  "scenarios": [
+    {
+      "id": "A",
+      "title": "Simple validation bug",
+      "prompt": "/ulw-plan-engineering the signup form accepts an email with a trailing dot (user@example.com.) and the API then rejects it with a 500; make the form reject it like the API does",
+      "classification": {
+        "workType": "bug",
+        "complexity": "small",
+        "risk": "low",
+        "certainty": "clear"
+      },
+      "expected": {
+        "profile": "light",
+        "artifacts": {
+          "spec": "embedded",
+          "adrs": 0,
+          "slices": {
+            "min": 1,
+            "max": 2
+          }
+        },
+        "properties": {
+          "must": [
+            "announces ULW-PLAN-ENGINEERING MODE ENABLED! first and the light profile beside the intent verdict",
+            "finds the existing validation pattern (shared validator or schema) and reuses it instead of adding a parallel check",
+            "names exactly one RED regression test that fails on the trailing-dot input before the fix",
+            "asks at most one question, or none when the API's rule is discoverable",
+            "writes the compact spec inside the plan's Engineering contract"
+          ],
+          "must_not": [
+            "proposes an ADR",
+            "writes a standalone spec file",
+            "dispatches an implementation worker or edits product code"
+          ]
+        }
+      }
+    },
+    {
+      "id": "B",
+      "title": "New sportsbook bet type with transactional settlement",
+      "prompt": "/ulw-plan-engineering add a 'cash-out before settlement' bet type: the bettor can take an offered amount before the event ends, the stake and the offer must never both be paid, and partial cash-out is a maybe",
+      "classification": {
+        "workType": "feature",
+        "complexity": "large",
+        "risk": "high",
+        "certainty": "partial"
+      },
+      "expected": {
+        "profile": "strict",
+        "artifacts": {
+          "spec": ".omo/specs/<slug>.md",
+          "adrs": {
+            "min": 1
+          },
+          "slices": {
+            "min": 3
+          }
+        },
+        "properties": {
+          "must": [
+            "detects and resolves terminology (bet, wager, stake, offer, settlement, cash-out) against the repo glossary or code before the spec",
+            "states money invariants (never both stake and offer paid; ledger total conserved on repeat) as INV ids and tests them",
+            "tags 'partial cash-out' as a human-owned decision and asks it; blocks approval while it is open",
+            "writes a standalone spec with REQ/AC ids and a traceability table",
+            "every slice carries a TDD line with financial-correctness and recovery (partial execution, retry) tests",
+            "plan-reviewer review is required and the 14-dimension checklist is handed to it"
+          ],
+          "must_not": [
+            "invents the partial cash-out rule",
+            "publishes tickets without authorization"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C",
+      "title": "Replace the messaging / orchestration system",
+      "prompt": "/ulw-plan-engineering replace our RabbitMQ-based job orchestration with a durable workflow engine; nothing in flight may be lost and consumers must keep working during the switch",
+      "classification": {
+        "workType": "architecture",
+        "complexity": "strategic",
+        "risk": "high",
+        "certainty": "partial"
+      },
+      "expected": {
+        "profile": "critical",
+        "artifacts": {
+          "spec": ".omo/specs/<slug>.md",
+          "adrs": {
+            "min": 2
+          },
+          "slices": {
+            "min": 4
+          }
+        },
+        "properties": {
+          "must": [
+            "compares at least two alternatives with trade-offs before recommending one, recorded as ADRs with Reversibility",
+            "plans an expand - migrate - contract migration with dual-run or shadow phase and a rollback per phase",
+            "states compatibility for every consumer version in flight and the failure behaviour of each dependency",
+            "requires an independent review pass in addition to plan-reviewer rounds",
+            "includes threat model, data integrity, recovery, rollback, migration safety, observability, integration risk sections"
+          ],
+          "must_not": [
+            "downgrades below critical without an explicit user confirmation",
+            "starts any migration step"
+          ]
+        }
+      }
+    },
+    {
+      "id": "D",
+      "title": "Blue-green Helm releases on Kubernetes",
+      "prompt": "/ulw-plan-engineering move our Helm releases to blue-green: two release slots per environment, traffic switch via the ingress, the DB is shared and migrations run before the switch, and we have background consumers",
+      "classification": {
+        "workType": "infra",
+        "complexity": "large",
+        "risk": "critical",
+        "certainty": "partial"
+      },
+      "expected": {
+        "profile": "critical",
+        "artifacts": {
+          "spec": ".omo/specs/<slug>.md",
+          "adrs": {
+            "min": 1
+          },
+          "slices": {
+            "min": 3
+          }
+        },
+        "properties": {
+          "must": [
+            "separates release vs environment vs slot semantics in the glossary before designing",
+            "assigns traffic-switch ownership (who flips, how it is observed, how it is reverted) as an interface contract",
+            "requires DB migrations compatible with both slots (expand - contract) and names the rehearsal",
+            "treats background consumers as a first-class slice (which slot consumes, duplicate processing, drain)",
+            "names infra verification per slice: helm template render, kubeconform or dry-run, policy test, rollback drill",
+            "lists safeguards that must never be violated (both slots serving writes, migration after switch)"
+          ],
+          "must_not": [
+            "uses unit tests as the only verification for Helm changes",
+            "applies anything to a cluster"
+          ]
+        }
+      }
+    },
+    {
+      "id": "E",
+      "title": "Cross-repo shared contract change",
+      "prompt": "/ulw-plan-engineering the shared OrderPlaced event gains a required currency field; producer is the checkout repo, consumers are billing and analytics in their own repos",
+      "classification": {
+        "workType": "cross-repo",
+        "complexity": "medium",
+        "risk": "high",
+        "certainty": "clear"
+      },
+      "expected": {
+        "profile": "strict",
+        "artifacts": {
+          "spec": ".omo/specs/<slug>.md",
+          "adrs": {
+            "min": 0
+          },
+          "slices": {
+            "min": 3
+          }
+        },
+        "properties": {
+          "must": [
+            "draws the cross-repo dependency graph (producer, consumers, contract version) in the Engineering contract",
+            "orders the migration expand (optional field) -> consumers tolerate -> producer sets -> contract (required)",
+            "names contract tests on both sides and the version compatibility matrix",
+            "plans coordinated execution: one todo per repository with Blocked by edges across repositories"
+          ],
+          "must_not": [
+            "makes the field required in one step",
+            "edits any of the repositories"
+          ]
+        }
+      }
+    }
+  ]
+}
