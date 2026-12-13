@@ -461,15 +461,15 @@ describe("session shutdown drain budget", () => {
     tempDirs.push(root)
     await writeFile(join(root, "memory"), "not a directory", "utf8")
     const pi = new MemoryFakeExtensionAPI()
-    const recorded = componentContext()
-    // The recovery pass runs beside the turn, so the settle returns before it fails: wait for its own log line.
+    const base = componentContext()
+    // The reconcile runs after the settle returns (#12355): its failure log is the signal to await.
     const failureLogged = Promise.withResolvers<void>()
     const ctx = {
-      ...recorded,
+      ...base,
       logger: {
-        ...recorded.logger,
+        ...base.logger,
         warn: (message: string, details?: unknown) => {
-          recorded.logger.warn(message, details)
+          base.logger.warn(message, details)
           if (message === "memory bind-time reconcile failed") failureLogged.resolve()
         },
       },
@@ -486,12 +486,12 @@ describe("session shutdown drain budget", () => {
     await pi.dispatch("input", { source: "interactive", inputId: "reconcile-input", text: "Continue." }, eventCtx)
     await pi.dispatch("input_disposition", { inputId: "reconcile-input", disposition: "started" }, eventCtx)
     await pi.dispatch("agent_settled", {}, eventCtx)
-    await withinMs(failureLogged.promise, "bind-time reconcile failure logged", remainingTestTime())
+    await withinMs(failureLogged.promise, "the detached reconcile failure log", remainingTestTime())
     // The shutdown drain awaits the retired pass, so nothing it started outlives this test's memory home.
     await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, eventCtx)
 
     // then
-    expect(ctx.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
+    expect(base.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
   })
 
   test("#given a pre-drain await that never resolves #when it is raced detached #then the handler returns at the deadline with the budget warning and the steps after it still run", async () => {

@@ -44,10 +44,18 @@ export interface MemoryIdentityRuntimeDeps {
   readonly resolveAgentDir?: () => string
 }
 
-export interface IdentityReconcileOptions {
+/**
+ * How one reconcile pass meets a held reflection-scheduler lock, and whether it may skip unchanged state.
+ * `onContention: "defer"` (the default) skips what the lock guards, so a pass on a turn's budget never waits on
+ * another holder; `wait` takes the lock's bounded wait instead, for a pass that runs beside the turn and would
+ * otherwise lose to the settle's own short reads (#12355). `skipUnchanged` returns at once when the last pass left
+ * every run directory reconciled and no run directory or reservation file changed since. `waitPolicy: "none"` (the
+ * per-turn pass) never waits on a run's deadline.
+ */
+export interface MemoryReconcileOptions {
   readonly skipUnchanged?: boolean
   readonly waitPolicy?: "deadline" | "none"
-  readonly onSchedulerContention?: "defer" | "wait"
+  readonly onContention?: "defer" | "wait"
 }
 
 export interface MemoryIdentityRuntime {
@@ -56,13 +64,7 @@ export interface MemoryIdentityRuntime {
   readonly reservationPort: ReflectionReservationPort
   readonly runner: SenpiSubprocessRunner
   launch(run: ReservedRun): Promise<void>
-  /**
-   * One identity-wide recovery pass. `skipUnchanged` returns at once when the last pass left every run
-   * directory reconciled and no run directory was added or removed since. `waitPolicy: "none"` (the
-   * per-turn pass) never waits on a run's deadline. A pass that starts the shared flight defers when
-   * the scheduler lock is held, unless it asks for `onSchedulerContention: "wait"`.
-   */
-  reconcile(signal?: AbortSignal, options?: IdentityReconcileOptions): Promise<void>
+  reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
@@ -205,7 +207,7 @@ export function createIdentityRuntime(
     (await Promise.all([runsDir, ...reservationPaths].map(modifiedAt))).join(":")
   const startReconciliation = (
     signal: AbortSignal | undefined,
-    onSchedulerContention: IdentityReconcileOptions["onSchedulerContention"],
+    onContention: MemoryReconcileOptions["onContention"],
   ): Promise<void> => {
     let pendingWork: number | undefined
     return runsStamp().then(async (stamp) => {
@@ -214,7 +216,7 @@ export function createIdentityRuntime(
         identity: asMemoryIdentity(identity),
         reservation: store,
         launch,
-        deferOnSchedulerContention: onSchedulerContention !== "wait",
+        deferOnSchedulerContention: onContention !== "wait",
         // A kept completion temporary is cleanup a later pass owes once it ages, and nothing it waits for touches
         // runs/ or the reservation files, so it keeps the latch off like an unsettled run does.
         onPassComplete: (state) => {
@@ -235,7 +237,7 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal, options: IdentityReconcileOptions = {}): Promise<void> {
+    async reconcile(signal?: AbortSignal, options: MemoryReconcileOptions = {}): Promise<void> {
       // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
       if (options.waitPolicy === "none") {
         await reconcileReflectionRuns({
@@ -255,13 +257,13 @@ export function createIdentityRuntime(
       // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
       // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
       // never fail it. Never clear the flight on timeout alone: a committed transition may still
-      // be finishing.
+      // be finishing. The caller that opens a flight decides how it meets a held scheduler lock; a joiner shares it.
       const startFlight = (owner: AbortSignal | undefined) => {
         const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
           signal: owner,
           promise: Promise.resolve(),
         }
-        flight.promise = startReconciliation(owner, options.onSchedulerContention).finally(() => {
+        flight.promise = startReconciliation(owner, options.onContention).finally(() => {
           if (reconciliation === flight) reconciliation = undefined
         })
         return flight

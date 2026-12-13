@@ -146,11 +146,14 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   })
   const { resolveContext, journalWiringFor, factsWiringFor, runtimeFor } = runtimeWiring
 
-  // The identity-wide recovery pass walks every run directory the identity ever kept, so it can outlast
-  // the two-second settle budget. Awaited on the turn end it cost every turn that budget and was cancelled
-  // before it could record success, so the next turn started it again. It runs beside the turn instead:
-  // once per session, cancelled only when the session is retired, and the shutdown drain lets a durable
-  // transition it already admitted finish.
+  // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
+  // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
+  // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
+  // cancelled only when the session is rebound or shut down, and the shutdown drain awaits the retired pass so a
+  // durable transition it already admitted finishes. It is incremental: it returns at once while no run directory
+  // or reservation file changed since a pass that left nothing to reconcile.
+  // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
+  // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
   const sessionReconciles = new Map<string, { readonly controller: AbortController; readonly done: Promise<void> }>()
   const startSessionReconcile = (sessionId: string, identity: MemoryIdentityContext): void => {
     if (sessionReconciles.has(sessionId)) return
@@ -162,10 +165,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           // The reaper moves a torn active.lock aside first (reconciliation cannot read past it), then reconciles.
           await reconcileThroughStaleLockReaper({
             runtimeDir: identity.identityPaths.runtime,
-            // Off the turn, it waits for the scheduler lock: this turn's own reservation reads run beside it, and a
-            // deferred pass would still latch the session as reconciled and leave a stale lock in place.
-            reconcile: () =>
-              runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onSchedulerContention: "wait" }),
+            reconcile: () => runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onContention: "wait" }),
             onLoadFailure: (error) => {
               if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
             },
@@ -178,10 +178,10 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         }
       })
       .catch((error: unknown) => {
-        // A retired session's pass is not a failure: the next bind or settle retries from durable state.
+        // A retired session's pass is not a failure: the next bind or turn retries from durable state.
         if (signal.aborted) return
-        options.logger?.warn("omo-senpi memory reconciliation failed after a turn", {
-          error: error instanceof Error ? error.message : String(error),
+        options.logger?.warn("omo-senpi memory reflection reconciliation failed after a turn", {
+          error: describe(error),
         })
       })
       .finally(() => {
@@ -382,15 +382,18 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
             const reflectionSettle = async (): Promise<void> => {
               observer?.phase("onSettled.reflection.staleHolder")
               await recoverStaleHolderAfterTurn(sessionId, identity, eventCtx, observer?.signal)
-              startSessionReconcile(sessionId, identity)
             }
-            // The pressure check never depends on reconcile's outcome (#15915): the reconcile runs detached, and a
-            // stale-holder recovery that stalls past the settle budget still lets the check run.
+            // The pressure check never depends on the stale-holder check's outcome (#15915): one that fails, is
+            // aborted or stalls past the settle budget (the observer logs that stall with this phase) still lets the
+            // check run. The wait ends at the budget even when the check ignores the abort. The recovery pass is
+            // started here but never awaited (#12355).
             try {
               await untilAborted(reflectionSettle(), observer?.signal)
             } finally {
-              if (resolveContext(sessionId) === identity && userActivity.has(sessionId))
+              if (resolveContext(sessionId) === identity && userActivity.has(sessionId)) {
                 pressureDreamAdmission.checkAfterSettle(sessionId)
+                startSessionReconcile(sessionId, identity)
+              }
             }
           }
           observer?.phase("onSettled.status.sync")
@@ -430,6 +433,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     },
 
     onSessionShutdown(input: ShutdownDrainInput & { readonly eventCtx?: unknown }): Promise<void> {
+      // Cancel the detached recovery pass first; the drain's reconcile settle lets an admitted transition finish.
+      const reconciling = retireSessionReconcile(input.sessionId)
       if (reflectionLive.retire(input.sessionId) && input.eventCtx !== undefined) {
         lastEventCtx.current = input.eventCtx
       }
@@ -455,7 +460,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           launches: runtimeWiring,
           work,
           resetSession,
-          retireReconcile: retireSessionReconcile,
+          reconciling,
         },
         input,
       )

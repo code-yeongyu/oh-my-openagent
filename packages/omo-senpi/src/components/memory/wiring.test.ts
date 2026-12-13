@@ -399,7 +399,7 @@ const eventCtx = {
   },
 }
 
-test("#given a reflection reconcile that never settles #when turns settle #then each turn ends without waiting for it and the pass starts once", async () => {
+test("#given a never-resolving reflection reconcile #when two turns settle #then neither waits on it, cancels it or starts another pass, and none starts after it finishes (#12355)", async () => {
   useTestTimeout(15_000)
   // given: the real memory wiring reaches its injected runtime, not a substitute settle handler.
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-settle-")))
@@ -409,13 +409,14 @@ test("#given a reflection reconcile that never settles #when turns settle #then 
     identityPaths: buildIdentityPaths(root, "settle-agent"),
     binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
   })
-  const entered = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  let passes = 0
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const passSignals: Array<AbortSignal | undefined> = []
   const runtime = {
-    reconcile: () => {
-      passes += 1
-      entered.resolve()
+    // Ignores its abort: only the settle path itself may decide whether the turn end waits.
+    reconcile: (signal?: AbortSignal) => {
+      passSignals.push(signal)
+      entered.resolve(undefined)
       return release.promise
     },
   } as unknown as MemoryIdentityRuntime
@@ -441,24 +442,31 @@ test("#given a reflection reconcile that never settles #when turns settle #then 
   )(pi)
   await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
   await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
+  let settled: Promise<unknown> = pi.dispatch("agent_settled", {}, eventCtx)
   try {
-    // when: the watchdog only bounds a failure; completing by the observer's timeout would log a stall.
-    await withinMs(pi.dispatch("agent_settled", {}, eventCtx), "first settle", remainingTestTime())
+    // when: the watchdogs bound the assertions, never supply the completion under test.
     await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
-    await withinMs(pi.dispatch("agent_settled", {}, eventCtx), "second settle", remainingTestTime())
+    await withinMs(settled, "first memory settle", remainingTestTime())
+    await pi.dispatch("input", { source: "rpc", inputId: "accepted-2", text: "More." }, eventCtx)
+    await pi.dispatch("input_disposition", { inputId: "accepted-2", disposition: "started" }, eventCtx)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "second memory settle", remainingTestTime())
 
-    // then: both turn ends returned while the pass is still held, and the pass was not restarted.
+    // then: no turn end stalled on the pass, the pass outlived both settles, and it was started once.
     expect(context.logs).not.toContainEqual(expect.objectContaining({ message: "extension_handler_stalled" }))
-    expect(passes).toBe(1)
+    expect(passSignals).toHaveLength(1)
+    expect(passSignals[0]?.aborted).toBe(false)
 
-    // when: the pass finishes, later turns find the session reconciled
-    release.resolve()
-    await withinMs(pi.dispatch("agent_settled", {}, eventCtx), "third settle", remainingTestTime())
+    // when: the pass finishes, a later turn finds the session reconciled
+    release.resolve(undefined)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "third memory settle", remainingTestTime())
 
     // then
-    expect(passes).toBe(1)
+    expect(passSignals).toHaveLength(1)
   } finally {
-    release.resolve()
+    release.resolve(undefined)
+    await settled
     await pi.dispatch("session_shutdown", {})
   }
 }, 15_000)

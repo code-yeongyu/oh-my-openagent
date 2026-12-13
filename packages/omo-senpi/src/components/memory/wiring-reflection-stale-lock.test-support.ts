@@ -19,7 +19,7 @@ import {
 import { shutdownDeadlineAt } from "./shutdown-drain"
 import { createMemoryIdentityContext } from "./context"
 import { FactsExtractorRunner } from "./facts-runner"
-import type { IdentityReconcileOptions, MemoryIdentityRuntime } from "./identity-runtime"
+import type { MemoryIdentityRuntime, MemoryReconcileOptions } from "./identity-runtime"
 import {
   classifyActiveReflectionHolder,
   type ActiveHolderSeams,
@@ -162,7 +162,7 @@ export async function staleLockFixture(
     store,
     reservationPort: store,
     launch,
-    async reconcile(_signal?: AbortSignal, reconcileOptions?: IdentityReconcileOptions): Promise<void> {
+    async reconcile(_signal?: AbortSignal, reconcileOptions?: MemoryReconcileOptions): Promise<void> {
       reconciles.count += 1
       // Passes are numbered from 1 (the count after this call); a mark holds the count before the step under test.
       const pass = reconciles.count
@@ -176,7 +176,7 @@ export async function staleLockFixture(
             identity: memoryIdentity,
             reservation,
             launch,
-            deferOnSchedulerContention: reconcileOptions?.onSchedulerContention !== "wait",
+            deferOnSchedulerContention: reconcileOptions?.onContention !== "wait",
             ...(reconcileOptions?.waitPolicy === undefined ? {} : { waitPolicy: reconcileOptions.waitPolicy }),
             ...options.reconcileSeams,
           }),
@@ -197,7 +197,7 @@ export async function staleLockFixture(
     binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
   })
   const settlements: Array<() => Promise<void>> = []
-  // The shutdown drain's tracker: a settle's identity reconcile runs detached from the turn and is tracked here.
+  // The wiring tracks its detached post-turn recovery pass here (#12355); recoveryFinished awaits it.
   const work = new InFlightReads()
   const wiring = createMemoryWiring({
     work,
@@ -337,6 +337,14 @@ export async function runReflect(item: Fixture): Promise<string> {
   if (command === undefined) throw new Error("reflect command not registered")
   const handler = command.options.handler as (args: string, ctx: unknown) => Promise<string>
   return handler("", item.eventCtx)
+}
+
+/**
+ * Settles once the recovery a settled turn started has finished. Turn settlement starts that pass without awaiting
+ * it (#12355), so a test that asserts its effects awaits this after settleTurn.
+ */
+export function recoveryFinished(item: Fixture): Promise<void> {
+  return item.work.settled()
 }
 
 export function activeRunId(item: Fixture): Promise<string | undefined> {
