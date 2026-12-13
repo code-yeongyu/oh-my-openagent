@@ -1,9 +1,12 @@
 # Windows hook dispatcher: runs a plugin-relative Node target with the Node that Codex resolves.
 # Usage: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<plugin root>\components\bootstrap\scripts\node-dispatch.ps1" <plugin-relative target> [args...]
 # Codex takes a hook's commandWindows as one shell line and puts the plugin root into it as text; it has no argv form.
-# The root therefore appears once on the line, as this file's quoted path, which the host shell (cmd /C or PowerShell
-# -Command) reads as a literal and PowerShell receives as one argument. From here on paths are values: the root comes
-# from this file's location, the target is joined to it, and nothing is handed to a shell as command text again.
+# The root therefore appears once on the line, as this file's double-quoted path, and PowerShell receives it as one
+# argument. Under Codex's default host, cmd /C, that quoted path is literal for every character a Windows path can hold
+# (& ( ) @ ^ ! $ and backtick included) except a %NAME% pair that names a set variable. Under a PowerShell -Command host
+# a double-quoted string is expandable: a $ or a backtick in the root is interpolated before powershell.exe starts, so a
+# root holding either is unsupported under that host. From here on paths are values: the root comes from this file's
+# location, the target is joined to it, and nothing is handed to a shell as command text again.
 # Node is resolved from NODE_REPL_NODE_PATH (environment, then <CODEX_HOME>\config.toml), <CODEX_HOME>\runtime\node,
 # %ProgramFiles%\nodejs, %LOCALAPPDATA%\Programs\nodejs, then rooted PATH entries; a candidate must be a file. The hook
 # runs in the project's directory, so no lookup consults it: PATH entries that are not rooted are skipped.

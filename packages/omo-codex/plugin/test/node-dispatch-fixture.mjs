@@ -48,10 +48,10 @@ export async function pluginRootNamed(name, endings = "checkout") {
   return { parent, pluginRoot }
 }
 
-/** The shipped commandWindows line for the probe target, with `${PLUGIN_ROOT}` put in the way Codex does (as text). */
-export async function hookLine(pluginRoot) {
+/** The shipped commandWindows line for `target`, with `${PLUGIN_ROOT}` put in the way Codex does (as text). */
+export async function hookLine(pluginRoot, target = "components\\probe\\cli.js") {
   const prefix = await shippedDispatchPrefix()
-  return `${prefix.replace("${PLUGIN_ROOT}", pluginRoot)}components\\probe\\cli.js ${PROBE_ARGS.join(" ")}`
+  return `${prefix.replace("${PLUGIN_ROOT}", pluginRoot)}${target} ${PROBE_ARGS.join(" ")}`
 }
 
 // Codex runs commandWindows as one line through a shell: %COMSPEC% /C "<line>" by default (raw quoting, as its
