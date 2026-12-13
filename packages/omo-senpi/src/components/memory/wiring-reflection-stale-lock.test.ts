@@ -14,6 +14,7 @@ import {
   holderVerdict,
   hostDiesMidPublish,
   runReflect,
+  recoveryFinished,
   settleTurn,
   staleLockFixture,
   staleRunDiagnosis,
@@ -29,6 +30,7 @@ describe("memory reflection stale active lock (#10377)", () => {
       // given
       const item = await staleLockFixture()
       await settleTurn(item)
+      await recoveryFinished(item)
       expect(item.reconciles.count).toBe(1)
       const pid = await deadPid()
       let clock = Date.now()
@@ -58,6 +60,7 @@ describe("memory reflection stale active lock (#10377)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const pid = await deadPid()
     const runId = await hostDiesMidPublish(item, pid)
     const verdictBefore = await holderVerdict(item)
@@ -65,6 +68,7 @@ describe("memory reflection stale active lock (#10377)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then: on failure the message names the branch that skipped the dead run (#11604)
     const surface =
@@ -78,12 +82,14 @@ describe("memory reflection stale active lock (#10377)", () => {
     // given
     const item = await staleLockFixture({ getPidLiveness: () => "unknown" })
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await hostDiesMidPublish(item, await deadPid())
     const reconcilesBefore = item.reconciles.count
 
     // when
     const reply = await runReflect(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(item.reconciles.count).toBe(reconcilesBefore)
@@ -102,12 +108,14 @@ describe("memory reflection stale active lock (#10377)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await hostDiesMidPublish(item, process.pid)
     const reconcilesBefore = item.reconciles.count
 
     // when
     const reply = await runReflect(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(item.reconciles.count).toBe(reconcilesBefore)
@@ -121,13 +129,17 @@ describe("memory reflection stale active lock (#10377)", () => {
     // given
     const item = await staleLockFixture(undefined, { reconcileReleases: false })
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await hostDiesMidPublish(item, await deadPid())
     const reconcilesBefore = item.reconciles.count
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
     await settleTurn(item)
+    await recoveryFinished(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(item.reconciles.count).toBe(reconcilesBefore + 1)
@@ -148,11 +160,13 @@ describe("memory reflection stale active lock (#10377)", () => {
       },
     })
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await hostDiesMidPublish(item, await deadPid())
 
     // when
     const reply = await runReflect(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(reply).toContain("active.lock could not be read (EACCES)")
@@ -240,6 +254,7 @@ test("#given a reconcile pass in flight when the mark is taken #when the diagnos
 
   // when
   await settleTurn(item)
+  await recoveryFinished(item)
 
   // then: the pass's result landed after the mark, but it started before it.
   const mark = seen.mark
