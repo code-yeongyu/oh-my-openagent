@@ -1,4 +1,4 @@
-import type { PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
+import { postEditFreshnessOutcome, type PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
 
 interface DaemonToolResult {
   readonly content: readonly { readonly type: string; readonly text?: string }[]
@@ -10,9 +10,8 @@ export function postEditOutcomeFromDaemonResult(result: DaemonToolResult): PostE
     .filter((block) => block.type === "text")
     .map((block) => block.text)
     .join("\n")
-  if (isRecord(result.details) && result.details["errorKind"] === "freshness_timeout") {
-    return { kind: "freshness_timeout", text }
-  }
+  const freshness = postEditFreshnessOutcome(result.details, text)
+  if (freshness) return freshness
   const availability = availabilityDetails(result.details)
   if (availability === undefined) return text
   if (availability["kind"] === "not_configured") {
