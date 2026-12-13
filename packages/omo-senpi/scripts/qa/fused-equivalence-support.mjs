@@ -94,7 +94,29 @@ const HOST_LEAK_MARKERS = [
   },
   { reason: "terminal_monitor_state event", test: (value) => value === "terminal_monitor_state" },
   { reason: "wake_source_state event", test: (value) => value === "wake_source_state" },
+  // An absolute path under a user's home (`/home/<user>/`, `/Users/<user>/`) is a location on the recording machine that
+  // no run-scoped root masked (#16636: a desktop engine built outside the checkout).
+  {
+    reason: "home directory path",
+    test: (value) => typeof value === "string" && /(?:^|[\s"'=:(])\/(?:home|Users)\/[^/\s"'<>]+\//.test(value),
+  },
 ]
+
+/**
+ * The run-scoped prefixes the driver adds to the harness's roots for one case run (the harness normalizer replaces each
+ * one literally, longest first): the checkout, the pinned engine package, the driver's work dir, and the desktop engine
+ * binary. E21 writes that binary's path into the sandbox omo.json (`computer.engine_path`) and `--desktop-engine` may
+ * name a build anywhere (a CARGO_TARGET_DIR outside the checkout), so its whole path is one token: a golden is the same
+ * wherever the engine was built.
+ */
+export function caseRunRoots({ repoRoot, engineDir, workDir, desktopEngine }) {
+  return [
+    { prefix: desktopEngine, token: "<desktop-engine>" },
+    { prefix: repoRoot, token: "<omo-repo>" },
+    { prefix: engineDir, token: "<engine>" },
+    { prefix: workDir, token: "<engine-work>" },
+  ]
+}
 
 export function goldenHostLeaks(node, path = "$") {
   if (Array.isArray(node)) return node.flatMap((item, index) => goldenHostLeaks(item, `${path}[${index}]`))

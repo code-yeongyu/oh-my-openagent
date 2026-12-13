@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.106",
+  "version": "5.1.107",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -136,7 +136,7 @@
     "build:codex-plugin": "npm --prefix packages/omo-codex/plugin ci && bun run --cwd packages/omo-codex/plugin build",
     "build:senpi-plugin": "bun run build:lsp-daemon && bun run build:ast-grep-mcp && bun run build:senpi-plugin:stage",
     "build:senpi-plugin:native": "node packages/omo-senpi/plugin/scripts/stage-lsp-daemon-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs && node packages/omo-senpi/plugin/scripts/build-extension.mjs && node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs && node packages/omo-senpi/plugin/scripts/sync-skills.mjs && node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check && node packages/omo-senpi/plugin/scripts/build-install.mjs",
-    "build:senpi-plugin:stage": "bun run build:materialize-frontend && node packages/omo-senpi/plugin/scripts/stage-lsp-daemon-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs && node packages/omo-senpi/plugin/scripts/build-extension.mjs && node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs && node packages/omo-senpi/plugin/scripts/sync-skills.mjs && node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check && node packages/omo-senpi/plugin/scripts/build-install.mjs",
+    "build:senpi-plugin:stage": "bun run build:materialize-frontend && node packages/omo-senpi/plugin/scripts/stage-lsp-daemon-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs && node packages/omo-senpi/plugin/scripts/build-extension.mjs && node packages/omo-senpi/plugin/scripts/build-stamp.mjs && node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs && node packages/omo-senpi/plugin/scripts/sync-skills.mjs && node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check && node packages/omo-senpi/plugin/scripts/build-install.mjs",
     "bundle-inputs": "node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs",
     "bundle-inputs:check": "node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs --check",
     "brand-logo:check": "bun script/build-brand-logo.ts --check",
@@ -209,7 +209,7 @@
   },
   "devDependencies": {
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.12.9",
+    "@code-yeongyu/senpi": "2026.12.12",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
@@ -285,18 +285,18 @@
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.106",
-    "oh-my-opencode-darwin-x64": "5.1.106",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.106",
-    "oh-my-opencode-linux-arm64": "5.1.106",
-    "oh-my-opencode-linux-arm64-musl": "5.1.106",
-    "oh-my-opencode-linux-x64": "5.1.106",
-    "oh-my-opencode-linux-x64-baseline": "5.1.106",
-    "oh-my-opencode-linux-x64-musl": "5.1.106",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.106",
-    "oh-my-opencode-windows-arm64": "5.1.106",
-    "oh-my-opencode-windows-x64": "5.1.106",
-    "oh-my-opencode-windows-x64-baseline": "5.1.106"
+    "oh-my-opencode-darwin-arm64": "5.1.107",
+    "oh-my-opencode-darwin-x64": "5.1.107",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.107",
+    "oh-my-opencode-linux-arm64": "5.1.107",
+    "oh-my-opencode-linux-arm64-musl": "5.1.107",
+    "oh-my-opencode-linux-x64": "5.1.107",
+    "oh-my-opencode-linux-x64-baseline": "5.1.107",
+    "oh-my-opencode-linux-x64-musl": "5.1.107",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.107",
+    "oh-my-opencode-windows-arm64": "5.1.107",
+    "oh-my-opencode-windows-x64": "5.1.107",
+    "oh-my-opencode-windows-x64-baseline": "5.1.107"
   },
   "overrides": {
     "hono": "^4.13.8",

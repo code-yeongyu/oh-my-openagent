@@ -83,6 +83,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
         outputs: {
           full_matrix: fullMatrix,
           run_heavy: "true",
+          // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
+          // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
+          run_tests: "true",
           linux_runner: ciModeRunner(file, github, "linux_runner"),
           macos_runner: ciModeRunner(file, github, "macos_runner"),
           light_runner: ciModeRunner(file, github, "light_runner"),
@@ -162,13 +165,13 @@ describe("#given a push to dev", () => {
     expect(runners.some((runner) => runner.endsWith(": windows-latest"))).toBe(true)
   })
 
-  test("#then auto-revert.yml answers a red CI push run on dev and nothing else", () => {
+  test("#then auto-revert.yml answers a finished (red or green) CI or CI platform push run on dev and nothing else", () => {
     const triggers = workflow("auto-revert.yml")["on"]
     if (!isRecord(triggers) || !isRecord(triggers["workflow_run"]))
       throw new Error("auto-revert must run on workflow_run")
     expect(Object.keys(triggers)).toEqual(["workflow_run"])
     expect(triggers["workflow_run"]).toEqual({
-      workflows: [workflow("ci.yml")["name"]],
+      workflows: [workflow("ci.yml")["name"], workflow("ci-platform.yml")["name"]],
       types: ["completed"],
       branches: ["dev"],
     })
@@ -189,7 +192,8 @@ describe("#given a push to dev", () => {
         },
       })
     expect(runFor({})).toBe(true)
-    expect(runFor({ conclusion: "success" })).toBe(false)
+    // A green run settles a decision deferred while it was running (#16565 review).
+    expect(runFor({ conclusion: "success" })).toBe(true)
     expect(runFor({ conclusion: "cancelled" })).toBe(false)
     expect(runFor({ event: "pull_request" })).toBe(false)
     expect(runFor({ head_branch: "master" })).toBe(false)
@@ -229,6 +233,28 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
       expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
     },
   )
+})
+
+describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {
+  // The newest-only mechanism: one concurrency group for every dev push and no cancel-in-progress, so GitHub supersedes
+  // a still-pending full run with the newer one and never cancels a full run that has started.
+  test("#then every dev push shares one group and a started run is never cancelled", () => {
+    const concurrency = workflow("ci-platform.yml")["concurrency"]
+    if (!isRecord(concurrency)) throw new Error("ci-platform.yml must define concurrency")
+    const group = (github: unknown) =>
+      String(concurrency["group"]).replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_match, body: string) =>
+        String(evaluate(body, { github })),
+      )
+    const pushAt = (sha: string) => ({
+      workflow: "CI platform",
+      event_name: "push",
+      event: {},
+      ref: "refs/heads/dev",
+      sha,
+    })
+    expect(group(pushAt("a".repeat(40)))).toBe(group(pushAt("b".repeat(40))))
+    expect(evaluate(String(concurrency["cancel-in-progress"]), { github: pushAt("a".repeat(40)) })).toBe(false)
+  })
 })
 
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {

@@ -129,6 +129,7 @@
     "packages/memory-core/src/locks/process-start-time.ts",
     "packages/memory-core/src/sync/contract-version.ts",
     "packages/model-core/src/latest-models.ts",
+    "packages/omo-config-core/src/schema/legacy-category-names.ts",
     "packages/omo-senpi/src/components/omo-sdk/account/index.ts",
     "packages/omo-senpi/src/components/omo-sdk/account/sign-in.ts",
     "packages/omo-senpi/src/components/omo-sdk/devices/revoke.ts",

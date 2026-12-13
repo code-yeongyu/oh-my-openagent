@@ -30,7 +30,7 @@ Safety and failure handling:
 
 The root schema accepts an optional `$schema` string key (`packages/omo-config-core/src/schema/config.ts`, on both `OmoConfigSchema` and `OmoConfigLayerSchema`); both the per-layer parse (`OmoConfigLayerSchema.safeParse`) and the final merged parse (`OmoConfigSchema.safeParse` in `packages/omo-config-core/src/loader/loader.ts`) carry it through and otherwise ignore it, so an editor pointer is safe to add.
 
-A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by the root `build:omo-schema` script (`script/build-omo-schema.ts`, `script/build-omo-schema-document.ts`); run `bun run build:omo-schema` to regenerate it. Point your editor at the raw dev-branch URL:
+A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by `script/build-omo-schema-document.ts`. Only the release writes it: each release regenerates and commits it, and a pull request never changes it. `bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`. Point your editor at the raw dev-branch URL; the file at that URL describes the last release, not the tip of `dev`:
 
 ```
 https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json
@@ -64,7 +64,7 @@ No default profiles ship. A profile exists only when you write one under `profil
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
   "categories": {
-    "deep-low": {
+    "deep": {
       "description": "Deep analysis",
       "model": "anthropic/claude",
       "reasoning": "high"
@@ -419,7 +419,7 @@ A record of short name to catalog entry (`schema/model-catalog.ts`). The canonic
     "fast": { "model": "anthropic/claude-haiku-5-5" }
   },
   "categories": {
-    "deep-low": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
+    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
     "quick": { "model": "fast", "reasoning": "high" } // site tuning wins over the entry
   }
 }
@@ -444,8 +444,8 @@ Four builtin lanes ship (`packages/omo-senpi/src/components/model-profile/builti
 |----|--------------|-------|
 | `daily-normal` | Daily · Normal | `claude-opus-5-5` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
 | `daily-heavy` | Daily · Heavy | `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
-| `geeky-normal` | Obsessive · Normal | `gpt-6.2-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
-| `geeky-heavy` | Obsessive · Heavy | `gpt-6.2-astra` (high), no other rung |
+| `geeky-normal` | Obsessive · Normal | `gpt-6.3-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-astra` (medium, same providers, for a registry without 6.3), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
+| `geeky-heavy` | Obsessive · Heavy | `gpt-6.3-astra` (high), then `gpt-6.2-astra` (high) for a registry without 6.3 |
 
 GPT profiles use the same provider coverage as the corresponding task lanes:
 ChatGPT subscription takes priority over the `openai` API/proxy lane. A user
@@ -692,7 +692,7 @@ A record of profile name to a partial view (`schema/config.ts` `OmoConfigProfile
   "profiles": {
     "kimi": {
       "categories": {
-        "deep-low": { "model": "kimi-for-coding/kimi-k3" }
+        "deep": { "model": "kimi-for-coding/kimi-k3" }
       },
       "[native]": {
         "agents": {
@@ -736,7 +736,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "wait": { "default_ms": 90000 }
   },
   "categories": {
-    "deep-low": {
+    "deep": {
       "models": [
         { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
         "anthropic/claude-sonnet-4-5"
@@ -754,7 +754,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "reviewers": {
       "leadAgentId": "lead",
       "members": [
-        { "kind": "category", "name": "quick", "category": "deep-low", "prompt": "Review the diff." }
+        { "kind": "category", "name": "quick", "category": "deep", "prompt": "Review the diff." }
       ]
     }
   }
