@@ -76,6 +76,8 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+      # Reads this workflow's own job history for the InstaBox macOS limits of dev's platform run (#16412).
+      actions: read
     outputs:
       generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
       web_only: ${{ steps.classify.outputs.web_only }}
@@ -88,7 +90,10 @@ jobs:
       # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
       # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
       linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
-      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
+      # dev's platform run (ci-platform.yml, a dev push only) runs its macOS legs on InstaBox's fresh-VM-per-job
+      # instabox-macos while script/ci-macos-runner.mjs finds this month's InstaBox macOS spend under $3,000 and today's
+      # under the daily Mac-hour cap; past either, or with the spend unreadable, it names hosted macOS (#16412).
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pick_macos_runner.outputs.platform_macos_runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,6 +136,30 @@ jobs:
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
+
+      # Only dev's platform run asks: no pull request, fork or other push can reach InstaBox here.
+      - name: Restore the InstaBox macOS job ledger
+        if: inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
+          restore-keys: ci-macos-ledger-
+
+      - name: Pick the platform run's macOS runner
+        id: pick_macos_runner
+        if: inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MACOS_LEDGER_CACHE: ${{ runner.temp }}/macos-ledger.json
+        run: node script/ci-macos-runner.mjs
+
+      - name: Save the InstaBox macOS job ledger
+        if: inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
       - name: Select shard timing snapshot
@@ -2000,7 +2029,8 @@ jobs:
   native-binary-parity:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: ${{ matrix.os }}
+    # The darwin leg follows dev's platform run onto instabox-macos (#16412); every other run keeps matrix.os.
+    runs-on: ${{ inputs.platform_run == true && startsWith(matrix.os, 'macos') && needs.ci-mode.outputs.macos_runner == 'instabox-macos' && 'instabox-macos' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

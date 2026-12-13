@@ -69,14 +69,26 @@ function matrixLegs(job: Record<string, unknown>, context: ExpressionContext): R
 }
 
 // A ci-mode runner output, computed from the workflow's own expression for this event.
-function ciModeRunner(file: string, github: Record<string, unknown>, output: string): unknown {
+function ciModeRunner(
+  file: string,
+  github: Record<string, unknown>,
+  output: string,
+  inputs: unknown = {},
+  steps: unknown = {},
+): unknown {
   const ciMode = jobs(file)["ci-mode"]
   const outputs = isRecord(ciMode) ? ciMode["outputs"] : undefined
   const expression = isRecord(outputs) ? outputs[output] : undefined
-  return expression === undefined ? undefined : evaluate(expression, { github })
+  return expression === undefined ? undefined : evaluate(expression, { github, inputs, steps })
 }
 
-function scheduledRunners(file: string, github: Record<string, unknown>, fullMatrix: string): string[] {
+function scheduledRunners(
+  file: string,
+  github: Record<string, unknown>,
+  fullMatrix: string,
+  inputs: unknown = {},
+  steps: unknown = {},
+): string[] {
   const needs = new Proxy(
     {
       "ci-mode": {
@@ -86,9 +98,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
           // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
           // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
           run_tests: "true",
-          linux_runner: ciModeRunner(file, github, "linux_runner"),
-          macos_runner: ciModeRunner(file, github, "macos_runner"),
-          light_runner: ciModeRunner(file, github, "light_runner"),
+          linux_runner: ciModeRunner(file, github, "linux_runner", inputs, steps),
+          macos_runner: ciModeRunner(file, github, "macos_runner", inputs, steps),
+          light_runner: ciModeRunner(file, github, "light_runner", inputs, steps),
         },
       },
     },
@@ -99,9 +111,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
     if (!isRecord(definition) || definition["uses"] !== undefined) continue
     const runsOn = definition["runs-on"]
     if (typeof runsOn === "string" && !isExpression(runsOn) && runsOn.startsWith("ubuntu-")) continue
-    if (definition["if"] !== undefined && !evaluate(definition["if"], { github, needs })) continue
-    for (const matrix of matrixLegs(definition, { github, needs })) {
-      const label = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix }) : runsOn
+    if (definition["if"] !== undefined && !evaluate(definition["if"], { github, needs, inputs })) continue
+    for (const matrix of matrixLegs(definition, { github, needs, inputs })) {
+      const label = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, inputs }) : runsOn
       runners.push(`${name}: ${String(label)}`)
     }
   }
@@ -373,5 +385,164 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
   ])("#then %s schedules no InstaBox runner", (_name, github) => {
     expect(dedicated(github)).toEqual([])
+  })
+})
+
+// #16412: dev's full verdict is the newest dev commit's ci-platform.yml run (ci.yml called with platform_run). Its macOS
+// legs run on InstaBox's fresh-VM-per-job instabox-macos while ci-mode's limit check (script/ci-macos-runner.mjs) answers
+// instabox-macos, and on hosted macOS once it answers macos-latest. Nothing a pull request starts can reach InstaBox.
+// Release, security and cost contract.
+describe("#given dev's platform run (ci-platform.yml calls ci.yml with platform_run)", () => {
+  const platformPush = { ...push, ref: "refs/heads/dev" }
+  const platformRun = { platform_run: true }
+  const decided = (runner: string) => ({ pick_macos_runner: { outputs: { platform_macos_runner: runner } } })
+  const macosLegs = (runner: string) =>
+    scheduledRunners("ci.yml", platformPush, "true", platformRun, decided(runner)).filter(
+      (entry) => /^(macos-combined-\d|native-binary-parity)/.test(entry) && !/windows/.test(entry),
+    )
+
+  test("#when the limit check answers instabox-macos #then every macOS leg runs there and none on hosted macOS", () => {
+    expect(macosLegs("instabox-macos")).toEqual([
+      "macos-combined-1: instabox-macos",
+      "macos-combined-2: instabox-macos",
+      "macos-combined-3: instabox-macos",
+      "native-binary-parity: instabox-macos",
+    ])
+  })
+
+  test("#when the limit check answers hosted macOS (a limit reached or the spend unreadable) #then every macOS leg is hosted", () => {
+    expect(macosLegs("macos-latest")).toEqual([
+      "macos-combined-1: macos-latest",
+      "macos-combined-2: macos-latest",
+      "macos-combined-3: macos-latest",
+      "native-binary-parity: macos-15",
+    ])
+  })
+
+  test("#then its Windows legs keep their hosted runners", () => {
+    const all = scheduledRunners("ci.yml", platformPush, "true", platformRun, decided("instabox-macos"))
+    expect(all).toContain("native-binary-parity: windows-latest")
+    expect(
+      all.filter((entry) => entry.startsWith("test-windows-")).every((entry) => entry.endsWith(": windows-latest")),
+    ).toBe(true)
+  })
+
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest()],
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
+    ["a push to master", { ...push, ref: "refs/heads/master" }],
+    ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
+  ])(
+    "#when %s carries platform_run and a decided instabox-macos #then it still schedules no InstaBox runner",
+    (_name, github) => {
+      const runners = scheduledRunners("ci.yml", github, "true", platformRun, decided("instabox-macos"))
+      expect(runners.filter((entry) => /instabox|self-hosted/.test(entry))).toEqual([])
+    },
+  )
+
+  test("#then the limit check runs only in dev's platform run", () => {
+    const step = (job("ci.yml", "ci-mode")["steps"] as Record<string, unknown>[]).find(
+      (entry) => entry["id"] === "pick_macos_runner",
+    )
+    const runs = (github: Record<string, unknown>, inputs: unknown) =>
+      Boolean(evaluate(step?.["if"], { github, inputs }))
+    expect(runs(platformPush, platformRun)).toBe(true)
+    expect(runs(platformPush, {})).toBe(false)
+    expect(runs(pullRequest(), platformRun)).toBe(false)
+  })
+
+  // The dedicated macOS runner receives no signing material in this path: no secret, no keychain import, no
+  // notarization, no identity codesign, in the job or in a repository script a step calls.
+  test("#then no job it schedules on instabox-macos can reach a signing secret, keychain import or notarization", () => {
+    const signing =
+      /secrets\.|security\s+(import|create-keychain|unlock-keychain|set-key-partition-list)|notarytool|altool|codesign\s[^\n]*-s\s+(?!-)|APPLE_(ID|TEAM|CERT|DEVELOPER)|\.p12\b/
+    const macJobs = macosLegs("instabox-macos").map((entry) => entry.split(":")[0] ?? "")
+    expect(macJobs.length).toBeGreaterThan(0)
+    for (const name of macJobs) {
+      const text = JSON.stringify(job("ci.yml", name))
+      expect({ name, signing: signing.exec(text)?.[0] ?? null }).toEqual({ name, signing: null })
+      for (const script of new Set(
+        [...text.matchAll(/(?:\.github\/scripts|script|packages)\/[\w./-]+\.(?:sh|mjs|ts)/g)].map((m) => m[0]),
+      )) {
+        const body = readFileSync(new URL(`../${script}`, import.meta.url), "utf8")
+        expect({ name, script, signing: signing.exec(body)?.[0] ?? null }).toEqual({ name, script, signing: null })
+      }
+    }
+  })
+})
+
+// Q's rule (2026-12-13): an outsider's pull request never runs on cloud we pay for. No job a pull_request or
+// pull_request_target starts may select an InstaBox, E2B or self-hosted runner, or start a paid box from a step, under
+// any value the workflow could compute for that event. Security and cost contract; the mutations below must fail it.
+const PAID_RUNNER = /instabox|e2b|self-hosted|blacksmith/i
+const PAID_BOX = /unibox|whole-run|\be2b\b|instabox\s+(run|create|ci)|INSTABOX_API_KEY|E2B_API_KEY/i
+
+function paidOnPullRequest(file: string, parsed: Workflow): string[] {
+  const found = parsed["jobs"]
+  if (!isRecord(found)) return []
+  const problems: string[] = []
+  const contexts = [pullRequest(), pullRequest([], "someone/oh-my-openagent")].flatMap((github) => [
+    { github, inputs: {} },
+    { github, inputs: { platform_run: true } },
+  ])
+  for (const [name, definition] of Object.entries(found)) {
+    if (!isRecord(definition)) continue
+    if (PAID_BOX.test(JSON.stringify(definition["steps"] ?? ""))) problems.push(`${file}/${name} starts a paid box`)
+    if (definition["uses"] !== undefined) continue
+    for (const { github, inputs } of contexts) {
+      const steps = { pick_macos_runner: { outputs: { platform_macos_runner: "instabox-macos" } } }
+      // ci-mode's runner outputs, computed by the workflow's own expressions for this pull request.
+      const ciMode = isRecord(found["ci-mode"]) ? found["ci-mode"] : {}
+      const declared = isRecord(ciMode["outputs"]) ? ciMode["outputs"] : {}
+      const outputs: Record<string, unknown> = { full_matrix: "true", run_heavy: "true", run_tests: "true" }
+      for (const [key, expression] of Object.entries(declared)) {
+        if (/runner/.test(key))
+          outputs[key] = isExpression(expression) ? evaluate(expression, { github, inputs, steps }) : expression
+      }
+      const needs = new Proxy({}, { get: () => ({ result: "success", outputs }) })
+      for (const matrix of matrixLegs(definition, { github, needs, inputs })) {
+        const runsOn = definition["runs-on"]
+        const label = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, inputs, steps }) : runsOn
+        if (PAID_RUNNER.test(JSON.stringify(label ?? ""))) problems.push(`${file}/${name}: ${JSON.stringify(label)}`)
+      }
+    }
+  }
+  return problems
+}
+
+describe("#given every workflow a pull request can trigger (Q: no paid cloud for outsiders' PRs)", () => {
+  test.each(pullRequestWorkflows())("#then %s selects no paid runner and starts no paid box", (file) => {
+    expect(paidOnPullRequest(file, workflow(file))).toEqual([])
+  })
+
+  test.each([
+    [
+      "a job pinned to instabox-large",
+      (jobsOf: Record<string, unknown>): void =>
+        void (jobsOf["typecheck"] = { ...(jobsOf["typecheck"] as object), "runs-on": "instabox-large" }),
+    ],
+    [
+      "a job pinned to an E2B label",
+      (jobsOf: Record<string, unknown>): void =>
+        void (jobsOf["build"] = { ...(jobsOf["build"] as object), "runs-on": "e2b-large" }),
+    ],
+    [
+      "ci-mode answering InstaBox for every event",
+      (jobsOf: Record<string, unknown>): void => {
+        const ciMode = jobsOf["ci-mode"]
+        if (isRecord(ciMode) && isRecord(ciMode["outputs"])) ciMode["outputs"]["macos_runner"] = "instabox-macos"
+      },
+    ],
+    [
+      "a step that starts a whole run",
+      (jobsOf: Record<string, unknown>): void =>
+        void (jobsOf["build"] = { ...(jobsOf["build"] as object), steps: [{ run: "bun whole-run.ts --repo x" }] }),
+    ],
+  ] as const)("#when ci.yml gets %s #then the audit fails", (_name, mutate) => {
+    const parsed = structuredClone(workflow("ci.yml"))
+    const jobsOf = parsed["jobs"]
+    if (!isRecord(jobsOf)) throw new Error("ci.yml must define jobs")
+    mutate(jobsOf)
+    expect(paidOnPullRequest("ci.yml", parsed).length).toBeGreaterThan(0)
   })
 })

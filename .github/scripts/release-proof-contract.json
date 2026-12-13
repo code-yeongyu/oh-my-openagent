@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "c475a1b8dad81bc4964ab7b787231a15cfa396b6a8c678da298d6ef6a69d9726",
+  "workflowSha256": "389d3b1f701690de7c801778fc8c52d1695df41a96ffbbfbb1984a8f66f4bca0",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -13,6 +13,9 @@
     "ci-mode": [
       "Run actions/checkout@v7",
       "Classify CI mode",
+      "Restore the InstaBox macOS job ledger",
+      "Pick the platform run's macOS runner",
+      "Save the InstaBox macOS job ledger",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
       "Write job summary"

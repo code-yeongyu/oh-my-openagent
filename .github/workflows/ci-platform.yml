@@ -16,6 +16,8 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  # ci-mode reads this workflow's job history for the InstaBox macOS limits (#16412).
+  actions: read
 
 jobs:
   platform:
