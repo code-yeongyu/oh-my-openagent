@@ -66,6 +66,8 @@ export interface HostRpcClient extends HostRunHoldClient {
 export interface HostRetryFallbackProfile {
   readonly modelFallback: boolean
   readonly fallbackChains: Readonly<Record<string, readonly string[]>>
+  /** senpi `retry.modelConfigFallback`: a `400 unknown provider` hops to the next designated model (#10832). */
+  readonly modelConfigFallback?: boolean
 }
 
 /** The wire shape of `open_session`, in the engine's names. */
