@@ -6,6 +6,7 @@ import type {
   RpcTransportGoneError,
 } from "@code-yeongyu/senpi"
 
+import type { ChildScopedModel } from "../../child-model-scope"
 import { loadSenpiBarrel, senpiProbeHost, senpiRpcClient, type SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import type { SenpiThinkingLevel } from "../../senpi/thinking-level"
 import { designatedChainOf } from "../designated-fallback-profile"
@@ -60,6 +61,7 @@ export interface HostRpcClient extends HostRunHoldClient {
     patch: Readonly<Record<string, string | number | boolean | null>>,
     sessionId?: string,
   ): Promise<void>
+  setScopedModels(models: ChildScopedModel[]): Promise<void>
 }
 
 /** A session's own fallback policy, held in memory by the host (senpi `retry_fallback_profile`). */

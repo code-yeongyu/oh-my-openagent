@@ -68,6 +68,7 @@ async function closureFixture(hostState: "answers" | "stalled" | "gone", acked: 
     getAvailableModels: unexpected,
     getEntries: unexpected,
     switchSession: unexpected,
+    setScopedModels: unexpected,
   }
   clock = fakeClock()
   const client = new HostSessionClient({
