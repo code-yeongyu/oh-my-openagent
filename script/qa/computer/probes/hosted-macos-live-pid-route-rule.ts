@@ -39,9 +39,15 @@ export function decidePidRow(cells: readonly Cell[], control: Control, placement
   const echoes = cells.filter((cell) => echoed(cell.lines, cell.tag))
   if (echoes.length > 0) {
     const names = echoes.map((cell) => `${cell.recipe}/${cell.focus}`).join(", ")
-    return confirms(`tagged press and release reached the fixture window for ${names}; ${where}control: ${control.note}; ${matrix}`)
+    return confirms(
+      `tagged press and release reached the fixture window for ${names}; ${where}control: ${control.note}; ${matrix}`,
+    )
   }
   if (!control.reached)
-    return unmeasured(`no cell echoed and the global-click control did not reach the fixture (${control.note}); ${matrix}`)
-  return contradicts(`no cell echoed while a global click reached the same fixture (${control.note}); ${where}${matrix}`)
+    return unmeasured(
+      `no cell echoed and the global-click control did not reach the fixture (${control.note}); ${matrix}`,
+    )
+  return contradicts(
+    `no cell echoed while a global click reached the same fixture (${control.note}); ${where}${matrix}`,
+  )
 }

@@ -88,13 +88,19 @@ async function globalControl(rig: PidRouteRig, tag: number): Promise<Control> {
   rig.invoke(["hid-tagged", String(rig.fixture.x), String(rig.fixture.y), String(tag)])
   const fresh = await newLines(rig.fixture.eventFile, before, tag)
   const reached = echoed(fresh, tag)
-  return { reached, note: `global click tag=${tag} fixture front=${front}: ${reached ? "reached" : "did not reach"} (${fresh.join(" | ") || "nothing"})` }
+  return {
+    reached,
+    note: `global click tag=${tag} fixture front=${front}: ${reached ? "reached" : "did not reach"} (${fresh.join(" | ") || "nothing"})`,
+  }
 }
 
 async function matrix(rig: PidRouteRig, focuses: readonly Focus[], firstTag: number): Promise<Cell[]> {
   const cells: Cell[] = []
   let tag = firstTag
-  const order = [...focuses.filter((focus) => focus !== "back-primed"), ...focuses.filter((focus) => focus === "back-primed")]
+  const order = [
+    ...focuses.filter((focus) => focus !== "back-primed"),
+    ...focuses.filter((focus) => focus === "back-primed"),
+  ]
   for (const focus of order)
     for (const recipe of RECIPES) {
       cells.push(await runCell(rig, recipe, focus, tag))
@@ -126,8 +132,7 @@ function validSpace(id: unknown): id is number {
 
 export function offSpaceProof(read: Json): { proven: boolean; note: string } {
   const { activeSpace, createdSpace, windowSpaces } = read
-  if (!Array.isArray(windowSpaces))
-    return { proven: false, note: `Space membership query failed: ${short(read)}` }
+  if (!Array.isArray(windowSpaces)) return { proven: false, note: `Space membership query failed: ${short(read)}` }
 
   // The add/remove calls return void. Only WindowServer's membership read can establish the destination.
   const proven =

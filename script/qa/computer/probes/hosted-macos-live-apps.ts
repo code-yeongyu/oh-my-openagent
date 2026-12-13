@@ -47,4 +47,3 @@ export async function openTextEdit(scratch: string): Promise<number | null> {
     15_000,
   )
 }
-

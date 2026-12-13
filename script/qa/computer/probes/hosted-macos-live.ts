@@ -17,13 +17,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { askGrantRoute } from "./hosted-macos-live-grant.ts"
-import {
-  countProbeRows,
-  deleteProbeRows,
-  grantedRows,
-  run,
-  SYSTEM_TCC_DB,
-} from "./hosted-macos-live-host.ts"
+import { countProbeRows, deleteProbeRows, grantedRows, run, SYSTEM_TCC_DB } from "./hosted-macos-live-host.ts"
 import {
   decideHostedMacosLive,
   formatRow,
@@ -101,7 +95,10 @@ async function pidRouteRunner(binary: string, scratch: string, out: string, imag
       spaceFile,
     )
     const major = image.replace("macos-", "")
-    const rows = [spiRow("post-to-pid-echo", major, echo.answer, link), spiRow("post-to-pid-off-space", major, away.answer, link)]
+    const rows = [
+      spiRow("post-to-pid-echo", major, echo.answer, link),
+      spiRow("post-to-pid-off-space", major, away.answer, link),
+    ]
     writeMatrix(out, image, { echo, offSpace: away })
     const fragment = `${rows.join("\n")}\n`
     writeFileSync(join(out, `macos-spi-p2.${image}.tsv`), fragment)

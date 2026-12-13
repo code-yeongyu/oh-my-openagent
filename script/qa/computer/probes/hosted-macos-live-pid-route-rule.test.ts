@@ -6,7 +6,10 @@ import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-r
 // tagged press and release, a "no" needs a global click that reached the same fixture in the same run, and the
 // off-Space row also needs proof that the window really sat on another Space.
 
-const pair = (tag: number) => [`1 400 300 active=false key=false tag=${tag}`, `2 400 300 active=false key=false tag=${tag}`]
+const pair = (tag: number) => [
+  `1 400 300 active=false key=false tag=${tag}`,
+  `2 400 300 active=false key=false tag=${tag}`,
+]
 const cell = (recipe: string, focus: string, tag: number, lines: readonly string[]): Cell => ({
   recipe,
   focus,
@@ -50,16 +53,24 @@ describe("pid-route row verdict", () => {
   })
 
   test("no echo without a reaching control is unmeasured, never a no", () => {
-    const answer = decidePidRow([cell("legacy-cg", "front", 10, [])], { reached: false, note: "nothing" }, {
-      offSpace: null,
-    })
+    const answer = decidePidRow(
+      [cell("legacy-cg", "front", 10, [])],
+      { reached: false, note: "nothing" },
+      {
+        offSpace: null,
+      },
+    )
     expect(answer.verdict).toBe("UNMEASURED")
   })
 
   test("an echo still confirms when the control failed: the window log itself is the proof", () => {
-    const answer = decidePidRow([cell("stamped", "front", 10, pair(10))], { reached: false, note: "x" }, {
-      offSpace: null,
-    })
+    const answer = decidePidRow(
+      [cell("stamped", "front", 10, pair(10))],
+      { reached: false, note: "x" },
+      {
+        offSpace: null,
+      },
+    )
     expect(answer.verdict).toBe("CONFIRMS")
   })
 
@@ -73,9 +84,7 @@ describe("pid-route row verdict", () => {
 
   test("the off-Space row with proof follows the echo rule", () => {
     const proof = { proven: true, note: "window space 9 active 1" }
-    expect(decidePidRow([cell("stamped", "back", 10, pair(10))], control, { offSpace: proof }).verdict).toBe(
-      "CONFIRMS",
-    )
+    expect(decidePidRow([cell("stamped", "back", 10, pair(10))], control, { offSpace: proof }).verdict).toBe("CONFIRMS")
     expect(decidePidRow([cell("stamped", "back", 10, [])], control, { offSpace: proof }).verdict).toBe("CONTRADICTS")
   })
 })
