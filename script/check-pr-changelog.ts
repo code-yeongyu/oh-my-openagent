@@ -4,8 +4,15 @@ import { checkPrChangelog, fetchBaseIfMissing, FRAGMENT_DIR, fragmentPath } from
 import { GATE_CONFIG } from "./changelog-gate.config.ts"
 import { isUserFacingPath as isShippedPath, shippingPolicy } from "./changelog-shipping-policy.mjs"
 import { checkPackageLogs } from "./package-log-gate.ts"
-import { isReleaseStatePr } from "./release-pr-marker.ts"
-import { CHANGELOG_PATHSPECS, judgeReleaseStateLanding, parseLandedPr } from "./release-state-landing.ts"
+import { releaseStateTag } from "./release-pr-marker.ts"
+import {
+  type LandingGit,
+  CHANGELOG_PATHSPECS,
+  judgeReleaseStateLanding,
+  parseLandedPr,
+} from "./release-state-landing.ts"
+import { matchesOverlappingRelease } from "./overlapping-release.ts"
+import { checkReleaseWrittenSchemas } from "./release-written-schemas.ts"
 
 function run(): number {
   const base = process.env["CHANGELOG_GATE_BASE"]
@@ -17,19 +24,18 @@ function run(): number {
   // The release-state PR is what only publish.yml produces: a release branch pushed to this repository
   // (CHANGELOG_GATE_RELEASE) carrying publish.yml's own title/body/branch marker (#10709). Its author is NOT part of it:
   // publish.yml reuses whatever open PR sits on its fixed branch, so whoever opened that PR first decides nothing (#11704).
-  const isMarkedRelease =
-    process.env["CHANGELOG_GATE_RELEASE"] === "1" &&
-    GATE_CONFIG.releaseBranchPattern.test(branch) &&
-    isReleaseStatePr({
-      branch,
-      title: process.env["CHANGELOG_GATE_TITLE"] ?? "",
-      body: process.env["CHANGELOG_GATE_BODY"] ?? "",
-    })
+  const releaseTag =
+    process.env["CHANGELOG_GATE_RELEASE"] === "1" && GATE_CONFIG.releaseBranchPattern.test(branch)
+      ? releaseStateTag({
+          branch,
+          title: process.env["CHANGELOG_GATE_TITLE"] ?? "",
+          body: process.env["CHANGELOG_GATE_BODY"] ?? "",
+        })
+      : null
   if (!base) throw new Error("missing CHANGELOG_GATE_BASE")
   if (prRaw && !/^\d+$/.test(prRaw)) throw new Error("CHANGELOG_GATE_PR must be a PR number")
   const prNumber = prRaw ? Number(prRaw) : 0
   const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 })
-  const head = git("rev-parse", "--verify", "--end-of-options", "HEAD^{commit}").trim()
   fetchBaseIfMissing((args) => git(...args), base)
   const resolveBaseBranch = (): string | null => {
     if (!baseRef) return null
@@ -51,6 +57,7 @@ function run(): number {
     )
   }
   const baseHead = baseBranchHead ?? git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim()
+  const [head, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ")
   const mergeBase = git("merge-base", baseHead, head).trim()
   const reverted = exactRevertOf(branch, mergeBase, head, git)
   if (reverted !== null) {
@@ -60,12 +67,21 @@ function run(): number {
     console.log("changelog-gate: package logs PASS - exact revert")
     return 0
   }
-  const [, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", head).trim().split(" ")
   // #14818: a PR that lands an open release-state PR's unchanged stamp is judged as that release PR. The facts about
   // the landed PR come from the workflow; every git fact is re-derived here, and any gap means "not a landing".
   const prHead = process.env["CHANGELOG_GATE_HEAD_SHA"] ?? ""
+  const landingGit: LandingGit = {
+    parents: (rev) => git("rev-list", "--parents", "-n", "1", rev).trim().split(" ").slice(1),
+    isAncestor,
+    changelogDiff: (from, to) =>
+      git("diff", "--no-renames", "--full-index", "--binary", from, to, "--", ...CHANGELOG_PATHSPECS),
+  }
+  const publishedStamp =
+    releaseTag !== null && git("tag", "--list", releaseTag).trim() === releaseTag
+      ? git("rev-parse", "--verify", `refs/tags/${releaseTag}^{commit}`).trim()
+      : null
   const landing =
-    prHead !== "" && (prHead === head || prHead === prSide)
+    publishedStamp === null && prHead !== "" && (prHead === head || prHead === prSide)
       ? judgeReleaseStateLanding(
           {
             headSha: prHead,
@@ -73,12 +89,7 @@ function run(): number {
             baseHead,
             landedPr: parseLandedPr(process.env["CHANGELOG_GATE_LANDING_PR"]),
           },
-          {
-            parents: (rev) => git("rev-list", "--parents", "-n", "1", rev).trim().split(" ").slice(1),
-            isAncestor,
-            changelogDiff: (from, to) =>
-              git("diff", "--no-renames", "--full-index", "--binary", from, to, "--", ...CHANGELOG_PATHSPECS),
-          },
+          landingGit,
         )
       : null
   if (landing !== null) {
@@ -88,7 +99,50 @@ function run(): number {
         : `changelog-gate: not a release-state landing - ${landing.reason}`,
     )
   }
-  const isReleaseWorkflow = isMarkedRelease || landing?.landing === true
+  const isReleaseWorkflow = releaseTag !== null || landing?.landing === true
+  // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
+  // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
+  // publish.yml also opens the landing itself as the release PR. Once dev merges into that branch its
+  // merge base moves, but the published tag still identifies the original cut (#16661).
+  let cut = mergeBase
+  let postCutBase: string | undefined
+  if (publishedStamp !== null) {
+    const [pin, otherParent] = landingGit.parents(publishedStamp)
+    if (
+      !pin ||
+      otherParent ||
+      (prHead && prHead !== head && prHead !== prSide) ||
+      !isAncestor(pin, mergeBase) ||
+      !isAncestor(publishedStamp, prHead || head) ||
+      isAncestor(publishedStamp, mergeBase)
+    ) {
+      console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
+      return 1
+    }
+    if (
+      landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head) &&
+      !(releaseTag && matchesOverlappingRelease(git, pin, publishedStamp, mergeBase, head, releaseTag))
+    ) {
+      console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
+      return 1
+    }
+    cut = pin
+    postCutBase = mergeBase
+    console.log(`changelog-gate: published stamp ${releaseTag} at ${publishedStamp}, cut ${cut}`)
+  } else if (landing?.landing === true) {
+    // On a merge ref the base may have gained fragments since the landing's first parent.
+    cut = git("merge-base", baseHead, landing.stamp).trim()
+    postCutBase = prHead === prSide ? baseSide : landing.firstParent
+  } else if (
+    baseSide !== undefined &&
+    prSide !== undefined &&
+    extraParents.length === 0 &&
+    isAncestor(baseSide, baseHead)
+  ) {
+    cut = git("merge-base", baseHead, prSide).trim()
+    postCutBase = baseSide
+  }
+  // A rejected stamp needs no file inventory or manifest reads. Keep those Git processes off its failure path.
   const list = (filter: string) =>
     git("diff", "--no-renames", "--name-only", "--diff-filter=" + filter, "-z", mergeBase, head)
       .split("\0")
@@ -121,24 +175,7 @@ function run(): number {
       return []
     }
   }
-  // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
-  // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
-  const mergedIntoBase =
-    baseSide !== undefined && prSide !== undefined && extraParents.length === 0 && isAncestor(baseSide, baseHead)
-  // A landing's cut is its stamp's: the fragments the base gained after the pin stay for the next release.
-  const cutSide = landing?.landing === true ? landing.stamp : mergedIntoBase ? prSide : undefined
-  const cut = cutSide === undefined ? mergeBase : git("merge-base", baseHead, cutSide).trim()
   const baseFragments = dirNames(cut)
-  // On the merge ref (prHead is its PR side) the base side is the base tip the landing merges into, so fragments the
-  // base gained after the landing branch was cut are in its tree; without a merge ref, the landing's own first parent.
-  const postCutBase =
-    landing?.landing === true
-      ? prHead === prSide
-        ? baseSide
-        : landing.firstParent
-      : mergedIntoBase
-        ? baseSide
-        : undefined
   const postCut = postCutBase === undefined ? [] : dirNames(postCutBase).filter((name) => !baseFragments.includes(name))
   const headFragments = dirNames(head).filter((name) => !postCut.includes(name))
   const ownPath = prNumber > 0 ? fragmentPath(prNumber) : null
@@ -190,7 +227,12 @@ function run(): number {
     existsAtHead: (path) => existsAt(head, path),
   })
   console.log(`changelog-gate: package logs ${packageLogs.pass ? "PASS" : "FAIL"} - ${packageLogs.reason}`)
-  return result.pass && packageLogs.pass ? 0 : 1
+  const schemas = checkReleaseWrittenSchemas({
+    changedFiles: [...addedFiles, ...modifiedFiles, ...deletedFiles],
+    isRelease: isReleaseWorkflow,
+  })
+  console.log(`changelog-gate: release-written schemas ${schemas.pass ? "PASS" : "FAIL"} - ${schemas.reason}`)
+  return result.pass && packageLogs.pass && schemas.pass ? 0 : 1
 }
 
 // An auto-revert/<sha> branch whose diff is exactly the inverse of merge <sha> against its first parent. patch-id

@@ -126,7 +126,7 @@ describe("validatePluginConfig", () => {
         prompt: "user prompt",
         temperature: 0.7,
       })
-      expect(result.config.categories?.["deep-low"]).toMatchObject({
+      expect(result.config.categories?.deep).toMatchObject({
         model: "user/deep",
         temperature: 0.2,
         prompt_append: "project appendix",

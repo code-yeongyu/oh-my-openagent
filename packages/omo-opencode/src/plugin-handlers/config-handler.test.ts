@@ -895,7 +895,7 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6.2-astra")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
     expect(config?.variant).toBe("max")
   })
 
@@ -955,7 +955,7 @@ describe("Prometheus category config resolution", () => {
 
     // then - falls back to DEFAULT_CATEGORIES
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6.2-astra")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
     expect(config?.variant).toBe("max")
   })
 

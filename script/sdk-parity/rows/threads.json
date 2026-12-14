@@ -782,8 +782,7 @@
         "thinking_level": "reasoning",
         "message": "prompt",
         "title": "name",
-        "mode": "delivery",
-        "receipt_expires_at": "the SDK only: the tool omits it, because the tool answer is the persisted thread contract the design keeps unmoved (4.4); one receipt book, two projections"
+        "mode": "delivery"
       },
       "scenarios": {
         "effect": [],

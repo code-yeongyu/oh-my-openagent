@@ -7,6 +7,21 @@
 export const REFUSAL_IS_FINAL_RULE =
   "A permission denial or a refusal by the user is not a blocker to work around: it is final for what that call was meant to do. Never reach that result with another tool, command, path or host; ask the user."
 
+const REFUSAL_IS_FINAL_RULE_ID = "refusal-is-final"
+
+/**
+ * Whether a model core already states the refusal rule. A preset built from a rule table reports the ids it rendered,
+ * and its own wording of the rule need not match ours byte for byte; any other core is matched by the shared text.
+ */
+export function coreStatesRefusalRule(core: {
+  readonly prompt: string
+  readonly renderedRuleIds?: readonly string[]
+}): boolean {
+  return core.renderedRuleIds
+    ? core.renderedRuleIds.includes(REFUSAL_IS_FINAL_RULE_ID)
+    : core.prompt.includes(REFUSAL_IS_FINAL_RULE)
+}
+
 export function withRefusalRule(prompt: string): string {
   return prompt.includes(REFUSAL_IS_FINAL_RULE) ? prompt : `${prompt}\n\n${REFUSAL_IS_FINAL_RULE}`
 }

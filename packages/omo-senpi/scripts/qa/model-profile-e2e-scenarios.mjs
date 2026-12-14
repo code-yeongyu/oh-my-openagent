@@ -73,12 +73,20 @@ export const SCENARIOS = {
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.1-sol-fast", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
+  // A registry without GPT-6.3 Astra lands on the literal GPT-6.2 Astra rung right behind it.
   "geeky-heavy-astra": {
     omoConfig: { model_profile: "geeky-heavy" },
     mockModels: ["mock-1", "gpt-6.2-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+  },
+  "geeky-heavy-astra-63": {
+    omoConfig: { model_profile: "geeky-heavy" },
+    mockModels: ["mock-1", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
   },
   "daily-normal-kimi": {
     omoConfig: { model_profile: "daily-normal" },
@@ -101,6 +109,13 @@ export const SCENARIOS = {
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
+  },
+  "geeky-normal-astra-63": {
+    omoConfig: { model_profile: "geeky-normal" },
+    mockModels: ["mock-1", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "geeky-normal-gpt6-only-unavailable": {
     omoConfig: { model_profile: "geeky-normal" },

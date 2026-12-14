@@ -28,8 +28,7 @@ concurrency:
 jobs:
   deploy:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9931.
-    runs-on: ubuntu-24.04
+    runs-on: instabox-large
     timeout-minutes: 30
     environment: cutover-target
     env:
@@ -63,7 +62,9 @@ jobs:
         working-directory: packages/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEST_API_TOKEN }}
-        run: bunx opennextjs-cloudflare deploy -- --no-x-provision
+        run: |
+          set +x
+          bunx opennextjs-cloudflare deploy -- --no-x-provision
 
       - name: Smoke oh-my-openagent-web (a fresh script answers 404/5xx until it propagates; waited up to 5 min)
         if: inputs.worker == 'web'
@@ -95,7 +96,9 @@ jobs:
         working-directory: packages/get-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEST_API_TOKEN }}
-        run: bunx wrangler deploy --no-x-provision
+        run: |
+          set +x
+          bunx wrangler deploy --no-x-provision
 
       - name: Smoke omo-get (waits up to 5 min for the fresh script, then checks R2 and D1)
         if: inputs.worker == 'get'
