@@ -213,7 +213,7 @@ describe("ensureTaskDaemon", () => {
     expect(host.ensured).toHaveLength(40)
   })
 
-  test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {
+  test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch without extension discovery and the upgrade marker", async () => {
     // given
     const host = fakeHostPort({ host: protocolInfo() })
     const input = ensureInput(host)
@@ -226,7 +226,7 @@ describe("ensureTaskDaemon", () => {
     expect(ensured.reused).toBe(true)
     expect(ensured.socket).toBe(join(input.agentDir, "rpc", "rpc.sock"))
     expect(host.ensured).toHaveLength(1)
-    expect(host.ensured[0]?.hostArgs).toEqual([...DAEMON_LAUNCH_FIXTURE.expected.hostArgs])
+    expect(host.ensured[0]?.hostArgs).toEqual([...DAEMON_LAUNCH_FIXTURE.taskHostArgs])
     expect(host.ensured[0]?.upgrade).toBe("if-engine-differs")
   })
 
