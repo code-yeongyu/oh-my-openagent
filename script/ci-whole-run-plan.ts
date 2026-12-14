@@ -18,6 +18,7 @@
 import { $ } from "bun"
 
 import type { CiMode } from "./ci-fast-path.mjs"
+import { trustedRunner } from "./ci-trusted-runner"
 import { classifyPullRequest } from "./ci-whole-run-mode"
 import { ciModeOutputs, evaluateIf, type LegScope, type Matrix, substitute } from "./ci-workflow-expressions"
 
@@ -94,12 +95,14 @@ function legsOf(job: string, jobDef: Job, ciModeOutputs: ReadonlyMap<string, str
   }))
 }
 
+const TRUSTED_LINUX_RUNNERS = new Set([trustedRunner("small"), trustedRunner("medium"), trustedRunner("large")])
+
 function isLinuxLeg(leg: Leg): boolean {
   if (Object.hasOwn(leg.scope.matrix, "os")) return /^ubuntu/.test(leg.scope.matrix.os ?? "")
   const runsOn = String(leg.jobDef["runs-on"] ?? "")
   if (runsOn.includes("linux_runner")) return true
   if (runsOn.includes("macos_runner")) return false
-  return /^ubuntu/.test(runsOn)
+  return /^ubuntu/.test(runsOn) || TRUSTED_LINUX_RUNNERS.has(runsOn)
 }
 
 function exportsOf(
@@ -165,7 +168,7 @@ export function planWholeRun(
   const outputs = ciModeOutputs(options.mode)
   if (options.mode.fullMatrix)
     problems.push(
-      "platform-sensitive pull request: ci-fast-path.mjs classifies base...head as fullMatrix, so the Windows and macOS legs must run; a whole run replays Linux legs only and cannot be the merge basis",
+      "platform-sensitive pull request: ci-fast-path.mjs classifies base...head as fullMatrix, so the selected platform legs must run; a whole run replays Linux legs only and cannot be the merge basis",
     )
   for (const [job, jobDef] of Object.entries(workflow.jobs)) {
     for (const leg of legsOf(job, jobDef, outputs)) if (isLinuxLeg(leg)) linuxLegs.set(leg.label, leg)

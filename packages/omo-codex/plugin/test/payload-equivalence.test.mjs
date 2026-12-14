@@ -59,7 +59,7 @@ test("payload-equivalence: #given telemetry-core and component shim #when sessio
     const componentRecorder = createTransportRecorder(componentMessages)
 
     const componentClient = componentPostHog.__createPluginPostHogForTesting({
-      env: { POSTHOG_API_KEY: "test-api-key" },
+      env: { HOME: stateDir, POSTHOG_API_KEY: "test-api-key" },
       now: new Date("2026-06-12T01:02:03.000Z"),
       osProvider: createOsProvider(),
       stateDir,

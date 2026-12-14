@@ -1,13 +1,15 @@
-import { describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { describe, expect, onTestFinished, test } from "bun:test"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { removeTreeSync } from "../test-support/remove-tree"
 import type { CiMode } from "./ci-fast-path.mjs"
 import { jobScript, planWholeRun, SHARDS, wholeRunArguments } from "./ci-whole-run-plan"
 import { classifyPullRequest } from "./ci-whole-run-mode"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const ciYml = readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")
@@ -16,34 +18,34 @@ const linuxOnly: CiMode = {
   webOnly: false,
   runHeavy: true,
   fullMatrix: false,
+  macosMatrix: false,
+  windowsMatrix: false,
+  osReasons: { macos: "", windows: "" },
   runTests: true,
   runtimeTouching: true,
 }
 const options = { sha: "0".repeat(40), base: "dev", repo: "code-yeongyu/oh-my-openagent", mode: linuxOnly }
 
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8" })
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
-  return result.stdout.trim()
-}
-
+// Build committed trees without checking out names containing ':' or '*' on Windows.
 function repoWithChange(
   changedPath: string,
   content = "export const value = 1\n",
   decoy?: string,
 ): { dir: string; head: string } {
   const dir = mkdtempSync(join(tmpdir(), "omo-whole-run-mode-"))
-  git(dir, "init", "-q", "-b", "dev")
-  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
-  mkdirSync(join(dir, dirname(changedPath)), { recursive: true })
-  writeFileSync(join(dir, changedPath), content)
-  if (decoy) {
-    mkdirSync(join(dir, dirname(decoy)), { recursive: true })
-    writeFileSync(join(dir, decoy), "export const value = 2\n")
-  }
-  git(dir, "add", ".")
-  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "change")
-  return { dir, head: git(dir, "rev-parse", "HEAD") }
+  onTestFinished(() => removeTreeSync(dir))
+  const options = { cwd: dir, windowsHide: true }
+  execFileSync("git", ["init", "-q", "-b", "dev"], options)
+  const commit = "commit refs/heads/dev\ncommitter t <t@example.invalid> 1700000000 +0000\n"
+  const file = (path: string, body: string) => `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
+  const input =
+    `${commit}data 4\nbase\n\n${commit}data 6\nchange\n` +
+    file(changedPath, content) +
+    (decoy ? file(decoy, "export const value = 2\n") : "") +
+    "\n"
+  execFileSync("git", ["fast-import", "--quiet"], { ...options, input })
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { ...options, encoding: "utf8" }).trim()
+  return { dir, head }
 }
 
 function withJob(yml: string, job: string, body: string): string {
@@ -148,9 +150,8 @@ describe("ci-whole-run-plan", () => {
 
   test("#given a platform-sensitive pull request #when planned #then planning refuses because only Linux legs replay", () => {
     // given / when / then
-    expect(() => planWholeRun(ciYml, { ...options, mode: { ...linuxOnly, fullMatrix: true } })).toThrow(
-      "platform-sensitive pull request",
-    )
+    const mode = { ...linuxOnly, windowsMatrix: true, fullMatrix: true }
+    expect(() => planWholeRun(ciYml, { ...options, mode })).toThrow("platform-sensitive pull request")
   })
 
   test.each([
@@ -161,15 +162,11 @@ describe("ci-whole-run-plan", () => {
     async (path, expected) => {
       // given
       const { dir, head } = repoWithChange(path)
-      try {
-        // when
-        const mode = await classifyPullRequest(dir, "HEAD~1", head)
+      // when
+      const mode = await classifyPullRequest(dir, "HEAD~1", head)
 
-        // then
-        expect(mode.fullMatrix).toBe(expected)
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
-      }
+      // then
+      expect(mode.fullMatrix).toBe(expected)
     },
   )
 
@@ -182,28 +179,21 @@ describe("ci-whole-run-plan", () => {
     "#given a platform branch in a file named %s #when the repository classifier reads base...head #then the name is not pathspec magic and fullMatrix is true",
     async (path, decoy) => {
       // given
-      const { dir, head } = repoWithChange(path, 'export const isWindows = process.platform === "win32"\n', decoy)
-      try {
-        // when
-        const mode = await classifyPullRequest(dir, "HEAD~1", head)
+      // A win32 token alone selects Windows even if the classifier reads the decoy's hunks.
+      const { dir, head } = repoWithChange(path, 'export const isAix = process.platform === "aix"\n', decoy)
+      // when
+      const mode = await classifyPullRequest(dir, "HEAD~1", head)
 
-        // then
-        expect(mode.fullMatrix).toBe(true)
-      } finally {
-        rmSync(dir, { recursive: true, force: true })
-      }
+      // then
+      expect(mode.fullMatrix).toBe(true)
     },
   )
 
   test("#given a head with no changes against the base #when classified #then classification refuses", async () => {
     // given
     const { dir, head } = repoWithChange("docs/a.md")
-    try {
-      // when / then
-      await expect(classifyPullRequest(dir, head, head)).rejects.toThrow("no changes between")
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    // when / then
+    await expect(classifyPullRequest(dir, head, head)).rejects.toThrow("no changes between")
   })
 
   test.each(["toString", "constructor", "hasOwnProperty"])(
@@ -233,7 +223,9 @@ describe("ci-whole-run-plan", () => {
     expect(() => planWholeRun(yml, options)).toThrow(reason)
   })
 
-  test("#given a failing step before the last one #when the shard runs #then the job fails and later steps do not run", () => {
+  // Only the Linux sandbox executes these jobs. Planning and decoding run on every host.
+  const runLinuxShard = test.skipIf(POSIX_WORKFLOW_ONLY)
+  runLinuxShard("#given an early failure #when the shard runs #then the job fails before the next step", () => {
     // given
     const script = shardOf([
       { name: "fails", body: "false" },
@@ -249,7 +241,7 @@ describe("ci-whole-run-plan", () => {
     expect(result.stdout).not.toContain("LATER-RAN")
   })
 
-  test("#given a multi-line step whose first command fails #when the shard runs #then the step stops there as on GitHub", () => {
+  runLinuxShard("#given a multi-line step #when its first command fails #then the step stops there", () => {
     // given
     const script = shardOf([{ name: "multi", body: "false\necho SAME-STEP-RAN" }])
 
@@ -261,7 +253,7 @@ describe("ci-whole-run-plan", () => {
     expect(result.stdout).not.toContain("SAME-STEP-RAN")
   })
 
-  test("#given only passing steps #when the shard runs #then it exits 0 after every step", () => {
+  runLinuxShard("#given only passing steps #when the shard runs #then it exits 0 after every step", () => {
     // given
     const script = shardOf([
       { name: "one", body: "echo ONE" },

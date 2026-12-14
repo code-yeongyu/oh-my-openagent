@@ -12,6 +12,8 @@ export function ciModeOutputs(mode: CiMode): ReadonlyMap<string, string> {
     ["run_heavy", String(mode.runHeavy)],
     ["run_tests", String(mode.runTests)],
     ["full_matrix", String(mode.fullMatrix)],
+    ["macos_matrix", String(mode.macosMatrix)],
+    ["windows_matrix", String(mode.windowsMatrix)],
     ["runtime_touching", String(mode.runtimeTouching)],
     ["generated_release_push", String(mode.generatedReleasePush)],
     ["web_only", String(mode.webOnly)],
