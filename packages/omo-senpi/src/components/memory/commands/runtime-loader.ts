@@ -11,6 +11,7 @@ export type MemoryCommandsRuntimeLoader = () => Promise<MemoryCommandsRuntimeMod
 export type DreamSelectionRuntimeModule = Pick<
   typeof CommandsRuntime,
   | "computeUnreflectedVolumeFast"
+  | "isIncompleteJournal"
   | "loadConversations"
   | "scanUnreflectedHints"
   | "selectLoadedConversations"

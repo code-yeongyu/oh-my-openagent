@@ -109,8 +109,7 @@ export async function scanUnreflectedHints(options: DreamSelectorOptions): Promi
           provenExhausted = transcript.size === 0
         } else if (transcript.size > 0 && !(await transcriptHasCompleteTail(transcriptPath, transcript.size))) {
           // A crash-torn final append is not a durable row. Count only the complete rows and leave
-          // the cursor untouched: selection isolates this journal, and the strict capture reader
-          // would reject the torn tail if it were handed over.
+          // the cursor untouched; the fire skips this journal before strict capture.
           const journalEntries = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
           const snapshot = captureCursorSnapshot(journalEntries, state)
           unreflectedBytes = snapshot === null ? 0 : conversationByteLength(snapshot.entries)
@@ -245,19 +244,31 @@ export async function loadConversations(
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort(compareConversationIds)
+  // The upstream window: a cursor at or past the transcript end is exhausted unless the cursor is
+  // stale. A stale cursor past the end, or a cursor without its message anchor, is not exhaustion:
+  // the journal was rebuilt shorter or the anchor was lost, and the live capture must decide.
   const rankedNames =
     candidateLimit === undefined
       ? names
       : (
           await Promise.all(
-            names.map(async (conversationId) => ({
-              conversationId,
-              mtimeMs: await stat(join(transcriptsDir, conversationId, "transcript.jsonl"))
-                .then((value) => value.mtimeMs)
-                .catch(() => 0),
-            })),
+            names.map(async (conversationId) => {
+              const journalDir = join(transcriptsDir, conversationId)
+              const transcript = await stat(join(journalDir, "transcript.jsonl"))
+                .then((value) => ({ size: value.size, mtimeMs: value.mtimeMs }))
+                .catch(() => ({ size: 0, mtimeMs: 0 }))
+              const state = await readReflectionState(join(journalDir, "state.json"), [])
+              const offset = state.reflected_through_byte_offset
+              const staleCursor =
+                offset !== undefined &&
+                (offset > transcript.size || (state.reflected_through_message_id === undefined && transcript.size > 0))
+              const exhausted =
+                transcript.size === 0 || (offset !== undefined && !staleCursor && transcript.size <= offset)
+              return { conversationId, mtimeMs: transcript.mtimeMs, exhausted }
+            }),
           )
         )
+          .filter((entry) => !entry.exhausted)
           .sort(
             (left, right) =>
               right.mtimeMs - left.mtimeMs || compareConversationIds(left.conversationId, right.conversationId),
@@ -276,13 +287,13 @@ async function loadConversation(transcriptsDir: string, conversationId: string):
   const transcriptSize = await stat(transcriptPath)
     .then((value) => value.size)
     .catch((error: unknown) => (errorCode(error) === "ENOENT" ? 0 : Promise.reject(error)))
-  if (!(await transcriptHasCompleteTail(transcriptPath, transcriptSize))) return null
+  const incomplete = !(await transcriptHasCompleteTail(transcriptPath, transcriptSize))
   // Snapshot read (lock-free, torn-tail tolerant): this scan walks EVERY journal of the
   // identity, so taking each state.lock here starved active sessions' reconciles and the
   // shutdown drain that share those locks.
   const journalEntries = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
   let state = await readReflectionState(join(journalDir, "state.json"), journalEntries)
-  if (state.reflected_through_byte_offset === undefined) {
+  if (state.reflected_through_byte_offset === undefined && !incomplete) {
     state = await new TranscriptJournal({ journalDir }).backfillReflectionByteOffset(journalEntries)
   }
   const snapshot = captureCursorSnapshot(journalEntries, state)
@@ -323,6 +334,15 @@ async function transcriptHasCompleteTail(transcriptPath: string, size: number): 
   } finally {
     await handle?.close().catch(() => {})
   }
+}
+
+/** Cheap pre-capture guard: the strict reader would reject a crash-torn final append. */
+export async function isIncompleteJournal(transcriptsDir: string, conversationId: string): Promise<boolean> {
+  const transcriptPath = join(transcriptsDir, conversationId, "transcript.jsonl")
+  const size = await stat(transcriptPath)
+    .then((value) => value.size)
+    .catch((error: unknown) => (errorCode(error) === "ENOENT" ? 0 : Promise.reject(error)))
+  return !(await transcriptHasCompleteTail(transcriptPath, size))
 }
 
 async function readReflectionState(

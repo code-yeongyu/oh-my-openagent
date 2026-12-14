@@ -215,6 +215,7 @@ describe("memory rpc wiring", () => {
     await pi.dispatch("input_disposition", { inputId: "lock-input", disposition: "started" }, eventCtx)
 
     await pi.dispatch("agent_settled", {}, eventCtx)
+    // The pass runs detached from the turn: the next settle must find it finished, not still in flight.
     await work.settled()
     await pi.dispatch("agent_settled", {}, eventCtx)
     await work.settled()

@@ -21,6 +21,7 @@ export { planFactsMutation, FactsPlanParentDirtyError } from "@oh-my-opencode/me
 // Dream conversation loading and selection run only when a dream fires, so the entry bundle loads them from here.
 export {
   computeUnreflectedVolumeFast,
+  isIncompleteJournal,
   loadConversations,
   scanUnreflectedHints,
   selectLoadedConversations,

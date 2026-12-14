@@ -87,6 +87,14 @@ export async function fireDream(input: {
     for (const conversationId of ids) {
       if (stopped()) return
       attempted.add(conversationId)
+      if (automaticBacklogFallback) {
+        // The strict reader rejects a crash-torn final append. Only the automatic path probes for it;
+        // manual and explicit-ID paths keep their existing strict capture behavior and sidecar load.
+        const selection = await loadSelection()
+        const incomplete = await selection.isIncompleteJournal(session.identityPaths.transcripts, conversationId)
+        if (stopped()) return
+        if (incomplete) continue
+      }
       let snapshot
       try {
         snapshot = await (await session.getJournal(conversationId)).captureReflectionSnapshot(request.signal)
@@ -102,9 +110,9 @@ export async function fireDream(input: {
   }
   await capture(selected)
   if (stopped()) return { fired: false, rejection: "aborted" }
-  // A recent-only shortlist can miss the backlog the volume gate just proved (up to one journal
-  // behind the whole window). One bounded re-read of hinted, un-attempted journals keeps that fire
-  // from reporting empty while never turning a normal fire into a full identity scan.
+  // #16733 filters exhausted cursors before the recent cap. This fallback is for the residual
+  // zero-capture selection: the selected journals produced no live snapshot (the cursor advanced or
+  // a torn candidate was skipped), while an un-attempted hinted journal still holds content.
   if (
     automaticBacklogFallback &&
     conversationIds.length === 0 &&

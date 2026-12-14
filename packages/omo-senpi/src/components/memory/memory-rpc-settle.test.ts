@@ -225,7 +225,8 @@ test.each(["reflection", "journal"] as const)(
         id: "answer-1",
         message: { role: "assistant", content: [{ type: "text", text: "Done." }] },
       })
-      jest.useFakeTimers()
+      // The journal variant jumps the clock to the observer budget; reflection must settle on its own clock.
+      if (held === "journal") jest.useFakeTimers()
       // Senpi awaits extension handlers before emitting these two host events.
       settling = pi.dispatch("agent_settled", {}, eventCtx).then(() => {
         sequence.push("agent_settled", "agent_idle")

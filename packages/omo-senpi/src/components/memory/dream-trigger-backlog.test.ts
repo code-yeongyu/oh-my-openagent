@@ -127,9 +127,11 @@ describe("dream automatic backlog fallback", () => {
       })
     }
     const vanished = new Set(["conversation-a", "conversation-b"])
+    const attempted: string[] = []
     const session: DreamTriggerSession = {
       ...f.session,
       getJournal: async (conversationId) => {
+        attempted.push(conversationId)
         const journal = await f.session.getJournal(conversationId)
         return vanished.has(conversationId) ? { captureReflectionSnapshot: async () => null } : journal
       },
@@ -139,7 +141,9 @@ describe("dream automatic backlog fallback", () => {
     const outcome = await fireDream({
       session,
       origin: "idle",
-      settings: triggerSettings(),
+      // #16733 removes exhausted journals before the cap. Limit the first
+      // reservation to the two tied candidates that disappear at capture.
+      settings: triggerSettings({ autoSelectMax: 2 }),
       request: {},
       now: () => NOW_MS,
       warnLaunchFailure: () => {},
@@ -147,6 +151,7 @@ describe("dream automatic backlog fallback", () => {
 
     // then
     expect(outcome.fired).toBe(true)
+    expect(attempted).toEqual(["conversation-a", "conversation-b", "conversation-old"])
     expect(f.launches).toHaveLength(1)
     expect(f.launches[0]?.request.conversationIds).toEqual(["conversation-old"])
   })
@@ -263,6 +268,7 @@ describe("dream automatic backlog fallback", () => {
     let fallbackCalls = 0
     const selection: DreamSelectionRuntimeModule = {
       computeUnreflectedVolumeFast: selector.computeUnreflectedVolumeFast,
+      isIncompleteJournal: selector.isIncompleteJournal,
       loadConversations: selector.loadConversations,
       scanUnreflectedHints: selector.scanUnreflectedHints,
       selectLoadedConversations: selector.selectLoadedConversations,
@@ -322,7 +328,10 @@ describe("dream automatic backlog fallback", () => {
     const outcome = await f.wiring.requestManualDream()
 
     // then
-    expect(outcome).toEqual({ fired: false, rejection: "no_unreflected_content" })
-    expect(f.launches).toHaveLength(0)
+    // The shared prefilter in #16733 already makes this journal eligible on
+    // the first pass, without an automatic-only fallback.
+    expect(outcome.fired).toBe(true)
+    expect(f.launches).toHaveLength(1)
+    expect(f.launches[0]?.request.conversationIds).toEqual(["conversation-old"])
   })
 })
