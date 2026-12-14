@@ -157,6 +157,8 @@ describe("buildEmergencySource on a real repository", () => {
   const bundle = "packages/omo-native/bin/lib/service-auth.generated.js"
   // A generated file dev added after the base tag: the base has no side of it to keep.
   const laterBundle = "packages/omo-senpi/plugin/runtime/omo-sdk/topics.js"
+  // A config schema only the release writes (#13256); a pick from before that rule may still carry it.
+  const schema = "assets/omo.schema.json"
   let base = ""
   let fix = ""
   let regenerated = ""
@@ -173,6 +175,7 @@ describe("buildEmergencySource on a real repository", () => {
     git(["config", "user.name", "t"])
     write("src/app.ts", "v1\n")
     write(bundle, "bundle 5.1.89\n")
+    write(schema, "schema 5.1.89\n")
     write("bun.lock", "lock 5.1.89\n")
     write("script/release-old.ts", "retired tooling\n")
     write(".github/workflows/publish.yml", "old\n")
@@ -181,12 +184,14 @@ describe("buildEmergencySource on a real repository", () => {
     write("src/unrelated.ts", "not shipped\n")
     write(bundle, "bundle dev\n")
     write(laterBundle, "bundle dev\n")
+    write(schema, "schema dev\n")
     write("bun.lock", "lock dev\n")
     commit("dev moves on")
     fix = mergeBranch("fix", () => write("src/fix.ts", "fixed\n"))
     regenerated = mergeBranch("pin", () => {
       write(bundle, "bundle dev pinned\n")
       write(laterBundle, "bundle dev pinned\n")
+      write(schema, "schema dev pinned\n")
       write("bun.lock", "lock dev pinned\n")
       write("src/pin.ts", "pinned\n")
     })
@@ -221,11 +226,12 @@ describe("buildEmergencySource on a real repository", () => {
       read("src/pin.ts"),
       read("src/app.ts"),
       read(bundle),
+      read(schema),
       read("bun.lock"),
       read(".github/workflows/publish.yml"),
-    ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle 5.1.89\n", "lock dev pinned\n", "new\n"])
+    ]).toEqual(["fixed\n", "pinned\n", "v1\n", "bundle 5.1.89\n", "schema 5.1.89\n", "lock dev pinned\n", "new\n"])
     // #16211: the stamp is the only writer of a regenerated file, so no pick commit in the delta touches the bundle.
-    expect(git(["log", "--format=%H", `${base}..HEAD`, "--", bundle, laterBundle]).trim()).toBe("")
+    expect(git(["log", "--format=%H", `${base}..HEAD`, "--", bundle, laterBundle, schema]).trim()).toBe("")
     expect(existsSync(join(repo, laterBundle))).toBe(false)
     for (const absent of ["src/unrelated.ts", "script/release-old.ts", "script/release-emergency.test.ts"])
       expect(existsSync(join(repo, absent))).toBe(false)

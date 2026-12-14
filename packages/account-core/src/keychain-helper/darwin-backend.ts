@@ -7,7 +7,7 @@ import { type ApprovalCache, processApprovalCache } from "./approval-cache"
 import { ACL_DENIAL_MESSAGE, HelperReadError, readThroughHelper, type Row8bChoice } from "./darwin-read"
 import { lockedDarwinStore, type LockedDarwinStore } from "./darwin-store"
 import type { HelperLease } from "./client"
-import { bundleCandidates, machineCandidates } from "./location"
+import { storeCandidates } from "./location"
 import { type MarkerProbe, probeOwnerMarker } from "./owner-marker"
 import { keychainProcessState } from "./process-state"
 import { promptLockAt } from "./prompt-lock"
@@ -41,7 +41,12 @@ export const helperAccess = (port: string): Promise<HelperAccess> =>
   sharedHelperAccess(() => {
     const { entryCandidates } = keychainProcessState()
     return resolveHelperAccess(
-      [...entryCandidates, ...bundleCandidates(import.meta.url), ...machineCandidates(userHomeDir())],
+      storeCandidates({
+        registered: entryCandidates,
+        moduleUrl: import.meta.url,
+        execPath: process.execPath,
+        home: userHomeDir(),
+      }),
       { port },
     )
   })

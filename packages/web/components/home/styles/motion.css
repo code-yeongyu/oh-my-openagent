@@ -49,6 +49,13 @@
   transform: none;
 }
 
+/* Keyboard navigation can reach an item before its scroll reveal. */
+.rise:focus-within {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
 /* no JavaScript: show everything */
 html:not(.js) .rise {
   opacity: 1;
@@ -72,19 +79,18 @@ html:not(.js) .rise {
   }
 }
 
-@media (min-width: 1080px) {
-  .hero {
-    padding-top: var(--space-9);
-  }
-}
-
 @media (max-width: 760px) {
   .index ol {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .section {
-    padding-top: var(--space-9);
+    padding-top: var(--space-8);
+  }
+
+  .closing {
+    margin-top: var(--space-8);
+    padding-block: var(--space-7);
   }
 
   .card {
@@ -105,10 +111,16 @@ html:not(.js) .rise {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    transition-delay: 0ms !important;
   }
 
   .rise {
     opacity: 1;
+    transform: none;
+  }
+
+  .btn:active,
+  .btn:hover .arrow {
     transform: none;
   }
 

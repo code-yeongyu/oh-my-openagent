@@ -1,3 +1,4 @@
+import type { WindowsPathFacts } from "./codex-windows-powershell"
 import type { ProjectLocalCodexCleanupResult } from "./codex-project-local-cleanup"
 import type { RunAstGrepSkillInstall } from "@oh-my-opencode/utils"
 
@@ -81,6 +82,8 @@ export interface CodexInstallOptions {
   readonly platform?: CodexInstallPlatform
   readonly env?: { readonly [key: string]: string | undefined }
   readonly gitBashResolver?: GitBashResolver
+  /** What the Windows PowerShell root check reads from disk; the real disk when absent. */
+  readonly windowsPathFacts?: WindowsPathFacts
   readonly autonomousPermissions?: boolean
   /** Unified omo config reasoning level; overrides the bundled catalog model_reasoning_effort (off -> none). */
   readonly reasoning?: string

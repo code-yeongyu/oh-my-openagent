@@ -10,7 +10,7 @@ install_release_dependencies() {
 }
 
 # Writes the release versions into every manifest a release stamps, refreshes both lockfiles, rebuilds every committed
-# bundle that embeds a version, and stages exactly those files. The release notes are not written here: only the stamp
+# bundle that embeds a version, regenerates the committed config schemas (#13256), and stages exactly those files. The release notes are not written here: only the stamp
 # on the release source assembles them.
 apply_release_stamp() {
   local previous_root previous_native lock_helper
@@ -58,6 +58,10 @@ apply_release_stamp() {
   # The committed Remote SDK bundle embeds the same version; rebuild it too or verify-exact-pinned-stamp's
   # `build-remote-sdk.ts --check` rejects the stamp as stale (v5.1.85 publish run 46141759988).
   bun script/build-remote-sdk.ts
+  # The committed config schemas the documented raw URL serves describe the release (#13256): this stamp is their only
+  # writer, so pull requests never regenerate them. A landing on a newer base restores the published stamp's bytes
+  # afterwards (publish.yml land-release-state), so they never describe unreleased config from that base.
+  bun script/build-schema.ts assets
 
   git add package.json packages/omo-native/package.json packages/oh-my-opencode-*/package.json packages/oh-my-openagent-wrapper/package.json packages/omo-senpi/package.json packages/omo-senpi/plugin/package.json packages/omo-codex/package.json packages/omo-codex/plugin/package.json packages/omo-codex/plugin/package-lock.json packages/omo-codex/plugin/.codex-plugin/plugin.json packages/omo-codex/plugin/components/*/package.json packages/omo-codex/plugin/hooks/*.json packages/omo-codex/plugin/components/*/hooks/hooks.json bun.lock
   # build-extension.mjs also rewrites the committed bundles under plugin/runtime (the
@@ -71,6 +75,7 @@ apply_release_stamp() {
   git add packages/omo-senpi/plugin/runtime/omo-sdk
   git add packages/omo-codex/scripts/install-dist/install-local.mjs
   git add -u packages/omo-native/bin/lib
+  git add assets/omo.schema.json assets/oh-my-opencode.schema.json
   # The committed bundle-inputs map lists the omo-sdk chunks by name, and the bump renamed them; retrace it after the
   # builds above or the release-state PR fails bundle-inputs:check as stale (v5.1.102 release-state PR #16464). The
   # trace runs `build-extension --check`, which requires every output in the git index (#9568), so it runs only after
