@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.111] - 2026-12-13
+
+### Changed
+
+- OmO now runs on Senpi 2026.12.13. On macOS, Senpi verifies daemon ownership without launching `ps`, so Seatbelt can keep blocking that command. ([#16679](https://github.com/code-yeongyu/oh-my-openagent/pull/16679), fixes #16678)
+- The RPC parity table now points to a real-engine test for `admit_external_message`. The test compares the local socket and the delegated relay channel, including the engine's typed refusal when a delivery exceeds the thread chain limit ([#16671](https://github.com/code-yeongyu/oh-my-openagent/pull/16671)).
+
+### Fixed
+
+- `omob` dev-runtime prune on Windows ([#16660](https://github.com/code-yeongyu/oh-my-openagent/pull/16660)): the live-process list now starts Windows PowerShell by its absolute path under `%SystemRoot%` instead of by name, reads executable paths from one `Win32_Process` query instead of opening every process through `Get-Process`, and is bounded by a 15 s timeout. A query that times out makes the prune skip safely (nothing is deleted) instead of blocking the build.
+- DAG listings keep expired runs visible and cached until their checkpoints are reclaimed. Retention runs at startup and daily, skips busy or leased runs, and retries cleanup failures without interrupting the status widget. ([#16588](https://github.com/code-yeongyu/oh-my-openagent/pull/16588), [#16582](https://github.com/code-yeongyu/oh-my-openagent/issues/16582))
+- senpi-task releases retries for externally ended suspended children, names for TTL-deleted records, and per-owner daemon endpoint metadata and refusal markers when the existing trust window expires. ([#16588](https://github.com/code-yeongyu/oh-my-openagent/pull/16588))
+- When a push-only language server stays silent after an edit, file and directory checks show its last diagnostics with a warning that they may be out of date. When no errors remain after severity filtering, Senpi and Codex show the warning without asking for a code fix or blocking the edit. ([#16433](https://github.com/code-yeongyu/oh-my-openagent/pull/16433))
+- A memory dream or reflection that was running when the background memory maintenance started is no longer rejected at completion with "Git administration files were modified". Maintenance used to record when it last ran in the memory repo's git config, which the dream's worktree shares, so the dream's safety check saw a change it never made. Those timestamps now live in the identity's `runtime/maintenance.json`; the completion check is unchanged. The first maintenance pass after upgrading runs once more because the old timestamps are not read. ([#15926](https://github.com/code-yeongyu/oh-my-openagent/pull/15926), [#15914](https://github.com/code-yeongyu/oh-my-openagent/issues/15914))
+- A `-fast` model alias now pairs with its base through senpi's upstream ids, so a kibitzer pinned to the fast variant keeps the pin, and a failed teardown is reported as its own start-failure kind instead of a generic one ([#14704](https://github.com/code-yeongyu/oh-my-openagent/pull/14704), part of #11104).
+- Account commands in a compiled `omo` find the signed keychain helper installed beside the binary even when the entry point did not register it, so a desktop runtime inside a renamed app bundle (for example `OmO (Nightly).app`) no longer fails with "OmO's keychain helper is missing or damaged" (exit 9). The extra location is used only by a compiled binary, and the helper there must still pass the same signature check (#13102). ([#14697](https://github.com/code-yeongyu/oh-my-openagent/pull/14697))
+- Memory reflection: correction to the #12378 note. A reflection run that falls back to running unsandboxed is logged as a degraded sandbox once per reason, not once in total: if the reason changes, the new one is logged too. The sandbox coming back is still logged once. Thanks @cynkai ([#12806](https://github.com/code-yeongyu/oh-my-openagent/pull/12806), fixes [#12763](https://github.com/code-yeongyu/oh-my-openagent/issues/12763))
+
+### Added
+
+- The `github` skill can give and take away repository access: `repo.addCollaborator` reports whether GitHub sent an invitation or granted the access at once, `repo.removeCollaborator` is marked destructive, and `repo.invitations` lists pending invitations ([#16535](https://github.com/code-yeongyu/oh-my-openagent/pull/16535))
+
 ## [5.1.110] - 2026-12-13
 
 **The isolated task QA driver exercises children again instead of quitting before they start.** `task-e2e.mjs` parents now hold their turn through an `eval` cell (senpi runs bash only inside eval, so the old top-level `bash` holds were refused at once and every child was cut off mid-start), the main flow waits for its background child before print mode exits, and the quit->resume lanes pin in-process children and revive finished witnesses by messaging them. Isolated, the driver goes from 7/26 to 25/26 checks. ([#16645](https://github.com/code-yeongyu/oh-my-openagent/pull/16645), part of [#8975](https://github.com/code-yeongyu/oh-my-openagent/issues/8975))

@@ -1134,13 +1134,6 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
-        "allowedProviders": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
         "residency_max_children": {
           "default": "unlimited",
           "anyOf": [
@@ -2801,17 +2794,6 @@
       },
       "additionalProperties": false
     },
-    "evidence": {
-      "type": "object",
-      "properties": {
-        "retention_days": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        }
-      },
-      "additionalProperties": false
-    },
     "exclude_models": {
       "type": "array",
       "items": {
@@ -3924,13 +3906,6 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
-            },
-            "allowedProviders": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
             },
             "residency_max_children": {
               "anyOf": [
@@ -5380,17 +5355,6 @@
           "properties": {
             "enabled": {
               "type": "boolean"
-            }
-          },
-          "additionalProperties": false
-        },
-        "evidence": {
-          "type": "object",
-          "properties": {
-            "retention_days": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -6508,13 +6472,6 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
-            "allowedProviders": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
             "residency_max_children": {
               "anyOf": [
                 {
@@ -7963,17 +7920,6 @@
           "properties": {
             "enabled": {
               "type": "boolean"
-            }
-          },
-          "additionalProperties": false
-        },
-        "evidence": {
-          "type": "object",
-          "properties": {
-            "retention_days": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -9091,13 +9037,6 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
-            "allowedProviders": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
             "residency_max_children": {
               "anyOf": [
                 {
@@ -10546,17 +10485,6 @@
           "properties": {
             "enabled": {
               "type": "boolean"
-            }
-          },
-          "additionalProperties": false
-        },
-        "evidence": {
-          "type": "object",
-          "properties": {
-            "retention_days": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -11679,13 +11607,6 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "allowedProviders": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
               },
               "residency_max_children": {
                 "anyOf": [
@@ -13139,17 +13060,6 @@
             },
             "additionalProperties": false
           },
-          "evidence": {
-            "type": "object",
-            "properties": {
-              "retention_days": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
-              }
-            },
-            "additionalProperties": false
-          },
           "exclude_models": {
             "type": "array",
             "items": {
@@ -14262,13 +14172,6 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
-                  },
-                  "allowedProviders": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
                   },
                   "residency_max_children": {
                     "anyOf": [
@@ -15718,17 +15621,6 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              },
-              "evidence": {
-                "type": "object",
-                "properties": {
-                  "retention_days": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -16846,13 +16738,6 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "allowedProviders": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
                   "residency_max_children": {
                     "anyOf": [
                       {
@@ -18301,17 +18186,6 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              },
-              "evidence": {
-                "type": "object",
-                "properties": {
-                  "retention_days": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -19429,13 +19303,6 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
-                  "allowedProviders": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
                   "residency_max_children": {
                     "anyOf": [
                       {
@@ -20884,17 +20751,6 @@
                 "properties": {
                   "enabled": {
                     "type": "boolean"
-                  }
-                },
-                "additionalProperties": false
-              },
-              "evidence": {
-                "type": "object",
-                "properties": {
-                  "retention_days": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -30304,18 +30160,6 @@
                 }
               },
               "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "task": {
-          "type": "object",
-          "properties": {
-            "allowedProviders": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
             }
           },
           "additionalProperties": false
