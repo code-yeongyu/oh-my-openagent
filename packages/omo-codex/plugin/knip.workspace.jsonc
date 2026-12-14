@@ -20,6 +20,7 @@
         "test/aggregate-plugin-fixture.mjs",
         "test/component-hook-contract-cases.mjs",
         "test/index.js",
+        "test/node-dispatch-fixture.mjs",
         "test/sync-skills-test-support.mjs",
         "test/teammode-safety-fixture.mjs",
       ],

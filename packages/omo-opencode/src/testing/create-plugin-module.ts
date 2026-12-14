@@ -342,6 +342,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
     const pluginInterface = deps.createPluginInterface({
       ctx: input,
       pluginConfig,
+      pluginConfigUnreadable: startupValidation.unreadable,
       firstMessageVariantGate,
       managers,
       hooks,
