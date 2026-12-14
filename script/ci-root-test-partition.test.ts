@@ -337,7 +337,7 @@ describe("root test CI partition", () => {
       job.indexOf("      - name: Write job summary"),
     )
 
-    expect(job).toContain("runs-on: windows-latest")
+    expect(job).toContain("runs-on: ${{ needs.ci-mode.outputs.windows_runner }}")
     expect(windowsStep).toContain("shell: pwsh")
     expect([...windowsStep.matchAll(/& \.github\/scripts\/windows-ci-telemetry\.ps1/g)]).toHaveLength(4)
     for (const invocation of ["senpi-one", "senpi-two", "senpi-three-worker", "senpi-three-rest"]) {
