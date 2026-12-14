@@ -4,7 +4,7 @@
 // whole contract: a test that reads those trees and is not selected can be broken by a docs or web change that merges
 // green, and an empty selection would make `bun test` run the whole suite.
 import { describe, expect, test } from "bun:test"
-import { readsDocsOrWeb, webDocTestFiles } from "./ci-web-doc-tests.ts"
+import { INDIRECT_READERS, readsDocsOrWeb, webDocTestFiles } from "./ci-web-doc-tests.ts"
 
 describe("#given a root test's source", () => {
   test.each([
@@ -31,7 +31,7 @@ describe("#given a root test's source", () => {
 })
 
 describe("#given the repository's root tests", () => {
-  test("#when the web-only selection is listed #then it holds the tests #16739 found reading docs and web files", () => {
+  test("#when the web-only selection is listed #then it holds the tests #16739 found reading docs and web files, indirect readers included", () => {
     const selected = webDocTestFiles()
     expect(selected).toEqual(
       expect.arrayContaining([
@@ -41,6 +41,8 @@ describe("#given the repository's root tests", () => {
         "packages/omo-native/test/remote-reference-doc.test.ts",
       ]),
     )
+    // A renamed or deleted indirect reader would drop out of the selection silently.
+    expect(selected).toEqual(expect.arrayContaining(INDIRECT_READERS.map((reader) => reader.path)))
     expect(selected.every((path) => !path.startsWith("packages/web/"))).toBe(true)
   })
 })

@@ -9,10 +9,50 @@
 // reach the repository root: a string that starts with the tree ("docs/guide/x.md", "../../docs", a glob like
 // "packages/web/src/**"), a template segment after an expression (`${root}/docs/x.md`), or path segments
 // (join(root, "docs", ...), join(root, "packages", "web", ...)). A URL that merely contains /docs/ is not a read.
-// New tests that read these trees are picked up the same way, without a list to update.
+// A test that reaches the trees without naming them (a helper module's path constant, a walk over every tracked file)
+// is listed in INDIRECT_READERS; script/ci-web-doc-guard.ts fails a pull request that adds or changes such a test
+// without listing it.
 
 import { readFileSync } from "node:fs"
 import { discoverTestFiles } from "./ci-test-discovery.ts"
+
+export interface IndirectReader {
+  /** Repository-relative test path, as bun test discovers it. */
+  readonly path: string
+  /** How the test reaches docs/** or packages/web/** without naming the path in its own source. */
+  readonly reason: string
+}
+
+// Measured by removing every docs/** and packages/web/** file and running the whole root suite (#16739): these failed
+// there, passed with the trees in place, and name no docs or web path themselves.
+export const INDIRECT_READERS: readonly IndirectReader[] = [
+  {
+    path: "script/build-service-auth.test.ts",
+    reason: "reads every tracked build script, packages/web/scripts included",
+  },
+  {
+    path: "script/knip-config.test.ts",
+    reason: "composes every workspace's knip fragment, packages/web/knip.workspace.jsonc included",
+  },
+  { path: "script/knip-coverage.test.ts", reason: "runs knip with the composed config, which reads packages/web" },
+  { path: "script/knip-entry-exports.test.ts", reason: "runs knip with the composed config, which reads packages/web" },
+  {
+    path: "script/remote-import-guard.test.ts",
+    reason: "scans every source under packages/**, packages/web included",
+  },
+  {
+    path: "script/rpc-relay-parity.test.ts",
+    reason: "compares docs/reference/rpc-relay-parity.md through script/rpc-relay-parity.ts's TABLE_PATH",
+  },
+  {
+    path: "script/sdk-parity/registry.test.ts",
+    reason: "compares docs/reference/omo-sdk-first-party-design.md through a path constant in script/sdk-parity",
+  },
+  {
+    path: "script/test-environment-isolation.test.ts",
+    reason: "reads every tracked test source (git ls-files), packages/web/e2e included",
+  },
+]
 
 const docsOrWebReference = [
   /["'`](?:\.{1,2}\/)*(?:docs|packages\/web)(?:\/|["'`])/,
@@ -25,7 +65,10 @@ export function readsDocsOrWeb(source: string): boolean {
 }
 
 export function webDocTestFiles(config = "bunfig.toml"): string[] {
-  return [...discoverTestFiles(config)].filter((path) => readsDocsOrWeb(readFileSync(path, "utf8"))).sort()
+  const indirect = new Set(INDIRECT_READERS.map((reader) => reader.path))
+  return [...discoverTestFiles(config)]
+    .filter((path) => indirect.has(path) || readsDocsOrWeb(readFileSync(path, "utf8")))
+    .sort()
 }
 
 if (import.meta.main) {
