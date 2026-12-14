@@ -158,7 +158,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
     test("#given a beta whose pin carries a helper from before #16666 #when the parent checks the child's admission #then it refuses and names master, not the prepared source", () => {
       const history = masterAheadOfDev(preFixAdmission)
 
-      const result = history.run(step("prepare-release-state", "child_admission").run ?? "", {
+      const result = history.run(step("generate-release-state", "child_admission").run ?? "", {
         PIN: history.pin,
         STAMP: history.stamp,
         LAZYCODEX_ONLY: "false",
@@ -173,7 +173,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
     test("#given a LazyCodex-only release whose pin carries a helper from before #16666 #when the parent checks the child's admission #then it refuses and names master", () => {
       const history = masterAheadOfDev(preFixAdmission)
 
-      const result = history.run(step("prepare-release-state", "child_admission").run ?? "", {
+      const result = history.run(step("generate-release-state", "child_admission").run ?? "", {
         PIN: history.pin,
         STAMP: history.pin,
         LAZYCODEX_ONLY: "true",
@@ -214,7 +214,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
       for (const [jobName, id] of [
         ["pin-ci", "pin"],
         ["gate-reuse", "source_ci"],
-        ["prepare-release-state", "child_admission"],
+        ["generate-release-state", "child_admission"],
       ] as const) {
         const found = step(jobName, id)
         expect({ jobName, channel: found.env?.["RELEASE_CHANNEL"] }).toEqual({

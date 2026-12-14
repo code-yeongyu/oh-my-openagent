@@ -25,10 +25,18 @@ permissions:
 # Installs from this workflow are tagged so they stay out of the public download count.
 env:
   OMO_INSTALL_QA: "1"
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
 jobs:
   worker:
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: packages/get-worker
@@ -79,6 +87,7 @@ jobs:
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}]' || '[{"os": "ubuntu-latest", "name": "linux-glibc"},
           {"os": "ubuntu-24.04-arm", "name": "linux-arm64"}, {"os": "macos-latest", "name": "macos-arm64"}]') }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && (github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04') || matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install into an isolated HOME, twice
@@ -121,6 +130,7 @@ jobs:
   install-alpine:
     needs: worker
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install on Alpine (musl) as a non-root user
@@ -149,6 +159,7 @@ jobs:
     # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

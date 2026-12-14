@@ -290,7 +290,7 @@ describe("Senpi compatibility test script", () => {
     const linuxGated = workflow.match(/needs: \[[^\]]*linux-senpi-status[^\]]*\]/g) ?? []
 
     // #then
-    expect(senpiJob).toContain("runs-on: windows-latest")
+    expect(senpiJob).toContain("runs-on: ${{ needs.ci-mode.outputs.windows_runner }}")
     expect(senpiJob).toContain("part: [one, two, three]")
     expect(linuxStatus).toContain(
       "name: senpi-compatibility\n    needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]",

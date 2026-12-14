@@ -12,8 +12,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# The most any ci.yml job asks for: draft-release writes contents, block-master-pr comments on pull requests.
+# The most any ci.yml job asks for: draft-release writes contents, block-master-pr comments on pull requests, and
+# macos-start-watchdog cancels a run whose InstaBox macOS legs never start (#16806). A called job that asks for more
+# than this fails the whole run at startup (script/ci-platform-permissions.test.ts).
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
