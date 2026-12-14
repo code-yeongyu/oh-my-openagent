@@ -54,15 +54,12 @@ function step(where: { readonly job: string; readonly name: string }): Step & { 
 }
 
 function runThroughReleaseBranchPush(): string {
-  const job = stepsOf(PRE_PUSH.job)
   const push = step(PRE_PUSH).run
-  const beforePush = job.slice(
-    0,
-    job.findIndex((candidate) => candidate.name === PRE_PUSH.name),
-  )
-  const proof = beforePush.find((candidate) => candidate.name === VERIFY_STAMP)?.run ?? ":"
+  // The proof runs in the keyless generation job, which prepare-release-state needs (#16569); the push takes the stamp
+  // that job handed over, here the prepared commit the checkout holds.
+  const proof = step({ job: "generate-release-state", name: VERIFY_STAMP }).run
   // Preserve the real push but never install credentials or leave the scratch origin.
-  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\n${push}`
+  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\nSTAMP_SHA="$(command git rev-parse HEAD)"\n${push}`
 }
 
 const STUBS = [
@@ -433,7 +430,7 @@ describe("publish.yml child path release tag", () => {
       const output = join(root, "output")
       writeFileSync(output, "")
       const sha = "0123456789abcdef0123456789abcdef01234567"
-      const run = step({ job: "prepare-release-state", name: "Prepare release state (generation)" }).run
+      const run = step({ job: "generate-release-state", name: "Prepare release state (generation)" }).run
       const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
         cwd: root,
         encoding: "utf8",

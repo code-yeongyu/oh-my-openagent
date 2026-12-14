@@ -1057,7 +1057,11 @@ jobs:
             echo "Check the requested version format, bump input, or npm metadata lookup."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  prepare-release-state:
+  # The release stamp is generated here, keyless, and handed to prepare-release-state as a git bundle whose sha256 that
+  # job re-checks (#16569): this job installs dependencies and runs repo-controlled generation, so it holds no release
+  # credential. prepare-release-state holds GH_PAT and only fetches the bundle and pushes the stamp. Hosted: a fork can
+  # start this workflow through workflow_run, so it names no dedicated runner (ci-runner-placement.test.ts).
+  generate-release-state:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9935.
     runs-on: ubuntu-24.04
     needs: [gate-reuse, preflight-trust, release-metadata]
@@ -1069,22 +1073,22 @@ jobs:
       needs.release-metadata.result == 'success'
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
     outputs:
-      release_sha: ${{ steps.release_branch.outputs.release_sha || steps.prepare.outputs.release_sha }}
+      release_sha: ${{ steps.prepare.outputs.release_sha }}
+      needs_push: ${{ steps.prepare.outputs.needs_push }}
+      stamp_sha: ${{ steps.prepare.outputs.stamp_sha }}
+      stamp_bundle_sha256: ${{ steps.stamp_bundle.outputs.sha256 }}
     env:
       SOURCE_SHA: ${{ inputs.source_sha }}
       RELEASE_REF: ${{ inputs.source_sha && 'dev' || github.ref_name }}
     steps:
-      # The PAT checks out with persist-credentials disabled: repo-controlled
-      # generation below must never be able to read the release credential from
-      # git config. The token is exported explicitly only when the generated
-      # release state is ready to be pushed.
+      # No release credential reaches this job (#16569); the checkout uses the job's read-only token and keeps it out of
+      # git config, so the repo-controlled generation below has nothing to read.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ !inputs.prepared_release_sha && inputs.source_sha || '' }}
-          token: ${{ secrets.GH_PAT }}
           persist-credentials: false
 
       - run: git fetch --force --tags
@@ -1126,9 +1130,8 @@ jobs:
 
       - name: Prepare release state (generation)
         id: prepare
-        # Generation only: this step runs repo-controlled scripts and package
-        # managers, so it carries NO form of the release PAT in its environment.
-        # Credential-bearing operations live in the next step.
+        # Generation only: this step runs repo-controlled scripts and package managers; the release PAT lives only in
+        # prepare-release-state, which pushes the stamp this job hands it.
         env:
           SOURCE_SHA: ${{ inputs.source_sha || steps.emergency.outputs.source_sha }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
@@ -1264,7 +1267,7 @@ jobs:
           echo "stamp_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "needs_push=true" >> "$GITHUB_OUTPUT"
           echo "release_branch=${RELEASE_BRANCH}" >> "$GITHUB_OUTPUT"
-          echo "Release state generated on ${RELEASE_BRANCH}; handing off to the privileged publish step."
+          echo "Release state generated on ${RELEASE_BRANCH}; handing off to prepare-release-state."
 
       - name: Verify pinned stamp before pushing
         if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
@@ -1405,29 +1408,34 @@ jobs:
           fi
           echo "The tagged child of ${STAMP} admits it from pin ${PIN}."
 
-      # The published source is the stamp itself, on its own branch (#14818): release/v<version>, or hotfix/v<version> for
-      # the emergency route. The branch is create-only, so a version maps to one stamp, and the tag pushed next points
-      # there. Nothing here reads or merges into dev: the stamp returns to dev after the release (land-release-state), so a
-      # merge to dev during this run cannot change or stop what publishes. The only credential-bearing step.
-      - name: Publish the release source
-        id: release_branch
-        if: steps.prepare.outputs.needs_push == 'true' && inputs.dry_run != true
+      # The stamp leaves this job as a git bundle of the commits the remote lacks (the stamp, and an emergency route's
+      # picks), named by its sha256; prepare-release-state re-checks that digest and that the bundle's head is this stamp
+      # before it pushes. Built on dry runs too, so a dry run proves the hand-off up to the push itself.
+      - name: Bundle the stamp for prepare-release-state
+        id: stamp_bundle
+        if: steps.prepare.outputs.needs_push == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          BRANCH: ${{ inputs.emergency_prs != '' && 'hotfix' || 'release' }}/v${{ needs.release-metadata.outputs.version }}
+          STAMP: ${{ steps.prepare.outputs.stamp_sha }}
         run: |
           set -euo pipefail
-          stamp="$(git rev-parse HEAD)"
-          existing="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
-          if [ -n "$existing" ] && [ "$existing" != "$stamp" ]; then
-            echo "::error::${BRANCH} already exists at ${existing}, not this stamp ${stamp}; bump to an unused version."
-            exit 1
-          fi
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
-          [ -n "$existing" ] || git push origin "HEAD:refs/heads/${BRANCH}"
-          echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
-          echo "Release stamp ${stamp} published as ${BRANCH}."
+          [ "$(git rev-parse HEAD)" = "$STAMP" ] || { echo "::error::HEAD is not the generated stamp ${STAMP}."; exit 1; }
+          dir="$RUNNER_TEMP/release-stamp"
+          mkdir -p "$dir"
+          git update-ref refs/release/stamp "$STAMP"
+          git bundle create "$dir/release-stamp.bundle" refs/release/stamp --not --remotes=origin --tags
+          sha256="$(sha256sum "$dir/release-stamp.bundle" | cut -d' ' -f1)"
+          echo "sha256=${sha256}" >> "$GITHUB_OUTPUT"
+          echo "Stamp ${STAMP} bundled: sha256 ${sha256}, $(git bundle list-heads "$dir/release-stamp.bundle" | wc -l) head(s)."
+
+      - name: Upload the stamp bundle
+        if: steps.prepare.outputs.needs_push == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-stamp-bundle
+          path: ${{ runner.temp }}/release-stamp/release-stamp.bundle
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
       # A dry run proves the stamp still reaches the dev that moved past its pin: the landing land-release-state runs after a
       # real release, generated here on the current dev tip and never pushed.
@@ -1450,12 +1458,105 @@ jobs:
         if: always()
         shell: bash
         env:
+          JOB_SUMMARY_TITLE: Release source generation
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Stamps `release: v${{ needs.release-metadata.outputs.version }}` on the pinned source, proves it, and hands it to prepare-release-state as a git bundle named by its sha256, or reuses the stamp an earlier attempt published.
+            - Holds no release credential: prepare-release-state pushes the stamp.
+          JOB_SUMMARY_NEXT: If this fails, read the stamp or proof error above; a branch or tag that holds another stamp needs an unused version.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Holds GH_PAT and installs, builds and generates nothing (#16569): it re-checks the bundle generate-release-state made
+  # and pushes that stamp. Its name and its release_sha output are what later jobs and the tagged child's parent-authority
+  # check read.
+  prepare-release-state:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9935.
+    runs-on: ubuntu-24.04
+    needs: [generate-release-state, release-metadata]
+    if: >-
+      always() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      needs.generate-release-state.result == 'success' &&
+      needs.release-metadata.result == 'success'
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release_sha: ${{ steps.release_branch.outputs.release_sha || needs.generate-release-state.outputs.release_sha }}
+    steps:
+      # Blobless full history: the bundle's prerequisites are commits the remote already has, and the push sends only the
+      # bundle's objects, so no file contents are fetched.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Download the stamp bundle
+        if: needs.generate-release-state.outputs.needs_push == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-stamp-bundle
+          path: ${{ runner.temp }}/release-stamp
+
+      - name: Load the stamp from its bundle
+        id: load_stamp
+        if: needs.generate-release-state.outputs.needs_push == 'true'
+        env:
+          STAMP_SHA: ${{ needs.generate-release-state.outputs.stamp_sha }}
+          BUNDLE_SHA256: ${{ needs.generate-release-state.outputs.stamp_bundle_sha256 }}
+          BUNDLE: ${{ runner.temp }}/release-stamp/release-stamp.bundle
+        run: |
+          set -euo pipefail
+          [[ "$STAMP_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::generate-release-state handed over no stamp SHA."; exit 1; }
+          [[ "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::generate-release-state handed over no bundle digest."; exit 1; }
+          echo "${BUNDLE_SHA256}  ${BUNDLE}" | sha256sum -c --strict -
+          git bundle verify -q "$BUNDLE"
+          git fetch -q --no-tags "$BUNDLE" refs/release/stamp
+          if [ "$(git rev-parse FETCH_HEAD)" != "$STAMP_SHA" ]; then
+            echo "::error::The bundle's head $(git rev-parse FETCH_HEAD) is not the generated stamp ${STAMP_SHA}."
+            exit 1
+          fi
+          # The objects a push sends: present locally, with no lazy fetch from a blobless clone.
+          objects="$(GIT_NO_LAZY_FETCH=1 git rev-list --objects "$STAMP_SHA" --not --remotes=origin --tags | wc -l)"
+          echo "Stamp ${STAMP_SHA} loaded from its bundle (sha256 ${BUNDLE_SHA256}); a push sends ${objects} object(s)."
+
+      # The published source is the stamp itself, on its own branch (#14818): release/v<version>, or hotfix/v<version> for
+      # the emergency route. The branch is create-only, so a version maps to one stamp, and the tag pushed next points
+      # there. Nothing here reads or merges into dev: the stamp returns to dev after the release (land-release-state), so a
+      # merge to dev during this run cannot change or stop what publishes. The only credential-bearing step.
+      - name: Publish the release source
+        id: release_branch
+        if: needs.generate-release-state.outputs.needs_push == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          STAMP_SHA: ${{ needs.generate-release-state.outputs.stamp_sha }}
+          BRANCH: ${{ inputs.emergency_prs != '' && 'hotfix' || 'release' }}/v${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          stamp="$(git rev-parse --verify "${STAMP_SHA}^{commit}")"
+          existing="$(git ls-remote origin "refs/heads/${BRANCH}" | cut -f1)"
+          if [ -n "$existing" ] && [ "$existing" != "$stamp" ]; then
+            echo "::error::${BRANCH} already exists at ${existing}, not this stamp ${stamp}; bump to an unused version."
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
+          [ -n "$existing" ] || git push origin "${stamp}:refs/heads/${BRANCH}"
+          echo "release_sha=${stamp}" >> "$GITHUB_OUTPUT"
+          echo "Release stamp ${stamp} published as ${BRANCH}."
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
           JOB_SUMMARY_TITLE: Release source
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Stamps `release: v${{ needs.release-metadata.outputs.version }}` on the pinned source and publishes it as release/v<version> (hotfix/v<version> for the emergency route), or reuses the stamp an earlier attempt published there.
+            - Publishes the stamp generate-release-state bundled as release/v<version> (hotfix/v<version> for the emergency route), after re-checking the bundle's sha256 and head; or passes on the stamp an earlier attempt published.
+            - Holds GH_PAT and installs, builds and generates nothing.
             - Never reads, merges into or waits on dev; the stamp lands on dev after the release (land-release-state).
-          JOB_SUMMARY_NEXT: If this fails, read the stamp or proof error above; a branch or tag that holds another stamp needs an unused version.
+          JOB_SUMMARY_NEXT: If this fails, read the digest, stamp or push error above; a branch that holds another stamp needs an unused version.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   verify-exact-pinned-stamp:
