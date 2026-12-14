@@ -26,7 +26,7 @@ export function trustedRunner(size: InstaboxSize): string {
 // `author_association` describes a relationship, not an identity). Every other pull request, forks included, stays
 // hosted. Workflows inline these exact texts; script/ci-runner-placement.test.ts holds every copy to them.
 
-export const TRUSTED_AUTHORS = ["code-yeongyu", "sisyphus-dev-ai"] as const
+const TRUSTED_AUTHORS = ["code-yeongyu", "sisyphus-dev-ai"] as const
 
 export const TRUSTED_AUTHOR_EVENT = `${TRUSTED_EVENT} && (github.event_name != 'pull_request' || contains(fromJSON('${JSON.stringify(TRUSTED_AUTHORS)}'), github.event.pull_request.user.login))`
 
@@ -41,9 +41,4 @@ export type RunnerSwitch = keyof typeof SWITCH_LABELS
 /** The switch's label for a trusted run when the variable names an allowed one; empty otherwise. */
 export function switchExpression(name: RunnerSwitch): string {
   return `${TRUSTED_AUTHOR_EVENT} && contains(fromJSON('${JSON.stringify(SWITCH_LABELS[name])}'), vars.${name}) && vars.${name}`
-}
-
-/** The runs-on value of a macOS or Windows leg: the switch's label for a trusted run, else the hosted label. */
-export function switchedRunner(name: RunnerSwitch, hosted: string): string {
-  return `\${{ ${switchExpression(name)} || '${hosted}' }}`
 }
