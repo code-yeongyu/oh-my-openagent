@@ -126,6 +126,13 @@ describe("claim receipts", () => {
     expect(parseClaimReceipt({ source: "user", userQuote: "ok", approves: "not-a-hash" })).toBeUndefined()
   })
 
+  test("#given a downgraded receipt #when rendered #then the reason names the missing unique reply", () => {
+    expect(renderClaimReceipt({ source: "agent", downgraded: true })).toBe(
+      "agent suggestion, not a user decision (claimed as the user's, but no unique matching reply to a proposal)",
+    )
+    expect(renderClaimReceipt({ source: "agent" })).toBe("agent suggestion, not a user decision")
+  })
+
   test("#given a proposal #when its id is computed #then whitespace differences do not change it", () => {
     expect(proposalId("  I suggest\nremoving plugins X and Y. ")).toBe(proposalId(PROPOSAL))
     expect(proposalId(PROPOSAL)).toMatch(/^[0-9a-f]{16}$/u)

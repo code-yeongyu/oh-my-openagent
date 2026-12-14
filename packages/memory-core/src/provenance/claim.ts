@@ -107,7 +107,7 @@ export function renderClaimReceipt(receipt: ClaimReceipt): string {
       return `user replied "${singleLine(receipt.userQuote)}" to proposal ${receipt.approves}; a record, not the user's approval`
     case "agent":
       return receipt.downgraded === true
-        ? "agent suggestion, not a user decision (claimed as the user's, but no matching user words)"
+        ? "agent suggestion, not a user decision (claimed as the user's, but no unique matching reply to a proposal)"
         : "agent suggestion, not a user decision"
     case "inferred":
       return "inferred, not a user decision"
