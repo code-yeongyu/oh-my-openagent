@@ -28,9 +28,15 @@ function readJobs(): Record<string, Job> {
   return result
 }
 
+// The legs of a static matrix: its axes crossed, then its include rows (no job here combines the two or excludes).
 function matrixRows(job: Job): Record<string, unknown>[] {
-  const include = field(field(field(job, "strategy"), "matrix"), "include")
-  return Array.isArray(include) ? include.filter(isRecord) : [{}]
+  const matrix = field(field(job, "strategy"), "matrix")
+  if (!isRecord(matrix)) return [{}]
+  const { include, ...axes } = matrix
+  let rows: Record<string, unknown>[] = [{}]
+  for (const [key, values] of Object.entries(axes))
+    if (Array.isArray(values)) rows = rows.flatMap((row) => values.map((value: unknown) => ({ ...row, [key]: value })))
+  return Array.isArray(include) ? include.filter(isRecord) : rows
 }
 
 const jobs = readJobs()
