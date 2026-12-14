@@ -80,9 +80,6 @@ describe("dedicated release runners (#16569)", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "cutover-target-deploy.yml/deploy",
       "get-worker-deploy.yml/deploy",
-      "installer-mirror.yml/channel-maintenance",
-      "installer-mirror.yml/mirror",
-      "npm-dist-tag-rollback.yml/installer-channel",
       "publish-platform.yml/build",
       "web-deploy.yml/deploy",
     ])
