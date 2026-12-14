@@ -28,7 +28,8 @@ function chatModel(id: string) {
 
 async function routerWorld(served: string[]) {
   const gateway = { served: ["flash"] }
-  const refreshes: boolean[] = []
+  // One senpi refresh runs the hook twice: a cache-only phase, then the network phase that asks the gateway.
+  const gatewayFetches: string[] = []
   const runtime = ModelRuntime.createSync({ modelsPath: null })
   const registry = new ModelRegistry(runtime)
   await runtime.registerProvider("router", {
@@ -37,14 +38,15 @@ async function routerWorld(served: string[]) {
     api: "openai-completions",
     models: [chatModel("flash")],
     refreshModels: async (context) => {
-      refreshes.push(context.allowNetwork)
-      return (context.allowNetwork ? gateway.served : ["flash"]).map(chatModel)
+      if (!context.allowNetwork) return ["flash"].map(chatModel)
+      gatewayFetches.push(context.force === true ? "forced" : "fresh-window")
+      return gateway.served.map(chatModel)
     },
   })
-  refreshes.length = 0
+  gatewayFetches.length = 0
   // The gateway publishes its new ids after the provider's catalog was stored.
   gateway.served = served
-  return { registry, refreshes }
+  return { registry, gatewayFetches }
 }
 
 function managerFor(config: OmoConfig, registry: ModelRegistry) {
@@ -59,10 +61,10 @@ describe("spawn planning confirms a model_unavailable miss against one catalog r
     ["a category pinned to", { category: "quick" }],
     ["an explicit pin of", { category: undefined, model: "router/flash-1017" }],
   ] as const)(
-    "#given %s a model only the refreshed router catalog lists #when the task spawns #then it starts on that model after one refresh",
+    "#given %s a model only the refreshed router catalog lists #when the task spawns #then it starts on that model after one gateway fetch",
     async (_label, target) => {
       // given
-      const { registry, refreshes } = await routerWorld(["flash", "flash-1017"])
+      const { registry, gatewayFetches } = await routerWorld(["flash", "flash-1017"])
       expect(registry.find("router", "flash-1017")).toBeUndefined()
       const { manager } = managerFor({ categories: { quick: { models: ["router/flash-1017"] } } }, registry)
 
@@ -74,13 +76,13 @@ describe("spawn planning confirms a model_unavailable miss against one catalog r
         kind: "started",
         resolved_model: { provider: "router", model_id: "flash-1017" },
       })
-      expect(refreshes).toEqual([true])
+      expect(gatewayFetches).toEqual(["forced"])
     },
   )
 
-  test("#given a pinned model the router does not serve even after a refresh #when the task spawns #then it is refused with the registry error after exactly one refresh", async () => {
+  test("#given a pinned model the router does not serve even after a refresh #when the task spawns #then it is refused with the registry error after exactly one gateway fetch", async () => {
     // given
-    const { registry, refreshes } = await routerWorld(["flash"])
+    const { registry, gatewayFetches } = await routerWorld(["flash"])
     const config: OmoConfig = { categories: { quick: { models: ["router/ghost"] } } }
     const { manager } = managerFor(config, registry)
 
@@ -92,12 +94,12 @@ describe("spawn planning confirms a model_unavailable miss against one catalog r
     expect(unrefreshed).toMatchObject({ kind: "error", error: { code: "model_unavailable" } })
     if (unrefreshed.kind !== "error") throw new Error("expected the direct plan to refuse")
     expect(result).toEqual({ kind: "plan_unresolved", error: unrefreshed.error })
-    expect(refreshes).toEqual([true])
+    expect(gatewayFetches).toEqual(["forced"])
   })
 
   test("#given a model the stored catalog already lists #when the task spawns #then no refresh runs", async () => {
     // given
-    const { registry, refreshes } = await routerWorld(["flash"])
+    const { registry, gatewayFetches } = await routerWorld(["flash"])
     const { manager } = managerFor({ categories: { quick: { models: ["router/flash"] } } }, registry)
 
     // when
@@ -105,6 +107,6 @@ describe("spawn planning confirms a model_unavailable miss against one catalog r
 
     // then
     expect(result).toMatchObject({ kind: "started", resolved_model: { provider: "router", model_id: "flash" } })
-    expect(refreshes).toEqual([])
+    expect(gatewayFetches).toEqual([])
   })
 })
