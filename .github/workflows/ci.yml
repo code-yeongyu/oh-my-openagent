@@ -44,12 +44,16 @@ env:
 jobs:
   # Job timeouts are about twice each job's measured p95 (25 green PR runs + 12 green dev pushes, 2026-11-22),
   # with a 3-minute floor for setup noise, so a regression fails loudly instead of creeping (#14573).
+  # A job that can run on InstaBox also carries an 8-minute start allowance (at least 10 minutes in all): GitHub
+  # starts the timeout when it assigns the job, and the InstaBox runner can take minutes more to reach "Set up job"
+  # (115 s on ci-mode, 111 s on build, up to 449 s in 600 jobs), which used to cancel short jobs before any step ran
+  # (#16412; ci-job-timeouts.test.ts).
   # A stable, unconditional context that dev's required checks can enforce even
   # when the rest of CI takes a docs/web/release fast path.
   lint-ratchet:
     name: Lint ratchet
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
-    timeout-minutes: 3
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v7
 
@@ -86,7 +90,7 @@ jobs:
 
   ci-mode:
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -479,7 +483,7 @@ jobs:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 15
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
@@ -1250,7 +1254,7 @@ jobs:
   typecheck:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 3
+    timeout-minutes: 10
     # Lint (copy, format, oxlint) and knip cover packages/web, so they run on every event, web-only pull requests
     # included; only the full type check follows run_heavy (#16318).
     steps:
@@ -1615,7 +1619,7 @@ jobs:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -1667,7 +1671,7 @@ jobs:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 11
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
 
@@ -1840,7 +1844,7 @@ jobs:
     needs: [test-linux, senpi-tests-linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -1876,7 +1880,7 @@ jobs:
     needs: [ci-mode]
     if: github.event_name == 'push'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 3
+    timeout-minutes: 10
     continue-on-error: true
     steps:
       - uses: actions/setup-node@v7
@@ -1966,7 +1970,7 @@ jobs:
   build:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 4
+    timeout-minutes: 11
     permissions:
       contents: read
     steps:
@@ -2043,7 +2047,7 @@ jobs:
   omo-ai-payload-check:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 6
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v7
 
