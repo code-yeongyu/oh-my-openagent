@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Refresh, test and verify the snapshot hand-off, but open no pull request"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -85,10 +90,15 @@ jobs:
           fi
           cp model-capabilities.generated.json "$GITHUB_WORKSPACE/packages/omo-opencode/src/generated/model-capabilities.generated.json"
 
+      - name: Show the snapshot change (dry run, opens nothing)
+        if: inputs.dry_run == true
+        run: git diff --stat -- packages/omo-opencode/src/generated/model-capabilities.generated.json
+
       # A PR pushed with GITHUB_TOKEN triggers no CI, so it could never pass its required checks and
       # auto-merge; GH_PAT makes the refresh land on its own once CI is green (#10665).
       - name: Create refresh pull request
         id: refresh-pr
+        if: inputs.dry_run != true
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
         with:
           token: ${{ secrets.GH_PAT }}
@@ -105,7 +115,7 @@ jobs:
             maintenance
 
       - name: Enable auto-merge on the refresh pull request
-        if: steps.refresh-pr.outputs.pull-request-number != ''
+        if: inputs.dry_run != true && steps.refresh-pr.outputs.pull-request-number != ''
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           PR_NUMBER: ${{ steps.refresh-pr.outputs.pull-request-number }}
