@@ -1,4 +1,31 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { relative } from "node:path"
+
+export function diagTree(root: string): string[] {
+  const out: string[] = []
+  const walk = (dir: string) => {
+    let entries: import("node:fs").Dirent[] = []
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      out.push(`${relative(root, dir)} READDIR-ERROR ${String(error)}`)
+      return
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      let mtime = "?"
+      try {
+        mtime = statSync(path).mtimeMs.toFixed(0)
+      } catch (error) {
+        mtime = `STAT-ERROR ${String(error)}`
+      }
+      out.push(`${relative(root, path)}${entry.isDirectory() ? "/" : ""} ${mtime}`)
+      if (entry.isDirectory()) walk(path)
+    }
+  }
+  walk(root)
+  return out.slice(0, 200)
+}
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -157,16 +184,31 @@ export async function createModelChainWorld(
     },
     engineSettingsPath: (kind) => join(engineAgentDir(root, kind), "settings.json"),
     dispose: async () => {
+      const stamps: string[] = []
+      const stamp = (label: string) => stamps.push(`${Date.now()} ${label}`)
       try {
+        stamp("handles-start")
         await Promise.all(
           [...handles].map(async (handle) => {
             await handle.abort()
             await handle.dispose()
           }),
         )
+        stamp("engines-start")
         for (const engine of engines.splice(0)) await engine.stop()
+        stamp("engines-end")
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        let rmError = "none"
+        try {
+          rmSync(root, { recursive: true, force: true })
+        } catch (error) {
+          rmError = String(error)
+        }
+        stamp(`rm-end exists=${existsSync(root)} error=${rmError}`)
+        const leftAtRm = existsSync(root) ? diagTree(root) : []
+        const registry: unknown[] = Reflect.get(globalThis, Symbol.for("diag16736")) ?? []
+        registry.push({ root, stamps, leftAtRm })
+        Reflect.set(globalThis, Symbol.for("diag16736"), registry)
       }
     },
   }

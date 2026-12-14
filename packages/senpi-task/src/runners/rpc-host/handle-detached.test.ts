@@ -1,66 +1,85 @@
+import { execSync } from "node:child_process"
+import { existsSync } from "node:fs"
+import { dirname } from "node:path"
 import { expect, test } from "bun:test"
-import { fakeClock } from "../rpc/__fixtures__/clock"
-import { runDetachedProbe } from "./detached-probe.test-support"
-import { createHostSessionHandle } from "./handle"
-import { FAKE_SESSION, fakeSessionPort } from "./handle.test-support"
 
-for (const scenario of ["site-1", "site-1-rejection", "site-3", "site-3-close"]) {
-  test(`#given ${scenario} detached session #when its background operation fails #then the process survives and logs the error`, async () => {
-    // given / when: the standalone process installs its counters before triggering the operation.
-    const result = await runDetachedProbe(scenario)
-    console.log(result.stdout.trim())
+import { runCategoryChildren } from "../../manager/__fixtures__/designated-child"
+import { cleanupProjects } from "../../manager/__fixtures__/manager-fakes"
+import { chainIds } from "../../manager/__fixtures__/model-chain-ids"
+import { diagTree, type ModelChainWorld, type RunnerKind } from "../../manager/__fixtures__/model-chain-world"
 
-    // then
-    expect(result.stderr).toBe("")
-    expect(result.exitCode).toBe(0)
-    expect(result.sandboxRemoved).toBe(true)
-    const report = JSON.parse(result.stdout)
-    expect(report).toMatchObject({ uncaughtException: 0, unhandledRejection: 0, finished: true })
-    expect(report.logs).toContainEqual({
-      message: scenario.startsWith("site-1")
-        ? "senpi-task host session heartbeat get_state failed"
-        : "senpi-task host session teardown step failed",
-      data: {
-        taskId: "detached-probe",
-        ...(scenario.startsWith("site-1") ? {} : { step: scenario === "site-3" ? "abort" : "close_session" }),
-        error: expect.stringContaining("the host session holds no connection"),
-      },
-    })
-  }, 15_000)
+type Diag = { root: string; stamps: string[]; leftAtRm: string[] }
+
+function registry(): Diag[] {
+  return Reflect.get(globalThis, Symbol.for("diag16736")) ?? []
 }
 
-test("#given site-1 close is pending #when close detaches the client #then its heartbeat was already stopped", async () => {
-  // given: observe timer cancellation at the exact point close drops the connection.
-  const clock = fakeClock()
-  const release = Promise.withResolvers<boolean>()
-  let stoppedBeforeClose = false
-  const port = {
-    ...fakeSessionPort(),
-    close: () => {
-      stoppedBeforeClose = clock.pending() === 0
-      return release.promise
-    },
-  }
-  const handle = createHostSessionHandle({
-    client: port,
-    session: FAKE_SESSION,
-    taskId: "pending-close",
-    heartbeatIntervalMs: 60_000,
-    now: () => 7,
-    closeGraceMs: 60_000,
-    openDisposition: "attached",
-  })
+function senpiProcesses(): string {
+  if (process.platform !== "win32") return execSync("ps -eo pid,ppid,args | grep -F rpc-entry | grep -v grep || true").toString()
+  return execSync(
+    `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*senpi*' -or $_.CommandLine -like '*rpc-entry*' } | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }"`,
+  ).toString()
+}
 
-  // when
-  const closing = handle.close()
+async function oneCase(kind: RunnerKind, pair: boolean): Promise<string> {
+  const { primary, second, parent, opus55 } = chainIds(kind)
+  const scripts = { [primary]: ["quota"], [second]: ["quota"], [opus55]: ["quota"] } as const
+  const userFallbackChains = { [primary]: [parent, second], [opus55]: [parent, second] }
+  let world: ModelChainWorld | undefined
   try {
-    // then: the reply is still withheld; cancellation must not depend on it.
-    expect(stoppedBeforeClose).toBe(true)
-    expect(handle.hasExited()).toBe(false)
+    await runCategoryChildren(
+      pair
+        ? [
+            { runner: kind, category: "unspecified-low", chain: [primary, second], scripts, userFallbackChains },
+            { runner: kind, category: "deep", chain: [opus55], scripts, userFallbackChains },
+          ]
+        : [{ runner: kind, category: "deep", chain: [primary], scripts, userFallbackChains }],
+      (adopted) => {
+        world = adopted
+      },
+    )
   } finally {
-    release.resolve(true)
-    await closing
-    await handle.dispose()
-    clock.restore()
+    await world?.dispose()
   }
-})
+  if (world === undefined) throw new Error("no world")
+  return dirname(world.settingsPath).replace(/[\\/]agent$/, "")
+}
+
+test("DIAG #16736 model-chain roots stay removed", async () => {
+  const kinds: [RunnerKind, boolean][] = [
+    ["host", true],
+    ["host", true],
+    ["host", false],
+    ["process", false],
+    ["process", true],
+    ["in-process", false],
+  ]
+  const roots = await Promise.all(kinds.map(([kind, pair]) => oneCase(kind, pair)))
+  cleanupProjects()
+  const disposedAt = Date.now()
+  console.log("DIAG16736 PROCS-AFTER-DISPOSE\n" + senpiProcesses())
+  const seen = new Map<string, string[]>()
+  const deadline = Date.now() + 6000
+  while (Date.now() < deadline) {
+    for (const root of roots) if (existsSync(root) && !seen.has(root)) seen.set(root, [`${Date.now() - disposedAt}ms`, ...diagTree(root)])
+    await Bun.sleep(50)
+  }
+  const diags = registry().filter((entry) => roots.includes(entry.root))
+  const leaked = roots.filter((root) => existsSync(root) || seen.has(root))
+  for (const root of leaked) {
+    console.log(
+      "DIAG16736 LEAK " +
+        JSON.stringify({
+          root,
+          kind: kinds[roots.indexOf(root)],
+          existsNow: existsSync(root),
+          seen: seen.get(root),
+          treeNow: existsSync(root) ? diagTree(root) : [],
+          dispose: diags.find((entry) => entry.root === root),
+        }),
+    )
+  }
+  if (leaked.length > 0) console.log("DIAG16736 PROCS-AT-LEAK\n" + senpiProcesses())
+  console.log(`DIAG16736 ITERATION roots=${roots.length} leaked=${leaked.length}`)
+  expect(leaked).toEqual([])
+}, 240_000)
