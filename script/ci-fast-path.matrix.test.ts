@@ -189,12 +189,13 @@ const platformClasses = [
   {
     name: "RPC child-process runner",
     inside: "packages/senpi-task/src/runners/rpc/spawn.ts",
-    nearMiss: "packages/senpi-task/src/runners/child-ancestry.ts",
+    // Not a tracked file: a real neighbour would be judged by what its imports reach (#16738 review).
+    nearMiss: "packages/senpi-task/src/runners/child-ancestry-labels.ts",
   },
   {
     name: "memory worker supervisor",
     inside: "packages/omo-senpi/src/components/memory/worker/spawn-supervisor.ts",
-    nearMiss: "packages/omo-senpi/src/components/memory/commands/doctor-checks.ts",
+    nearMiss: "packages/omo-senpi/src/components/memory/commands/doctor-labels.ts",
   },
 ] as const
 

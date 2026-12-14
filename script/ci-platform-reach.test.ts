@@ -20,7 +20,7 @@ describe("#16738 review: reachability through relative imports", () => {
   test("#given a neutral module a win32-branching module imports #then the reverse closure selects Windows only", () => {
     const graph = graphOf({
       "pkg/src/neutral.ts": "export const n = 1\n",
-      "pkg/src/lock.ts": 'import { n } from "./neutral"\nexport const retry = process.platform === "win32" && n > 0\n',
+      "pkg/src/retry.ts": 'import { n } from "./neutral"\nexport const retry = process.platform === "win32" && n > 0\n',
     })
     expect(Object.keys(reachedSignals(graph, "pkg/src/neutral.ts")).sort()).toEqual(["windows"])
   })

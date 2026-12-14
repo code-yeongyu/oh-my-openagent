@@ -51,7 +51,7 @@ export function buildImportGraph(root, listFiles = defaultListFiles, readFile = 
 }
 
 /** The OS legs one file's own content or location names, with the rule; empty when it has no platform signal. */
-export function ownSignals(path, text) {
+function ownSignals(path, text) {
   if (OS_PATHS.some((pattern) => pattern.test(path))) return { macos: "platform path", windows: "platform path" }
   const result = {}
   if (MAC_TOKENS.test(text)) result.macos = "macOS-specific token"

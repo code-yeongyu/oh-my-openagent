@@ -110,7 +110,13 @@ describe("R4: bundles follow their mapped sources", () => {
     ["packages/omo-native/bin/lib/service-auth.generated.js", "packages/omo-native/launcher-commands.ts"],
     ["packages/omo-native/bin/lib/brand-logo.generated.js", "script/build-brand-logo.ts"],
   ])("#given %s changed with its source %s #then the bundle selects no OS by itself", (bundle, source) => {
-    expect(legs([bundle, source], { [source]: "export const a = 1\n" })).toEqual(linuxOnly)
+    // The source itself may still need an OS through what it imports; no reason may name the bundle.
+    const { reasons } = platformsOfChange(
+      [bundle, source],
+      (path) => (path === source ? "export const a = 1\n" : undefined),
+      () => undefined,
+    )
+    expect(Object.values(reasons).filter((reason) => reason.startsWith(bundle))).toEqual([])
   })
 
   test.each([
