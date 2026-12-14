@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process"
 import { stat } from "@oh-my-opencode/memory-core/fs"
 
-import { recheckAfterCatalogRefresh, type RefreshableModelCatalog, type SenpiLauncher } from "@oh-my-opencode/senpi-task"
+import {
+  recheckAfterCatalogRefresh,
+  type RefreshableModelCatalog,
+  type SenpiLauncher,
+} from "@oh-my-opencode/senpi-task"
 
 import { OMO_SENPI_DISABLED_ENV } from "../../../extension/disable-env"
 import type { MemoryModelChain } from "./memory-model-attempts"

@@ -79,7 +79,11 @@ async function runRefresh(catalog: RefreshableModelCatalog, input: RefreshOption
   const env = input.env ?? process.env
   try {
     const result = await settleWithin(
-      catalog.refresh({ allowNetwork: !OFFLINE_ENV_NAMES.some((name) => env[name] !== undefined), force: true, signal }),
+      catalog.refresh({
+        allowNetwork: !OFFLINE_ENV_NAMES.some((name) => env[name] !== undefined),
+        force: true,
+        signal,
+      }),
       signal,
     )
     if (result.errors.size > 0) {

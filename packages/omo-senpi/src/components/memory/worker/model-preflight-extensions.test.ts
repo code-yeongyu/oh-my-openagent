@@ -107,7 +107,6 @@ process.stdout.write("extension-only/primary\\nbuiltin/fallback\\n")
   })
 })
 
-
 describe("preflightMemoryModels stale extension catalog (#16732)", () => {
   // The extension-loading child lists the extension's PERSISTED catalog (the file it reads); the parent's
   // catalog refresh is what rewrites that file, as an extension's refreshModels publish({ persist }) does.

@@ -16,7 +16,9 @@ export function resolveMemoryModelAfterRefresh(input: {
   return recheckAfterCatalogRefresh({
     check: input.resolve,
     missed: (resolution) =>
-      resolution.kind === "category_unavailable" ? resolution.cause === "model_unavailable" : resolution.source !== undefined,
+      resolution.kind === "category_unavailable"
+        ? resolution.cause === "model_unavailable"
+        : resolution.source !== undefined,
     catalog: refreshableModelCatalog(input.registry),
     ...(input.env === undefined ? {} : { env: input.env }),
     ...(input.warn === undefined ? {} : { warn: input.warn }),
