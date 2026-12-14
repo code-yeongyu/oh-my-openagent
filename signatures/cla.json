@@ -5239,6 +5239,14 @@
       "created_at": "2026-12-12T06:36:23Z",
       "repoId": 1108837393,
       "pullRequestNo": 16612
+    },
+    {
+      "name": "jidohyun",
+      "id": 158432938,
+      "comment_id": 7690074473,
+      "created_at": "2026-12-14T06:42:56Z",
+      "repoId": 1108837393,
+      "pullRequestNo": 16757
     }
   ]
 }
