@@ -37,6 +37,8 @@
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
+        // run by path from publish.yml's publish-wrapper job to stage the payload tarball (#16224)
+        "script/fetch-registry-tarball.mjs",
         // Compiled by path by script/compiled-engine-identity.test.ts.
         "script/fixtures/compiled-engine-identity/entry.ts",
         "script/generate-changelog.ts",
@@ -127,6 +129,8 @@
         "script/check-temp-leak-report-only.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/ci-fast-path.d.mts",
+        // type declarations for script/fetch-registry-tarball.mjs, which publish.yml runs by path and only a test imports
+        "script/fetch-registry-tarball.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
