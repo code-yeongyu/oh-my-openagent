@@ -1,3 +1,7 @@
+## 2026-12-14 - Show the device service database size (#16241)
+
+The launcher reads the file size from the configured device service directory without opening SQLite or contacting the service. The count excludes the write-ahead log.
+
 ## 2026-10-05 - `omo doctor` reports an unresolvable agent prompt_append value (#9560)
 
 `configDoctorLines` (`config-doctor-runtime.ts`) read only `omo-config-core`'s loader view, which never runs the
