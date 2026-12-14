@@ -403,7 +403,6 @@ const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
   "publish.yml/prepare-release-state": KEY_PENDING_RELEASE,
   "publish.yml/release": KEY_PENDING_RELEASE,
   "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
-  "release-announce.yml/announce": KEY_PENDING_RELEASE,
 }
 
 // --- key jobs ------------------------------------------------------------------------------------------------------
