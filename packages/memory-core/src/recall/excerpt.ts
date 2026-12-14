@@ -40,7 +40,6 @@ export function buildExcerpt(
     matched.terms,
     baseline.start,
     baseline.end,
-    lowered,
     matched.terms.map((term) => term.first),
   )
   if (baselineChoice.coverage === matched.terms.length) return sliceText(normalized, baseline.start, baseline.end)
@@ -56,30 +55,19 @@ export function buildExcerpt(
     let start = Number.POSITIVE_INFINITY
     for (const occurrence of next) if (occurrence >= 0 && occurrence < start) start = occurrence
     if (start === Number.POSITIVE_INFINITY || start > lastStart) break
-    const end = start + EXCERPT_CHARS
-    let coverage = 0
-    let spanStart = Number.POSITIVE_INFINITY
-    let spanEnd = -1
-    for (const [index, term] of matched.terms.entries()) {
-      const position = next[index] ?? -1
-      const occurrence = position < start ? lowered.indexOf(term.needle, start) : position
-      if (occurrence < start || occurrence + term.needle.length > end) continue
-      coverage += 1
-      if (occurrence < spanStart) spanStart = occurrence
-      if (occurrence + term.needle.length > spanEnd) spanEnd = occurrence + term.needle.length
-    }
-    if (coverage > baselineChoice.coverage) {
-      const candidateSpan = spanEnd - spanStart
+    const choice = windowChoice(matched.terms, start, start + EXCERPT_CHARS, next)
+    if (choice.coverage > baselineChoice.coverage) {
+      const candidateSpan = choice.spanEnd - choice.spanStart
       const bestSpan = bestSpanEnd - bestSpanStart
       if (
         !improved ||
-        coverage > bestCoverage ||
-        (coverage === bestCoverage &&
-          (candidateSpan < bestSpan || (candidateSpan === bestSpan && spanStart < bestSpanStart)))
+        choice.coverage > bestCoverage ||
+        (choice.coverage === bestCoverage &&
+          (candidateSpan < bestSpan || (candidateSpan === bestSpan && choice.spanStart < bestSpanStart)))
       ) {
-        bestCoverage = coverage
-        bestSpanStart = spanStart
-        bestSpanEnd = spanEnd
+        bestCoverage = choice.coverage
+        bestSpanStart = choice.spanStart
+        bestSpanEnd = choice.spanEnd
         improved = true
       }
     }
@@ -92,7 +80,6 @@ export function buildExcerpt(
       matched.terms,
       lastStart,
       normalized.length,
-      lowered,
       matched.terms.map((term) => lowered.indexOf(term.needle, lastStart)),
     )
     if (tail.coverage > baselineChoice.coverage) {
@@ -171,21 +158,20 @@ function windowAround(index: number, length: number, size: number): { start: num
 /**
  * Distinct terms the window holds WHOLE and the span they occupy. A word the window cuts off does
  * not count: the excerpt would show a fragment, not the term the planner matched. `positions` holds
- * each term's first occurrence at or after `start`; an earlier position is re-searched from `start`.
+ * each term's first occurrence at or after `start`, or -1 once the term is exhausted; the caller's
+ * cursor is authoritative, so an exhausted term costs one comparison, never a suffix re-scan.
  */
 function windowChoice(
   terms: readonly TermMatch[],
   start: number,
   end: number,
-  lowered: string,
   positions: readonly number[],
 ): WindowChoice {
   let coverage = 0
   let spanStart = Number.POSITIVE_INFINITY
   let spanEnd = -1
   for (const [index, term] of terms.entries()) {
-    const position = positions[index] ?? -1
-    const occurrence = position < start ? lowered.indexOf(term.needle, start) : position
+    const occurrence = positions[index] ?? -1
     if (occurrence < start || occurrence + term.needle.length > end) continue
     coverage += 1
     if (occurrence < spanStart) spanStart = occurrence
