@@ -1,4 +1,9 @@
-import { RpcHostRefusalError, RpcIdentityError, type RpcObject } from "@oh-my-opencode/senpi-task/rpc-socket-client"
+import {
+  refusalRetryAfter,
+  RpcHostRefusalError,
+  RpcIdentityError,
+  type RpcObject,
+} from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { threadToolFailure } from "../errors"
 import type { ResumeAnswer } from "./resume-types"
 
@@ -11,6 +16,7 @@ const HOST_STATE_CODES: ReadonlySet<string> = new Set([
   "host_unresponsive",
   "host_unavailable",
   "host_overloaded",
+  "host_busy",
 ])
 
 const LIFECYCLE_CODES: Readonly<Record<string, string>> = {
@@ -37,10 +43,11 @@ export class ResumeHostRefused extends Error {
   }
 }
 
-export function hostStateOf(reply: RpcObject): string | undefined {
+export function hostRefusalOf(reply: RpcObject): ResumeHostRefused | undefined {
   if (reply.success !== false) return undefined
   const code = typeof reply.errorCode === "string" ? reply.errorCode : reply.error
-  return typeof code === "string" && HOST_STATE_CODES.has(code) ? code : undefined
+  if (typeof code !== "string" || !HOST_STATE_CODES.has(code)) return undefined
+  return new ResumeHostRefused(code, refusalRetryAfter(reply.errorData))
 }
 
 /** The host-state code a successful hello describes: a supervisor that is stopping or whose engine stopped answering. */
@@ -49,12 +56,13 @@ export function lifecycleOf(info: RpcObject): string | undefined {
 }
 
 export function hostNotReady(thread: string, code: string, retryAfterMs?: number): ResumeAnswer {
+  const overloaded = code === "host_overloaded" || code === "host_busy"
   return {
     kind: "error",
     error: threadToolFailure(
-      code === "host_overloaded" ? "overloaded" : "host_unavailable",
+      overloaded ? "overloaded" : "host_unavailable",
       `The session was not resumed: its host is not taking requests (${code}).`,
-      NEXT_ACTION[code] ?? NEXT_ACTION.host_unavailable,
+      overloaded ? NEXT_ACTION.host_overloaded : (NEXT_ACTION[code] ?? NEXT_ACTION.host_unavailable),
       { thread, reason: code, effect: "none", ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }) },
     ),
   }
@@ -76,8 +84,8 @@ function notAuthenticated(thread: string, code: string): ResumeAnswer {
 export function helloRefused(thread: string, hello: RpcObject): ResumeAnswer {
   const code = typeof hello.errorCode === "string" ? hello.errorCode : hello.error
   if (code === "auth_required") return notAuthenticated(thread, code)
-  const state = hostStateOf(hello)
-  if (state !== undefined) return hostNotReady(thread, state)
+  const refusal = hostRefusalOf(hello)
+  if (refusal !== undefined) return hostNotReady(thread, refusal.code, refusal.retryAfterMs)
   return {
     kind: "error",
     error: threadToolFailure(

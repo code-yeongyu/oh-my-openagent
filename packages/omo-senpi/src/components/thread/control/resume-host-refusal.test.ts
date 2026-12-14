@@ -7,7 +7,9 @@ import { join } from "node:path"
 import { resumeLocalSocket } from "./resume-local-socket"
 
 type Frame = Readonly<Record<string, unknown>>
-type Reply = { readonly success: true; readonly data: Frame } | { readonly success: false; readonly errorCode: string }
+type Reply =
+  | { readonly success: true; readonly data: Frame }
+  | { readonly success: false; readonly errorCode: string; readonly error?: string; readonly errorData?: Frame }
 
 const CAPS = ["attach_session", "session_row_hold", "resume_session"]
 const HELD = {
@@ -90,6 +92,28 @@ test("#given a host that refuses the hello as overloaded #when a peer resumes #t
   expect(result).toMatchObject({ kind: "error", error: { code: "overloaded", details: { reason: "host_overloaded" } } })
   expect(sent.every((type) => type === "get_protocol_info")).toBe(true)
 })
+
+for (const step of ["get_protocol_info", "get_state", "resume_session"]) {
+  test(`#given a busy internal connection #when the supervisor refuses ${step} #then resume reports overload and preserves the retry delay`, async () => {
+    const detail = "internal connection busy"
+    const { result, sent } = await resume((frame) => {
+      if (frame.type === step)
+        return {
+          success: false,
+          error: `host_busy: ${detail}`,
+          errorCode: "host_busy",
+          errorData: { reason: "internal_connection_busy", detail, retry_after_ms: 375 },
+        }
+      return frame.type === "get_state" ? ok(HELD) : ok({ capabilities: CAPS, lifecycle: "ready" })
+    })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "overloaded", details: { reason: "host_busy", effect: "none", retry_after_ms: 375 } },
+    })
+    expect(sent.at(-1)).toBe(step)
+    expect(sent.filter((type) => type === step)).toHaveLength(1)
+  })
+}
 
 test("#given a host that starts stopping after the hello #when its supervisor refuses get_state #then the resume answers that state", async () => {
   const { result, sent } = await resume((frame) =>

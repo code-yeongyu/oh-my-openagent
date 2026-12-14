@@ -1,14 +1,7 @@
 import { authenticateRpcHost, withRpcSocket, type RpcObject } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 import { fencedCommand } from "../attachment-fence"
 import { denied, guardedResume, ResumeStopped, untilStopped } from "./resume"
-import {
-  helloRefused,
-  hostNotReady,
-  hostStateOf,
-  lifecycleOf,
-  ResumeHostRefused,
-  resumeConnectionFailure,
-} from "./resume-host-refusal"
+import { helloRefused, hostNotReady, hostRefusalOf, lifecycleOf, resumeConnectionFailure } from "./resume-host-refusal"
 import type { ResumeAnswer } from "./resume-types"
 
 type RecordData = Readonly<Record<string, unknown>>
@@ -71,8 +64,8 @@ function resumeOverSocket(
             () => request(frame),
             { attached: true },
           )
-          const state = hostStateOf(reply)
-          if (state !== undefined) throw new ResumeHostRefused(state)
+          const refusal = hostRefusalOf(reply)
+          if (refusal !== undefined) throw refusal
           if (reply.success !== true || !reply.data || typeof reply.data !== "object")
             throw new Error("thread RPC request refused")
           return reply.data as RecordData
