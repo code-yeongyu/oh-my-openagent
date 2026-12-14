@@ -405,8 +405,28 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     )
   }
 
+  // A reusable workflow must name the secrets it reads under on.workflow_call.secrets for its caller to pass them
+  // (#16794). Such a declaration holds names and `required`/`description` only, no value, so it is not a credential
+  // reference; anything else in it (an expression, a default) still counts.
+  const withoutSecretDeclarations = (globals: Record<string, unknown>) => {
+    const on = globals.on
+    if (!isRecord(on) || !isRecord(on.workflow_call) || !isRecord(on.workflow_call.secrets)) return globals
+    const { secrets, ...call } = on.workflow_call
+    const namesOnly = Object.values(secrets).every(
+      (entry) =>
+        isRecord(entry) &&
+        Object.entries(entry).every(
+          ([key, value]) =>
+            (key === "required" && typeof value === "boolean") ||
+            (key === "description" && typeof value === "string" && !value.includes("${{")),
+        ),
+    )
+    return namesOnly ? { ...globals, on: { ...on, workflow_call: call } } : globals
+  }
+
   for (const [file, name, policy] of deployJobs) {
-    const { jobs, ...globals } = workflow(file)
+    const { jobs, ...declared } = workflow(file)
+    const globals = withoutSecretDeclarations(declared)
     if (!isRecord(jobs)) throw new Error(`${file} must define jobs`)
     const definition = jobs[name]
     if (!isRecord(definition) || !Array.isArray(definition.steps) || !definition.steps.every(isRecord))
