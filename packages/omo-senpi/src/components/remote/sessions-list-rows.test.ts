@@ -158,10 +158,53 @@ describe("sessions.list unanswered devices (#14305 U6, review L5)", () => {
     const answer = await client.sessions.list()
     if (answer.kind !== "ok") throw new Error(answer.message)
     expect(answer.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(answer.value.unanswered.map((row) => row.id)).toEqual([SELF, PEER])
+    const here = await client.sessions.list({ device: "here" })
+    if (here.kind !== "ok") throw new Error(here.message)
+    expect(here.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(here.value.unanswered.map((row) => row.id)).toEqual([SELF])
+  })
+
+  test("#given a complete local answer #when the relay missed this device #then only the missed peer is unanswered", async () => {
+    const client = await listOn(
+      {
+        ...defaultWorld(),
+        listing: {
+          revisions: [{ rows: [], incomplete: [SELF] }],
+          devices: { [SELF]: "undelivered", [PEER]: "undelivered" },
+        },
+      },
+      [{ sessionId: "here", cwd: "/w" }],
+    )
+    const answer = await client.sessions.list()
+    if (answer.kind !== "ok") throw new Error(answer.message)
+    expect(answer.value.rows.map((row) => row.durable_id)).toEqual(["here"])
     expect(answer.value.unanswered.map((row) => row.id)).toEqual([PEER])
     const here = await client.sessions.list({ device: "here" })
     if (here.kind !== "ok") throw new Error(here.message)
     expect(here.value.unanswered).toEqual([])
+  })
+
+  test("#given a live and a broken endpoint #when both probes finish #then keep the live row and mark this device incomplete", async () => {
+    const owner = await startOwner(defaultWorld())
+    const client = clientOn(owner.stateDir, fakeClock(), undefined, {
+      localSessions: async () =>
+        createLocalSessions(async () => ({
+          ...hostOf([]),
+          listView: async () => ({
+            sessions: [{ sessionId: "survivor", cwd: "/w" }],
+            hosts: [
+              { socket: "live", alive: true },
+              { socket: "broken", alive: false, reason: "live_unresponsive" },
+            ],
+            disk: [],
+          }),
+        })),
+    })
+    const here = await client.sessions.list({ device: "here" })
+    if (here.kind !== "ok") throw new Error(here.message)
+    expect(here.value.rows.map((row) => row.durable_id)).toEqual(["survivor"])
+    expect(here.value.unanswered.map((row) => row.id)).toEqual([SELF])
   })
 
   test("#given a device the round names incomplete and not answered #when sessions.list runs #then it is listed unanswered once", async () => {

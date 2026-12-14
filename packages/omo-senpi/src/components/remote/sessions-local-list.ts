@@ -22,38 +22,23 @@ const runsNothing = (error: unknown): boolean =>
 const endpointRunsNothing = (host: AddressBookHost): boolean =>
   host.reason === "dead" || String(host.error ?? "").startsWith("host_unavailable:")
 
-/**
- * The sessions every endpoint here holds; `undefined` when some endpoint failed for a reason other than running nothing.
- * A multi-endpoint host is read whole (`offline`: every endpoint's own outcome, never only the first one's failure), so a
- * broken endpoint behind a missing or refused operator socket still leaves this device unanswered (#13960 L1).
- */
-async function localListing(
-  host: ThreadHost,
-  onEndpoint: (sessions: readonly ThreadHostSession[]) => void,
-): Promise<readonly ThreadHostSession[] | undefined> {
-  if (host.listView === undefined) {
-    try {
-      return await host.listSessions()
-    } catch (error) {
-      return runsNothing(error) ? [] : undefined
-    }
-  }
-  const view = await host.listView({ offline: true, onEndpoint })
-  if (view.hosts.some((endpoint) => endpoint.alive !== false)) return view.sessions
-  return view.hosts.every(endpointRunsNothing) ? [] : undefined
+export type LocalListing = {
+  readonly rows: readonly SessionRow[]
+  readonly complete: boolean
 }
 
 /**
  * This device's sessions as listing rows, read from its own endpoints (#13787): the service's listing does not carry the
  * asking device's sessions, and every member serves them locally by durable id, which is their handle. A session its host
  * is closing or has closed is `ended`; any other one the host holds is `running`, as the service's listing marks a session
- * an engine holds. Empty when nothing runs here; undefined when an endpoint that runs did not answer.
+ * an engine holds. An endpoint that is gone holds no sessions. A broken endpoint leaves the result incomplete
+ * even if another endpoint answered (#13960, #16508).
  */
 export async function localSessionRows(
   hostOn: (connect: ThreadSocketConnect) => Promise<ThreadHost>,
   self: DeviceRow,
   onEndpoint?: (rows: () => readonly SessionRow[]) => void,
-): Promise<readonly SessionRow[] | undefined> {
+): Promise<LocalListing> {
   const rowOf = (session: ThreadHostSession): SessionRow => {
     const durable = session.durableSessionId ?? session.sessionId
     const name = text(session.name) ?? ""
@@ -72,13 +57,18 @@ export async function localSessionRows(
       source: "live",
     }
   }
-  let sessions: readonly ThreadHostSession[] | undefined
   try {
-    sessions = await localListing(await hostOn((path) => createConnection(path)), (reply) =>
-      onEndpoint?.(() => reply.map(rowOf)),
-    )
+    const host = await hostOn((path) => createConnection(path))
+    if (host.listView === undefined) return { rows: (await host.listSessions()).map(rowOf), complete: true }
+    const view = await host.listView({
+      offline: true,
+      onEndpoint: (reply) => onEndpoint?.(() => reply.map(rowOf)),
+    })
+    return {
+      rows: view.sessions.map(rowOf),
+      complete: view.hosts.every((endpoint) => endpoint.alive !== false || endpointRunsNothing(endpoint)),
+    }
   } catch (error) {
-    return runsNothing(error) ? [] : undefined
+    return { rows: [], complete: runsNothing(error) }
   }
-  return sessions?.map(rowOf)
 }

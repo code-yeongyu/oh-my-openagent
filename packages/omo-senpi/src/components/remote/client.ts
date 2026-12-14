@@ -25,6 +25,7 @@ import { createDeviceConnection, ok, type Outcome } from "./device-connection"
 import { streamMembers } from "./follow"
 import { deviceRefusal, resolveMember } from "./resolve"
 import type { LocalSessions } from "./local-sessions"
+import type { LocalListing } from "./sessions-local-list"
 import { handleOf } from "./seams"
 import { sessionMembers } from "./sessions"
 import type {
@@ -165,7 +166,7 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
    * This device's own sessions, under a bound of their own that ends before the listing's (#13787 review L1): a host that
    * takes list_sessions and never answers leaves this device unanswered, never the whole listing a timeout.
    */
-  const localRowsBefore = async (end: number, self: DeviceRow): Promise<readonly SessionRow[] | undefined> => {
+  const localRowsBefore = async (end: number, self: DeviceRow): Promise<LocalListing> => {
     const ms = Math.max(0, Math.min(DEADLINES.sessionsListLocal, end - timers.now() - 1))
     // Map endpoint replies only on timeout. A complete view keeps its registry order.
     const replies: (() => readonly SessionRow[])[] = []
@@ -173,9 +174,8 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       const leg = await localSessions()
       return ok(leg === undefined ? undefined : await leg.rows(self, (rows) => replies.push(rows)))
     })
-    if (answered.kind === "error" && answered.code === "timeout" && replies.length > 0)
-      return replies.flatMap((rows) => rows())
-    return answered.kind === "ok" ? answered.value : undefined
+    if (answered.kind === "ok" && answered.value !== undefined) return answered.value
+    return { rows: replies.flatMap((rows) => rows()), complete: false }
   }
 
   // Design section 6's order, as thread_list runs it: read -> identity -> merge -> name -> state -> filter. Nothing is capped.
@@ -217,11 +217,11 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       // the asking device's sessions.
       const self = devices.find((row) => row.self === true && row.kind !== "local")
       const readSelf = self !== undefined && (device === undefined || device === self.id)
-      const [answer, local] = await Promise.all([relay, readSelf ? localRowsBefore(end, self) : []])
+      const [answer, local] = await Promise.all([relay, readSelf ? localRowsBefore(end, self) : undefined])
       let listing: ListingResult
       if (answer.kind === "ok") listing = answer.value
       else {
-        if (answer.code !== "timeout" || (latest === undefined && !local?.length)) return answer
+        if (answer.code !== "timeout" || (latest === undefined && !local?.rows.length)) return answer
         // A revision replaces the whole view. Without the final round states only live rows prove a reply.
         const snapshot = latest ?? { query_id: "", revision: 0, rows: [], incomplete: [] }
         const live = new Set(snapshot.rows.filter((row) => row.source === "live").map((row) => row.device))
@@ -236,7 +236,7 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       // lists is not listed again. A listing row of this device that its endpoint does not list stays: with no operator
       // endpoint running here (or one that did not answer) it is the only row of that session.
       const merged = mergeRows(
-        (local ?? []).map((row) => ({ key: row.durable_id ?? row.thread, device: row.device.id, row })),
+        (local?.rows ?? []).map((row) => ({ key: row.durable_id ?? row.thread, device: row.device.id, row })),
         listing.rows.map((row) => ({
           key: rowKey({ device: row.device, session_id: row.session_id, ...durableIdOf(row) }),
           device: row.device,
@@ -246,13 +246,12 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       )
       // A device that missed the round, or whose answer was cut short, lists cached rows at most: the core's one rule.
       const round = {
-        // This device's own host did not answer: its sessions are missing from this listing.
-        incomplete: [...listing.incomplete, ...(self !== undefined && local === undefined ? [self.id] : [])],
+        incomplete: [...listing.incomplete, ...(readSelf && !local?.complete ? [self.id] : [])],
         states: listing.devices,
       }
       const unanswered = [...new Set([...Object.keys(listing.devices), ...round.incomplete])]
         .filter((id) => device === undefined || id === device)
-        .filter((id) => !(readSelf && id === self.id && local !== undefined))
+        .filter((id) => !(readSelf && id === self.id && local?.complete))
         .filter((id) => deviceListing(id, round, []) === "incomplete")
         .map(deviceOf)
       // Only a real name is an address, so a name filter never matches a fallback.
