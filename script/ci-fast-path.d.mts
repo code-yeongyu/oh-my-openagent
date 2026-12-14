@@ -2,7 +2,12 @@ export type CiMode = {
   readonly generatedReleasePush: boolean
   readonly webOnly: boolean
   readonly runHeavy: boolean
+  /** Any non-Linux leg runs: macosMatrix || windowsMatrix. */
   readonly fullMatrix: boolean
+  /** The macOS legs run (#16737): every full-matrix push and dispatch, and a pull request whose change can behave differently on macOS. */
+  readonly macosMatrix: boolean
+  /** The Windows legs run, by the same rule for Windows. */
+  readonly windowsMatrix: boolean
   /** The Linux test jobs run: false on a light dev push (#16412) and a web-only pull request. */
   readonly runTests: boolean
   readonly runtimeTouching: boolean
