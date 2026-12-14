@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { z } from "zod"
+import { TRUSTED_EVENT } from "./ci-trusted-runner"
 
 /**
  * Security contract (#16569): release and deploy jobs may run on third-party runners (InstaBox) because this public repository
@@ -55,7 +56,12 @@ const allDedicated = workflows.flatMap(({ name, workflow }) =>
 )
 
 // ci.yml's release routing (dispatch on a release-ci/ ref) is pinned per event by ci-platform-runner-allocation.test.ts.
-const dedicated = allDedicated.filter(({ file }) => file !== "ci.yml")
+// A job whose runner carries the trust predicate (#16412) reaches InstaBox only for a trusted event; ci-runner-placement.test.ts
+// evaluates it for every event. What remains here asks for a dedicated runner unconditionally.
+const gatedByTrust = (job: z.infer<typeof Job>) => JSON.stringify(job["runs-on"] ?? "").includes(TRUSTED_EVENT)
+const dedicated = allDedicated.filter(
+  ({ file, job, workflow }) => file !== "ci.yml" && !gatedByTrust(workflow.jobs[job]),
+)
 
 describe("dedicated release runners (#16569)", () => {
   for (const { file, job, workflow } of allDedicated) {
@@ -78,13 +84,12 @@ describe("dedicated release runners (#16569)", () => {
 
   test("#then only the release build and production Cloudflare jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
-      "cutover-target-deploy.yml/deploy",
-      "get-worker-deploy.yml/deploy",
-      "installer-mirror.yml/channel-maintenance",
-      "installer-mirror.yml/mirror",
-      "npm-dist-tag-rollback.yml/installer-channel",
+      "get-worker-deploy.yml/build",
+      "get-worker-deploy.yml/smoke",
       "publish-platform.yml/build",
-      "web-deploy.yml/deploy",
+      "refresh-model-capabilities.yml/refresh",
+      "web-deploy.yml/build",
+      "web-deploy.yml/verify",
     ])
   })
 
@@ -93,6 +98,8 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        // A schedule runs only the default branch's file, never a pull request's (#16412).
+        if (event === "schedule" && file === "refresh-model-capabilities.yml") continue
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
           const branches = z
             .object({ branches: z.array(z.string()), tags: z.never().optional() })
