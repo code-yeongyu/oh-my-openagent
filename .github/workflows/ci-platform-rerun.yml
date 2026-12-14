@@ -1,0 +1,83 @@
+name: CI platform rerun
+
+# The hosted-macOS fallback of dev's platform run (#16412, #16672) and of a trusted pull request's CI run (#16737): when
+# an instabox-macos leg never got a VM, the start watcher cancels the run; this reruns that run once, and ci-mode routes
+# the rerun's macOS legs to hosted macOS. API calls only: no checkout, no repository code, no secret (the LEAD's
+# condition). It acts only on a first attempt that ended cancelled with an instabox-macos job that had no runner and no
+# step at least START_TIMEOUT_SECONDS after it was queued (a person's early cancel or a started leg never qualifies):
+# - a CI platform run of a dev push of this repository;
+# - a CI run of a pull request from a branch of this repository, only while the run's commit is still the pull
+#   request's head (a run cancelled because a newer push superseded it is never brought back).
+on:
+  workflow_run:
+    workflows: ["CI platform", "CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      ((github.event.workflow_run.name == 'CI platform' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'dev') ||
+      (github.event.workflow_run.name == 'CI' && github.event.workflow_run.event == 'pull_request'))
+    # dev's platform runs are rare, so they take the dedicated runner for a fast fallback. Pull-request CI runs are
+    # cancelled many times an hour by newer pushes; taking an InstaBox runner for each would spend the organisation's
+    # daily InstaBox machine quota, so those wait for hosted Linux.
+    runs-on: ${{ github.event.workflow_run.event == 'push' && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 3
+    steps:
+      - name: Rerun once when an instabox-macos leg never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PULL_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          # Equals INSTABOX_START_TIMEOUT_MINUTES (10) of .github/scripts/instabox-start-watch.mjs, pinned by a test.
+          START_TIMEOUT_SECONDS: "600"
+        run: |
+          set -euo pipefail
+          jobs="$(gh api --paginate "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100")"
+          unstarted="$(jq -r --arg limit "$START_TIMEOUT_SECONDS" '.jobs[]
+              | select((.labels | index("instabox-macos")) and .conclusion == "cancelled")
+              | select((.runner_name // "") == "" and ((.steps // []) | length) == 0)
+              | select(((.completed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) >= ($limit | tonumber))
+              | .name' <<< "$jobs")"
+          if [ -z "$unstarted" ]; then
+            echo "::notice title=CI platform rerun::run ${RUN_ID} was not cancelled by an unstarted instabox-macos leg; nothing to do."
+            exit 0
+          fi
+          if [ "$RUN_EVENT" = "pull_request" ]; then
+            if [ -z "$PULL_NUMBER" ]; then
+              echo "::notice title=CI platform rerun::run ${RUN_ID} names no pull request; nothing to do."
+              exit 0
+            fi
+            head="$(gh api "repos/${REPOSITORY}/pulls/${PULL_NUMBER}" --jq .head.sha)"
+            if [ "$head" != "$RUN_HEAD_SHA" ]; then
+              echo "::notice title=CI platform rerun::#${PULL_NUMBER} moved to ${head:0:10}; run ${RUN_ID} at ${RUN_HEAD_SHA:0:10} is not rerun."
+              exit 0
+            fi
+          fi
+          echo "::notice title=CI platform rerun::instabox-macos did not start within $((START_TIMEOUT_SECONDS / 60)) minutes in run ${RUN_ID}: $(tr '\n' ',' <<< "$unstarted" | sed 's/,$//'); rerunning it once on hosted macOS."
+          gh api --method POST "repos/${REPOSITORY}/actions/runs/${RUN_ID}/rerun"
+
+      # Inline on purpose: this workflow runs no repository file, so the shared summary script is not used.
+      - name: Write job summary
+        if: always()
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## CI platform rerun"
+            echo
+            echo "- Run ${RUN_ID} (first attempt, cancelled): status ${JOB_STATUS}."
+            echo "- Reruns once when an instabox-macos leg never got a runner within 10 minutes of being queued."
+          } >> "$GITHUB_STEP_SUMMARY"

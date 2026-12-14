@@ -22,6 +22,8 @@ export interface ExpressionContext {
   readonly needs?: unknown
   readonly matrix?: unknown
   readonly steps?: unknown
+  /** A called workflow's inputs (`workflow_call`), e.g. ci-platform.yml's `platform_run`. */
+  readonly inputs?: unknown
 }
 
 const functions = {
@@ -45,7 +47,7 @@ export function evaluate(expression: unknown, context: ExpressionContext): unkno
     context.needs ?? {},
     context.matrix ?? {},
     context.steps ?? {},
-    {},
+    context.inputs ?? {},
     ...Object.values(functions),
   )
 }

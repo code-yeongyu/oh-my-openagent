@@ -30,6 +30,7 @@
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        "script/ci-macos-runner.mjs",
         "script/ci-shard-coverage.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",

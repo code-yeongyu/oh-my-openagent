@@ -76,6 +76,8 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
+      # Reads this workflow's own job history for the InstaBox macOS limits of dev's platform run (#16412).
+      actions: read
     outputs:
       generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
       web_only: ${{ steps.classify.outputs.web_only }}
@@ -93,7 +95,10 @@ jobs:
       # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
       # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
       linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
-      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
+      # dev's platform run (ci-platform.yml, a dev push only) runs its macOS legs on InstaBox's fresh-VM-per-job
+      # instabox-macos while script/ci-macos-runner.mjs finds this month's InstaBox macOS spend under $3,000 and today's
+      # under the daily Mac-hour cap; past either, or with the spend unreadable, it names hosted macOS (#16412).
+      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || steps.trust.outputs.dedicated == 'true' && steps.pick_macos_runner.outputs.platform_macos_runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -138,6 +143,42 @@ jobs:
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
+
+      # Who may use dedicated macOS runners (InstaBox, a fresh VM per job; #16672, #16737). TRUST RULE: dev's platform
+      # run, and a pull request whose head branch lives in this repository AND whose author is one of the accounts our
+      # own lanes push as. A fork pull request, or one opened by anyone else, keeps GitHub-hosted macOS, so code from
+      # outside never reaches a machine we pay for. author_association alone is not used: it is not a stable identity.
+      # CONTRIBUTING.md documents the rule; script/ci-platform-runner-allocation.test.ts holds it per event.
+      - name: Decide whether this run may use dedicated macOS runners
+        id: trust
+        if: (inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["code-yeongyu", "sisyphus-dev-ai"]'), github.event.pull_request.user.login))
+        run: echo "dedicated=true" >> "$GITHUB_OUTPUT"
+
+      # dev's platform run writes the InstaBox macOS ledger to dev's cache; a trusted pull request restores dev's copy
+      # (a pull request may read its base branch's caches) and decides from it without any API call.
+      - name: Restore the InstaBox macOS job ledger
+        if: steps.trust.outputs.dedicated == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
+          restore-keys: ci-macos-ledger-
+
+      - name: Pick the macOS runner
+        id: pick_macos_runner
+        if: steps.trust.outputs.dedicated == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MACOS_LEDGER_CACHE: ${{ runner.temp }}/macos-ledger.json
+          MACOS_LEDGER_MODE: ${{ github.event_name == 'pull_request' && 'read' || 'write' }}
+        run: node script/ci-macos-runner.mjs
+
+      - name: Save the InstaBox macOS job ledger
+        if: inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
       - name: Select shard timing snapshot
@@ -640,7 +681,8 @@ jobs:
   # PR macOS slots (#16737): the account has five hosted macOS runners for every repository, and a release's darwin
   # builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide concurrency
   # groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 and the darwin parity leg -> slot 3), so pull
-  # requests hold at most three macOS runners (running or queued for one) at any time. `queue: max` keeps up to 100
+  # requests hold at most three hosted macOS runners (running or queued for one) at any time; a trusted pull request on
+  # instabox-macos (#16737) holds no hosted slot. `queue: max` keeps up to 100
   # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
   # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
   # dispatches (release CI) and dev's platform run get a group of their own per job, so nothing holds them.
@@ -649,7 +691,7 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
       queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
@@ -742,7 +784,7 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
       queue: max
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -813,7 +855,7 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
       queue: max
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -2040,16 +2082,61 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
+  # dev's platform run and a trusted pull request (#16672, #16737): an instabox-macos leg that has no VM 10 minutes after
+  # it was queued would hang the macOS verdict. The watcher cancels the run; ci-platform-rerun.yml reruns it once, and ci-mode then routes
+  # the rerun's macOS legs to hosted macOS. On the dedicated Linux runner, because hosted Linux queues for up to an hour.
+  macos-start-watchdog:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.macos_runner == 'instabox-macos' && needs.ci-mode.outputs.macos_matrix == 'true' && (github.event_name == 'pull_request' || inputs.platform_run == true && github.event_name == 'push' && github.ref == 'refs/heads/dev')
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner == 'instabox-macos' && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/instabox-start-watch.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+      - name: Watch the instabox-macos legs start
+        id: watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        # --expect: the instabox-macos legs of a platform run (macos-combined-1/2/3 and the darwin binary parity leg).
+        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fallback --expect=4
+      - name: Cancel the run so its rerun takes hosted macOS
+        if: steps.watch.outputs.expired != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPIRED: ${{ steps.watch.outputs.expired }}
+        run: |
+          echo "::warning title=macOS runner::instabox-macos did not start within 10 minutes: ${EXPIRED}; cancelling so the rerun uses hosted macOS."
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/cancel"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: InstaBox macOS start watcher
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Watches the instabox-macos legs of dev's platform run until each has a runner.
+            - Expired legs: ${{ steps.watch.outputs.expired || 'none' }}.
+          JOB_SUMMARY_NEXT: An expired leg cancels this run; ci-platform-rerun.yml reruns it once on hosted macOS.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
   # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
   # macos-combined-1).
   native-binary-parity:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
-    runs-on: ${{ matrix.os }}
+    # The darwin leg follows ci-mode's macOS runner onto instabox-macos (#16412, #16737); every other leg keeps matrix.os.
+    runs-on: ${{ startsWith(matrix.os, 'macos') && needs.ci-mode.outputs.macos_runner == 'instabox-macos' && 'instabox-macos' || matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, matrix.target) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && matrix.target == 'darwin-arm64' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, matrix.target) }}
       queue: max
     strategy:
       fail-fast: false
