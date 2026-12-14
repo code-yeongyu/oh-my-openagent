@@ -76,6 +76,9 @@ describe("R2/R3: global inputs and unmapped paths run every OS", () => {
     "test-support/posthog-test-guard.ts",
     "postinstall.mjs",
     "knip.workspace.jsonc",
+    "packages/memory-core/knip.workspace.jsonc",
+    "packages/shared-skills/skills/github/SKILL.md",
+    "packages/omo-senpi/prompts/ulw.md",
     "packages/omo-native/vendor/helper.node",
     "packages/omo-native/bin/omo-launcher",
   ])("#given %s #then both OS legs run", (path) => {
@@ -89,7 +92,7 @@ describe("R2/R3: global inputs and unmapped paths run every OS", () => {
 
   test.each([
     "README.md",
-    "packages/shared-skills/skills/git/SKILL.md",
+    "packages/omo-codex/AGENTS.md",
     "changes/unreleased/16737.md",
     "docs/install.md",
     "packages/web/app/page.tsx",
