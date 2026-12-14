@@ -1,3 +1,7 @@
+## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
+
+Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
+
 ## 2026-12-13 - Senpi 2026.12.13 (#16679)
 
 The macOS daemon checks ownership without spawning `ps` under Seatbelt. Compaction now reserves space for the summary and runs without tools.
