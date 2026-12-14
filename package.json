@@ -300,6 +300,7 @@
   },
   "overrides": {
     "cross-spawn": "7.1.2",
+    "node-gyp": "13.2.0",
     "tar": "8.1.8",
     "toml": "5.0.1",
     "zod": "4.6.7",
@@ -311,6 +312,9 @@
     "qs": "^6.16.0",
     "ip-address": "^10.7.2",
     "@types/node": "26.6.2"
+  },
+  "patchedDependencies": {
+    "pacote@21.5.1": "patches/pacote@21.5.1.patch"
   },
   "trustedDependencies": []
 }
