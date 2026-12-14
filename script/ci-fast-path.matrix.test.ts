@@ -164,11 +164,11 @@ const platformClasses = [
     inside: "packages/omo-native/test/trust-helper.posix.test.ts",
     nearMiss: "packages/utils/src/posix-paths.test.ts",
   },
-  { name: "shell scripts", inside: "script/agent/setup.sh", nearMiss: "script/agent/setup-sh.md" },
+  { name: "shell scripts", inside: "script/agent/setup.sh", nearMiss: "script/agent/setup-sh.txt" },
   {
     name: "PowerShell scripts",
     inside: "packages/omo-codex/plugin/components/bootstrap/scripts/node-dispatch.ps1",
-    nearMiss: "packages/omo-codex/plugin/components/bootstrap/scripts/node-dispatch.md",
+    nearMiss: "packages/omo-codex/plugin/components/bootstrap/scripts/node-dispatch.txt",
   },
   {
     name: "Codex hook manifests",
