@@ -1,3 +1,19 @@
+## 2026-12-05 - The local launcher warns on a plugin build older than the checkout (#PRNUM)
+
+`plugin/scripts/build-stamp.mjs` owns the stamp. `build:senpi-plugin:stage` and the local installer's build (`ensurePluginArtifacts`) run it right after `build-extension.mjs`, as its own step because `build-extension.mjs` is part of every committed bundle's source digest; with `OMO_SENPI_PLUGIN_OUTPUT` set it writes none, and an unreadable HEAD removes an older stamp. The rendered launcher imports `staleBuildWarning` from the checkout inside a guard, because the launcher outlives the checkout's version. A hit is any changed path on `bundle-inputs.json` (files, or below its directories) or a change to the map itself, unless `git ls-files` shows the plugin bundles tracked and none modified (the checkout carries HEAD's committed build, which CI keeps current). Must not break: the stamp stays out of every package (`verify-omo-ai-payload.mjs` forbids `plugin/.build-stamp`), an unresolvable HEAD stays silent rather than guessed, and the launcher starts whatever the check does.
+
+## 2026-12-12 - GPT-6.3 Astra profiles (#16625)
+
+The Obsessive profiles lead with GPT-6.3 Astra and keep GPT-6.2 Astra right behind it at the same effort, so a provider list without 6.3 still runs the lane. Telemetry exports the GPT-6.3 Astra ids.
+
+## 2026-10-28 - Feedback identifiers follow consent at send time (#11658)
+
+Submit re-runs the feedback identity-hash gate (fresh env and omo config for the draft's cwd) and drops the install and session hashes, and their identity lines, when consent is gone; the report itself is still sent. `hashSessionId` takes the caller's env (default `process.env`) and creates the salt next to its own path, so an injected env no longer reads or writes the process default's salt. Fixes #11638.
+
+## 2026-11-22 - Report partial Resume failures (#10864)
+
+Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
+
 ## 2026-12-10 - A device updating its device service is a wait, not a denied grant (#16539, fixes #16538)
 
 `thread/remote/outcome.ts` `outcomeFailure` reads the cause a device service names beside a grant refusal: `draining` (the service is installing or still verifying its own update and takes no new command) answers `overloaded` with `details { reason: "draining", state: "updating", effect: "none", retry_after_ms }` and the busy-device next action; a grant refusal that names no cause, or another one, still answers `scope_denied`. The refusals given before any engine took a send (`route_unlisted`, `host_not_answering`, and now `draining`) move out of `thread/remote/relay-transport.ts` into `thread/remote/undispatched.ts`; a send refused this way has its receipt released, so a retry under the same `idempotency_key` is a fresh send.

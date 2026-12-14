@@ -229,7 +229,8 @@ bun run clean
 # Rebuild from scratch
 bun run clean && bun run build
 
-# Build schema only (after modifying packages/omo-opencode/src/config/schema/)
+# Build the config schemas into dist/ (after modifying a config schema). Never commit assets/*.schema.json:
+# only the release writes them (#13256).
 bun run build:schema
 
 # Run the root Bun test suite
@@ -271,7 +272,7 @@ Tests are co-located as `*.test.ts` files and follow a given/when/then style.
 3. Set the static `.mode` property on the factory to `"primary"`, `"subagent"`, or `"all"`
 4. Add the factory to the `agentSources` record in `packages/omo-opencode/src/agents/builtin-agents.ts`
 5. Add the new name to the `BuiltinAgentName` union in `packages/omo-opencode/src/agents/types.ts` AND to `BuiltinAgentNameSchema` (plus `OverridableAgentNameSchema` if it should be user-overridable) in `packages/omo-opencode/src/config/schema/agent-names.ts`. The schema enum is what `build:schema` emits, so updating only `types.ts` will not change the published JSON schema.
-6. Run `bun run build:schema` to regenerate the JSON schema
+6. Run `bun run build:schema` to check the generated JSON schema in `dist/`; do not commit `assets/*.schema.json`, the next release regenerates it (#13256)
 7. Special agents (Sisyphus, Hephaestus, Atlas, Prometheus) have dedicated wiring under `packages/omo-opencode/src/agents/builtin-agents/`; a plain subagent only needs the `agentSources` entry from step 4
 
 ```typescript

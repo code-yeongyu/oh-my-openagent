@@ -161,6 +161,19 @@ jobs:
       OMO_INSTALL_ALLOW_SUDO: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.shell == 'powershell'
+        with:
+          bun-version: "1.4.4"
+      # Executes install.ps1's binary check and downloader under Windows PowerShell 5.1 and pwsh (#12344).
+      - name: install.ps1 under Windows PowerShell
+        if: matrix.shell == 'powershell'
+        working-directory: packages/get-worker
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun test test/install-ps1-version-check.test.ts test/install-ps1-downloader-pwsh.test.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install into an isolated profile, twice
         run: |
           $ErrorActionPreference = 'Stop'
@@ -194,6 +207,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Runs install.ps1 twice under the matrix shell into an isolated directory.
+            - On the powershell leg, executes the install.ps1 version-check and downloader tests under Windows PowerShell 5.1 and pwsh.
             - Checks the channel version, idempotence and one user PATH entry.
           JOB_SUMMARY_NEXT: Read the install.ps1 output; the runner is elevated, so OMO_INSTALL_ALLOW_SUDO=1 is set.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
