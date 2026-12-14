@@ -208,7 +208,10 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
 describe("#16738 review: test files are probed like code", () => {
   test.each([
     { name: "spawns a process", content: 'test("x", () => { Bun.spawn(["git", "status"]) })\n' },
-    { name: "renames a file", content: 'import { renameSync } from "node:fs"\ntest("x", () => renameSync("a", "b"))\n' },
+    {
+      name: "renames a file",
+      content: 'import { renameSync } from "node:fs"\ntest("x", () => renameSync("a", "b"))\n',
+    },
   ])("#given a changed test file that $name #then both OS legs run", ({ content }) => {
     const path = "packages/utils/src/feature/run.test.ts"
     expect(legs([path], { [path]: content })).toEqual(every)

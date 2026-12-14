@@ -109,4 +109,3 @@ function defaultReadFile(root, path) {
     return undefined
   }
 }
-
