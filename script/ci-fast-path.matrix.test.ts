@@ -255,7 +255,10 @@ describe("ci-mode platform-sensitive pull requests", () => {
   // A bundle changed without its mapped source, and a deleted file with no diff to read, fail open (#16737).
   test.each([
     { name: "a generated bundle without its source", path: "packages/omo-senpi/plugin/extensions/omo.js" },
-    { name: "the Codex installer bundle without its source", path: "packages/omo-codex/scripts/install-dist/install-local.mjs" },
+    {
+      name: "the Codex installer bundle without its source",
+      path: "packages/omo-codex/scripts/install-dist/install-local.mjs",
+    },
     { name: "a deleted file with no diff", path: "packages/utils/src/removed.ts" },
   ])("#given $name #then every OS runs", ({ path }) => {
     const mode = classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile: () => undefined })

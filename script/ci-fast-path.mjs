@@ -137,7 +137,11 @@ export function classifyCiMode({
     classificationEvent === "push"
       ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
       : !diffAvailable
-        ? { macos: true, windows: true, reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" } }
+        ? {
+            macos: true,
+            windows: true,
+            reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" },
+          }
         : platformsOfChange(changedPaths, readChangedFile, readChangedDiff)
   const macosMatrix = everyOs || platforms.macos
   const windowsMatrix = everyOs || platforms.windows

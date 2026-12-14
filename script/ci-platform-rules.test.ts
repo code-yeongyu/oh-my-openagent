@@ -41,9 +41,12 @@ const linuxOnly = { macos: false, windows: false }
 
 describe("R1: the Linux legs are not scoped", () => {
   test("#given a diff that changes only a mapped bundle and its source #then the Linux tests still run", () => {
-    const mode = pullRequest(["packages/omo-codex/src/install/run.ts", "packages/omo-codex/scripts/install-dist/install-local.mjs"], {
-      "packages/omo-codex/src/install/run.ts": "export const a = 1\n",
-    })
+    const mode = pullRequest(
+      ["packages/omo-codex/src/install/run.ts", "packages/omo-codex/scripts/install-dist/install-local.mjs"],
+      {
+        "packages/omo-codex/src/install/run.ts": "export const a = 1\n",
+      },
+    )
     expect(mode).toMatchObject({ runHeavy: true, runTests: true, macosMatrix: false, windowsMatrix: false })
   })
 })
@@ -120,7 +123,9 @@ describe("R4: bundles follow their mapped sources", () => {
     "packages/senpi-desktop-protocol/src/engine-schema.generated.ts",
     "packages/some-new-package/dist/index.js",
   ])("#given the generated file %s that no producer maps #then every OS runs", (path) => {
-    expect(legs([path, "packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })).toEqual(every)
+    expect(legs([path, "packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })).toEqual(
+      every,
+    )
   })
 
   test("#given a hand-edited installer bundle with no source change #then every OS runs and its freshness check fails", async () => {
@@ -143,7 +148,11 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
     { name: "a Windows token", content: "export const shell = 'powershell'\n", os: { macos: false, windows: true } },
     { name: "a child_process import", content: 'import { spawn } from "node:child_process"\n', os: every },
     { name: "Bun.spawn", content: 'export const run = () => Bun.spawn(["git"])\n', os: every },
-    { name: "a divergent fs call", content: 'import { renameSync } from "node:fs"\nexport const m = () => renameSync("a", "b")\n', os: every },
+    {
+      name: "a divergent fs call",
+      content: 'import { renameSync } from "node:fs"\nexport const m = () => renameSync("a", "b")\n',
+      os: every,
+    },
     { name: "a darwin platform branch", content: 'export const mac = process.platform === "darwin"\n', os: every },
     { name: "a not-linux branch", content: 'export const notLinux = process.platform !== "linux"\n', os: every },
     { name: "plain logic", content: "export const add = (a: number, b: number) => a + b\n", os: linuxOnly },
@@ -153,7 +162,9 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
 
   test("#given a changed hunk that branches on win32 alone #then only Windows runs (the one narrowing)", () => {
     const content = 'export const win = process.platform === "win32"\n'
-    expect(legs([path], { [path]: content }, { [path]: hunk('+export const win = process.platform === "win32"') })).toEqual({
+    expect(
+      legs([path], { [path]: content }, { [path]: hunk('+export const win = process.platform === "win32"') }),
+    ).toEqual({
       macos: false,
       windows: true,
     })
@@ -161,7 +172,9 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
 
   test("#given a platform branch outside the changed hunks #then the hunk decides", () => {
     const content = "export const os = process.platform\n\n\n\n\nexport const add = 1\n"
-    expect(legs([path], { [path]: content }, { [path]: hunk("-export const add = 0", "+export const add = 1") })).toEqual(linuxOnly)
+    expect(
+      legs([path], { [path]: content }, { [path]: hunk("-export const add = 0", "+export const add = 1") }),
+    ).toEqual(linuxOnly)
   })
 
   test("#given a deleted source file #then the lines it removed decide", () => {
@@ -188,6 +201,9 @@ describe("R10: every decision names its path and rule", () => {
     const needed = pullRequest(["bun.lock"])
     expect(needed.osReasons).toEqual({ macos: "bun.lock (global input)", windows: "bun.lock (global input)" })
     const skipped = pullRequest(["packages/utils/src/a.ts"], { "packages/utils/src/a.ts": "export const a = 1\n" })
-    expect(skipped.osReasons).toEqual({ macos: "no changed path needs macOS", windows: "no changed path needs Windows" })
+    expect(skipped.osReasons).toEqual({
+      macos: "no changed path needs macOS",
+      windows: "no changed path needs Windows",
+    })
   })
 })

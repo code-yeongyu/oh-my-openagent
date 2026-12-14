@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const generatedPath = /(?:^|\/)(?:dist|install-dist)\/|\.generated\.[^/]+$|^packages\/omo-senpi\/plugin\/(?:extensions|runtime)\//
+const generatedPath =
+  /(?:^|\/)(?:dist|install-dist)\/|\.generated\.[^/]+$|^packages\/omo-senpi\/plugin\/(?:extensions|runtime)\//
 const senpiPluginArtifact =
   /^packages\/omo-senpi\/plugin\/(?:extensions|runtime)\/|^packages\/omo-senpi\/plugin\/(?:daemon-launch-spec\.json|scripts\/install\.mjs|telemetry-schema[^/]*\.json)$|^packages\/omo-senpi\/bundle-inputs\.json$/
 const anyPackageSource = /^packages\/(?!web\/)[^/]+\/.+\.(?:[cm]?[jt]sx?|json)$/
@@ -13,7 +14,7 @@ const anyPackageSource = /^packages\/(?!web\/)[^/]+\/.+\.(?:[cm]?[jt]sx?|json)$/
 // sources: "bundle-inputs" reads packages/omo-senpi/bundle-inputs.json (traced from the bundle recipe); otherwise the
 // producer script and the paths its entry reaches. The build-node producers bundle an entry across the workspace
 // graph (38 packages form one import cycle), so their sources are every workspace package source.
-export const BUNDLES = [
+const BUNDLES = [
   {
     bundle: senpiPluginArtifact,
     producer: "packages/omo-senpi/plugin/scripts/build-extension.mjs, build-install.mjs, bundle-inputs.mjs",
@@ -58,7 +59,7 @@ export const BUNDLES = [
   },
 ]
 
-export function isGeneratedPath(path) {
+function isGeneratedPath(path) {
   return generatedPath.test(path) || senpiPluginArtifact.test(path)
 }
 

@@ -40,7 +40,8 @@ export const OS_PATHS = [
 
 // Paths no OS leg reads differently: the web app and docs site, prose, repository metadata.
 export function isOsNeutralPath(path) {
-  if (path.startsWith("packages/web/") || path.startsWith("docs/") || path === ".github/workflows/web-ci.yml") return true
+  if (path.startsWith("packages/web/") || path.startsWith("docs/") || path === ".github/workflows/web-ci.yml")
+    return true
   if (/^\.github\/(?:ISSUE_TEMPLATE\/|assets\/|FUNDING\.yml$|pull_request_template\.md$)/.test(path)) return true
   if (/^changes\/(?:unreleased\/)?[^/]+\.md$/.test(path)) return true
   // Prose: markdown anywhere (docs, AGENTS.md, SKILL.md prompts), read as text the same way on every OS.

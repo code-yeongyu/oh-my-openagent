@@ -49,7 +49,11 @@ function testPreloadClosure() {
     preloadClosure.add(file)
     const text = readFileSync(join(repoRoot, file), "utf8")
     for (const match of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|^\s*import\s+)["'](\.{1,2}\/[^"']+)["']/gm))
-      stack.push(normalize(join(dirname(file), match[1])).split("\\").join("/"))
+      stack.push(
+        normalize(join(dirname(file), match[1]))
+          .split("\\")
+          .join("/"),
+      )
   }
   return preloadClosure
 }
@@ -75,7 +79,8 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   if (MAC_TOKENS.test(content)) result.macos = "macOS-specific token"
   if (WIN_TOKENS.test(content)) result.windows = "Windows-specific token"
   if (testFile.test(path)) return result
-  if (SPAWN.test(content) || hasDivergentFs(content)) return { ...both("spawns a process or calls a divergent fs op"), ...result }
+  if (SPAWN.test(content) || hasDivergentFs(content))
+    return { ...both("spawns a process or calls a divergent fs op"), ...result }
   const branch = hunks ?? content
   if (PLATFORM_BRANCH.test(branch)) {
     result.windows ??= "platform branch"

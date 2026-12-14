@@ -34,7 +34,11 @@ export type CanaryPorts = {
 }
 
 /** The merges in a red platform run's range whose pull-request CI skipped an OS that failed in that run. */
-export function findScopeMisses(input: { readonly runId: number; readonly headSha: string; readonly ports: CanaryPorts }) {
+export function findScopeMisses(input: {
+  readonly runId: number
+  readonly headSha: string
+  readonly ports: CanaryPorts
+}) {
   const { runId, headSha, ports } = input
   const failed = ports.failedOs(runId)
   if (failed.length === 0) return { misses: [], note: `run ${runId} failed on no macOS or Windows leg` }
@@ -65,7 +69,10 @@ export function findScopeMisses(input: { readonly runId: number; readonly headSh
       if (!selected) misses.push({ pr, merge: merge.sha, os, reason: mode.osReasons[os], paths: change.paths })
     }
   }
-  return { misses, note: `${verdict.candidates.length} merge(s) between green ${verdict.lastGreen.slice(0, 10)} and red ${verdict.firstRed.slice(0, 10)}` }
+  return {
+    misses,
+    note: `${verdict.candidates.length} merge(s) between green ${verdict.lastGreen.slice(0, 10)} and red ${verdict.firstRed.slice(0, 10)}`,
+  }
 }
 
 const OS_NAME: Readonly<Record<Os, string>> = { macos: "macOS", windows: "Windows" }
@@ -132,7 +139,8 @@ if (import.meta.main) {
   const headSha = process.env["RED_HEAD_SHA"] ?? ""
   const runUrl = process.env["RED_RUN_URL"] ?? ""
   const tracking = Number(process.env["CANARY_TRACKING_ISSUE"] ?? "16737")
-  if (repo === "" || !Number.isInteger(runId) || headSha === "") throw new Error("GITHUB_REPOSITORY, RED_RUN_ID and RED_HEAD_SHA are required")
+  if (repo === "" || !Number.isInteger(runId) || headSha === "")
+    throw new Error("GITHUB_REPOSITORY, RED_RUN_ID and RED_HEAD_SHA are required")
   const github = realGitHub(repo, "dev")
   const { misses, note } = findScopeMisses({ runId, headSha, ports: realPorts(repo) })
   const lines = [`## CI scope canary`, "", `- Run: ${runUrl}`, `- Range: ${note}`]
