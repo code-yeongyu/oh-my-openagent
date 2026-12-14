@@ -13,11 +13,16 @@ import { CONVERSATION, NOW_MS, fixture, triggerSettings } from "./dream-trigger.
 const ABOVE_VOLUME_FLOOR_TEXT = "plum ".repeat(1900)
 const MINUTE_MS = 60_000
 
-function transcriptEntry(conversationId: string, index: number, text: string): TranscriptEntry {
+function transcriptEntry(
+  conversationId: string,
+  index: number,
+  text: string,
+  capturedAt = new Date(NOW_MS).toISOString(),
+): TranscriptEntry {
   return {
     kind: "user",
     text,
-    captured_at: new Date(NOW_MS).toISOString(),
+    captured_at: capturedAt,
     source_line_id: `${conversationId}:line:${index}`,
     source_message_id: `${conversationId}:message:${index}`,
   }
@@ -41,11 +46,12 @@ async function writeBacklogJournal(
     readonly text: string
     readonly mtimeMs: number
     readonly reflected: boolean
+    readonly capturedAt?: string
   },
 ): Promise<void> {
   const journalDir = join(transcriptsDir, conversationId)
   await mkdir(journalDir, { recursive: true })
-  const entry = transcriptEntry(conversationId, 0, input.text)
+  const entry = transcriptEntry(conversationId, 0, input.text, input.capturedAt)
   const line = `${JSON.stringify(entry)}\n`
   await writeFile(join(journalDir, "transcript.jsonl"), line)
   await writeFile(
@@ -333,5 +339,60 @@ describe("dream automatic backlog fallback", () => {
     expect(outcome.fired).toBe(true)
     expect(f.launches).toHaveLength(1)
     expect(f.launches[0]?.request.conversationIds).toEqual(["conversation-old"])
+  })
+
+  test("#given a cancelled automatic fire #when the fallback selection returns #then no snapshot or reservation follows", async () => {
+    // given
+    const f = await fixture({ conversationText: null })
+    await writeBacklogJournal(f.identity.paths.transcripts, "conversation-recent", {
+      text: ABOVE_VOLUME_FLOOR_TEXT,
+      mtimeMs: NOW_MS,
+      reflected: false,
+    })
+    await writeBacklogJournal(f.identity.paths.transcripts, "conversation-old", {
+      text: ABOVE_VOLUME_FLOOR_TEXT,
+      mtimeMs: NOW_MS - 60 * MINUTE_MS,
+      capturedAt: new Date(NOW_MS - 60 * MINUTE_MS).toISOString(),
+      reflected: false,
+    })
+    const controller = new AbortController()
+    let fallbackCalls = 0
+    const session: DreamTriggerSession = {
+      ...f.session,
+      getJournal: async (conversationId) => {
+        const journal = await f.session.getJournal(conversationId)
+        return conversationId === "conversation-recent" ? { captureReflectionSnapshot: async () => null } : journal
+      },
+    }
+    const selection: DreamSelectionRuntimeModule = {
+      computeUnreflectedVolumeFast: selector.computeUnreflectedVolumeFast,
+      isIncompleteJournal: selector.isIncompleteJournal,
+      loadConversations: selector.loadConversations,
+      scanUnreflectedHints: selector.scanUnreflectedHints,
+      selectLoadedConversations: selector.selectLoadedConversations,
+      selectUnreflectedFallbackConversations: async (options, hints, exclude, mode) => {
+        fallbackCalls += 1
+        const result = await selector.selectUnreflectedFallbackConversations(options, hints, exclude, mode)
+        controller.abort()
+        return result
+      },
+    }
+
+    // when
+    const outcome = await fireDream({
+      session,
+      origin: "idle",
+      settings: triggerSettings({ autoSelectMax: 1 }),
+      request: { signal: controller.signal },
+      now: () => NOW_MS,
+      warnLaunchFailure: () => {},
+      loadSelection: async () => selection,
+    })
+
+    // then
+    expect(outcome).toEqual({ fired: false, rejection: "aborted" })
+    expect(fallbackCalls).toBe(1)
+    expect(f.launches).toHaveLength(0)
+    expect(await f.store.readState()).toEqual({})
   })
 })
