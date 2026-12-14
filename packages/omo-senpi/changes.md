@@ -1,7 +1,3 @@
-## 2026-12-14 - Finish an expired opening on takeover (#16797)
-
-The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.
-
 ## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
 
 Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
