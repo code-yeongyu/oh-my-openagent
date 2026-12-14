@@ -48,11 +48,14 @@ export function isOsNeutralPath(path) {
   // and reference files) is loaded by skills and tests, so it falls open unless a test reaches it (#16737 audit).
   if (/^[^/]+\.mdx?$/i.test(path)) return true
   const name = path.slice(path.lastIndexOf("/") + 1)
-  return /^(?:readme|changelog|changes|agents|claude|contributing|code_of_conduct|security|roadmap|third-party-notices|cla)(?:\.[a-z]{2}(?:-[a-z]{2})?)?\.mdx?$|^license(?:\.md|\.txt)?$/i.test(name)
+  return /^(?:readme|changelog|changes|agents|claude|contributing|code_of_conduct|security|roadmap|third-party-notices|cla)(?:\.[a-z]{2}(?:-[a-z]{2})?)?\.mdx?$|^license(?:\.md|\.txt)?$/i.test(
+    name,
+  )
 }
 
 // Tool configuration below a directory (knip, oxlint, biome, *.config.*): read by the gates, not by a test as data.
-export const toolConfigPath = /(?:^|\/)(?:knip[^/]*\.jsonc?|\.[^/]*rc(?:\.[a-z]+)?|biome\.jsonc?|[^/]+\.config\.[cm]?[jt]s)$/
+export const toolConfigPath =
+  /(?:^|\/)(?:knip[^/]*\.jsonc?|\.[^/]*rc(?:\.[a-z]+)?|biome\.jsonc?|[^/]+\.config\.[cm]?[jt]s)$/
 
 // Hand-written code and the data a test reads as bytes below a directory: decided by their content.
 export const codeFile = /\.(?:[cm]?[jt]sx?)$/
