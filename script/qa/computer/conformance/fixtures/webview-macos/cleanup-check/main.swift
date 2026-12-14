@@ -22,8 +22,16 @@ let startTimeFailure = "cannot read this fixture's start time; deleted nothing"
 switch outcome {
 case .failed(let reason) where kept && reason == startTimeFailure:
     print("CLEANUP_CHECK pass: failed closed (\(reason)), folder kept")
-    exit(0)
 default:
     print("CLEANUP_CHECK FAIL: outcome \(outcome), folder kept: \(kept)")
     exit(1)
 }
+
+// A timed-out host may still create helpers. Do not delete even if no helper is visible at the first scan.
+let stuck = WebKitTempCleanup.run(bound: 1, temporaryDirectory: temp, stopHost: { _ in false })
+guard case .failed("window host did not exit cleanly; deleted nothing") = stuck,
+      FileManager.default.fileExists(atPath: folder) else {
+    print("CLEANUP_CHECK FAIL: expected a host shutdown failure with the folder kept, got \(stuck)")
+    exit(1)
+}
+print("CLEANUP_CHECK pass: window host still running, folder kept")

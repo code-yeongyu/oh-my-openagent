@@ -12,8 +12,8 @@ private let responsibleFor: ((pid_t) -> pid_t)? = {
 }()
 
 /// WebKit's helper services keep this app's folders in the per-user Darwin temp directory
-/// ("com.apple.WebKit.Networking+Conformance Fixture..."), which no environment variable moves. At quit, after the web
-/// views are torn down, the fixture waits for every WebKit helper (Networking, WebContent, GPU) of its own, and for any
+/// ("com.apple.WebKit.Networking+Conformance Fixture..."), which no environment variable moves. At quit, the supervisor
+/// captures the host's helpers before letting it exit. It waits for every WebKit helper (Networking, WebContent, GPU) and any
 /// other WebKit process still holding a file in those folders, to exit (a process-exit event, bounded). It scans again
 /// until a scan finds none, so a helper WebKit starts during the teardown is waited for too, and only then removes the
 /// folders: no live helper of this app is left to recreate one. Anything left is a typed failure, never a skip.
@@ -28,7 +28,8 @@ enum WebKitTempCleanup {
     /// cleanup-check/main.swift passes a reader that cannot read and a scratch directory (macOS ignores TMPDIR here).
     static func run(
         bound: TimeInterval, startTimeOf: @escaping (pid_t) -> timeval? = WebKitTempCleanup.startTime,
-        temporaryDirectory: String = NSTemporaryDirectory()
+        temporaryDirectory: String = NSTemporaryDirectory(), fixture: pid_t = getpid(),
+        stopHost: (DispatchTime) -> Bool = { _ in true }
     ) -> Outcome {
         guard let responsibleFor else {
             return .failed("this macOS does not export responsibility_get_pid_responsible_for_pid")
@@ -36,20 +37,28 @@ enum WebKitTempCleanup {
         let deadline = DispatchTime.now() + bound
         // Without the fixture's own start time every WebKit helper under its responsible process would count as its
         // own; fail closed (wait for nothing, delete nothing) instead of guessing.
-        guard let owner = Owner(fixture: getpid(), responsibleFor: responsibleFor, startTimeOf: startTimeOf) else {
+        guard let owner = Owner(fixture: fixture, responsibleFor: responsibleFor, startTimeOf: startTimeOf) else {
             return .failed("cannot read this fixture's start time; deleted nothing")
         }
         var owned = Set<pid_t>()
         var holders = Set<pid_t>()
+        var stopped = false
         while true {
             let seen = ownFolders(in: temporaryDirectory)
             let live = helpers(of: owner, holding: seen)
-            if live.isEmpty { break }
+            if stopped && live.isEmpty { break }
             if DispatchTime.now() >= deadline {
                 return .failed("WebKit helpers \(live) were still starting at the bound")
             }
+            // Capture ownership before quitting. Rescan after exit even if the first scan found nothing.
             for helper in live {
                 if owner.owns(helper) { owned.insert(helper) } else { holders.insert(helper) }
+            }
+            if !stopped {
+                guard stopHost(deadline) else { return .failed("window host did not exit cleanly; deleted nothing") }
+                stopped = true
+            }
+            for helper in live {
                 if !waitForExit(helper, until: deadline) {
                     return .failed("WebKit helper \(helper) still runs; this app's folders: \(seen.joined(separator: ", "))")
                 }
