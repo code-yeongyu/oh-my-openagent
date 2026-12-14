@@ -25,6 +25,7 @@ const run = (over: Record<string, unknown> = {}) => ({
   repository: REPOSITORY,
   event: {
     workflow_run: {
+      name: "CI platform",
       event: "push",
       head_branch: "dev",
       head_repository: { full_name: REPOSITORY },
@@ -36,12 +37,23 @@ const run = (over: Record<string, unknown> = {}) => ({
 })
 
 // Each run the workflow must never act on, named by the condition that refuses it.
+const pullRequestRun = (over: Record<string, unknown> = {}) =>
+  run({ name: "CI", event: "pull_request", head_branch: "feature/x", ...over })
 const REFUSED: readonly [string, ReturnType<typeof run>][] = [
   ["a pull_request-triggered CI platform run", run({ event: "pull_request" })],
   ["a run of another branch", run({ head_branch: "feature/x" })],
   ["a run from a fork", run({ head_repository: { full_name: "someone/oh-my-openagent" } })],
   ["a second attempt", run({ run_attempt: 2 })],
   ["a run that succeeded", run({ conclusion: "success" })],
+  ["a CI run of a dev push", run({ name: "CI" })],
+  ["a fork pull request's CI run", pullRequestRun({ head_repository: { full_name: "someone/oh-my-openagent" } })],
+  ["a second attempt of a pull request's CI run", pullRequestRun({ run_attempt: 2 })],
+]
+// The runs it acts on (#16672, #16737); the decision step still requires an unstarted instabox-macos leg and, for a
+// pull request, that the run's commit is the pull request's head.
+const ADMITTED: readonly [string, ReturnType<typeof run>][] = [
+  ["a cancelled CI platform run of a dev push", run()],
+  ["a cancelled CI run of a same-repository pull request", pullRequestRun()],
 ]
 
 function admitted(workflow: Workflow): string[] {
@@ -64,24 +76,31 @@ function runsRepositoryCode(workflow: Workflow): string[] {
 }
 
 describe("#given ci-platform-rerun.yml's trigger guard", () => {
-  test("#then it admits only cancelled first attempts of dev pushes of this repository", () => {
+  test("#then it admits only cancelled first attempts of dev's platform runs and same-repository pull requests", () => {
     expect(admitted(parse())).toEqual([])
-    expect(Boolean(evaluate(parse().jobs["rerun"]?.if, { github: run() }))).toBe(true)
+    for (const [name, github] of ADMITTED)
+      expect({ name, admitted: Boolean(evaluate(parse().jobs["rerun"]?.if, { github })) }).toEqual({ name, admitted: true })
   })
 
   test.each([
-    ["event == 'push'", "a pull_request-triggered CI platform run"],
-    ["head_branch == 'dev'", "a run of another branch"],
-    ["head_repository.full_name == github.repository", "a run from a fork"],
-    ["run_attempt == 1", "a second attempt"],
+    ["github.event.workflow_run.event == 'push'", "a pull_request-triggered CI platform run"],
+    ["github.event.workflow_run.head_branch == 'dev'", "a run of another branch"],
+    ["github.event.workflow_run.head_repository.full_name == github.repository", "a fork pull request's CI run"],
+    ["github.event.workflow_run.run_attempt == 1", "a second attempt"],
+    ["github.event.workflow_run.event == 'pull_request'", "a CI run of a dev push"],
   ] as const)("#when the clause %s is removed #then %s is admitted", (clause, refused) => {
     const workflow = parse()
     const job = workflow.jobs["rerun"]
     if (job?.if === undefined) throw new Error("rerun must have a condition")
-    const clauses = job.if.split("&&").map((part) => part.trim())
-    job.if = clauses.filter((part) => !part.endsWith(clause)).join(" && ")
-    expect(clauses.length - job.if.split("&&").length).toBe(1)
+    expect(job.if).toContain(clause)
+    job.if = job.if.replace(clause, "true")
     expect(admitted(workflow)).toContain(refused)
+  })
+
+  test("#then a pull request's completion never takes a dedicated runner", () => {
+    const runsOn = (parse().jobs["rerun"] as Job & { "runs-on"?: string })["runs-on"]
+    expect(evaluate(runsOn, { github: pullRequestRun() })).toBe("ubuntu-26.04")
+    expect(evaluate(runsOn, { github: run() })).toBe("instabox-small")
   })
 
   test("#then it holds only actions: write and contents: read and no secret", () => {

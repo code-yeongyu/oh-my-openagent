@@ -94,12 +94,15 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
-        // ci-platform-rerun.yml (#16672) answers only CI platform, a workflow no pull request can start, and its job
-        // acts only on a dev push of this repository (pinned clause by clause in ci-platform-rerun.test.ts).
+        // ci-platform-rerun.yml (#16672, #16737) answers CI platform (no pull request can start it) and CI. Its job takes
+        // the dedicated runner only for a dev push's completion; a pull request's completion runs hosted (pinned per event,
+        // clause by clause, in ci-platform-rerun.test.ts).
         if (event === "workflow_run" && file === "ci-platform-rerun.yml") {
-          expect(z.object({ workflows: z.array(z.string()) }).parse(filter).workflows).toEqual(["CI platform"])
+          expect(z.object({ workflows: z.array(z.string()) }).parse(filter).workflows).toEqual(["CI platform", "CI"])
           const platform = workflows.find((entry) => entry.name === "ci-platform.yml")?.workflow
           expect(Object.keys(triggers(platform?.on)).filter((name) => name.startsWith("pull_request"))).toEqual([])
+          const runsOn = String(workflows.find((entry) => entry.name === file)?.workflow.jobs.rerun?.["runs-on"])
+          expect(runsOn).toBe("${{ github.event.workflow_run.event == 'push' && 'instabox-small' || 'ubuntu-26.04' }}")
           continue
         }
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
