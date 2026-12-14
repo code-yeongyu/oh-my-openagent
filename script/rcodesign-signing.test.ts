@@ -96,7 +96,9 @@ describe("rcodesign-sign-and-notarize.sh", () => {
       expect(result.status).toBe(0)
       expect(result.output).toContain("notarization 3f1c2a9e-0000-4000-8000-00000000abcd: Accepted")
       const calls = readFileSync(box.calls, "utf8")
-      expect(calls).toMatch(/^sign .*--for-notarization --code-signature-flags runtime --binary-identifier ai\.sisyphuslabs\.omo /m)
+      expect(calls).toMatch(
+        /^sign .*--for-notarization --code-signature-flags runtime --binary-identifier ai\.sisyphuslabs\.omo /m,
+      )
       expect(calls.match(/^notary-submit /gm)).toHaveLength(1)
       for (const secret of [SECRETS.CSC_LINK, SECRETS.CSC_KEY_PASSWORD, SECRETS.APPLE_API_KEY]) {
         expect(calls).not.toContain(secret)
