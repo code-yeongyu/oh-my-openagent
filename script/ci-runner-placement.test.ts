@@ -237,11 +237,15 @@ const FORK_DATA_BOOKKEEPING =
 const WRITE_TOKEN =
   "writes the draft release with a contents: write token; a write-scoped token stays off third-party runners"
 
+const MUTATES_HOST =
+  "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+
 /**
  * Jobs that resolve to a GitHub-hosted label for a trusted event, keyed `<file>/<job> <label>`, with the reason.
  * Removing the need removes the entry; an entry that no longer matches a hosted placement fails the stale check.
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
+  "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
   "ci.yml/codex-compatibility windows-latest": WINDOWS,
   "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
