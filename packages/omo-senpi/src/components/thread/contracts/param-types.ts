@@ -8,6 +8,7 @@ import type { ThreadThinkingLevel } from "./results"
 type DeliveryMode = "auto" | "steer" | "follow_up"
 
 export type ThreadCreateInput = {
+  deadline_ms?: number
   resume?: true
   all_scope?: boolean
   thread?: string
@@ -37,6 +38,7 @@ export type ThreadListInput = {
 }
 
 export type ThreadReadInput = {
+  deadline_ms?: number
   thread: string
   delivery_id?: string
   cursor?: string
@@ -49,6 +51,7 @@ export type ThreadReadInput = {
 }
 
 export type ThreadSendInput = {
+  deadline_ms?: number
   thread: string
   message: string
   delivery?: DeliveryMode
@@ -66,6 +69,13 @@ export type ThreadInterruptInput = {
   idempotency_key?: string
 }
 
+export type ThreadRetractInput = {
+  thread: string
+  turn_id: string
+  all_scope?: boolean
+  idempotency_key?: string
+}
+
 export type ThreadCloseInput = {
   thread?: string
   idempotency_key?: string
@@ -79,6 +89,7 @@ export type ThreadCloseInput = {
 }
 
 export type ThreadHandoffInput = {
+  deadline_ms?: number
   thread: string
   match?: "exact" | "fuzzy"
   message: string
@@ -108,7 +119,7 @@ export type ThreadSetModelInput = {
 
 export type ThreadSetReasoningInput = {
   thread: string
-  level: ThreadThinkingLevel
+  reasoning: ThreadThinkingLevel
   scope?: "session" | "turn"
   all_scope?: boolean
   idempotency_key?: string
@@ -121,15 +132,25 @@ export type ThreadArchiveInput = {
   idempotency_key?: string
 }
 
+export type HarnessesInput = {
+  account?: boolean
+}
+
+/** No input: the static type of `Type.Object({})`. */
+export type DevicesInput = object
+
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"
   | "thread_read"
   | "thread_send"
   | "thread_interrupt"
+  | "thread_retract"
   | "thread_close"
   | "thread_handoff"
   | "thread_rename"
   | "thread_set_model"
   | "thread_set_reasoning"
   | "thread_archive"
+  | "harnesses"
+  | "devices"

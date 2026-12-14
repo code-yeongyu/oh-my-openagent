@@ -1,8 +1,9 @@
 import { Type } from "typebox"
 
-import { IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
+import { DeadlineMs, IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
 
 export const ThreadCreateParams = Type.Object({
+  deadline_ms: DeadlineMs,
   resume: Type.Optional(
     Type.Literal(true, { description: "Resume an existing interrupted run. Never releases a person's Stop." }),
   ),
@@ -117,7 +118,7 @@ export const ThreadCreateParams = Type.Object({
       ],
       {
         description:
-          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: this session's own mode. Only for a new thread.",
+          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: full-access when this session's mode allows it, else the first of auto, accept-edits, read-only it allows, else this session's own mode. Only for a new thread.",
       },
     ),
   ),

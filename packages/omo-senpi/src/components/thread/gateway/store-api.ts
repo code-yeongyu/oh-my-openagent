@@ -5,7 +5,12 @@ import type { BacklogTransferOutcome, BacklogTransferRequest } from "./store-bac
 import type { ReceiptOutcomeRequest } from "./store-ops"
 import type { IntakeMarkStore, SessionWaitStore } from "./session-wait-types"
 import type { WokenSessionStore } from "./woken-types"
-import type { ClearEndpointRequest, RegisterIncarnationRequest, SessionOwner } from "./store-ownership"
+import type {
+  ClearEndpointRequest,
+  PublishedSession,
+  RegisterIncarnationRequest,
+  SessionOwner,
+} from "./store-ownership"
 import type {
   ClaimOutcome,
   ClaimRequest,
@@ -48,6 +53,18 @@ export type GatewayStore = ExtensionFacade & {
   readonly reconcile: (request: ReconcileRequest) => Promise<ReconcileOutcome>
   readonly claim: (request: ClaimRequest) => Promise<ClaimOutcome>
   readonly recordOutcome: (request: RecordOutcomeRequest) => Promise<ClaimOutcome>
+  /** A live receiver holds a queued follow-up in order (#15871): it does not expire, and a question wait is named. */
+  readonly holdQueued: (request: {
+    readonly now: number
+    readonly delivery_id: string
+    readonly wait_kind: "approval" | null
+  }) => Promise<boolean>
+  /** The engine refused a follow-up's promised id as taken: record the issued id and promise the next free one. */
+  readonly rereserveTurn: (request: {
+    readonly delivery_id: string
+    readonly target_durable_id: string
+    readonly issued: number
+  }) => Promise<number>
   readonly refuseQueued: (request: {
     readonly now: number
     readonly delivery_id: string
@@ -121,6 +138,7 @@ export type GatewayStore = ExtensionFacade & {
   readonly registerIncarnation: (request: RegisterIncarnationRequest) => Promise<void>
   readonly clearEndpoint: (request: ClearEndpointRequest) => Promise<void>
   readonly sessionOwner: (durableId: string) => Promise<SessionOwner | null>
+  readonly sessionsPublishedOn: (sockets: readonly string[]) => Promise<readonly PublishedSession[]>
   readonly onEvent: (listener: (event: GatewayStoreEvent) => void) => () => void
   /** Releases a `pause` test hook. */
   readonly resume: (hook: "beforeDbCommit" | "afterDbCommit") => void

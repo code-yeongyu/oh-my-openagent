@@ -4,57 +4,11 @@ import { join } from "node:path";
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { reads, repoField } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { arr, at, num, optNum, optStr, str } from "./read.ts";
+import { arr, at, num, optNum, optStr } from "./read.ts";
+import { selectJobs, toJob, type Job, type Step } from "./run-log-jobs.ts";
 
-export const FAILED = new Set([
-  "failure",
-  "timed_out",
-  "startup_failure",
-  "cancelled",
-]);
 const STAMP = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) /;
 const DEFAULT_MAX_BYTES = 1_000_000;
-
-type Step = {
-  readonly number: number;
-  readonly name: string;
-  readonly status: string;
-  readonly conclusion: string | null;
-  readonly startedAt: string | null;
-  readonly completedAt: string | null;
-};
-type Job = {
-  readonly id: number;
-  readonly name: string;
-  readonly status: string;
-  readonly conclusion: string | null;
-  readonly startedAt: string | null;
-  readonly steps: readonly Step[];
-};
-
-const toJob = (j: unknown): Job => ({
-  id: num(j, "id"),
-  name: str(j, "name"),
-  status: str(j, "status"),
-  conclusion: optStr(j, "conclusion"),
-  startedAt: optStr(j, "started_at"),
-  steps: arr(at(j, "steps") ?? [], "steps").map((st) => ({
-    number: num(st, "number"),
-    name: str(st, "name"),
-    status: str(st, "status"),
-    conclusion: optStr(st, "conclusion"),
-    startedAt: optStr(st, "started_at"),
-    completedAt: optStr(st, "completed_at"),
-  })),
-});
-
-/** A job skipped by a condition, or cancelled before any step started, has no log to read; any other job is tried. */
-const ran = (j: Job) =>
-  j.conclusion !== "skipped" &&
-  !(
-    j.conclusion === "cancelled" &&
-    !j.steps.some((st) => st.conclusion !== "skipped" && st.startedAt !== null)
-  );
 
 const pattern = (grep: string | undefined) => {
   if (grep === undefined) return undefined;
@@ -129,34 +83,6 @@ const stepLines = (stamped: readonly string[], job: Job, st: Step) => {
     });
 };
 
-const selectJobs = async (
-  gh: GitHub,
-  full: string,
-  input: {
-    readonly runId?: number;
-    readonly jobId?: number;
-    readonly attempt?: number;
-  },
-): Promise<Job[]> => {
-  if (input.jobId !== undefined)
-    return [
-      toJob(await gh.rest("GET", `repos/${full}/actions/jobs/${input.jobId}`)),
-    ];
-  if (input.runId === undefined)
-    throw new SurfaceError(
-      "usage",
-      "pass runId or jobId",
-      "find run ids with `run list` or `pr checks`",
-    );
-  const path =
-    input.attempt === undefined
-      ? `repos/${full}/actions/runs/${input.runId}/jobs`
-      : `repos/${full}/actions/runs/${input.runId}/attempts/${input.attempt}/jobs`;
-  return (
-    await gh.list(path, 300, { query: { filter: "latest" }, key: "jobs" })
-  ).map(toJob);
-};
-
 const runIdField = s.integer({
   description: "Workflow run id (the number in .../actions/runs/<id>).",
 });
@@ -217,15 +143,7 @@ export const runLogOps = (gh: GitHub) => ({
     run: async (input) => {
       const r = await gh.repo(input.repo);
       const match = pattern(input.grep);
-      const all = await selectJobs(gh, r.full, input);
-      const jobs =
-        input.jobId !== undefined
-          ? all
-          : all.filter(
-              (j) =>
-                ran(j) &&
-                (input.allJobs === true || FAILED.has(j.conclusion ?? "")),
-            );
+      const { jobs, observed, truncated } = await selectJobs(gh, r.full, input);
       if (jobs.length === 0) {
         const run =
           input.runId === undefined
@@ -236,10 +154,11 @@ export const runLogOps = (gh: GitHub) => ({
         return {
           repo: r.full,
           items: [],
+          truncated,
           note:
-            all.length === 0
+            observed.length === 0
               ? `run ${input.runId} has no jobs (status ${optStr(run, "status")}, conclusion ${optStr(run, "conclusion")}): it may have failed to start`
-              : `no ${input.allJobs === true ? "" : "failed "}job has run yet (run status ${optStr(run, "status")}); jobs: ${all.map((j) => `${j.name} ${j.conclusion ?? j.status}`).join(", ")}`,
+              : `no ${input.allJobs === true ? "" : "failed "}job has run yet (run status ${optStr(run, "status")}); jobs: ${observed.map((j) => `${j.name} ${j.conclusion ?? j.status}`).join(", ")}`,
         };
       }
       const cap = input.maxBytes ?? DEFAULT_MAX_BYTES;
@@ -298,7 +217,7 @@ export const runLogOps = (gh: GitHub) => ({
           }
         }),
       );
-      return { repo: r.full, items };
+      return { repo: r.full, items, truncated };
     },
   }),
   job: op({

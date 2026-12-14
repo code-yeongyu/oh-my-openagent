@@ -14,6 +14,7 @@ describe("variables", () => {
     ]);
     expect(await variableOps(gh).list.invoke({})).toEqual({
       repo: "acme/widgets",
+      truncated: false,
       items: [
         {
           name: "REGION",

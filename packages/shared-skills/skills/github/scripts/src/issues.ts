@@ -150,8 +150,8 @@ export const issueReadOps = (gh: GitHub) => ({
         return {
           repo: r.full,
           items: found.raw.map(issueFromRest),
-          ...(found.total === null ? {} : { total: found.total }),
-          truncated: found.total !== null && found.total > found.raw.length,
+          total: found.total,
+          truncated: found.truncated,
         };
       }
       const query = {

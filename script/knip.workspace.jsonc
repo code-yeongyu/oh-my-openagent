@@ -24,12 +24,15 @@
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
+        "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
         "script/ci-shard-coverage.ts",
+        // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
+        "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
@@ -83,6 +86,8 @@
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
         "script/release-latest-flag.ts",
+        // publish.yml runs both authority receipt creation and verification by path.
+        "script/release-parent-authority.mjs",
         "script/release-stamp-strict.mjs",
         "script/release-state-paths.mjs",
         "script/release-version.mjs",
@@ -99,6 +104,8 @@
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -278,8 +285,8 @@
     "script/omob-desktop-engine.ts": ["DESKTOP_ENGINE_SOURCE_PATHS", "desktopEngineFingerprint"],
     // pre-existing at origin dev 4686e425b5: unused export(s) binaryIdentity
     "script/omob-provenance.ts": ["binaryIdentity"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir, ProcessListUnavailableError
-    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir", "ProcessListUnavailableError"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir
+    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveSenpiWorkspaceDirs
     "script/omob-senpi-workspace-reset.ts": ["resolveSenpiWorkspaceDirs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parityDir
@@ -327,6 +334,7 @@
     // scenario-driver entries: conformance-run.ts loadScenarioRuns reads each runs/ module's runs export by path
     "script/sdk-parity/runs/config-reads.ts": ["runs"],
     "script/sdk-parity/runs/config-writes.ts": ["runs"],
+    "script/sdk-parity/runs/device-service.ts": ["runs"],
     "script/sdk-parity/runs/diagnostics.ts": ["runs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runStats
     "script/stats.ts": ["runStats"],

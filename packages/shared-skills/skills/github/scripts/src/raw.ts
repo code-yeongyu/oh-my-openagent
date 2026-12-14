@@ -9,7 +9,7 @@ const withQuery = (
 ) =>
   query === undefined
     ? path
-    : `${path}?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString()}`;
+    : `${path}?${new URLSearchParams(Object.entries(query).map(([k, v]): [string, string] => [k, String(v)])).toString()}`;
 
 // GitHub answers a download endpoint with a 302 to blob storage, which the JSON path refuses to follow with the token.
 const isDownloadRedirect = (error: unknown) =>

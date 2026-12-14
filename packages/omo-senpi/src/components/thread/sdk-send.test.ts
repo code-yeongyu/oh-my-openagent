@@ -91,7 +91,7 @@ describe("a steer without expected_turn_id, by principal and by leg", () => {
   test.each([
     ["a session (thread_send)", "here", "invalid_arguments", T.hereSlash],
     ["a session (thread_send)", "device b", "invalid_arguments", T.bLive],
-    ["a script (ThreadSdk.send)", "device b", "ok steered", T.bLive],
+    ["a script (ThreadSdk.send)", "device b", "ok steer", T.bLive],
   ] as const)(
     "#given %s steering a thread on %s with no turn id #then it answers %s",
     async (who, _leg, want, thread) => {

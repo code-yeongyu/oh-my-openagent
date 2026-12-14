@@ -287,7 +287,12 @@ describe("#given B held an id an earlier process listed #when B's rows leave the
 
   test("#given the refusal #when the copy here is addressed with this device's id #then it answers", async () => {
     const holders = await earlierProcess(savedMemory())
-    await expectHit(`${HERE.id}/${T.stale}`, hit(T.stale, "here", "id"), {}, { bOffline: true, staleGone: true, holders })
+    await expectHit(
+      `${HERE.id}/${T.stale}`,
+      hit(T.stale, "here", "id"),
+      {},
+      { bOffline: true, staleGone: true, holders },
+    )
   })
 
   test("#given B online and listing in full without the id #when the bare id is resolved #then B no longer holds it and the copy here answers", async () => {

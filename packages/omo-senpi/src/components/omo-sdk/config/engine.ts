@@ -27,7 +27,7 @@ const ENGINE_CONFIG_DIR_NAME = ".omo"
 /** The engine's `MAX_PARENT_CONFIG_SEARCH_DEPTH` (`nearest-parent-config.js`). */
 const MAX_PARENT_SEARCH_DEPTH = 100
 
-const REVERT_POLICIES = ["cooldown-expiry", "never"] as const satisfies readonly FallbackRevertPolicy[]
+const REVERT_POLICIES = ["turn", "cooldown-expiry", "never"] as const satisfies readonly FallbackRevertPolicy[]
 
 /** The typed engine settings the SDK reports, with the engine's defaults; a default's type is the setting's type. */
 export const ENGINE_DEFAULTS = {
@@ -39,7 +39,7 @@ export const ENGINE_DEFAULTS = {
   "compaction.reserveTokens": 16_384,
   "compaction.keepRecentTokens": 20_000,
   "retry.modelFallback": true,
-  "retry.fallbackRevertPolicy": "cooldown-expiry",
+  "retry.fallbackRevertPolicy": "turn",
 } as const satisfies Readonly<Record<string, boolean | number | FallbackRevertPolicy>>
 
 export type EngineDefaultKey = keyof typeof ENGINE_DEFAULTS

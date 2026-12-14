@@ -37,6 +37,11 @@ import { deploymentOps } from "./src/deployments.ts";
 import { alertOps } from "./src/security-alerts.ts";
 import { starOps, userOps, userSearchOp } from "./src/users.ts";
 import { webhookOps } from "./src/webhooks.ts";
+import { discussionExtraOps } from "./src/discussion-extras.ts";
+import { fileWriteOps } from "./src/files-write.ts";
+import { milestoneOps, subIssueOps } from "./src/issue-structure.ts";
+import { mergeQueueOps } from "./src/merge-queue.ts";
+import { reviewCommentOps } from "./src/review-comments.ts";
 import { releaseWriteOps } from "./src/release-write.ts";
 import { repoAdminOps } from "./src/repo-admin.ts";
 import { repoContentOps } from "./src/repo-content.ts";
@@ -69,6 +74,8 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...pullWriteOps(gh),
         ...pullExtraOps(gh),
         ...pullReviewOps(gh),
+        ...reviewCommentOps(gh),
+        ...mergeQueueOps(gh),
         wait: waitOps(gh).pr,
       },
       issue: {
@@ -76,6 +83,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...issueWriteOps(gh),
         ...issueExtraOps(gh),
         ...issueActivityOps(gh),
+        ...subIssueOps(gh),
       },
       run: {
         ...actionOps(gh),
@@ -98,6 +106,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...repoPeopleOps(gh),
         ...repoTreeOps(gh),
         ...starOps(gh),
+        ...fileWriteOps(gh),
       },
       ruleset: rulesetOps(gh),
       branchProtection: branchProtectionOps(gh),
@@ -115,7 +124,8 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
         ...projectFieldOps(gh),
         ...projectItemOps(gh),
       },
-      discussion: discussionOps(gh),
+      discussion: { ...discussionOps(gh), ...discussionExtraOps(gh) },
+      milestone: milestoneOps(gh),
       codespace: codespaceOps(gh),
       attestation: attestationOps(gh),
       sshKey: sshKeyOps(gh),

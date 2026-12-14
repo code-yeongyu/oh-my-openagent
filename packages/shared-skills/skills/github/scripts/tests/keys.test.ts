@@ -42,6 +42,7 @@ describe("ssh keys", () => {
       ),
     ]);
     expect(await sshKeyOps(gh).list.invoke({})).toEqual({
+      truncated: false,
       items: [
         { id: 1, type: "authentication", title: "a", key: SSH, createdAt: "c" },
         { id: 9, type: "signing", title: "s", key: SSH, createdAt: "d" },
@@ -126,7 +127,7 @@ describe("gpg keys", () => {
     const { gh } = fakeGitHub([
       on("GET", /^\/user\/gpg_keys/, () => json([gpg])),
     ]);
-    expect(await gpgKeyOps(gh).list.invoke({})).toEqual({ items: [trimmed] });
+    expect(await gpgKeyOps(gh).list.invoke({})).toEqual({ items: [trimmed], truncated: false });
   });
 
   test("add sends the armored key and the title as name", async () => {

@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite"
+import { Database, type Statement } from "bun:sqlite"
 import { randomUUID } from "node:crypto"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -9,6 +9,7 @@ import type { OmoPrincipal } from "../omo-sdk/contract"
 import { threadsNamespace } from "../omo-sdk/root/threads"
 import { TARGET_MAX_MESSAGES } from "./gateway/constants"
 import { gatewayDatabasePath } from "./gateway/paths"
+import { receiptDigest } from "./gateway/receipt-storage-key"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import { createThreadSdk, type ThreadSdk } from "./sdk"
 import type { ThreadHost, ThreadHostSession } from "./tools"
@@ -20,8 +21,12 @@ import type { ThreadHost, ThreadHostSession } from "./tools"
 const BUSY_SOCKET = "/tmp/t-15187busy0000000.sock"
 const directories: string[] = []
 const sdks: ThreadSdk[] = []
+const stores: GatewayStore[] = []
 afterEach(async () => {
   await Promise.all(sdks.splice(0).map((sdk) => sdk.dispose()))
+  // The SDK borrows the store it was given and never disposes it; an open store keeps its database files locked, so on
+  // Windows removing the directory failed EBUSY whenever its worker had not retired yet (#15187).
+  await Promise.all(stores.splice(0).map((store) => store.dispose()))
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
@@ -69,6 +74,7 @@ function seats(files: Readonly<Record<string, string>>, live: readonly ThreadHos
     gateway: { wake: async () => ({ admitted: [] }), releaseSession: unused },
   }
   const store: GatewayStore = createGatewayStore({ agentDir })
+  stores.push(store)
   const sdk = createThreadSdk({ agentDir, cwd: process.cwd(), uid: 501, user: "qa-user", host, store })
   sdks.push(sdk)
   return { agentDir, sdk, store }
@@ -92,23 +98,45 @@ async function queued(store: GatewayStore, thread: string) {
     .map((row) => ({ id: row.delivery_id, sender: row.sender, body: row.body }))
 }
 
+// Runs `work` on its own connection to the gateway database and closes it for good: every statement is finalized and
+// close(true) throws if the connection stays open. An open handle keeps the files locked, so on Windows the test's
+// directory could not be removed (EBUSY, #15187); bun:sqlite's cached `query()` statements leave a connection open.
+function withGatewayDb<T>(
+  agentDir: string,
+  readonly: boolean,
+  work: (db: Database, prepare: (sql: string) => Statement) => T,
+): T {
+  const db = new Database(gatewayDatabasePath(agentDir), readonly ? { readonly: true } : {})
+  const statements: Statement[] = []
+  try {
+    return work(db, (sql) => {
+      const statement = db.prepare(sql)
+      statements.push(statement)
+      return statement
+    })
+  } finally {
+    for (const statement of statements) statement.finalize()
+    db.close(true)
+  }
+}
+
 // Copies a seat's one real queued row `count` times in ONE transaction: what queue() would take ~150 real sends to
 // build, which on Windows ran past the test's limit and left the seeding loop writing into a disposed store (#15187).
 function copyQueued(agentDir: string, thread: string, count: number): void {
-  const db = new Database(gatewayDatabasePath(agentDir))
-  try {
-    db.exec("PRAGMA busy_timeout = 5000")
-    const template = db
-      .query("SELECT * FROM deliveries WHERE target_durable_id = ? AND state = 'queued' ORDER BY seq LIMIT 1")
-      .get(thread) as Record<string, string | number | null> | null
+  withGatewayDb(agentDir, false, (db, prepare) => {
+    prepare("PRAGMA busy_timeout = 5000").run()
+    const template = prepare(
+      "SELECT * FROM deliveries WHERE target_durable_id = ? AND state = 'queued' ORDER BY seq LIMIT 1",
+    ).get(thread) as Record<string, string | number | null> | null
     if (template === null) throw new Error(`no queued row on ${thread} to copy`)
-    const { top } = db.query("SELECT MAX(seq) AS top FROM deliveries WHERE target_durable_id = ?").get(thread) as {
+    const { top } = prepare("SELECT MAX(seq) AS top FROM deliveries WHERE target_durable_id = ?").get(thread) as {
       top: number
     }
     const columns = Object.keys(template)
-    const insert = db.prepare(
+    const insert = prepare(
       `INSERT INTO deliveries (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
     )
+    const advance = prepare("UPDATE session_meta SET next_seq = ? WHERE durable_id = ?")
     db.transaction(() => {
       for (let index = 1; index <= count; index++) {
         const body = `${thread}-copy-${index}`
@@ -122,22 +150,20 @@ function copyQueued(agentDir: string, thread: string, count: number): void {
         insert.run(...columns.map((column) => row[column] ?? null))
       }
       // The store allocates a target's next seq from session_meta, so the copies move it past themselves.
-      db.query("UPDATE session_meta SET next_seq = ? WHERE durable_id = ?").run(top + count + 1, thread)
+      advance.run(top + count + 1, thread)
     })()
-  } finally {
-    db.close()
-  }
+  })
 }
 
 function receiptRows(agentDir: string, operation: string) {
-  const db = new Database(gatewayDatabasePath(agentDir), { readonly: true })
-  try {
-    return db
-      .query("SELECT idempotency_key, delivery_id, result FROM receipts WHERE operation = ? ORDER BY idempotency_key")
-      .all(operation) as { idempotency_key: string; delivery_id: string | null; result: string | null }[]
-  } finally {
-    db.close()
-  }
+  return withGatewayDb(
+    agentDir,
+    true,
+    (_db, prepare) =>
+      prepare(
+        "SELECT hex(idempotency_key) AS idempotency_key, delivery_id, result FROM receipts WHERE operation = ? ORDER BY idempotency_key",
+      ).all(operation) as { idempotency_key: string; delivery_id: string | null; result: string | null }[],
+  )
 }
 
 describe("thread SDK backlog: cancel or move the pending deliveries of an unloaded session (#15187)", () => {
@@ -166,7 +192,14 @@ describe("thread SDK backlog: cancel or move the pending deliveries of an unload
     // Each send's idempotency key now names its moved line, so the sender's retry finds the line where it went.
     expect(
       receiptRows(agentDir, "deliver").map(({ idempotency_key, delivery_id }) => ({ idempotency_key, delivery_id })),
-    ).toEqual(pairs.map((pair, index) => ({ idempotency_key: `dur-old-k${index}`, delivery_id: pair.new_delivery_id })))
+    ).toEqual(
+      pairs
+        .map((pair, index) => ({
+          idempotency_key: receiptDigest("cli:501", "deliver", `dur-old-k${index}`).toString("hex").toUpperCase(),
+          delivery_id: pair.new_delivery_id,
+        }))
+        .sort((a, b) => a.idempotency_key.localeCompare(b.idempotency_key)),
+    )
     // The caller is a label kept with the recorded answer, never part of the answer itself.
     const [recorded] = receiptRows(agentDir, "backlog_transfer")
     expect(JSON.parse(recorded?.result ?? "null")).toMatchObject({ action: "move", caller: "takeover-script" })

@@ -98,18 +98,24 @@ export const pullReadOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, number, patch, limit }) => {
       const r = await gh.repo(repo);
+      const max = limit ?? 300;
       const raw = await gh.list(
         `repos/${r.full}/pulls/${number}/files`,
-        limit ?? 300,
+        max + 1,
       );
-      return raw.map((f) => ({
-        path: str(f, "filename"),
-        status: str(f, "status"),
-        additions: num(f, "additions"),
-        deletions: num(f, "deletions"),
-        previousPath: optStr(f, "previous_filename"),
-        ...(patch === true ? { patch: optStr(f, "patch") } : {}),
-      }));
+      return {
+        repo: r.full,
+        number,
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((f) => ({
+          path: str(f, "filename"),
+          status: str(f, "status"),
+          additions: num(f, "additions"),
+          deletions: num(f, "deletions"),
+          previousPath: optStr(f, "previous_filename"),
+          ...(patch === true ? { patch: optStr(f, "patch") } : {}),
+        })),
+      };
     },
   }),
 });

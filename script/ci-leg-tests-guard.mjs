@@ -11,21 +11,18 @@ import { pathToFileURL } from "node:url"
 const ranOutcomes = new Set(["success", "failure", "cancelled"])
 
 export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, jobStatus }) {
-  if (outcomes.some((outcome) => ranOutcomes.has(outcome))) {
+  if (jobStatus !== "skipped" && outcomes.some((outcome) => ranOutcomes.has(outcome))) {
     return { exitCode: 0, level: "none", message: `Tests ran on ${os}.` }
   }
-  if (jobStatus !== "success") {
+  if (jobStatus !== "success" && jobStatus !== "skipped") {
     return {
       exitCode: 1,
       level: "error",
       message: `tests not run on ${os}: an earlier step failed or the run was cancelled before the tests started.`,
     }
   }
-  // run_heavy=false is the classifier's deliberate skip (web-only change or a
-  // generated release merge, whose version bumps still touch runtime paths).
-  // A pull request runs Linux only; the post-merge push to dev runs macOS and
-  // Windows (#16077), so outside the full matrix only ubuntu is required here.
-  const required = runHeavy && (os === "ubuntu-latest" || fullMatrix)
+  // A full matrix is required even if the classifier also said to skip heavy work.
+  const required = fullMatrix || (runHeavy && os === "ubuntu-latest")
   if (required) {
     return {
       exitCode: 1,
@@ -35,7 +32,7 @@ export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, jobStatus }) {
   }
   const message = runHeavy
     ? `tests intentionally not run on ${os}: pull requests run the tests on Linux only and the post-merge push to dev runs every OS.`
-    : `tests intentionally not run on ${os}: the change is web or docs only, or a generated release merge, so no leg runs the heavy tests.`
+    : `tests intentionally not run on ${os}: the pull request is web or docs only.`
   return { exitCode: 0, level: "notice", message }
 }
 

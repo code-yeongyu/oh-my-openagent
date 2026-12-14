@@ -49,6 +49,18 @@ async function startFixture(dir: string, mode: string) {
   return child
 }
 
+// Windows has no POSIX signals: kill(signal) ends the process with TerminateProcess, so neither its handler nor its exit
+// event runs and it writes no exit line. The next host start accounts for it as vanished, as for SIGKILL (#16156).
+const SIGNALS_RUN_HANDLERS = process.platform !== "win32"
+
+async function expectVanished(dir: string, pid: number | undefined) {
+  expect(records(dir).filter((record) => record.event === "exit")).toHaveLength(0)
+  const next = await startFixture(dir, "exit0")
+  await next.exited
+  const vanished = records(dir).filter((record) => record.event === "exit" && record.pid === pid)
+  expect(vanished).toMatchObject([{ reason: "vanished", role: "supervisor", detectedBy: next.pid }])
+}
+
 describe("host exit record", () => {
   for (const [signal, code] of [
     ["SIGTERM", 143],
@@ -57,8 +69,17 @@ describe("host exit record", () => {
     test(`#given a host whose engine handles ${signal} #when it is signalled #then one exit line names the signal, the code and its memory`, async () => {
       const dir = agentDir()
       const child = await startFixture(dir, "engine")
+      if (!SIGNALS_RUN_HANDLERS && signal === "SIGHUP") {
+        // Windows cannot deliver SIGHUP at all: the host keeps running, and its later end is still accounted for.
+        expect(() => child.kill("SIGHUP")).toThrow("ENOSYS")
+        expect(child.exitCode).toBeNull()
+        child.kill("SIGTERM")
+        await child.exited
+        return expectVanished(dir, child.pid)
+      }
       child.kill(signal)
       expect(await child.exited).toBe(code)
+      if (!SIGNALS_RUN_HANDLERS) return expectVanished(dir, child.pid)
       const exits = records(dir).filter((record) => record.event === "exit")
       expect(exits).toHaveLength(1)
       expect(exits[0]).toMatchObject({ pid: child.pid, role: "supervisor", reason: `signal:${signal}`, code })
@@ -73,6 +94,7 @@ describe("host exit record", () => {
     child.kill("SIGTERM")
     await child.exited
     expect(child.signalCode).toBe("SIGTERM")
+    if (!SIGNALS_RUN_HANDLERS) return expectVanished(dir, child.pid)
     expect(records(dir).filter((record) => record.event === "exit")).toMatchObject([
       { pid: child.pid, reason: "signal:SIGTERM" },
     ])
@@ -101,11 +123,7 @@ describe("host exit record", () => {
     const killed = await startFixture(dir, "engine")
     killed.kill("SIGKILL")
     await killed.exited
-    expect(records(dir).filter((record) => record.event === "exit")).toHaveLength(0)
-    const next = await startFixture(dir, "exit0")
-    await next.exited
-    const vanished = records(dir).filter((record) => record.event === "exit" && record.pid === killed.pid)
-    expect(vanished).toMatchObject([{ reason: "vanished", role: "supervisor", detectedBy: next.pid }])
+    await expectVanished(dir, killed.pid)
   })
 })
 

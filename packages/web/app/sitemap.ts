@@ -18,6 +18,8 @@ const PUBLIC_ROUTES = [
   ...DOC_GUIDE_PAGES.map(({ slug }) => `/docs/${slug}`),
   "/manifesto",
   "/manifesto/2026-01",
+  "/terms",
+  "/privacy",
 ]
 
 export default function sitemap(): MetadataRoute.Sitemap {

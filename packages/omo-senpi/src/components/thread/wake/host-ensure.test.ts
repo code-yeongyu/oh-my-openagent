@@ -157,7 +157,10 @@ test("#given a pure-TUI engine and no operator host running #when its thread_sen
     readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
   }
   const sent = await tool.execute("call-1", { thread: TARGET, message: "start the host" }, undefined, undefined, {})
-  expect(sent.details.result).toMatchObject({ kind: "ok", delivery: { kind: "queued", waiting_on: { kind: "wake" } } })
+  expect(sent.details.result).toMatchObject({
+    kind: "ok",
+    delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
+  })
   expect(await outcome).toMatchObject({ kind: "open" })
 
   expect(control.calls.map((call) => call.argv)).toEqual([
@@ -306,7 +309,13 @@ test("#given this agent dir's session host unit is installed #when the carrier's
     warn: () => undefined,
   })
   await ensure()
-  expect(control.calls[0]?.env).toEqual({ OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" })
+  // Windows has no session host unit (no launchd or systemd user unit; pinned-session-host.js knows only linux and
+  // darwin), so there the carrier's host starts unpinned, and this case asserts that on the Windows legs (#15784).
+  expect(control.calls[0]?.env).toEqual(
+    process.platform === "win32"
+      ? { OMO_AGENT_DIR: agentDir }
+      : { OMO_AGENT_DIR: agentDir, SENPI_RPC_HOST_COLD_START: "persistent" },
+  )
 })
 
 // omo#15455: an embedder runs its engine with the instruction scope in the daemon's environment. A host the thread
@@ -340,88 +349,91 @@ test("#given the instruction scope in the caller's environment #when the carrier
 // same engine ensure the wake's carrier uses, then creates the thread on it, instead of answering host_unavailable.
 // omo#14376: when that ensure fails, the refusal names the failed start, not a socket nothing serves.
 for (const refuse of [undefined, 1] as const)
-test(`#given a fresh terminal session and no operator host running, ${refuse === undefined ? "an ensure that starts one" : "an ensure that fails"} #when its first thread_create runs #then ${refuse === undefined ? "the thread is created on the started host" : "it answers host_unavailable with reason host_not_started and the ensure's exit"}`, async () => {
-  const h: GatewayHarness = createGatewayHarness()
-  cleanups.push(() => h.dispose())
-  const control = await engineCliControl(refuse)
-  const store = h.store()
-  const env = { HOME: h.agentDir, OMO_CODING_AGENT_DIR: h.agentDir, FAKE_ENGINE_CLI_CONTROL: control.path }
-  const latch: ThreadWakeLatch = {}
-  cleanups.push(async () => {
-    for (const running of latch.running?.values() ?? []) await running.stop()
-  })
-  const created = { sessionId: "route-new", durableSessionId: "dur-qa-peer", cwd: process.cwd(), name: "qa-peer" }
-  const operator = resolveThreadSocket(env)
-  let opened = false
-  const running = async <T>(value: T): Promise<T> => {
-    if (control.host() === undefined) throw new Error(`host_unavailable:${operator}`)
-    return value
-  }
-  const host: ThreadHost = {
-    ...unusedHost(),
-    socket: operator,
-    listSessions: async () => (opened ? [created] : []),
-    openSession: async () => {
-      const session = await running(created)
-      opened = true
-      return session
-    },
-    setSessionName: async () => await running(undefined),
-  }
-  const pi = new FakeExtensionAPI()
-  pi.cwd = process.cwd()
-  createThreadComponent({
-    host,
-    stateDirectory: join(h.agentDir, "state"),
-    agentDir: () => h.agentDir,
-    store,
-    callerSessionId: () => "dur-caller",
-    wake: {
-      env,
-      latch,
+  test(`#given a fresh terminal session and no operator host running, ${refuse === undefined ? "an ensure that starts one" : "an ensure that fails"} #when its first thread_create runs #then ${refuse === undefined ? "the thread is created on the started host" : "it answers host_unavailable with reason host_not_started and the ensure's exit"}`, async () => {
+    const h: GatewayHarness = createGatewayHarness()
+    cleanups.push(() => h.dispose())
+    const control = await engineCliControl(refuse)
+    const store = h.store()
+    const env = { HOME: h.agentDir, OMO_CODING_AGENT_DIR: h.agentDir, FAKE_ENGINE_CLI_CONTROL: control.path }
+    const latch: ThreadWakeLatch = {}
+    cleanups.push(async () => {
+      for (const running of latch.running?.values() ?? []) await running.stop()
+    })
+    const created = { sessionId: "route-new", durableSessionId: "dur-qa-peer", cwd: process.cwd(), name: "qa-peer" }
+    const operator = resolveThreadSocket(env)
+    let opened = false
+    const running = async <T>(value: T): Promise<T> => {
+      if (control.host() === undefined) throw new Error(`host_unavailable:${operator}`)
+      return value
+    }
+    const host: ThreadHost = {
+      ...unusedHost(),
+      socket: operator,
+      listSessions: async () => (opened ? [created] : []),
+      openSession: async () => {
+        const session = await running(created)
+        opened = true
+        return session
+      },
+      setSessionName: async () => await running(undefined),
+    }
+    const pi = new FakeExtensionAPI()
+    pi.cwd = process.cwd()
+    createThreadComponent({
+      host,
+      stateDirectory: join(h.agentDir, "state"),
+      agentDir: () => h.agentDir,
       store,
-      loadConfig: () => ({ config: {} }),
-      engineVersion: "2026.12.1",
-      minimumEngine: "2026.12.1",
-      engineLaunch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
-      launchSpecPath: "/plugin/daemon-launch-spec.json",
-      schedule: () => () => undefined,
-    },
-  }).register(
-    pi as never,
-    { logger: { info() {}, error() {}, warn() {} }, config: { getFlag: () => undefined } } as never,
-  )
-  await pi.dispatch("session_start", { type: "session_start" }, { mode: "tui", agentDir: h.agentDir })
-  expect(control.host()).toBeUndefined()
+      callerSessionId: () => "dur-caller",
+      wake: {
+        env,
+        latch,
+        store,
+        loadConfig: () => ({ config: {} }),
+        engineVersion: "2026.12.1",
+        minimumEngine: "2026.12.1",
+        engineLaunch: () => ({ command: process.execPath, prefixArgs: [FAKE_CLI] }),
+        launchSpecPath: "/plugin/daemon-launch-spec.json",
+        schedule: () => () => undefined,
+      },
+    }).register(
+      pi as never,
+      { logger: { info() {}, error() {}, warn() {} }, config: { getFlag: () => undefined } } as never,
+    )
+    await pi.dispatch("session_start", { type: "session_start" }, { mode: "tui", agentDir: h.agentDir })
+    expect(control.host()).toBeUndefined()
 
-  const tool = pi.tools.find((entry) => entry.name === "thread_create") as {
-    readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
-  }
-  const result = await tool.execute("call-create", { name: "qa-peer" }, undefined, undefined, {
-    sessionManager: { getSessionId: () => "dur-caller" },
+    const tool = pi.tools.find((entry) => entry.name === "thread_create") as {
+      readonly execute: (...args: unknown[]) => Promise<{ readonly details: { readonly result: unknown } }>
+    }
+    const result = await tool.execute("call-create", { name: "qa-peer" }, undefined, undefined, {
+      sessionManager: { getSessionId: () => "dur-caller" },
+    })
+
+    expect(result.details.result).toMatchObject(
+      refuse === undefined
+        ? { kind: "ok", thread: "dur-qa-peer" }
+        : {
+            kind: "error",
+            error: {
+              code: "host_unavailable",
+              details: { reason: "host_not_started", ensure: "ensure_failed", exit: "1" },
+            },
+          },
+    )
+    expect(JSON.stringify(result.details.result)).not.toContain(operator)
+    // A failed ensure is asked again by the create's own open; its first ask is the one this call answers with.
+    expect(control.calls.slice(0, 1).map((call) => call.argv)).toEqual([
+      [
+        "host",
+        "ensure",
+        "--launch-spec",
+        "/plugin/daemon-launch-spec.json",
+        "--socket",
+        operator,
+        "--policy",
+        "never",
+        "--json",
+      ],
+    ])
   })
-
-  expect(result.details.result).toMatchObject(
-    refuse === undefined
-      ? { kind: "ok", thread: "dur-qa-peer" }
-      : {
-          kind: "error",
-          error: { code: "host_unavailable", details: { reason: "host_not_started", ensure: "ensure_failed", exit: "1" } },
-        },
-  )
-  expect(JSON.stringify(result.details.result)).not.toContain(operator)
-  // A failed ensure is asked again by the create's own open; its first ask is the one this call answers with.
-  expect(control.calls.slice(0, 1).map((call) => call.argv)).toEqual([
-    [
-      "host",
-      "ensure",
-      "--launch-spec",
-      "/plugin/daemon-launch-spec.json",
-      "--socket",
-      operator,
-      "--policy",
-      "never",
-      "--json",
-    ],
-  ])
-})

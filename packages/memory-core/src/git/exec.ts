@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "../fs/resilient"
 import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
-import { memoryGitEnvironment } from "./exec-environment"
+import { memoryGitEnvironment, withMemoryHooksPath } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
 import { resolveHooksDir } from "./git-dir"
 import { recordGitTimeout } from "./timeout-diagnostics"
@@ -253,13 +253,15 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
 
   return {
     async run(callerArgv, options) {
-      // A global core.hooksPath silently redirects hook lookup away from the hooks
-      // memory installs, so every commit through this boundary would skip its own
-      // pre-commit, commit-msg and post-commit hooks (#12367). Pin the memory hooks
-      // directory next to NO_FSMONITOR; the value is inert for commands that run no hooks.
-      const argv = [...NO_FSMONITOR, "-c", `core.hooksPath=${resolveHooksDir(options.cwd)}`, ...callerArgv]
+      const argv = [...NO_FSMONITOR, ...callerArgv]
       // Never the caller's raw environment: an inherited GIT_CONFIG_* or GIT_DIR would redirect this git (#12354).
-      const filtered = memoryGitEnvironment(options.env ?? process.env, platform)
+      // A global core.hooksPath silently redirects hook lookup away from the hooks memory installs, so every commit
+      // through this boundary would skip its own pre-commit, commit-msg and post-commit hooks (#12367): pin the memory
+      // hooks directory, in the environment rather than argv (#15981); it is inert for commands that run no hooks.
+      const filtered = withMemoryHooksPath(
+        memoryGitEnvironment(options.env ?? process.env, platform),
+        resolveHooksDir(options.cwd),
+      )
       const environment =
         options.indexFile === undefined ? filtered : { ...filtered, GIT_INDEX_FILE: options.indexFile }
       // On Windows git is started by an absolute path from PATH only, never looked up in the memory repository (#12146).

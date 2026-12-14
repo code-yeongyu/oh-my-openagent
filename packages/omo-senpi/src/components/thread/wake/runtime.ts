@@ -21,7 +21,7 @@ import { createGatewayStore, type GatewayStore } from "../gateway/store"
 import { resolveThreadSocket } from "../live-surface-paths"
 import { createCarrier, type CarrierEvaluation, type CarrierWakeOutcome } from "./carrier"
 import { connectCarrierHost, type CarrierHostConnection } from "./carrier-connection"
-import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
 import { connectDeliveryServicePort } from "../consumer/device-service-port"
 import { startDeliveryConsumer, type ServingConsumer } from "./consumer-start"
 import { engineDropsRetainedRecord } from "./engine-minimum"
@@ -351,7 +351,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
           options.deliveries ??
           (() =>
             connectDeliveryServicePort({
-              version: createOmoNativeProductConfig().packageVersion,
+              version: OMO_SENPI_VERSION,
               ...(options.deviceServiceStateDir === undefined ? {} : { stateDir: options.deviceServiceStateDir }),
               log: reportConsumerFailure,
               onUnavailable: armConsumerRetry,

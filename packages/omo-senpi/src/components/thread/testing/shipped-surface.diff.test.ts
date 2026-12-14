@@ -1,3 +1,6 @@
+import { fixtureProblems } from "../../../../../../script/sdk-parity/fixture-transitions/verify"
+import transitions from "../../../../../../script/sdk-parity/fixture-transitions/declared.json"
+import original from "../../../../../../script/sdk-parity/fixture-transitions/merge-base.json"
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
@@ -28,6 +31,13 @@ type DevAhead = { readonly commit: string; readonly why: string; readonly cells:
  */
 const DEV_AHEAD: readonly DevAhead[] = []
 
+const SAFE_RENAMES = ["sdk rename | here live", "sdk rename | another live here"]
+/** Cells whose answer changes on purpose; each is declared with its exact before and after (fixture-transitions). */
+const DECLARED_ANSWERS = transitions
+  .filter((row) => row.inventory === "legacy" && !SAFE_RENAMES.includes(row.id))
+  .map((row) => row.id)
+const observed: Record<string, unknown> = {}
+
 const capture = process.env["SHIPPED_SURFACE_CAPTURE"]
 const captured: Record<string, unknown> = {}
 const devAhead = new Set(DEV_AHEAD.flatMap((entry) => entry.cells))
@@ -44,6 +54,13 @@ afterAll(() => {
 describe("the shipped thread surface against dev", () => {
   const dev = capture === undefined ? (JSON.parse(readFileSync(DEV_CAPTURE, "utf8")) as Record<string, unknown>) : {}
 
+  afterAll(() => {
+    if (capture !== undefined) return
+    const before = { ...dev }
+    for (const [key, effects] of Object.entries(original.legacy)) before[key] = { result: dev[key], ...effects }
+    expect(fixtureProblems("legacy", before, observed, transitions)).toEqual([])
+  })
+
   test("#given the cells and the dev capture #then they name the same cells, and every dev-ahead cell is one of them", () => {
     if (capture !== undefined) return
     const keys = CELLS.map((cell) => cell.key)
@@ -51,9 +68,11 @@ describe("the shipped thread surface against dev", () => {
     expect([...devAhead].filter((key) => !keys.includes(key))).toEqual([])
     // The compared surface is pinned (review of 5774980bda, LOW 1 and 2): a cell dropped from both CELLS and the capture,
     // or a regression silenced by listing its cells as dev-ahead, changes a number here. Since the recapture at dev
-    // 43cf107a0c no cell is dev-ahead: every cell answers here what dev answers.
+    // 43cf107a0c no cell is dev-ahead. The two intentional rename changes are checked independently of that list.
     expect(keys.length).toBe(160)
     expect(devAhead.size).toBe(0)
+    expect(keys.filter((key) => SAFE_RENAMES.includes(key))).toEqual(SAFE_RENAMES)
+    expect(keys.filter((key) => !SAFE_RENAMES.includes(key))).toHaveLength(158)
     expect([...devAhead].filter((key) => !key.startsWith("sdk send"))).toEqual([])
   })
 
@@ -69,13 +88,19 @@ describe("the shipped thread surface against dev", () => {
   test.each(CELLS.map((cell) => [cell.key, cell] as const))(
     "#given the cell %s #when it runs at this head #then it answers what dev answers, or differs where dev moved ahead",
     async (key, cell) => {
-      const answer = normalize(await runCell(cell), process.cwd())
+      let effects: { attempts: number; sent: readonly unknown[] } | undefined
+      const answer = normalize(
+        await runCell(cell, (e) => {
+          effects = e
+        }),
+        process.cwd(),
+      )
       if (capture !== undefined) {
         captured[key] = answer
         return
       }
-      if (devAhead.has(key)) expect(answer).not.toEqual(dev[key])
-      else expect(answer).toEqual(dev[key])
+      observed[key] = SAFE_RENAMES.includes(key) ? { result: answer, ...effects } : answer
+      if (!SAFE_RENAMES.includes(key) && !DECLARED_ANSWERS.includes(key)) expect(answer).toEqual(dev[key])
     },
   )
 

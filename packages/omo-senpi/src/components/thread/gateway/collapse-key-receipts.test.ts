@@ -18,13 +18,13 @@ afterEach(async () => {
 async function send(
   sender: HarnessSession,
   text: string,
-  options: { readonly collapse_key: string; readonly idempotency_key?: string },
+  options: { readonly collapse_key: string; readonly idempotency_key?: string; readonly mode?: "auto" },
 ): Promise<GatewayDeliveryResult> {
   return await sender.engine.deliver({
     sender: { kind: "session", durable_id: sender.id },
     target: "lead",
     text,
-    mode: "follow_up",
+    mode: options.mode ?? "follow_up",
     collapse_key: options.collapse_key,
     ...(options.idempotency_key === undefined ? {} : { idempotency_key: options.idempotency_key }),
   })
@@ -55,13 +55,14 @@ describe("collapse key and the store's invariants", () => {
     const sender = h.session("notifier")
     lead.runtime.beginUserTurn()
 
-    const first = await send(sender, "for 3 min", { collapse_key: "alert", idempotency_key: "k-1" })
+    // Steered into the running turn, so the session takes the row; a follow-up would wait for its own turn (#15871).
+    const first = await send(sender, "for 3 min", { collapse_key: "alert", idempotency_key: "k-1", mode: "auto" })
     await h.quiesce()
-    const absorbed = await send(sender, "for 6 min", { collapse_key: "alert", idempotency_key: "k-2" })
+    const absorbed = await send(sender, "for 6 min", { collapse_key: "alert", idempotency_key: "k-2", mode: "auto" })
     lead.runtime.endTurn()
     await h.quiesce()
 
-    const retried = await send(sender, "for 6 min", { collapse_key: "alert", idempotency_key: "k-2" })
+    const retried = await send(sender, "for 6 min", { collapse_key: "alert", idempotency_key: "k-2", mode: "auto" })
 
     if (first.kind !== "ok" || absorbed.kind !== "ok") throw new Error("send refused")
     expect(absorbed.delivery_id).toBe(first.delivery_id)

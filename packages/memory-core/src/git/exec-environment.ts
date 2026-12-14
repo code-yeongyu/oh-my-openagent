@@ -149,3 +149,19 @@ export function memoryGitEnvironment(
   if (entries.length > 0) kept[CONFIG_PARAMETERS] = entries.map((entry) => entry.source).join(" ")
   return kept
 }
+
+/**
+ * A memoryGitEnvironment result with core.hooksPath pinned to the memory hooks directory as its last injected pair.
+ * Injected config outranks every config file, and the filter already removed every inherited hooksPath and include
+ * entry that could compete, so this pin cannot be dropped or overridden. It travels in the environment, not argv,
+ * because it is a path: a batch-wrapper git on Windows refuses any argument holding % & ^ | < > (#15981).
+ */
+export function withMemoryHooksPath(filtered: NodeJS.ProcessEnv, hooksDir: string): NodeJS.ProcessEnv {
+  const index = Number(filtered[CONFIG_COUNT] ?? "0")
+  return {
+    ...filtered,
+    [CONFIG_COUNT]: String(index + 1),
+    [`GIT_CONFIG_KEY_${index}`]: "core.hooksPath",
+    [`GIT_CONFIG_VALUE_${index}`]: hooksDir,
+  }
+}

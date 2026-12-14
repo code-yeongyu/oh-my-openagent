@@ -57,6 +57,7 @@ export const labelOps = (gh: GitHub) => ({
         readonly url: string;
       }[] = [];
       let after: string | null = null;
+      let hasNextPage = false;
       do {
         const data = await gh.graphql(LIST, {
           owner: r.owner,
@@ -78,12 +79,13 @@ export const labelOps = (gh: GitHub) => ({
             url: str(l, "url"),
           })),
         );
+        hasNextPage = bool(page, "pageInfo", "hasNextPage");
         after =
-          at(page, "pageInfo", "hasNextPage") === true
+          hasNextPage
             ? optStr(page, "pageInfo", "endCursor")
             : null;
       } while (after !== null && items.length < max);
-      return { repo: r.full, items };
+      return { repo: r.full, items: items.slice(0, max), truncated: hasNextPage || items.length > max };
     },
   }),
   view: op({

@@ -8,7 +8,7 @@ import { parse } from "jsonc-parser"
 import { runMigrations, type MigrationBoundary } from "../../../../omo-config-core/src/index.ts"
 import { createLegacyConfigMigrationPlans } from "../../../../omo-opencode/src/config-migration/index.ts"
 
-import { getCodexOmoConfig, runCodexStartupMigration } from "../src/config-loader.ts"
+import { getCodexOmoConfig, isCodexTelemetryConfigEnabled, runCodexStartupMigration } from "../src/config-loader.ts"
 
 const temporaryDirectories: string[] = []
 
@@ -71,6 +71,31 @@ afterEach(() => {
   }
 })
 
+// The plugin components' telemetry gate honours the one persisted off-switch (#15899).
+describe("isCodexTelemetryConfigEnabled", () => {
+  it.each([
+    ["only the root switch off", { telemetry: { enabled: false } }, {}, false],
+    [
+      "the root switch off and the selected profile on",
+      { telemetry: { enabled: false }, profiles: { work: { telemetry: { enabled: true } } } },
+      { OMO_PROFILE: "work" },
+      false,
+    ],
+    [
+      "the root switch off and [codex] on",
+      { telemetry: { enabled: false }, "[codex]": { telemetry: { enabled: true } } },
+      {},
+      false,
+    ],
+    ["no switch", {}, {}, true],
+  ])("#given %s #when the gate is read #then enabled is %p", (_name, config, extraEnv, expected) => {
+    const homeDir = createTemporaryDirectory("omo-codex-switch-")
+    writeOmoConfig(homeDir, JSON.stringify(config))
+
+    expect(isCodexTelemetryConfigEnabled({ HOME: homeDir, ...extraEnv })).toBe(expected)
+  })
+})
+
 describe("getCodexOmoConfig", () => {
   it("#given base and codex SOT blocks #when loading config #then returns the codex-merged effective config", () => {
     // given
@@ -119,10 +144,10 @@ describe("getCodexOmoConfig", () => {
     // when
     const result = getCodexOmoConfig({ cwd, homeDir, env: {} })
 
-    // then
-    expect(result.telemetry).toBeUndefined()
+    // then: the invalid [codex] value is dropped; the root switch codex now honours (#15899) stays
+    expect(result.telemetry).toEqual({ enabled: true })
     expect(result.warnings).toContain(
-      `Invalid omo config at ${join(homeDir, ".omo", "omo.jsonc")}: [codex].telemetry.enabled`,
+      `Ignored invalid value in ${join(homeDir, ".omo", "omo.jsonc")}: [codex].telemetry.enabled: Invalid input: expected boolean, received string`,
     )
   })
 

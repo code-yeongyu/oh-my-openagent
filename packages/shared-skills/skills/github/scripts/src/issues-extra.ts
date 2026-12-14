@@ -121,7 +121,7 @@ export const issueExtraOps = (gh: GitHub) => ({
     run: async ({ repo, limit }) => {
       const r = await gh.repo(repo);
       const scope = `repo:${r.full} is:issue is:open`;
-      const { user, hits } = await statusSearch(gh, {
+      const { user, hits, truncated } = await statusSearch(gh, {
         groups: {
           assigned: `${scope} assignee:@me`,
           mentioned: `${scope} mentions:@me`,
@@ -131,7 +131,7 @@ export const issueExtraOps = (gh: GitHub) => ({
           "... on Issue{number title url state updatedAt author{login} labels(first:20){nodes{name}}}",
         limit: limit ?? 30,
       });
-      return { repo: r.full, user, items: byNumber(hits, statusIssue) };
+      return { repo: r.full, user, items: byNumber(hits, statusIssue), truncated };
     },
   }),
 });

@@ -160,11 +160,24 @@ const storedDevices = (file: string): string[] =>
     }
   })
 
+// The desktop note follows the host's /Applications/OmO.app (account-store.ts), outside this sandbox's HOME, so it
+// differs by machine; account-store.test.ts owns that branch through its injected port, and the goldens pin the rest.
+const HOST_DESKTOP_NOTE = /^omo: the OmO desktop app on this Mac .*\n?/m
+
+// A path inside JSON output carries escaped separators (`C:\\Users\\...` on Windows), so the home is replaced in that
+// form too, and the escaped separators collapse to one before the rest do (#15784).
+const jsonEscaped = (path: string): string => JSON.stringify(path).slice(1, -1)
+
 function normalize(text: string, api: string, home: string): string {
+  const real = realpathSync(home)
   return text
+    .replace(HOST_DESKTOP_NOTE, "")
     .replaceAll(api, "<api>")
-    .replaceAll(realpathSync(home), "<home>")
+    .replaceAll(jsonEscaped(real), "<home>")
+    .replaceAll(jsonEscaped(home), "<home>")
+    .replaceAll(real, "<home>")
     .replaceAll(home, "<home>")
+    .replaceAll("\\\\", "/")
     .replaceAll("\\", "/")
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "<time>")
     .replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>")

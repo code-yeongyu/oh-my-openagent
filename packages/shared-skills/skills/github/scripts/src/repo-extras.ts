@@ -47,7 +47,7 @@ export const repoExtraOps = (gh: GitHub) => ({
       run: async ({ repo }) => {
         const r = await gh.repo(repo);
         const body = await gh.rest("GET", `repos/${r.full}/autolinks`);
-        return { repo: r.full, items: arr(body, "autolinks").map(autolink) };
+        return { repo: r.full, items: arr(body, "autolinks").map(autolink), truncated: false };
       },
     }),
     view: op({
@@ -111,12 +111,9 @@ export const repoExtraOps = (gh: GitHub) => ({
       annotations: reads,
       run: async ({ repo, limit }) => {
         const r = await gh.repo(repo);
-        return {
-          repo: r.full,
-          items: (await gh.list(`repos/${r.full}/keys`, limit ?? 100)).map(
-            deployKey,
-          ),
-        };
+        const max = limit ?? 100;
+        const raw = await gh.list(`repos/${r.full}/keys`, max + 1);
+        return { repo: r.full, items: raw.slice(0, max).map(deployKey), truncated: raw.length > max };
       },
     }),
     add: op({
@@ -165,6 +162,7 @@ export const repoExtraOps = (gh: GitHub) => ({
           await gh.rest("GET", "gitignore/templates"),
           "templates",
         ),
+        truncated: false,
       }),
     }),
     view: op({
@@ -188,9 +186,11 @@ export const repoExtraOps = (gh: GitHub) => ({
         "Commonly used licenses with their keys and SPDX ids. Replaces `gh repo license list`.",
       input: s.object({}),
       annotations: reads,
-      run: async () => ({
-        items: arr(await gh.rest("GET", "licenses"), "licenses").map(license),
-      }),
+      run: async () => {
+        const max = 30;
+        const raw = await gh.list("licenses", max + 1);
+        return { items: raw.slice(0, max).map(license), truncated: raw.length > max };
+      },
     }),
     view: op({
       description:

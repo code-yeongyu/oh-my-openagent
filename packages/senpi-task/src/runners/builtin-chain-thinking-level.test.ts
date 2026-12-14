@@ -146,7 +146,8 @@ describe("builtin category chains run at a thinking level the model accepts (#93
     {
       machine: ["zai"],
       category: "unspecified-low",
-      model: "zai/glm-5.3",
+      // The GLM rung follows its family to the newest GA member the real catalog serves (#16240).
+      model: "zai/glm-5.4",
       effort: "high",
       why: "its GLM rung's level (#10306)",
     },

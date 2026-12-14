@@ -3,7 +3,7 @@ import { userInfo } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 
-import { integerOption, parseArgs, stateOption, THREAD_EXIT, THREAD_STATES } from "./thread-args.js"
+import { integerOption, parseArgs, stateOption, THREAD_EXIT, validateThreadArgs } from "./thread-args.js"
 import { escapeForDisplay } from "./display-escape.js"
 import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
@@ -53,7 +53,7 @@ const COMMANDS = {
     },
   },
   send: {
-    values: ["--mode", "--expected-turn", "--idempotency-key", "--collapse-key"],
+    values: ["--delivery", "--mode", "--expected-turn", "--idempotency-key", "--collapse-key"],
     booleans: [],
     arity: [2, 2],
     call: (sdk, p, o, scope) =>
@@ -61,7 +61,7 @@ const COMMANDS = {
         ...scope,
         thread: p[0],
         text: p[1],
-        mode: o["--mode"],
+        mode: o["--delivery"] ?? o["--mode"],
         expected_turn_id: integerOption(o, "--expected-turn"),
         idempotency_key: o["--idempotency-key"],
         collapse_key: o["--collapse-key"],
@@ -97,26 +97,6 @@ const COMMANDS = {
         idempotency_key: o["--idempotency-key"],
       }),
   },
-}
-
-const INTEGER_FLAGS = ["--expected-turn", "--limit", "--max-bytes"]
-const CHOICE_FLAGS = { "--mode": ["auto", "steer", "follow_up"] }
-
-function validate(name, parsed) {
-  const [min, max] = COMMANDS[name].arity
-  const count = parsed.positionals.length
-  if (count < min || count > max) return `expects ${min === max ? min : `${min}-${max}`} argument(s), got ${count}`
-  for (const flag of INTEGER_FLAGS)
-    if (Number.isNaN(integerOption(parsed.options, flag) ?? 0)) return `${flag} must be a non-negative integer`
-  const unknownState = (stateOption(parsed.options) ?? []).find((state) => !THREAD_STATES.includes(state))
-  if (unknownState !== undefined) return `--state must be one of ${THREAD_STATES.join(", ")}, got '${unknownState}'`
-  for (const [flag, choices] of Object.entries(CHOICE_FLAGS)) {
-    const value = parsed.options[flag]
-    if (value !== undefined && !choices.includes(value))
-      return `${flag} must be one of ${choices.join(", ")}, got '${value}'`
-  }
-  if (name === "send" && parsed.positionals[1].trim() === "") return "<text> is empty"
-  return undefined
 }
 
 /** With `--json`, a failure the CLI answers itself is printed in the SDK's error shape, so stdout is always one JSON value. */
@@ -274,7 +254,7 @@ export async function runThreadCommand(args, options) {
     values: command.values,
     repeatable: command.repeatable ?? [],
   })
-  const problem = parsed.error ?? validate(name, parsed)
+  const problem = parsed.error ?? validateThreadArgs(name, command, parsed)
   if (problem !== undefined) {
     refuse(
       options,

@@ -25,12 +25,10 @@ const listCaches = async (
   limit: number,
   query: Readonly<Record<string, string | undefined>>,
 ) =>
-  (
-    await gh.list(`repos/${full}/actions/caches`, limit, {
-      query,
-      key: "actions_caches",
-    })
-  ).map(cache);
+  gh.list(`repos/${full}/actions/caches`, limit, {
+    query,
+    key: "actions_caches",
+  });
 
 export const cacheOps = (gh: GitHub) => ({
   list: op({
@@ -49,14 +47,17 @@ export const cacheOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ repo, key, ref, sort, order, limit }) => {
       const r = await gh.repo(repo);
+      const max = limit ?? 30;
+      const raw = await listCaches(gh, r.full, max + 1, {
+        key,
+        ref,
+        sort,
+        direction: order,
+      });
       return {
         repo: r.full,
-        items: await listCaches(gh, r.full, limit ?? 30, {
-          key,
-          ref,
-          sort,
-          direction: order,
-        }),
+        items: raw.slice(0, max).map(cache),
+        truncated: raw.length > max,
       };
     },
   }),
@@ -95,7 +96,7 @@ export const cacheOps = (gh: GitHub) => ({
           num(c, "id"),
         );
       } else {
-        ids = (await listCaches(gh, r.full, 100_000, { ref })).map((c) => c.id);
+        ids = (await listCaches(gh, r.full, 100_000, { ref })).map((c) => num(c, "id"));
         for (const each of ids)
           await gh.rest("DELETE", `repos/${r.full}/actions/caches/${each}`);
       }

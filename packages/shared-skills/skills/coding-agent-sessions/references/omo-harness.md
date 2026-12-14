@@ -1,8 +1,8 @@
 # omo-harness Threads
 
-Source id `omo-harness` (alias `harness`): every thread the omo-harness skill started, whatever ran it: `agy`, `agy-acp`, `claude` (Agent SDK, print, terminal), `codex` (app-server, app-server-own, exec, terminal), `omp`, `omo`, `omo-compatible`.
+Source id `omo-harness` (aliases `harness`, `fap-drivers`): every thread the fap-drivers skill (formerly omo-harness) started, whatever ran it: `agy`, `agy-acp`, `claude` (Agent SDK, print, terminal), `codex` (app-server, app-server-own, exec, terminal), `omp`, `omo`, `omo-compatible`.
 
-Store: `$OMO_HARNESS_STATE`, else `~/.local/state/omo-harness`; the older `~/.local/state/omo-agy` is read too. Each thread is a folder:
+Store: `$FAP_DRIVERS_STATE`, `$OMO_HARNESS_STATE`, `~/.local/state/fap-drivers`, `~/.local/state/omo-harness` and the older `~/.local/state/omo-agy`, all read. A folder reached twice (the old path left as a symlink to `fap-drivers`, or a variable naming a default) is scanned once, and a thread is one row. Each thread is a folder:
 
 ```
 threads/<thread id>/

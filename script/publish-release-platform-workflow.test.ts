@@ -3,20 +3,13 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-  mkdirSync,
-  unlinkSync,
-} from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { load } from "js-yaml"
 import { z } from "zod"
+import { removeTreeSync } from "../test-support/remove-tree"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 import {
   DESKTOP_ENGINE_RELEASE_HOSTS,
@@ -240,7 +233,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         expect(result.status, result.stderr).toBe(0)
         expect(readFileSync(join(root, source), "utf8")).toBe("x64 cross-target binary")
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }
     },
     SUBPROCESS_TEST_TIMEOUT_MS,
@@ -298,13 +291,13 @@ describe("release binary asset lane in the platform publish workflow", () => {
         expect(complete.status, complete.stderr).toBe(0)
         expect(readFileSync(output, "utf8")).toContain("binary_exists=true")
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }
     },
     SUBPROCESS_TEST_TIMEOUT_MS,
   )
 
-  test(
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
     "verifies precisely twelve launchers, the keychain helper, the capability file and six engines on reruns without publishing",
     () => {
       // Given a synthetic release with canonical names and independently computed hashes.
@@ -382,7 +375,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         const missing = execute()
         expect(missing.status).not.toBe(0)
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
       }
     },
     SUBPROCESS_TEST_TIMEOUT_MS,

@@ -28,9 +28,7 @@ export function waitingSinceLastProbe(
   now: number,
   maxAgeMs: number,
 ): boolean {
-  return (
-    wait?.wait === "waiting" && now - wait.written_at < maxAgeMs && wait.file_size === sessionFileSize(sessionPath)
-  )
+  return wait?.wait === "waiting" && now - wait.written_at < maxAgeMs && wait.file_size === sessionFileSize(sessionPath)
 }
 
 export function heldSinceLastProbe(wait: SessionWaitState | null, sessionPath: string): boolean {

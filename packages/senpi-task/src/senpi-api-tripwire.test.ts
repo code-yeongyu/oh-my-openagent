@@ -108,6 +108,7 @@ describe("pinned Senpi API surface", () => {
     })
 
     // when
+    let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined
     try {
       const result = await createAgentSession({
         agentDir,
@@ -121,11 +122,16 @@ describe("pinned Senpi API surface", () => {
         favoriteModels: [],
       })
 
+      session = result.session
+
       // then
       expect(existsSync(markerInvokedPath)).toBe(false)
       expect(result.extensionsResult.extensions).toHaveLength(0)
       expect(result.extensionsResult.errors).toEqual([])
     } finally {
+      // The fallback logger's cleanup settles only after dispose(); the agent dir goes once it has (#13122).
+      session?.dispose()
+      await session?.whenToolChildClosed()
       rmSync(rootDir, { recursive: true, force: true })
     }
   })

@@ -83,7 +83,7 @@ const startedMs = (c: Check) =>
   c.startedAt === null ? Number.POSITIVE_INFINITY : Date.parse(c.startedAt);
 
 /** Keep the newest row per check key, in first-seen order. On a tie the later row wins. */
-export const newestRuns = (rows: readonly Check[]): Check[] => {
+const newestRuns = (rows: readonly Check[]): Check[] => {
   const newest = new Map<string, Check>();
   for (const row of rows) {
     const seen = newest.get(row.key);

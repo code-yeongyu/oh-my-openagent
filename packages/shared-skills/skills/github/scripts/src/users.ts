@@ -2,7 +2,8 @@
 import { op, s } from "../vendor/surface/index.ts";
 import { enc, limitField, reads, repoField, writes } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { arr, at, num, optNum, optStr, str } from "./read.ts";
+import { optNum, optStr, str } from "./read.ts";
+import { searchPage } from "./search-page.ts";
 
 export const userSearchOp = (gh: GitHub) =>
   op({
@@ -11,9 +12,9 @@ export const userSearchOp = (gh: GitHub) =>
     input: s.object({ query: s.string(), limit: limitField(30) }),
     annotations: reads,
     run: async ({ query, limit }) => {
-      const page = await gh.rest("GET", "search/users", { query: { q: query, per_page: Math.min(limit ?? 30, 100) } });
-      const items = arr(at(page, "items"), "items").map((u) => ({ login: str(u, "login"), type: str(u, "type"), url: str(u, "html_url") }));
-      return { total: num(page, "total_count"), items, truncated: num(page, "total_count") > items.length };
+      const { raw, total, truncated } = await searchPage(gh, "search/users", limit ?? 30, { q: query });
+      const items = raw.map((u) => ({ login: str(u, "login"), type: str(u, "type"), url: str(u, "html_url") }));
+      return { total, items, truncated };
     },
   });
 

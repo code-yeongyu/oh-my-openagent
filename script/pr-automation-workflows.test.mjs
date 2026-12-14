@@ -75,6 +75,16 @@ test("CLA signing and administrator rechecks remain reachable", () => {
   expect(w.jobs.cla.steps.some((step) => step.name === "Report CLA result on the current PR head")).toBe(true)
 })
 
+// Security contract (#16404): the signing action can only match logins, so its list names exactly one login per
+// exempt account id and no pattern; a wildcard once exempted any `bot*` or `*[bot]` login from its comment.
+test("the CLA signing action names one exact login per exempt account, no patterns", async () => {
+  const { CLA_ALLOWLIST_IDS } = await import("./cla-signatures.mjs")
+  const action = workflow("cla").jobs.cla.steps.find((step) => step.uses?.startsWith("contributor-assistant/"))
+  const logins = action.with.allowlist.split(",")
+  expect(logins.filter((login) => login.includes("*"))).toEqual([])
+  expect(new Set(logins).size).toBe(CLA_ALLOWLIST_IDS.size)
+})
+
 test("a cancelled or skipped signal never disappears silently", () => {
   const notice = workflow("pr-automation").jobs["notice-skipped-signal"]
   expect(notice.if).toContain("github.event_name == 'workflow_run'")
@@ -109,7 +119,7 @@ test.each([
   for (const id of PARTS) expect(steps.find((step) => step.id === id)["continue-on-error"]).toBe(true)
 })
 
-test.each([
+test.skipIf(process.platform === "win32").each([
   [["success", "success", "success"], 0],
   [["failure", "success", "success"], 1],
   [["success", "failure", "skipped"], 1],

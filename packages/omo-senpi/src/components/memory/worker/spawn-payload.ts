@@ -153,7 +153,9 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   // that a model only an extension-registered provider serves keeps extensions (#9175; the
   // SENPI_MEMORY_REFLECTION sentinel still disables memory inside the child);
   // --session-dir isolates JSONL storage; --model/--thinking select the category result; @file
-  // loads the mechanics prompt as the initial non-interactive message.
+  // loads the mechanics prompt as the initial non-interactive message. --no-model-fallback pins that
+  // model (a named --model alone may still fall back, senpi#8416): the runner walks the category's
+  // candidates itself across attempts and records each attempt's model (#13243).
   const args = [
     "-p",
     "--system-prompt",
@@ -164,6 +166,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     "--no-skills",
     "--no-prompt-templates",
     "--no-context-files",
+    "--no-model-fallback",
     "--session-dir",
     sessionDir,
     "--model",
@@ -222,6 +225,7 @@ export async function prepareReflectionForkSpawn(input: PrepareReflectionSpawnIn
     "-p",
     "--fork",
     parentSessionFile,
+    "--no-model-fallback",
     "--session-dir",
     base.paths.sessionDir,
     "--model",

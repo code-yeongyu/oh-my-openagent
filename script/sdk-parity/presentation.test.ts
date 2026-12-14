@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test"
 
 import { candidateDigest, gateReport, renderReport } from "./gate"
 import { HEAD, input } from "./gate-fixture"
-import type { PresentationRow } from "./presentation"
+import { type PresentationRow, presentationProblems, routeVerbs } from "./presentation"
 import { AFTER, base, BEFORE, type Edit, IDS, onStreams, ROW, run, train12 } from "./presentation-fixture"
 import type { Outcome } from "./scenario-run"
+import { SCENARIOS } from "./scenarios"
 
 // Security contract of the changed-capability gate (design 7.4): a presentation-only pass is the one way an outcome
 // difference under an unresolved capability merges without its SDK call, so each refusal below has its own control.
@@ -167,5 +168,47 @@ describe("presentation attribution: the row and the goldens", () => {
       "script/sdk-parity/presentation.json: the row for remote send names scenario s1, which declares no usage block",
       "threads.send: scenario s1 answers differently on the merge base and the head; this pull request changes what it does without the SDK call threads.send",
     ])
+  })
+})
+
+// #16192: a row resolved in this pull request under a verb of its own (`remote topic send`) adds that verb's usage
+// entries, named by the entry's first word; any other inserted verb stays foreign.
+describe("presentation attribution: a new row's parent verb", () => {
+  const TOPIC = "  topic send <device> <topic> <json|->     send a JSON message to an application topic on a device"
+  const help = SCENARIOS.find((scenario) => scenario.id === "native-remote-help")
+  // Inserted at an entry boundary, before `send`, as the real usage block inserts `topic` before `bootstrap`.
+  const inserted = (line: string) => onStreams((stream) => stream.replace(`${BEFORE}\n`, `${line}\n${BEFORE}\n`))
+  const outcome = (edit: Edit) => edit(base["native-remote-help"] ?? {})
+
+  test("#given a three-word route #then it introduces its route and its two-word parent verb", () => {
+    expect(routeVerbs(["remote", "topic", "send"])).toEqual(["remote topic send", "remote topic"])
+    expect(routeVerbs(["remote", "status"])).toEqual(["remote status"])
+  })
+
+  test("#given a topic entry inserted by a row resolved here #then the scenario passes as presentation-only", () => {
+    if (help === undefined) throw new Error("native-remote-help is not in the scenario table")
+    const after = outcome(inserted(TOPIC))
+    const goldens = { base, head: { ...base, "native-remote-help": after } }
+    const newVerbs = new Set(routeVerbs(["remote", "topic", "send"]))
+    expect(
+      presentationProblems(help, base["native-remote-help"] ?? {}, after, [], goldens, new Set(), newVerbs),
+    ).toEqual([])
+  })
+
+  test("#given an unrelated two-word verb inserted beside it #then it is still refused as foreign (negative control)", () => {
+    if (help === undefined) throw new Error("native-remote-help is not in the scenario table")
+    const after = outcome(inserted("  teleport <session>                      move a session"))
+    const goldens = { base, head: { ...base, "native-remote-help": after } }
+    const newVerbs = new Set(routeVerbs(["remote", "topic", "send"]))
+    const problems = presentationProblems(
+      help,
+      base["native-remote-help"] ?? {},
+      after,
+      [],
+      goldens,
+      new Set(),
+      newVerbs,
+    )
+    expect(problems).toEqual(["no row of script/sdk-parity/presentation.json names scenario native-remote-help"])
   })
 })

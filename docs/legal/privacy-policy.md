@@ -94,22 +94,24 @@ We do not sell the data, use it for advertising, build person profiles, or make 
 
 You are not required to provide any of this data, by law or by contract. Turning telemetry off changes nothing about how OmO works. Turning it off is how you object to this processing (GDPR Article 21) and refuse the overseas transfer in section 5 (PIPA Article 28-8); you do not need to give a reason.
 
+**One switch turns telemetry off in every product.** Run `omo telemetry off`, or put this in `~/.omo/omo.jsonc` yourself:
+
+```jsonc
+{
+  "telemetry": { "enabled": false }
+}
+```
+
+Every OmO product reads this file, including an app opened from the operating system's launcher: OmO Native (the CLI, and the engines OmO Desktop runs), OmO Desktop itself, the OpenCode plugin and the Codex adapter. Only this key at the top level of that file counts, and nothing else turns telemetry back on while it is `false`: not a project's `.omo/omo.jsonc`, not a profile, and not a yes given to the CLI question or the Desktop notice. `omo telemetry on` sets it back to `true`, and `omo telemetry status` shows it.
+
 **OmO Native and OmO Desktop ask first.**
 
 - **OmO Native (the CLI)** asks once, the first time you start it in an interactive terminal session: the question names both destinations in section 5 and the switches below, and links this policy. Your answer is recorded on your computer in `~/.omo/agent/omo-senpi/omo-native/consent-answer`, applies to every OmO Native run on that computer, and the question is not asked again. Until **yes** is recorded, OmO Native sends nothing. Runs that cannot show the question never ask it and never record an answer, so before you have answered in a terminal they send nothing either: headless and print runs (`-p`, `--mode json`), RPC sessions (`--mode rpc`, which is how other programs and task children run OmO) and hosted engines. CI and test runs send nothing whatever the answer. To change your answer, use a switch below, or delete the `consent-answer` file to be asked again at the next interactive start.
 - **OmO Desktop** asks in its own telemetry notice when it first starts, and sends nothing before you have answered it. The Desktop notice and the CLI question are separate decisions: answering one does not answer the other. To change the Desktop answer later, use the telemetry setting in Desktop's General settings or a switch below.
 
-Answering yes is not the only control. Any one of the environment variables below turns everything off in every product, including crash reports, for every OmO process that inherits it (an app started from the operating system's launcher may not inherit your shell profile). The other switches apply to the product named:
+The switches below are narrower. Any one of the environment variables turns everything off in every product, including crash reports, but only for the OmO processes that inherit it (an app started from the operating system's launcher may not inherit your shell profile). The others apply to the product named:
 
 - **OmO Desktop:** choose **Turn telemetry off** in the telemetry notice.
-- **OmO Native (CLI and Desktop runtime) and the Codex adapter, configuration file** `~/.omo/omo.jsonc`:
-
-  ```jsonc
-  {
-    "telemetry": { "enabled": false }
-  }
-  ```
-
 - **OpenCode plugin, configuration file** `~/.omo/omo.jsonc`:
 
   ```jsonc

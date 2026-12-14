@@ -25,6 +25,17 @@ jobs:
           github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
     runs-on: ubuntu-latest
     steps:
+      # Trusted helper from this workflow's own commit (the default branch); never PR code.
+      - name: Check out trusted CLA helper
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            script/cla-signatures.mjs
+          sparse-checkout-cone-mode: false
+
       - name: CLA Assistant
         if: >-
           github.event_name == 'issue_comment' &&
@@ -37,7 +48,10 @@ jobs:
           path-to-signatures: 'signatures/cla.json'
           path-to-document: 'https://github.com/code-yeongyu/oh-my-openagent/blob/dev/CLA.md'
           branch: 'cla-signatures'
-          allowlist: code-yeongyu,pukuba,YeongYU,bot*,dependabot*,github-actions*,*[bot],sisyphus-dev-ai,web-flow
+          # The action matches logins and only decides its own comment; the `cla` check matches account ids
+          # (CLA_ALLOWLIST_IDS in script/cla-signatures.mjs). Keep exactly those accounts' logins, no wildcards
+          # (pinned by pr-automation-workflows.test.mjs).
+          allowlist: code-yeongyu,pukuba,sisyphus-dev-ai,sisyphus-kanye-po[bot],dependabot[bot],github-actions[bot],web-flow
           custom-notsigned-prcomment: |
             Thank you for your contribution! Before we can merge this PR, we need you to sign our [Contributor License Agreement (CLA)](https://github.com/code-yeongyu/oh-my-opencode/blob/master/CLA.md).
             
@@ -52,21 +66,50 @@ jobs:
             All contributors have signed the CLA. Thank you! ✅
           lock-pullrequest-aftermerge: false
 
+      # Reads the stored signatures after the action had its chance to record one, with the same policy
+      # pr-automation.yml applies to every PR head, so a recheck and a push always agree (#16404). The head is captured
+      # BEFORE the commit authors are read: the verdict below belongs to that head and is published on no other.
+      - name: Check stored CLA signatures
+        id: cla_state
+        if: always()
+        continue-on-error: true
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ github.event.issue.number }}
+        with:
+          script: |
+            const { pathToFileURL } = await import('node:url');
+            const { findUnsignedAuthors } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
+            const { owner, repo } = context.repo;
+            const pullNumber = Number(process.env.PR_NUMBER);
+            const { data: inspected } = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+            core.setOutput('head_sha', inspected.head.sha);
+            const unsigned = await findUnsignedAuthors({ github, owner, repo, pullNumber });
+            core.setOutput('needs_cla_action', unsigned.length > 0 ? 'true' : 'false');
+            core.setOutput('unsigned_authors', unsigned.map((author) => author.label).join(','));
+
       - name: Report CLA result on the current PR head
         if: always()
         uses: actions/github-script@v9
         env:
           PR_NUMBER: ${{ github.event.issue.number }}
-          RESULT: ${{ job.status }}
+          EXPECTED_SHA: ${{ steps.cla_state.outputs.head_sha }}
+          RESULT: ${{ steps.cla_state.outcome }}
+          UNSIGNED: ${{ steps.cla_state.outputs.needs_cla_action }}
+          UNSIGNED_AUTHORS: ${{ steps.cla_state.outputs.unsigned_authors }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(process.env.PR_NUMBER) });
+            // A push after the authors were read leaves the new head to its own run, as in pr-automation.yml.
             if (pr.state !== 'open' || (process.env.EXPECTED_SHA && pr.head.sha !== process.env.EXPECTED_SHA)) return;
+            const { pathToFileURL } = await import('node:url');
+            const { claCheckResult } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/script/cla-signatures.mjs`).href);
+            const { conclusion, summary } = claCheckResult({ outcome: process.env.RESULT, unsigned: process.env.UNSIGNED, unsignedAuthors: process.env.UNSIGNED_AUTHORS });
             await github.rest.checks.create({
               owner, repo, name: 'cla', head_sha: pr.head.sha,
-              status: 'completed', conclusion: process.env.RESULT === 'success' && process.env.UNSIGNED !== 'true' ? 'success' : 'failure',
-              output: { title: 'CLA signature check', summary: `Trusted CLA automation: ${process.env.RESULT}.` },
+              status: 'completed', conclusion,
+              output: { title: 'CLA signature check', summary },
             });
 
       - name: Write job summary

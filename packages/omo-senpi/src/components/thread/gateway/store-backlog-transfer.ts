@@ -20,6 +20,7 @@ import {
   write,
   type StoreContext,
 } from "./store-ops"
+import { receiptStorageKey } from "./receipt-storage-key"
 import { deleteExpiredReceipt } from "./store-retention"
 
 const OPERATION = "backlog_transfer"
@@ -50,7 +51,9 @@ export type BacklogTransferOutcome =
   | { readonly kind: "done"; readonly answer: BacklogTransferAnswer; readonly replayed: boolean }
   | { readonly kind: "refused"; readonly reason: "idempotency_conflict" | "turn_active" | "queue_full" }
 
-function storedAnswer(ctx: StoreContext, request: BacklogTransferRequest): BacklogTransferOutcome | undefined {
+type StoredRequest = Omit<BacklogTransferRequest, "idempotency_key"> & { readonly idempotency_key: string | Uint8Array }
+
+function storedAnswer(ctx: StoreContext, request: StoredRequest): BacklogTransferOutcome | undefined {
   const found = ctx.sql.one(
     ["args_hash", "result"],
     "SELECT args_hash, result FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ?",
@@ -62,7 +65,7 @@ function storedAnswer(ctx: StoreContext, request: BacklogTransferRequest): Backl
   return { kind: "done", answer, replayed: true }
 }
 
-function settle(ctx: StoreContext, request: BacklogTransferRequest, answer: BacklogTransferAnswer): void {
+function settle(ctx: StoreContext, request: StoredRequest, answer: BacklogTransferAnswer): void {
   write(
     ctx,
     "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, result, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, 'completed', NULL, ?, ?, ?, ?, ?)",
@@ -88,12 +91,16 @@ export async function transferBacklog(
   const gone: { readonly target: string; readonly id: string }[] = []
   try {
     const outcome = await transaction(ctx, OPERATION, (): BacklogTransferOutcome => {
+      const stored = {
+        ...request,
+        idempotency_key: receiptStorageKey(ctx, request.principal, OPERATION, request.idempotency_key, request.now),
+      }
       deleteExpiredReceipt(
         ctx,
-        { principal: request.principal, operation: OPERATION, idempotency_key: request.idempotency_key },
+        { principal: request.principal, operation: OPERATION, idempotency_key: stored.idempotency_key },
         request.now,
       )
-      const replay = storedAnswer(ctx, request)
+      const replay = storedAnswer(ctx, stored)
       if (replay !== undefined) return replay
       if (request.source_running) return { kind: "refused", reason: "turn_active" }
       for (const expired of refuseExpiredQueued(ctx, request.now, RETENTION_SWEEP_BATCH, request.source))
@@ -110,7 +117,7 @@ export async function transferBacklog(
       }
       if (request.action === "cancel" || request.destination === null) {
         const answer: BacklogTransferAnswer = { action: "cancel", cancelled: rows.map((row) => row.delivery_id) }
-        settle(ctx, request, answer)
+        settle(ctx, stored, answer)
         return { kind: "done", answer, replayed: false }
       }
       const destination = request.destination
@@ -138,7 +145,7 @@ export async function transferBacklog(
         return { delivery_id: row.delivery_id, new_delivery_id: id }
       })
       const answer: BacklogTransferAnswer = { action: "move", destination, moved }
-      settle(ctx, request, answer)
+      settle(ctx, stored, answer)
       return { kind: "done", answer, replayed: false }
     })
     for (const { target, id } of gone) unlinkMarker(ctx, target, id)

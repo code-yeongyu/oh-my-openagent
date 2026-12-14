@@ -1,4 +1,4 @@
-import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
+import { canonicalCategoryName, type OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import {
   DEFAULT_CATEGORIES,
@@ -68,7 +68,7 @@ function firstCategoryModel(
   omoConfig?: OmoConfig,
 ): { readonly model: string; readonly source: ModelSelectionSource } | undefined {
   const userCategories = omoConfig?.categories
-  for (const name of categories ?? []) {
+  for (const name of (categories ?? []).map(canonicalCategoryName)) {
     const userModel =
       userCategories !== undefined && Object.hasOwn(userCategories, name) ? userCategories[name]?.model : undefined
     if (userModel !== undefined) return { model: userModel, source: "user" }

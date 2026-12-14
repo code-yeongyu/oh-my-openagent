@@ -2,7 +2,7 @@ name: Refresh Model Capabilities
 
 on:
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -24,24 +24,35 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Refresh bundled model capabilities snapshot
-        run: bun run build:model-capabilities
+        run: bun script/build-model-capabilities.ts --summary "$RUNNER_TEMP/model-capabilities-summary.md"
 
       - name: Validate capability guardrails
         run: bun run test:model-capabilities
 
+      # A PR pushed with GITHUB_TOKEN triggers no CI, so it could never pass its required checks and
+      # auto-merge; GH_PAT makes the refresh land on its own once CI is green (#10665).
       - name: Create refresh pull request
+        id: refresh-pr
         uses: peter-evans/create-pull-request@v8
         with:
+          token: ${{ secrets.GH_PAT }}
           commit-message: "chore: refresh model capabilities snapshot"
           title: "chore: refresh model capabilities snapshot"
-          body: |
-            Automated refresh of `packages/omo-opencode/src/generated/model-capabilities.generated.json` from `https://models.dev/api.json`.
-
-            This keeps the bundled capability snapshot aligned with upstream model metadata without relying on manual refreshes.
+          body-path: ${{ runner.temp }}/model-capabilities-summary.md
           branch: automation/refresh-model-capabilities
+          # Only the snapshot: `bun install` rebuilds generated bundles (service-auth.generated.js) with
+          # different minified names, and those must never ride an auto-merging refresh PR.
+          add-paths: packages/omo-opencode/src/generated/model-capabilities.generated.json
           delete-branch: true
           labels: |
             maintenance
+
+      - name: Enable auto-merge on the refresh pull request
+        if: steps.refresh-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PR_NUMBER: ${{ steps.refresh-pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --merge
 
       - name: Write job summary
         if: always()
@@ -50,8 +61,8 @@ jobs:
           JOB_SUMMARY_TITLE: Model capability refresh
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Refreshes the bundled model capability snapshot.
+            - Merges models.dev into the bundled model capability snapshot.
             - Runs model capability guardrail tests.
-            - Opens or updates the automated refresh pull request.
+            - Opens or updates the automated refresh pull request and enables auto-merge.
           JOB_SUMMARY_NEXT: Check snapshot generation first, then guardrail failures or create-pull-request output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

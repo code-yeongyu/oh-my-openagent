@@ -50,7 +50,7 @@ export function createOmoSdk(options: PublicOmoSdkOptions = {}): OmoSdk {
       : {}),
     markerEnv: process.env,
     cores: {
-      install: async () => installCore(),
+      install: async (context) => installCore(context),
       sync: async (context) => (await import("./sdk-sync-core")).deviceSyncCore(context),
     },
     // Spelled out, not `bundled`: the build folds this expression from its define, so the source branch and the launcher's

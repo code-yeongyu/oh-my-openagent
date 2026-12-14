@@ -4,3 +4,7 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    # Dedicated Linux and macOS runners for releases and production deploys.
+    - instabox-small
+    - instabox-large
+    - instabox-macos

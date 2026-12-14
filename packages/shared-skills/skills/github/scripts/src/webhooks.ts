@@ -28,7 +28,11 @@ export const webhookOps = (gh: GitHub) => ({
     description: "Webhooks of a repository or organization: id, URL, events, active, last response code.",
     input: s.object({ repo: ownerField, org: orgField }),
     annotations: reads,
-    run: async ({ repo, org }) => ({ items: (await gh.list(await base(gh, repo, org), 100)).map(hook) }),
+    run: async ({ repo, org }) => {
+      const max = 100;
+      const raw = await gh.list(await base(gh, repo, org), max + 1);
+      return { items: raw.slice(0, max).map(hook), truncated: raw.length > max };
+    },
   }),
   create: op({
     description:
@@ -100,15 +104,20 @@ export const webhookOps = (gh: GitHub) => ({
     description: "Recent deliveries of a webhook: event, status code, redelivery flag and time, newest first.",
     input: s.object({ repo: ownerField, org: orgField, id: s.integer(), limit: limitField(30) }),
     annotations: reads,
-    run: async ({ repo, org, id, limit }) => ({
-      id,
-      items: (await gh.list(`${await base(gh, repo, org)}/${id}/deliveries`, limit ?? 30)).map((x) => ({
-        id: num(x, "id"),
-        event: str(x, "event"),
-        status: optNum(x, "status_code"),
-        redelivery: bool(x, "redelivery"),
-        at: optStr(x, "delivered_at"),
-      })),
-    }),
+    run: async ({ repo, org, id, limit }) => {
+      const max = limit ?? 30;
+      const raw = await gh.list(`${await base(gh, repo, org)}/${id}/deliveries`, max + 1);
+      return {
+        id,
+        truncated: raw.length > max,
+        items: raw.slice(0, max).map((x) => ({
+          id: num(x, "id"),
+          event: str(x, "event"),
+          status: optNum(x, "status_code"),
+          redelivery: bool(x, "redelivery"),
+          at: optStr(x, "delivered_at"),
+        })),
+      };
+    },
   }),
 });

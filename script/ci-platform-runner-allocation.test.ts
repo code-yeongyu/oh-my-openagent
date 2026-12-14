@@ -68,11 +68,11 @@ function matrixLegs(job: Record<string, unknown>, context: ExpressionContext): R
   return legs
 }
 
-// ci-mode's linux_runner output, computed from the workflow's own expression for this event.
-function linuxRunner(file: string, github: Record<string, unknown>): unknown {
+// A ci-mode runner output, computed from the workflow's own expression for this event.
+function ciModeRunner(file: string, github: Record<string, unknown>, output: string): unknown {
   const ciMode = jobs(file)["ci-mode"]
   const outputs = isRecord(ciMode) ? ciMode["outputs"] : undefined
-  const expression = isRecord(outputs) ? outputs["linux_runner"] : undefined
+  const expression = isRecord(outputs) ? outputs[output] : undefined
   return expression === undefined ? undefined : evaluate(expression, { github })
 }
 
@@ -83,7 +83,12 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
         outputs: {
           full_matrix: fullMatrix,
           run_heavy: "true",
-          linux_runner: linuxRunner(file, github),
+          // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
+          // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
+          run_tests: "true",
+          linux_runner: ciModeRunner(file, github, "linux_runner"),
+          macos_runner: ciModeRunner(file, github, "macos_runner"),
+          light_runner: ciModeRunner(file, github, "light_runner"),
         },
       },
     },
@@ -160,13 +165,13 @@ describe("#given a push to dev", () => {
     expect(runners.some((runner) => runner.endsWith(": windows-latest"))).toBe(true)
   })
 
-  test("#then auto-revert.yml answers a red CI push run on dev and nothing else", () => {
+  test("#then auto-revert.yml answers a finished (red or green) CI or CI platform push run on dev and nothing else", () => {
     const triggers = workflow("auto-revert.yml")["on"]
     if (!isRecord(triggers) || !isRecord(triggers["workflow_run"]))
       throw new Error("auto-revert must run on workflow_run")
     expect(Object.keys(triggers)).toEqual(["workflow_run"])
     expect(triggers["workflow_run"]).toEqual({
-      workflows: [workflow("ci.yml")["name"]],
+      workflows: [workflow("ci.yml")["name"], workflow("ci-platform.yml")["name"]],
       types: ["completed"],
       branches: ["dev"],
     })
@@ -187,7 +192,8 @@ describe("#given a push to dev", () => {
         },
       })
     expect(runFor({})).toBe(true)
-    expect(runFor({ conclusion: "success" })).toBe(false)
+    // A green run settles a decision deferred while it was running (#16565 review).
+    expect(runFor({ conclusion: "success" })).toBe(true)
     expect(runFor({ conclusion: "cancelled" })).toBe(false)
     expect(runFor({ event: "pull_request" })).toBe(false)
     expect(runFor({ head_branch: "master" })).toBe(false)
@@ -229,6 +235,28 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
   )
 })
 
+describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {
+  // The newest-only mechanism: one concurrency group for every dev push and no cancel-in-progress, so GitHub supersedes
+  // a still-pending full run with the newer one and never cancels a full run that has started.
+  test("#then every dev push shares one group and a started run is never cancelled", () => {
+    const concurrency = workflow("ci-platform.yml")["concurrency"]
+    if (!isRecord(concurrency)) throw new Error("ci-platform.yml must define concurrency")
+    const group = (github: unknown) =>
+      String(concurrency["group"]).replace(/\$\{\{\s*(.+?)\s*\}\}/g, (_match, body: string) =>
+        String(evaluate(body, { github })),
+      )
+    const pushAt = (sha: string) => ({
+      workflow: "CI platform",
+      event_name: "push",
+      event: {},
+      ref: "refs/heads/dev",
+      sha,
+    })
+    expect(group(pushAt("a".repeat(40)))).toBe(group(pushAt("b".repeat(40))))
+    expect(evaluate(String(concurrency["cancel-in-progress"]), { github: pushAt("a".repeat(40)) })).toBe(false)
+  })
+})
+
 describe("#given the path-filtered workflows that also run macOS/Windows on dev pushes", () => {
   test.each([
     "computer-engine.yml",
@@ -256,9 +284,7 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// This repository is public: its Actions jobs run on GitHub-hosted runners. A pull request runs the Linux legs, a push
-// runs every OS (#16077). Only the publish workflows may use InstaBox, for a rare release run stuck in the hosted queue
-// (#15898). Security and cost contract.
+// Ordinary CI stays hosted. release-runner-event-guard.test.ts limits dedicated runners to trusted release and deploy jobs.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -272,20 +298,10 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
-  // Free GitHub-hosted runners only: no self-hosted or InstaBox runner outside the publish workflows, and no paid
-  // third-party runner anywhere.
-  const PUBLISH_WORKFLOWS = new Set(["publish.yml", "publish-platform.yml"])
   const runsOnLines = (file: string) =>
     readFileSync(new URL(file, workflowsDir), "utf8")
       .split("\n")
       .filter((line) => /^\s*runs-on:/.test(line))
-
-  test("#then only the publish workflows may ask for a self-hosted or InstaBox runner", () => {
-    const offenders = readdirSync(workflowsDir)
-      .filter((file) => /\.ya?ml$/.test(file) && !PUBLISH_WORKFLOWS.has(file))
-      .filter((file) => runsOnLines(file).some((line) => /self-hosted|instabox/.test(line)))
-    expect(offenders).toEqual([])
-  })
 
   test("#then no workflow asks for a paid third-party runner", () => {
     const offenders = readdirSync(workflowsDir)
@@ -296,10 +312,218 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     expect(offenders).toEqual([])
   })
 
-  test.each([...PUBLISH_WORKFLOWS])(
+  test.each(["publish.yml", "publish-platform.yml"])(
     "#then %s never runs for a pull request, so fork code cannot reach InstaBox",
     (file) => {
       expect(pullRequestWorkflows()).not.toContain(file)
     },
   )
+})
+
+describe("#given production Cloudflare Workers and R2 deploys", () => {
+  const repositoryGuard = `github.repository == '${REPOSITORY}'`
+  const worker = {
+    environment: "omo-production",
+    guard: repositoryGuard,
+    command: /^\s*bunx (wrangler|opennextjs-cloudflare) deploy\b/m,
+    credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN }}` },
+    count: 1,
+  }
+  const channel = {
+    environment: "omo-releases-sl",
+    guard: "needs.retag.outputs.installer_channels != '' && needs.retag.outputs.installer_channels != '[]'",
+    command: /^bun script\/installer\/channel-maintenance\.ts\b/m,
+    credentials: {
+      R2_ACCESS_KEY_ID: `\${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}`,
+      R2_SECRET_ACCESS_KEY: `\${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}`,
+    },
+    count: 1,
+  }
+  const deployJobs = [
+    ["web-deploy.yml", "deploy", { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master'` }],
+    ["get-worker-deploy.yml", "deploy", worker],
+    [
+      "cutover-target-deploy.yml",
+      "deploy",
+      {
+        ...worker,
+        environment: "cutover-target",
+        credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CF_DEST_API_TOKEN }}` },
+        count: 2,
+      },
+    ],
+    [
+      "installer-mirror.yml",
+      "mirror",
+      {
+        ...channel,
+        guard: `${repositoryGuard} && inputs.op != 'head' && inputs.op != 'recreate'`,
+        command: /^bun script\/installer\/mirror-release-to-r2\.ts\b/m,
+        credentials: { ...channel.credentials, GH_TOKEN: `\${{ github.token }}` },
+      },
+    ],
+    [
+      "installer-mirror.yml",
+      "channel-maintenance",
+      {
+        ...channel,
+        guard: `${repositoryGuard} && github.event_name == 'workflow_dispatch' && (inputs.op == 'head' || inputs.op == 'recreate')`,
+      },
+    ],
+    ["npm-dist-tag-rollback.yml", "installer-channel", channel],
+  ] as const
+
+  // Require a literal Linux label. A conditional with a hosted fallback still competes with ordinary CI.
+  const onDedicatedLinux = (definition: Record<string, unknown>) => {
+    const label = definition["runs-on"]
+    return typeof label === "string" && /^instabox-(small|medium|large)$/.test(label)
+  }
+
+  for (const [file, name, policy] of deployJobs) {
+    const { jobs, ...globals } = workflow(file)
+    if (!isRecord(jobs)) throw new Error(`${file} must define jobs`)
+    const definition = jobs[name]
+    if (!isRecord(definition) || !Array.isArray(definition.steps) || !definition.steps.every(isRecord))
+      throw new Error(`${file} must define ${name} with steps`)
+    const steps: Record<string, unknown>[] = definition.steps
+    const id = `${file} / ${name}`
+
+    test(`#then ${id} runs only on dedicated Linux`, () => {
+      expect(onDedicatedLinux(definition)).toBe(true)
+      for (const label of [
+        "ubuntu-24.04",
+        "ubuntu-latest",
+        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-26.04' }}`,
+      ]) {
+        expect(onDedicatedLinux({ ...definition, "runs-on": label })).toBe(false)
+      }
+    })
+
+    test(`#then ${id} keeps its environment and repository guard`, () => {
+      const retag = jobs.retag
+      const guarded = (job: Workflow, parent = retag) => {
+        const environment = isRecord(job.environment) ? job.environment.name : job.environment
+        if (environment !== policy.environment || job.if !== policy.guard) return false
+        // A skipped retag skips installer-channel through the implicit success() check.
+        return (
+          name !== "installer-channel" || (job.needs === "retag" && isRecord(parent) && parent.if === repositoryGuard)
+        )
+      }
+      expect(guarded(definition)).toBe(true)
+      expect(guarded({ ...definition, environment: undefined })).toBe(false)
+      expect(guarded({ ...definition, environment: { name: "other" } })).toBe(false)
+      expect(guarded({ ...definition, if: undefined })).toBe(false)
+      expect(guarded({ ...definition, if: `${policy.guard} || true` })).toBe(false)
+      if (name === "installer-channel" && isRecord(retag)) {
+        expect(guarded({ ...definition, needs: undefined })).toBe(false)
+        expect(guarded(definition, { ...retag, if: undefined })).toBe(false)
+      }
+    })
+
+    test(`#then ${id} keeps dispatch inputs and event data out of every run script`, () => {
+      const interpolatesInput = (scripts: Record<string, unknown>[]) =>
+        scripts.some(({ run }) =>
+          String(run)
+            .match(/\$\{\{(?:'[^']*'|[^'}]|\}(?!\}))*\}\}/g)
+            ?.some((expr) => /\binputs\b|\bgithub\s*(?:\.\s*event\b|\[\s*'event'\s*\])/i.test(expr)),
+        )
+      expect(interpolatesInput(steps)).toBe(false)
+      for (const run of [`echo \${{ inputs.tag }}`, `echo \${{ format('{0}',\n github.event.sender.login) }}`]) {
+        expect(interpolatesInput([...steps, { run }])).toBe(true)
+      }
+    })
+
+    test(`#then ${id} passes its tokens only through deploy step environments`, () => {
+      const credentials = Object.entries(policy.credentials)
+      const deployKey =
+        /\b(?:CLOUDFLARE_API_TOKEN|CF_DEST_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
+      // Other deploy jobs have their own cases. Hosted jobs like retag may have npm credentials, but never deploy keys.
+      for (const [other, sibling] of Object.entries(jobs)) {
+        if (!deployJobs.some(([path, job]) => path === file && job === other))
+          expect(JSON.stringify(sibling)).not.toMatch(deployKey)
+      }
+      const consumes = (step: Workflow) => policy.command.test(String(step.run))
+      const scoped = (job: Workflow, workflowFields = globals) => {
+        const copy = structuredClone(job)
+        if (!Array.isArray(copy.steps)) return false
+        const consumers = copy.steps.filter(isRecord).filter(consumes)
+        if (consumers.length !== policy.count) return false
+        for (const step of consumers) {
+          const run = String(step.run)
+          if (!isRecord(step.env) || /\bset\s+-(?:\w*x\w*|o\s+xtrace)\b/.test(run)) return false
+          if (name === "deploy" && !run.startsWith("set +x\n")) return false
+          const env = { ...step.env }
+          for (const [key, value] of credentials) {
+            if (env[key] !== value) return false
+            delete env[key]
+          }
+          step.env = env
+        }
+        // After stripping only approved bindings, no other field (including shell argv) may reference a credential.
+        const rest = JSON.stringify([workflowFields, copy]).replace(/\\[rnt]/g, " ")
+        const credential = /\bGH_TOKEN\b|\bsecrets\s*[.[]|\bgithub\s*(?:\.\s*token\b|\[\s*'token'\s*\])/i
+        return !deployKey.test(rest) && !credential.test(rest)
+      }
+      const withStep = (step: Workflow) => ({ ...definition, steps: [...steps, step] })
+      const changeConsumer = (change: (step: Workflow) => Workflow) => ({
+        ...definition,
+        steps: steps.map((step) => (consumes(step) ? change(step) : step)),
+      })
+      expect(scoped(definition)).toBe(true)
+      for (const [key, value] of credentials) {
+        const env = { [key]: value }
+        expect(scoped(definition, { ...globals, env })).toBe(false)
+        expect(scoped({ ...definition, env })).toBe(false)
+        expect(scoped(withStep({ run: "true", env }))).toBe(false)
+        expect(scoped(withStep({ with: { token: value } }))).toBe(false)
+        const wrong = { ...policy.credentials, [key]: "wrong" }
+        expect(scoped(changeConsumer((step) => ({ ...step, env: wrong })))).toBe(false)
+        expect(scoped(changeConsumer((step) => ({ ...step, run: `${step.run}\necho "$${key}"` })))).toBe(false)
+      }
+      expect(scoped(changeConsumer((step) => ({ ...step, run: `${step.run}\nset -x` })))).toBe(false)
+    })
+  }
+})
+
+// #16569: a release's own CI run (pin-ci dispatches ci.yml on release-ci/<sha>-<run>-<attempt>) runs on InstaBox, so PR
+// CI in the hosted pool cannot starve it; every other event, a fork pull request above all, stays GitHub-hosted. Security
+// and release contract.
+describe("#given ci.yml's runner routing for a release's own CI run", () => {
+  const releaseDispatch = {
+    event_name: "workflow_dispatch",
+    ref: "refs/heads/release-ci/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1-1",
+    repository: "code-yeongyu/oh-my-openagent",
+  }
+  const dedicated = (github: Record<string, unknown>) =>
+    scheduledRunners("ci.yml", github, "true").filter((runner) => /instabox|self-hosted/.test(runner))
+
+  test("#then the release run's Linux and macOS jobs leave the hosted pool and Windows stays hosted", () => {
+    const runners = scheduledRunners("ci.yml", releaseDispatch, "true")
+    expect(runners).toContain("test-linux: instabox-large")
+    expect(runners.filter((runner) => runner.startsWith("macos-combined-"))).toEqual([
+      "macos-combined-1: instabox-macos",
+      "macos-combined-2: instabox-macos",
+      "macos-combined-3: instabox-macos",
+    ])
+    expect(runners).toContain("ci-mode: instabox-small")
+    expect(
+      runners
+        .filter((runner) => /windows/.test(runner) && !runner.includes("-status"))
+        .every((runner) => runner.endsWith(": windows-latest") || runner.endsWith(": windows-11-arm")),
+    ).toBe(true)
+  })
+
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest()],
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
+    [
+      "a fork pull request whose branch is named release-ci/x",
+      { ...pullRequest([], "someone/oh-my-openagent"), ref: "refs/heads/release-ci/x" },
+    ],
+    ["a dev push", push],
+    ["a master push", { ...push, ref: "refs/heads/master" }],
+    ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
+  ])("#then %s schedules no InstaBox runner", (_name, github) => {
+    expect(dedicated(github)).toEqual([])
+  })
 })

@@ -39,6 +39,7 @@ const DISPLAY_ESCAPE: ReadonlySet<string> = new Set(["./display-escape.js", "@oh
 const allowed = (specifier: string): boolean =>
   specifier.startsWith("node:") ||
   DISPLAY_ESCAPE.has(specifier) ||
+  specifier === "./sdk.ts" ||
   /^\.\/(remote-[\w-]+|thread-[\w-]+\.js)$/.test(specifier) ||
   /^\.\.\/omo-senpi\/src\/components\/remote\/(index|types|admin)$/.test(specifier)
 
@@ -77,8 +78,13 @@ describe("omo remote / omo thread CLI imports (G2)", () => {
   test("#given the scanner #when a forbidden import is present #then it is reported", () => {
     const transpiler = new Bun.Transpiler({ loader: "ts" })
     const scanned = transpiler
-      .scanImports('import { x } from "../omo-senpi/src/components/thread/remote/remote-ops"\nexport const y = x')
+      .scanImports(
+        'import { createOmoSdk } from "./sdk.ts"\nimport { loadPluginConfigRuntime } from "./sdk-config-runtime.ts"\nimport { x } from "../omo-senpi/src/components/thread/remote/remote-ops"\nexport const y = [createOmoSdk, loadPluginConfigRuntime, x]',
+      )
       .map((entry) => entry.path)
-    expect(scanned.filter((path) => !allowed(path))).toEqual(["../omo-senpi/src/components/thread/remote/remote-ops"])
+    expect(scanned.filter((path) => !allowed(path))).toEqual([
+      "./sdk-config-runtime.ts",
+      "../omo-senpi/src/components/thread/remote/remote-ops",
+    ])
   })
 })

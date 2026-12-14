@@ -71,7 +71,10 @@ const runOmo = (
     let stderr = ""
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")))
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")))
-    child.once("error", (error) => (signal?.aborted === true ? resolve({ code: null, stdout, stderr }) : reject(error)))
+    child.once("error", (error) => {
+      // An abort requested the kill; only close proves the child and its output pipes are gone.
+      if (error.name !== "AbortError" || !signal?.aborted) reject(error)
+    })
     child.once("close", (code) => resolve({ code, stdout, stderr }))
   })
 

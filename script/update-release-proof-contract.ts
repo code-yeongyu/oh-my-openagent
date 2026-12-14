@@ -14,10 +14,17 @@ interface AllowedSkip {
   reason?: string
 }
 
+// macOS/Windows jobs whose failure in one of the named test steps is advisory, and the status jobs aggregating them.
+interface PlatformAdvisory {
+  jobs: Record<string, string[]>
+  aggregates: Record<string, string[]>
+}
+
 interface Contract {
   workflowSha256: string
   jobs: Record<string, string[]>
   allowedSkips?: AllowedSkip[]
+  platformAdvisory?: PlatformAdvisory
 }
 
 function staleNames(owner: string, named: Record<string, string[]>, jobs: Record<string, string[]>): string[] {
@@ -42,14 +49,16 @@ export async function updateReleaseProofContract(root: string): Promise<{ jobs: 
   const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract
 
   const jobs = Object.fromEntries([...helper.materializeWorkflow(workflow)].map(([name, job]) => [name, job.steps]))
-  const stale = (contract.allowedSkips ?? []).flatMap((skip) =>
-    staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs),
-  )
+  const { allowedSkips, platformAdvisory } = contract
+  const stale = [
+    ...(allowedSkips ?? []).flatMap((skip) => staleNames("allowedSkips", { [skip.job]: skip.steps ?? [] }, jobs)),
+    ...staleNames("platformAdvisory.jobs", platformAdvisory?.jobs ?? {}, jobs),
+    ...staleNames("platformAdvisory.aggregates", platformAdvisory?.aggregates ?? {}, jobs),
+  ]
   if (stale.length > 0) throw new Error(stale.join("\n"))
 
   const workflowSha256 = helper.workflowDefinitionSha256(workflow)
-  const { allowedSkips } = contract
-  writeFileSync(contractPath, `${JSON.stringify({ workflowSha256, jobs, allowedSkips }, null, 2)}\n`)
+  writeFileSync(contractPath, `${JSON.stringify({ workflowSha256, jobs, allowedSkips, platformAdvisory }, null, 2)}\n`)
   return { jobs: Object.keys(jobs).length, workflowSha256 }
 }
 

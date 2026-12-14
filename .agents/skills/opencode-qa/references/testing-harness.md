@@ -213,6 +213,6 @@ This equals `bun test --preload ./happydom.ts ./src`.
 Per opencode AGENTS.md:
 
 - Avoid mocks where possible. Test the real implementation. Do not duplicate logic into tests.
-- Run `bun typecheck` from the package directory (uses tsgo). Never run bare `tsc`.
+- Run `bun run typecheck` from the package directory (`bun check --no-script --all -p tsconfig.json`). Never run bare `tsc`.
 
 For runtime or scriptable QA without writing tests, use the opencode-qa scripts (Cases A-D in SKILL.md).

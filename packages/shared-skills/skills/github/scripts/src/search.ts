@@ -1,7 +1,8 @@
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { limitField, reads } from "./fields.ts";
 import type { GitHub } from "./http.ts";
-import { arr, at, bool, num, optStr, str } from "./read.ts";
+import { at, bool, num, optStr, str } from "./read.ts";
+import { searchPage } from "./search-page.ts";
 
 const issueItem = (i: unknown) => ({
   repo: (optStr(i, "repository_url") ?? "").replace(/^.*\/repos\//, ""),
@@ -35,34 +36,15 @@ export const searchRaw = async (
   q: string,
   limit: number,
   sort: Sort = "updated",
-): Promise<{
-  total: number | null;
-  incomplete: boolean;
-  raw: readonly unknown[];
-}> => {
+) => {
   const query = sort === "best" ? { q } : { q, sort, order: "desc" };
-  const first = await gh
-    .rest("GET", "search/issues", {
-      query: { ...query, per_page: Math.max(1, Math.min(limit, 100)) },
-    })
-    .catch(unsearchable);
-  const total = num(first, "total_count");
-  const incomplete = at(first, "incomplete_results") === true;
-  if (limit <= 100)
-    return { total, incomplete, raw: arr(at(first, "items"), "items") };
-  return {
-    total,
-    incomplete,
-    raw: await gh.list("search/issues", limit, { query, key: "items" }),
-  };
+  return searchPage(gh, "search/issues", limit, query).catch(unsearchable);
 };
 
 const searchItems = async (gh: GitHub, q: string, limit: number, sort?: Sort) => {
-  const { total, incomplete, raw } = await searchRaw(gh, q, limit, sort);
+  const { raw, ...page } = await searchRaw(gh, q, limit, sort);
   return {
-    total,
-    incomplete,
-    truncated: total !== null && total > raw.length,
+    ...page,
     items: raw.map(issueItem),
   };
 };
@@ -110,12 +92,10 @@ export const searchOps = (gh: GitHub) => ({
     }),
     annotations: reads,
     run: async ({ query, repo, limit }) => {
-      const raw = await gh.list("search/code", limit ?? 20, {
-        query: { q: scoped(query, repo, "") },
-        key: "items",
-        accept: "application/vnd.github.text-match+json",
-      });
-      return raw.map((c) => ({
+      const { raw, total, truncated } = await searchPage(
+        gh, "search/code", limit ?? 20, { q: scoped(query, repo, "") }, "application/vnd.github.text-match+json",
+      );
+      const items = raw.map((c) => ({
         repo: str(c, "repository", "full_name"),
         path: str(c, "path"),
         url: str(c, "html_url"),
@@ -124,24 +104,23 @@ export const searchOps = (gh: GitHub) => ({
           return f === null ? [] : [f];
         }),
       }));
+      return { total, items, truncated };
     },
   }),
   repos: op({
     description: "Search repositories. Replaces `gh search repos`.",
     input: s.object({ query: s.string(), limit: limitField(20) }),
     annotations: reads,
-    run: async ({ query, limit }) =>
-      (
-        await gh.list("search/repositories", limit ?? 20, {
-          query: { q: query },
-          key: "items",
-        })
-      ).map((r) => ({
+    run: async ({ query, limit }) => {
+      const { raw, total, truncated } = await searchPage(gh, "search/repositories", limit ?? 20, { q: query });
+      const items = raw.map((r) => ({
         repo: str(r, "full_name"),
         description: optStr(r, "description"),
         stars: num(r, "stargazers_count"),
         url: str(r, "html_url"),
         pushedAt: optStr(r, "pushed_at"),
-      })),
+      }));
+      return { total, items, truncated };
+    },
   }),
 });

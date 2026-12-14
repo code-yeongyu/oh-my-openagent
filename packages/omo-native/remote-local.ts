@@ -44,6 +44,15 @@ import { AFTER_LOGIN_FLAG } from "./remote-verbs"
 /** What the person client is built from (its factory's deps: the device service SDK's connection and attach). */
 type PersonDeps = Parameters<typeof remoteClientForPerson>[0]
 
+type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
+
+type PendingDeviceServiceUpdate = {
+  readonly downloadedVersion: string
+  readonly runningVersion: string
+  readonly status?: string
+  readonly reason?: string
+}
+
 export interface RemoteCommandDependencies {
   /** `omo account show`: the first bootstrap step; nothing else runs unless it reports signed in. */
   readonly accountShow: () => Promise<AccountShowResult>
@@ -57,6 +66,8 @@ export interface RemoteCommandDependencies {
   /** This device's operator endpoint for the person client (its own sessions in `sessions`); remote-cli loads it. */
   readonly localSessions?: () => Promise<LocalSessions>
   readonly now: () => number
+  /** This omo's version, as its device-service connections announce it. */
+  readonly version?: string
   /** The clock the person client's deadlines run on (a waiting send's --timeout among them); real timers by default. */
   readonly timers?: PersonDeps["timers"]
   readonly output: (line: string) => void
@@ -73,6 +84,12 @@ export interface RemoteCommandDependencies {
   readonly packageRoot?: string
   /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
   readonly localUnits?: LocalStatus
+  /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
+  readonly windowsTaskState?: () => WindowsTaskState
+  /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
+  readonly windowsTaskEnableCommand?: string
+  /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
+  readonly readPendingUpdate?: (stateDir: string, runningVersion: string) => PendingDeviceServiceUpdate | undefined
   /** `send <target> -`: the message text from stdin; this process's stdin by default. Test seam (omo#13905). */
   readonly readStdin?: () => Promise<string>
 }
@@ -85,6 +102,7 @@ export function localRemoteDependencies(packageRoot?: string): RemoteCommandDepe
     accountShow: () => readAccountInProcess(error),
     stateDir,
     ...(packageRoot === undefined ? {} : { packageRoot }),
+    version: packageJson.version,
     connect: () => connectLocalService({ version: packageJson.version, stateDir }),
     now: () => Date.now(),
     // Machine-readable output (--json) passes through unchanged; human lines are escaped where they are built.
@@ -272,8 +290,38 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
       const local = dependencies.localUnits
       return show(
         await client.service.status(),
-        (status) => statusLines(status, status.service_version, local === undefined ? [] : localRows(local)),
-        (status) => (local === undefined ? status : { ...status, local }),
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          const extra: (readonly [string, string])[] = [
+            ...(local === undefined ? [] : localRows(local)),
+            ...(pending === undefined
+              ? []
+              : [
+                  [
+                    "Update",
+                    `${pending.downloadedVersion} downloaded (running ${pending.runningVersion}${pending.reason === undefined ? "" : `; ${pending.reason}`}; run omo remote bootstrap to apply)`,
+                  ] as const,
+                ]),
+          ]
+          return statusLines(status, status.service_version, extra)
+        },
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          return {
+            ...status,
+            ...(local === undefined ? {} : { local }),
+            ...(pending === undefined
+              ? {}
+              : {
+                  pending_update: {
+                    downloaded_version: pending.downloadedVersion,
+                    running_version: pending.runningVersion,
+                    ...(pending.status === undefined ? {} : { status: pending.status }),
+                    ...(pending.reason === undefined ? {} : { reason: pending.reason }),
+                  },
+                }),
+          }
+        },
       )
     }
     case "devices":
@@ -326,10 +374,14 @@ const withVerbs = (text: string): string =>
 function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteFailure, json: boolean): number {
   if (json) dependencies.output(JSON.stringify(failure))
   const details = failure.details ?? {}
+  const notRunningNotice = () =>
+    dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
+      ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
+      : NOT_RUNNING
   if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
-        ? NOT_RUNNING
+        ? notRunningNotice()
         : "The OmO device service is not set up on this device. Install the OmO desktop app to set it up.",
     )
     return REMOTE_EXIT.unavailable
@@ -337,7 +389,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
   if (failure.code === "host_unavailable" && details["phase"] === "connect") {
-    dependencies.error(NOT_RUNNING)
+    dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }
   // Two wake causes, two answers: this build carries no wake switch yet (no update of the service enables it), or the
