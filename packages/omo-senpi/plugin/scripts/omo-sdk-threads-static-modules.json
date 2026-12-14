@@ -565,6 +565,7 @@
     "packages/omo-senpi/src/components/thread/remote/address-book.ts",
     "packages/omo-senpi/src/components/thread/remote/client-message-id.ts",
     "packages/omo-senpi/src/components/thread/remote/cross-device.ts",
+    "packages/omo-senpi/src/components/thread/remote/device-rows.ts",
     "packages/omo-senpi/src/components/thread/remote/far-request.ts",
     "packages/omo-senpi/src/components/thread/remote/held-answers.ts",
     "packages/omo-senpi/src/components/thread/remote/lazy-ops.ts",
