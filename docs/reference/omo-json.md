@@ -114,6 +114,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
   "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
+  "evidence": { "retention_days": 30 }, // delete `.omo/evidence/` folders older than this at session start; 0 = keep (Native and Codex)
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -197,6 +198,17 @@ When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string
 // ~/.omo/omo.jsonc
 {
   "github_cli_reminder": { "enabled": false }
+}
+```
+
+### `evidence` (Native and Codex harnesses)
+
+QA evidence the agents capture lands under the project's `.omo/evidence/` (gitignored, never committed). At session start, a folder there whose newest file is older than `retention_days` days (default `30`) is deleted. Every top-level folder ages on its own, and so does each ulw-loop session folder under `.omo/evidence/ulw/`. Each removal is logged: OmO Native writes it to the extension log, the Codex edition to the SessionStart hook's stderr. Set `retention_days` to `0` to keep everything. The sweep only touches the current project's `.omo/evidence/`. It never follows a symlink: when `.omo` or `.omo/evidence` is a symlink nothing is swept, and a symlink inside a folder is removed as a link while its target stays. A session started in your home directory (or in a directory that contains it, such as `/`) sweeps nothing, because `~/.omo` is the OmO home, not a project. When a config file cannot be read or parsed, or a value in it is invalid, the sweep is skipped and the error is logged in the same place as removals; only a config that leaves `retention_days` unset gets the default.
+
+```jsonc
+// <project>/.omo/omo.jsonc
+{
+  "evidence": { "retention_days": 0 }
 }
 ```
 
@@ -630,7 +642,7 @@ Task engine settings. The whole object is optional, but `provider_concurrency`, 
 
 OpenGateway has a built-in unlimited provider concurrency default, so it does not inherit `default_concurrency`. Explicit `model_concurrency` and `provider_concurrency` settings still take precedence. OpenGateway tasks still consume slots under `global_concurrency`.
 
-`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` + `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
+`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` and either `handoff_admission` or the older `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
 
 | Field | Type | Default |
 |-------|------|---------|
@@ -643,6 +655,7 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 | `model_concurrency` | record<string, non-negative int (0 = unlimited)> | unset |
 | `global_concurrency` | non-negative int (0 = unlimited) | effective default `max(8, availableParallelism() * 2)` |
 | `max_depth` | int >= 0 | `1` |
+| `allowedProviders` | string[] of provider ids | unset (every provider); see [`task.allowedProviders`](#taskallowedproviders) |
 | `residency_max_children` | non-negative int or `"unlimited"` (0 = unlimited) | `"unlimited"`: a parent keeps every child it started. Set a number to cap how many children one parent session keeps resident; at the cap the oldest finished idle child is evicted, and a spawn is refused only when every resident is still running. |
 | `ttl_ms` | positive int | `86400000` (24h) |
 | `state_dir` | string | unset (runtime uses `<agent dir>/projects/<folder>-<path hash>/senpi-task`) |
@@ -662,6 +675,27 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 `global_concurrency` caps how many tasks run at once per senpi process, across all model and provider lanes combined. It applies only to the senpi engine; OpenCode `background_task` is unaffected (parity is a follow-up). The cap is per process, not cross-process or machine-wide: two senpi processes each get their own budget. A task spills to a later entry in its fallback chain whenever admission cannot seat it in the preferred model's lane — the per-model/provider/default lane limit is reached or its queue is occupied (the common case), or this global cap is full — even though the preferred model never failed. That later entry can be a DIFFERENT provider, with different pricing and different data handling. If that matters to you, remove cross-provider entries from your fallback chains or use single-model chains. No new storage or telemetry is introduced by this setting.
 
 `state_dir` defaults to `<agent dir>/projects/<folder>-<path hash>/senpi-task` when unset, so task state never lands in the project's `git status`; a project that already has a `.omo/senpi-task` directory from an earlier release keeps using it (`packages/senpi-task/src/store/project-state-directory.ts`). Completion delivery is not configurable: every child completion is batched with any other ready notifications and steered into the parent's running turn at the next tool-call boundary; see the completion routing table in [`packages/senpi-task/AGENTS.md`](../../packages/senpi-task/AGENTS.md).
+
+
+#### `task.allowedProviders`
+
+An opt-in, fail-closed allowlist of the providers a delegated child may run on, in both editions (the Native task tool and the OpenCode `task` / `call_omo_agent` tools). Unset keeps today's behavior. When it is set, a child may run only on a model whose provider is listed. The provider is the text before the first `/`, so `opengateway/deepseek/deepseek-v4-pro` routes to `opengateway`, not `deepseek`.
+
+- A category or agent chain skips an unlisted provider the way it skips one without a login, and runs on the first listed model.
+- An explicit model (a pin on its own or on a subagent), a chain with no listed model, and a child with no resolved model at all are refused. A child with no model would ride an inherited or default route that cannot be proven. The error names the provider, the model and this setting.
+- Fallback chains keep only listed providers: the planned chain, a respawned or resumed child's recorded chain, process children, and the OpenCode runtime fallback of a delegated child. A respawned or resumed child whose recorded model is unlisted is refused.
+- Layers only narrow it: the effective list is the intersection of every layer, `[harness]` block and profile that sets it, so a project file cannot add a provider the user file leaves out. A value that is not a list of provider ids allows no provider until it is fixed, and is reported as a validation diagnostic. An empty list allows none. A malformed value saved during a session applies at once: the session keeps the stricter of the list it had and the one just saved.
+- Process children are checked at launch as well: a launch whose model is unlisted is refused, and a DAG node that would run as its own process (`task.process_runner: "child-process"`, or Windows) is refused while the list is set, because that process loads no omo extension to hold its requests to the list.
+- The one exception to fail-closed: a config file that cannot be read when the session starts is not loaded, so a list in it is not enforced in either edition until the file is readable and the session restarts.
+
+When a Native task starts, its result carries `route`: the provider, the model, the reasoning effort, and the `gateway`, which is the host of that provider's endpoint when the registry knows it.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "task": { "allowedProviders": ["opencodex"] }
+}
+```
 
 ### `teams`
 

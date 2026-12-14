@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
+import { trustedRunner } from "./ci-trusted-runner"
 import { ROOT_TEST_SERIAL_QUARANTINE_PATHS, serialQuarantineCommand } from "./root-test-serial-quarantine.ts"
 
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
@@ -10,7 +11,9 @@ interface WorkflowJob {
   readonly needs?: readonly string[]
   readonly if?: string
   readonly "runs-on"?: string
-  readonly strategy?: { readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>> } }
+  readonly strategy?: {
+    readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>>; readonly part?: readonly string[] }
+  }
   readonly steps?: ReadonlyArray<{
     readonly id?: string
     readonly run?: string
@@ -114,10 +117,12 @@ function assertWindowsTelemetryContract(script: string): void {
 
 describe("root test CI partition", () => {
   test("#given Windows CI #then Node exercises real npm resolution outside the Bun test budget", () => {
-    const steps = Object.values(workflowJobs)
-      .filter((job) => job["runs-on"] === "windows-latest")
-      .flatMap((job) => job.steps ?? [])
-      .filter((step) => step.run?.trim() === "node --test script/qa/npm-invocation.integration.mjs")
+    const job = workflowJobs["test-windows-2"]
+    expect(job?.["runs-on"]).toBe("${{ needs.ci-mode.outputs.windows_runner }}")
+    expect(job?.strategy?.matrix).toEqual({ part: ["a", "b"] })
+    const steps = (job?.steps ?? []).filter(
+      (step) => step.run?.trim() === "node --test script/qa/npm-invocation.integration.mjs",
+    )
 
     expect(steps).toHaveLength(1)
     const [step] = steps
@@ -135,7 +140,7 @@ describe("root test CI partition", () => {
         name: "test",
         needs: ["ci-mode", parts],
         if: "${{ always() && !cancelled() }}",
-        "runs-on": "ubuntu-26.04",
+        "runs-on": trustedRunner("small"),
       })
       expect(workflowJobs[statusId]?.strategy?.matrix?.include).toEqual([{ os: "windows-latest", shard }])
     }
@@ -355,7 +360,7 @@ describe("root test CI partition", () => {
       job.indexOf("      - name: Write job summary"),
     )
 
-    expect(job).toContain("runs-on: windows-latest")
+    expect(job).toContain("runs-on: ${{ needs.ci-mode.outputs.windows_runner }}")
     expect(windowsStep).toContain("shell: pwsh")
     expect([...windowsStep.matchAll(/& \.github\/scripts\/windows-ci-telemetry\.ps1/g)]).toHaveLength(4)
     for (const invocation of ["senpi-one", "senpi-two", "senpi-three-worker", "senpi-three-rest"]) {

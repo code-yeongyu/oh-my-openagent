@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "9808095638467714a03dac136d482efbc90cda4b0605c5913c1196f81218e2a8",
+  "workflowSha256": "1c4434d0f924f8d60c025468faa5359aff146d231da8f559f4e5af94d3cdf71d",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -30,6 +30,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -46,6 +47,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -151,6 +153,11 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if an InstaBox macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -422,6 +429,7 @@
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
+      "Run built-runtime guard over the omo-native tree",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
@@ -611,14 +619,19 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
       "steps": [
+        "Prepare the Python kernel for the in-process child tests",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
     }
   ],
   "platformAdvisory": {
