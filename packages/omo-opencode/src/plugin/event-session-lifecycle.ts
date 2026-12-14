@@ -16,6 +16,7 @@ import { resetMessageCursor } from "../shared"
 import { clearSessionModel, setSessionModel } from "../shared/session-model-state"
 import { clearSessionPromptParams } from "../shared/session-prompt-params-state"
 import { deleteSessionTools } from "../shared/session-tools-store"
+import { forgetSessionLink, recordSessionLink } from "../shared/delegated-session-links"
 import { dispatchOpenClawEvent } from "../openclaw/runtime-dispatch"
 import { resolveMessageEventSessionID, resolveSessionEventID } from "../shared/event-session-id"
 import type { OhMyOpenCodeConfig } from "../config"
@@ -84,6 +85,7 @@ export async function handleSessionCreatedEvent(args: {
       }
     | undefined
   const sessionID = resolveSessionEventID(args.props)
+  recordSessionLink(sessionInfo)
   if (
     sessionInfo?.id &&
     trackBtwSideSession({
@@ -134,6 +136,7 @@ export async function handleSessionDeletedEvent(args: {
   if (!sessionID) return
 
   await args.managers.monitorManager?.stopSessionMonitors(sessionID)
+  forgetSessionLink(sessionID)
   const wasSyncSubagentSession = syncSubagentSessions.has(sessionID)
   clearSessionAgent(sessionID)
   handedBackSyncSessions.delete(sessionID)

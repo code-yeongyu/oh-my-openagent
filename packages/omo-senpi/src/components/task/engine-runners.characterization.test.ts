@@ -1,15 +1,15 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 
 import { OmoTaskSettingsSchema } from "@oh-my-opencode/omo-config-core"
-import { createLiveHostChildren, RpcHostRunner, RpcProcessRunner, type RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
+import { createLiveHostChildren, RpcHostRunner, RpcProcessRunner } from "@oh-my-opencode/senpi-task"
 
 import {
   buildProcessChildRunner,
   buildRespawnRunner,
   createInheritedExtensionsResolver,
-  type RunnerBuildContext,
   TASK_CHILD_UI_ONLY_TOOL_NAMES,
 } from "./engine-runners"
+import { buildContext, captureProcessStarts, rpcSpec } from "./engine-runners.test-support"
 import { TaskRuntimeContext } from "./runtime-context"
 import type { TaskHostRouting } from "./shard-routing"
 
@@ -36,43 +36,6 @@ const restores: (() => void)[] = []
 afterEach(() => {
   for (const restore of restores.splice(0)) restore()
 })
-
-function buildContext(
-  overrides: Partial<Omit<RunnerBuildContext, "settings">> & { readonly settings?: Record<string, unknown> } = {},
-): RunnerBuildContext {
-  const { settings, ...rest } = overrides
-  return {
-    runtime: new TaskRuntimeContext("/project"),
-    sharedParentTools: () => [],
-    settings: OmoTaskSettingsSchema.parse(settings ?? {}),
-    agentDir: "/agent",
-    env: {},
-    ...rest,
-  }
-}
-
-function rpcSpec(overrides: Partial<RpcRunnerSpec> = {}): RpcRunnerSpec {
-  return {
-    task_id: "st_characterize",
-    cwd: "/project",
-    state_dir: "/state/children/st_characterize",
-    prompt: "characterize",
-    depth: 1,
-    root_session_id: "parent",
-    ...overrides,
-  }
-}
-
-function captureProcessStarts(): RpcRunnerSpec[] {
-  const seen: RpcRunnerSpec[] = []
-  const stopped = new Error("stop before spawning")
-  const start = spyOn(RpcProcessRunner.prototype, "start").mockImplementation((spec: RpcRunnerSpec) => {
-    seen.push(spec)
-    return Promise.reject(stopped)
-  })
-  restores.push(() => start.mockRestore())
-  return seen
-}
 
 describe("E1 characterization: task child UI-only tools", () => {
   test("#given the task runner wiring #when the UI-only tool list is read #then it is exactly the two question tools in this order", () => {
@@ -165,7 +128,7 @@ describe("E1 characterization: which runner a process child gets", () => {
 describe("E1 characterization: respawn runner launch spec", () => {
   test("#given a spec without extensions #when the respawn runner starts it #then the inherited extensions resolver fills them", async () => {
     // given
-    const seen = captureProcessStarts()
+    const seen = captureProcessStarts(restores)
     let resolverCalls = 0
     const runner = buildRespawnRunner(
       buildContext({
@@ -187,7 +150,7 @@ describe("E1 characterization: respawn runner launch spec", () => {
 
   test("#given a spec that already carries extensions #when the respawn runner starts it #then they pass through and the resolver is not consulted", async () => {
     // given
-    const seen = captureProcessStarts()
+    const seen = captureProcessStarts(restores)
     let resolverCalls = 0
     const runner = buildRespawnRunner(
       buildContext({
@@ -209,7 +172,7 @@ describe("E1 characterization: respawn runner launch spec", () => {
 
   test("#given exclude_models #when the respawn runner starts a spec with a fallback chain #then excluded selectors are dropped in order", async () => {
     // given
-    const seen = captureProcessStarts()
+    const seen = captureProcessStarts(restores)
     const runner = buildRespawnRunner(
       buildContext({
         settings: { process_runner: "child-process" },
