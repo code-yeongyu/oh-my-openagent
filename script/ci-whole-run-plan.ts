@@ -4,17 +4,20 @@
 // Every Linux leg ci.yml runs for a pull request is either replayed in a shard or named in NOT_REPLAYED with the
 // reason, so a job added to ci.yml cannot silently drop out of a whole run used as a merge basis (#16760).
 //
-// Linux only: a whole run never replays the Windows or macOS legs. A pull request whose diff is platform-sensitive
-// (ci-fast-path.mjs sets fullMatrix) cannot merge on a whole run alone; it also needs the matching platform legs green,
-// hosted or on a box of that platform. #16614 failed codex-compatibility (windows-latest, platform) and
-// test-windows-2 (a) as well, which no Linux replay would have caught.
+// Linux only: a whole run never replays the Windows or macOS legs. The planner runs ci.yml's own classifier
+// (ci-fast-path.mjs) over the merge base with --base-ref and the head, and refuses a platform-sensitive pull request
+// (fullMatrix): it needs its platform legs green, hosted or on a box of that platform. #16614 failed
+// codex-compatibility (windows-latest, platform) and test-windows-2 (a) as well, which no Linux replay catches.
 //
-// usage: bun script/ci-whole-run-plan.ts --ref <sha> [--base dev] [--repo owner/name] [--timeout-minutes 90]
+// usage: bun script/ci-whole-run-plan.ts --ref <sha> [--base dev] [--base-ref origin/<base>] [--repo owner/name]
+//          [--timeout-minutes 90]
 //          [--json <result.json>] [--runner <path to whole-run.ts>]
 // Without --runner it prints the whole-run argument list as JSON; with it, it runs that runner and exits with its code.
 import { $ } from "bun"
 
-import { evaluateIf, type Matrix, substitute } from "./ci-workflow-expressions"
+import type { CiMode } from "./ci-fast-path.mjs"
+import { classifyPullRequest } from "./ci-whole-run-mode"
+import { ciModeOutputs, evaluateIf, type LegScope, type Matrix, substitute } from "./ci-workflow-expressions"
 
 type Step = { name?: string; run?: string; if?: string; env?: Record<string, unknown>; "working-directory"?: string }
 type Job = {
@@ -38,22 +41,24 @@ export const SHARDS: Record<string, readonly string[]> = {
   "codex-full": ["codex-compatibility (ubuntu-latest, full)"],
 }
 
-const NOT_REPLAYED: Record<string, string> = {
-  "ci-mode": "classifies the event; ci-workflow-expressions.ts models its pull request outputs",
-  "block-master-pr": "checks the pull request's target branch on GitHub",
-  "linux-test-status": "aggregates other jobs' results",
-  "linux-senpi-status": "aggregates other jobs' results",
-  "windows-test-1-status": "aggregates other jobs' results",
-  "windows-test-2-status": "aggregates other jobs' results",
-  "windows-senpi-status": "aggregates other jobs' results",
-  "macos-test-1-status": "aggregates other jobs' results",
-  "macos-test-2-status": "aggregates other jobs' results",
-  "macos-codex-status": "aggregates other jobs' results",
-  "macos-senpi-status": "aggregates other jobs' results",
-  "save-shard-timings": "merges timing artifacts uploaded by other jobs",
-  "lazycodex-published-smoke": "tests the already published npm package, not this commit",
-  "draft-release": "runs only for a release",
-}
+const NOT_REPLAYED = new Map(
+  Object.entries({
+    "ci-mode": "classifies the event; ci-workflow-expressions.ts models its pull request outputs",
+    "block-master-pr": "checks the pull request's target branch on GitHub",
+    "linux-test-status": "aggregates other jobs' results",
+    "linux-senpi-status": "aggregates other jobs' results",
+    "windows-test-1-status": "aggregates other jobs' results",
+    "windows-test-2-status": "aggregates other jobs' results",
+    "windows-senpi-status": "aggregates other jobs' results",
+    "macos-test-1-status": "aggregates other jobs' results",
+    "macos-test-2-status": "aggregates other jobs' results",
+    "macos-codex-status": "aggregates other jobs' results",
+    "macos-senpi-status": "aggregates other jobs' results",
+    "save-shard-timings": "merges timing artifacts uploaded by other jobs",
+    "lazycodex-published-smoke": "tests the already published npm package, not this commit",
+    "draft-release": "runs only for a release",
+  }),
+)
 
 // Steps that need GitHub itself: other steps' outcomes, uploaded artifacts, or the synthetic pull request merge commit.
 const SKIPPED_STEPS = [
@@ -63,11 +68,11 @@ const SKIPPED_STEPS = [
   /^Verify release-written schema artifacts$/,
 ]
 
-type Leg = { label: string; job: string; matrix: Matrix; jobDef: Job }
+type Leg = { label: string; job: string; jobDef: Job; scope: LegScope }
 
-function legsOf(job: string, jobDef: Job): Leg[] {
+function legsOf(job: string, jobDef: Job, ciModeOutputs: ReadonlyMap<string, string>): Leg[] {
   const matrix = jobDef.strategy?.matrix
-  if (matrix === undefined) return [{ label: job, job, matrix: {}, jobDef }]
+  if (matrix === undefined) return [{ label: job, job, jobDef, scope: { matrix: {}, ciModeOutputs } }]
   const axes = Object.entries(matrix).filter(([key]) => key !== "include" && key !== "exclude")
   let combos: Matrix[] = [{}]
   for (const [key, values] of axes) {
@@ -79,11 +84,16 @@ function legsOf(job: string, jobDef: Job): Leg[] {
     for (const entry of matrix.include)
       combos.push(Object.fromEntries(Object.entries(entry).map(([k, v]) => [k, String(v)])))
   }
-  return combos.map((combo) => ({ label: `${job} (${Object.values(combo).join(", ")})`, job, matrix: combo, jobDef }))
+  return combos.map((combo) => ({
+    label: `${job} (${Object.values(combo).join(", ")})`,
+    job,
+    jobDef,
+    scope: { matrix: combo, ciModeOutputs },
+  }))
 }
 
 function isLinuxLeg(leg: Leg): boolean {
-  if (leg.matrix.os !== undefined) return /^ubuntu/.test(leg.matrix.os)
+  if (Object.hasOwn(leg.scope.matrix, "os")) return /^ubuntu/.test(leg.scope.matrix.os ?? "")
   const runsOn = String(leg.jobDef["runs-on"] ?? "")
   if (runsOn.includes("linux_runner")) return true
   if (runsOn.includes("macos_runner")) return false
@@ -92,12 +102,12 @@ function isLinuxLeg(leg: Leg): boolean {
 
 function exportsOf(
   env: Record<string, unknown> | undefined,
-  matrix: Matrix,
+  scope: LegScope,
   problems: string[],
   where: string,
 ): string[] {
   return Object.entries(env ?? {}).map(
-    ([key, value]) => `export ${key}=${JSON.stringify(substitute(String(value), matrix, problems, where))}`,
+    ([key, value]) => `export ${key}=${JSON.stringify(substitute(String(value), scope, problems, where))}`,
   )
 }
 
@@ -116,22 +126,22 @@ export function jobScript(label: string, preamble: string, steps: readonly { nam
 
 function legSteps(workflow: Workflow, leg: Leg, problems: string[]): { name: string; body: string }[] {
   const jobEnv = [
-    ...exportsOf(workflow.env, leg.matrix, problems, leg.label),
-    ...exportsOf(leg.jobDef.env, leg.matrix, problems, leg.label),
+    ...exportsOf(workflow.env, leg.scope, problems, leg.label),
+    ...exportsOf(leg.jobDef.env, leg.scope, problems, leg.label),
   ]
   const steps: { name: string; body: string }[] = []
   for (const step of leg.jobDef.steps ?? []) {
     const name = step.name ?? ""
     const where = `${leg.label} / ${name}`
     if (step.run === undefined || SKIPPED_STEPS.some((pattern) => pattern.test(name))) continue
-    if (!evaluateIf(step.if, leg.matrix, problems, where)) continue
+    if (!evaluateIf(step.if, leg.scope, problems, where)) continue
     const body = [
       ...jobEnv,
       ...(step["working-directory"] === undefined
         ? []
-        : [`cd ${JSON.stringify(substitute(step["working-directory"], leg.matrix, problems, where))}`]),
-      ...exportsOf(step.env, leg.matrix, problems, where),
-      substitute(step.run, leg.matrix, problems, where),
+        : [`cd ${JSON.stringify(substitute(step["working-directory"], leg.scope, problems, where))}`]),
+      ...exportsOf(step.env, leg.scope, problems, where),
+      substitute(step.run, leg.scope, problems, where),
     ].join("\n")
     steps.push({ name, body })
   }
@@ -140,25 +150,33 @@ function legSteps(workflow: Workflow, leg: Leg, problems: string[]): { name: str
 
 export type WholeRunPlan = { bunVersion: string; shards: Record<string, string>; setup: string }
 
-export function planWholeRun(ciYml: string, options: { sha: string; base: string; repo: string }): WholeRunPlan {
+export function planWholeRun(
+  ciYml: string,
+  options: { sha: string; base: string; repo: string; mode: CiMode },
+): WholeRunPlan {
   const workflow = Bun.YAML.parse(ciYml) as Workflow
   const bunVersion = /bun-version:\s*"?([0-9.]+)"?/.exec(ciYml)?.[1]
   if (bunVersion === undefined) throw new Error("ci.yml pins no bun-version")
 
   const problems: string[] = []
   const linuxLegs = new Map<string, Leg>()
+  const outputs = ciModeOutputs(options.mode)
+  if (options.mode.fullMatrix)
+    problems.push(
+      "platform-sensitive pull request: ci-fast-path.mjs classifies base...head as fullMatrix, so the Windows and macOS legs must run; a whole run replays Linux legs only and cannot be the merge basis",
+    )
   for (const [job, jobDef] of Object.entries(workflow.jobs)) {
-    for (const leg of legsOf(job, jobDef)) if (isLinuxLeg(leg)) linuxLegs.set(leg.label, leg)
+    for (const leg of legsOf(job, jobDef, outputs)) if (isLinuxLeg(leg)) linuxLegs.set(leg.label, leg)
   }
   const mapped = new Set(Object.values(SHARDS).flat())
   for (const [label, leg] of linuxLegs) {
-    if (!mapped.has(label) && NOT_REPLAYED[leg.job] === undefined)
+    if (!mapped.has(label) && !NOT_REPLAYED.has(leg.job))
       problems.push(`Linux leg "${label}" is neither in a shard nor in NOT_REPLAYED`)
   }
   for (const label of mapped)
     if (!linuxLegs.has(label)) problems.push(`shard leg "${label}" is not a Linux leg of ci.yml`)
-  for (const job of Object.keys(NOT_REPLAYED))
-    if (workflow.jobs[job] === undefined) problems.push(`NOT_REPLAYED job "${job}" is not in ci.yml`)
+  for (const job of NOT_REPLAYED.keys())
+    if (!Object.hasOwn(workflow.jobs, job)) problems.push(`NOT_REPLAYED job "${job}" is not in ci.yml`)
 
   const preamble = [
     "umask 022",
@@ -173,7 +191,7 @@ export function planWholeRun(ciYml: string, options: { sha: string; base: string
     const jobs = labels.flatMap((label) => {
       const leg = linuxLegs.get(label)
       if (leg === undefined) return []
-      if (!evaluateIf(leg.jobDef.if, leg.matrix, problems, label)) {
+      if (!evaluateIf(leg.jobDef.if, leg.scope, problems, label)) {
         problems.push(`shard leg "${label}" does not run for a pull request`)
         return []
       }
@@ -222,16 +240,14 @@ if (import.meta.main) {
   const repo = flags.get("repo") ?? "code-yeongyu/oh-my-openagent"
   const base = flags.get("base") ?? "dev"
   const ciYml = await $`git show ${sha}:.github/workflows/ci.yml`.text()
-  const plan = planWholeRun(ciYml, { sha, base, repo })
+  const mode = await classifyPullRequest(process.cwd(), flags.get("base-ref") ?? `origin/${base}`, sha)
+  const plan = planWholeRun(ciYml, { sha, base, repo, mode })
   const args = wholeRunArguments(plan, {
     sha,
     repo,
     timeoutMinutes: flags.get("timeout-minutes") ?? "90",
     json: flags.get("json"),
   })
-  console.error(
-    "ci-whole-run-plan: Linux legs only; a platform-sensitive pull request also needs its Windows and macOS legs green",
-  )
   const runner = flags.get("runner")
   if (runner === undefined) {
     console.log(JSON.stringify(args))

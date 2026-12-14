@@ -1,15 +1,42 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import type { CiMode } from "./ci-fast-path.mjs"
 import { jobScript, planWholeRun, SHARDS, wholeRunArguments } from "./ci-whole-run-plan"
+import { classifyPullRequest } from "./ci-whole-run-mode"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const ciYml = readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "utf8")
-const options = { sha: "0".repeat(40), base: "dev", repo: "code-yeongyu/oh-my-openagent" }
+const linuxOnly: CiMode = {
+  generatedReleasePush: false,
+  webOnly: false,
+  runHeavy: true,
+  fullMatrix: false,
+  runTests: true,
+  runtimeTouching: true,
+}
+const options = { sha: "0".repeat(40), base: "dev", repo: "code-yeongyu/oh-my-openagent", mode: linuxOnly }
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", args, { cwd, encoding: "utf8" })
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`)
+  return result.stdout.trim()
+}
+
+function repoWithChange(changedPath: string): { dir: string; head: string } {
+  const dir = mkdtempSync(join(tmpdir(), "omo-whole-run-mode-"))
+  git(dir, "init", "-q", "-b", "dev")
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+  mkdirSync(join(dir, dirname(changedPath)), { recursive: true })
+  writeFileSync(join(dir, changedPath), "export const value = 1\n")
+  git(dir, "add", ".")
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "change")
+  return { dir, head: git(dir, "rev-parse", "HEAD") }
+}
 
 function withJob(yml: string, job: string, body: string): string {
   return yml.replace(/^jobs:\n/m, `jobs:\n  ${job}:\n${body}`)
@@ -109,6 +136,60 @@ describe("ci-whole-run-plan", () => {
     // when / then
     expect(() => planWholeRun(yml, options)).toThrow("cannot evaluate if")
     expect(Reflect.get(globalThis, marker)).toBeUndefined()
+  })
+
+  test("#given a platform-sensitive pull request #when planned #then planning refuses because only Linux legs replay", () => {
+    // given / when / then
+    expect(() => planWholeRun(ciYml, { ...options, mode: { ...linuxOnly, fullMatrix: true } })).toThrow(
+      "platform-sensitive pull request",
+    )
+  })
+
+  test.each([
+    ["packages/utils/src/runtime/spawn-wrapper.ts", true],
+    ["docs/guide/whole-run.md", false],
+  ])(
+    "#given a change to %s #when the repository classifier reads base...head #then fullMatrix is %p",
+    async (path, expected) => {
+      // given
+      const { dir, head } = repoWithChange(path)
+      try {
+        // when
+        const mode = await classifyPullRequest(dir, "HEAD~1", head)
+
+        // then
+        expect(mode.fullMatrix).toBe(expected)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test.each(["toString", "constructor", "hasOwnProperty"])(
+    "#given a Linux job named %s #when planned without a mapping #then planning refuses",
+    (job) => {
+      // given
+      const yml = withJob(ciYml, job, "    runs-on: ubuntu-26.04\n    steps:\n      - run: bun test\n")
+
+      // when / then
+      expect(() => planWholeRun(yml, options)).toThrow(`Linux leg "${job}" is neither in a shard nor in NOT_REPLAYED`)
+    },
+  )
+
+  test.each([
+    ["needs.ci-mode.outputs.constructor", "no modeled value"],
+    ["constructor()", "function constructor() is not allowed"],
+    ["constructor(github, matrix)", "function constructor() is not allowed"],
+  ])("#given if: %s #when planned #then planning refuses", (condition, reason) => {
+    // given
+    const yml = ciYml.replace(
+      "if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'full'",
+      `if: \${{ ${condition} }}`,
+    )
+    expect(yml).not.toBe(ciYml)
+
+    // when / then
+    expect(() => planWholeRun(yml, options)).toThrow(reason)
   })
 
   test("#given a failing step before the last one #when the shard runs #then the job fails and later steps do not run", () => {
