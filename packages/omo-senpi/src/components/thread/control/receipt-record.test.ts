@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import type { ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import { threadLink } from "../thread-link"
+import { currentResult, openedResult, threadRow } from "../tools/thread-row"
+import { interruptOver } from "./interrupt"
 import type { ReceiptOperation } from "./receipts"
 import { withGuidance } from "../refusal-texts"
 import { queuedPromptGuidance } from "./prompt-guidance"
@@ -30,6 +32,60 @@ const row = {
   updated_at: null,
 } as const
 const delivery = { kind: "follow_up", queue_position: 1, waiting_on: { kind: "wake" } } as const
+
+test("#given a create with a short name and prompt #when replayed #then openedResult retains all host capabilities", () => {
+  const input = { name: "d", prompt: "s", idempotency_key: "o" }
+  const first = openedResult(
+    {
+      ...row,
+      name: input.name,
+      thread_id: row.thread,
+      link: threadLink(row.thread, input.name),
+      surface: "daemon",
+      controls: ["send", "read", "rename", "set_model", "set_reasoning", "interrupt", "close"],
+    },
+    false,
+  )
+  const stored = JSON.stringify(encodeResult("thread_create", first, input))
+  expect(currentResult(decodeResult(JSON.parse(stored), input))).toEqual(first)
+})
+
+test("#given an archive by short name #when the stored row replays #then it keeps the surface and every control", () => {
+  const input = { thread: "o", idempotency_key: "k" }
+  const first = {
+    kind: "ok",
+    archived: true,
+    ...threadRow({
+      ...row,
+      thread_id: row.thread,
+      state: "archived",
+      surface: "desktop",
+      controls: ["read", "close"],
+      liveness: { kind: "not_running", evidence: "holder_confirmed" },
+    }),
+  } as const
+  const stored = JSON.stringify(encodeResult("thread_archive", first, input))
+  expect(currentResult(decodeResult(JSON.parse(stored), input))).toEqual(first)
+})
+
+test("#given an interrupt job with a free-form failure reason #when recorded #then it never stores the input as a closed reason", async () => {
+  const input = { thread: "interrupt-canary", idempotency_key: "k" }
+  const outcome = await interruptOver(
+    async () => ({
+      interrupted: true,
+      background: {
+        failed: [{ id: "job-1", kind: "bash", reason: `could not stop ${input.thread}` }],
+      },
+    }),
+    undefined,
+  )
+  const first = { kind: "ok", thread: "t-1", ...outcome } as const
+  const stored = JSON.stringify(encodeResult("thread_interrupt", first, input))
+  expect(stored).not.toContain(input.thread)
+  expect(decodeResult(JSON.parse(stored), input)).toMatchObject({
+    background: { status: "stopped", failed: [{ id: "job-1", kind: "bash", reason: "unknown" }] },
+  })
+})
 const model = { provider: "provider", id: "model" }
 const answers = {
   thread_close: { kind: "ok", thread: "t-1", closed: true, reason: "closed", dropped_deliveries: ["job-1"] },
