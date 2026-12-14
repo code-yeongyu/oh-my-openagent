@@ -359,3 +359,33 @@ bun() { cat >/dev/null; printf '%s' '--latest'; }
     }
   },
 )
+
+test("#given the announce job holds the Discord webhook #when inspected #then it installs nothing and its script imports only the runtime (#16569)", async () => {
+  // #given
+  const workflow = z
+    .object({
+      jobs: z.object({
+        announce: z.object({
+          steps: z.array(
+            z
+              .object({ name: z.string().optional(), uses: z.string().optional(), run: z.string().optional() })
+              .passthrough(),
+          ),
+        }),
+      }),
+    })
+    .parse(Bun.YAML.parse(await Bun.file(".github/workflows/release-announce.yml").text()))
+  const script = await Bun.file("script/release-announce.ts").text()
+
+  // #when
+  const installs = workflow.jobs.announce.steps.filter((step) =>
+    /\b(?:bun|npm|pnpm|yarn)\s+(?:install|ci|add)\b|\bbun\s+run\s+build\b|\bnpm\s+run\s+build\b/.test(step.run ?? ""),
+  )
+  const specifiers = [
+    ...script.matchAll(/^\s*(?:import|export)\b[^"'\n]*?from\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm),
+  ].map((match) => match[1] ?? match[2])
+
+  // #then
+  expect(installs.map((step) => step.name ?? step.run)).toEqual([])
+  expect(specifiers.filter((specifier) => !/^(?:node:|bun(?::|$))/.test(String(specifier)))).toEqual([])
+})

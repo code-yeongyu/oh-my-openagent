@@ -57,6 +57,8 @@ jobs:
     # Calling jobs with uses cannot set continue-on-error; isolate failure here.
     continue-on-error: ${{ inputs.automatic == true }}
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9983.
+    # This job holds the Discord webhook, so it installs nothing (#16569): release-announce.ts imports only the runtime,
+    # and the only code in the process is this repository's own script from dev.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -67,8 +69,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
-      - name: Install dependencies
-        run: timeout -k 10 600 bun install --frozen-lockfile --ignore-scripts
       - name: Announce release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
