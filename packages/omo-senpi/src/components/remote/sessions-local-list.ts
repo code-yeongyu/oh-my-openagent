@@ -27,7 +27,10 @@ const endpointRunsNothing = (host: AddressBookHost): boolean =>
  * A multi-endpoint host is read whole (`offline`: every endpoint's own outcome, never only the first one's failure), so a
  * broken endpoint behind a missing or refused operator socket still leaves this device unanswered (#13960 L1).
  */
-async function localListing(host: ThreadHost): Promise<readonly ThreadHostSession[] | undefined> {
+async function localListing(
+  host: ThreadHost,
+  onEndpoint: (sessions: readonly ThreadHostSession[]) => void,
+): Promise<readonly ThreadHostSession[] | undefined> {
   if (host.listView === undefined) {
     try {
       return await host.listSessions()
@@ -35,7 +38,7 @@ async function localListing(host: ThreadHost): Promise<readonly ThreadHostSessio
       return runsNothing(error) ? [] : undefined
     }
   }
-  const view = await host.listView({ offline: true })
+  const view = await host.listView({ offline: true, onEndpoint })
   if (view.hosts.some((endpoint) => endpoint.alive !== false)) return view.sessions
   return view.hosts.every(endpointRunsNothing) ? [] : undefined
 }
@@ -49,14 +52,9 @@ async function localListing(host: ThreadHost): Promise<readonly ThreadHostSessio
 export async function localSessionRows(
   hostOn: (connect: ThreadSocketConnect) => Promise<ThreadHost>,
   self: DeviceRow,
+  onEndpoint?: (rows: () => readonly SessionRow[]) => void,
 ): Promise<readonly SessionRow[] | undefined> {
-  let sessions: readonly ThreadHostSession[] | undefined
-  try {
-    sessions = await localListing(await hostOn((path) => createConnection(path)))
-  } catch (error) {
-    return runsNothing(error) ? [] : undefined
-  }
-  return sessions?.map((session) => {
+  const rowOf = (session: ThreadHostSession): SessionRow => {
     const durable = session.durableSessionId ?? session.sessionId
     const name = text(session.name) ?? ""
     return {
@@ -73,5 +71,14 @@ export async function localSessionRows(
       updated_ms: updatedMs(session),
       source: "live",
     }
-  })
+  }
+  let sessions: readonly ThreadHostSession[] | undefined
+  try {
+    sessions = await localListing(await hostOn((path) => createConnection(path)), (reply) =>
+      onEndpoint?.(() => reply.map(rowOf)),
+    )
+  } catch (error) {
+    return runsNothing(error) ? [] : undefined
+  }
+  return sessions?.map(rowOf)
 }

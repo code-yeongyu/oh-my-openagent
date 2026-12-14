@@ -189,7 +189,13 @@ export function createEndpointLister(
 
   const listView = async (request: ThreadHostViewRequest = {}): Promise<ThreadHostView> => {
     const found = await endpoints()
-    const listed = await Promise.all(found.map((endpoint) => listEndpoint(endpoint)))
+    const listed = await Promise.all(
+      found.map(async (endpoint) => {
+        const result = await listEndpoint(endpoint)
+        if (result.host.alive) request.onEndpoint?.(result.sessions)
+        return result
+      }),
+    )
     for (const socket of tuiFailures.keys())
       if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
     for (const socket of [...lastListed.keys()])

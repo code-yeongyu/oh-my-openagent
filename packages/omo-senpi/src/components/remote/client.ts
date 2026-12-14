@@ -13,6 +13,8 @@ import {
   type DeviceService,
   type RemoteAttach,
   type ListingRow,
+  type ListingRevision,
+  type ListingResult,
   type Timers,
 } from "@oh-my-opencode/device-service-core/device-service"
 import { aliasMembers } from "./aliases"
@@ -165,10 +167,14 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
    */
   const localRowsBefore = async (end: number, self: DeviceRow): Promise<readonly SessionRow[] | undefined> => {
     const ms = Math.max(0, Math.min(DEADLINES.sessionsListLocal, end - timers.now() - 1))
+    // Map endpoint replies only on timeout. A complete view keeps its registry order.
+    const replies: (() => readonly SessionRow[])[] = []
     const answered = await withinDeadline(timers, undefined, ms, false, async () => {
       const leg = await localSessions()
-      return ok(leg === undefined ? undefined : await leg.rows(self))
+      return ok(leg === undefined ? undefined : await leg.rows(self, (rows) => replies.push(rows)))
     })
+    if (answered.kind === "error" && answered.code === "timeout" && replies.length > 0)
+      return replies.flatMap((rows) => rows())
     return answered.kind === "ok" ? answered.value : undefined
   }
 
@@ -182,23 +188,50 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
       const device =
         roster === undefined || filter?.device === undefined ? filter?.device : deviceFilter(roster, filter.device)
       if (typeof device === "object") return device
-      const [listing, devices] = await Promise.all([
-        svc.sessions({
-          ...(device === undefined ? {} : { device }),
-          ...(filter?.project === undefined ? {} : { project: filter.project }),
-          ...(filter?.state === undefined ? {} : { state: filter.state }),
-        }),
-        roster ?? listDevices(svc),
-      ])
+      const rosterPromise = roster ?? listDevices(svc)
+      let latest: ListingRevision | undefined
+      const relayMs = Math.max(0, end - timers.now() - 1)
+      const relay = withinDeadline(
+        timers,
+        opts?.signal ? { signal: opts.signal } : undefined,
+        relayMs,
+        false,
+        async () =>
+          ok(
+            await svc.sessions(
+              {
+                ...(device === undefined ? {} : { device }),
+                ...(filter?.project === undefined ? {} : { project: filter.project }),
+                ...(filter?.state === undefined ? {} : { state: filter.state }),
+              },
+              (revision) => {
+                latest = revision
+              },
+            ),
+          ),
+      )
+      const devices = await rosterPromise
       const byId = new Map(devices.map((row) => [row.id, row]))
-      const unknown = unknownDevice(device, byId, listing)
-      if (unknown !== undefined) return unknown
       const deviceOf = (id: string): DeviceRow => byId.get(id) ?? listingNamedDevice(id)
       // This device's own sessions come from its own operator endpoint (#13787): the service's listing does not carry
       // the asking device's sessions.
       const self = devices.find((row) => row.self === true && row.kind !== "local")
-      const local =
-        self === undefined || (device !== undefined && device !== self.id) ? [] : await localRowsBefore(end, self)
+      const readSelf = self !== undefined && (device === undefined || device === self.id)
+      const [answer, local] = await Promise.all([relay, readSelf ? localRowsBefore(end, self) : []])
+      let listing: ListingResult
+      if (answer.kind === "ok") listing = answer.value
+      else {
+        if (answer.code !== "timeout" || (latest === undefined && !local?.length)) return answer
+        // A revision replaces the whole view. Without the final round states only live rows prove a reply.
+        const snapshot = latest ?? { query_id: "", revision: 0, rows: [], incomplete: [] }
+        const live = new Set(snapshot.rows.filter((row) => row.source === "live").map((row) => row.device))
+        const missing = devices.filter(
+          (row) => !row.self && (device === undefined || row.id === device) && !live.has(row.id),
+        )
+        listing = { ...snapshot, devices: {}, incomplete: [...snapshot.incomplete, ...missing.map((row) => row.id)] }
+      }
+      const unknown = unknownDevice(device, byId, listing)
+      if (unknown !== undefined) return unknown
       // One thread, one row: this device's rows from its own endpoint, and a listing row whose thread this device already
       // lists is not listed again. A listing row of this device that its endpoint does not list stays: with no operator
       // endpoint running here (or one that did not answer) it is the only row of that session.
@@ -218,6 +251,8 @@ export function createRemoteClient(sender: RemoteSender, deps: RemoteClientDeps)
         states: listing.devices,
       }
       const unanswered = [...new Set([...Object.keys(listing.devices), ...round.incomplete])]
+        .filter((id) => device === undefined || id === device)
+        .filter((id) => !(readSelf && id === self.id && local !== undefined))
         .filter((id) => deviceListing(id, round, []) === "incomplete")
         .map(deviceOf)
       // Only a real name is an address, so a name filter never matches a fallback.
