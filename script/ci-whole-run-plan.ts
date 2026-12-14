@@ -4,12 +4,18 @@
 // Every Linux leg ci.yml runs for a pull request is either replayed in a shard or named in NOT_REPLAYED with the
 // reason, so a job added to ci.yml cannot silently drop out of a whole run used as a merge basis (#16760).
 //
+// Linux only: a whole run never replays the Windows or macOS legs. A pull request whose diff is platform-sensitive
+// (ci-fast-path.mjs sets fullMatrix) cannot merge on a whole run alone; it also needs the matching platform legs green,
+// hosted or on a box of that platform. #16614 failed codex-compatibility (windows-latest, platform) and
+// test-windows-2 (a) as well, which no Linux replay would have caught.
+//
 // usage: bun script/ci-whole-run-plan.ts --ref <sha> [--base dev] [--repo owner/name] [--timeout-minutes 90]
 //          [--json <result.json>] [--runner <path to whole-run.ts>]
 // Without --runner it prints the whole-run argument list as JSON; with it, it runs that runner and exits with its code.
 import { $ } from "bun"
 
-type Matrix = Record<string, string>
+import { evaluateIf, type Matrix, substitute } from "./ci-workflow-expressions"
+
 type Step = { name?: string; run?: string; if?: string; env?: Record<string, unknown>; "working-directory"?: string }
 type Job = {
   "runs-on"?: string
@@ -32,8 +38,8 @@ export const SHARDS: Record<string, readonly string[]> = {
   "codex-full": ["codex-compatibility (ubuntu-latest, full)"],
 }
 
-export const NOT_REPLAYED: Record<string, string> = {
-  "ci-mode": "classifies the event; its outputs are modeled by CI_MODE_OUTPUTS",
+const NOT_REPLAYED: Record<string, string> = {
+  "ci-mode": "classifies the event; ci-workflow-expressions.ts models its pull request outputs",
   "block-master-pr": "checks the pull request's target branch on GitHub",
   "linux-test-status": "aggregates other jobs' results",
   "linux-senpi-status": "aggregates other jobs' results",
@@ -56,17 +62,6 @@ const SKIPPED_STEPS = [
   /^Check that this leg ran its tests$/,
   /^Verify release-written schema artifacts$/,
 ]
-
-// ci-mode's outputs for a pull request that runs the heavy Linux legs.
-const CI_MODE_OUTPUTS: Record<string, string> = {
-  run_heavy: "true",
-  run_tests: "true",
-  full_matrix: "false",
-  runtime_touching: "true",
-  generated_release_push: "false",
-  web_only: "false",
-  linux_runner: '"ubuntu-26.04"',
-}
 
 type Leg = { label: string; job: string; matrix: Matrix; jobDef: Job }
 
@@ -93,45 +88,6 @@ function isLinuxLeg(leg: Leg): boolean {
   if (runsOn.includes("linux_runner")) return true
   if (runsOn.includes("macos_runner")) return false
   return /^ubuntu/.test(runsOn)
-}
-
-function substitute(text: string, matrix: Matrix, problems: string[], where: string): string {
-  return text.replace(/\$\{\{\s*([^}]+?)\s*\}\}/g, (whole, expression: string) => {
-    const matrixKey = /^matrix\.(\w+)$/.exec(expression)?.[1]
-    if (matrixKey !== undefined) return matrix[matrixKey] ?? ""
-    if (expression === "github.event_name") return "pull_request"
-    if (expression === "github.run_id") return "0"
-    if (expression === "github.run_attempt") return "1"
-    problems.push(`${where}: unresolved ${whole}`)
-    return whole
-  })
-}
-
-function evaluateIf(condition: string | undefined, matrix: Matrix, problems: string[], where: string): boolean {
-  if (condition === undefined) return true
-  let expression = String(condition)
-    .replace(/^\s*\$\{\{|\}\}\s*$/g, "")
-    .trim()
-  expression = expression
-    .replace(/always\(\)|success\(\)|!cancelled\(\)/g, "true")
-    .replace(/github\.event_name/g, "'pull_request'")
-    .replace(/runner\.os/g, "'Linux'")
-    .replace(/matrix\.(\w+)/g, (_, key: string) => JSON.stringify(matrix[key] ?? ""))
-    .replace(/needs\.ci-mode\.outputs\.(\w+)/g, (whole, key: string) => {
-      const value = CI_MODE_OUTPUTS[key]
-      if (value === undefined) problems.push(`${where}: no modeled value for ${whole}`)
-      return JSON.stringify(value ?? "")
-    })
-  if (/[A-Za-z_][\w-]*\.[\w-]/.test(expression.replace(/'[^']*'|"[^"]*"/g, ""))) {
-    problems.push(`${where}: cannot evaluate if: ${condition}`)
-    return true
-  }
-  try {
-    return Boolean(Function(`return (${expression})`)())
-  } catch {
-    problems.push(`${where}: cannot evaluate if: ${condition}`)
-    return true
-  }
 }
 
 function exportsOf(
@@ -273,6 +229,9 @@ if (import.meta.main) {
     timeoutMinutes: flags.get("timeout-minutes") ?? "90",
     json: flags.get("json"),
   })
+  console.error(
+    "ci-whole-run-plan: Linux legs only; a platform-sensitive pull request also needs its Windows and macOS legs green",
+  )
   const runner = flags.get("runner")
   if (runner === undefined) {
     console.log(JSON.stringify(args))

@@ -96,6 +96,21 @@ describe("ci-whole-run-plan", () => {
     )
   })
 
+  test("#given a ci.yml if: expression that smuggles JavaScript through bracket access #when planned #then nothing runs on the planner and planning refuses", () => {
+    // given
+    const marker = "__ciWholeRunPlanPoc"
+    const payload = `"[]['constructor']['constructor']('globalThis.${marker} = true')()"`
+    const yml = ciYml.replace(
+      "if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'full'",
+      `if: ${payload}`,
+    )
+    expect(yml).not.toBe(ciYml)
+
+    // when / then
+    expect(() => planWholeRun(yml, options)).toThrow("cannot evaluate if")
+    expect(Reflect.get(globalThis, marker)).toBeUndefined()
+  })
+
   test("#given a failing step before the last one #when the shard runs #then the job fails and later steps do not run", () => {
     // given
     const script = shardOf([
