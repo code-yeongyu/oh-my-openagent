@@ -81,11 +81,26 @@ trap 'rm -rf "$work"' EXIT
 printf '%s' "$CSC_LINK" | base64 --decode > "$work/certificate.p12"
 printf '%s' "$CSC_KEY_PASSWORD" > "$work/certificate.password"
 
+# rcodesign pairs the signing key with the FIRST certificate it reads, and the release .p12 lists Apple's Developer ID
+# CA before the leaf. So unpack it with openssl into one PEM ordered key, leaf (the certificate bound to the key),
+# then the CA chain. The password reaches openssl as a file; -legacy reads a .p12 that uses RC2/3DES encryption.
+openssl="${OPENSSL:-openssl}"
+p12() {
+  "$openssl" pkcs12 -in "$work/certificate.p12" -passin "file:$work/certificate.password" "$@" 2>/dev/null ||
+    "$openssl" pkcs12 -legacy -in "$work/certificate.p12" -passin "file:$work/certificate.password" "$@"
+}
+p12 -nocerts -nodes -out "$work/key.pem"
+p12 -clcerts -nokeys -out "$work/leaf.pem"
+p12 -cacerts -nokeys -out "$work/chain.pem"
+grep -q 'Developer ID Application' <("$openssl" x509 -in "$work/leaf.pem" -noout -subject) ||
+  { echo "::error::the .p12's key certificate is not a Developer ID Application certificate" >&2; exit 1; }
+cat "$work/key.pem" "$work/leaf.pem" "$work/chain.pem" > "$work/identity.pem"
+rm -f "$work/certificate.p12" "$work/certificate.password" "$work/key.pem"
+
 # --for-notarization makes rcodesign refuse anything Apple would reject: a non-Developer ID certificate, a missing
 # secure timestamp, or a Mach-O without the hardened runtime.
 sign_args=(
-  --p12-file "$work/certificate.p12"
-  --p12-password-file "$work/certificate.password"
+  --pem-file "$work/identity.pem"
   --for-notarization
   --code-signature-flags runtime
   --binary-identifier "$identifier"
@@ -95,7 +110,7 @@ for file in "${files[@]}"; do
   "$rcodesign" sign "${sign_args[@]}" "$file"
   "$rcodesign" verify "$file"
 done
-rm -f "$work/certificate.p12" "$work/certificate.password"
+rm -f "$work/identity.pem"
 if [ "$sign_only" = true ]; then
   echo "signed ${#files[@]} file(s) as ${identifier} without notarization (--sign-only)"
   exit 0

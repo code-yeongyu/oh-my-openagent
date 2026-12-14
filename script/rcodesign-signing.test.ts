@@ -41,7 +41,7 @@ echo "$*" >> "${calls}"
 case "$1" in
   sign)
     while [ "$#" -gt 1 ]; do
-      case "$1" in --p12-file|--p12-password-file) echo "mode $(stat -c %a "$2" 2>/dev/null || stat -f %Lp "$2") $(cat "$2")" >> "${calls}.files";; esac
+      case "$1" in --pem-file) echo "mode $(stat -c %a "$2" 2>/dev/null || stat -f %Lp "$2") $(cat "$2" | tr '\\n' ' ')" >> "${calls}.files";; esac
       shift
     done
     printf 'signature' >> "$1" ;;
@@ -54,6 +54,28 @@ esac
 `,
   )
   chmodSync(join(bin, "rcodesign"), 0o755)
+  // openssl unpacks the .p12; the stub answers each part and records that the password came from a file.
+  writeFileSync(
+    join(bin, "openssl"),
+    `#!/bin/bash
+echo "openssl $*" >> "${calls}"
+out=""; part=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -out) out="$2"; shift ;;
+    -nocerts) part=KEY ;;
+    -clcerts) part=LEAF ;;
+    -cacerts) part=CA ;;
+    -passin) echo "mode $(stat -c %a "\${2#file:}" 2>/dev/null || stat -f %Lp "\${2#file:}") $(cat "\${2#file:}")" >> "${calls}.files"; shift ;;
+    -subject) echo "subject=CN=\${OPENSSL_STUB_SUBJECT:-Developer ID Application: Test (523JNR86LZ)}"; exit 0 ;;
+  esac
+  shift
+done
+[ -n "$out" ] && echo "$part" > "$out"
+exit 0
+`,
+  )
+  chmodSync(join(bin, "openssl"), 0o755)
   const file = join(root, "omo-darwin-arm64")
   writeFileSync(file, "mach-o")
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RUNNER_TEMP: root }
@@ -83,9 +105,24 @@ describe("rcodesign-sign-and-notarize.sh", () => {
       // The material reached rcodesign as owner-only files, and the work directory is gone afterwards.
       const files = readFileSync(`${box.calls}.files`, "utf8")
       expect(files).toContain(`mode 600 ${SECRETS.CSC_KEY_PASSWORD}`)
+      // rcodesign pairs the key with the first certificate it reads: key, then leaf, then the CA chain.
+      expect(files).toContain("mode 600 KEY LEAF CA ")
       expect(files).toContain(`mode 600 ${SECRETS.APPLE_API_KEY}`)
       expect(spawnSync("bash", ["-c", `ls -d "${box.root}"/rcodesign.* 2>/dev/null`]).stdout.toString()).toBe("")
       expect(readFileSync(box.file, "utf8")).toBe("mach-osignature")
+    } finally {
+      rmSync(box.root, { recursive: true, force: true })
+    }
+  })
+
+  posixTest("refuses a .p12 whose key certificate is not a Developer ID Application certificate", () => {
+    const box = sandbox()
+    try {
+      const env = { ...box.env, ...SECRETS, OPENSSL_STUB_SUBJECT: "Developer ID Certification Authority" }
+      const result = run(env, ["--identifier", "ai.sisyphuslabs.omo", box.file])
+      expect(result.status).toBe(1)
+      expect(result.output).toContain("is not a Developer ID Application certificate")
+      expect(readFileSync(box.calls, "utf8")).not.toMatch(/^sign /m)
     } finally {
       rmSync(box.root, { recursive: true, force: true })
     }
@@ -119,7 +156,7 @@ describe("rcodesign-sign-and-notarize.sh", () => {
       const adhoc = run(box.env, ["--identifier", "x.y", box.file])
       expect(adhoc.status).toBe(0)
       expect(adhoc.output).toContain("ad-hoc signing 1 file(s) as x.y")
-      expect(readFileSync(box.calls, "utf8")).not.toContain("--p12-file")
+      expect(readFileSync(box.calls, "utf8")).not.toContain("--pem-file")
       const required = run({ ...box.env, MACOS_SIGNING_REQUIRED: "true" }, ["--identifier", "x.y", box.file])
       expect(required.status).toBe(1)
       expect(existsSync(box.file)).toBe(true)
