@@ -66,6 +66,8 @@ export interface HostRpcClient extends HostRunHoldClient {
 export interface HostRetryFallbackProfile {
   readonly modelFallback: boolean
   readonly fallbackChains: Readonly<Record<string, readonly string[]>>
+  /** senpi `retry.modelConfigFallback`: a `400 unknown provider` hops to the next designated model (#10832). */
+  readonly modelConfigFallback?: boolean
 }
 
 /** The wire shape of `open_session`, in the engine's names. */
@@ -94,6 +96,8 @@ const SESSION_PERSONA_CAPABILITY = "session_persona"
 /** The immutable launch profile of one child session, in omo's names. */
 export interface HostSessionOpenInput {
   readonly spawnedBy?: NewSessionOptions["spawnedBy"]
+  /** omo.json task.allowedProviders is set: a host that cannot record `spawnedBy` never opens the child. Not sent. */
+  readonly requireSpawnedBy?: true
   readonly sessionPath: string
   readonly cwd: string
   readonly provider?: string

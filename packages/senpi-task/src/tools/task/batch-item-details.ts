@@ -60,6 +60,7 @@ export function startedDetail(
     ...(item.kind === "category" ? { category: item.category } : { subagent_type: item.subagentType }),
     ...(item.model === undefined ? {} : { model: item.model }),
     ...(start.resolved_model === undefined ? {} : { resolved_model: start.resolved_model }),
+    ...(start.route === undefined ? {} : { route: start.route }),
     status: start.status,
     ...(start.queue_position !== undefined && { queue_position: start.queue_position }),
     ...(skills === undefined ? {} : { skills }),
