@@ -28,7 +28,10 @@ const Job = z
     needs: z.union([z.string(), z.array(z.string())]).optional(),
     "runs-on": z.string().optional(),
     outputs: z.record(z.string(), z.string()).optional(),
-    strategy: z.object({ matrix: z.record(z.string(), z.unknown()) }).partial().optional(),
+    strategy: z
+      .object({ matrix: z.record(z.string(), z.unknown()) })
+      .partial()
+      .optional(),
     steps: z.array(Step).default([]),
   })
   .passthrough()
@@ -112,7 +115,8 @@ describe("publish-platform darwin chain (#16569)", () => {
     expect(needsOf(entry)).toContain(producer)
     const check = stepIndex(
       entry,
-      (step) => JSON.stringify(step.env ?? {}).includes(`needs.${producer}.outputs.`) && /sha256sum -c/.test(step.run ?? ""),
+      (step) =>
+        JSON.stringify(step.env ?? {}).includes(`needs.${producer}.outputs.`) && /sha256sum -c/.test(step.run ?? ""),
       `${name} digest check`,
     )
     const sign = stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), `${name} signing`)
@@ -124,19 +128,26 @@ describe("publish-platform darwin chain (#16569)", () => {
     ["sign-keychain-helper", "--identifier com.mengmota.omo-keychain-helper", true],
     ["sign-desktop-engine-darwin", "--sign-only \\\n  --identifier ai.sisyphuslabs.omo-engine-trust-helper", true],
     ["sign-desktop-engine-darwin", "--identifier ai.sisyphuslabs.senpi-desktop-engine \\\n", true],
-    ["sign-darwin", "--identifier ai.sisyphuslabs.omo \\\n  --entitlements .github/scripts/omo-bun-executable.entitlements", true],
-  ])("#given %s #then it signs with rcodesign as %j and verifies on Linux before any upload", (name, args, notarized) => {
-    const entry = job(name)
-    const sign = stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), `${name} signing`)
-    expect((entry.steps[sign]?.run ?? "").replace(/^ +/gm, "  ")).toContain(args.replace(/^ +/gm, "  "))
-    expect(entry.steps.filter(runIncludes("macos-sign-and-notarize.sh"))).toEqual([])
-    const verify = stepIndex(entry, runIncludes("darwin-signature-verify.ts"), `${name} verify`)
-    expect(verify).toBeGreaterThan(sign)
-    if (notarized) expect(entry.steps[verify]?.run ?? "").toContain("--notarized")
-    const install = stepIndex(entry, runIncludes("install-rcodesign.sh"), `${name} rcodesign install`)
-    expect(install).toBeLessThan(sign)
-    for (const upload of uploads(entry)) expect(entry.steps.indexOf(upload)).toBeGreaterThan(verify)
-  })
+    [
+      "sign-darwin",
+      "--identifier ai.sisyphuslabs.omo \\\n  --entitlements .github/scripts/omo-bun-executable.entitlements",
+      true,
+    ],
+  ])(
+    "#given %s #then it signs with rcodesign as %j and verifies on Linux before any upload",
+    (name, args, notarized) => {
+      const entry = job(name)
+      const sign = stepIndex(entry, runIncludes("rcodesign-sign-and-notarize.sh"), `${name} signing`)
+      expect((entry.steps[sign]?.run ?? "").replace(/^ +/gm, "  ")).toContain(args.replace(/^ +/gm, "  "))
+      expect(entry.steps.filter(runIncludes("macos-sign-and-notarize.sh"))).toEqual([])
+      const verify = stepIndex(entry, runIncludes("darwin-signature-verify.ts"), `${name} verify`)
+      expect(verify).toBeGreaterThan(sign)
+      if (notarized) expect(entry.steps[verify]?.run ?? "").toContain("--notarized")
+      const install = stepIndex(entry, runIncludes("install-rcodesign.sh"), `${name} rcodesign install`)
+      expect(install).toBeLessThan(sign)
+      for (const upload of uploads(entry)) expect(entry.steps.indexOf(upload)).toBeGreaterThan(verify)
+    },
+  )
 
   test("#then the keychain helper is always Developer ID signed and checked against its exact requirement", () => {
     const entry = job("sign-keychain-helper")
@@ -183,7 +194,8 @@ describe("publish-platform darwin chain (#16569)", () => {
       .flatMap((entry) => uploads(entry))
       .map((step) => String(step.with?.path))
     expect(paths.length).toBeGreaterThan(0)
-    for (const path of paths) expect(path).not.toMatch(/\.keychain(-db)?\b|\.p12\b|\.p8\b|\.pem\b|RUNNER_TEMP|runner\.temp/i)
+    for (const path of paths)
+      expect(path).not.toMatch(/\.keychain(-db)?\b|\.p12\b|\.p8\b|\.pem\b|RUNNER_TEMP|runner\.temp/i)
   })
 
   test("#then darwin-smoke checks the signed bytes, codesign and Gatekeeper, then runs them, before publish", () => {
@@ -205,7 +217,13 @@ describe("publish-platform darwin chain (#16569)", () => {
   })
 
   test("#then operator-built darwin artifacts skip the whole chain", () => {
-    for (const name of [...MACOS_JOBS, "sign-capture-helpers", "sign-keychain-helper", "sign-desktop-engine-darwin", "sign-darwin"])
+    for (const name of [
+      ...MACOS_JOBS,
+      "sign-capture-helpers",
+      "sign-keychain-helper",
+      "sign-desktop-engine-darwin",
+      "sign-darwin",
+    ])
       expect({ name, guarded: (job(name).if ?? "").includes("inputs.operator_darwin_artifacts == ''") }).toEqual({
         name,
         guarded: true,

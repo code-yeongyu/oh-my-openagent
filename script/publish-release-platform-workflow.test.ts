@@ -48,7 +48,9 @@ describe("release and platform publish workflows", () => {
       .object({
         jobs: z.record(
           z.string(),
-          z.object({ strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }).partial() }).partial() }).partial(),
+          z
+            .object({ strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }).partial() }).partial() })
+            .partial(),
         ),
       })
       .parse(load(publishPlatformWorkflow)).jobs
@@ -195,7 +197,8 @@ describe("release binary asset lane in the platform publish workflow", () => {
     expect(new Set(hosts).size).toBe(6)
     expect(engineJob).toContain("name: desktop-engine-${{ matrix.host }}")
     // The darwin engines reach the same artifact names only after signing.
-    for (const leg of darwinChainEngineLegs(workflow)) expect(signEngine).toContain(`name: desktop-engine-${leg.host}\n`)
+    for (const leg of darwinChainEngineLegs(workflow))
+      expect(signEngine).toContain(`name: desktop-engine-${leg.host}\n`)
   })
 
   test("runs the staged locator proof for changes to the release target fixture", () => {

@@ -73,11 +73,15 @@ describe("embedded macOS capture helper release workflow", () => {
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
     expect(step).toContain("MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}")
     expect(run).toContain("set -euo pipefail")
-    expect(run).toMatch(/rcodesign-sign-and-notarize\.sh --sign-only \\\n\s*--identifier ai\.sisyphuslabs\.senpi-desktop-engine \\\n/)
+    expect(run).toMatch(
+      /rcodesign-sign-and-notarize\.sh --sign-only \\\n\s*--identifier ai\.sisyphuslabs\.senpi-desktop-engine \\\n/,
+    )
     expect(darwinEngine).toContain("    needs: sign-capture-helpers\n")
     expect(darwinEngine).toContain("EXPECTED: ${{ needs.sign-capture-helpers.outputs.sha256 }}")
     const build = runBlock(darwinEngine, engineMarker, "      - name: Smoke the engines and engine trust helpers\n")
-    expect(build).toContain('SENPI_DESKTOP_CAPTURE_HELPER_SIGNED="${RUNNER_TEMP}/capture-helpers/capture-helper-${host}"')
+    expect(build).toContain(
+      'SENPI_DESKTOP_CAPTURE_HELPER_SIGNED="${RUNNER_TEMP}/capture-helpers/capture-helper-${host}"',
+    )
     expect(build).toContain('cargo build --release -p senpi-desktop-engine --locked --target "$target"')
   })
 
@@ -93,42 +97,45 @@ describe("embedded macOS capture helper release workflow", () => {
   })
 
   for (const missing of material) {
-    test.skipIf(POSIX_WORKFLOW_ONLY)(`refuses helper signing when signing is required and ${missing} is missing`, () => {
-      const root = trackedMkdtemp("omo-helper-signing-")
-      mkdirSync(join(root, ".github", "scripts"), { recursive: true })
-      copyFileSync(
-        new URL("../.github/scripts/rcodesign-sign-and-notarize.sh", import.meta.url),
-        join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"),
-      )
-      const binaries = ["darwin-arm64", "darwin-x64"].map((host) => {
-        const dir = join(root, ".omo", "helpers", `capture-helper-${host}`)
-        mkdirSync(dir, { recursive: true })
-        writeFileSync(join(dir, "senpi-desktop-capture-helper"), "unsigned helper")
-        return join(dir, "senpi-desktop-capture-helper")
-      })
-      const bin = join(root, "bin")
-      mkdirSync(bin)
-      const calls = join(root, "rcodesign-calls")
-      writeFileSync(join(bin, "rcodesign"), `#!/bin/bash\necho "$*" >> "${calls}"\n`)
-      chmodSync(join(bin, "rcodesign"), 0o755)
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ""}`,
-        MACOS_SIGNING_REQUIRED: "true",
-      }
-      for (const name of material) env[name] = "synthetic"
-      delete env[missing]
+    test.skipIf(POSIX_WORKFLOW_ONLY)(
+      `refuses helper signing when signing is required and ${missing} is missing`,
+      () => {
+        const root = trackedMkdtemp("omo-helper-signing-")
+        mkdirSync(join(root, ".github", "scripts"), { recursive: true })
+        copyFileSync(
+          new URL("../.github/scripts/rcodesign-sign-and-notarize.sh", import.meta.url),
+          join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"),
+        )
+        const binaries = ["darwin-arm64", "darwin-x64"].map((host) => {
+          const dir = join(root, ".omo", "helpers", `capture-helper-${host}`)
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(join(dir, "senpi-desktop-capture-helper"), "unsigned helper")
+          return join(dir, "senpi-desktop-capture-helper")
+        })
+        const bin = join(root, "bin")
+        mkdirSync(bin)
+        const calls = join(root, "rcodesign-calls")
+        writeFileSync(join(bin, "rcodesign"), `#!/bin/bash\necho "$*" >> "${calls}"\n`)
+        chmodSync(join(bin, "rcodesign"), 0o755)
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ""}`,
+          MACOS_SIGNING_REQUIRED: "true",
+        }
+        for (const name of material) env[name] = "synthetic"
+        delete env[missing]
 
-      const result = spawnSync("bash", ["-e", "-c", runBlock(signHelpers, signMarker, verifyMarker)], {
-        cwd: root,
-        env,
-        encoding: "utf8",
-      })
+        const result = spawnSync("bash", ["-e", "-c", runBlock(signHelpers, signMarker, verifyMarker)], {
+          cwd: root,
+          env,
+          encoding: "utf8",
+        })
 
-      expect(result.status, result.stderr).toBe(1)
-      expect(result.stderr).toContain(`signing material is missing: ${missing}`)
-      expect(existsSync(calls)).toBe(false)
-      for (const binary of binaries) expect(readFileSync(binary, "utf8")).toBe("unsigned helper")
-    })
+        expect(result.status, result.stderr).toBe(1)
+        expect(result.stderr).toContain(`signing material is missing: ${missing}`)
+        expect(existsSync(calls)).toBe(false)
+        for (const binary of binaries) expect(readFileSync(binary, "utf8")).toBe("unsigned helper")
+      },
+    )
   }
 })

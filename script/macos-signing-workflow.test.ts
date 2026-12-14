@@ -113,7 +113,7 @@ describe("macOS signing in the platform publish workflow", () => {
     const sign = stepIndex(steps, "Sign engine trust helpers and sign and notarize engines")
     const verify = stepIndex(steps, "Verify engine signatures and notarization")
     const run = steps[sign]?.run ?? ""
-    expect(run.indexOf("rcodesign-sign-and-notarize.sh\" --sign-only")).toBeGreaterThanOrEqual(0)
+    expect(run.indexOf('rcodesign-sign-and-notarize.sh" --sign-only')).toBeGreaterThanOrEqual(0)
     expect(verify).toBeGreaterThan(sign)
     expect(verify).toBeLessThan(stepIndex(steps, "Upload desktop-engine-darwin-arm64"))
   })
@@ -130,9 +130,12 @@ describe("macOS signing in the platform publish workflow", () => {
       const bin = join(root, "bin")
       mkdirSync(bin)
       // Ad-hoc mode (no material, not required): rcodesign appends bytes, like a real signature.
-      writeFileSync(join(bin, "rcodesign"), `#!/bin/bash
+      writeFileSync(
+        join(bin, "rcodesign"),
+        `#!/bin/bash
 if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
-`)
+`,
+      )
       chmodSync(join(bin, "rcodesign"), 0o755)
       const binaries = join(root, ".omo", "release-binaries")
       mkdirSync(binaries, { recursive: true })

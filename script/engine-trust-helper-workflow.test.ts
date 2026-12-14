@@ -205,7 +205,9 @@ describe("signed Darwin engine trust helper smoke", () => {
     expect(darwinSmoke).toContain("          pattern: desktop-engine-darwin-*\n")
     // The keyless pre-signing check: an ad-hoc hardened-runtime copy, decoded the same way.
     const unsigned = runBlock(darwinEngine, darwinSmokeMarker, "      - name: Pack unsigned engines\n")
-    expect(unsigned).toContain('codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper "$copy"')
+    expect(unsigned).toContain(
+      'codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper "$copy"',
+    )
     expect(unsigned).toContain('bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"')
   })
 

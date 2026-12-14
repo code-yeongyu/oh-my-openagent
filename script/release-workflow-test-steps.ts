@@ -43,7 +43,8 @@ export function desktopEngineLegs(workflow: string, operatorDarwinArtifacts = ""
   const match = String(include ?? "").match(
     /^\$\{\{ fromJSON\(format\('\[\{0\}\{1\}\]', inputs\.operator_darwin_artifacts == '' && '(.*?)' \|\| '', '(.*?)'\)\) \}\}$/,
   )
-  if (!match) throw new Error("desktop-engine matrix is neither a static include list nor the fromJSON(format(...)) expression")
+  if (!match)
+    throw new Error("desktop-engine matrix is neither a static include list nor the fromJSON(format(...)) expression")
   const darwin = operatorDarwinArtifacts === "" ? (match[1] ?? "") : ""
   return JSON.parse(`[${darwin}${match[2] ?? ""}]`) as DesktopEngineLeg[]
 }

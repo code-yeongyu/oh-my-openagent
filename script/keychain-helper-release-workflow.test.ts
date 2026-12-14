@@ -53,11 +53,17 @@ describe("keychain helper release workflows (#11262)", () => {
       expect(gated?.if).toBe(
         "github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''",
       )
-    expect(workflow.jobs["build-darwin"]?.needs).toEqual(["sign-desktop-engine-darwin", "sign-keychain-helper", "operator-darwin"])
+    expect(workflow.jobs["build-darwin"]?.needs).toEqual([
+      "sign-desktop-engine-darwin",
+      "sign-keychain-helper",
+      "operator-darwin",
+    ])
     expect([check.index, sign.index, verify.index, pack.index, tarball.index, asset.index]).toEqual(
       [check.index, sign.index, verify.index, pack.index, tarball.index, asset.index].slice().sort((a, b) => a - b),
     )
-    expect(build.value.run).toBe("bun packages/omo-native/keychain-helper/build.ts --out .omo/darwin-helpers/omo-keychain")
+    expect(build.value.run).toBe(
+      "bun packages/omo-native/keychain-helper/build.ts --out .omo/darwin-helpers/omo-keychain",
+    )
     expect(check.value.run).toContain("sha256sum -c -")
     for (const name of MATERIAL) expect(sign.value.env?.[name]).toBe(`\${{ secrets.${name} }}`)
     expect(sign.value.env?.MACOS_SIGNING_REQUIRED).toBe("true")
@@ -156,7 +162,8 @@ describe("keychain helper release workflows (#11262)", () => {
   )
 
   test("darwin-smoke checks the signed binary's provisioned helper against its requirement", () => {
-    const smoke = stepAt(jobSteps(platformWorkflow, "darwin-smoke"), "Smoke the signed darwin-arm64 release binary").value.run ?? ""
+    const smoke =
+      stepAt(jobSteps(platformWorkflow, "darwin-smoke"), "Smoke the signed darwin-arm64 release binary").value.run ?? ""
     const provisioned = smoke.indexOf('test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo"')
     const helper = smoke.indexOf('helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"')
     const verify = smoke.indexOf('bun script/keychain-helper-release.ts verify "$helper"')
