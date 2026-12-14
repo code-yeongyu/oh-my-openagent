@@ -30,6 +30,8 @@
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        // run by path by auto-revert.yml's scope canary step (#16737)
+        "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
         "script/ci-web-doc-guard.ts",
         "script/ci-web-doc-tests.ts",
@@ -129,6 +131,8 @@
         "script/check-temp-leak-report-only.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/ci-fast-path.d.mts",
+        // the declaration sidecar TypeScript resolves for the .ts tests that import ci-platform-rules.mjs (#16737)
+        "script/ci-platform-rules.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { trustedRunner } from "./ci-trusted-runner"
 
 // GitHub moves ubuntu-latest to Ubuntu 26.04 between October 19 and November 19, 2026 (#9928).
 // A job may resolve to ubuntu-latest only if the #9928 inventory reviewed it; every other job runs
@@ -12,8 +13,6 @@ const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "package-labels.yml/ensure-labels",
   "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
-  "refresh-model-capabilities.yml/refresh",
-  "stats.yml/stats",
 ]
 
 const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
@@ -95,12 +94,12 @@ function floatingJobs(): string[] {
 }
 
 describe("Ubuntu runner pin policy (#9928)", () => {
-  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays pinned to Ubuntu", () => {
+  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays Linux (InstaBox or pinned Ubuntu)", () => {
     const workflow = Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "ci.yml"), "utf8")) as {
       jobs: Record<string, Job>
     }
     for (const id of ["macos-test-1-status", "macos-test-2-status", "macos-codex-status", "macos-senpi-status"]) {
-      expect(workflow.jobs[id]?.["runs-on"]).toBe("ubuntu-26.04")
+      expect(workflow.jobs[id]?.["runs-on"]).toBe(trustedRunner("small"))
     }
   })
 
@@ -128,14 +127,13 @@ describe("Ubuntu runner pin policy (#9928)", () => {
 
   test("#given a format() matrix include #when its runners are read #then every object-list argument is a leg and the template is not", () => {
     const runner = (include: string): Job => ({ "runs-on": "${{ matrix.runner }}", strategy: { matrix: { include } } })
-    // publish-platform.yml desktop-engine include (#13928), read from the workflow: the darwin legs must resolve to their pinned image.
+    // publish-platform.yml desktop-engine include (#13928), read from the workflow: every leg resolves to a pinned image
+    // (a static list since the darwin engines moved to the darwin chain, #16569).
     const publishPlatform = (
       Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "publish-platform.yml"), "utf8")) as { jobs: Record<string, Job> }
     ).jobs["desktop-engine"]
     if (publishPlatform === undefined) throw new Error("publish-platform.yml has no desktop-engine job")
     expect(matrixValues(publishPlatform, "runner")).toEqual([
-      "macos-15",
-      "macos-15",
       "ubuntu-22.04",
       "ubuntu-22.04-arm",
       "windows-latest",
