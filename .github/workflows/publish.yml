@@ -3369,12 +3369,16 @@ jobs:
 
   # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
   # publish. A red run files an issue naming it; the published release is judged there, never blocked.
-  # Every end of land-release-state other than success (a failed step, a timeout, a cancelled run) files one issue
-  # (#16566 security read, N3/N4): until the stamp lands, dev does not contain master, so the next pinned release is
-  # refused at admission. Nothing waits on this job; it only reports.
+  # Cancellation marks even an unstarted landing cancelled. The parent dispatches the child with the version
+  # after pushing the tag, so the child can still report it if release-metadata was cancelled (#16720).
   landing-alert:
-    needs: [release-metadata, land-release-state]
-    if: always() && (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
+    needs: [release-metadata, release, land-release-state]
+    if: >-
+      always() &&
+      inputs.lazycodex_only != true &&
+      (inputs.prepared_release_sha != '' || needs.release.result == 'success') &&
+      (needs.release-metadata.outputs.version != '' || inputs.version != '') &&
+      (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -3392,11 +3396,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
+          VERSION: ${{ needs.release-metadata.outputs.version || inputs.version }}
           RESULT: ${{ needs.land-release-state.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "v${VERSION} is published (tag v${VERSION}), but its stamp did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
+          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "The stamp for tag v${VERSION} did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
 
           Until it lands, dev does not contain master (the v${VERSION} tag), so every later pinned release is refused at admission. Land it by hand (docs/reference/release-process.md, 'Landing a release by hand'): rerun land-release-state, or merge the tag into dev with the stamp's regenerated paths rebuilt on dev (#14818)."
 
