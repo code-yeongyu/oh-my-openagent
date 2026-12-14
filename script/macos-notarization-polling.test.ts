@@ -6,8 +6,6 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { testSigningIdentity } from "./fixtures/signing-identity"
-
 const signingScript = new URL("../.github/scripts/macos-sign-and-notarize.sh", import.meta.url)
 const signingMaterial = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]
 // The signing script only runs on macOS runners; under Windows bash the PATH stubs cannot shadow the real tools.
@@ -90,7 +88,7 @@ touch "\${@: -1}"
   const binary = join(root, "omo-darwin-arm64")
   writeFileSync(binary, "binary")
   const material = {
-    CSC_LINK: testSigningIdentity(root, "pw").cscLink,
+    CSC_LINK: Buffer.from("p12").toString("base64"),
     CSC_KEY_PASSWORD: "pw",
     APPLE_API_KEY: "key",
     APPLE_API_KEY_ID: "KEY",

@@ -85,9 +85,11 @@ describe("dedicated release runners (#16569)", () => {
       "macos-signing-canary.yml/verify-macos",
       "npm-dist-tag-rollback.yml/installer-channel",
       "publish-platform.yml/build",
-      "publish-platform.yml/desktop-engine",
+      "publish-platform.yml/build-darwin",
+      "publish-platform.yml/darwin-helpers",
+      "publish-platform.yml/darwin-smoke",
+      "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
-      "publish-platform.yml/keychain-helper",
       "web-deploy.yml/deploy",
     ])
   })
