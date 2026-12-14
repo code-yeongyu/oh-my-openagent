@@ -11,7 +11,7 @@ import { load } from "js-yaml"
 import { type ExpressionContext, evaluate } from "../test-support/github-expression"
 
 const workflowsDir = new URL("../.github/workflows/", import.meta.url)
-const NOT_FULL_MATRIX = "needs.ci-mode.outputs.full_matrix != 'true'"
+const NOT_WINDOWS_MATRIX = "needs.ci-mode.outputs.windows_matrix != 'true'"
 
 type Workflow = Record<string, unknown>
 
@@ -82,6 +82,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
       "ci-mode": {
         outputs: {
           full_matrix: fullMatrix,
+          // A full-matrix run sets both OS flags; a pull request's per-OS split has its own tests (ci-platform-rules).
+          macos_matrix: fullMatrix,
+          windows_matrix: fullMatrix,
           run_heavy: "true",
           // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
           // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
@@ -108,7 +111,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
   return runners
 }
 
-const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
+// InstaBox's Linux sizes are Linux too (#16412); instabox-macos is not.
+const nonLinux = (runners: string[]) =>
+  runners.filter((runner) => !/: (?:ubuntu-|instabox-(?:small|medium|large)$)/.test(runner))
 
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
@@ -203,16 +208,16 @@ describe("#given a push to dev", () => {
 
 describe("#given the OS matrix jobs that report required contexts", () => {
   test.each(["codex-compatibility"])(
-    "#then %s allocates a macOS or Windows runner only for the full matrix",
+    "#then %s allocates a Windows runner only for a run that needs the Windows legs (#16737)",
     (name) => {
       const runsOn = String(job("ci.yml", name)["runs-on"])
-      expect(runsOn).toContain(NOT_FULL_MATRIX)
-      const resolve = (os: string, fullMatrix: string) =>
+      expect(runsOn).toContain(NOT_WINDOWS_MATRIX)
+      const resolve = (os: string, windowsMatrix: string) =>
         evaluate(runsOn, {
           github: push,
           matrix: { os },
           // The hosted Linux runner (a fork PR or a merge group); the InstaBox routing has its own tests below.
-          needs: { "ci-mode": { outputs: { full_matrix: fullMatrix, linux_runner: '"ubuntu-26.04"' } } },
+          needs: { "ci-mode": { outputs: { windows_matrix: windowsMatrix, linux_runner: '"ubuntu-26.04"' } } },
         })
       for (const os of ["macos-latest", "windows-latest"]) {
         expect(resolve(os, "false")).toBe("ubuntu-26.04")
@@ -226,13 +231,15 @@ describe("#given the OS matrix jobs that report required contexts", () => {
 })
 
 describe("#given the platform jobs that have no ubuntu leg (native binary parity, the split Windows jobs)", () => {
-  test.each(["native-binary-parity", "test-windows-1", "test-windows-2", "senpi-tests-windows"])(
-    "#then %s is skipped outside the full matrix and heavy validation",
-    (name) => {
-      const condition = String(job("ci.yml", name)["if"])
-      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
-    },
-  )
+  test.each([
+    ["native-binary-parity", "full_matrix"],
+    ["test-windows-1", "windows_matrix"],
+    ["test-windows-2", "windows_matrix"],
+    ["senpi-tests-windows", "windows_matrix"],
+  ])("#then %s is skipped outside heavy validation and its %s flag (#16737)", (name, flag) => {
+    const condition = String(job("ci.yml", name)["if"])
+    expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+  })
 })
 
 describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {
@@ -284,16 +291,26 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// Ordinary CI stays hosted. release-runner-event-guard.test.ts limits dedicated runners to trusted release and deploy jobs.
+// #16412: every trusted event of this repository (a push, a dispatch, a pull request from one of its branches) runs the
+// Linux legs on InstaBox; a fork pull request, and a fork's own push runs, stay GitHub-hosted. Security contract: fork code
+// must never reach a dedicated runner. ci-runner-placement.test.ts holds every workflow to the same predicate.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
 
   test.each([
     ["a pull request from a branch of this repository", pullRequest()],
-    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
+    ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
+  ])("#then %s runs them on InstaBox", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: instabox-large"]))
+  })
+
+  test.each([
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
+    ["a fork's own push", { ...push, repository: "someone/oh-my-openagent" }],
+    ["a fork's own dispatch", { ...push, event_name: "workflow_dispatch", repository: "someone/oh-my-openagent" }],
   ])("#then %s runs them on GitHub-hosted runners", (_name, github) => {
     expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
@@ -322,14 +339,19 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
 describe("#given production Cloudflare Workers and R2 deploys", () => {
   const repositoryGuard = `github.repository == '${REPOSITORY}'`
+  // #16412: a Worker is built on InstaBox without the key; only the deploy, from the build's archive by sha256, holds it,
+  // on a hosted job. `inputs.dry_run` proves that path without the token and must keep the keyed job from running.
   const worker = {
     environment: "omo-production",
-    guard: repositoryGuard,
-    command: /^\s*bunx (wrangler|opennextjs-cloudflare) deploy\b/m,
+    guard: `${repositoryGuard} && inputs.dry_run != true`,
+    command: /^\s*bash \.github\/scripts\/cloudflare-worker-bundle\.sh deploy\b/m,
     credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN }}` },
     count: 1,
+    hosted: true,
   }
+  // The R2 release-bucket key is a deploy credential: those jobs run on a literal hosted Ubuntu label (#16569).
   const channel = {
+    hosted: true,
     environment: "omo-releases-sl",
     guard: "needs.retag.outputs.installer_channels != '' && needs.retag.outputs.installer_channels != '[]'",
     command: /^bun script\/installer\/channel-maintenance\.ts\b/m,
@@ -340,18 +362,12 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     count: 1,
   }
   const deployJobs = [
-    ["web-deploy.yml", "deploy", { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master'` }],
-    ["get-worker-deploy.yml", "deploy", worker],
     [
-      "cutover-target-deploy.yml",
+      "web-deploy.yml",
       "deploy",
-      {
-        ...worker,
-        environment: "cutover-target",
-        credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CF_DEST_API_TOKEN }}` },
-        count: 2,
-      },
+      { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master' && inputs.dry_run != true` },
     ],
+    ["get-worker-deploy.yml", "deploy", worker],
     [
       "installer-mirror.yml",
       "mirror",
@@ -378,6 +394,16 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const label = definition["runs-on"]
     return typeof label === "string" && /^instabox-(small|medium|large)$/.test(label)
   }
+  // A keyed Worker deploy runs on a pinned hosted image and installs nothing from the repository.
+  const onMinimalHosted = (definition: Record<string, unknown>) => {
+    const label = definition["runs-on"]
+    const steps = Array.isArray(definition.steps) ? definition.steps.filter(isRecord) : []
+    return (
+      typeof label === "string" &&
+      /^ubuntu-\d+\.\d+$/.test(label) &&
+      steps.every(({ run }) => !/\b(?:bun|npm|pnpm|yarn)\s+(?:install|ci|i|run)\b/.test(String(run ?? "")))
+    )
+  }
 
   for (const [file, name, policy] of deployJobs) {
     const { jobs, ...globals } = workflow(file)
@@ -388,15 +414,19 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const steps: Record<string, unknown>[] = definition.steps
     const id = `${file} / ${name}`
 
-    test(`#then ${id} runs only on dedicated Linux`, () => {
-      expect(onDedicatedLinux(definition)).toBe(true)
+    test(`#then ${id} runs on a minimal pinned hosted image`, () => {
+      expect(policy.hosted).toBe(true)
+      expect(onMinimalHosted(definition)).toBe(true)
+      expect(onDedicatedLinux(definition)).toBe(false)
       for (const label of [
-        "ubuntu-24.04",
+        "instabox-small",
         "ubuntu-latest",
-        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-26.04' }}`,
-      ]) {
-        expect(onDedicatedLinux({ ...definition, "runs-on": label })).toBe(false)
-      }
+        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-24.04' }}`,
+      ])
+        expect(onMinimalHosted({ ...definition, "runs-on": label })).toBe(false)
+      expect(onMinimalHosted({ ...definition, steps: [...steps, { run: "bun install --frozen-lockfile" }] })).toBe(
+        false,
+      )
     })
 
     test(`#then ${id} keeps its environment and repository guard`, () => {
@@ -435,8 +465,7 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
 
     test(`#then ${id} passes its tokens only through deploy step environments`, () => {
       const credentials = Object.entries(policy.credentials)
-      const deployKey =
-        /\b(?:CLOUDFLARE_API_TOKEN|CF_DEST_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
+      const deployKey = /\b(?:CLOUDFLARE_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
       // Other deploy jobs have their own cases. Hosted jobs like retag may have npm credentials, but never deploy keys.
       for (const [other, sibling] of Object.entries(jobs)) {
         if (!deployJobs.some(([path, job]) => path === file && job === other))
@@ -514,16 +543,25 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
   })
 
   test.each([
-    ["a pull request from a branch of this repository", pullRequest()],
     ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
     [
       "a fork pull request whose branch is named release-ci/x",
       { ...pullRequest([], "someone/oh-my-openagent"), ref: "refs/heads/release-ci/x" },
     ],
+    ["a fork's own dispatch on release-ci/x", { ...releaseDispatch, repository: "someone/oh-my-openagent" }],
+  ])("#then %s schedules no InstaBox runner", (_name, github) => {
+    expect(dedicated(github)).toEqual([])
+  })
+
+  // Outside a release's own CI run the macOS legs stay hosted (dev's platform run and trusted pull requests: #16742).
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest()],
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules no InstaBox runner", (_name, github) => {
-    expect(dedicated(github)).toEqual([])
+  ])("#then %s schedules only InstaBox Linux, never InstaBox macOS", (_name, github) => {
+    const runners = dedicated(github)
+    expect(runners.length).toBeGreaterThan(0)
+    expect(runners.filter((runner) => !/: instabox-(?:small|medium|large)$/.test(runner))).toEqual([])
   })
 })
