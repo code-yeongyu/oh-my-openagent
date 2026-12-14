@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
+import { trustedRunner } from "./ci-trusted-runner"
 import { ROOT_TEST_SERIAL_QUARANTINE_PATHS, serialQuarantineCommand } from "./root-test-serial-quarantine.ts"
 
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
@@ -116,7 +117,7 @@ describe("root test CI partition", () => {
         name: "test",
         needs: ["ci-mode", parts],
         if: "${{ always() && !cancelled() }}",
-        "runs-on": "ubuntu-26.04",
+        "runs-on": trustedRunner("small"),
       })
       expect(workflowJobs[statusId]?.strategy?.matrix?.include).toEqual([{ os: "windows-latest", shard }])
     }
