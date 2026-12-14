@@ -15,9 +15,8 @@ permissions:
 
 jobs:
   sdk-parity:
-    # Every sdk-parity job, for a same-repo PR or a fork PR alike, runs on a GitHub-hosted ubuntu-26.04 runner and
-    # shares the account's hosted-runner concurrency with the other workflows (#15900).
-    runs-on: ubuntu-26.04
+    # A same-repo pull request runs on a dedicated InstaBox runner; a fork pull request stays GitHub-hosted (#16412).
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     steps:
       # The pull request's own head, not GitHub's merge ref: the gate's digest is bound to the head a reviewer reads.
