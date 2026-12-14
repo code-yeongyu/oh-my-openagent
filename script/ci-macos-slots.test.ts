@@ -91,10 +91,68 @@ describe("pull-request macOS slots", () => {
     expect(new Set(groups).size).toBe(groups.length)
   })
 
+  test("#given the slot groups #then none cancels a leg, so a pull request's verdict stays complete", () => {
+    for (const { job } of macosLegs()) expect(field(field(job, "concurrency"), "cancel-in-progress")).not.toBe(true)
+  })
+
   test("#given the Windows parity leg on a pull request #then it is not held by a macOS slot", () => {
     const parity = jobs["native-binary-parity"]
     if (parity === undefined) throw new Error("native-binary-parity job missing")
     expect(groupOf(parity, pullRequest, { target: "windows-x64" }, "native-binary-parity")).not.toContain("slot")
+  })
+})
+
+// The dev ruleset's required contexts (rules/branches/dev, 2026-12-14).
+const REQUIRED = [
+  "Lint ratchet",
+  "typecheck",
+  "build",
+  "codex-compatibility (ubuntu-latest, full)",
+  "senpi-compatibility (ubuntu-latest)",
+  "test (ubuntu-latest, 1/2)",
+  "test (ubuntu-latest, 2/2)",
+]
+
+// The check names a pull-request run reports for one pair of OS flags, rendered as GitHub names matrix jobs.
+function checkNames(macos: boolean, windows: boolean): Map<string, string> {
+  const outputs = {
+    ...needs["ci-mode"].outputs,
+    full_matrix: String(macos || windows),
+    macos_matrix: String(macos),
+    windows_matrix: String(windows),
+    run_tests: "true",
+  }
+  const context = { github: pullRequest, needs: { "ci-mode": { outputs } } }
+  const names = new Map<string, string>()
+  for (const [id, job] of Object.entries(jobs)) {
+    const condition = field(job, "if")
+    let scheduled = true
+    try {
+      if (condition !== undefined) scheduled = Boolean(evaluate(condition, context))
+    } catch {
+      continue
+    }
+    if (!scheduled) continue
+    const template = String(field(job, "name") ?? id)
+    for (const matrix of matrixRows(job)) {
+      const values = Object.values(matrix).map(String)
+      const rendered = interpolate(template, { ...context, matrix })
+      names.set(template.includes("${{") || values.length === 0 ? rendered : `${rendered} (${values.join(", ")})`, id)
+    }
+  }
+  return names
+}
+
+describe("R7: required and status check names exist in every OS mode", () => {
+  const statuses = [...checkNames(true, true)].filter(([, id]) => id.endsWith("-status")).map(([name]) => name)
+  test.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])("#given macOS %p and Windows %p #then every required and status context reports", (macos, windows) => {
+    const names = checkNames(macos, windows)
+    for (const name of [...REQUIRED, ...statuses]) expect(names.has(name), name).toBe(true)
   })
 })
 

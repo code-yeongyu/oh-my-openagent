@@ -156,7 +156,8 @@ const platformClasses = [
   {
     name: "platform-split tests",
     inside: "packages/senpi-task/src/runners/rpc-process.windows.test.ts",
-    nearMiss: "packages/memory-core/src/windows-console-hide.test.ts",
+    // A path naming windows is a platform path (#16737), so the near miss drops the word.
+    nearMiss: "packages/memory-core/src/console-hide.test.ts",
   },
   {
     name: "posix-split tests",
@@ -172,7 +173,8 @@ const platformClasses = [
   {
     name: "Codex hook manifests",
     inside: "packages/omo-codex/plugin/hooks/pre-tool-use-recommending-git-bash-mcp.json",
-    nearMiss: "packages/omo-opencode/src/hooks/keyword-detector/index.ts",
+    // Outside the test preload closure, which runs every OS (#16737).
+    nearMiss: "packages/omo-codex/plugin/components/rules/src/matcher.ts",
   },
   {
     name: "shared spawn boundary",
@@ -182,7 +184,7 @@ const platformClasses = [
   {
     name: "shell and hook command executor",
     inside: "packages/omo-opencode/src/shared/command-executor/execute-hook-command.ts",
-    nearMiss: "packages/omo-opencode/src/shared/model-resolver.ts",
+    nearMiss: "packages/prompts-core/src/model-resolver.ts",
   },
   {
     name: "RPC child-process runner",
