@@ -130,7 +130,6 @@ export function classifyCiMode({
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
 
-  const runHeavy = classificationEvent === "push" || !webOnly
   const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
   const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
   const platforms =
@@ -152,11 +151,13 @@ export function classifyCiMode({
   }
   // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
   const fullMatrix = macosMatrix || windowsMatrix
+  // A web dependency change can still require platform jobs (#16781). Their guards
+  // require actual test results, so the web fast path cannot suppress those jobs.
+  const runHeavy = classificationEvent === "push" || !webOnly || fullMatrix
   // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
   // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
   const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
-  // A web-only pull request runs no root test job, so the root tests that read docs/** or packages/web/** run on their
-  // own (#16739, script/ci-web-doc-tests.ts).
+  // Only a light web pull request needs the separate root reader suite (#16739).
   const webDocTests = !runHeavy
 
   return {

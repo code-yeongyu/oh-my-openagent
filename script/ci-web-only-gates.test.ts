@@ -93,6 +93,8 @@ function ciModeOutputs(mode: CiMode): Record<string, string> {
     run_heavy: String(mode.runHeavy),
     run_tests: String(mode.runTests),
     full_matrix: String(mode.fullMatrix),
+    macos_matrix: String(mode.macosMatrix),
+    windows_matrix: String(mode.windowsMatrix),
     web_doc_tests: String(mode.webDocTests),
     linux_runner: '"ubuntu-26.04"',
   }
@@ -117,6 +119,17 @@ const runtimePullRequest = classify("pull_request", ["packages/omo-native/src/cl
 const docsOnlyDevPush = classify("push", ["docs/guide/overview.md"], "refs/heads/dev")
 
 describe("web-only pull request root tests (#16739)", () => {
+  test("#given a web dependency PR #then the required platform jobs run rather than reporting missing tests", () => {
+    const mode = classify("pull_request", ["packages/web/bun.lock", "packages/web/package.json"])
+
+    expect(mode).toMatchObject({ webOnly: true, fullMatrix: true, runHeavy: true, runTests: true, webDocTests: false })
+    for (const id of ["test-linux", "test-windows-1", "macos-combined-1", "web-doc-guard"]) {
+      expect(workflowJobs[id]?.if).toBeDefined()
+      expect(jobRuns(id, mode)).toBe(true)
+    }
+    expect(jobRuns("web-doc-tests", mode)).toBe(false)
+  })
+
   test("#given a docs-only pull request #then web-doc-tests runs the selected root tests and every heavy leg stays skipped", () => {
     expect(docsOnlyPullRequest).toMatchObject({ webOnly: true, runHeavy: false, runTests: false, webDocTests: true })
     expect(jobRuns("web-doc-tests", docsOnlyPullRequest)).toBe(true)
