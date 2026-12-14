@@ -23,9 +23,10 @@ export async function classifyPullRequest(repoDir: string, baseRef: string, sha:
   for (const path of changedPaths) {
     const shown = await $`git -C ${repoDir} show ${`${sha}:${path}`}`.nothrow().quiet()
     contents.set(path, shown.exitCode === 0 ? shown.stdout.toString() : undefined)
-    const hunks = await $`git --literal-pathspecs -C ${repoDir} diff --no-color -U3 ${mergeBase} ${sha} -- ${path}`
-      .nothrow()
-      .quiet()
+    const hunks =
+      await $`git --literal-pathspecs -C ${repoDir} diff --no-color --text --no-textconv --no-ext-diff -U3 ${mergeBase} ${sha} -- ${path}`
+        .nothrow()
+        .quiet()
     const diff = hunks.exitCode === 0 ? hunks.stdout.toString() : ""
     diffs.set(path, diff === "" ? undefined : diff)
   }
