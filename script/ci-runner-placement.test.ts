@@ -172,13 +172,40 @@ function skipped(workflow: Workflow, job: Json, github: Json, trusted: boolean):
     return parent !== undefined && skipped(workflow, parent, github, trusted)
   }
   if (implicit && needs.some(parentSkipped)) return true
-  if (condition === "" || /\bneeds\.|\bsteps\./.test(condition) || (trusted && /\binputs\./.test(condition)))
-    return false
-  try {
-    return !evaluate(condition, { github })
-  } catch {
-    return false
+  if (condition === "") return false
+  // A top-level `&&` chain is false when any one conjunct is, so a readable conjunct (a repository guard) decides even
+  // when another conjunct reads job outputs.
+  return topLevelConjuncts(condition).some((conjunct) => {
+    if (/\bneeds\.|\bsteps\./.test(conjunct) || (trusted && /\binputs\./.test(conjunct))) return false
+    try {
+      return !evaluate(conjunct, { github })
+    } catch {
+      return false
+    }
+  })
+}
+
+/** Splits an expression at the `&&` operators outside parentheses and string literals; one part when there is none. */
+function topLevelConjuncts(condition: string): string[] {
+  const body = condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1")
+  const parts: string[] = []
+  let depth = 0
+  let quoted = false
+  let start = 0
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index]
+    if (char === "'") quoted = !quoted
+    else if (quoted) continue
+    else if (char === "(") depth += 1
+    else if (char === ")") depth -= 1
+    else if (depth === 0 && char === "&" && body[index + 1] === "&") {
+      parts.push(body.slice(start, index))
+      start = index + 2
+      index += 1
+    }
   }
+  parts.push(body.slice(start))
+  return parts.map((part) => part.trim()).filter((part) => part !== "")
 }
 
 /** Every runner label a job can resolve to for one event. */
@@ -298,6 +325,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "memory-takeover-trace.yml/trace windows-latest": WINDOWS,
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
+  "publish-platform.yml/build windows-latest": WINDOWS,
+  "publish-platform.yml/desktop-engine ubuntu-22.04": PINNED_UBUNTU_2204,
+  "publish-platform.yml/desktop-engine ubuntu-22.04-arm": ARM64,
+  "publish-platform.yml/desktop-engine windows-11-arm": WINDOWS,
+  "publish-platform.yml/desktop-engine windows-latest": WINDOWS,
   "publish-platform.yml/operator-darwin ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
@@ -328,9 +360,6 @@ const KEY_PENDING_RELEASE = "omo-release lane, #16569"
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "publish-platform.yml/desktop-engine": KEY_PENDING_RELEASE,
-  "publish-platform.yml/keychain-helper": KEY_PENDING_RELEASE,
-  "publish-platform.yml/build": KEY_PENDING_RELEASE,
   "publish.yml/prepare-release-state": KEY_PENDING_RELEASE,
   "publish.yml/release": KEY_PENDING_RELEASE,
   "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
