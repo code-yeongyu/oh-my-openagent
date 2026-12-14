@@ -2684,7 +2684,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: none
       dry_run: false
-    # No secrets passed: installer-mirror.yml reads the R2 key from its omo-releases-sl environment (#9919).
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror:
     needs: [release-metadata, release, installer-mirror-assets, post-publish-verify]
@@ -2704,7 +2708,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
       dry_run: false
-    # No secrets passed: installer-mirror.yml reads the R2 key from its omo-releases-sl environment (#9919).
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror-beta:
     needs: [release-metadata, installer-mirror-assets, post-publish-verify]
@@ -2725,7 +2733,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: beta
       dry_run: false
-    # No secrets passed: installer-mirror.yml reads the R2 key from its omo-releases-sl environment (#9919).
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
@@ -3568,7 +3580,11 @@ jobs:
     with:
       tag: v${{ inputs.promote_version }}
       channel: latest
-    # No secrets passed: installer-mirror.yml reads the R2 key from its omo-releases-sl environment (#9919).
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   promote-finish:
     needs: [promote, promote-installer]
