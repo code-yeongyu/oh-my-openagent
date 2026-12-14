@@ -630,7 +630,9 @@ describe("#given dev's platform run (ci-platform.yml calls ci.yml with platform_
     const step = (job("ci.yml", "ci-mode")["steps"] as Record<string, unknown>[]).find(
       (entry) => entry["id"] === "pick_macos_runner",
     )
-    expect(evaluate(step?.["if"], { github, steps: { trust: { outputs: { dedicated: runs ? "true" : "" } } } })).toBe(runs)
+    expect(evaluate(step?.["if"], { github, steps: { trust: { outputs: { dedicated: runs ? "true" : "" } } } })).toBe(
+      runs,
+    )
   })
 
   // The dedicated macOS runner receives no signing material in this path: no secret, no keychain import, no

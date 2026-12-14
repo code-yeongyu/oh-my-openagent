@@ -79,7 +79,10 @@ describe("#given ci-platform-rerun.yml's trigger guard", () => {
   test("#then it admits only cancelled first attempts of dev's platform runs and same-repository pull requests", () => {
     expect(admitted(parse())).toEqual([])
     for (const [name, github] of ADMITTED)
-      expect({ name, admitted: Boolean(evaluate(parse().jobs["rerun"]?.if, { github })) }).toEqual({ name, admitted: true })
+      expect({ name, admitted: Boolean(evaluate(parse().jobs["rerun"]?.if, { github })) }).toEqual({
+        name,
+        admitted: true,
+      })
   })
 
   test.each([
