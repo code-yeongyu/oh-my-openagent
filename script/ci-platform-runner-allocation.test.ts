@@ -329,7 +329,9 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN }}` },
     count: 1,
   }
+  // The R2 release-bucket key is a deploy credential: those jobs run on a literal hosted Ubuntu label (#16569).
   const channel = {
+    hosted: true,
     environment: "omo-releases-sl",
     guard: "needs.retag.outputs.installer_channels != '' && needs.retag.outputs.installer_channels != '[]'",
     command: /^bun script\/installer\/channel-maintenance\.ts\b/m,
@@ -388,7 +390,12 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const steps: Record<string, unknown>[] = definition.steps
     const id = `${file} / ${name}`
 
-    test(`#then ${id} runs only on dedicated Linux`, () => {
+    test.skipIf(!("hosted" in policy))(`#then ${id} runs only on a literal hosted Ubuntu label`, () => {
+      expect(definition["runs-on"]).toMatch(/^ubuntu-\d+\.\d+$/)
+      expect(onDedicatedLinux(definition)).toBe(false)
+    })
+
+    test.skipIf("hosted" in policy)(`#then ${id} runs only on dedicated Linux`, () => {
       expect(onDedicatedLinux(definition)).toBe(true)
       for (const label of [
         "ubuntu-24.04",
