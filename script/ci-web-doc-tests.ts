@@ -14,6 +14,7 @@
 // without listing it.
 
 import { readFileSync } from "node:fs"
+import { dirname } from "node:path"
 import { discoverTestFiles } from "./ci-test-discovery.ts"
 
 export interface IndirectReader {
@@ -72,7 +73,7 @@ export function webDocTestFiles(config = "bunfig.toml"): string[] {
 }
 
 if (import.meta.main) {
-  process.chdir(new URL("..", import.meta.url).pathname)
+  process.chdir(dirname(import.meta.dir))
   const files = webDocTestFiles()
   // An empty list would turn `bun test` into the whole suite; the four tests named in #16739 always match.
   if (files.length === 0) throw new Error("no root test reads docs/** or packages/web/**; the detector is broken")

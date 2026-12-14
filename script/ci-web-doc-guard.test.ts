@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
 
-const guard = new URL("./ci-web-doc-guard.ts", import.meta.url).pathname
+const guard = join(import.meta.dir, "ci-web-doc-guard.ts")
 const roots: string[] = []
 
 afterEach(() => {
