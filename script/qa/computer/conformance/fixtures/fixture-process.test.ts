@@ -39,7 +39,7 @@ describe("fixture process environment", () => {
     const pid = fixture.pid
     await expect(fixture.stop()).rejects.toThrow("fixture exited with code 4")
     expect(pid).toBe(Number(fixture.reportText()))
-  }, 30_000)
+  })
 
   test("#given a fixture started by the driver #when it reads its profile locations #then every one is inside the run's own directory", async () => {
     const run = mkdtempSync(join(tmpdir(), "fixture-process-test-"))
