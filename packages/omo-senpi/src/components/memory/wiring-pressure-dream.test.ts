@@ -202,7 +202,7 @@ describe("memory pressure dream wiring", () => {
     expect(reservationAttempts).toEqual([{ trigger: "dream", origin: "pressure", conversationIds: [], snapshots: [] }])
   })
 
-  test("#given system memory above pressure #when the settle's reflection reconcile stalls past the settle budget #then the pressure dream is still requested (#15915)", async () => {
+  test("#given system memory above pressure #when the reflection reconcile stalls #then the settle ends without it and the pressure dream is still requested (#15915, #12355)", async () => {
     const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-pressure-dream-stall-")))
     roots.push(root)
     const identityName = "pressure-stall-agent"
@@ -262,9 +262,8 @@ describe("memory pressure dream wiring", () => {
       await wiring.afterBind(pi, sessionId, identity, eventCtx)
       await pi.dispatch("input", { source: "rpc", inputId: "stall-input", text: "Continue." }, eventCtx)
       await pi.dispatch("input_disposition", { inputId: "stall-input", disposition: "started" }, eventCtx)
-      const settled = Promise.resolve(settle({}, eventCtx, observer)).catch((error: unknown) => error)
-      await awaitWithinTestBudget(reconcileEntered.promise, "the settle's reflection reconcile to start")
-      budget.abort(new DOMException("Settle observer budget exhausted", "TimeoutError"))
+      const settled = Promise.resolve(settle({}, eventCtx, observer))
+      await awaitWithinTestBudget(reconcileEntered.promise, "the reflection reconcile to start")
 
       expect(await awaitWithinTestBudget(reservation.promise, "a pressure dream request after the stall")).toEqual({
         trigger: "dream",
@@ -272,7 +271,9 @@ describe("memory pressure dream wiring", () => {
         conversationIds: [],
         snapshots: [],
       })
-      expect(await awaitWithinTestBudget(settled, "the stalled settle to give up")).toBe(budget.signal.reason)
+      // The reconcile is still parked: the settle ended without it and never spent its budget (#12355).
+      await awaitWithinTestBudget(settled, "the settle to end beside the parked reconcile")
+      expect(budget.signal.aborted).toBe(false)
     } finally {
       reconcileParked.resolve()
       await wiring.onSessionShutdown({ reason: "reload", sessionId, deadlineAt: Date.now() + 10_000 })

@@ -113,10 +113,13 @@ function orderConversations(
 
 /**
  * PREFIX CLOSURE: within a conversation an entry ships only with every older unconsumed entry
- * of the same conversation. Shipping a newer endpoint alone would advance the consumed
- * watermark past the older one, which `markConsumed` can never walk back - silent data loss.
- * So each conversation is grown one entry at a time and stops at the first entry that does not
- * fit; later entries of that conversation are held back even when they individually would.
+ * of the same conversation, so a conversation's facts are extracted in snapshot order and an
+ * older range is never left behind a newer one in the hot queue. This is an ordering rule, not a
+ * loss guard: moving the consumed watermark past an older range loses nothing, because the older
+ * queue file stays where the enqueue anchor reads it and `markConsumed` never walks the watermark
+ * back when that range ships later (the rule `selectLaunchable` relies on to pass a parked entry,
+ * #10918). So each conversation is grown one entry at a time and stops at the first entry that
+ * does not fit; later entries of that conversation are held back even when they individually would.
  */
 export function selectCappedFactsBatch(input: CappedFactsBatchInput): CappedFactsBatch {
   const maxBytes = input.maxBytes ?? MAX_FACTS_PAYLOAD_BYTES

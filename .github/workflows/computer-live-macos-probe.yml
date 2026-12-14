@@ -38,6 +38,20 @@ jobs:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --out "$RUNNER_TEMP/hosted-macos-live"
 
+      - name: Probe pid-routed delivery (P2 matrix)
+        if: always()
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/probes/hosted-macos-live.ts --pid-route --out "$RUNNER_TEMP/hosted-macos-live-pid-route"
+
+      - name: Upload pid-route matrix
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-pid-route-${{ matrix.os }}
+          path: ${{ runner.temp }}/hosted-macos-live-pid-route
+          if-no-files-found: error
+
       - name: Upload ledger fragment
         if: always()
         uses: actions/upload-artifact@v7

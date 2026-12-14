@@ -310,9 +310,14 @@ describe("#given the workflow of a red dev run (#10362)", () => {
   const macos = { name: "platform / macos-combined-1", labels: ["macos-latest"] }
   const windows = { name: "platform / test-windows-1 (root)", labels: ["windows-latest"] }
 
-  test("#when it is ci.yml #then a head is judged once its Linux test legs succeeded", () => {
-    expect(requiredLegsRan("ci.yml", [linux])).toBe(true)
-    expect(requiredLegsRan("ci.yml", [{ name: "typecheck", labels: ["ubuntu-26.04"] }])).toBe(false)
+  // A dev push runs the light set per commit (#16412): ci.yml judges a head by its light legs; the Linux tests and the
+  // platform matrix run on the newest commit in ci-platform.yml.
+  const light = ["Lint ratchet", "typecheck", "build"].map((name) => ({ name, labels: ["ubuntu-26.04"] }))
+  test("#when it is ci.yml #then a head is judged once its light legs succeeded, with or without Linux tests", () => {
+    expect(requiredLegsRan("ci.yml", light)).toBe(true)
+    expect(requiredLegsRan("ci.yml", [...light, linux])).toBe(true)
+    expect(requiredLegsRan("ci.yml", light.slice(1))).toBe(false)
+    expect(requiredLegsRan("ci.yml", [linux])).toBe(false)
   })
 
   test("#when it is ci-platform.yml #then a head is judged only once macOS and Windows both succeeded", () => {

@@ -10,6 +10,7 @@ import { TranscriptJournal, resolveMemoryIdentity, type TranscriptEntry } from "
 import { SettingsManager } from "../../senpi-test-runtime"
 import type { ComponentLogger } from "../../extension/types"
 import { createMemoryComponent } from "./index"
+import { withinMs } from "./kibitzer/sidecar.test-support"
 import {
   componentContext,
   loadedMemoryConfig,
@@ -459,7 +460,19 @@ describe("session shutdown drain budget", () => {
     tempDirs.push(root)
     await writeFile(join(root, "memory"), "not a directory", "utf8")
     const pi = new MemoryFakeExtensionAPI()
-    const ctx = componentContext()
+    const base = componentContext()
+    // The reconcile runs after the settle returns (#12355): its failure log is the signal to await.
+    const failureLogged = Promise.withResolvers<void>()
+    const ctx = {
+      ...base,
+      logger: {
+        ...base.logger,
+        warn: (message: string, details?: unknown) => {
+          base.logger.warn(message, details)
+          if (message === "memory bind-time reconcile failed") failureLogged.resolve()
+        },
+      },
+    }
     createMemoryComponent({
       env: { OMO_MEMORY_HOME: join(root, "memory") },
       loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: false, debounce_settles: 4 } })),
@@ -472,9 +485,10 @@ describe("session shutdown drain budget", () => {
     await pi.dispatch("input", { source: "interactive", inputId: "reconcile-input", text: "Continue." }, eventCtx)
     await pi.dispatch("input_disposition", { inputId: "reconcile-input", disposition: "started" }, eventCtx)
     await pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(failureLogged.promise, "the detached reconcile failure log", 5_000)
 
     // then
-    expect(ctx.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
+    expect(base.logs.filter((entry) => entry.message === "memory bind-time reconcile failed")).toHaveLength(1)
   })
 
   test("#given a pre-drain await that never resolves #when it is raced detached #then the handler returns at the deadline with the budget warning and the steps after it still run", async () => {

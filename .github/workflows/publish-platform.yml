@@ -582,7 +582,6 @@ jobs:
   # =============================================================================
   # Job 1: Build binaries for all platforms
   # - Windows builds on windows-latest (avoid bun cross-compile segfault)
-  # - All other platforms build on ubuntu-latest
   # - Uploads compressed artifacts for the publish job
   # =============================================================================
   build:
@@ -598,8 +597,9 @@ jobs:
     # Linux legs (and operator-built darwin legs, which only package the npm launcher and need no macOS) run on
     # InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's ubuntu-24.04 image,
     # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
-    # Only the publish workflows may use InstaBox, and this one never runs for a pull request
-    # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
+    # The hosted npm publisher needs OIDC for provenance. Build legs must not inherit that permission.
+    permissions:
+      contents: read
     runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
     defaults:
       run:
