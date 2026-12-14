@@ -252,12 +252,16 @@ const canary = z
     ),
   })
   .parse(load(readFileSync(canaryPath, "utf8"))).jobs
+function canaryJob(name: string) {
+  const job = canary[name]
+  if (!job) throw new Error(`macos-signing-canary.yml has no ${name} job`)
+  return job
+}
 
 describe("macos-signing-canary.yml", () => {
   test("only the hosted Ubuntu sign job sees signing material, and it builds nothing", () => {
-    const text = (job: (typeof canary)[string]) => JSON.stringify(job)
-    expect(Object.keys(canary).filter((name) => /secrets\./.test(text(canary[name]!)))).toEqual(["sign"])
-    const sign = canary.sign!
+    expect(Object.keys(canary).filter((name) => /secrets\./.test(JSON.stringify(canaryJob(name))))).toEqual(["sign"])
+    const sign = canaryJob("sign")
     expect(sign["runs-on"]).toMatch(/^ubuntu-/)
     for (const step of sign.steps) {
       if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}( |$)/)
@@ -266,7 +270,7 @@ describe("macos-signing-canary.yml", () => {
   })
 
   test("the keyless macOS job refuses bytes the sign job did not produce before it checks them", () => {
-    const verify = canary["verify-macos"]!
+    const verify = canaryJob("verify-macos")
     expect(verify["runs-on"]).toBe("instabox-macos")
     expect(verify.needs).toBe("sign")
     const names = verify.steps.map((step) => step.name ?? step.uses ?? "")
