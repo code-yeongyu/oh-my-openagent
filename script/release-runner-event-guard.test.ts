@@ -86,7 +86,13 @@ describe("dedicated release runners (#16569)", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "get-worker-deploy.yml/build",
       "get-worker-deploy.yml/smoke",
+      "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
+      "publish-platform.yml/build-darwin",
+      "publish-platform.yml/darwin-helpers",
+      "publish-platform.yml/darwin-smoke",
+      "publish-platform.yml/desktop-engine-darwin",
+      "publish-platform.yml/instabox-start-watch",
       "refresh-model-capabilities.yml/refresh",
       "web-deploy.yml/build",
       "web-deploy.yml/verify",
