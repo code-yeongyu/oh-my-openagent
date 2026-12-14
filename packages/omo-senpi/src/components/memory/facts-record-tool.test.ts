@@ -455,7 +455,10 @@ describe("payload consent exchanges", () => {
       })
 
       // then
-      const [record] = (await readFile(extractionPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+      const [record] = (await readFile(extractionPath, "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
       expect(record.receipt).toEqual({ source: "user", userQuote: "ok", approves: proposalId(large) })
     } finally {
       await rm(root, { recursive: true, force: true })
