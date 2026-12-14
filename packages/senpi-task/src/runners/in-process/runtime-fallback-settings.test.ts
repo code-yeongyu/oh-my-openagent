@@ -126,6 +126,28 @@ describe("createRuntimeFallbackSettings", () => {
     expect(settings.getRetryFallbackSettings()).toMatchObject({ modelFallback: false, chains: {} })
   })
 
+  test("#given the caller's trusted project turns model-config fallback off #when a multi-model child is created #then the child's own fallback keeps it on", () => {
+    // given
+    const source = caller({}, { retry: { modelConfigFallback: false } }, true)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", [fallback])
+
+    // then
+    expect(settings.getRetryFallbackSettings().modelConfigFallback).toBe(true)
+  })
+
+  test("#given the caller turns model-config fallback on in both layers #when a single-model child is created #then the child does not inherit it", () => {
+    // given
+    const source = caller({ retry: { modelConfigFallback: true } }, { retry: { modelConfigFallback: true } }, true)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", undefined)
+
+    // then
+    expect(settings.getRetryFallbackSettings().modelConfigFallback).toBe(false)
+  })
+
   test("#given the caller did not trust the project #when settings are created #then the project's settings never reach the child", () => {
     // given
     const source = caller({ compaction: { reserveTokens: 1000 } }, { compaction: { reserveTokens: 9000 } }, false)
