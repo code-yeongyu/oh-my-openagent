@@ -85,6 +85,7 @@ function observeContention(
   store: ReservationStatePort,
   contention: SchedulerContention[],
   pass: number,
+  onRead: ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
 ): ReservationStatePort {
   async function observed<T>(
     read: SchedulerContention["read"],
@@ -92,6 +93,7 @@ function observeContention(
     site: string,
     operation: () => Promise<T>,
   ): Promise<T> {
+    onRead?.(read, waitTimeoutMs)
     try {
       return await operation()
     } catch (error) {
@@ -147,6 +149,8 @@ export async function staleLockFixture(
     errors: [] as Array<{ readonly pass: number; readonly error: string }>,
     // Called synchronously when a pass starts, after it took its number.
     onStart: undefined as ((pass: number) => void) | undefined,
+    // Called before a pass reads through the reservation port, with the lock wait the read asked for.
+    onRead: undefined as ((read: SchedulerContention["read"], waitTimeoutMs: number | undefined) => void) | undefined,
   }
   const holders: Array<{ readonly runId: string; readonly pid: number; readonly hostname: string }> = []
   const launch = (run: ReservedRun): Promise<void> => {
@@ -164,7 +168,7 @@ export async function staleLockFixture(
       const pass = reconciles.count
       reconciles.onStart?.(pass)
       if (options.reconcileReleases === false) return
-      const reservation = observeContention(store, reconciles.contention, pass)
+      const reservation = observeContention(store, reconciles.contention, pass, reconciles.onRead)
       try {
         reconciles.results.push({
           pass,
@@ -248,6 +252,8 @@ export async function settleTurn(item: Fixture): Promise<void> {
   )
   await item.pi.dispatch("agent_end", { aborted: false, willRetry: false }, item.eventCtx)
   await item.pi.dispatch("agent_settled", {}, item.eventCtx)
+  // The turn ends before its identity reconcile does; a settled turn here includes that pass's outcome.
+  await item.work.settled()
 }
 
 // The shape from #10377: the child finished and recorded its outcome, publish had claimed the run,
