@@ -86,6 +86,7 @@ describe("dedicated release runners (#16569)", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
       "get-worker-deploy.yml/build",
       "get-worker-deploy.yml/smoke",
+      "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
       "refresh-model-capabilities.yml/refresh",
       "web-deploy.yml/build",

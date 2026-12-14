@@ -2,6 +2,10 @@
 {
   "workspaces": {
     ".": {
+      "entry": [
+        // run by path from macos-signing-canary.yml and publish-platform.yml's sign jobs (#16569)
+        ".github/scripts/darwin-signature-verify.ts",
+      ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         ".github/scripts/cla-first-signature-replay.mjs",

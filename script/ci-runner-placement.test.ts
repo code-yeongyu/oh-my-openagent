@@ -328,7 +328,6 @@ const KEY_PENDING_RELEASE = "omo-release lane, #16569"
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "macos-signing-canary.yml/canary": KEY_PENDING_RELEASE,
   "publish-platform.yml/desktop-engine": KEY_PENDING_RELEASE,
   "publish-platform.yml/keychain-helper": KEY_PENDING_RELEASE,
   "publish-platform.yml/build": KEY_PENDING_RELEASE,
