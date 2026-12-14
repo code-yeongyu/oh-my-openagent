@@ -1,4 +1,5 @@
 import type { JSX } from "react"
+import NextLink from "next/link"
 import { getTranslations } from "next-intl/server"
 
 import { DISCORD_URL, GITHUB_URL, RELEASES_URL, X_URL } from "@/components/home/links"
@@ -45,8 +46,8 @@ export async function HomeFooter({
               {t(key)}
             </a>
           ))}
-          <Link href="/privacy">{t("privacy")}</Link>
-          <Link href="/terms">{t("terms")}</Link>
+          <NextLink href="/privacy">{t("privacy")}</NextLink>
+          <NextLink href="/terms">{t("terms")}</NextLink>
         </nav>
       </div>
       <div className="wrap footer__meta">
