@@ -106,7 +106,7 @@ describe("ci-mode OS matrix", () => {
         ...["--event", "pull_request", "--message", "x", "--diff-available", "true", "--merge-parents", "2"],
         ...["--labels", '["ci:full-matrix"]', "--head-ref", "release/v9.9.9-source-state", "--platforms", "all"],
       ],
-      { input: "crates/omo/src/lib.rs\0", encoding: "utf8" },
+      { input: "packages/utils/src/a.ts\0", encoding: "utf8" },
     )
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual({
@@ -115,6 +115,8 @@ describe("ci-mode OS matrix", () => {
       runHeavy: true,
       runTests: true,
       fullMatrix: false,
+      macosMatrix: false,
+      windowsMatrix: false,
       runtimeTouching: true,
     })
   })
@@ -410,7 +412,8 @@ describe("ci-mode platform-sensitive pull requests", () => {
     try {
       const git = (...args: string[]) =>
         spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: checkout, encoding: "utf8" })
-      const file = join(checkout, "pkg.ts")
+      mkdirSync(join(checkout, "src"))
+      const file = join(checkout, "src", "pkg.ts")
       const platform = 'export const sep = process.platform === "win32" ? ";" : ":"\n'
       const filler = Array.from({ length: 10 }, (_, line) => `export const v${line} = ${line}\n`).join("")
       git("init", "-q")
@@ -425,7 +428,7 @@ describe("ci-mode platform-sensitive pull requests", () => {
         spawnSync(
           "node",
           [classifier, "--event", "pull_request", "--message", "x", "--diff-available", "true", "--merge-parents", "1"],
-          { cwd: checkout, input: "pkg.ts\0", encoding: "utf8", env: { ...process.env, ...env } },
+          { cwd: checkout, input: "src/pkg.ts\0", encoding: "utf8", env: { ...process.env, ...env } },
         )
       const withRange = classify({ BASE_SHA: baseSha, GITHUB_SHA: headSha })
       expect(withRange.status, withRange.stderr).toBe(0)

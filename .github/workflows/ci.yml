@@ -86,9 +86,6 @@ jobs:
       # dispatch that runs the full matrix sets both.
       macos_matrix: ${{ steps.classify.outputs.macos_matrix }}
       windows_matrix: ${{ steps.classify.outputs.windows_matrix }}
-      # native-binary-parity's legs left out of this run: the darwin leg without macos_matrix, the windows leg without
-      # windows_matrix.
-      parity_exclude: ${{ steps.classify.outputs.parity_exclude }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
@@ -138,7 +135,6 @@ jobs:
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"macos_matrix=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -rc '"parity_exclude=\([if .macosMatrix then empty else {target: "darwin-arm64"} end, if .windowsMatrix then empty else {target: "windows-x64"} end])"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
@@ -2044,9 +2040,9 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
-  # Each leg follows its own OS flag (#16737): parity_exclude drops the darwin leg without macos_matrix and the windows
-  # leg without windows_matrix; the job-level `if` keeps the matrix from going empty. On a pull request the darwin leg
-  # shares PR macOS slot 3 with macos-combined-3 (see macos-combined-1).
+  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
+  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
+  # macos-combined-1).
   native-binary-parity:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
@@ -2058,8 +2054,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [darwin-arm64, windows-x64]
-        exclude: ${{ fromJSON(needs.ci-mode.outputs.parity_exclude) }}
         include:
           - os: macos-15
             target: darwin-arm64
