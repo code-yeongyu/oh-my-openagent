@@ -5,6 +5,7 @@ import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import { type GuidanceId, guidanceOf, provenanceOf, type RefusalId, replayRefusal } from "../refusal-texts"
 import { parseThreadLinkUrl, threadLink } from "../thread-link"
 import { repeatedGuidance } from "./prompt-guidance"
+import type { ReceiptOperation } from "./receipts"
 
 // What a receipt stores (design lane ruling on the receipts table, #14951): never the caller's key and never the caller's
 // input text. The key is a hash over the book's own scope, so the store cannot list anyone's keys; a result is stored as
@@ -15,58 +16,110 @@ const INPUT = "\u0000input"
 const LINK = "\u0000link"
 const GUIDE = "\u0000guide"
 const LINK_FORMAT = /^\[(.*)\]\((omo-thread:\/\/v1\/[^)]+)\)$/s
-// These fields contain protocol values, not prose. A short input must not change the shape of an answer.
-const CLOSED = new Set([
-  "kind",
-  "reason",
-  "status",
-  "code",
-  "state",
-  "activity",
-  "scope",
-  "level",
-  "effective_mode",
-  "endpoint_kind",
-  "model_switch",
-  "thinking_level",
-  "transport",
-  "resolved_by",
-  "alias_scope",
-  "alias_unavailable",
-  "workspace_scope",
-  "local_name_unavailable",
-  "verification",
-  "outcome",
-  "tool",
-  "resume",
-  "not_carried",
-  "route",
-  "origin",
-])
-const IDENTIFIERS = new Set([
-  "id",
-  "provider",
-  "dropped_deliveries",
-  "stopped_wake_sources",
-  "created_at",
-  "updated_at",
-  "until",
-  "recorded_on",
-  "thread",
-  "thread_id",
-  "session_id",
-  "sessionId",
-  "durable_id",
-  "delivery_id",
-  "turn_id",
-  "device",
-  "root_id",
-  "cwd",
-  "path",
-  "repository",
-  "base",
-  "branch",
-])
+// A shape describes only the protocol values in this variant. Unlisted strings are prose.
+// Arrays use the shape of one element. A job's failure reason is not a close reason.
+type Shape = { readonly [field: string]: Shape | "closed" | "id" | "jobReason" }
+const hold = { kind: "closed", key: "closed", since: "id" } as const
+const model = { provider: "id", id: "id" } as const
+// The first, uncertain create keeps the same worktree as the successful retry.
+const worktree = { path: "id", branch: "id", base: "id", repository: "id", setup_session_left_open: "id" } as const
+const row = {
+  status: "closed",
+  state: "closed",
+  surface: "closed",
+  controls: "closed",
+  activity: "closed",
+  verification: "closed",
+  model,
+  hold,
+  error_code: "id",
+  engine_version: "id",
+  turn_id: "id",
+  created_at: "id",
+  updated_at: "id",
+  as_of: "id",
+  cwd: "id",
+  machine: "id",
+  liveness: { kind: "closed", activity: "closed", evidence: "closed", host: "id", reason: "closed", hold },
+  waiting_on: { kind: "closed", reason: "closed", until: "id" },
+  backlog: { oldest_at: "id" },
+  engine_outdated: { engine_version: "id", installed_version: "id" },
+} as const
+const send = {
+  delivery_id: "id",
+  thread_id: "id",
+  effective_mode: "closed",
+  endpoint_kind: "closed",
+  not_carried: "closed",
+  outcome: { kind: "closed", reason: "closed" },
+  delivery: {
+    kind: "closed",
+    turn_id: "id",
+    reason: "closed",
+    waiting_on: { kind: "closed", device: "id" },
+    next_action: { resume: "closed", tool: "closed", thread: "id" },
+  },
+} as const
+const alias = { alias_scope: "closed", alias_unavailable: "closed", local_name_unavailable: "closed" } as const
+const switchState = { model, thinking_level: "closed" } as const
+const success: Readonly<Record<string, Shape>> = {
+  thread_archive: row,
+  thread_unload: row,
+  thread_create: {
+    ...row,
+    ...alias,
+    workspace_scope: "closed",
+    prompt: { ...send, error: { code: "closed" } },
+    worktree,
+    warnings: { code: "closed" },
+    created_by: { thread: "id" },
+  },
+  thread_handoff: { ...row, ...send, resolved_by: "closed" },
+  thread_send: { ...row, ...send },
+  thread_close: { reason: "closed", dropped_deliveries: "id", graceful: { stopped_wake_sources: "id" } },
+  thread_interrupt: {
+    turn_id: "id",
+    background: { status: "closed", stopped: { id: "id" }, failed: { id: "id", reason: "jobReason" } },
+  },
+  thread_retract: { turn_id: "id", reason: "closed", status: "closed" },
+  thread_rename: alias,
+  thread_set_model: { model, model_switch: "closed", in_effect: switchState, pending: switchState },
+  thread_set_reasoning: { level: "closed", scope: "closed" },
+  devices: { transport: "closed", devices: { state: "closed" } },
+  harnesses: {
+    harnesses: {
+      id: "id",
+      route: "closed",
+      origin: "closed",
+      capabilities: {
+        structured_output: "closed",
+        usage: "closed",
+        presets: "closed",
+        reasoning: "closed",
+        handover: "closed",
+        models: "closed",
+        placement: "closed",
+      },
+    },
+    rejected: { path: "id" },
+  },
+  thread_list: {},
+  thread_read: {},
+} satisfies Record<ReceiptOperation, Shape>
+const detailsShape: Shape = {
+  worktree,
+  thread: "id",
+  thread_id: "id",
+  session_id: "id",
+  sessionId: "id",
+  durable_id: "id",
+  delivery_id: "id",
+  turn_id: "id",
+  device: "id",
+  root_id: "id",
+  cwd: "id",
+  path: "id",
+}
 
 /** The stored key: the scope's hash, so a lookup and the stored value agree and the key itself never lands on disk. */
 export function storedKey(principal: string, operation: string, key: string): string {
@@ -100,12 +153,13 @@ function identifier(leaves: Leaves, value: string): unknown {
   return whole === undefined ? value : { [INPUT]: whole }
 }
 
-function encodeValue(value: unknown, leaves: Leaves, field = ""): unknown {
+function encodeValue(value: unknown, leaves: Leaves, shape?: Shape[string]): unknown {
   if (typeof value === "string") {
-    if (CLOSED.has(field)) return value
-    if (IDENTIFIERS.has(field)) return identifier(leaves, value)
+    if (shape === "closed") return value
+    if (shape === "id") return identifier(leaves, value)
     const whole = leaves.get(value)
     if (whole !== undefined) return { [INPUT]: whole }
+    if (shape === "jobReason" && carriesInput(leaves, value)) return "unknown"
     const link = LINK_FORMAT.exec(value)
     const target = link === null ? null : parseThreadLinkUrl(link[2] ?? "")
     if (link !== null && target !== null) {
@@ -123,7 +177,7 @@ function encodeValue(value: unknown, leaves: Leaves, field = ""): unknown {
     return carriesInput(leaves, value) ? undefined : value
   }
   if (Array.isArray(value))
-    return value.map((item) => encodeValue(item, leaves, field)).filter((item) => item !== undefined)
+    return value.map((item) => encodeValue(item, leaves, shape)).filter((item) => item !== undefined)
   if (typeof value === "object" && value !== null) {
     const guided = guidanceOf(value)
     return Object.fromEntries(
@@ -142,7 +196,8 @@ function encodeValue(value: unknown, leaves: Leaves, field = ""): unknown {
                 },
               },
             ] as const
-          return [key, encodeValue(item, leaves, key)] as const
+          const child = typeof shape === "object" && Object.hasOwn(shape, key) ? shape[key] : undefined
+          return [key, encodeValue(item, leaves, child)] as const
         })
         .filter(([, item]) => item !== undefined),
     )
@@ -219,13 +274,15 @@ export function encodeResult(operation: string, result: ThreadToolAnswer, input:
   if (RERUN_ON_REPEAT.has(operation) && result.kind !== "error") return { kind: result.kind }
   const leaves = inputLeaves(input)
   if (result.kind === "error") return { kind: "error", error: encodeRefusal(result.error, leaves) }
-  return encodeValue(result, leaves)
+  return encodeValue(result, leaves, { kind: "closed", thread: "id", device: "id", ...success[operation] })
 }
 
 /** A refusal as its code, the template refusal() rendered it from with each slot by reference or literal, and its details. */
 function encodeRefusal(error: ThreadToolFailure, leaves: Leaves): StoredRefusal {
   const details =
-    error.details === undefined ? undefined : (encodeValue(error.details, leaves) as Record<string, unknown>)
+    error.details === undefined
+      ? undefined
+      : (encodeValue(error.details, leaves, detailsShape) as Record<string, unknown>)
   const base = { code: error.code, ...(details === undefined ? {} : { details }) }
   const made = provenanceOf(error)
   if (made === undefined) return base
@@ -273,6 +330,6 @@ export function decodeNote(note: string | null, input: unknown): string | null {
 
 /** An uncertain call's note: its closed code and identifier details only. */
 export function encodeNote(error: { readonly code: string; readonly details?: unknown }, input: unknown): string {
-  const details = error.details === undefined ? undefined : encodeValue(error.details, inputLeaves(input))
+  const details = error.details === undefined ? undefined : encodeValue(error.details, inputLeaves(input), detailsShape)
   return JSON.stringify({ message: error.code, ...(details === undefined ? {} : { details }) })
 }
