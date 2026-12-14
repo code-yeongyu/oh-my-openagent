@@ -297,6 +297,8 @@ const MACOS =
   "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const RELEASE_KEYLESS =
+  "release generation split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
@@ -377,6 +379,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
@@ -400,7 +403,6 @@ const KEY_PENDING_RELEASE = "omo-release lane, #16569"
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "publish.yml/prepare-release-state": KEY_PENDING_RELEASE,
   "publish.yml/release": KEY_PENDING_RELEASE,
   "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
 }
