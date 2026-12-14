@@ -32,6 +32,18 @@ on:
         required: false
         type: string
         default: ""
+    # The callers pass only these (#9919). Missing material ad-hoc signs unless vars.MACOS_SIGNING_REQUIRED is true.
+    secrets:
+      CSC_LINK:
+        required: false
+      CSC_KEY_PASSWORD:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER:
+        required: false
   workflow_dispatch:
     inputs:
       version:
