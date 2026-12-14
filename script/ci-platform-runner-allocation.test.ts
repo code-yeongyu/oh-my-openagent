@@ -91,6 +91,8 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
           run_tests: "true",
           linux_runner: ciModeRunner(file, github, "linux_runner"),
           macos_runner: ciModeRunner(file, github, "macos_runner"),
+          macos_15_runner: ciModeRunner(file, github, "macos_15_runner"),
+          windows_runner: ciModeRunner(file, github, "windows_runner"),
           light_runner: ciModeRunner(file, github, "light_runner"),
         },
       },
