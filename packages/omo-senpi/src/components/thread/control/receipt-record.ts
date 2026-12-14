@@ -15,10 +15,43 @@ const INPUT = "\u0000input"
 const LINK = "\u0000link"
 const GUIDE = "\u0000guide"
 const LINK_FORMAT = /^\[(.*)\]\((omo-thread:\/\/v1\/[^)]+)\)$/s
-// The fields whose value is a core-produced identifier (design lane ruling): stored as it is, even when an input is part of
-// it (thread "peer" resolves to "dur-peer"; a worktree's path names its branch), and by reference only when the whole value
-// equals an input field. Any other text that carries input is left out of the record.
-const IDENTIFIERS: ReadonlySet<string> = new Set([
+// These fields contain protocol values, not prose. A short input must not change the shape of an answer.
+const CLOSED = new Set([
+  "kind",
+  "reason",
+  "status",
+  "code",
+  "state",
+  "activity",
+  "scope",
+  "level",
+  "effective_mode",
+  "endpoint_kind",
+  "model_switch",
+  "thinking_level",
+  "transport",
+  "resolved_by",
+  "alias_scope",
+  "alias_unavailable",
+  "workspace_scope",
+  "local_name_unavailable",
+  "verification",
+  "outcome",
+  "tool",
+  "resume",
+  "not_carried",
+  "route",
+  "origin",
+])
+const IDENTIFIERS = new Set([
+  "id",
+  "provider",
+  "dropped_deliveries",
+  "stopped_wake_sources",
+  "created_at",
+  "updated_at",
+  "until",
+  "recorded_on",
   "thread",
   "thread_id",
   "session_id",
@@ -40,42 +73,45 @@ export function storedKey(principal: string, operation: string, key: string): st
   return createHash("sha256").update(`${principal}\u0000${operation}\u0000${key}`).digest("hex")
 }
 
-type Leaves = ReadonlyMap<string, string>
+type Leaves = ReadonlyMap<string, readonly string[]>
 
-/** Every string the call was given, by its path in the input (`thread`, `prompt.message`, ...). */
-function inputLeaves(value: unknown, path = "", into = new Map<string, string>()): Leaves {
+/** Segment arrays distinguish a literal "a.b" or "[0]" from a nested field or array index. */
+function inputLeaves(
+  value: unknown,
+  path: readonly string[] = [],
+  into = new Map<string, readonly string[]>(),
+): Leaves {
   if (typeof value === "string") {
-    if (value !== "" && path !== "") into.set(path, value)
-  } else if (Array.isArray(value)) value.forEach((item, index) => inputLeaves(item, `${path}[${index}]`, into))
-  else if (typeof value === "object" && value !== null)
-    for (const [key, item] of Object.entries(value)) inputLeaves(item, path === "" ? key : `${path}.${key}`, into)
+    if (value !== "" && path.length > 0) into.set(value, path)
+  } else if (typeof value === "object" && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      if (path.length === 0 && key === "idempotency_key") continue
+      inputLeaves(item, [...path, key], into)
+    }
+  }
   return into
 }
 
-const referenceTo = (leaves: Leaves, text: string): string | undefined => {
-  for (const [path, value] of leaves) if (value === text) return path
-  return undefined
-}
-
-const carriesInput = (leaves: Leaves, text: string): boolean =>
-  [...leaves.values()].some((value) => text.includes(value))
+const carriesInput = (leaves: Leaves, text: string): boolean => [...leaves.keys()].some((value) => text.includes(value))
 
 /** A core identifier: a reference when it is a whole input field, else its literal value. */
 function identifier(leaves: Leaves, value: string): unknown {
-  const whole = referenceTo(leaves, value)
+  const whole = leaves.get(value)
   return whole === undefined ? value : { [INPUT]: whole }
 }
 
-function encodeValue(value: unknown, leaves: Leaves): unknown {
+function encodeValue(value: unknown, leaves: Leaves, field = ""): unknown {
   if (typeof value === "string") {
-    const whole = referenceTo(leaves, value)
+    if (CLOSED.has(field)) return value
+    if (IDENTIFIERS.has(field)) return identifier(leaves, value)
+    const whole = leaves.get(value)
     if (whole !== undefined) return { [INPUT]: whole }
     const link = LINK_FORMAT.exec(value)
     const target = link === null ? null : parseThreadLinkUrl(link[2] ?? "")
     if (link !== null && target !== null) {
       // threadLink escaped the label; the record keeps the label as it was given, so a reference can match the input.
       const title = (link[1] ?? "").replace(/\\(.)/gs, "$1")
-      const titleRef = referenceTo(leaves, title)
+      const titleRef = leaves.get(title)
       return {
         [LINK]: {
           id: target.threadId,
@@ -86,7 +122,8 @@ function encodeValue(value: unknown, leaves: Leaves): unknown {
     // Text the core built around the input cannot be stored without it, so the record leaves it out.
     return carriesInput(leaves, value) ? undefined : value
   }
-  if (Array.isArray(value)) return value.map((item) => encodeValue(item, leaves)).filter((item) => item !== undefined)
+  if (Array.isArray(value))
+    return value.map((item) => encodeValue(item, leaves, field)).filter((item) => item !== undefined)
   if (typeof value === "object" && value !== null) {
     const guided = guidanceOf(value)
     return Object.fromEntries(
@@ -105,10 +142,7 @@ function encodeValue(value: unknown, leaves: Leaves): unknown {
                 },
               },
             ] as const
-          return [
-            key,
-            IDENTIFIERS.has(key) && typeof item === "string" ? identifier(leaves, item) : encodeValue(item, leaves),
-          ] as const
+          return [key, encodeValue(item, leaves, key)] as const
         })
         .filter(([, item]) => item !== undefined),
     )
@@ -116,10 +150,15 @@ function encodeValue(value: unknown, leaves: Leaves): unknown {
   return value
 }
 
-function inputAt(value: unknown, path: string): unknown {
+function inputAt(value: unknown, path: string | readonly string[]): unknown {
   let node = value
-  for (const part of path.split(/\.|\[(\d+)\]/).filter((segment) => segment !== undefined && segment !== ""))
-    node = typeof node === "object" && node !== null ? (node as Record<string, unknown>)[part] : undefined
+  // Older receipts used dotted paths and bracketed indices.
+  const parts = typeof path === "string" ? path.split(/\.|\[(\d+)\]/).filter(Boolean) : path
+  for (const part of parts) {
+    if (typeof part !== "string" || typeof node !== "object" || node === null || !Object.hasOwn(node, part))
+      return undefined
+    node = Reflect.get(node, part)
+  }
   return node
 }
 
@@ -127,7 +166,8 @@ function decodeValue(value: unknown, input: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => decodeValue(item, input))
   if (typeof value !== "object" || value === null) return value
   const record = value as Record<string, unknown>
-  if (typeof record[INPUT] === "string") return inputAt(input, record[INPUT])
+  const path = record[INPUT]
+  if (typeof path === "string" || Array.isArray(path)) return inputAt(input, path)
   const link = record[LINK] as { readonly id: unknown; readonly title: unknown } | undefined
   if (link !== undefined) {
     const title = decodeValue(link.title, input)
@@ -191,7 +231,7 @@ function encodeRefusal(error: ThreadToolFailure, leaves: Leaves): StoredRefusal 
   if (made === undefined) return base
   const slots: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(made.slots)) {
-    const whole = referenceTo(leaves, value)
+    const whole = leaves.get(value)
     if (whole !== undefined) slots[name] = { [INPUT]: whole }
     else if (carriesInput(leaves, value)) return base
     else slots[name] = value

@@ -20,6 +20,44 @@ afterEach(async () => {
 
 const T0 = 1_800_000_000_000
 
+for (const operation of ["thread_list", "thread_read"] as const) {
+  test(`#given completed ${operation} repeats #when one is cancelled and another fails #then neither touches the row or reserves recovery`, async () => {
+    let state: "replay" | "in_progress" | "accepted" = "replay"
+    const writes: string[] = []
+    const receipts = createReceipts(
+      {
+        toolReceiptBegin: async () => ({ kind: state, expires_at: T0 + RECEIPT_HORIZON_MS, result: { kind: "ok" } }),
+        toolReceiptSettle: async () => {
+          writes.push("settle")
+          return true
+        },
+        toolReceiptRelease: async () => {
+          writes.push("release")
+          return false
+        },
+      },
+      () => T0,
+    )
+    const scope = { operation, principal: "cli:501", idempotency_key: "read" }
+    const other = { ...scope }
+    expect(await receipts.admit(scope, {})).toMatchObject({ kind: "run" })
+    expect(await receipts.admit(other, {})).toMatchObject({ kind: "run" })
+    await receipts.abandon(scope, undefined)
+    await receipts.fail(other, new Error("read failed"))
+    expect(writes).toEqual([])
+    // A leaked recovery slot would incorrectly take over this reservation.
+    state = "in_progress"
+    expect(await receipts.admit(scope, {})).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_in_progress" } },
+    })
+    state = "accepted"
+    await receipts.admit(scope, {})
+    await receipts.settle(scope, { kind: "ok", scope: "workspace", threads: [] }, undefined)
+    expect(writes).toEqual(["settle"])
+  })
+}
+
 function world() {
   const agentDir = mkdtempSync(join(tmpdir(), "receipts-horizon-"))
   dirs.push(agentDir)
