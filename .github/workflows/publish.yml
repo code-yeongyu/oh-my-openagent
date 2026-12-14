@@ -2112,8 +2112,8 @@ jobs:
     # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
     # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
     # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
-    # inside the job timeout, as in registry-wait.
-    timeout-minutes: 105
+    # inside the job timeout, as in registry-wait, plus the 10-minute payload tarball budget of the stage step.
+    timeout-minutes: 115
     needs: [release-metadata, prepare-release-state, publish-main]
     if: >-
       always() &&
@@ -2156,16 +2156,20 @@ jobs:
         run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
 
       # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
-      # published tarball the wrapper pins.
+      # published tarball the wrapper pins. That tarball is read from the version document the wait above saw, retried
+      # until npm serves it whole: `npm pack` resolved through a packument still stale seconds after the wait and failed
+      # silently on 5.1.99, 5.1.108 and 5.1.111 (#16224).
       - name: Stage the wrapper
         if: steps.check.outputs.skip != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          REGISTRY_TARBALL_BUDGET_SECONDS: "600"
         run: |
           set -euo pipefail
           jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
           payload="$(mktemp -d)"
-          (cd "$payload" && npm pack "oh-my-opencode@$VERSION" --silent && tar -xzf ./*.tgz package/dist/oh-my-opencode.schema.json)
+          node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION" "$payload/payload.tgz"
+          tar -xzf "$payload/payload.tgz" -C "$payload" package/dist/oh-my-opencode.schema.json
           cp "$payload/package/dist/oh-my-opencode.schema.json" packages/oh-my-openagent-wrapper/
           rm -rf "$payload"
           node script/verify-openagent-wrapper.mjs
