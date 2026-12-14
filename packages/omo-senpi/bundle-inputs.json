@@ -805,6 +805,7 @@
     "packages/omo-codex/src/install/codex-process.ts",
     "packages/omo-codex/src/install/codex-project-local-cleanup-best-effort.ts",
     "packages/omo-codex/src/install/codex-project-local-cleanup.ts",
+    "packages/omo-codex/src/install/codex-windows-powershell.ts",
     "packages/omo-codex/src/install/default-agent-role.ts",
     "packages/omo-codex/src/install/git-bash.ts",
     "packages/omo-codex/src/install/index.ts",
