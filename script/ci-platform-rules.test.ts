@@ -202,14 +202,23 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
 describe("R2: data files are read for platform tokens", () => {
   test("#given a component's Codex hook manifest (a commandWindows PowerShell line) #then both OS legs run", () => {
     const path = "packages/omo-codex/plugin/components/bootstrap/hooks/hooks.json"
-    const manifest = '{"hooks": [{"command": "bootstrap.sh", "commandWindows": "powershell.exe -File bootstrap.ps1"}]}\n'
+    const manifest =
+      '{"hooks": [{"command": "bootstrap.sh", "commandWindows": "powershell.exe -File bootstrap.ps1"}]}\n'
     expect(legs([path], { [path]: manifest })).toEqual(every)
   })
 
   const fixture = "packages/omo-senpi/scripts/qa/fixture/install.json"
   test.each([
-    { name: "a PowerShell command", data: '{"cmd": "powershell.exe -File a.ps1"}\n', os: { macos: false, windows: true } },
-    { name: "a LaunchAgents plist path", data: '{"unit": "~/Library/LaunchAgents/x.plist"}\n', os: { macos: true, windows: false } },
+    {
+      name: "a PowerShell command",
+      data: '{"cmd": "powershell.exe -File a.ps1"}\n',
+      os: { macos: false, windows: true },
+    },
+    {
+      name: "a LaunchAgents plist path",
+      data: '{"unit": "~/Library/LaunchAgents/x.plist"}\n',
+      os: { macos: true, windows: false },
+    },
     { name: "plain data", data: '{"a": 1}\n', os: linuxOnly },
   ])("#given a data file whose change carries $name #then it selects $os", ({ data, os }) => {
     expect(legs([fixture], { [fixture]: data })).toEqual(os)

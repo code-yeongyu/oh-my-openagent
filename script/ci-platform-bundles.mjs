@@ -37,7 +37,10 @@ const BUNDLES = [
     bundle: /^packages\/omo-native\/bin\/lib\/reflection-lock\.generated\.js$/,
     producer: "script/build-reflection-lock.ts (entry packages/memory-core/src/reflection/reflection-lock-bundle.ts)",
     // The entry's package closure: memory-core and the three packages it imports.
-    sources: [/^script\/build-reflection-lock\.ts$/, /^packages\/(?:memory-core|utils|model-core|omo-config-core)\/.+\.(?:[cm]?[jt]sx?|json)$/],
+    sources: [
+      /^script\/build-reflection-lock\.ts$/,
+      /^packages\/(?:memory-core|utils|model-core|omo-config-core)\/.+\.(?:[cm]?[jt]sx?|json)$/,
+    ],
     check: "script/build-reflection-lock.test.ts (test-linux)",
   },
   {
