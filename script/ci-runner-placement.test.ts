@@ -18,7 +18,14 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { evaluate } from "../test-support/github-expression"
-import { REPOSITORY, TRUSTED_EVENT } from "./ci-trusted-runner"
+import {
+  REPOSITORY,
+  type RunnerSwitch,
+  SWITCH_LABELS,
+  switchExpression,
+  TRUSTED_AUTHOR_EVENT,
+  TRUSTED_EVENT,
+} from "./ci-trusted-runner"
 
 type Json = Record<string, unknown>
 type Workflow = { on?: unknown; true?: unknown; jobs?: Record<string, Json> }
@@ -51,6 +58,8 @@ function triggers(workflow: Workflow): string[] {
 interface Event {
   readonly name: string
   readonly trusted: boolean
+  /** Whether the macOS/Windows runner switches may apply (a trusted event, and for a pull request a trusted author). */
+  readonly switchTrusted: boolean
   readonly github: Json
 }
 
@@ -60,14 +69,17 @@ const base = (event_name: string, repository: string, extra: Json = {}): Json =>
   ref: "refs/heads/dev",
   sha: "a".repeat(40),
   workflow: "W",
+  run_attempt: "1",
   event: {},
   ...extra,
 })
-const pr = (headRepository: string): Json =>
+const pr = (headRepository: string, author = "code-yeongyu"): Json =>
   base("pull_request", REPOSITORY, {
     ref: "refs/pull/1/merge",
     head_ref: "feature/change",
-    event: { pull_request: { number: 1, labels: [], head: { repo: { full_name: headRepository } } } },
+    event: {
+      pull_request: { number: 1, labels: [], user: { login: author }, head: { repo: { full_name: headRepository } } },
+    },
   })
 
 /** Only events that run code from a branch of this repository, started by someone with write access, are trusted. */
@@ -77,29 +89,54 @@ function events(trigger: string): Event[] {
   switch (trigger) {
     case "pull_request":
       return [
-        { name: "same-repo pull request", trusted: true, github: pr(REPOSITORY) },
-        { name: "fork pull request", trusted: false, github: pr(FORK) },
+        { name: "same-repo pull request", trusted: true, switchTrusted: true, github: pr(REPOSITORY) },
+        {
+          name: "same-repo pull request by another author",
+          trusted: true,
+          switchTrusted: false,
+          github: pr(REPOSITORY, "a-collaborator"),
+        },
+        { name: "fork pull request", trusted: false, switchTrusted: false, github: pr(FORK, "someone") },
+        {
+          name: "fork pull request under a trusted login",
+          trusted: false,
+          switchTrusted: false,
+          github: pr(FORK, "code-yeongyu"),
+        },
       ]
     case "push":
     case "workflow_call":
       return [
-        { name: "push to dev", trusted: true, github: base("push", REPOSITORY) },
-        { name: "push to master", trusted: true, github: base("push", REPOSITORY, { ref: "refs/heads/master" }) },
-        { name: "a fork's own push", trusted: false, github: base("push", FORK) },
+        { name: "push to dev", trusted: true, switchTrusted: true, github: base("push", REPOSITORY) },
+        {
+          name: "push to master",
+          trusted: true,
+          switchTrusted: true,
+          github: base("push", REPOSITORY, { ref: "refs/heads/master" }),
+        },
+        { name: "a fork's own push", trusted: false, switchTrusted: false, github: base("push", FORK) },
       ]
     case "workflow_dispatch":
     case "schedule":
       return [
-        { name: trigger, trusted: true, github: base(trigger, REPOSITORY) },
+        { name: trigger, trusted: true, switchTrusted: true, github: base(trigger, REPOSITORY) },
         {
           name: `${trigger} on release-ci/`,
           trusted: true,
+          switchTrusted: true,
           github: base(trigger, REPOSITORY, { ref: `refs/heads/release-ci/${"a".repeat(40)}-1-1` }),
         },
-        { name: `a fork's own ${trigger}`, trusted: false, github: base(trigger, FORK) },
+        { name: `a fork's own ${trigger}`, trusted: false, switchTrusted: false, github: base(trigger, FORK) },
       ]
     default:
-      return [{ name: trigger, trusted: false, github: base(trigger, REPOSITORY, { event: { pull_request: {} } }) }]
+      return [
+        {
+          name: trigger,
+          trusted: false,
+          switchTrusted: false,
+          github: base(trigger, REPOSITORY, { event: { pull_request: {} } }),
+        },
+      ]
   }
 }
 
@@ -135,7 +172,7 @@ function matrixLegs(job: Json, context: Parameters<typeof evaluate>[1]): Json[] 
 }
 
 /** needs.<job>.outputs for each variant of ci.yml's selection flags; runner outputs are evaluated from the workflow. */
-function needsVariants(workflow: Workflow, github: Json): unknown[] {
+function needsVariants(workflow: Workflow, github: Json, vars: Json = {}): unknown[] {
   return ["true", "false"].map((flag) => {
     const outputs = (name: string) => {
       const declared = workflow.jobs?.[name]?.["outputs"]
@@ -143,7 +180,7 @@ function needsVariants(workflow: Workflow, github: Json): unknown[] {
       if (isRecord(declared))
         for (const [key, expression] of Object.entries(declared)) {
           if (!/_runner$/.test(key)) continue
-          values[key] = evaluate(expression, { github, steps: new Proxy({}, { get: () => ({ outputs: {} }) }) })
+          values[key] = evaluate(expression, { github, vars, steps: new Proxy({}, { get: () => ({ outputs: {} }) }) })
         }
       return new Proxy(values, { get: (target, key) => (key in target ? Reflect.get(target, key) : flag) })
     }
@@ -209,13 +246,13 @@ function topLevelConjuncts(condition: string): string[] {
 }
 
 /** Every runner label a job can resolve to for one event. */
-function resolve(workflow: Workflow, job: Json, github: Json, trusted = true): string[] {
+function resolve(workflow: Workflow, job: Json, github: Json, trusted = true, vars: Json = {}): string[] {
   const found = new Set<string>()
   if (skipped(workflow, job, github, trusted)) return []
-  for (const needs of needsVariants(workflow, github)) {
+  for (const needs of needsVariants(workflow, github, vars)) {
     for (const matrix of matrixLegs(job, { github, needs })) {
       const runsOn = job["runs-on"]
-      const value = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix }) : runsOn
+      const value = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, vars }) : runsOn
       const parsed = typeof value === "string" && value.startsWith("[") ? JSON.parse(value) : value
       for (const label of labelsOf(parsed)) found.add(label)
     }
@@ -232,14 +269,14 @@ interface Placement {
   readonly label: string
 }
 
-function placements(workflows: Map<string, Workflow>): Placement[] {
+function placements(workflows: Map<string, Workflow>, vars: Json = {}): Placement[] {
   const out: Placement[] = []
   for (const [file, workflow] of workflows)
     for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
       if (job["uses"] !== undefined) continue
       for (const trigger of triggers(workflow))
         for (const event of events(trigger))
-          for (const label of resolve(workflow, job, event.github, event.trusted))
+          for (const label of resolve(workflow, job, event.github, event.trusted, vars))
             out.push({ id: `${file}/${name}`, event, label })
     }
   return out
@@ -249,14 +286,19 @@ function placements(workflows: Map<string, Workflow>): Placement[] {
 
 // Why a job may stay on a GitHub-hosted runner for a trusted event.
 const WINDOWS = "Windows: InstaBox has no Windows runner"
+const WINDOWS_CI =
+  "Windows: hosted unless the OMO_WINDOWS_RUNNER switch names a dedicated runner for a trusted run (#16412); unset by default"
 const ARM64 = "arm64 Linux: no arm64 InstaBox label"
 const PINNED_UBUNTU_2204 =
   "pins the Ubuntu 22.04 image (oldest supported glibc) for its native contract; InstaBox has one image"
 const MACOS_CI =
-  "macOS: moves to instabox-macos with #16742 (trust rule, start watchdog, hosted fallback) after the InstaBox macOS capacity window ends 2026-12-15T15:00Z"
-const MACOS = "macOS: follows ci.yml's macOS routing (#16742) once it lands; until then hosted (#16412)"
+  "macOS: hosted unless the OMO_MACOS_RUNNER switch names instabox-macos (start watchdog, hosted re-run) or Blacksmith for a trusted run (#16412, #16742); unset by default"
+const MACOS =
+  "macOS: hosted; the OMO_MACOS_RUNNER switch covers ci.yml's compute legs only, where the start watchdog runs (#16412)"
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
+const RELEASE_KEYLESS =
+  "release generation split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
@@ -277,16 +319,16 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
-  "ci.yml/codex-compatibility windows-latest": WINDOWS,
+  "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
   "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-2 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-3 macos-latest": MACOS_CI,
   "ci.yml/native-binary-parity macos-15": MACOS_CI,
-  "ci.yml/native-binary-parity windows-latest": WINDOWS,
-  "ci.yml/senpi-tests-windows windows-latest": WINDOWS,
-  "ci.yml/test-windows-1 windows-latest": WINDOWS,
-  "ci.yml/test-windows-2 windows-latest": WINDOWS,
+  "ci.yml/native-binary-parity windows-latest": WINDOWS_CI,
+  "ci.yml/senpi-tests-windows windows-latest": WINDOWS_CI,
+  "ci.yml/test-windows-1 windows-latest": WINDOWS_CI,
+  "ci.yml/test-windows-2 windows-latest": WINDOWS_CI,
   "compiled-worker.yml/relocated-worker macos-latest": MACOS,
   "compiled-worker.yml/relocated-worker windows-latest": WINDOWS,
   "computer-engine.yml/native-contract macos-15": MACOS,
@@ -337,6 +379,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
@@ -360,10 +403,8 @@ const KEY_PENDING_RELEASE = "omo-release lane, #16569"
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "publish.yml/prepare-release-state": KEY_PENDING_RELEASE,
   "publish.yml/release": KEY_PENDING_RELEASE,
   "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
-  "release-announce.yml/announce": KEY_PENDING_RELEASE,
 }
 
 // --- key jobs ------------------------------------------------------------------------------------------------------
@@ -530,5 +571,130 @@ describe("key placement (#16412, #16569)", () => {
     if (fork === undefined) throw new Error("no fork event")
     expect(resolve(workflow, loose, fork.github, false)).toEqual(["instabox-large"])
     expect(resolve(workflow, strict, fork.github, false)).toEqual(["ubuntu-26.04"])
+  })
+})
+
+describe("macOS and Windows runner switches (#16412, #16742)", () => {
+  const switches = Object.keys(SWITCH_LABELS) as RunnerSwitch[]
+  const variants: Json[] = [
+    ...switches.flatMap((name) => SWITCH_LABELS[name].map((label) => ({ [name]: label }))),
+    Object.fromEntries(switches.flatMap((name) => SWITCH_LABELS[name].slice(0, 1).map((label) => [name, label]))),
+  ]
+  const unset = new Map<string, string[]>()
+  for (const { id, event, label } of all)
+    unset.set(`${id} [${event.name}]`, [...(unset.get(`${id} [${event.name}]`) ?? []), label])
+  const resolvedWith = (vars: Json) => {
+    const found = new Map<string, string[]>()
+    for (const { id, event, label } of placements(workflows, vars))
+      found.set(`${id} [${event.name}]`, [...(found.get(`${id} [${event.name}]`) ?? []), label])
+    return found
+  }
+  const changed = (vars: Json, keep: (key: string) => boolean) =>
+    [...resolvedWith(vars)]
+      .filter(([key]) => keep(key))
+      .filter(([key, labels]) => JSON.stringify(labels) !== JSON.stringify(unset.get(key)))
+      .map(([key, labels]) => `${key} -> ${labels.join(",")}`)
+  const untrusted = new Set(
+    [...workflows].flatMap(([file, workflow]) =>
+      Object.keys(workflow.jobs ?? {}).flatMap((name) =>
+        triggers(workflow)
+          .flatMap(events)
+          .filter((event) => !event.switchTrusted)
+          .map((event) => `${file}/${name} [${event.name}]`),
+      ),
+    ),
+  )
+
+  test("#then no switch value changes any runner for a fork, another author's pull request or a fork's own run (security)", () => {
+    for (const vars of variants)
+      expect({ vars, changed: changed(vars, (key) => untrusted.has(key)) }).toEqual({ vars, changed: [] })
+  })
+
+  test("#then a value off the allow-list changes nothing anywhere", () => {
+    for (const bogus of ["self-hosted", "ubuntu-latest", "instabox-large", "macos-latest; echo"])
+      expect(changed({ OMO_MACOS_RUNNER: bogus, OMO_WINDOWS_RUNNER: bogus }, () => true)).toEqual([])
+  })
+
+  test("#then every switched placement resolves to a known label", () => {
+    for (const vars of variants) {
+      const unknown = placements(workflows, vars).filter(({ label }) => !DEDICATED.test(label) && !HOSTED.test(label))
+      expect(unknown.map(({ id, event, label }) => `${id} [${event.name}] -> ${label}`)).toEqual([])
+    }
+  })
+
+  const ci = workflows.get("ci.yml")
+  if (ci === undefined) throw new Error("ci.yml missing")
+  const labelsOfJob = (name: string, github: Json, vars: Json) => {
+    const job = ci.jobs?.[name]
+    if (job === undefined) throw new Error(`ci.yml/${name} missing`)
+    return resolve(ci, job, github, true, vars)
+  }
+  const push = base("push", REPOSITORY)
+  const ownPr = pr(REPOSITORY)
+
+  test.each([
+    ["instabox-macos", ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity"]],
+    ["blacksmith-6vcpu-macos-15", ["macos-combined-1", "native-binary-parity"]],
+  ] as const)(
+    "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs take it for a push and for our own pull request",
+    (label, jobs) => {
+      for (const github of [push, ownPr])
+        for (const name of jobs) expect(labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })).toContain(label)
+    },
+  )
+
+  test("#given OMO_WINDOWS_RUNNER #then ci.yml's Windows legs take it for a push and for our own pull request", () => {
+    const label = "blacksmith-8vcpu-windows-2025"
+    for (const github of [push, ownPr])
+      for (const name of [
+        "test-windows-1",
+        "test-windows-2",
+        "senpi-tests-windows",
+        "codex-compatibility",
+        "native-binary-parity",
+      ]) {
+        const labels = labelsOfJob(name, github, { OMO_WINDOWS_RUNNER: label })
+        expect(labels).toContain(label)
+        expect(labels).not.toContain("windows-latest")
+      }
+  })
+
+  test("#given instabox-macos #then a re-run (run_attempt > 1) routes macOS to hosted, and a Blacksmith label stays", () => {
+    const rerun = { ...push, run_attempt: "2" }
+    expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["macos-latest"])
+    expect(labelsOfJob("native-binary-parity", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toContain("macos-15")
+    expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" })).toEqual([
+      "blacksmith-6vcpu-macos-15",
+    ])
+  })
+
+  test("#then a release's own CI keeps instabox-macos whatever the switch says (#16569)", () => {
+    const release = base("workflow_dispatch", REPOSITORY, { ref: `refs/heads/release-ci/${"a".repeat(40)}-1-1` })
+    for (const vars of [{}, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" }])
+      expect(labelsOfJob("macos-combined-1", release, vars)).toEqual(["instabox-macos"])
+  })
+
+  test("#then every expression that reads a switch carries the trusted-author predicate and the allow-list verbatim", () => {
+    const offenders: string[] = []
+    for (const [file, workflow] of workflows)
+      for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+        const outputs = isRecord(job["outputs"]) ? Object.values(job["outputs"]).map(String) : []
+        const texts = [String(job["runs-on"] ?? ""), ...outputs]
+        for (const text of texts)
+          for (const name2 of switches)
+            if (text.includes(`vars.${name2}`) && !text.includes(switchExpression(name2).replace(/ && vars\.\w+$/, "")))
+              offenders.push(`${file}/${name} reads vars.${name2} without the guarded expression`)
+      }
+    expect(offenders).toEqual([])
+    expect(switchExpression("OMO_MACOS_RUNNER").startsWith(TRUSTED_AUTHOR_EVENT)).toBe(true)
+  })
+
+  test("#then the fork check sees a switch read without the trusted-author predicate", () => {
+    const workflow: Workflow = { on: { pull_request: null }, jobs: {} }
+    const loose = { "runs-on": `\${{ ${TRUSTED_EVENT} && vars.OMO_MACOS_RUNNER || 'macos-latest' }}` }
+    const outsider = pr(REPOSITORY, "a-collaborator")
+    expect(resolve(workflow, loose, outsider, true, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["instabox-macos"])
+    const strict = { "runs-on": `\${{ ${switchExpression("OMO_MACOS_RUNNER")} || 'macos-latest' }}` }
+    expect(resolve(workflow, strict, outsider, true, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["macos-latest"])
   })
 })

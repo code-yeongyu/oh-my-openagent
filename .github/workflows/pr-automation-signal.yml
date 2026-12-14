@@ -18,6 +18,7 @@ concurrency:
 jobs:
   signal:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Signal metadata automation
         run: echo "PR metadata is ready for trusted workflow_run consumers."
