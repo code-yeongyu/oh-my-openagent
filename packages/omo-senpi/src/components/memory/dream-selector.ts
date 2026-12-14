@@ -1,5 +1,6 @@
-import { readFile, readdir, stat } from "@oh-my-opencode/memory-core/fs"
+import { readFile, readdir, stat, open } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
+import { Buffer } from "node:buffer"
 
 import {
   TranscriptJournal,
@@ -54,33 +55,90 @@ export interface LoadedConversation {
   readonly totalBytes: number
 }
 
-export async function computeUnreflectedVolumeFast(options: DreamSelectorOptions): Promise<number> {
+export interface DreamUnreflectedHint {
+  readonly conversationId: string
+  readonly unreflectedBytes: number
+  readonly transcriptMtimeMs: number
+}
+
+export interface DreamUnreflectedScan {
+  readonly totalBytes: number
+  readonly hints: readonly DreamUnreflectedHint[]
+}
+
+/** Recent-window size for automatic selection and its bounded backlog fallback. */
+export function dreamCandidateLimit(autoSelectMax: number): number {
+  return Math.max(autoSelectMax * 4, 8)
+}
+
+/**
+ * The one cheap identity-wide pass: it stats each transcript and reads its small state file, and
+ * parses a payload only for a legacy cursor or to isolate a torn tail. `hints` names the journals a
+ * cursor cannot prove exhausted, so the automatic fallback can order its shortlist newest first
+ * without scanning every journal body.
+ */
+export async function scanUnreflectedHints(options: DreamSelectorOptions): Promise<DreamUnreflectedScan> {
   const entries = await readdir(options.transcriptsDir, { withFileTypes: true }).catch((error: unknown) => {
     if (errorCode(error) === "ENOENT") return []
     throw error
   })
-  const sizes = await Promise.all(
+  const journals = await Promise.all(
     entries
       .filter((entry) => entry.isDirectory())
       .map(async (entry) => {
         const journalDir = join(options.transcriptsDir, entry.name)
-        const transcriptSize = await stat(join(journalDir, "transcript.jsonl"))
-          .then((value) => value.size)
-          .catch((error: unknown) => (errorCode(error) === "ENOENT" ? 0 : Promise.reject(error)))
+        const transcript = await stat(join(journalDir, "transcript.jsonl"))
+          .then((value) => ({ size: value.size, mtimeMs: value.mtimeMs }))
+          .catch((error: unknown) => (errorCode(error) === "ENOENT" ? { size: 0, mtimeMs: 0 } : Promise.reject(error)))
         const state = await readReflectionState(join(journalDir, "state.json"), [])
-        if (state.reflected_through_byte_offset !== undefined) {
-          return Math.max(0, transcriptSize - state.reflected_through_byte_offset)
+        const transcriptPath = join(journalDir, "transcript.jsonl")
+        const offset = state.reflected_through_byte_offset
+        const staleCursor =
+          offset !== undefined &&
+          (offset > transcript.size || (state.reflected_through_message_id === undefined && transcript.size > 0))
+        let unreflectedBytes: number
+        let provenExhausted: boolean
+        if (offset !== undefined && !staleCursor) {
+          unreflectedBytes = Math.max(0, transcript.size - offset)
+          provenExhausted = unreflectedBytes === 0
+        } else if (staleCursor) {
+          // A stale cursor is not proof of exhaustion, but reading the whole payload to correct it
+          // would turn a previously stat-only row into an unbounded scan. Count the file size as a
+          // conservative hint; selection reads one payload and the live capture revalidates it.
+          unreflectedBytes = transcript.size
+          provenExhausted = transcript.size === 0
+        } else if (transcript.size > 0 && !(await transcriptHasCompleteTail(transcriptPath, transcript.size))) {
+          // A crash-torn final append is not a durable row. Count only the complete rows and leave
+          // the cursor untouched: selection isolates this journal, and the strict capture reader
+          // would reject the torn tail if it were handed over.
+          const journalEntries = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
+          const snapshot = captureCursorSnapshot(journalEntries, state)
+          unreflectedBytes = snapshot === null ? 0 : conversationByteLength(snapshot.entries)
+          provenExhausted = snapshot === null
+        } else {
+          // Legacy journals are parsed once; preserve the old payload-byte semantics for this probe
+          // while publishing the offset for all subsequent fires.
+          const journal = new TranscriptJournal({ journalDir })
+          const journalEntries = await journal.readEntriesSnapshot()
+          const backfilled = await journal.backfillReflectionByteOffset(journalEntries)
+          const snapshot = captureCursorSnapshot(journalEntries, backfilled)
+          unreflectedBytes = snapshot === null ? 0 : conversationByteLength(snapshot.entries)
+          provenExhausted = snapshot === null
         }
-        // Legacy journals are parsed once; preserve the old payload-byte semantics for this probe
-        // while publishing the offset for all subsequent fires.
-        const journal = new TranscriptJournal({ journalDir })
-        const journalEntries = await journal.readEntriesSnapshot()
-        const backfilled = await journal.backfillReflectionByteOffset(journalEntries)
-        const snapshot = captureCursorSnapshot(journalEntries, backfilled)
-        return snapshot === null ? 0 : conversationByteLength(snapshot.entries)
+        return {
+          hint: { conversationId: entry.name, unreflectedBytes, transcriptMtimeMs: transcript.mtimeMs },
+          provenExhausted,
+        }
       }),
   )
-  return sizes.reduce((total, size) => total + size, 0)
+  return {
+    totalBytes: journals.reduce((total, journal) => total + journal.hint.unreflectedBytes, 0),
+    hints: journals.filter((journal) => !journal.provenExhausted).map((journal) => journal.hint),
+  }
+}
+
+export async function computeUnreflectedVolumeFast(options: DreamSelectorOptions): Promise<number> {
+  return (await scanUnreflectedHints(options)).totalBytes
 }
 
 export async function computeUnreflectedVolume(options: DreamSelectorOptions): Promise<number> {
@@ -93,7 +151,7 @@ export async function selectDreamConversations(
   mode: DreamSelectionMode = {},
 ): Promise<DreamSelection> {
   return selectLoadedConversations(
-    await loadConversations(options.transcriptsDir, Math.max(options.autoSelectMax * 4, 8)),
+    await loadConversations(options.transcriptsDir, dreamCandidateLimit(options.autoSelectMax)),
     options,
     mode,
   )
@@ -145,6 +203,36 @@ export function selectLoadedConversations(
   })
 }
 
+/**
+ * One bounded backlog step after automatic selection captured no snapshots. Only hinted journals
+ * are loaded (never every payload), the shortlist is the same size as the ordinary recent window,
+ * and the shared ranker/packer still decides the final ids and byte budget.
+ */
+export async function selectUnreflectedFallbackConversations(
+  options: DreamSelectorOptions,
+  hints: readonly DreamUnreflectedHint[],
+  exclude: readonly string[] = [],
+  mode: DreamSelectionMode = {},
+): Promise<DreamSelection> {
+  const excluded = new Set(exclude)
+  const shortlist = hints
+    .filter((hint) => hint.unreflectedBytes > 0 && !excluded.has(hint.conversationId))
+    .sort(
+      (left, right) =>
+        right.transcriptMtimeMs - left.transcriptMtimeMs ||
+        compareConversationIds(left.conversationId, right.conversationId),
+    )
+    .slice(0, dreamCandidateLimit(options.autoSelectMax))
+  const loaded = await Promise.all(
+    shortlist.map((hint) => loadConversation(options.transcriptsDir, hint.conversationId)),
+  )
+  return selectLoadedConversations(
+    loaded.filter((conversation): conversation is LoadedConversation => conversation !== null),
+    options,
+    mode,
+  )
+}
+
 export async function loadConversations(
   transcriptsDir: string,
   candidateLimit?: number,
@@ -177,31 +265,64 @@ export async function loadConversations(
           .slice(0, candidateLimit)
           .map((entry) => entry.conversationId)
   const conversations = await Promise.all(
-    rankedNames.map(async (conversationId): Promise<LoadedConversation | null> => {
-      const journalDir = join(transcriptsDir, conversationId)
-      // Snapshot read (lock-free, torn-tail tolerant): this scan walks EVERY journal of the
-      // identity, so taking each state.lock here starved active sessions' reconciles and the
-      // shutdown drain that share those locks.
-      const journalEntries = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
-      let state = await readReflectionState(join(journalDir, "state.json"), journalEntries)
-      if (state.reflected_through_byte_offset === undefined) {
-        state = await new TranscriptJournal({ journalDir }).backfillReflectionByteOffset(journalEntries)
-      }
-      const snapshot = captureCursorSnapshot(journalEntries, state)
-      const newest = journalEntries.findLast(isCanonicalEntry)
-      if (snapshot === null || newest === undefined) return null
-      return {
-        conversationId,
-        entries: journalEntries,
-        stepsSinceLastSuccessfulReflection: state.steps_since_last_successful_reflection,
-        reflectedThroughMessageId: state.reflected_through_message_id,
-        newestMessageId: newest.source_message_id,
-        lastActivity: newest.captured_at,
-        totalBytes: conversationByteLength(snapshot.entries),
-      }
-    }),
+    rankedNames.map((conversationId) => loadConversation(transcriptsDir, conversationId)),
   )
   return conversations.filter((conversation): conversation is LoadedConversation => conversation !== null)
+}
+
+async function loadConversation(transcriptsDir: string, conversationId: string): Promise<LoadedConversation | null> {
+  const journalDir = join(transcriptsDir, conversationId)
+  const transcriptPath = join(journalDir, "transcript.jsonl")
+  const transcriptSize = await stat(transcriptPath)
+    .then((value) => value.size)
+    .catch((error: unknown) => (errorCode(error) === "ENOENT" ? 0 : Promise.reject(error)))
+  if (!(await transcriptHasCompleteTail(transcriptPath, transcriptSize))) return null
+  // Snapshot read (lock-free, torn-tail tolerant): this scan walks EVERY journal of the
+  // identity, so taking each state.lock here starved active sessions' reconciles and the
+  // shutdown drain that share those locks.
+  const journalEntries = await new TranscriptJournal({ journalDir }).readEntriesSnapshot()
+  let state = await readReflectionState(join(journalDir, "state.json"), journalEntries)
+  if (state.reflected_through_byte_offset === undefined) {
+    state = await new TranscriptJournal({ journalDir }).backfillReflectionByteOffset(journalEntries)
+  }
+  const snapshot = captureCursorSnapshot(journalEntries, state)
+  const newest = journalEntries.findLast(isCanonicalEntry)
+  if (snapshot === null || newest === undefined) return null
+  return {
+    conversationId,
+    entries: journalEntries,
+    stepsSinceLastSuccessfulReflection: state.steps_since_last_successful_reflection,
+    reflectedThroughMessageId: state.reflected_through_message_id,
+    newestMessageId: newest.source_message_id,
+    lastActivity: newest.captured_at,
+    totalBytes: conversationByteLength(snapshot.entries),
+  }
+}
+
+/** A durable transcript ends with a newline; re-stat so an append during the probe isolates it. */
+async function transcriptHasCompleteTail(transcriptPath: string, size: number): Promise<boolean> {
+  if (size === 0) {
+    const after = await stat(transcriptPath).catch((error: unknown) =>
+      errorCode(error) === "ENOENT" ? undefined : Promise.reject(error),
+    )
+    return after === undefined || after.size === 0
+  }
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    handle = await open(transcriptPath, "r")
+    const buffer = Buffer.alloc(1)
+    const { bytesRead } = await handle.read(buffer, 0, 1, size - 1)
+    if (bytesRead !== 1 || buffer[0] !== 0x0a) return false
+    const after = await stat(transcriptPath).catch((error: unknown) =>
+      errorCode(error) === "ENOENT" ? undefined : Promise.reject(error),
+    )
+    return after?.size === size
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return true
+    throw error
+  } finally {
+    await handle?.close().catch(() => {})
+  }
 }
 
 async function readReflectionState(

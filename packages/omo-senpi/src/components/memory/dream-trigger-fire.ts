@@ -1,7 +1,7 @@
 import type { CapturedConversation, DreamOrigin } from "@oh-my-opencode/memory-core"
 
-import type { LoadedConversation } from "./dream-selector"
-import { loadMemoryCommandsRuntime } from "./commands/runtime-loader"
+import type { DreamUnreflectedHint, LoadedConversation } from "./dream-selector"
+import { loadMemoryCommandsRuntime, type DreamSelectionRuntimeModule } from "./commands/runtime-loader"
 import { evaluateDreamGates, readLastDreamAtMs, type DreamTriggerSettings } from "./dream-trigger-gates"
 import type { DreamFireOutcome, DreamTriggerSession, ManualDreamRequest } from "./dream-trigger"
 
@@ -18,10 +18,12 @@ export async function fireDream(input: {
   readonly warnLaunchFailure: (error: unknown) => void
   readonly loadConversations?: (transcriptsDir: string) => Promise<readonly LoadedConversation[]>
   /** The dream selection; it ships in the memory commands sidecar and loads only when a fire needs it. */
-  readonly loadSelection?: typeof loadMemoryCommandsRuntime
+  readonly loadSelection?: () => Promise<DreamSelectionRuntimeModule>
 }): Promise<DreamFireOutcome> {
   const { session, origin, settings, request, now } = input
   const shouldLoadConversations = origin !== "pressure" && request.conversationIds === undefined
+  const automaticBacklogFallback = (origin === "idle" || origin === "shutdown") && request.conversationIds === undefined
+  let unreflectedHints: readonly DreamUnreflectedHint[] | undefined
   const loadSelection = input.loadSelection ?? loadMemoryCommandsRuntime
   const loadConversations =
     input.loadConversations ??
@@ -40,13 +42,16 @@ export async function fireDream(input: {
     lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
     unreflectedBytes: async () => {
       if (!shouldLoadConversations) return 0
-      return (await loadSelection()).computeUnreflectedVolumeFast({
+      const selection = await loadSelection()
+      const scan = await selection.scanUnreflectedHints({
         transcriptsDir: session.identityPaths.transcripts,
         currentConversationId: session.conversationId,
         autoSelectMax: settings.autoSelectMax,
         autoSelectMaxBytes: settings.autoSelectMaxChars,
         now: () => new Date(now()),
       })
+      unreflectedHints = scan.hints
+      return scan.totalBytes
     },
   })
   if (!decision.allowed) return { fired: false, rejection: decision.rejection }
@@ -77,19 +82,51 @@ export async function fireDream(input: {
   if (stopped()) return { fired: false, rejection: "aborted" }
   const conversationIds: string[] = []
   const snapshots: CapturedConversation[] = []
-  for (const conversationId of selected) {
-    if (stopped()) return { fired: false, rejection: "aborted" }
-    let snapshot
-    try {
-      snapshot = await (await session.getJournal(conversationId)).captureReflectionSnapshot(request.signal)
-    } catch (error) {
-      if (stopped()) return { fired: false, rejection: "aborted" }
-      throw error
+  const attempted = new Set<string>()
+  const capture = async (ids: readonly string[]): Promise<void> => {
+    for (const conversationId of ids) {
+      if (stopped()) return
+      attempted.add(conversationId)
+      let snapshot
+      try {
+        snapshot = await (await session.getJournal(conversationId)).captureReflectionSnapshot(request.signal)
+      } catch (error) {
+        if (stopped()) return
+        throw error
+      }
+      if (stopped()) return
+      if (snapshot === null) continue
+      conversationIds.push(conversationId)
+      snapshots.push({ conversationId, snapshot })
     }
+  }
+  await capture(selected)
+  if (stopped()) return { fired: false, rejection: "aborted" }
+  // A recent-only shortlist can miss the backlog the volume gate just proved (up to one journal
+  // behind the whole window). One bounded re-read of hinted, un-attempted journals keeps that fire
+  // from reporting empty while never turning a normal fire into a full identity scan.
+  if (
+    automaticBacklogFallback &&
+    conversationIds.length === 0 &&
+    unreflectedHints !== undefined &&
+    unreflectedHints.length > 0
+  ) {
+    const selection = await loadSelection()
+    const fallback = await selection.selectUnreflectedFallbackConversations(
+      {
+        transcriptsDir: session.identityPaths.transcripts,
+        currentConversationId: session.conversationId,
+        autoSelectMax: settings.autoSelectMax,
+        autoSelectMaxBytes: settings.autoSelectMaxChars,
+        now: () => new Date(now()),
+      },
+      unreflectedHints,
+      [...attempted],
+      { ...(request.focus === undefined ? {} : { focus: request.focus }) },
+    )
     if (stopped()) return { fired: false, rejection: "aborted" }
-    if (snapshot === null) continue
-    conversationIds.push(conversationId)
-    snapshots.push({ conversationId, snapshot })
+    await capture(fallback.conversationIds)
+    if (stopped()) return { fired: false, rejection: "aborted" }
   }
   if (origin !== "pressure" && conversationIds.length === 0)
     return { fired: false, rejection: "no_unreflected_content" }
