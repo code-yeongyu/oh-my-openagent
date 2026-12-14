@@ -82,6 +82,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
       "ci-mode": {
         outputs: {
           full_matrix: fullMatrix,
+          // A full-matrix run sets both OS flags; a pull request's per-OS split has its own tests (ci-platform-rules).
+          macos_matrix: fullMatrix,
+          windows_matrix: fullMatrix,
           run_heavy: "true",
           // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
           // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
