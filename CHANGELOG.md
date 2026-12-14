@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.118] - 2026-12-14
+
+### Fixed
+
+- A live terminal can receive queued messages again when a replacement process finds that the terminal already owns the session. Previously, each handoff could block delivery for another minute. ([#16799](https://github.com/code-yeongyu/oh-my-openagent/pull/16799))
+
+## [5.1.116] - 2026-12-14
+
+### Fixed
+
+- Long-running sessions now release closed RPC handles and terminal restore records. Replacing a session no longer lets an old child-task poll update the new session. ([#16792](https://github.com/code-yeongyu/oh-my-openagent/pull/16792), fixes #16790)
+- Task workers in the same directory can share matching stdio MCP servers. Opening a worker now refreshes the registry once per catalog instead of once per tool. ([#16792](https://github.com/code-yeongyu/oh-my-openagent/pull/16792))
+- `omo daemon status` reports the size of `service.db` when present, including when no host is running. JSON reports the same size in `device_service_db_bytes`. ([#16771](https://github.com/code-yeongyu/oh-my-openagent/pull/16771))
+
+### Changed
+
+- The omo.dev and get.omo.dev deploys build on InstaBox without the Cloudflare token. Only the final `wrangler deploy` holds it, on a minimal GitHub-hosted job that checks the build's archive by sha256 and installs nothing. A `dry_run` dispatch runs that path without the token. The model-capabilities refresh likewise runs on InstaBox and opens its pull request from a hosted job. The unused second-account deploy workflow is removed ([#16779](https://github.com/code-yeongyu/oh-my-openagent/pull/16779), refs #16412).
+- The December 12, 2026 Terms of Service and Privacy Policy are available in English at [omo.dev/terms](https://omo.dev/terms) and [omo.dev/privacy](https://omo.dev/privacy). Older language-specific links now open those same documents. ([#16775](https://github.com/code-yeongyu/oh-my-openagent/issues/16775)) ([#16777](https://github.com/code-yeongyu/oh-my-openagent/pull/16777))
+
 ## [5.1.112] - 2026-12-14
 
 Turn ends no longer wait on memory reflection recovery: the identity-wide recovery pass now runs beside the turn, once per session, instead of holding every turn end for the 2 s settle budget and restarting each time it was cut off. The pass is also incremental: a finished run is checked once and then skipped, and the pass after a turn is skipped entirely while no reflection run was added or removed, so an identity that has kept thousands of runs no longer re-reads all of them. ([#12358](https://github.com/code-yeongyu/oh-my-openagent/pull/12358), [#12357](https://github.com/code-yeongyu/oh-my-openagent/pull/12357))
