@@ -35,7 +35,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            .github/scripts
+            .github/scripts/darwin-signature-verify.ts
+            .github/scripts/install-rcodesign.sh
+            .github/scripts/omo-bun-executable.entitlements
+            .github/scripts/rcodesign-sign-and-notarize.sh
+            .github/scripts/write-job-summary.sh
             .github/workflows/operator-darwin-anchors.ts
             .github/workflows/operator-darwin-cms.ts
             .github/workflows/operator-darwin-macho.ts
