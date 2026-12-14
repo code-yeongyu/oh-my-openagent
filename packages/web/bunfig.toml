@@ -1,3 +1,3 @@
 [test]
 # Initialize AsyncLocalStorage before any test imports Next server modules.
-preload = ["next/dist/server/node-environment-baseline"]
+preload = ["../../test-support/posthog-test-guard.preload.ts", "next/dist/server/node-environment-baseline"]
