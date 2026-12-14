@@ -20,6 +20,7 @@ import {
   PLATFORM_BRANCH,
   SPAWN,
   testFile,
+  toolConfigPath,
   WIN_TOKENS,
 } from "./ci-platform-signals.mjs"
 
@@ -70,6 +71,8 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   if (bundle === "unmapped") return both("generated file no producer maps")
   if (OS_PATHS.some((pattern) => pattern.test(path))) return both("platform path")
   if (isOsNeutralPath(path)) return {}
+  if (toolConfigPath.test(path)) return both("tool configuration (fail open)")
+  if (/\.mdx?$/i.test(path)) return both("markdown a skill or test may load (fail open)")
   if (!codeFile.test(path)) return dataFile.test(path) ? {} : both("unmapped path (fail open)")
   const diff = readChangedDiff(path)
   const hunks = diff === undefined ? undefined : hunkLines(diff)
