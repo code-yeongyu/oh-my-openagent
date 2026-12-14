@@ -57,7 +57,10 @@ const platformSensitivePaths = [
   { pattern: /(?:^|\/)(?:bun\.lockb?|Cargo\.lock|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/, os: BOTH },
   // Root configuration (any file at the repository root but prose), and a package's manifest or build configuration.
   { pattern: /^(?!.*\.mdx?$)[^/]+$/i, os: BOTH },
-  { pattern: /^packages\/[^/]+\/(?:package\.json|tsconfig[^/]*\.json|bunfig[^/]*\.toml|Cargo\.toml|build\.rs)$/, os: BOTH },
+  {
+    pattern: /^packages\/[^/]+\/(?:package\.json|tsconfig[^/]*\.json|bunfig[^/]*\.toml|Cargo\.toml|build\.rs)$/,
+    os: BOTH,
+  },
   // Native code: Rust crates build per target triple.
   { pattern: /^crates\/|\.rs$/, os: BOTH },
   // The standalone binary build the native-binary-parity legs run on macOS and Windows.
@@ -87,9 +90,11 @@ const linuxSafePaths = [
 export const GENERATED_BUNDLES = [
   {
     pattern: /^packages\/omo-senpi\/plugin\//,
-    producer: "packages/omo-senpi/plugin/scripts/build-extension.mjs, build-install.mjs, bundle-inputs.mjs (bun run build:senpi-plugin)",
+    producer:
+      "packages/omo-senpi/plugin/scripts/build-extension.mjs, build-install.mjs, bundle-inputs.mjs (bun run build:senpi-plugin)",
     sources: "packages/omo-senpi/src and the workspace packages it bundles",
-    check: "ci.yml senpi-bundle-check: build-extension.mjs --check, build-install.mjs --check, bun run bundle-inputs:check",
+    check:
+      "ci.yml senpi-bundle-check: build-extension.mjs --check, build-install.mjs --check, bun run bundle-inputs:check",
   },
   {
     pattern: /^packages\/omo-codex\/scripts\/install-dist\//,
@@ -176,7 +181,8 @@ function platformsOfContent(path, readChangedFile, readChangedDiff) {
   return {
     // A spawn or platform branch on the POSIX side runs the same on Linux, unless the change names macOS machinery.
     // A platform branch that does not mention win32 (`!== "linux"`) is a macOS branch as well.
-    macos: darwinSignal.test(changed) || (branches && !win32Mention.test(changed)) || (spawns && darwinSignal.test(content)),
+    macos:
+      darwinSignal.test(changed) || (branches && !win32Mention.test(changed)) || (spawns && darwinSignal.test(content)),
     windows: spawns || branches || (fsImportSignal.test(content) && divergentFsCall.test(content)),
   }
 }

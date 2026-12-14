@@ -36,12 +36,24 @@ function matrixRows(job: Job): Record<string, unknown>[] {
 const jobs = readJobs()
 const needs = {
   "ci-mode": {
-    outputs: { macos_runner: "macos-latest", linux_runner: '"ubuntu-26.04"', run_heavy: "true", full_matrix: "true", macos_matrix: "true", windows_matrix: "true" },
+    outputs: {
+      macos_runner: "macos-latest",
+      linux_runner: '"ubuntu-26.04"',
+      run_heavy: "true",
+      full_matrix: "true",
+      macos_matrix: "true",
+      windows_matrix: "true",
+    },
   },
 }
 const pullRequest = { event_name: "pull_request", run_id: "11", run_attempt: "1", ref: "refs/pull/7/merge" }
 const devPush = { event_name: "push", run_id: "12", run_attempt: "1", ref: "refs/heads/dev" }
-const releaseDispatch = { event_name: "workflow_dispatch", run_id: "13", run_attempt: "1", ref: "refs/heads/release-ci/x" }
+const releaseDispatch = {
+  event_name: "workflow_dispatch",
+  run_id: "13",
+  run_attempt: "1",
+  ref: "refs/heads/release-ci/x",
+}
 
 // Every (job, matrix leg) whose runner resolves to a hosted macOS label on a pull request.
 function macosLegs(): { name: string; job: Job; matrix: Record<string, unknown> }[] {
@@ -62,12 +74,9 @@ function groupOf(job: Job, github: object, matrix: Record<string, unknown>, name
 describe("pull-request macOS slots", () => {
   test("#given a pull request #then its macOS legs resolve to exactly three queued slot groups", () => {
     const legs = macosLegs()
-    expect(legs.map(({ name, matrix }) => `${name}${matrix["target"] ? ` (${matrix["target"]})` : ""}`).sort()).toEqual([
-      "macos-combined-1",
-      "macos-combined-2",
-      "macos-combined-3",
-      "native-binary-parity (darwin-arm64)",
-    ])
+    expect(legs.map(({ name, matrix }) => `${name}${matrix["target"] ? ` (${matrix["target"]})` : ""}`).sort()).toEqual(
+      ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity (darwin-arm64)"],
+    )
     for (const { job } of legs) expect(field(field(job, "concurrency"), "queue")).toBe("max")
     const groups = legs.map(({ name, job, matrix }) => groupOf(job, pullRequest, matrix, name))
     expect([...new Set(groups)].sort()).toEqual(["ci-pr-macos-slot-1", "ci-pr-macos-slot-2", "ci-pr-macos-slot-3"])
@@ -91,18 +100,26 @@ describe("pull-request macOS slots", () => {
 
 describe("per-OS gates", () => {
   const ciMode = (macos: boolean, windows: boolean) => ({
-    "ci-mode": { outputs: { ...needs["ci-mode"].outputs, macos_matrix: String(macos), windows_matrix: String(windows) } },
+    "ci-mode": {
+      outputs: { ...needs["ci-mode"].outputs, macos_matrix: String(macos), windows_matrix: String(windows) },
+    },
   })
   const runs = (name: string, macos: boolean, windows: boolean) =>
     evaluate(field(jobs[name], "if"), { github: pullRequest, needs: ciMode(macos, windows) })
 
-  test.each(["macos-combined-1", "macos-combined-2", "macos-combined-3"])("#given %s #then it follows macos_matrix only", (name) => {
-    expect(runs(name, true, false)).toBe(true)
-    expect(runs(name, false, true)).toBe(false)
-  })
+  test.each(["macos-combined-1", "macos-combined-2", "macos-combined-3"])(
+    "#given %s #then it follows macos_matrix only",
+    (name) => {
+      expect(runs(name, true, false)).toBe(true)
+      expect(runs(name, false, true)).toBe(false)
+    },
+  )
 
-  test.each(["test-windows-1", "test-windows-2", "senpi-tests-windows"])("#given %s #then it follows windows_matrix only", (name) => {
-    expect(runs(name, false, true)).toBe(true)
-    expect(runs(name, true, false)).toBe(false)
-  })
+  test.each(["test-windows-1", "test-windows-2", "senpi-tests-windows"])(
+    "#given %s #then it follows windows_matrix only",
+    (name) => {
+      expect(runs(name, false, true)).toBe(true)
+      expect(runs(name, true, false)).toBe(false)
+    },
+  )
 })

@@ -12,7 +12,11 @@ const macosOnly = { macos: true, windows: false }
 const windowsOnly = { macos: false, windows: true }
 const linuxOnly = { macos: false, windows: false }
 
-function pullRequest(changedPaths: readonly string[], files: Record<string, string> = {}, diffs: Record<string, string> = {}) {
+function pullRequest(
+  changedPaths: readonly string[],
+  files: Record<string, string> = {},
+  diffs: Record<string, string> = {},
+) {
   return classifyCiMode({
     eventName: "pull_request",
     ref: "refs/pull/1/merge",
@@ -89,7 +93,10 @@ describe("fail open: unmapped, CI, lockfile, config and native paths run every O
     ".github/ISSUE_TEMPLATE/bug.yml",
   ])("#given the Linux-safe path %s with plain content #then only the Linux legs run", (path) => {
     expect(platformsOfPath(path)).toEqual(linuxOnly)
-    expect(pullRequest([path], { [path]: "export const a = 1\n" })).toMatchObject({ macosMatrix: false, windowsMatrix: false })
+    expect(pullRequest([path], { [path]: "export const a = 1\n" })).toMatchObject({
+      macosMatrix: false,
+      windowsMatrix: false,
+    })
   })
 })
 
@@ -129,7 +136,8 @@ describe("content probes pick the OS the change can break", () => {
     { name: "Bun.spawn", content: 'export const run = () => Bun.spawn(["git"])\n', os: windowsOnly },
     {
       name: "a child_process import that runs a macOS tool",
-      content: 'import { spawnSync } from "node:child_process"\nexport const read = () => spawnSync("security", ["find-generic-password"], { env: { keychain: "login" } })\n',
+      content:
+        'import { spawnSync } from "node:child_process"\nexport const read = () => spawnSync("security", ["find-generic-password"], { env: { keychain: "login" } })\n',
       os: both,
     },
     {
@@ -148,7 +156,13 @@ describe("content probes pick the OS the change can break", () => {
 
   test("#given a platform branch outside the changed hunks #then only the hunk decides", () => {
     const content = 'export const win = process.platform === "win32"\n\n\n\n\nexport const add = 1\n'
-    expect(platformsOfChange([path], () => content, () => hunk("-export const add = 0", "+export const add = 1"))).toEqual(linuxOnly)
+    expect(
+      platformsOfChange(
+        [path],
+        () => content,
+        () => hunk("-export const add = 0", "+export const add = 1"),
+      ),
+    ).toEqual(linuxOnly)
   })
 
   test("#given a deleted source file #then the lines it removed decide", () => {
@@ -161,20 +175,29 @@ describe("events outside a pull request keep the full set", () => {
   test.each([
     { name: "a master push", eventName: "push", ref: "refs/heads/master", platformRun: false, every: true },
     { name: "dev's platform run", eventName: "push", ref: "refs/heads/dev", platformRun: true, every: true },
-    { name: "a release-ci dispatch", eventName: "workflow_dispatch", ref: "refs/heads/release-ci/x", platformRun: false, every: true },
+    {
+      name: "a release-ci dispatch",
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/release-ci/x",
+      platformRun: false,
+      every: true,
+    },
     { name: "a light dev push", eventName: "push", ref: "refs/heads/dev", platformRun: false, every: false },
-  ] as const)("#given $name #then macOS and Windows both follow the full-matrix rule", ({ eventName, ref, platformRun, every }) => {
-    const mode = classifyCiMode({
-      eventName,
-      ref,
-      platformRun,
-      headCommitMessage: "x",
-      changedPaths: ["packages/web/app/page.tsx"],
-      diffAvailable: true,
-      mergeParentCount: 2,
-    })
-    expect(mode).toMatchObject({ macosMatrix: every, windowsMatrix: every, fullMatrix: every })
-  })
+  ] as const)(
+    "#given $name #then macOS and Windows both follow the full-matrix rule",
+    ({ eventName, ref, platformRun, every }) => {
+      const mode = classifyCiMode({
+        eventName,
+        ref,
+        platformRun,
+        headCommitMessage: "x",
+        changedPaths: ["packages/web/app/page.tsx"],
+        diffAvailable: true,
+        mergeParentCount: 2,
+      })
+      expect(mode).toMatchObject({ macosMatrix: every, windowsMatrix: every, fullMatrix: every })
+    },
+  )
 
   test("#given a pull request whose diff is unavailable #then both OS legs run", () => {
     const mode = classifyCiMode({
