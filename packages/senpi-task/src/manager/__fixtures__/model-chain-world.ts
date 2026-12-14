@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { removeTree } from "../../../../../test-support/remove-tree"
 import { Type } from "typebox"
 import type { ToolDefinition } from "@code-yeongyu/senpi"
