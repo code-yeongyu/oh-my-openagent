@@ -1,3 +1,6 @@
+import { removeTree } from "../../../../../test-support/remove-tree"
+import { Type } from "typebox"
+import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { relative } from "node:path"
 
@@ -26,20 +29,7 @@ export function diagTree(root: string): string[] {
   walk(root)
   return out.slice(0, 200)
 }
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 
-import type { ToolDefinition } from "@code-yeongyu/senpi"
-import { Type } from "typebox"
-
-
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-
-import type { ToolDefinition } from "@code-yeongyu/senpi"
-import { Type } from "typebox"
-
-import { removeTree } from "../../../../../test-support/remove-tree"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../runners/in-process"
 import { createInProcessManagedRunner } from "../runner"
