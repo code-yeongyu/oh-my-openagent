@@ -64,7 +64,7 @@ function mapOmoAiVersion(rootVersion: string): string {
 
 describe("omo-ai publish workflow shape", () => {
   test("requires tarball readiness before live install", () => {
-    const readinessRun = namedStep("post-publish-verify", "Wait for omo-ai registry readiness").run ?? ""
+    const readinessRun = namedStep("move-omo-ai-beta", "Wait for omo-ai registry readiness").run ?? ""
     expect(readinessRun).toContain('npm view --prefer-online "omo-ai@$OMO_AI_VERSION" dist.tarball')
     expect(readinessRun).toContain(
       'curl --fail --silent --location --connect-timeout 10 --max-time 15 --head --output /dev/null "$TARBALL_URL"',
@@ -161,15 +161,22 @@ function runStep(
 }
 
 describe("beta follows latest on a stable release (#12987)", () => {
-  const betaMove = namedStep("post-publish-verify", "Move omo-ai beta up to the stable release")
+  const betaMove = namedStep("move-omo-ai-beta", "Move omo-ai beta up to the stable release")
 
-  test("the beta move runs in post-publish-verify between the readiness wait and the guard, for a stable release and not gated on already_published", () => {
+  test("the beta move runs after the readiness wait and before the guard, for a stable release and not gated on already_published", () => {
     // publish-main gates the GitHub release, so a beta-tag hiccup there would strand an already-published version.
     expect(steps("publish-main").map((step) => step.name)).not.toContain("Move omo-ai beta up to the stable release")
-    const names = steps("post-publish-verify").map((step) => step.name)
+    // The npm token stays in move-omo-ai-beta, which installs nothing; post-publish-verify, which installs the published
+    // packages, guards the dist-tags after it (#16569).
+    const names = steps("move-omo-ai-beta").map((step) => step.name)
     const moveIndex = names.indexOf("Move omo-ai beta up to the stable release")
     expect(moveIndex).toBe(names.indexOf("Wait for omo-ai registry readiness") + 1)
-    expect(names.indexOf("Guard omo-ai dist-tags")).toBe(moveIndex + 1)
+    expect(steps("post-publish-verify").map((step) => step.name)).toContain("Guard omo-ai dist-tags")
+    expect(steps("post-publish-verify").map((step) => step.name)).not.toContain(
+      "Move omo-ai beta up to the stable release",
+    )
+    const verifyNeeds = (workflow.jobs["post-publish-verify"] as { needs?: string[] }).needs ?? []
+    expect(verifyNeeds).toContain("move-omo-ai-beta")
     const condition = betaMove.if ?? ""
     expect(condition).toContain("needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'")
     expect(condition).not.toContain("already_published")
