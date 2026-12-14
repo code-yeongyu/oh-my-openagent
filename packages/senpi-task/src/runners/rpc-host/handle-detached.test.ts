@@ -47,7 +47,7 @@ async function oneCase(kind: RunnerKind, pair: boolean): Promise<string> {
 
 test("DIAG #16736 model-chain roots stay removed", async () => {
   const leakedAll: unknown[] = []
-  for (let round = 1; round <= 8; round++) {
+  for (let round = 1; round <= 30; round++) {
   const kinds: [RunnerKind, boolean][] = [
     ["host", true],
     ["host", true],
@@ -86,4 +86,4 @@ test("DIAG #16736 model-chain roots stay removed", async () => {
   leakedAll.push(...leaked)
   }
   expect(leakedAll).toEqual([])
-}, 1_200_000)
+}, 2_700_000)

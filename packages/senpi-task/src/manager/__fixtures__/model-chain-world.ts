@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { relative } from "node:path"
 
 export function diagTree(root: string): string[] {
@@ -32,6 +32,14 @@ import { join } from "node:path"
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { Type } from "typebox"
 
+
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import type { ToolDefinition } from "@code-yeongyu/senpi"
+import { Type } from "typebox"
+
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../runners/in-process"
 import { createInProcessManagedRunner } from "../runner"
@@ -184,31 +192,19 @@ export async function createModelChainWorld(
     },
     engineSettingsPath: (kind) => join(engineAgentDir(root, kind), "settings.json"),
     dispose: async () => {
-      const stamps: string[] = []
-      const stamp = (label: string) => stamps.push(`${Date.now()} ${label}`)
       try {
-        stamp("handles-start")
         await Promise.all(
           [...handles].map(async (handle) => {
             await handle.abort()
             await handle.dispose()
           }),
         )
-        stamp("engines-start")
         for (const engine of engines.splice(0)) await engine.stop()
-        stamp("engines-end")
       } finally {
-        let rmError = "none"
-        try {
-          rmSync(root, { recursive: true, force: true })
-        } catch (error) {
-          rmError = String(error)
-        }
-        stamp(`rm-end exists=${existsSync(root)} error=${rmError}`)
-        const leftAtRm = existsSync(root) ? diagTree(root) : []
-        const registry: unknown[] = Reflect.get(globalThis, Symbol.for("diag16736")) ?? []
-        registry.push({ root, stamps, leftAtRm })
-        Reflect.set(globalThis, Symbol.for("diag16736"), registry)
+        // Windows can still list a file the stopped engine just closed, and Bun's recursive rm then reports success
+        // but leaves the root (#11806 class), which the end-of-run check found long after this case passed (#16736).
+        // The verified remover retries until the root is gone, or fails this case by name.
+        await removeTree(root)
       }
     },
   }
