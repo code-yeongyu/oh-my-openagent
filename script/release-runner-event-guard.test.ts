@@ -82,6 +82,7 @@ describe("dedicated release runners (#16569)", () => {
       "get-worker-deploy.yml/deploy",
       "installer-mirror.yml/channel-maintenance",
       "installer-mirror.yml/mirror",
+      "macos-signing-canary.yml/verify-macos",
       "npm-dist-tag-rollback.yml/installer-channel",
       "publish-platform.yml/build",
       "publish-platform.yml/desktop-engine",
