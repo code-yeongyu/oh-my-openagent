@@ -16,7 +16,7 @@ export function buildFileRows(status: PanelGitStatus | undefined, width: number,
   if (width <= 0 || status === undefined || status.files.length === 0 || cap <= 0) return []
   const shown = status.files.slice(0, cap)
   const hidden = status.files.length - shown.length
-  const summary = hidden > 0 ? `${status.files.length} changed · +${hidden} more` : `${status.files.length} changed`
+  const summary = `${status.files.length} changed`
   const rows: PanelRow[] = [heading("FILES", summary)]
   for (const file of shown) {
     const delta =

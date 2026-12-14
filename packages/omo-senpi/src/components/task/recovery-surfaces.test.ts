@@ -3,7 +3,7 @@ import { createTaskRecord, recoveryPresentation, type TaskRecord } from "@oh-my-
 import { buildTaskSnapshot } from "../../../../senpi-task/src/tools/output/snapshot"
 import { renderTaskOutputResult } from "../../../../senpi-task/src/tools/output/renderers"
 import { panelChildFromRecord } from "../side-panel/data/task-records"
-import { buildAgentCardRows, buildAgentRows } from "../side-panel/sections/agents"
+import { buildAgentCardRows, buildAgentRows, groupAgents } from "../side-panel/sections/agents"
 import type { PanelChild } from "../side-panel/store"
 import { backgroundWidgetRows, buildWidgetRows, formatTaskRow, isSuspended } from "./status-row-format"
 
@@ -53,7 +53,7 @@ for (const [name, overrides, expected] of shapes) {
       startedAt: 0,
       parkedReason: update.parkedReason,
     }
-    const card = buildAgentCardRows(child, 100)
+    const card = buildAgentCardRows(groupAgents([child])[0]!, 100)
     expect(card[0]?.color).toBe("muted")
     for (const text of [
       ...output,
@@ -109,7 +109,11 @@ for (const [status, panelStatus] of [
       expect(update.status).toBe(panelStatus)
       expect(update.parkedReason).toBeUndefined()
       const child: PanelChild = { id: record.task_id, name: "child", status: panelStatus, startedAt: 0 }
-      expect(buildAgentCardRows(child, 100)[0]?.text).toContain(panelStatus)
+      expect(
+        buildAgentCardRows(groupAgents([child])[0]!, 100)
+          .map((row) => row.text)
+          .join("\n"),
+      ).toContain(panelStatus)
     })
   }
 }

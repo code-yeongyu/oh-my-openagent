@@ -130,7 +130,7 @@ describe("panelChildFromRecord", () => {
 
     // then
     expect(child.category).toBe("unspecified-high")
-    expect(child.model).toBe("apitopia/glm-5.3")
+    expect(child.model).toBe("glm-5.3")
   })
 
   test("#given only the planned model #when mapped #then the plan stands in, and no model means no field", () => {
@@ -139,7 +139,7 @@ describe("panelChildFromRecord", () => {
     const unknown = panelChildFromRecord(record({ category: "quick" }))
 
     // then
-    expect(planned.model).toBe("openai/gpt-6.2-sol")
+    expect(planned.model).toBe("gpt-6.2-sol")
     expect("model" in unknown).toBe(false)
   })
 })

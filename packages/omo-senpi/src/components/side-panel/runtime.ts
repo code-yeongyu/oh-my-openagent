@@ -5,12 +5,13 @@ import type { OmoSidePanelSettings } from "@oh-my-opencode/omo-config-core"
 
 import type { ComponentContext, SenpiExtensionAPI } from "../../extension/types"
 import { loadSenpiOmoConfig } from "../config-resolution"
-import { getOmoNativeStateDir } from "../telemetry/product-identity"
+import { getOmoNativeStateDir, OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import {
   FILE_VISIBLE_ROWS,
   GIT_REFRESH_FLOOR_MS,
   GOAL_OBJECTIVE_COLUMNS,
   LIVE_REFRESH_MS,
+  TASK_REFRESH_MS,
   MEMORY_REFRESH_FLOOR_MS,
   TOOL_VISIBLE_ROWS,
 } from "./constants"
@@ -18,9 +19,13 @@ import { openFileDiff, runDiffCommand, type PanelCommandContext } from "./comman
 import { panelContextFrom } from "./context"
 import { asRecord } from "./guards"
 import { panelFactsFrom, type PanelHostFacts } from "./data/facts"
+import { panelDiagnostics } from "./data/diagnostics"
+import { loadConfiguredMcpServers } from "./data/mcp-config"
+import { panelTodosFromBranch } from "./data/todos"
 import { childOutputRows } from "./data/child-output"
 import { createPanelGoalReader } from "./data/goal"
 import { createPanelMemoryReader } from "./data/memory"
+import { loadConfiguredAgents } from "./data/agents-config"
 import { panelChildrenFromRecords, type PanelTaskRecord } from "./data/task-records"
 import { readGitStatus, type PanelExec } from "./git/read"
 import { sanitizeTerminalText } from "./format/sanitize"
@@ -30,13 +35,19 @@ import { createPanelHostSurface } from "./host-surface"
 import type { PanelAction } from "./links"
 import { openPanelViewer } from "./popups/open"
 import { claimRegularModeNotice, REGULAR_MODE_NOTICE_MESSAGE } from "./regular-mode-notice"
-import { buildAgentCardRows } from "./sections/agents"
+import { buildAgentCardRows, groupAgents, type PanelConfiguredAgent } from "./sections/agents"
+import type { PanelDiagnostics } from "./sections/diagnostics"
+import type { PanelTodoSummary } from "./sections/todos"
 import { buildMemoryDetailRows } from "./sections/memory"
 import type { PanelGitStatus } from "./sections/files"
+import { discoverSkills } from "./data/skills"
+import type { PanelSkill } from "./types"
+import { buildSkillListRows, skillCounts } from "./sections/skills"
 import { buildPanelRows } from "./rows"
 import { createPanelStore } from "./store"
 import type {
   PanelGoal,
+  PanelMcpServer,
   PanelHostSurface,
   PanelMemory,
   PanelMemoryIdentity,
@@ -50,6 +61,13 @@ import { createEngineUsageSource, type UsageSource } from "./usage/engine-source
 import { resolvePanelWidth } from "./width"
 
 export interface SidePanelRuntimeOptions {
+  /** Configured agents; injected so tests never read the developer's own agent files. */
+  readonly readConfiguredAgents?: (input: {
+    readonly env: Record<string, string | undefined>
+    readonly homeDir: string
+    readonly projectDir: string
+  }) => readonly PanelConfiguredAgent[]
+
   /** Injectable so tests can attach a renderer synchronously. */
   readonly defer?: (callback: () => void) => void
   /** Injectable so the live-refresh cadence is deterministic under test. */
@@ -143,8 +161,19 @@ export function createSidePanelController(
   let memoryIdentity: PanelMemoryIdentity | undefined
   let memoryReadAt = 0
   let facts: PanelHostFacts = {}
+  let configuredAgents: readonly PanelConfiguredAgent[] = []
+  let skills: readonly PanelSkill[] = []
+  const collapsedSections = new Set<string>()
+  let mcpServers: readonly PanelMcpServer[] = []
+  let todos: PanelTodoSummary | undefined
+  let diagnostics: PanelDiagnostics | undefined
+  let sessionTitle: string | undefined
   let startedAt: number | undefined
   let liveTimer: PanelTimerHandle | undefined
+  let taskTimer: PanelTimerHandle | undefined
+  // Tools whose call can spawn child agents. `eval` counts because its agent() bridge runs the
+  // task tool inside one cell, so the panel sees no `task` tool event of its own.
+  const delegationDepth = { value: 0 }
   const cwd = pi.cwd ?? process.cwd()
 
   /**
@@ -167,19 +196,45 @@ export function createSidePanelController(
     store.state().children.some((child) => child.status === "running" || child.status === "queued")
 
   const stopLiveRefresh = (): void => {
+    delegationDepth.value = 0
     if (liveTimer === undefined) return
     timers.clear(liveTimer)
     liveTimer = undefined
   }
 
+  const stopTaskRefresh = (): void => {
+    if (taskTimer === undefined) return
+    timers.clear(taskTimer)
+    taskTimer = undefined
+  }
+
+  /** The task tool creates its child record after tool_start; look once more when it exists. */
+  const scheduleTaskRefresh = (eventCtx: unknown): void => {
+    if (taskTimer !== undefined || surface === undefined) return
+    taskTimer = timers.set(() => {
+      taskTimer = undefined
+      if (surface === undefined) return
+      background(refresh(eventCtx))
+    }, TASK_REFRESH_MS)
+  }
+
   // A running child's elapsed time has to tick without an event to hang it on; when nothing
   // is running the timer stops, so an idle session costs no wakeups.
   const scheduleLiveRefresh = (): void => {
-    if (liveTimer !== undefined || surface === undefined || !anyChildRunning()) return
+    if (liveTimer !== undefined || surface === undefined) return
+    if (delegationDepth.value === 0 && !anyChildRunning()) return
     liveTimer = timers.set(() => {
       liveTimer = undefined
-      surface?.requestRender()
-      scheduleLiveRefresh()
+      // Re-read the store every tick: a child spawned inside one long tool call (eval agent(),
+      // a daemon-hosted child) appears after tool_start, and repainting alone never sees it.
+      const tick = refreshChildren().catch((error: unknown) => {
+        ctx.logger.debug?.("omo-senpi side panel: child refresh failed", { error: String(error) })
+      })
+      options.track?.(tick)
+      void tick.then(() => {
+        surface?.requestRender()
+        scheduleLiveRefresh()
+      })
     }, LIVE_REFRESH_MS)
   }
 
@@ -218,6 +273,21 @@ export function createSidePanelController(
     surface?.requestRender()
   }
 
+  const refreshTodos = async (eventCtx: unknown): Promise<void> => {
+    if (active?.sections.todos !== true) return
+    const manager = asRecord(eventCtx)?.["sessionManager"]
+    const getBranch = asRecord(manager)?.["getBranch"]
+    if (typeof getBranch !== "function") {
+      todos = undefined
+      return
+    }
+    try {
+      todos = panelTodosFromBranch(await getBranch.call(manager))
+    } catch {
+      todos = undefined
+    }
+  }
+
   const refreshChildren = async (): Promise<void> => {
     const sessionId = facts.sessionId
     // Children feed the agents block and the session's child spend; with both off, nothing reads them.
@@ -248,6 +318,21 @@ export function createSidePanelController(
   const openAction = async (action: PanelAction): Promise<void> => {
     const ui = hostUi
     if (ui === undefined) return
+    if (action.kind === "skills") {
+      const counts = skillCounts(skills)
+      await openPanelViewer(
+        ui,
+        `Skills  ${counts.usable}/${counts.total}`,
+        buildSkillListRows(skills, GOAL_OBJECTIVE_COLUMNS),
+      )
+      return
+    }
+    if (action.kind === "section") {
+      if (collapsedSections.has(action.id)) collapsedSections.delete(action.id)
+      else collapsedSections.add(action.id)
+      surface?.requestRender()
+      return
+    }
     if (action.kind === "file") {
       const status = git
       if (status === undefined || exec === undefined) return
@@ -275,15 +360,27 @@ export function createSidePanelController(
       return
     }
     const child = store.state().children.find((entry) => entry.id === action.id)
-    if (child === undefined) return
+    if (child === undefined) {
+      // A configured agent that never ran still opens a card: it can say what model it would use.
+      const configured = configuredAgents.find((agent) => agent.name === action.id)
+      if (configured === undefined) return
+      const group = groupAgents([], [configured])[0]
+      if (group === undefined) return
+      await openPanelViewer(ui, `${configured.name}  (agent)`, buildAgentCardRows(group, now()))
+      return
+    }
     // The card is the header; what the child actually did is the body, and the point.
+    const group = groupAgents(store.state().children, configuredAgents).find((entry) => entry.name === child.name)
+    if (group === undefined) return
     const output = await readChildOutput(cwd, child.id)
-    const rows: readonly PanelRow[] = [...buildAgentCardRows(child, now()), { text: "" }, ...output]
-    await openPanelViewer(ui, `${child.name}  (agent)`, rows)
+    const rows: readonly PanelRow[] = [...buildAgentCardRows(group, now()), { text: "" }, ...output]
+    await openPanelViewer(ui, `${group.name}  (agent)`, rows)
   }
 
   const refresh = async (eventCtx: unknown): Promise<undefined> => {
     if (surface === undefined) return undefined
+    // A session is named, or first speaks, after session_start: re-read both here.
+    sessionTitle = facts.sessionName ?? sessionTitle ?? (await firstUserLine(eventCtx))
     facts = { ...facts, ...panelFactsFrom(eventCtx) }
     // senpi publishes no goal event an extension can subscribe to, so the store is re-read on
     // the ordinary refresh; an unchanged file costs one stat and nothing more.
@@ -292,18 +389,46 @@ export function createSidePanelController(
     // A credential-pool rotation must show at once: the numbers on screen would otherwise keep
     // naming the account the session just moved off. Two small file reads, no network.
     usage?.refresh()
-    await Promise.all([refreshChildren(), refreshGit(false), refreshMemory(false)])
+    await Promise.all([refreshChildren(), refreshGit(false), refreshMemory(false), refreshTodos(eventCtx)])
     scheduleLiveRefresh()
     return undefined
   }
 
+  const firstUserLine = async (eventCtx: unknown): Promise<string | undefined> => {
+    const manager = asRecord(eventCtx)?.["sessionManager"]
+    const getBranch = asRecord(manager)?.["getBranch"]
+    if (typeof getBranch !== "function") return undefined
+    try {
+      const entries = (await getBranch.call(manager)) as readonly unknown[]
+      for (const entry of entries) {
+        const message = asRecord(asRecord(entry)?.["message"])
+        if (message?.["role"] !== "user") continue
+        const content = message["content"]
+        const text = Array.isArray(content)
+          ? content.map((part) => asRecord(part)?.["text"]).find((value) => typeof value === "string")
+          : undefined
+        if (typeof text !== "string") continue
+        const line = text.split("\n").map((part) => part.trim()).find((part) => part !== "")
+        if (line !== undefined) return line.length > 60 ? `${line.slice(0, 57)}…` : line
+      }
+      return undefined
+    } catch {
+      return undefined
+    }
+  }
+
   const teardown = (): undefined => {
+    mcpServers = []
+    todos = undefined
+    diagnostics = undefined
     epoch += 1
     stopLiveRefresh()
+    stopTaskRefresh()
     usage?.stop()
     usage = undefined
     surface?.dispose()
     surface = undefined
+    delete process.env.OMO_SIDE_PANEL
     hostUi = undefined
     goal = undefined
     memory = undefined
@@ -326,10 +451,61 @@ export function createSidePanelController(
       return undefined
     }
     facts = panelFactsFrom(eventCtx)
+    const readAgentConfig =
+      options.readConfiguredAgents ??
+      ((input: { env: Record<string, string | undefined>; homeDir: string; projectDir: string }) =>
+        loadConfiguredAgents(input))
+    configuredAgents = readAgentConfig({ env: process.env, homeDir: userHomeDir(), projectDir: cwd })
+    if (settings.sections.mcp) {
+      const registered = ((): readonly PanelMcpServer[] => {
+        const list = pi.getMcpServers
+        if (list === undefined) return []
+        try {
+          const mapped = list.call(pi) as readonly { name?: unknown; config?: unknown }[]
+          return mapped.flatMap((entry) => {
+            const name = typeof entry?.name === "string" ? entry.name : undefined
+            if (name === undefined) return []
+            const config = asRecord(entry.config) ?? {}
+            const declared = typeof config["type"] === "string" ? config["type"] : undefined
+            const lifecycle = typeof config["lifecycle"] === "string" ? config["lifecycle"] : undefined
+            const transport =
+              declared === "stdio" || declared === "http" || declared === "sse" ? declared : "other"
+            return [
+              {
+                name,
+                transport,
+                enabled: config["enabled"] !== false,
+                connected: true,
+                ...(lifecycle === undefined ? {} : { lifecycle }),
+              } as PanelMcpServer,
+            ]
+          })
+        } catch {
+          return []
+        }
+      })()
+      mcpServers = loadConfiguredMcpServers({ agentHome: userHomeDir(), cwd, registered })
+    }
+    if (settings.sections.todos) {
+      const manager = asRecord(eventCtx)?.["sessionManager"]
+      const getBranch = asRecord(manager)?.["getBranch"]
+      if (typeof getBranch === "function") {
+        try {
+          todos = panelTodosFromBranch(await getBranch.call(manager))
+        } catch {
+          todos = undefined
+        }
+      }
+    }
+    if (settings.sections.diagnostics) diagnostics = panelDiagnostics()
+    if (settings.sections.skills) skills = discoverSkills(cwd)
+    sessionTitle = facts.sessionName ?? (await firstUserLine(eventCtx))
     active = settings
     if (settings.sections.goal) goal = readGoal(facts.goalStoreFile)
     startedAt = now()
     hostUi = context.ui
+    // Signals the engine's own todo widget that the sidebar already owns the list.
+    process.env.OMO_SIDE_PANEL = "1"
     surface = createPanelHostSurface({
       context,
       source: {
@@ -337,9 +513,14 @@ export function createSidePanelController(
           buildPanelRows(
             {
               sections: settings.sections,
-              facts,
+              collapsedSections,
+              facts: sessionTitle === undefined ? facts : { ...facts, sessionName: sessionTitle },
               state: store.state(),
-              location: { cwd, ...(branch === undefined ? {} : { branch }) },
+              location: {
+                cwd,
+                ...(branch === undefined ? {} : { branch }),
+                product: `OmO ${OMO_SENPI_VERSION}`,
+              },
               ...(startedAt === undefined ? {} : { startedAt }),
               now: now(),
               toolRows: TOOL_VISIBLE_ROWS,
@@ -349,6 +530,11 @@ export function createSidePanelController(
               ...(memory === undefined ? {} : { memory }),
               ...(usage === undefined ? {} : { usage: usage.snapshot() }),
               home: userHomeDir(),
+              ...(configuredAgents.length === 0 ? {} : { configuredAgents }),
+              ...(mcpServers.length === 0 ? {} : { mcp: mcpServers }),
+              ...(skills.length === 0 ? {} : { skills }),
+              ...(todos === undefined || todos.total === 0 ? {} : { todos }),
+              ...(diagnostics === undefined ? {} : { diagnostics }),
             },
             width,
           ),
@@ -409,11 +595,23 @@ export function createSidePanelController(
     toolStart(payload: unknown, eventCtx: unknown): undefined {
       if (surface === undefined) return undefined
       const call = toolCallFrom(payload, now())
-      if (call !== undefined) store.recordTool(call)
+      if (call !== undefined) {
+        store.recordTool(call)
+        if (DELEGATION_TOOLS.has(call.name)) {
+          delegationDepth.value += 1
+          scheduleTaskRefresh(eventCtx)
+          scheduleLiveRefresh()
+        }
+      }
       return background(refresh(eventCtx))
     },
     // A tool that mutated the tree is the signal that git has something new to say.
-    toolEnd: (): undefined => background(refreshGit(false)),
+    toolEnd: (): undefined => {
+      stopTaskRefresh()
+      delegationDepth.value = Math.max(0, delegationDepth.value - 1)
+      background(refreshChildren())
+      return background(refreshGit(false))
+    },
     // Tool activity is per-exchange context: the next user turn starts a fresh list.
     input(): undefined {
       store.clearTools()
@@ -522,3 +720,14 @@ function createChildOutputReader(): (cwd: string, taskId: string) => Promise<rea
 function defaultRegularNoticeStateDir(): string {
   return getOmoNativeStateDir(process.env)
 }
+
+/** Tools that can create delegated children, including eval's agent() bridge. */
+const DELEGATION_TOOLS: ReadonlySet<string> = new Set([
+  "task",
+  "task_send",
+  "workpool",
+  "workflow",
+  "eval",
+  "team_create",
+  "team_send",
+])

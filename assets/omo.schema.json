@@ -2555,11 +2555,11 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "default": false,
+          "default": true,
           "type": "boolean"
         },
         "width": {
-          "default": "26%",
+          "default": "24%",
           "anyOf": [
             {
               "type": "integer",
@@ -2573,9 +2573,9 @@
           ]
         },
         "min_columns": {
-          "default": 120,
+          "default": 80,
           "type": "integer",
-          "minimum": 60,
+          "minimum": 40,
           "maximum": 400
         },
         "clickable": {
@@ -2596,7 +2596,12 @@
             "usage": false,
             "agents": true,
             "tools": true,
-            "files": true,
+            "mcp": true,
+            "skills": true,
+            "tokens": true,
+            "todos": true,
+            "diagnostics": true,
+            "files": false,
             "memory": true
           },
           "type": "object",
@@ -2625,8 +2630,28 @@
               "default": true,
               "type": "boolean"
             },
-            "files": {
+            "mcp": {
               "default": true,
+              "type": "boolean"
+            },
+            "skills": {
+              "default": true,
+              "type": "boolean"
+            },
+            "tokens": {
+              "default": true,
+              "type": "boolean"
+            },
+            "todos": {
+              "default": true,
+              "type": "boolean"
+            },
+            "diagnostics": {
+              "default": true,
+              "type": "boolean"
+            },
+            "files": {
+              "default": false,
               "type": "boolean"
             },
             "memory": {
@@ -5208,6 +5233,21 @@
                   "type": "boolean"
                 },
                 "tools": {
+                  "type": "boolean"
+                },
+                "mcp": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                },
+                "tokens": {
+                  "type": "boolean"
+                },
+                "todos": {
+                  "type": "boolean"
+                },
+                "diagnostics": {
                   "type": "boolean"
                 },
                 "files": {
@@ -7793,6 +7833,21 @@
                 "tools": {
                   "type": "boolean"
                 },
+                "mcp": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                },
+                "tokens": {
+                  "type": "boolean"
+                },
+                "todos": {
+                  "type": "boolean"
+                },
+                "diagnostics": {
+                  "type": "boolean"
+                },
                 "files": {
                   "type": "boolean"
                 },
@@ -10374,6 +10429,21 @@
                   "type": "boolean"
                 },
                 "tools": {
+                  "type": "boolean"
+                },
+                "mcp": {
+                  "type": "boolean"
+                },
+                "skills": {
+                  "type": "boolean"
+                },
+                "tokens": {
+                  "type": "boolean"
+                },
+                "todos": {
+                  "type": "boolean"
+                },
+                "diagnostics": {
                   "type": "boolean"
                 },
                 "files": {
@@ -12965,6 +13035,21 @@
                   "tools": {
                     "type": "boolean"
                   },
+                  "mcp": {
+                    "type": "boolean"
+                  },
+                  "skills": {
+                    "type": "boolean"
+                  },
+                  "tokens": {
+                    "type": "boolean"
+                  },
+                  "todos": {
+                    "type": "boolean"
+                  },
+                  "diagnostics": {
+                    "type": "boolean"
+                  },
                   "files": {
                     "type": "boolean"
                   },
@@ -15546,6 +15631,21 @@
                         "type": "boolean"
                       },
                       "tools": {
+                        "type": "boolean"
+                      },
+                      "mcp": {
+                        "type": "boolean"
+                      },
+                      "skills": {
+                        "type": "boolean"
+                      },
+                      "tokens": {
+                        "type": "boolean"
+                      },
+                      "todos": {
+                        "type": "boolean"
+                      },
+                      "diagnostics": {
                         "type": "boolean"
                       },
                       "files": {
@@ -18131,6 +18231,21 @@
                       "tools": {
                         "type": "boolean"
                       },
+                      "mcp": {
+                        "type": "boolean"
+                      },
+                      "skills": {
+                        "type": "boolean"
+                      },
+                      "tokens": {
+                        "type": "boolean"
+                      },
+                      "todos": {
+                        "type": "boolean"
+                      },
+                      "diagnostics": {
+                        "type": "boolean"
+                      },
                       "files": {
                         "type": "boolean"
                       },
@@ -20712,6 +20827,21 @@
                         "type": "boolean"
                       },
                       "tools": {
+                        "type": "boolean"
+                      },
+                      "mcp": {
+                        "type": "boolean"
+                      },
+                      "skills": {
+                        "type": "boolean"
+                      },
+                      "tokens": {
+                        "type": "boolean"
+                      },
+                      "todos": {
+                        "type": "boolean"
+                      },
+                      "diagnostics": {
                         "type": "boolean"
                       },
                       "files": {

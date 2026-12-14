@@ -5,6 +5,8 @@ import { field, heading } from "./layout"
 /** What the session header needs; every field is optional because a fresh session knows little. */
 export interface PanelSessionFacts {
   readonly model?: string
+  /** The session's name; when absent the block falls back to a plain heading. */
+  readonly name?: string
   readonly startedAt?: number
   readonly now: number
   readonly totals?: PanelSessionTotals
@@ -37,16 +39,9 @@ export function buildSessionRows(facts: PanelSessionFacts, width: number): reado
   const spend = (totals?.cost ?? 0) + facts.childSpend
   const tokens = totals === undefined ? 0 : totals.input + totals.output
   // A session that has not spent or spoken yet reads better with no summary than with "$0 · 0".
-  const summary = spend === 0 && tokens === 0 ? undefined : `${compactCost(spend)} · ${compactTokens(tokens)}`
-  const rows: PanelRow[] = [heading("SESSION", summary)]
-  if (facts.model !== undefined && facts.model !== "") rows.push(field("model", facts.model))
+  const rows: PanelRow[] = [heading(facts.name === undefined ? "Session" : facts.name)]
   if (facts.startedAt !== undefined) rows.push(field("elapsed", duration(facts.now - facts.startedAt), "muted"))
-  if (totals !== undefined && tokens > 0) {
-    rows.push(field("tokens", `in ${compactTokens(totals.input)} · out ${compactTokens(totals.output)}`, "muted"))
-    const hitRate = totals.latestCacheHitRate
-    if (hitRate !== undefined) rows.push(field("cache", `${Math.round(hitRate)}% hit`, "muted"))
-  }
   // Children bill separately, so their spend is called out rather than folded in silently.
-  if (facts.childSpend > 0) rows.push(field("agents", compactCost(facts.childSpend), "muted"))
+
   return rows
 }

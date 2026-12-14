@@ -15,6 +15,12 @@ import { sequencedStatus } from "./wiring-context"
 import { readReflectionHealth } from "./worker/health"
 
 export const MEMORY_STATUS_KEY = "memory"
+
+/**
+ * The memory line used to sit under the composer. The composer now answers "where am I" in its own
+ * row, so the status is kept for tests and for the panel, never printed to the footer.
+ */
+const MEMORY_STATUS_IN_FOOTER = false
 export const MEMORY_PRESSURE_SOFT_RATIO = 0.8
 /** Footer budget: the assembled line drops optional segments right-to-left past this width. */
 export const MEMORY_STATUS_MAX_WIDTH = 60
@@ -92,7 +98,7 @@ export async function refreshMemoryStatus(input: RefreshMemoryStatusInput): Prom
     const age = committedAt === null ? null : formatRelativeAge(committedAt * SECOND_MS, (input.now ?? Date.now)())
     if (age !== null) {
       const segments = await readMemoryStatusSegments(repo, input.context, input.sessionId, input.syncStatus)
-      status.setStatus(MEMORY_STATUS_KEY, formatMemoryStatusLine(input.context.identity, age, segments))
+      if (MEMORY_STATUS_IN_FOOTER) status.setStatus(MEMORY_STATUS_KEY, formatMemoryStatusLine(input.context.identity, age, segments))
       footerShown = true
     }
   }
