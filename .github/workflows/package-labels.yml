@@ -19,6 +19,7 @@ env:
 jobs:
   ensure-labels:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out the label helper
         uses: actions/checkout@v7
@@ -58,6 +59,7 @@ jobs:
     needs: [ensure-labels]
     if: github.event_name == 'issues'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Label by issue text
         env:
