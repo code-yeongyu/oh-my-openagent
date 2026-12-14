@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import type { ThreadToolAnswer, ThreadToolResult } from "../contracts"
+import type { ThreadInterruptBackgroundJob, ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import { type GuidanceId, guidanceOf, provenanceOf, type RefusalId, replayRefusal } from "../refusal-texts"
 import { parseThreadLinkUrl, threadLink } from "../thread-link"
@@ -21,6 +21,11 @@ const LINK_FORMAT = /^\[(.*)\]\((omo-thread:\/\/v1\/[^)]+)\)$/s
 type Shape = { readonly [field: string]: Shape | "closed" | "id" | "jobReason" }
 const hold = { kind: "closed", key: "closed", since: "id" } as const
 const model = { provider: "id", id: "id" } as const
+// Both job arrays carry the same required identifiers. A description is optional host prose.
+const job = { id: "id", kind: "id" } as const satisfies Record<
+  keyof Omit<ThreadInterruptBackgroundJob, "description">,
+  "id"
+>
 // The first, uncertain create keeps the same worktree as the successful retry.
 const worktree = { path: "id", branch: "id", base: "id", repository: "id", setup_session_left_open: "id" } as const
 const row = {
@@ -79,7 +84,7 @@ const success: Readonly<Record<string, Shape>> = {
   thread_close: { reason: "closed", dropped_deliveries: "id", graceful: { stopped_wake_sources: "id" } },
   thread_interrupt: {
     turn_id: "id",
-    background: { status: "closed", stopped: { id: "id" }, failed: { id: "id", reason: "jobReason" } },
+    background: { status: "closed", stopped: job, failed: { ...job, reason: "jobReason" } },
   },
   thread_retract: { turn_id: "id", reason: "closed", status: "closed" },
   thread_rename: alias,
