@@ -1,9 +1,7 @@
 import { access, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
 import { dirname, relative } from "node:path"
 
-import { isMissingFrontmatterError, parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
-import { contentFrontmatterEntries } from "../memfs/frontmatter-entries"
-import { decodeScalarSource } from "../memfs/frontmatter-scalar"
+import { isMissingFrontmatterError, parseMemoryFile, renderAddedMemoryFile } from "../memfs/frontmatter"
 import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
 import { MemoryPathError, validateMemoryPath } from "../memfs/paths"
 import type { ClaimReceipt } from "../provenance"
@@ -166,22 +164,7 @@ function parseForTool(content: string): ReturnType<typeof parseMemoryFile> {
 }
 
 function normalizeAddedContent(label: string, rawContent: string): string {
-  const explicitDescription = describedEntry(rawContent)
-  if (explicitDescription !== undefined && decodeScalarSource(explicitDescription).trim() === "") {
-    throw new Error(`memory apply_patch: ${label}: 'description' must not be empty`)
-  }
-  let parsed: ReturnType<typeof parseMemoryFile>
-  try {
-    parsed = parseMemoryFile(rawContent)
-  } catch {
-    return renderMemoryFile({ description: `Memory block ${label}` }, rawContent)
-  }
-  assertDescriptionAcceptable(parsed.frontmatter.description, label)
-  return renderMemoryFile(parsed.frontmatter, parsed.body)
-}
-
-function describedEntry(content: string): string | undefined {
-  return contentFrontmatterEntries(content)?.find(({ key }) => key === "description")?.value
+  return renderAddedMemoryFile(label, rawContent, (message) => new Error(`memory apply_patch: ${label}: ${message}`))
 }
 
 function assertDescriptionAcceptable(description: string, path: string): void {

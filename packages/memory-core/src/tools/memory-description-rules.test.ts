@@ -297,6 +297,93 @@ describe("live memory apply_patch description policy", () => {
     }
   })
 
+  it("#given a header with a genuine parser error and a valid description #when added #then it is refused rather than synthesized", async () => {
+    for (const route of ["memory", "memory_apply_patch"] as const) {
+      // #given
+      const setup = await fixture()
+      const head = await setup.repo.head()
+      const input = addedFile("system/refused.md", ["---", "aliases: not-json", "description: Valid", "---", "body"])
+
+      // #when
+      const attempt = route === "memory" ? livePatch(setup, "add", input) : patch(setup, "add", input)
+
+      // #then
+      await expect(attempt).rejects.toThrow(/aliases/)
+      expect(await setup.repo.head()).toBe(head)
+      expect(await setup.repo.lsTree()).toEqual([])
+    }
+  })
+
+  it("#given duplicate description keys #when added #then the parser's last value decides and an explicit blank is refused", async () => {
+    for (const route of ["memory", "memory_apply_patch"] as const) {
+      // #given
+      const blankLast = await fixture()
+      const blankLastHead = await blankLast.repo.head()
+      const blankLastInput = addedFile("system/duplicate.md", [
+        "---",
+        "description: First",
+        "description: ",
+        "---",
+        "body",
+      ])
+
+      // #when
+      const blankLastAttempt =
+        route === "memory" ? livePatch(blankLast, "add", blankLastInput) : patch(blankLast, "add", blankLastInput)
+
+      // #then
+      await expect(blankLastAttempt).rejects.toThrow(/'description' must not be empty/)
+      expect(await blankLast.repo.head()).toBe(blankLastHead)
+      expect(await blankLast.repo.lsTree()).toEqual([])
+
+      // #given
+      const blankFirst = await fixture()
+      const blankFirstInput = addedFile("system/duplicate.md", [
+        "---",
+        "description: ",
+        "description: Last",
+        "---",
+        "body",
+      ])
+
+      // #when
+      await (route === "memory"
+        ? livePatch(blankFirst, "add", blankFirstInput)
+        : patch(blankFirst, "add", blankFirstInput))
+
+      // #then
+      expect(parseMemoryFile(await blankFirst.repo.show("HEAD", "system/duplicate.md")).frontmatter.description).toBe(
+        "Last",
+      )
+    }
+  })
+
+  it("#given a --- Intro --- rule #when the live route adds it #then it is body text and the description is synthesized", async () => {
+    // #given
+    const setup = await fixture()
+
+    // #when
+    await livePatch(setup, "add rule", addedFile("system/intro.md", ["--- Intro ---", "rule text", "---", "body"]))
+
+    // #then
+    const parsed = parseMemoryFile(await setup.repo.show("HEAD", "system/intro.md"))
+    expect(parsed.frontmatter.description).toBe("Memory block system/intro")
+    expect(parsed.body).toContain("--- Intro ---")
+  })
+
+  it("#given a header-only stub without a description key #when the live route adds it #then the synthesized description is preserved", async () => {
+    // #given
+    const setup = await fixture()
+
+    // #when
+    await livePatch(setup, "add stub", addedFile("system/stub-no-description.md", ["---", "name: example", "---"]))
+
+    // #then
+    const parsed = parseMemoryFile(await setup.repo.show("HEAD", "system/stub-no-description.md"))
+    expect(parsed.frontmatter.description).toBe("Memory block system/stub-no-description")
+    expect(parsed.body).toContain("name: example")
+  })
+
   it("#given the live route adds a 1024-character description #when applied #then it commits unchanged", async () => {
     // #given
     const setup = await fixture()
