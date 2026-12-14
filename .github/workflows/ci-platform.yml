@@ -12,13 +12,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-# The most any ci.yml job asks for: draft-release writes contents, block-master-pr comments on pull requests.
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   platform:
+    # GitHub checks even conditional jobs before starting the call (#16811).
+    # The jobs in ci.yml write their own $GITHUB_STEP_SUMMARY.
+    permissions:
+      actions: write # macos-start-watchdog
+      contents: write # draft-release
+      pull-requests: write # block-master-pr
     uses: ./.github/workflows/ci.yml
     with:
       platform_run: true

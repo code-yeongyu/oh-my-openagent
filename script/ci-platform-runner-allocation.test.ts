@@ -245,6 +245,52 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
 })
 
 describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {
+  // GitHub validates even conditional jobs before starting a reusable workflow (#14987, #16811).
+  test("#then every local workflow call grants what the nested jobs request", () => {
+    const level = (value: unknown) => {
+      if (value === undefined || value === "none") return 0
+      if (value === "read") return 1
+      if (value === "write") return 2
+      throw new Error(`Unknown permission level: ${String(value)}`)
+    }
+    const local = "./.github/workflows/"
+    const missing: string[] = []
+    for (const file of readdirSync(workflowsDir).filter((name) => /\.ya?ml$/.test(name))) {
+      const caller = workflow(file)
+      for (const [name, call] of Object.entries(jobs(file))) {
+        if (!isRecord(call) || typeof call["uses"] !== "string" || !call["uses"].startsWith(local)) continue
+        const target = call["uses"].slice(local.length)
+        const callee = workflow(target)
+        const granted = call["permissions"] ?? caller["permissions"] ?? {}
+        if (!isRecord(granted)) throw new Error(`${file}/${name} must grant explicit scopes`)
+        for (const [nested, definition] of Object.entries(jobs(target))) {
+          if (!isRecord(definition)) throw new Error(`Invalid job ${target}/${nested}`)
+          const requested = definition["permissions"] ?? callee["permissions"] ?? {}
+          if (!isRecord(requested)) throw new Error(`${target}/${nested} must request explicit scopes`)
+          for (const [scope, access] of Object.entries(requested)) {
+            if (level(granted[scope]) < level(access)) {
+              missing.push(`${file}/${name} -> ${target}/${nested}: ${scope}: ${String(access)} not granted`)
+            }
+          }
+        }
+      }
+    }
+    expect(missing).toEqual([])
+  })
+
+  test("#then only the dev platform call gets the three required write scopes", () => {
+    expect(workflow("ci-platform.yml")["permissions"]).toEqual({})
+    expect(job("ci-platform.yml", "platform")).toMatchObject({
+      uses: "./.github/workflows/ci.yml",
+      with: { platform_run: true },
+    })
+    expect(job("ci-platform.yml", "platform")["permissions"]).toEqual({
+      actions: "write",
+      contents: "write",
+      "pull-requests": "write",
+    })
+  })
+
   // The newest-only mechanism: one concurrency group for every dev push and no cancel-in-progress, so GitHub supersedes
   // a still-pending full run with the newer one and never cancels a full run that has started.
   test("#then every dev push shares one group and a started run is never cancelled", () => {
