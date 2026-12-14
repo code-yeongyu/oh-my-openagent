@@ -1,9 +1,11 @@
 name: macos-signing-canary
 run-name: "macOS signing canary (${{ inputs.release_tag }})"
 
-# Proves the Developer ID and notarization secrets without cutting a release: it
-# re-signs an existing release's Darwin assets with the release signing script and
-# uploads the notarized copies as a short-lived workflow artifact. Nothing is published.
+# Proves the Developer ID and notarization secrets, and the Linux signing path the release uses, without cutting a
+# release (#16569). A hosted Ubuntu job re-signs an existing release's Darwin assets with rcodesign and notarizes them;
+# it is the only job that sees signing material. A keyless InstaBox macOS job then checks the result the way macOS
+# does (codesign --verify --strict, the keychain helper's exact designated requirement, Gatekeeper reporting
+# source=Notarized Developer ID) and runs the binaries. Nothing is published; the signed copies are a 3-day artifact.
 on:
   workflow_dispatch:
     inputs:
@@ -16,15 +18,41 @@ permissions:
   contents: read
 
 jobs:
-  canary:
+  sign:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    runs-on: macos-15
+    # The only job holding signing material: download, sign, notarize, verify, upload. No dependency install, build
+    # or test runs here.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      sha256sums: ${{ steps.digest.outputs.sha256sums }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out the signing scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/darwin-signature-verify.ts
+            .github/scripts/install-rcodesign.sh
+            .github/scripts/omo-bun-executable.entitlements
+            .github/scripts/rcodesign-sign-and-notarize.sh
+            .github/scripts/write-job-summary.sh
+            .github/workflows/operator-darwin-anchors.ts
+            .github/workflows/operator-darwin-cms.ts
+            .github/workflows/operator-darwin-macho.ts
+            .github/workflows/operator-darwin-services.ts
+            .github/workflows/operator-darwin-verify.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install rcodesign
+        run: bash .github/scripts/install-rcodesign.sh
 
       - name: Download Darwin release assets
         env:
@@ -33,12 +61,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .omo/canary
-          gh release download "$RELEASE_TAG" --dir .omo/canary \
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir .omo/canary \
             --pattern omo-darwin-arm64 --pattern omo-darwin-x64 \
-            --pattern senpi-desktop-engine-darwin-arm64 --pattern senpi-desktop-engine-darwin-x64
+            --pattern senpi-desktop-engine-darwin-arm64 --pattern senpi-desktop-engine-darwin-x64 \
+            --pattern omo-keychain-darwin-universal
           chmod +x .omo/canary/*
 
-      - name: Sign and notarize with the release script
+      - name: Sign and notarize with rcodesign
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -48,27 +77,40 @@ jobs:
           MACOS_SIGNING_REQUIRED: "true"
         run: |
           set -euo pipefail
-          bash .github/scripts/macos-sign-and-notarize.sh \
+          bash .github/scripts/rcodesign-sign-and-notarize.sh \
             --identifier ai.sisyphuslabs.omo \
             --entitlements .github/scripts/omo-bun-executable.entitlements \
             .omo/canary/omo-darwin-arm64 .omo/canary/omo-darwin-x64
-          bash .github/scripts/macos-sign-and-notarize.sh \
+          bash .github/scripts/rcodesign-sign-and-notarize.sh \
             --identifier ai.sisyphuslabs.senpi-desktop-engine \
             .omo/canary/senpi-desktop-engine-darwin-arm64 .omo/canary/senpi-desktop-engine-darwin-x64
+          bash .github/scripts/rcodesign-sign-and-notarize.sh \
+            --identifier com.mengmota.omo-keychain-helper \
+            .omo/canary/omo-keychain-darwin-universal
 
-      - name: Run the signed binaries
+      - name: Verify signatures and notarization tickets on Linux
         run: |
           set -euo pipefail
-          HOME="$(mktemp -d)"
-          export HOME
-          .omo/canary/omo-darwin-arm64 --version
-          .omo/canary/senpi-desktop-engine-darwin-arm64 --selftest
-          for file in .omo/canary/*; do
-            codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|CodeDirectory|Authority|TeamIdentifier|Timestamp)='
-          done
+          verify=(bun .github/scripts/darwin-signature-verify.ts --notarized --summary "$GITHUB_STEP_SUMMARY")
+          "${verify[@]}" --identifier ai.sisyphuslabs.omo .omo/canary/omo-darwin-arm64 .omo/canary/omo-darwin-x64
+          "${verify[@]}" --identifier ai.sisyphuslabs.senpi-desktop-engine \
+            .omo/canary/senpi-desktop-engine-darwin-arm64 .omo/canary/senpi-desktop-engine-darwin-x64
+          "${verify[@]}" --keychain-helper --identifier com.mengmota.omo-keychain-helper .omo/canary/omo-keychain-darwin-universal
+
+      - name: Record digests
+        id: digest
+        run: |
+          set -euo pipefail
+          (cd .omo/canary && sha256sum omo-* senpi-* > SHA256SUMS)
+          cat .omo/canary/SHA256SUMS
+          {
+            echo "sha256sums<<EOF"
+            cat .omo/canary/SHA256SUMS
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload notarized canary binaries
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: macos-signing-canary
           path: .omo/canary/*
@@ -78,11 +120,86 @@ jobs:
       - name: Write job summary
         if: always()
         env:
-          JOB_SUMMARY_TITLE: macOS signing canary (${{ inputs.release_tag }})
+          JOB_SUMMARY_TITLE: macOS signing canary, sign on Linux (${{ inputs.release_tag }})
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Re-signs the release's Darwin assets with the Developer ID certificate and notarizes them.
-            - Requires Gatekeeper to report source=Notarized Developer ID for every file.
-            - Uploads the notarized copies as a 3-day artifact; nothing is published.
-          JOB_SUMMARY_NEXT: Check the signing step first (missing secrets, notarytool status and log), then the run step.
+            - Re-signs the release's Darwin assets with rcodesign and the Developer ID certificate, and notarizes them.
+            - Verifies every slice's signer chain, team, hardened runtime and notarization ticket on Linux.
+            - Uploads the notarized copies and their SHA256SUMS as a 3-day artifact; nothing is published.
+          JOB_SUMMARY_NEXT: Check the signing step first (missing secrets, notary status and log), then the Linux verify step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  verify-macos:
+    needs: sign
+    if: github.repository == 'code-yeongyu/oh-my-openagent'
+    # Keyless: this job only reads the signed artifact. workflow_dispatch only, so no fork PR reaches this runner.
+    runs-on: instabox-macos
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Download the signed binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-signing-canary
+          path: .omo/canary
+
+      - name: Refuse bytes that differ from what the signing job produced
+        env:
+          EXPECTED: ${{ needs.sign.outputs.sha256sums }}
+        run: |
+          set -euo pipefail
+          cd .omo/canary
+          printf '%s\n' "$EXPECTED" > expected.SHA256SUMS
+          shasum -a 256 -c expected.SHA256SUMS
+          chmod +x omo-* senpi-*
+
+      - name: Check signatures, requirement and Gatekeeper on macOS
+        run: |
+          set -euo pipefail
+          for file in .omo/canary/omo-darwin-* .omo/canary/senpi-desktop-engine-* .omo/canary/omo-keychain-darwin-universal; do
+            codesign --verify --strict --verbose=2 "$file"
+            codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|Format|CodeDirectory|Authority|TeamIdentifier|Timestamp|Runtime Version)='
+            codesign -d -r- "$file" 2>&1 | grep '^designated =>'
+            # A downloaded copy is quarantined; Gatekeeper must accept it from Apple's ticket alone.
+            xattr -w com.apple.quarantine "0081;$(printf '%x' "$(date +%s)");canary;" "$file"
+            assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
+            echo "$assessment"
+            grep -q "source=Notarized Developer ID" <<<"$assessment" \
+              || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
+          done
+          codesign -d --entitlements - --xml .omo/canary/omo-darwin-arm64 | plutil -p - | grep -q 'com.apple.security.cs.allow-jit' \
+            || { echo "::error::omo-darwin-arm64 lost its entitlements" >&2; exit 1; }
+          bun script/keychain-helper-release.ts verify .omo/canary/omo-keychain-darwin-universal
+
+      - name: Run the signed binaries
+        run: |
+          set -euo pipefail
+          HOME="$(mktemp -d)"
+          export HOME
+          .omo/canary/omo-darwin-arm64 --version
+          .omo/canary/senpi-desktop-engine-darwin-arm64 --selftest
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 .omo/canary/senpi-desktop-engine-darwin-x64 --selftest
+          arch -x86_64 .omo/canary/omo-darwin-x64 --version
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: macOS signing canary, verify on macOS (${{ inputs.release_tag }})
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses any byte that differs from the signing job's SHA256SUMS.
+            - codesign --verify --strict, the keychain helper's exact designated requirement, entitlements kept.
+            - Gatekeeper must report source=Notarized Developer ID for a quarantined copy; the binaries must run.
+          JOB_SUMMARY_NEXT: A codesign or Gatekeeper failure here means the Linux signature is not equivalent; keep signing on macOS until it is.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
