@@ -27,12 +27,12 @@ function git(cwd: string, ...args: string[]): string {
   return result.stdout.trim()
 }
 
-function repoWithChange(changedPath: string): { dir: string; head: string } {
+function repoWithChange(changedPath: string, content = "export const value = 1\n"): { dir: string; head: string } {
   const dir = mkdtempSync(join(tmpdir(), "omo-whole-run-mode-"))
   git(dir, "init", "-q", "-b", "dev")
   git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
   mkdirSync(join(dir, dirname(changedPath)), { recursive: true })
-  writeFileSync(join(dir, changedPath), "export const value = 1\n")
+  writeFileSync(join(dir, changedPath), content)
   git(dir, "add", ".")
   git(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "change")
   return { dir, head: git(dir, "rev-parse", "HEAD") }
@@ -164,6 +164,34 @@ describe("ci-whole-run-plan", () => {
       }
     },
   )
+
+  test.each([":(icase)src/plat.ts", ":(attr:nope)src/plat.ts"])(
+    "#given a platform branch in a file named %s #when the repository classifier reads base...head #then the name is not pathspec magic and fullMatrix is true",
+    async (path) => {
+      // given
+      const { dir, head } = repoWithChange(path, 'export const isWindows = process.platform === "win32"\n')
+      try {
+        // when
+        const mode = await classifyPullRequest(dir, "HEAD~1", head)
+
+        // then
+        expect(mode.fullMatrix).toBe(true)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test("#given a head with no changes against the base #when classified #then classification refuses", async () => {
+    // given
+    const { dir, head } = repoWithChange("docs/a.md")
+    try {
+      // when / then
+      expect(classifyPullRequest(dir, head, head)).rejects.toThrow("no changes between")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 
   test.each(["toString", "constructor", "hasOwnProperty"])(
     "#given a Linux job named %s #when planned without a mapping #then planning refuses",

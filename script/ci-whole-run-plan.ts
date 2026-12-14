@@ -13,6 +13,8 @@
 //          [--timeout-minutes 90]
 //          [--json <result.json>] [--runner <path to whole-run.ts>]
 // Without --runner it prints the whole-run argument list as JSON; with it, it runs that runner and exits with its code.
+// Run it from a trusted checkout of the base branch: the planner and the classifier it imports come from the working
+// tree, and only ci.yml and the diff are read from the head under test.
 import { $ } from "bun"
 
 import type { CiMode } from "./ci-fast-path.mjs"
