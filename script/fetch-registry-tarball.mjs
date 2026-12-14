@@ -18,7 +18,7 @@ const NO_CACHE = { "Cache-Control": "no-cache" }
 const seconds = (ms) => Math.round(ms / 1000)
 
 /** One attempt: the tarball bytes when the registry serves them whole, otherwise why not and which URL said so. */
-export async function probeTarball(spec, fetchImpl = fetch) {
+async function probeTarball(spec, fetchImpl = fetch) {
   const { name, version } = parseSpec(spec)
   const documentUrl = `https://registry.npmjs.org/${name}/${encodeURIComponent(version)}`
   const get = (url, accept) =>
@@ -41,7 +41,8 @@ export async function probeTarball(spec, fetchImpl = fetch) {
     if (tarball.status !== 200) return { url: tarballUrl, reason: `tarball HTTP ${tarball.status}` }
     const bytes = new Uint8Array(await tarball.arrayBuffer())
     const actual = `sha512-${createHash("sha512").update(bytes).digest("base64")}`
-    if (actual !== integrity) return { url: tarballUrl, reason: `tarball integrity ${actual} differs from ${integrity}` }
+    if (actual !== integrity)
+      return { url: tarballUrl, reason: `tarball integrity ${actual} differs from ${integrity}` }
     return { url: tarballUrl, bytes }
   } catch (error) {
     return { url: documentUrl, reason: `probe failed: ${error instanceof Error ? error.message : String(error)}` }

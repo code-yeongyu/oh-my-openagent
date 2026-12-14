@@ -19,7 +19,11 @@ function registry({ missesBeforeServed = 0, body = BYTES, documentStatus = 200 }
     reads.push(url)
     if (url === DOCUMENT_URL) {
       if (documentStatus !== 200) return new Response("not found", { status: documentStatus })
-      return Response.json({ name: "oh-my-opencode", version: "5.1.111", dist: { tarball: TARBALL_URL, integrity: INTEGRITY } })
+      return Response.json({
+        name: "oh-my-opencode",
+        version: "5.1.111",
+        dist: { tarball: TARBALL_URL, integrity: INTEGRITY },
+      })
     }
     if (url !== TARBALL_URL) return new Response("unexpected", { status: 500 })
     tarballReads++
@@ -37,14 +41,26 @@ function virtualClock() {
 describe("fetch-registry-tarball", () => {
   test("#given a tarball that 404s twice after its version document is live #when fetched #then it retries and returns the verified bytes", async () => {
     const { fetchImpl, reads } = registry({ missesBeforeServed: 2 })
-    const result = await fetchRegistryTarball({ spec: SPEC, budgetMs: 600_000, delayMs: 15_000, fetchImpl, ...virtualClock() })
+    const result = await fetchRegistryTarball({
+      spec: SPEC,
+      budgetMs: 600_000,
+      delayMs: 15_000,
+      fetchImpl,
+      ...virtualClock(),
+    })
     expect(result).toEqual({ ok: true, url: TARBALL_URL, bytes: BYTES, probes: 3, waitedMs: 30_000 })
     expect(reads.filter((url) => url === TARBALL_URL)).toHaveLength(3)
   })
 
   test("#given a tarball that never appears #when the budget runs out #then it fails naming the tarball URL and its answer", async () => {
     const { fetchImpl } = registry({ missesBeforeServed: Number.POSITIVE_INFINITY })
-    const result = await fetchRegistryTarball({ spec: SPEC, budgetMs: 45_000, delayMs: 15_000, fetchImpl, ...virtualClock() })
+    const result = await fetchRegistryTarball({
+      spec: SPEC,
+      budgetMs: 45_000,
+      delayMs: 15_000,
+      fetchImpl,
+      ...virtualClock(),
+    })
     expect(result).toEqual({ ok: false, url: TARBALL_URL, reason: "tarball HTTP 404", probes: 4, waitedMs: 45_000 })
     if (result.ok) throw new Error("unreachable")
     expect(tarballFailureLine(SPEC, result)).toBe(
@@ -65,7 +81,13 @@ describe("fetch-registry-tarball", () => {
   test("#given a version document npm does not serve yet #when fetched #then it never reads a tarball and names the document", async () => {
     const { fetchImpl, reads } = registry({ documentStatus: 404 })
     const result = await fetchRegistryTarball({ spec: SPEC, budgetMs: 0, delayMs: 0, fetchImpl, ...virtualClock() })
-    expect(result).toEqual({ ok: false, url: DOCUMENT_URL, reason: "version document HTTP 404", probes: 1, waitedMs: 0 })
+    expect(result).toEqual({
+      ok: false,
+      url: DOCUMENT_URL,
+      reason: "version document HTTP 404",
+      probes: 1,
+      waitedMs: 0,
+    })
     expect(reads).toEqual([DOCUMENT_URL])
   })
 })

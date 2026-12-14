@@ -1,11 +1,9 @@
 import type { RegistryFetch } from "./wait-registry-versions.mjs"
 
-export type TarballProbe = { url: string; bytes: Uint8Array; reason?: undefined } | { url: string; reason: string; bytes?: undefined }
 export type TarballFetch =
   | { ok: true; url: string; bytes: Uint8Array; probes: number; waitedMs: number }
   | { ok: false; url: string; reason: string; probes: number; waitedMs: number }
 
-export declare function probeTarball(spec: string, fetchImpl?: RegistryFetch): Promise<TarballProbe>
 export declare function fetchRegistryTarball(options: {
   readonly spec: string
   /** Probe time included. */
