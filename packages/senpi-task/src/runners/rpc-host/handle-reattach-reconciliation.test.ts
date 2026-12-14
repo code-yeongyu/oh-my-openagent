@@ -105,6 +105,7 @@ describe("host recovery adopts a turn finished during the transport gap", () => 
       host.cutConnections()
       await recovering.promise
       // A restarted host has no live session: the reattach reopens the transcript (attached: false).
+      host.crash()
       await host.restart()
       // The reopen's own post-open get_state succeeds; only the reconciliation's read after it fails.
       const pinCheck = host.waitForCommand("get_state")
