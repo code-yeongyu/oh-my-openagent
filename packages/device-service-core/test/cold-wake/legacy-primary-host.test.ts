@@ -20,12 +20,12 @@ const withLegacyAgent = (options: { readonly loaded: boolean; readonly plist: bo
     mkdirSync(dirname(plist), { recursive: true })
     writeFileSync(plist, "<plist><!-- while true; do omo host ensure --json; sleep 60; done --></plist>")
   }
-  if (options.loaded) fake.state.loaded.add(JOB)
+  if (options.loaded) fake.state.jobs.set(JOB, "300")
   // Neighbours that must never be touched.
   const sessionHost = LABEL_PLIST(fake.home, "ai.omo.session-host")
   writeFileSync(sessionHost, "<plist/>")
-  fake.state.loaded.add("gui/501/ai.omo.session-host")
-  fake.state.loaded.add("gui/501/ai.omo.relay-daemon")
+  fake.state.jobs.set("gui/501/ai.omo.session-host", "301")
+  fake.state.jobs.set("gui/501/ai.omo.relay-daemon", "302")
   return { ...fake, plist, sessionHost }
 }
 
@@ -34,7 +34,7 @@ describe("retiring the legacy ai.omo.primary-host agent", () => {
     const { host, runs, state, plist } = withLegacyAgent({ loaded: true, plist: true })
     expect(await retireLegacyPrimaryHost(host)).toEqual({ kind: "retired" })
     expect(runs).toEqual([`launchctl print ${JOB}`, `launchctl bootout ${JOB}`])
-    expect(state.loaded.has(JOB)).toBe(false)
+    expect(state.jobs.has(JOB)).toBe(false)
     expect(existsSync(plist)).toBe(false)
   })
 
@@ -50,7 +50,7 @@ describe("retiring the legacy ai.omo.primary-host agent", () => {
     const { host, runs, state } = withLegacyAgent({ loaded: true, plist: false })
     expect(await retireLegacyPrimaryHost(host)).toEqual({ kind: "retired" })
     expect(runs).toContain(`launchctl bootout ${JOB}`)
-    expect(state.loaded.has(JOB)).toBe(false)
+    expect(state.jobs.has(JOB)).toBe(false)
   })
 
   test("an unloaded agent's leftover plist is removed without a bootout, so it never loads at the next login", async () => {
@@ -64,8 +64,8 @@ describe("retiring the legacy ai.omo.primary-host agent", () => {
     const { host, runs, state, sessionHost, relayd } = withLegacyAgent({ loaded: true, plist: true })
     await retireLegacyPrimaryHost(host)
     expect(runs.every((run) => run.endsWith(` ${JOB}`))).toBe(true)
-    expect(state.loaded.has("gui/501/ai.omo.session-host")).toBe(true)
-    expect(state.loaded.has("gui/501/ai.omo.relay-daemon")).toBe(true)
+    expect(state.jobs.get("gui/501/ai.omo.session-host")).toBe("301")
+    expect(state.jobs.get("gui/501/ai.omo.relay-daemon")).toBe("302")
     expect(readFileSync(sessionHost, "utf8")).toBe("<plist/>")
     expect(existsSync(relayd)).toBe(true)
   })

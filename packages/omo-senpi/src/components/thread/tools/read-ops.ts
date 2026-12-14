@@ -1,6 +1,8 @@
-import type { ThreadReadInput, ThreadState, ThreadToolResult } from "../contracts"
+import type { ThreadFileReadReason, ThreadReadInput, ThreadState, ThreadToolResult } from "../contracts"
 import type { listCandidates } from "../remote/lazy-ops"
-import { readTranscript, type ThreadTranscriptEntry } from "../reader"
+import { largeTranscript, transcriptTooLarge } from "../local-read-failure"
+import { isEntryCursor, staleEntryCursor } from "../paged-reader"
+import { decodeTranscriptCursor, readTranscript, type ThreadTranscriptEntry } from "../reader"
 import { threadLink } from "../thread-link"
 import { degradedSummary, failure, rowNamed, sendAddressBook, summary } from "./internals"
 import { readItem } from "./read-item"
@@ -128,30 +130,47 @@ export function liveReadResult(
  * endpoint is dead, which adds the endpoint's failure as `error_note`). Only a thread with no file here is
  * `not_resumable`.
  */
-export function readDegraded(
+export async function readDegraded(
   options: ThreadToolSurfaceOptions,
   current: ThreadHostView,
   threadId: string,
   value: ThreadReadInput,
-): ThreadToolResult {
+): Promise<ThreadToolResult> {
   const entry = sendAddressBook(options, current, threadId, true).find((candidate) => candidate.thread_id === threadId)
   if (entry === undefined || entry.session_path === null)
     return failure("not_resumable", "The thread has no live owner.", "Retry when the target is live.")
-  const durable = readTranscript(
-    { kind: "jsonl", path: entry.session_path, live_host_present: false, view: "messages" },
-    readWindow(value),
-  )
+  const reason = entry.host_unanswered && entry.surface === "tui" ? "host_not_answering" : undefined
+  return readSessionFile(threadId, entry.title, entry.session_path, value, reason, entry.error_note)
+}
+
+/** Reuse the bounded file windows. Legacy forward pages load the whole file and need the same guard as get_messages. */
+export async function readSessionFile(
+  threadId: string,
+  title: string | null | undefined,
+  path: string,
+  value: ThreadReadInput,
+  reason?: ThreadFileReadReason,
+  errorNote?: string,
+): Promise<ThreadToolResult> {
+  if (reason !== undefined) {
+    if (value.cursor && isEntryCursor(value.cursor)) return staleEntryCursor()
+    const direction = value.cursor && decodeTranscriptCursor(value.cursor)?.direction
+    if ((value.from_start || direction === "forward" || direction === "older") && (await largeTranscript(path)))
+      return { kind: "error", error: transcriptTooLarge() }
+  }
+  const durable = readTranscript({ kind: "jsonl", path, live_host_present: false, view: "messages" }, readWindow(value))
   if (durable.kind === "error") return { kind: "error", error: durable.error }
   return {
     kind: "ok",
     thread: threadId,
-    link: threadLink(threadId, entry.title),
+    link: threadLink(threadId, title),
     items: durable.items.map(readItem),
     truncated: durable.truncated,
     ...(durable.next_cursor === null ? {} : { next_cursor: durable.next_cursor }),
     source: durable.source,
     source_incomplete: durable.source_incomplete,
-    ...(entry.error_note === undefined ? {} : { error_note: entry.error_note }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(errorNote === undefined ? {} : { error_note: errorNote }),
   }
 }
 

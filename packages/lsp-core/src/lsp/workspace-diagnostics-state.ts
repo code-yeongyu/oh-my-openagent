@@ -124,6 +124,16 @@ export class WorkspaceDiagnosticsState {
     return waitMs === 0 ? { status: "ready", diagnostics: publish.diagnostics } : { status: "wait", waitMs }
   }
 
+  previousPublish(snapshot: DiagnosticSnapshot): PublishedDiagnostics | undefined {
+    const publish = snapshot.document.lastPublish
+    if (!publish) return undefined
+    const earlier =
+      publish.version === undefined
+        ? publish.documentGenerationAtArrival < snapshot.documentGeneration
+        : publish.version < snapshot.version
+    return earlier ? publish : undefined
+  }
+
   hasEarlierVersionlessCleanPublish(snapshot: DiagnosticSnapshot): boolean {
     const publish = snapshot.document.lastPublish
     return (

@@ -1,9 +1,21 @@
 import type { ResourceLoader, SettingsManager } from "@code-yeongyu/senpi"
 
 import { senpiBarrel } from "../../lazy/senpi-barrel"
+import {
+  refuseCompactionWhenEngineCannotEnforce,
+  refuseUnlistedProviderRequest,
+  type EngineRefusalProbe,
+} from "../../provider-request-gate"
 
 export type ChildResourceLoaderOptions = {
   readonly onProviderRequest?: () => void
+  // omo.json task.allowedProviders, read at every provider request this child sends (omo#10378).
+  readonly allowedProviders?: () => readonly string[] | undefined
+  // Whether the engine refuses a request the gate throws on; absent, the loaded engine is asked.
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
+  // Stops a compaction in flight; called when the gate refuses a request, since a refused request may be a compaction
+  // summary, which aborting the turn does not reach.
+  readonly stopCompaction?: () => void
   readonly cwd: string
   readonly agentDir?: string
   readonly settingsManager: SettingsManager
@@ -27,14 +39,31 @@ export function createChildResourceLoader(options: ChildResourceLoaderOptions): 
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    ...(options.onProviderRequest === undefined
+    ...(options.onProviderRequest === undefined && options.allowedProviders === undefined
       ? {}
       : {
           extensionFactories: [
             (pi) => {
-              pi.on("before_provider_request", () => {
+              pi.on("before_provider_request", (event, eventCtx) => {
+                try {
+                  refuseUnlistedProviderRequest(
+                    event,
+                    options.allowedProviders?.(),
+                    eventCtx,
+                    options.engineRefusesProviderRequests,
+                  )
+                } catch (refusal) {
+                  options.stopCompaction?.()
+                  throw refusal
+                }
                 options.onProviderRequest?.()
               })
+              pi.on("session_before_compact", () =>
+                refuseCompactionWhenEngineCannotEnforce(
+                  options.allowedProviders?.(),
+                  options.engineRefusesProviderRequests,
+                ),
+              )
             },
           ],
         }),

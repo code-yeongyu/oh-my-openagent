@@ -61,8 +61,7 @@ env:
 jobs:
   mirror:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.op != 'head' && inputs.op != 'recreate'
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9942.
-    runs-on: ubuntu-24.04
+    runs-on: instabox-large
     timeout-minutes: 45
     # omo-releases lives on the Sisyphus Labs account (moved 2026-10-09). The key pair in this environment is
     # scoped to that one bucket (object read + write), nothing else.
@@ -124,7 +123,7 @@ jobs:
 
   channel-maintenance:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && (inputs.op == 'head' || inputs.op == 'recreate')
-    runs-on: ubuntu-24.04
+    runs-on: instabox-small
     timeout-minutes: 10
     environment: omo-releases-sl
     steps:
