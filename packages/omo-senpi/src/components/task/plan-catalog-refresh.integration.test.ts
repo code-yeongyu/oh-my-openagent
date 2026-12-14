@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { ModelRegistry, ModelRuntime } from "@code-yeongyu/senpi"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
+import { refreshableModelCatalog } from "@oh-my-opencode/senpi-task"
 
-import { createTaskChildPlanner } from "../../../omo-senpi/src/components/task/planner"
-import { refreshableModelCatalog } from "../senpi/catalog-refresh"
-import { baseSpec, cleanupProjects, makeManager } from "./__fixtures__/manager-fakes"
+import { baseSpec, cleanupProjects, makeManager } from "../../../../senpi-task/src/manager/__fixtures__/manager-fakes"
+import { createTaskChildPlanner } from "./planner"
 
 // #16731. An extension-registered provider whose stored catalog predates its gateway's model list is refused
 // at spawn ("model registry does not serve") until its catalog is refreshed. The real planner runs over a real
