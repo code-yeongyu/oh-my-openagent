@@ -63,6 +63,12 @@ const NOT_REPLAYED = new Map(
   }),
 )
 
+// Historical workflows before #16806 have no watchdog. Keep required mappings
+// checked for staleness, but account for this control job only when present.
+const OPTIONAL_CONTROLS = new Map([
+  ["macos-start-watchdog", "monitors macOS runner allocation and cancels the Actions run; runs no tests in Linux"],
+])
+
 // Steps that need GitHub itself: other steps' outcomes, uploaded artifacts, or the synthetic pull request merge commit.
 const SKIPPED_STEPS = [
   /^Write job summary$/,
@@ -175,7 +181,7 @@ export function planWholeRun(
   }
   const mapped = new Set(Object.values(SHARDS).flat())
   for (const [label, leg] of linuxLegs) {
-    if (!mapped.has(label) && !NOT_REPLAYED.has(leg.job))
+    if (!mapped.has(label) && !NOT_REPLAYED.has(leg.job) && !OPTIONAL_CONTROLS.has(leg.job))
       problems.push(`Linux leg "${label}" is neither in a shard nor in NOT_REPLAYED`)
   }
   for (const label of mapped)

@@ -54,6 +54,15 @@ function shardOf(steps: { name: string; body: string }[]): string {
 }
 
 describe("ci-whole-run-plan", () => {
+  test("#given the macOS start watchdog #then only that Actions control job is omitted from replay", () => {
+    const withoutWatchdog = ciYml.replace(/^  macos-start-watchdog:\r?\n(?:    .*\r?\n|\r?\n)*/m, "")
+    expect(withoutWatchdog).not.toBe(ciYml)
+
+    expect(planWholeRun(ciYml, options)).toEqual(planWholeRun(withoutWatchdog, options))
+    const renamed = ciYml.replace("\n  macos-start-watchdog:", "\n  new-linux-control:")
+    expect(() => planWholeRun(renamed, options)).toThrow('Linux leg "new-linux-control"')
+  })
+
   test("#given the repository ci.yml #when planned #then the codex-compatibility full leg runs the whole Codex gate", () => {
     // given / when
     const plan = planWholeRun(ciYml, options)
