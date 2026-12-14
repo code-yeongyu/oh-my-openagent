@@ -1,6 +1,7 @@
 import {
   isCanonicalEntry,
   projectTranscriptEntries,
+  TranscriptJournal,
   type GitTreeSizedEntry,
   type TranscriptProjection,
 } from "@oh-my-opencode/memory-core"
@@ -8,7 +9,7 @@ import {
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
 import { MEMORY_FACTS_APPLY_RPC_METHOD, type MemoryFactsApplier } from "./facts-apply-rpc"
-import { readMemoryRpcJournalState } from "./memory-rpc-journal-state"
+import { memoryRpcJournalDir, readMemoryRpcJournalState } from "./memory-rpc-journal-state"
 import { MEMORY_REFLECTIONS_RPC_METHOD, readMemoryReflections } from "./memory-rpc-reflections"
 import type { MemoryRpcSync } from "./memory-rpc-sync"
 import type { SyncStatusReader } from "./sync-status-surface"
@@ -152,6 +153,14 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
   let fullBuilds = Promise.resolve()
   let journalRevision = 0
   let observedSteps = new Set<string>()
+  /** The bound session's transcript, kept for the binding so each settle parses only the appended rows (#11950). */
+  let transcript: TranscriptJournal | undefined
+
+  function transcriptFor(context: MemoryIdentityContext, boundSession: string): TranscriptJournal {
+    const journalDir = memoryRpcJournalDir(context, boundSession)
+    if (transcript?.options.journalDir !== journalDir) transcript = new TranscriptJournal({ journalDir })
+    return transcript
+  }
 
   function repoFor(context: MemoryIdentityContext): MemoryRpcGitRepo {
     const cached = repos.get(context.identityPaths.repo)
@@ -172,6 +181,7 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
       tokenEstimates,
       treeStats,
       observedSteps,
+      journal: transcriptFor(context, boundSession),
       ...(deps.syncStatus === undefined ? {} : { syncStatus: deps.syncStatus }),
     })
   }
@@ -191,7 +201,12 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
       reflection: { backlogSteps: 0, pendingCompaction: false, consecutiveFailures: 0 },
       journal: { sessionId: boundSession, totalSteps: 0, reflectedSteps: 0 },
     }
-    const journal = await readMemoryRpcJournalState(context, boundSession, observedSteps)
+    const journal = await readMemoryRpcJournalState(
+      context,
+      boundSession,
+      observedSteps,
+      transcriptFor(context, boundSession),
+    )
     return {
       snapshot: {
         ...previous,
@@ -315,6 +330,7 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
       fullBuilds = Promise.resolve()
       journalRevision = 0
       observedSteps = new Set()
+      transcript = undefined
     },
 
     sync: syncFullSnapshot,
@@ -336,12 +352,14 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
       fullBuilds = Promise.resolve()
       journalRevision = 0
       observedSteps = new Set()
+      transcript = undefined
     },
 
     dispose() {
       bindingGeneration++
       disposed = true
       sessionId = undefined
+      transcript = undefined
       lastSnapshot = undefined
       lastPublished = undefined
     },

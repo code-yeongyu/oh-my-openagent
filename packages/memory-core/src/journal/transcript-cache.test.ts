@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -66,5 +66,52 @@ describe("TranscriptJournal cache residency (code-yeongyu/senpi#8168)", () => {
     expect(transcriptReads()).toBe(readsBefore + 1)
     expect(result).toEqual({ appended: 1, skipped: 12 })
     expect((await store.readEntries()).slice(0, 12)).toEqual(rows)
+  })
+})
+
+describe("TranscriptJournal snapshot reads (#11950)", () => {
+  test("#given a snapshot already read #when rows are appended and it is read again #then only the appended rows are parsed and the full file is not reread", async () => {
+    // given
+    const { store, transcriptReads } = journal()
+    await store.reconcile(userTurns(12))
+    const first = await store.readEntriesSnapshot()
+    const readsBefore = transcriptReads()
+
+    // when
+    await store.reconcile(userTurns(13))
+    const second = await store.readEntriesSnapshot()
+
+    // then
+    expect(transcriptReads()).toBe(readsBefore)
+    expect(second).toHaveLength(13)
+    expect(second.slice(0, 12)).toEqual(first)
+    expect(second).toEqual(await store.readEntries())
+  })
+
+  test("#given a torn trailing line #when the snapshot is read before and after the append completes #then the partial row is skipped once and counted once", async () => {
+    // given
+    const { store, transcriptReads } = journal()
+    await store.reconcile(userTurns(12))
+    await store.readEntriesSnapshot()
+    const row = JSON.stringify({
+      kind: "user",
+      captured_at: "2026-12-14T00:00:00.000Z",
+      source_line_id: "torn:0",
+      source_message_id: "torn",
+      text: "torn turn",
+    })
+    const cut = Math.floor(row.length / 2)
+
+    // when
+    appendFileSync(store.transcriptPath, row.slice(0, cut))
+    const torn = await store.readEntriesSnapshot()
+    appendFileSync(store.transcriptPath, `${row.slice(cut)}\n`)
+    const completed = await store.readEntriesSnapshot()
+
+    // then
+    expect(torn).toHaveLength(12)
+    expect(completed).toHaveLength(13)
+    expect(completed.filter((entry) => entry.source_line_id === "torn:0")).toHaveLength(1)
+    expect(transcriptReads()).toBe(1)
   })
 })
