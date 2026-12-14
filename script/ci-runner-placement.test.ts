@@ -327,10 +327,7 @@ const KEY_PENDING_DEPLOY = "build on InstaBox, deploy with the key on a minimal 
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
   "cutover-target-deploy.yml/deploy": KEY_PENDING_DEPLOY,
   "get-worker-deploy.yml/deploy": KEY_PENDING_DEPLOY,
-  "installer-mirror.yml/mirror": KEY_PENDING_RELEASE,
-  "installer-mirror.yml/channel-maintenance": KEY_PENDING_RELEASE,
   "macos-signing-canary.yml/canary": KEY_PENDING_RELEASE,
-  "npm-dist-tag-rollback.yml/installer-channel": KEY_PENDING_RELEASE,
   "publish-platform.yml/desktop-engine": KEY_PENDING_RELEASE,
   "publish-platform.yml/keychain-helper": KEY_PENDING_RELEASE,
   "publish-platform.yml/build": KEY_PENDING_RELEASE,
