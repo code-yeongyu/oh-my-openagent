@@ -8,6 +8,10 @@
 // 2. every workflow that installs dependencies sets the stall limits at workflow level, so git and npm give up on a
 //    stalled transfer within a minute and their own retries run. npm's fetch timeout bounds a whole request, so the
 //    workflows that run `npm publish` (NPM_PUBLISH) keep npm's default and set the git limits only.
+// 3. a job that can run on InstaBox gets at least INSTABOX_FLOOR minutes. GitHub starts a job's timeout when it
+//    assigns the job, and an InstaBox runner can take minutes more to reach "Set up job" (ci-mode 151810635559: 115 s,
+//    build 151779850579: 111 s, max 449 s over 600 jobs), so a 3-minute job was cancelled before or during checkout.
+//    The floor is that start allowance (8) plus 2 minutes of work; a slower job adds its own p95 on top.
 
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
@@ -16,6 +20,10 @@ type Json = Record<string, unknown>
 
 const DIR = new URL("../.github/workflows/", import.meta.url)
 const MAX_MINUTES = 360
+const INSTABOX_START_ALLOWANCE = 8
+const INSTABOX_FLOOR = INSTABOX_START_ALLOWANCE + 2
+// A literal InstaBox label, or a runner chosen at run time (a ci-mode output) that can resolve to one.
+const INSTABOX_PLACEMENT = /instabox|outputs\.\w*runner/
 
 const GIT_STALL_ENV: Readonly<Record<string, string>> = {
   GIT_HTTP_LOW_SPEED_LIMIT: "1000",
@@ -59,6 +67,19 @@ function unboundedJobs(file: string, parsed: Json): string[] {
   return out
 }
 
+/** `<file>/<job>=<minutes>` for every job that can run on InstaBox with less than the start allowance plus work. */
+function shortInstaboxJobs(file: string, parsed: Json): string[] {
+  const jobs = isRecord(parsed["jobs"]) ? parsed["jobs"] : {}
+  const out: string[] = []
+  for (const [name, job] of Object.entries(jobs)) {
+    if (!isRecord(job) || job["uses"] !== undefined) continue
+    if (!INSTABOX_PLACEMENT.test(JSON.stringify([job["runs-on"], job["strategy"]]))) continue
+    const minutes = job["timeout-minutes"]
+    if (typeof minutes === "number" && minutes < INSTABOX_FLOOR) out.push(`${file}/${name}=${minutes}`)
+  }
+  return out
+}
+
 /** The stall keys a workflow that installs dependencies is missing or sets to another value. */
 function missingStallEnv(text: string, parsed: Json): string[] {
   if (!INSTALLS.test(text)) return []
@@ -87,6 +108,10 @@ describe("hung-job bounds (#16412)", () => {
     expect(offenders).toEqual([])
   })
 
+  test("#then a job that can run on InstaBox has room for the runner's start gap", () => {
+    expect([...all].flatMap(([file, { parsed }]) => shortInstaboxJobs(file, parsed))).toEqual([])
+  })
+
   test("#then the checks catch the regressions they exist for", () => {
     const full = { ...GIT_STALL_ENV, ...NPM_STALL_ENV }
     expect(unboundedJobs("x.yml", { jobs: { a: { "runs-on": "ubuntu-24.04", steps: [] } } })).toEqual(["x.yml/a"])
@@ -102,5 +127,17 @@ describe("hung-job bounds (#16412)", () => {
     expect(missingStallEnv("run: bun install\nrun: npm publish x.tgz", { env: full })).toEqual(
       Object.keys(NPM_STALL_ENV),
     )
+    const trusted = "${{ github.repository == 'o/r' && 'instabox-small' || 'ubuntu-26.04' }}"
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": trusted, "timeout-minutes": 3 } } })).toEqual([
+      "x.yml/a=3",
+    ])
+    const chosen = "${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}"
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": chosen, "timeout-minutes": 9 } } })).toEqual([
+      "x.yml/a=9",
+    ])
+    const matrix = { "runs-on": "${{ matrix.runner }}", strategy: { matrix: { runner: ["instabox-large"] } } }
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { ...matrix, "timeout-minutes": 4 } } })).toEqual(["x.yml/a=4"])
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": chosen, "timeout-minutes": 10 } } })).toEqual([])
+    expect(shortInstaboxJobs("x.yml", { jobs: { a: { "runs-on": "ubuntu-24.04", "timeout-minutes": 3 } } })).toEqual([])
   })
 })
