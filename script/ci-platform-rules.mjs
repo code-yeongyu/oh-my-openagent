@@ -164,7 +164,7 @@ function hunkLines(diff) {
 }
 
 /** The OS legs a changed file's content selects, from its whole text and its changed hunks. */
-export function platformsOfContent(path, readChangedFile, readChangedDiff) {
+function platformsOfContent(path, readChangedFile, readChangedDiff) {
   if (!probedSource.test(path) || unprobedPath.test(path)) return { ...NONE }
   const diff = readChangedDiff(path)
   // A deleted file is judged by the lines it removed.
