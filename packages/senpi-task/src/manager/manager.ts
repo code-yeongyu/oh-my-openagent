@@ -478,7 +478,7 @@ class TaskManagerImpl implements TaskManager {
     spec.admission?.assertOpen()
     const refused = memberKernelToolRefusal(spec)
     if (refused !== undefined) return refused
-    const resolution = await planWithWarmBarrel(this.#options.planner, spec)
+    const resolution = await planWithWarmBarrel(this.#options.planner, spec, this.#options.modelCatalog)
     spec.admission?.assertOpen()
     if (resolution.kind === "error") return { kind: "plan_unresolved", error: resolution.error }
 
@@ -537,7 +537,7 @@ class TaskManagerImpl implements TaskManager {
     const refused = memberKernelToolRefusal(spec)
     if (refused !== undefined) return refused
     const lockPath = ownerLockPath(this.#options.store.stateDir, owner)
-    const resolution = await planWithWarmBarrel(this.#options.planner, spec)
+    const resolution = await planWithWarmBarrel(this.#options.planner, spec, this.#options.modelCatalog)
     spec.admission?.assertOpen()
     if (resolution.kind === "error") return { kind: "plan_unresolved", error: resolution.error }
 

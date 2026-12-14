@@ -5,6 +5,7 @@ import type { ReservedRun } from "@oh-my-opencode/memory-core"
 import { loadSenpiOmoConfig, type SenpiOmoConfigResult } from "../../config-resolution"
 import { resolveAgentReflectionSettings } from "../reflection-settings"
 import { createOncePerSessionGuard } from "../../task/usage-guidance"
+import { resolveMemoryModelAfterRefresh } from "../model-resolution-recheck"
 import {
   REFLECTION_LAUNCHED_ENTRY_TYPE,
   registerReflectionCompletionRenderer,
@@ -71,8 +72,14 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     const category = reflection.category
     const registry = this.options.resolveModelRegistry()
     const sessionModel = this.options.resolveSessionModel?.()
-    const resolution = resolveReflectionModel(category, loaded.config, registry, {
-      ...(sessionModel === undefined ? {} : { sessionModel }),
+    const resolution = await resolveMemoryModelAfterRefresh({
+      resolve: () =>
+        resolveReflectionModel(category, loaded.config, registry, {
+          ...(sessionModel === undefined ? {} : { sessionModel }),
+        }),
+      registry,
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      warn: (message, details) => this.options.logger?.warn(message, details),
     })
 
     if (resolution.kind === "category_unavailable") {
