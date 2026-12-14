@@ -4,6 +4,7 @@ import {
   AGENT_INVOCATION_CONDITIONS,
   EMPTY_SKILL_INVOCATIONS,
   PLAN_GATED_AGENT_NAMES,
+  PLAN_WORKFLOW_SKILLS,
   evaluateInvocationGuard,
   invocationConditionForAgent,
   type PlanArtifactReference,
@@ -35,10 +36,16 @@ describe("AGENT_INVOCATION_CONDITIONS", () => {
     expect(PLAN_GATED_AGENT_NAMES.has("explore")).toBe(false)
     expect(PLAN_GATED_AGENT_NAMES.has("librarian")).toBe(false)
     for (const name of ["plan-consultant", "plan-reviewer"] as const) {
-      expect(condition[name]?.requiresSkills).toEqual(["ulw-plan"])
+      expect(condition[name]?.requiresAnySkill).toEqual(["ulw-plan", "ulw-plan-engineering"])
       expect(condition[name]?.requiresPlanArtifact).toBe(true)
       expect(condition[name]?.forbidsSkills).toEqual(["ulw-execute"])
     }
+  })
+
+  test("#given the plan workflow entry skills #when inspected #then ulw-plan leads and the engineering profile is a peer entry point", () => {
+    // given / when / then
+    expect(PLAN_WORKFLOW_SKILLS[0]).toBe("ulw-plan")
+    expect(PLAN_WORKFLOW_SKILLS).toContain("ulw-plan-engineering")
   })
 
   test("#given a non-gated agent #when its condition is queried #then none is registered", () => {
@@ -125,6 +132,61 @@ describe("evaluateInvocationGuard", () => {
     expect(verdict.kind).toBe("deny")
     if (verdict.kind !== "deny") throw new Error("expected deny")
     expect(verdict.message).toContain("ulw-execute")
+  })
+})
+
+describe("evaluateInvocationGuard - ulw-plan-engineering profile", () => {
+  test("#given a user request for ulw-plan-engineering and a plan artifact #when each plan-gated agent is evaluated #then it allows without a ulw-plan request", () => {
+    // given
+    const state = stateOf({ requested: ["ulw-plan-engineering"], artifact: true })
+
+    // when / then
+    expect(evaluateInvocationGuard("plan-reviewer", state).kind).toBe("allow")
+    expect(evaluateInvocationGuard("plan-consultant", state).kind).toBe("allow")
+  })
+
+  test("#given a user request for ulw-plan-engineering without a plan artifact #when plan-reviewer is evaluated #then it denies naming the plan artifact and the requested profile", () => {
+    // given / when
+    const verdict = evaluateInvocationGuard("plan-reviewer", stateOf({ requested: ["ulw-plan-engineering"] }))
+
+    // then
+    expect(verdict.kind).toBe("deny")
+    if (verdict.kind !== "deny") throw new Error("expected deny")
+    expect(verdict.message).toContain(".omo/plans")
+    expect(verdict.message).toContain("ulw-plan-engineering")
+  })
+
+  test("#given only a ulw-plan-engineering SKILL.md read (no user request) and an artifact #when plan-reviewer is evaluated #then it denies", () => {
+    // given / when
+    const verdict = evaluateInvocationGuard("plan-reviewer", stateOf({ invoked: ["ulw-plan-engineering"], artifact: true }))
+
+    // then
+    expect(verdict.kind).toBe("deny")
+  })
+
+  test("#given a ulw-plan-engineering request with artifact but ulw-execute invoked #when plan-consultant is evaluated #then the terminal denial still applies", () => {
+    // given / when
+    const verdict = evaluateInvocationGuard(
+      "plan-consultant",
+      stateOf({ requested: ["ulw-plan-engineering"], artifact: true, invoked: ["ulw-execute"] }),
+    )
+
+    // then
+    expect(verdict.kind).toBe("deny")
+    if (verdict.kind !== "deny") throw new Error("expected deny")
+    expect(verdict.message).toContain("ulw-execute")
+    expect(verdict.message).not.toContain("/skill:")
+  })
+
+  test("#given no user request at all #when plan-reviewer is evaluated #then the denial names both entry commands", () => {
+    // given / when
+    const verdict = evaluateInvocationGuard("plan-reviewer", stateOf({ artifact: true }))
+
+    // then
+    expect(verdict.kind).toBe("deny")
+    if (verdict.kind !== "deny") throw new Error("expected deny")
+    expect(verdict.message).toContain("/skill:ulw-plan")
+    expect(verdict.message).toContain("/skill:ulw-plan-engineering")
   })
 })
 

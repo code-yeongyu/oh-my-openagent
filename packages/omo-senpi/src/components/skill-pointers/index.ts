@@ -9,6 +9,7 @@ import { companionPointer, skillPointer, type SkillCompanion, type SkillPointerT
 
 export const MASS_ULW_CUSTOM_TYPE = "omo-mass-ulw:skill-pointer"
 export const ULW_PLAN_CUSTOM_TYPE = "omo-ulw-plan:skill-pointer"
+export const ULW_PLAN_ENGINEERING_CUSTOM_TYPE = "omo-ulw-plan-engineering:skill-pointer"
 export const ULW_LOOP_CUSTOM_TYPE = "omo-ulw-loop:skill-pointer"
 export const ULW_RESEARCH_CUSTOM_TYPE = "omo-ulw-research:skill-pointer"
 export const BROWSER_CUSTOM_TYPE = "omo-browser:skill-pointer"
@@ -106,9 +107,21 @@ const TARGETS: readonly SkillPointerTarget[] = [
   {
     skillName: "ulw-plan",
     customType: ULW_PLAN_CUSTOM_TYPE,
-    pattern: skillNamePattern(String.raw`ulw[\s-]*plan`),
+    // "ulw plan engineering" names the engineering profile below, not this skill.
+    pattern: skillNamePattern(String.raw`ulw[\s-]*plan(?![\s-]*engineering\b)`),
     expandedBlockPattern: /<skill\s+name="ulw-plan"/i,
     instruction: "run the explore-first planning workflow and produce one decision-complete work plan",
+  },
+  {
+    // The engineering profile of ulw-plan. Its own name ends the ulw-plan keyword's segment
+    // (`NOT_INTO_IDENTIFIER`), so "ulw-plan-engineering" fires this pointer and not ulw-plan's; the
+    // skill itself layers on ulw-plan and reads it.
+    skillName: "ulw-plan-engineering",
+    customType: ULW_PLAN_ENGINEERING_CUSTOM_TYPE,
+    pattern: skillNamePattern(String.raw`ulw[\s-]*plan[\s-]*engineering`),
+    expandedBlockPattern: /<skill\s+name="ulw-plan-engineering"/i,
+    instruction:
+      "run the ulw-plan workflow under its engineering profile: grilling, domain model, interface contracts, a traceable spec, vertical slices with a TDD contract, then one decision-complete work plan",
   },
   {
     skillName: "ulw-loop",

@@ -16,11 +16,13 @@ import {
 // - user-requested: raw USER input requesting the skill AFTER stripping injected
 //   <ultrawork-mode>/<system-reminder> blocks, so a directive that merely references ulw-plan
 //   cannot arm the gate. Two sub-channels, both user-input only: the explicit skill token
-//   (`ulw-plan`/`ulw plan`, or an expanded skill block naming it), and an own-words request for a
+//   (`ulw-plan`/`ulw plan`, `ulw-plan-engineering`, or an expanded skill block naming it), and an own-words request for a
 //   plan before coding - the clause the ulw-plan SKILL.md contract promises in both editions and
 //   which previously had no implementation, denying plan-consultant/plan-reviewer to users who simply asked for a
 //   plan. Input whose `source` is "extension" is programmatically injected by an extension and is
-//   therefore agent-manufacturable, so it never feeds this channel.
+//   therefore agent-manufacturable, so it never feeds this channel. The slash command and the expanded
+//   block carry the skill NAME, so they are recorded exactly as typed; the engineering profile is a
+//   peer entry point of the ulw-plan workflow and the senpi-task guard accepts either name.
 // - plan artifact: a successful read/write/edit on a .omo/plans/*.md path at ANY root (worktrees
 //   and external checkouts included), or an apply_patch whose patch body touches one. Touches are
 //   counted per normalized path (backslashes become forward slashes; roots stay distinct) with a
@@ -58,8 +60,11 @@ const INJECTED_BLOCK_PATTERNS = [
   /<ultrawork-mode>[\s\S]*?<\/ultrawork-mode>/gi,
   /<system-reminder>[\s\S]*?<\/system-reminder>/gi,
 ]
+// `ulw-plan-engineering` also satisfies the ulw-plan pattern (the `\b` after `plan` sits before the
+// hyphen); both names are recorded, and the guard treats them as one workflow.
 const USER_REQUEST_PATTERNS: Readonly<Record<string, RegExp>> = {
   "ulw-plan": /\bulw[-_ ]?plan\b/i,
+  "ulw-plan-engineering": /\bulw[-_ ]?plan[-_ ]?engineering\b/i,
 }
 // Own-words requests for a plan before implementation, per the ulw-plan SKILL.md contract. Kept
 // deliberately narrow: each alternative requires an explicit planning noun plus a request or

@@ -505,6 +505,7 @@ var REQUIRED_PLUGIN_ARTIFACTS = [
   join5("skills", "ulw-execute", "SKILL.md"),
   join5("skills", "ulw-loop", "SKILL.md"),
   join5("skills", "ulw-plan", "SKILL.md"),
+  join5("skills", "ulw-plan-engineering", "SKILL.md"),
   join5("skills", "ulw-research", "SKILL.md"),
   join5("skills", "visual-qa", "SKILL.md"),
   join5("skills-conditional", "x-search", "SKILL.md"),

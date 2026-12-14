@@ -10,6 +10,7 @@ import {
   ULTIMATE_BROWSING_CUSTOM_TYPE,
   ULW_LOOP_CUSTOM_TYPE,
   ULW_PLAN_CUSTOM_TYPE,
+  ULW_PLAN_ENGINEERING_CUSTOM_TYPE,
   ULW_RESEARCH_CUSTOM_TYPE,
 } from "./index"
 import { dispatchInput, expectPointerInjections, registerSkillPointers } from "./test-support"
@@ -39,6 +40,31 @@ describe("omo-senpi skill-pointers component", () => {
       const triggers = ["ulw plan", "ulw-plan", "ulwplan", "ULW PLAN", "Ulw-Plan", "go ulw plan the migration"] as const
       for (const text of triggers) {
         expect({ text, matched: matchedSkillPointerNames(text) }).toEqual({ text, matched: ["ulw-plan"] })
+      }
+    })
+
+    it("#when given ulw-plan-engineering trigger spellings #then only the engineering profile matches", () => {
+      const triggers = [
+        "ulw plan engineering",
+        "ulw-plan-engineering",
+        "ULW-PLAN-ENGINEERING",
+        "ulw-plan engineering",
+        "run ulw-plan-engineering on the ledger",
+      ] as const
+      for (const text of triggers) {
+        expect({ text, matched: matchedSkillPointerNames(text) }).toEqual({ text, matched: ["ulw-plan-engineering"] })
+      }
+    })
+
+    it("#when the engineering profile is named inside a longer identifier or path #then nothing matches", () => {
+      const misses = [
+        "ulw-plan-engineering-refactor",
+        "ulw-plan-engineering.md",
+        "see .omo/ulw-plan-engineering/ledger.md",
+        "senpi-ulw-plan-engineering",
+      ] as const
+      for (const text of misses) {
+        expect({ text, matched: matchedSkillPointerNames(text) }).toEqual({ text, matched: [] })
       }
     })
 
@@ -179,6 +205,20 @@ describe("omo-senpi skill-pointers component", () => {
 
       // then
       expectPointerInjections(pi, result, [{ customType: ULW_PLAN_CUSTOM_TYPE, skillName: "ulw-plan" }])
+    })
+
+    it("#when ulw plan engineering is mentioned #then only the engineering pointer is injected", async () => {
+      // given
+      const pi = new FakeExtensionAPI()
+      await registerSkillPointers(pi)
+
+      // when
+      const result = await dispatchInput(pi, "go ulw plan engineering the settlement rewrite")
+
+      // then
+      expectPointerInjections(pi, result, [
+        { customType: ULW_PLAN_ENGINEERING_CUSTOM_TYPE, skillName: "ulw-plan-engineering" },
+      ])
     })
 
     it("#when research is mentioned #then the research pointer and its browsing companion are injected", async () => {
