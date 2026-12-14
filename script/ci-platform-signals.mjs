@@ -61,7 +61,6 @@ export const toolConfigPath =
 // Hand-written code and the data a test reads as bytes below a directory: decided by their content.
 export const codeFile = /\.(?:[cm]?[jt]sx?)$/
 export const dataFile = /^[^/]+\/.+\.(?:json|jsonc|ya?ml|txt|csv|snap|svg|png|jpe?g|gif|webp|ico|css|html|toml)$/i
-export const testFile = /[._](?:test|spec)\.(?:[jt]sx?|[cm][jt]s)$/i
 
 export const MAC_TOKENS =
   /\bdarwin\b|\bmacos\b|["'`]linux["'`]|launchd|launchctl|LaunchAgents|keychain|\/private\/(?:var|tmp)|\/proc\/|os\.type\(\)|\bsw_vers\b|\bditto\b|codesign|notariz|\bxattr\b|\.dylib\b|mach-?o\b|\bplutil\b|fsevents?|case-?insensitiv|\bkqueue\b|\bpbcopy\b|\bosascript\b/i

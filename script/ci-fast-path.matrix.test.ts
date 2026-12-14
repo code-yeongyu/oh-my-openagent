@@ -189,12 +189,13 @@ const platformClasses = [
   {
     name: "RPC child-process runner",
     inside: "packages/senpi-task/src/runners/rpc/spawn.ts",
-    nearMiss: "packages/senpi-task/src/runners/child-ancestry.ts",
+    // Not a tracked file: a real neighbour would be judged by what its imports reach (#16738 review).
+    nearMiss: "packages/senpi-task/src/runners/child-ancestry-labels.ts",
   },
   {
     name: "memory worker supervisor",
     inside: "packages/omo-senpi/src/components/memory/worker/spawn-supervisor.ts",
-    nearMiss: "packages/omo-senpi/src/components/memory/commands/doctor-checks.ts",
+    nearMiss: "packages/omo-senpi/src/components/memory/commands/doctor-labels.ts",
   },
 ] as const
 
@@ -246,10 +247,14 @@ describe("ci-mode platform-sensitive pull requests", () => {
     expect(mode.fullMatrix).toBe(fullMatrix)
   })
 
-  test("#given a test file #then its spawn is not probed", () => {
+  // #16738 review: a test that spawns behaves per OS like the code it drives.
+  test("#given a test file that spawns #then both OS legs run", () => {
     const path = "packages/utils/src/new-module.test.ts"
     const readChangedFile = () => 'import { spawn } from "node:child_process"\n'
-    expect(classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile }).fullMatrix).toBe(false)
+    expect(classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile })).toMatchObject({
+      macosMatrix: true,
+      windowsMatrix: true,
+    })
   })
 
   // A bundle changed without its mapped source, and a deleted file with no diff to read, fail open (#16737).

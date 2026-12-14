@@ -110,7 +110,13 @@ describe("R4: bundles follow their mapped sources", () => {
     ["packages/omo-native/bin/lib/service-auth.generated.js", "packages/omo-native/launcher-commands.ts"],
     ["packages/omo-native/bin/lib/brand-logo.generated.js", "script/build-brand-logo.ts"],
   ])("#given %s changed with its source %s #then the bundle selects no OS by itself", (bundle, source) => {
-    expect(legs([bundle, source], { [source]: "export const a = 1\n" })).toEqual(linuxOnly)
+    // The source itself may still need an OS through what it imports; no reason may name the bundle.
+    const { reasons } = platformsOfChange(
+      [bundle, source],
+      (path) => (path === source ? "export const a = 1\n" : undefined),
+      () => undefined,
+    )
+    expect(Object.values(reasons).filter((reason) => reason.startsWith(bundle))).toEqual([])
   })
 
   test.each([
@@ -196,6 +202,19 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
     "crates/senpi-desktop-engine/src/main.rs",
   ])("#given the platform path %s #then both OS legs run", (platformPath) => {
     expect(legs([platformPath])).toEqual(every)
+  })
+})
+
+describe("#16738 review: test files are probed like code", () => {
+  test.each([
+    { name: "spawns a process", content: 'test("x", () => { Bun.spawn(["git", "status"]) })\n' },
+    {
+      name: "renames a file",
+      content: 'import { renameSync } from "node:fs"\ntest("x", () => renameSync("a", "b"))\n',
+    },
+  ])("#given a changed test file that $name #then both OS legs run", ({ content }) => {
+    const path = "packages/utils/src/feature/run.test.ts"
+    expect(legs([path], { [path]: content })).toEqual(every)
   })
 })
 
