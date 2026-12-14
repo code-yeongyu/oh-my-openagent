@@ -1,5 +1,4 @@
 /// <reference types="bun-types" />
-import { afterEach } from "bun:test"
 import { type ChildProcess, spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -91,7 +90,11 @@ const infrastructureEntries = new Set<string>([OWNER_PID_FILE, "oh-my-opencode.l
 // A directory that lives for the whole process (a module-level fixture shared by every test file the
 // process runs) has no test or file to own its removal; it goes here and leaves with the root.
 const leakHistory = createTempLeakHistory(runRoot)
-afterEach(() => leakHistory.observe(relative(process.cwd(), Bun.main).replaceAll("\\", "/")))
+
+/** Records which test file was running as run-root entries appear, go and come back; the preload calls it after each test. */
+export function observeTestTempEntries(): void {
+  leakHistory.observe(relative(process.cwd(), Bun.main).replaceAll("\\", "/"))
+}
 
 const processScopedDir = mkdtempSync(join(runRoot, "omo-test-process-"))
 infrastructureEntries.add(basename(processScopedDir))
