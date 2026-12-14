@@ -158,7 +158,7 @@ jobs:
     needs: [host, session]
     # No facts exist when the label gate skipped both Windows legs.
     if: always() && needs.host.result != 'skipped'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
