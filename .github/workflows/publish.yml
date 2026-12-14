@@ -1269,6 +1269,20 @@ jobs:
           echo "release_branch=${RELEASE_BRANCH}" >> "$GITHUB_OUTPUT"
           echo "Release state generated on ${RELEASE_BRANCH}; handing off to prepare-release-state."
 
+      # The release body is the stamp's CHANGELOG section. Check it on the tree that is bundled and pushed, before any key
+      # job runs. verify-release-notes checks the pushed source again; a dry run pushes nothing, so this is its only check.
+      - name: Verify the release notes exist on the stamp
+        id: stamp_notes
+        if: steps.prepare.outputs.needs_push == 'true'
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          STAMP_SHA: ${{ steps.prepare.outputs.stamp_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$STAMP_SHA" ] || { echo "::error::HEAD is not the generated stamp ${STAMP_SHA}."; exit 1; }
+          bun run script/print-release-notes.ts "$VERSION" > /dev/null
+          echo "Stamp ${STAMP_SHA} carries the release notes for ${VERSION}."
+
       - name: Verify pinned stamp before pushing
         if: steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''
         run: |
@@ -2322,10 +2336,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: [release-metadata, prepare-release-state]
-    # A LazyCodex-only release creates no omo GitHub release, so it has no CHANGELOG section to verify.
+    # A LazyCodex-only release creates no omo GitHub release, so it has no CHANGELOG section to verify. A dry run pushes
+    # no stamp, so it has no release_sha to check out (the checkout would fall back to the dispatch commit, which never
+    # carries the new section); generate-release-state already checked the notes on the stamp it bundled. A real run
+    # always checks, so an empty release_sha there still fails closed.
     if: >-
       always() &&
       inputs.lazycodex_only != true &&
+      (inputs.dry_run != true || needs.prepare-release-state.outputs.release_sha != '') &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success'
     steps:
