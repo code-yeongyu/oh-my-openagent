@@ -476,7 +476,6 @@ test("#given a never-resolving reflection reconcile #when two turns settle #then
 }, 15_000)
 
 test("#given the session's reflection reconcile never settles #when the session shuts down #then the drain waits on that retired pass in its own reconcile-settle step (#12355)", async () => {
-  useTestTimeout(15_000)
   // given: a pass started by the turn end that never finishes, so the drain's budget names the step that waits on it.
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-shutdown-reconcile-")))
   roots.push(root)
@@ -541,7 +540,7 @@ test("#given the session's reflection reconcile never settles #when the session 
     .filter((log) => log.message === "memory shutdown drain hit its budget")
     .map((log) => (log.details as { step?: string } | undefined)?.step)
   expect(budgetSteps[0]).toBe("reconcile-settle")
-}, 15_000)
+})
 
 describe("memory wiring reflection completion delivery", () => {
   describe("#given a pending completion and a bound session with a real UI callback", () => {
