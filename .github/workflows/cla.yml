@@ -24,6 +24,7 @@ jobs:
         (github.event.comment.body == 'recheck' ||
           github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       # Trusted helper from this workflow's own commit (the default branch); never PR code.
       - name: Check out trusted CLA helper
