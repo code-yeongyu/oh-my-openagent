@@ -12,6 +12,7 @@ on:
 jobs:
   merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # workflow_dispatch is already restricted to users with write access;
     # this guard additionally pins it to the repository owner.
     if: github.actor == 'code-yeongyu'

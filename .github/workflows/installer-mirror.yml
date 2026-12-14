@@ -18,6 +18,12 @@ on:
       dry_run:
         type: boolean
         default: false
+    # Passed by name from publish.yml: a called job does not read its environment's secrets (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID:
+        required: true
+      R2_RELEASES_SECRET_ACCESS_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
