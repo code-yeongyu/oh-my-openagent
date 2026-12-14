@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   stats:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     if: github.repository == 'code-yeongyu/oh-my-openagent'
     steps:
       - uses: actions/checkout@v7

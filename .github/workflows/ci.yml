@@ -28,6 +28,12 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # actions/cache gives up on a stalled cache segment after this many minutes and the job continues without the cache.
+  # The default (10) outlasts the 3-4 minute budgets of typecheck and build: a release-ci build on InstaBox timed out
+  # in a stalled restore (run 49234943935) while every other restore that day took 0-41 s (#16412).
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+
 jobs:
   # Job timeouts are about twice each job's measured p95 (25 green PR runs + 12 green dev pushes, 2026-11-22),
   # with a 3-minute floor for setup noise, so a regression fails loudly instead of creeping (#14573).
@@ -35,7 +41,7 @@ jobs:
   # when the rest of CI takes a docs/web/release fast path.
   lint-ratchet:
     name: Lint ratchet
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +78,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     permissions:
       contents: read
@@ -89,11 +95,14 @@ jobs:
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
-      # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
-      # request, fork or push reaches InstaBox (#15898), and PR CI can no longer starve a release. Windows stays hosted.
-      linux_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && '"instabox-large"' || '"ubuntu-26.04"' }}
-      macos_runner: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
+      # Runners (#16412): dedicated InstaBox runners for every trusted event of this repository (a push, a dispatch such as
+      # a release's own CI run on release-ci/<sha>-<run>-<attempt> (#16569), dev's platform run, and a pull request whose
+      # head branch lives in this repository). A fork pull request, and a fork's own runs, stay GitHub-hosted, so fork code
+      # never reaches a dedicated runner; the InstaBox dispatcher refuses a fork head too (#15580). Windows stays hosted.
+      # ci-mode, lint-ratchet and the status jobs inline the same predicate (a job cannot read its own outputs);
+      # script/ci-runner-placement.test.ts holds every copy to it.
+      linux_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '"instabox-large"' || '"ubuntu-26.04"' }}
+      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -176,7 +185,7 @@ jobs:
 
   # Block PRs targeting master branch (comment + auto-close, then fail the check)
   block-master-pr:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     if: github.event_name == 'pull_request'
     permissions:
       pull-requests: write
@@ -404,7 +413,7 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -586,7 +595,7 @@ jobs:
     name: test
     needs: [ci-mode, test-linux]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -877,7 +886,7 @@ jobs:
     name: test
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -902,7 +911,7 @@ jobs:
     name: test
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -927,7 +936,7 @@ jobs:
     name: codex-compatibility
     needs: [ci-mode, macos-combined-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -952,7 +961,7 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, macos-combined-3]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         os: [macos-latest]
@@ -1129,7 +1138,7 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         include:
@@ -1492,7 +1501,7 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-tests-windows]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         os: [windows-latest]
@@ -1716,7 +1725,7 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -1754,7 +1763,7 @@ jobs:
   save-shard-timings:
     needs: [test-linux, senpi-tests-linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -1790,7 +1799,7 @@ jobs:
   lazycodex-published-smoke:
     needs: [ci-mode]
     if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 3
     continue-on-error: true
     steps:
