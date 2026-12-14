@@ -13,25 +13,27 @@ interface MemoryRpcJournalState {
   readonly reflectedSteps: number
 }
 
+/** The session's transcript journal directory. */
+export function memoryRpcJournalDir(context: MemoryIdentityContext, sessionId: string): string {
+  return join(context.identityPaths.transcripts, sessionId)
+}
+
 export async function readMemoryRpcJournalState(
   context: MemoryIdentityContext,
   sessionId: string,
   observedSteps?: ReadonlySet<string>,
+  journal: TranscriptJournal = new TranscriptJournal({ journalDir: memoryRpcJournalDir(context, sessionId) }),
 ): Promise<MemoryRpcJournalState> {
   const state = await readDurableJournalState(context, sessionId)
   if (observedSteps === undefined || observedSteps.size === 0) return state
   // The transcript is append-only and state.json is atomically replaced. Observation never
   // takes state.lock or waits for reflection. Union source ids so resume/branch replay cannot
   // double count a step, including when journal reconciliation is still pending.
-  const entries = await new TranscriptJournal({
-    journalDir: join(context.identityPaths.transcripts, sessionId),
+  const entries = await journal.readEntriesSnapshot().catch((error: unknown) => {
+    // An unreadable transcript must not drop the required update; state.json remains usable.
+    if (error instanceof Error && "code" in error && typeof error.code === "string") return undefined
+    throw error
   })
-    .readEntriesSnapshot()
-    .catch((error: unknown) => {
-      // An unreadable transcript must not drop the required update; state.json remains usable.
-      if (error instanceof Error && "code" in error && typeof error.code === "string") return undefined
-      throw error
-    })
   if (entries === undefined) return { ...state, transcriptReadFailed: true }
   const steps = new Set(observedSteps)
   for (const entry of entries) {

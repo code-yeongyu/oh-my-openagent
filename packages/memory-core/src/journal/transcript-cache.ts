@@ -21,7 +21,8 @@ export function isTranscriptEntry(value: unknown): value is TranscriptEntry {
   )
 }
 
-function parseTranscriptRows(raw: string): TranscriptEntry[] {
+function parseTranscriptRows(raw: string, tolerant: boolean): TranscriptEntry[] {
+  if (tolerant) return parseTolerantRows(raw)
   return raw
     .split("\n")
     .filter((line) => line.trim().length > 0)
@@ -32,16 +33,42 @@ function parseTranscriptRows(raw: string): TranscriptEntry[] {
     })
 }
 
+/** Snapshot rows: a line that does not parse (a torn append) or is not a transcript row is skipped. */
+function parseTolerantRows(raw: string): TranscriptEntry[] {
+  const entries: TranscriptEntry[] = []
+  for (const line of raw.split("\n")) {
+    if (line.trim().length === 0) continue
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(line)
+    } catch (error) {
+      if (error instanceof SyntaxError) continue
+      throw error
+    }
+    if (isTranscriptEntry(parsed)) entries.push(parsed)
+  }
+  return entries
+}
+
+const NEWLINE = 0x0a
+
 /**
  * The parsed rows of one transcript.jsonl, kept so steady-state settles (the mass-wake hot path,
  * omo#14351) pay no read. Every row of the session is held, so the owner decides how long a cache
  * stays resident and drops it with `release()` (code-yeongyu/senpi#8168); the next read reloads
  * from disk.
+ *
+ * A `tolerant` cache serves lock-free snapshot reads that can race a concurrent append: it skips rows
+ * that do not parse and keeps its offset at the last complete line, so a torn trailing line is read
+ * again, whole, on the next call instead of being cached half-written (#11950).
  */
 export class TranscriptTailCache {
   private tail?: { readonly byteOffset: number; readonly mtimeMs: number; readonly entries: TranscriptEntry[] }
 
-  constructor(private readonly transcriptPath: string) {}
+  constructor(
+    private readonly transcriptPath: string,
+    private readonly options: { readonly tolerant?: boolean } = {},
+  ) {}
 
   release(): void {
     this.tail = undefined
@@ -70,34 +97,53 @@ export class TranscriptTailCache {
     const cached = this.tail
     if (cached !== undefined && size === cached.byteOffset && mtimeMs === cached.mtimeMs) return cached.entries
     if (cached !== undefined && size > cached.byteOffset) {
-      const tail = await this.readAppended(size, cached.byteOffset)
-      if (tail !== undefined) {
-        const entries = [...cached.entries, ...tail]
-        this.tail = { byteOffset: size, mtimeMs, entries }
-        return entries
+      const appended = await this.readAppended(size, cached.byteOffset)
+      if (appended !== undefined) {
+        try {
+          return this.extend(cached.entries, cached.byteOffset, appended, mtimeMs)
+        } catch {
+          // An appended tail that does not parse falls back to the full load below.
+        }
       }
     }
-    let raw: string
+    let raw: Buffer
     try {
-      raw = await readFile(this.transcriptPath, "utf8")
+      raw = await readFile(this.transcriptPath)
     } catch (error) {
       if (fsErrorCode(error) !== "ENOENT") throw error
       this.tail = undefined
       return []
     }
-    const entries = parseTranscriptRows(raw)
-    this.tail = { byteOffset: size, mtimeMs, entries }
-    return entries
+    return this.extend([], 0, raw, mtimeMs)
   }
 
-  private async readAppended(size: number, byteOffset: number): Promise<readonly TranscriptEntry[] | undefined> {
+  /**
+   * Caches the rows of `bytes` (read at `byteOffset`) after `entries`. A strict cache takes every
+   * byte; a tolerant one caches only through the last newline and returns any trailing partial line
+   * parsed on its own, without moving the offset past it.
+   */
+  private extend(
+    entries: readonly TranscriptEntry[],
+    byteOffset: number,
+    bytes: Buffer,
+    mtimeMs: number,
+  ): TranscriptEntry[] {
+    const tolerant = this.options.tolerant === true
+    const complete = tolerant ? bytes.lastIndexOf(NEWLINE) + 1 : bytes.length
+    const cached = [...entries, ...parseTranscriptRows(bytes.subarray(0, complete).toString("utf8"), tolerant)]
+    this.tail = { byteOffset: byteOffset + complete, mtimeMs, entries: cached }
+    if (complete === bytes.length) return cached
+    return [...cached, ...parseTranscriptRows(bytes.subarray(complete).toString("utf8"), tolerant)]
+  }
+
+  private async readAppended(size: number, byteOffset: number): Promise<Buffer | undefined> {
     let handle: FileHandle | undefined
     try {
       handle = await open(this.transcriptPath, "r")
       const length = size - byteOffset
       const buffer = Buffer.alloc(length)
       const { bytesRead } = await handle.read(buffer, 0, length, byteOffset)
-      return parseTranscriptRows(buffer.subarray(0, bytesRead).toString("utf8"))
+      return buffer.subarray(0, bytesRead)
     } catch {
       return undefined
     } finally {

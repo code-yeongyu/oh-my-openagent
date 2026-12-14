@@ -1,7 +1,12 @@
 import { readFile, readdir } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
-import { GitMemoryRepo, createNodeGitExec, type GitTreeSizedEntry } from "@oh-my-opencode/memory-core"
+import {
+  GitMemoryRepo,
+  createNodeGitExec,
+  type GitTreeSizedEntry,
+  type TranscriptJournal,
+} from "@oh-my-opencode/memory-core"
 
 import type { MemoryIdentityContext } from "./context"
 import type { MemoryRpcActiveRun, MemoryRpcGitRepo, MemoryRpcLastOutcome, MemoryRpcSnapshot } from "./memory-rpc-bridge"
@@ -22,6 +27,8 @@ export interface MemorySnapshotDeps {
   readonly treeStats: Map<string, MemoryTreeStats>
   readonly syncStatus?: SyncStatusReader
   readonly observedSteps?: ReadonlySet<string>
+  /** The binding's transcript store, reused across syncs so a read parses only appended rows. */
+  readonly journal?: TranscriptJournal
 }
 
 /**
@@ -36,7 +43,7 @@ export async function buildMemorySnapshot(
 ): Promise<MemoryRpcSnapshot> {
   const [repoState, journal, health, timeline, consolidation, sync] = await Promise.all([
     readMemoryRpcRepoState(deps.repo, deps.tokenEstimates, deps.treeStats),
-    readMemoryRpcJournalState(context, sessionId, deps.observedSteps),
+    readMemoryRpcJournalState(context, sessionId, deps.observedSteps, deps.journal),
     readMemoryRpcHealth(context),
     readMemoryRpcTimeline(deps.repo),
     readLastConsolidationAt(context),

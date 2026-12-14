@@ -16,7 +16,7 @@ import {
 import { projectTranscriptEntries, type TranscriptEntry, type TranscriptProjection } from "./entries"
 import { withLocalJournalLock, JournalLockTimeoutError, type JournalLock } from "./lock"
 import { syncJournalDirectory, syncJournalFile } from "./fsync"
-import { TranscriptTailCache, isTranscriptEntry } from "./transcript-cache"
+import { TranscriptTailCache } from "./transcript-cache"
 
 export { withLocalJournalLock, JournalLockTimeoutError, type JournalLock }
 
@@ -91,6 +91,7 @@ export class TranscriptJournal {
   private readonly lock: JournalLock
   private readonly snapshotMaxBytes: number
   private readonly transcript: TranscriptTailCache
+  private readonly snapshot: TranscriptTailCache
   /** state.json as last read or written by this store; a settle whose derived state equals it writes nothing. */
   private persistedStateJson?: string
 
@@ -102,11 +103,13 @@ export class TranscriptJournal {
     this.now = options.now ?? (() => new Date())
     this.lock = options.lock ?? withLocalJournalLock
     this.transcript = new TranscriptTailCache(this.transcriptPath)
+    this.snapshot = new TranscriptTailCache(this.transcriptPath, { tolerant: true })
   }
 
   /** Drops the in-memory rows; the journal on disk is untouched and the next read reloads it. */
   releaseCache(): void {
     this.transcript.release()
+    this.snapshot.release()
   }
 
   async reconcile(messages: readonly TranscriptProjection[], signal?: AbortSignal): Promise<AppendResult> {
@@ -190,29 +193,11 @@ export class TranscriptJournal {
    * Lock-free tolerant read for identity-wide scanners (dream selection): never touches
    * state.lock, never creates files, and skips rows that do not parse — a torn trailing line
    * from a concurrent append is expected under a snapshot read, not corruption. Correctness
-   * paths (reconcile, reflection cursors) keep using the locked readEntries().
+   * paths (reconcile, reflection cursors) keep using the locked readEntries(). A store that is
+   * read again parses only the rows appended since its previous snapshot (#11950).
    */
   async readEntriesSnapshot(): Promise<TranscriptEntry[]> {
-    let raw: string
-    try {
-      raw = await readFile(this.transcriptPath, "utf8")
-    } catch (error) {
-      if (errorCode(error) !== "ENOENT") throw error
-      return []
-    }
-    const entries: TranscriptEntry[] = []
-    for (const line of raw.split("\n")) {
-      if (line.trim().length === 0) continue
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(line)
-      } catch (error) {
-        if (error instanceof SyntaxError) continue
-        throw error
-      }
-      if (isTranscriptEntry(parsed)) entries.push(parsed)
-    }
-    return entries
+    return this.snapshot.read()
   }
 
   async backfillReflectionByteOffset(entries: readonly TranscriptEntry[]): Promise<ReflectionTranscriptState> {
