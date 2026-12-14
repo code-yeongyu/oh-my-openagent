@@ -115,9 +115,11 @@ export function createReceipts(
   // The store keeps the key as its digest over the scope (#16076); this instance's own maps key by the same hash, so
   // no caller key text is held here either.
   const keyOf = (scope: ReceiptScope) => storedKey(scope.principal, scope.operation, scope.idempotency_key)
-  // The input of each call this instance runs, for its record (references, never text) and a re-run read's settle.
+  // The input of each call this instance runs, for its record (references, never text).
   const inputs = new Map<string, unknown>()
-  const rerunning = new Set<string>()
+  // Each execution creates its own scope. Concurrent reads can repeat the same completed key;
+  // none owns a reservation, even if another call takes the key after expiry.
+  const rerunning = new WeakSet<ReceiptScope>()
   // The stored note of each uncertain call this instance retries: the retry's own answer reads it with its references
   // filled, and its receipt keeps it as stored (references, never the input).
   const firstNotes = new Map<string, string | null>()
@@ -171,7 +173,7 @@ export function createReceipts(
     if (!inspect || admission.kind === "replay" || admission.kind === "uncertain") slots.forget(key)
     if (admission.kind === "replay" && rerunsOnRepeat(scope.operation, admission.result) && !inspect) {
       // A keyed read records no content: a repeat with the same fingerprint runs the read again (#14951).
-      rerunning.add(key)
+      rerunning.add(scope)
       return { kind: "run", expires_at: admission.expires_at }
     }
     if (admission.kind === "replay") {
@@ -216,6 +218,7 @@ export function createReceipts(
 
   /** The call ran and answered `result`; a call that may have acted without an answer stays uncertain under its note. */
   async function settle(scope: ReceiptScope, result: ThreadToolAnswer, retrying: Retrying): Promise<void> {
+    if (rerunning.delete(scope)) return
     // A call that may have acted (its reply was lost) has no answer yet: its receipt stays uncertain, so a retry under the
     // key runs it again, which finds what it did or answers uncertain again (#14060). The note keeps the first uncertain
     // answer's cause (#14569); a retry that fails in any way has not settled what the first run did, so its receipt stays
@@ -228,7 +231,6 @@ export function createReceipts(
           encodeNote(result.error, inputs.get(keyOf(scope))))
         : undefined
     firstNotes.delete(keyOf(scope))
-    if (rerunning.delete(keyOf(scope))) return
     const record = encodeResult(scope.operation, result, inputs.get(keyOf(scope)))
     inputs.delete(keyOf(scope))
     // #14323: nothing was sent or changed, so the refusal is no outcome of the key; a receipt the store does not drop (one
@@ -253,10 +255,10 @@ export function createReceipts(
 
   /** The call threw after it was admitted: it may have acted, so its receipt records the failure as uncertain. */
   async function fail(scope: ReceiptScope, error: unknown): Promise<void> {
+    if (rerunning.delete(scope)) return
     const note = failureNote(error)
     inputs.delete(keyOf(scope))
     firstNotes.delete(keyOf(scope))
-    if (rerunning.delete(keyOf(scope))) return
     await store
       .toolReceiptSettle({ ...scope, now: now(), error_note: note })
       .catch(unrecorded(scope, `the call failed (${note})`))
@@ -269,6 +271,7 @@ export function createReceipts(
    * uncertain. A reserved recovery that ran nothing hands the receipt back as it was: uncertain under its first cause.
    */
   async function abandon(scope: ReceiptScope, retrying: { readonly error_note: string | null } | undefined) {
+    if (rerunning.delete(scope)) return
     const key = keyOf(scope)
     const first = firstNotes.get(key)
     inputs.delete(key)
