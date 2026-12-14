@@ -199,6 +199,16 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
   })
 })
 
+describe("#16738 review: test files are probed like code", () => {
+  test.each([
+    { name: "spawns a process", content: 'test("x", () => { Bun.spawn(["git", "status"]) })\n' },
+    { name: "renames a file", content: 'import { renameSync } from "node:fs"\ntest("x", () => renameSync("a", "b"))\n' },
+  ])("#given a changed test file that $name #then both OS legs run", ({ content }) => {
+    const path = "packages/utils/src/feature/run.test.ts"
+    expect(legs([path], { [path]: content })).toEqual(every)
+  })
+})
+
 describe("R2: data files are read for platform tokens", () => {
   test("#given a component's Codex hook manifest (a commandWindows PowerShell line) #then both OS legs run", () => {
     const path = "packages/omo-codex/plugin/components/bootstrap/hooks/hooks.json"

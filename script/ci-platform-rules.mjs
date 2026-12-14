@@ -7,6 +7,7 @@ import { readFileSync, statSync } from "node:fs"
 import { dirname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
 import { bundleVerdict } from "./ci-platform-bundles.mjs"
+import { buildImportGraph, reachedSignals } from "./ci-platform-reach.mjs"
 import {
   branchesOnWin32Only,
   codeFile,
@@ -19,7 +20,6 @@ import {
   OS_PATHS,
   PLATFORM_BRANCH,
   SPAWN,
-  testFile,
   toolConfigPath,
   WIN_TOKENS,
 } from "./ci-platform-signals.mjs"
@@ -61,6 +61,12 @@ function testPreloadClosure() {
 
 const both = (reason) => ({ macos: reason, windows: reason })
 
+let importGraph
+function reachThroughImports(path) {
+  importGraph ??= buildImportGraph(repoRoot)
+  return importGraph.forward.has(path) ? reachedSignals(importGraph, path) : {}
+}
+
 /** The reason each OS leg is needed for one changed path; an absent key means the path does not need that leg. */
 function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   if (GLOBAL_PATHS.some((pattern) => pattern.test(path))) return both("global input")
@@ -88,7 +94,7 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   }
   if (MAC_TOKENS.test(content)) result.macos = "macOS-specific token"
   if (WIN_TOKENS.test(content)) result.windows = "Windows-specific token"
-  if (testFile.test(path)) return result
+  // Test files included: a test that spawns or renames behaves per OS like the code it tests.
   if (SPAWN.test(content) || hasDivergentFs(content))
     return { ...both("spawns a process or calls a divergent fs op"), ...result }
   const branch = hunks ?? content
@@ -96,6 +102,8 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
     result.windows ??= "platform branch"
     if (!branchesOnWin32Only(branch)) result.macos ??= "platform branch"
   }
+  // A neutral edit still runs an OS whose behaviour it can change through what it loads or what loads it.
+  if (!(result.macos && result.windows)) return { ...reachThroughImports(path), ...result }
   return result
 }
 
