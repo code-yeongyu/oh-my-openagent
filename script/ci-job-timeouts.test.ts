@@ -6,9 +6,8 @@
 //
 // 1. every job that runs steps declares `timeout-minutes` (measured p95 plus a margin, written next to the job);
 // 2. every workflow that installs dependencies sets the stall limits at workflow level, so git and npm give up on a
-//    stalled transfer within a minute and their own retries run.
-//
-// RELEASE_PENDING is the shrink-only list of release workflows still to be bounded (the release tail PR empties it).
+//    stalled transfer within a minute and their own retries run. npm's fetch timeout bounds a whole request, so the
+//    workflows that run `npm publish` (NPM_PUBLISH) keep npm's default and set the git limits only.
 
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
@@ -18,24 +17,17 @@ type Json = Record<string, unknown>
 const DIR = new URL("../.github/workflows/", import.meta.url)
 const MAX_MINUTES = 360
 
-const STALL_ENV: Readonly<Record<string, string>> = {
+const GIT_STALL_ENV: Readonly<Record<string, string>> = {
   GIT_HTTP_LOW_SPEED_LIMIT: "1000",
   GIT_HTTP_LOW_SPEED_TIME: "60",
+}
+const NPM_STALL_ENV: Readonly<Record<string, string>> = {
   npm_config_fetch_timeout: "60000",
   npm_config_fetch_retries: "3",
 }
 
 const INSTALLS = /\b(?:bun|npm|pnpm|yarn)\s+(?:install|ci)\b|\bgit\s+submodule\b/
-
-type Gap = "timeouts" | "stall-env"
-const RELEASE_TAIL = "release tail (#16412): bounded with its dry-run proof"
-const RELEASE_PENDING: Readonly<Record<string, { gaps: Gap[]; reason: string }>> = {
-  "desktop-engine.yml": { gaps: ["stall-env"], reason: RELEASE_TAIL },
-  "engine-trust-helper.yml": { gaps: ["stall-env"], reason: RELEASE_TAIL },
-  "publish-platform.yml": { gaps: ["timeouts", "stall-env"], reason: RELEASE_TAIL },
-  "publish.yml": { gaps: ["timeouts", "stall-env"], reason: RELEASE_TAIL },
-  "release-announce.yml": { gaps: ["stall-env"], reason: RELEASE_TAIL },
-}
+const NPM_PUBLISH = /\bnpm\s+publish\b(?![^\n]*--dry-run)|release-npm-publish\.sh/
 
 function isRecord(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -71,56 +63,44 @@ function unboundedJobs(file: string, parsed: Json): string[] {
 function missingStallEnv(text: string, parsed: Json): string[] {
   if (!INSTALLS.test(text)) return []
   const env = isRecord(parsed["env"]) ? parsed["env"] : {}
-  return Object.entries(STALL_ENV)
+  const required = NPM_PUBLISH.test(text) ? GIT_STALL_ENV : { ...GIT_STALL_ENV, ...NPM_STALL_ENV }
+  const wrong = Object.entries(required)
     .filter(([key, value]) => String(env[key] ?? "") !== value)
     .map(([key]) => key)
+  // A publishing workflow must not cut an upload at the 60 s whole-request timeout.
+  if (NPM_PUBLISH.test(text)) wrong.push(...Object.keys(NPM_STALL_ENV).filter((key) => env[key] !== undefined))
+  return wrong
 }
 
 const all = workflows()
-const pending = (file: string, gap: Gap) => RELEASE_PENDING[file]?.gaps.includes(gap) === true
 
 describe("hung-job bounds (#16412)", () => {
   test("#then every job that runs steps declares timeout-minutes", () => {
-    const offenders = [...all]
-      .filter(([file]) => !pending(file, "timeouts"))
-      .flatMap(([file, { parsed }]) => unboundedJobs(file, parsed))
-    expect(offenders).toEqual([])
+    expect([...all].flatMap(([file, { parsed }]) => unboundedJobs(file, parsed))).toEqual([])
   })
 
-  test("#then every workflow that installs dependencies sets the git and npm stall limits", () => {
+  test("#then every workflow that installs dependencies sets the stall limits (git only where it publishes to npm)", () => {
     const offenders = [...all]
-      .filter(([file]) => !pending(file, "stall-env"))
       .map(([file, { text, parsed }]) => [file, missingStallEnv(text, parsed)] as const)
       .filter(([, missing]) => missing.length > 0)
       .map(([file, missing]) => `${file}: ${missing.join(", ")}`)
     expect(offenders).toEqual([])
   })
 
-  test("#then every pending entry still names a gap that exists (the list only shrinks)", () => {
-    const stale: string[] = []
-    for (const [file, { gaps }] of Object.entries(RELEASE_PENDING)) {
-      const workflow = all.get(file)
-      if (workflow === undefined) {
-        stale.push(`${file}: no such workflow`)
-        continue
-      }
-      if (gaps.includes("timeouts") && unboundedJobs(file, workflow.parsed).length === 0)
-        stale.push(`${file}: timeouts`)
-      if (gaps.includes("stall-env") && missingStallEnv(workflow.text, workflow.parsed).length === 0)
-        stale.push(`${file}: stall-env`)
-    }
-    expect(stale).toEqual([])
-  })
-
   test("#then the checks catch the regressions they exist for", () => {
+    const full = { ...GIT_STALL_ENV, ...NPM_STALL_ENV }
     expect(unboundedJobs("x.yml", { jobs: { a: { "runs-on": "ubuntu-24.04", steps: [] } } })).toEqual(["x.yml/a"])
     expect(unboundedJobs("x.yml", { jobs: { a: { "timeout-minutes": 0, steps: [] } } })).toEqual(["x.yml/a"])
     expect(unboundedJobs("x.yml", { jobs: { a: { "timeout-minutes": 361, steps: [] } } })).toEqual(["x.yml/a"])
     expect(unboundedJobs("x.yml", { jobs: { a: { "timeout-minutes": 10 }, b: { uses: "./w.yml" } } })).toEqual([])
-    expect(missingStallEnv("run: bun install --frozen-lockfile", { env: {} })).toEqual(Object.keys(STALL_ENV))
-    expect(missingStallEnv("run: npm ci", { env: { ...STALL_ENV, GIT_HTTP_LOW_SPEED_TIME: "600" } })).toEqual([
+    expect(missingStallEnv("run: bun install --frozen-lockfile", { env: {} })).toEqual(Object.keys(full))
+    expect(missingStallEnv("run: npm ci", { env: { ...full, GIT_HTTP_LOW_SPEED_TIME: "600" } })).toEqual([
       "GIT_HTTP_LOW_SPEED_TIME",
     ])
     expect(missingStallEnv("run: echo hi", {})).toEqual([])
+    expect(missingStallEnv("run: bun install\nrun: npm publish x.tgz", { env: { ...GIT_STALL_ENV } })).toEqual([])
+    expect(missingStallEnv("run: bun install\nrun: npm publish x.tgz", { env: full })).toEqual(
+      Object.keys(NPM_STALL_ENV),
+    )
   })
 })

@@ -118,6 +118,13 @@ permissions:
   id-token: write
   actions: write
 
+env:
+  # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout (dev push run 49275308210, #16412). npm's fetch timeout stays at its default here: it bounds a whole
+  # request, and an npm publish upload of a platform package must not be cut at 60 s (script/ci-job-timeouts.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
   # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
   # release (#14818), so a later merge cannot fail it; pin-ci dispatches its own full CI run at the commit (#16412), since
@@ -282,6 +289,7 @@ jobs:
     if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.promote_version == '' }}
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9932.
     runs-on: ubuntu-24.04
+    timeout-minutes: 270
     outputs:
       exact_stamp_ci: ${{ steps.source_ci.outputs.exact_stamp_ci }}
       emergency_base_tag: ${{ steps.emergency.outputs.base_tag }}
@@ -834,6 +842,7 @@ jobs:
   preflight-trust:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9933.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [release-metadata]
     if: github.repository == 'code-yeongyu/oh-my-openagent'
     permissions:
@@ -904,6 +913,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.promote_version == ''
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9934.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
       dist_tag: ${{ steps.version.outputs.dist_tag }}
@@ -1516,6 +1526,7 @@ jobs:
   dispatch-provenance-safe-publish:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9936.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: [pin-ci, gate-reuse, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
       always() &&
@@ -1716,6 +1727,7 @@ jobs:
     # no package is published before the tag is right.
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9928.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [gate-reuse, preflight-trust, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
       always() &&
@@ -1787,6 +1799,7 @@ jobs:
   publish-main:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9937.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     # post-publish-verify runs the published-package probes in a job that cannot block the release, so the
     # lazycodex publish decision has to cross the job boundary as an output.
     outputs:
@@ -2206,6 +2219,7 @@ jobs:
   verify-release-notes:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9938.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [release-metadata, prepare-release-state]
     # A LazyCodex-only release creates no omo GitHub release, so it has no CHANGELOG section to verify.
     if: >-
@@ -2272,6 +2286,7 @@ jobs:
   release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
     outputs:
       created: ${{ steps.github-release.outputs.created }}
