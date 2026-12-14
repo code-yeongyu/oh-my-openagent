@@ -148,7 +148,7 @@ function run(
 }
 
 function runPrepareSelection(fixture: Fixture, version: string, pin: string) {
-  const body = stepRun("prepare-release-state", "prepare")
+  const body = stepRun("generate-release-state", "prepare")
   const cut = body.indexOf("CURRENT_VERSION=")
   if (cut < 0) throw new Error("prepare no longer stamps manifests")
   return run(fixture, body.slice(0, cut), {
@@ -334,6 +334,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release source on a moving dev
 
     const pushed = run(fixture, stepRun("prepare-release-state", "release_branch"), {
       GH_TOKEN: "test-token",
+      STAMP_SHA: stamped,
       BRANCH: "release/v9.9.9",
     })
 
@@ -348,10 +349,11 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release source on a moving dev
   test("#given release/v<version> already holds another commit #when a stamp is published #then it refuses", () => {
     const fixture = createFixture()
     git(fixture, fixture.seed, ["push", "-q", "origin", `${fixture.pin}:refs/heads/release/v9.9.9`])
-    stamp(fixture, fixture.pin, "9.9.9")
+    const stamped = stamp(fixture, fixture.pin, "9.9.9")
 
     const pushed = run(fixture, stepRun("prepare-release-state", "release_branch"), {
       GH_TOKEN: "test-token",
+      STAMP_SHA: stamped,
       BRANCH: "release/v9.9.9",
     })
 
@@ -450,7 +452,7 @@ esac
   // #14818 requires the prepared source on dev and would refuse the stamp after the branch and tag exist, so the parent
   // runs that helper first. The fixture is the helper as it shipped at bbeb979cf0, verbatim.
   function runChildAdmission(fixture: Fixture, pin: string, stamped: string) {
-    return run(fixture, stepRun("prepare-release-state", "child_admission"), {
+    return run(fixture, stepRun("generate-release-state", "child_admission"), {
       PIN: pin,
       STAMP: stamped,
       LAZYCODEX_ONLY: "false",
@@ -495,7 +497,7 @@ esac
   // before #16640 ships a helper that refuses every LazyCodex-only call, so the parent must run it before any tag exists.
   // The fixture is the helper as it shipped at e499403bd5, verbatim.
   function runLazycodexChildAdmission(fixture: Fixture, pin: string) {
-    return run(fixture, stepRun("prepare-release-state", "child_admission"), {
+    return run(fixture, stepRun("generate-release-state", "child_admission"), {
       PIN: pin,
       STAMP: pin,
       LAZYCODEX_ONLY: "true",
@@ -503,7 +505,7 @@ esac
   }
 
   test("#then the child admission check also runs for a LazyCodex-only release, which prepares no stamp to push", () => {
-    const check = job("prepare-release-state").steps.find((step) => step.id === "child_admission")
+    const check = job("generate-release-state").steps.find((step) => step.id === "child_admission")
     expect(check?.if ?? "").toContain("inputs.lazycodex_only == true")
   })
 
@@ -527,10 +529,11 @@ esac
   })
 
   test("#then the child admission check runs before the release branch is written, on dry runs too", () => {
-    const steps = job("prepare-release-state").steps.map((step) => step.id)
-    expect(steps.indexOf("child_admission")).toBeGreaterThanOrEqual(0)
-    expect(steps.indexOf("child_admission")).toBeLessThan(steps.indexOf("release_branch"))
-    const check = job("prepare-release-state").steps.find((step) => step.id === "child_admission")
+    // Admission runs in the keyless generation job; prepare-release-state, which writes the branch, needs it (#16569).
+    expect(job("generate-release-state").steps.map((step) => step.id)).toContain("child_admission")
+    expect(needsOf("prepare-release-state")).toContain("generate-release-state")
+    expect(job("prepare-release-state").steps.map((step) => step.id)).toContain("release_branch")
+    const check = job("generate-release-state").steps.find((step) => step.id === "child_admission")
     expect(check?.if ?? "").not.toContain("dry_run")
   })
 
@@ -623,7 +626,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pins LazyCodex-only releases t
   test("#given dev moved past the pin #when a LazyCodex-only release is prepared #then it releases the pin, not dev's head", () => {
     const fixture = createFixture()
     moveDev(fixture)
-    const body = stepRun("prepare-release-state", "prepare")
+    const body = stepRun("generate-release-state", "prepare")
     const cut = body.indexOf("CURRENT_VERSION=")
     const prepared = run(fixture, `curl() { printf '404'; }\n${body.slice(0, cut)}`, {
       VERSION: "9.9.9",
