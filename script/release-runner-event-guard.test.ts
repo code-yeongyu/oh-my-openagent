@@ -84,10 +84,12 @@ describe("dedicated release runners (#16569)", () => {
 
   test("#then only the release build and production Cloudflare jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
-      "cutover-target-deploy.yml/deploy",
-      "get-worker-deploy.yml/deploy",
+      "get-worker-deploy.yml/build",
+      "get-worker-deploy.yml/smoke",
       "publish-platform.yml/build",
-      "web-deploy.yml/deploy",
+      "refresh-model-capabilities.yml/refresh",
+      "web-deploy.yml/build",
+      "web-deploy.yml/verify",
     ])
   })
 
@@ -96,6 +98,8 @@ describe("dedicated release runners (#16569)", () => {
       const on = triggers(workflows.find((entry) => entry.name === file)?.workflow.on)
       for (const [event, filter] of Object.entries(on)) {
         if (event === "workflow_call" && REUSABLE.includes(file)) continue
+        // A schedule runs only the default branch's file, never a pull request's (#16412).
+        if (event === "schedule" && file === "refresh-model-capabilities.yml") continue
         if (event === "push" && ["get-worker-deploy.yml", "web-deploy.yml"].includes(file)) {
           const branches = z
             .object({ branches: z.array(z.string()), tags: z.never().optional() })

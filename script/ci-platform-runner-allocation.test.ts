@@ -339,12 +339,15 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
 describe("#given production Cloudflare Workers and R2 deploys", () => {
   const repositoryGuard = `github.repository == '${REPOSITORY}'`
+  // #16412: a Worker is built on InstaBox without the key; only the deploy, from the build's archive by sha256, holds it,
+  // on a hosted job. `inputs.dry_run` proves that path without the token and must keep the keyed job from running.
   const worker = {
     environment: "omo-production",
-    guard: repositoryGuard,
-    command: /^\s*bunx (wrangler|opennextjs-cloudflare) deploy\b/m,
+    guard: `${repositoryGuard} && inputs.dry_run != true`,
+    command: /^\s*bash \.github\/scripts\/cloudflare-worker-bundle\.sh deploy\b/m,
     credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN }}` },
     count: 1,
+    hosted: true,
   }
   // The R2 release-bucket key is a deploy credential: those jobs run on a literal hosted Ubuntu label (#16569).
   const channel = {
@@ -359,18 +362,12 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     count: 1,
   }
   const deployJobs = [
-    ["web-deploy.yml", "deploy", { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master'` }],
-    ["get-worker-deploy.yml", "deploy", worker],
     [
-      "cutover-target-deploy.yml",
+      "web-deploy.yml",
       "deploy",
-      {
-        ...worker,
-        environment: "cutover-target",
-        credentials: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CF_DEST_API_TOKEN }}` },
-        count: 2,
-      },
+      { ...worker, guard: `${repositoryGuard} && github.ref != 'refs/heads/master' && inputs.dry_run != true` },
     ],
+    ["get-worker-deploy.yml", "deploy", worker],
     [
       "installer-mirror.yml",
       "mirror",
@@ -397,6 +394,16 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const label = definition["runs-on"]
     return typeof label === "string" && /^instabox-(small|medium|large)$/.test(label)
   }
+  // A keyed Worker deploy runs on a pinned hosted image and installs nothing from the repository.
+  const onMinimalHosted = (definition: Record<string, unknown>) => {
+    const label = definition["runs-on"]
+    const steps = Array.isArray(definition.steps) ? definition.steps.filter(isRecord) : []
+    return (
+      typeof label === "string" &&
+      /^ubuntu-\d+\.\d+$/.test(label) &&
+      steps.every(({ run }) => !/\b(?:bun|npm|pnpm|yarn)\s+(?:install|ci|i|run)\b/.test(String(run ?? "")))
+    )
+  }
 
   for (const [file, name, policy] of deployJobs) {
     const { jobs, ...globals } = workflow(file)
@@ -407,20 +414,19 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
     const steps: Record<string, unknown>[] = definition.steps
     const id = `${file} / ${name}`
 
-    test.skipIf(!("hosted" in policy))(`#then ${id} runs only on a literal hosted Ubuntu label`, () => {
-      expect(definition["runs-on"]).toMatch(/^ubuntu-\d+\.\d+$/)
+    test(`#then ${id} runs on a minimal pinned hosted image`, () => {
+      expect(policy.hosted).toBe(true)
+      expect(onMinimalHosted(definition)).toBe(true)
       expect(onDedicatedLinux(definition)).toBe(false)
-    })
-
-    test.skipIf("hosted" in policy)(`#then ${id} runs only on dedicated Linux`, () => {
-      expect(onDedicatedLinux(definition)).toBe(true)
       for (const label of [
-        "ubuntu-24.04",
+        "instabox-small",
         "ubuntu-latest",
-        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-26.04' }}`,
-      ]) {
-        expect(onDedicatedLinux({ ...definition, "runs-on": label })).toBe(false)
-      }
+        `\${{ inputs.manual && 'instabox-large' || 'ubuntu-24.04' }}`,
+      ])
+        expect(onMinimalHosted({ ...definition, "runs-on": label })).toBe(false)
+      expect(onMinimalHosted({ ...definition, steps: [...steps, { run: "bun install --frozen-lockfile" }] })).toBe(
+        false,
+      )
     })
 
     test(`#then ${id} keeps its environment and repository guard`, () => {
@@ -459,8 +465,7 @@ describe("#given production Cloudflare Workers and R2 deploys", () => {
 
     test(`#then ${id} passes its tokens only through deploy step environments`, () => {
       const credentials = Object.entries(policy.credentials)
-      const deployKey =
-        /\b(?:CLOUDFLARE_API_TOKEN|CF_DEST_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
+      const deployKey = /\b(?:CLOUDFLARE_API_TOKEN|R2_(?:RELEASES_)?(?:ACCESS_KEY_ID|SECRET_ACCESS_KEY))\b/i
       // Other deploy jobs have their own cases. Hosted jobs like retag may have npm credentials, but never deploy keys.
       for (const [other, sibling] of Object.entries(jobs)) {
         if (!deployJobs.some(([path, job]) => path === file && job === other))
