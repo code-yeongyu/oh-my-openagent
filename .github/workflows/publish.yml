@@ -2261,7 +2261,13 @@ jobs:
       operator_darwin_artifacts: ${{ inputs.operator_darwin_artifacts }}
       operator_darwin_manifest_sha256: ${{ inputs.operator_darwin_manifest_sha256 }}
       prepared_release_sha: ${{ inputs.prepared_release_sha }}
-    secrets: inherit
+    # Only the Darwin signing material its signing jobs read, never every repository secret (#9919).
+    secrets:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
   release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
@@ -2678,7 +2684,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: none
       dry_run: false
-    secrets: inherit
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror:
     needs: [release-metadata, release, installer-mirror-assets, post-publish-verify]
@@ -2698,7 +2708,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
       dry_run: false
-    secrets: inherit
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   installer-mirror-beta:
     needs: [release-metadata, installer-mirror-assets, post-publish-verify]
@@ -2719,7 +2733,11 @@ jobs:
       tag: v${{ needs.release-metadata.outputs.version }}
       channel: beta
       dry_run: false
-    secrets: inherit
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   registry-wait:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
@@ -3562,7 +3580,11 @@ jobs:
     with:
       tag: v${{ inputs.promote_version }}
       channel: latest
-    secrets: inherit
+    # Only the R2 release-bucket pair, by name (#9919). A called job does not read its environment's secrets under
+    # workflow_call, so the caller has to pass them (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID: ${{ secrets.R2_RELEASES_ACCESS_KEY_ID }}
+      R2_RELEASES_SECRET_ACCESS_KEY: ${{ secrets.R2_RELEASES_SECRET_ACCESS_KEY }}
 
   promote-finish:
     needs: [promote, promote-installer]

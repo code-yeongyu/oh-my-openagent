@@ -145,6 +145,7 @@ export class FactsExtractorRunner {
       resolve: () =>
         resolveFactsModel(loaded.config, modelRegistry, modelSelection.sessionModel, this.options.identity.id),
       registry: modelRegistry,
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
       warn: (message, details) => this.options.logger?.warn(message, details),
     })
     const childModelRegistry = isChildModelRegistry(modelRegistry) ? modelRegistry : undefined
