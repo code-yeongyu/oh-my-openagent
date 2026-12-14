@@ -11,7 +11,7 @@ import { load } from "js-yaml"
 import { type ExpressionContext, evaluate } from "../test-support/github-expression"
 
 const workflowsDir = new URL("../.github/workflows/", import.meta.url)
-const NOT_FULL_MATRIX = "needs.ci-mode.outputs.full_matrix != 'true'"
+const NOT_WINDOWS_MATRIX = "needs.ci-mode.outputs.windows_matrix != 'true'"
 
 type Workflow = Record<string, unknown>
 
@@ -82,6 +82,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
       "ci-mode": {
         outputs: {
           full_matrix: fullMatrix,
+          // A full-matrix run sets both OS flags; a pull request's per-OS split has its own tests (ci-platform-rules).
+          macos_matrix: fullMatrix,
+          windows_matrix: fullMatrix,
           run_heavy: "true",
           // Where the Linux test jobs run when they run: a pull request, release CI, and on dev the newest commit's
           // platform run (a light dev push runs none, #16412, covered by ci-light-dev-push.test.ts).
@@ -203,16 +206,16 @@ describe("#given a push to dev", () => {
 
 describe("#given the OS matrix jobs that report required contexts", () => {
   test.each(["codex-compatibility"])(
-    "#then %s allocates a macOS or Windows runner only for the full matrix",
+    "#then %s allocates a Windows runner only for a run that needs the Windows legs (#16737)",
     (name) => {
       const runsOn = String(job("ci.yml", name)["runs-on"])
-      expect(runsOn).toContain(NOT_FULL_MATRIX)
-      const resolve = (os: string, fullMatrix: string) =>
+      expect(runsOn).toContain(NOT_WINDOWS_MATRIX)
+      const resolve = (os: string, windowsMatrix: string) =>
         evaluate(runsOn, {
           github: push,
           matrix: { os },
           // The hosted Linux runner (a fork PR or a merge group); the InstaBox routing has its own tests below.
-          needs: { "ci-mode": { outputs: { full_matrix: fullMatrix, linux_runner: '"ubuntu-26.04"' } } },
+          needs: { "ci-mode": { outputs: { windows_matrix: windowsMatrix, linux_runner: '"ubuntu-26.04"' } } },
         })
       for (const os of ["macos-latest", "windows-latest"]) {
         expect(resolve(os, "false")).toBe("ubuntu-26.04")
@@ -226,13 +229,15 @@ describe("#given the OS matrix jobs that report required contexts", () => {
 })
 
 describe("#given the platform jobs that have no ubuntu leg (native binary parity, the split Windows jobs)", () => {
-  test.each(["native-binary-parity", "test-windows-1", "test-windows-2", "senpi-tests-windows"])(
-    "#then %s is skipped outside the full matrix and heavy validation",
-    (name) => {
-      const condition = String(job("ci.yml", name)["if"])
-      expect(condition).toBe("needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'")
-    },
-  )
+  test.each([
+    ["native-binary-parity", "full_matrix"],
+    ["test-windows-1", "windows_matrix"],
+    ["test-windows-2", "windows_matrix"],
+    ["senpi-tests-windows", "windows_matrix"],
+  ])("#then %s is skipped outside heavy validation and its %s flag (#16737)", (name, flag) => {
+    const condition = String(job("ci.yml", name)["if"])
+    expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+  })
 })
 
 describe("#given ci-platform.yml, the newest-only full matrix on dev (#16412)", () => {

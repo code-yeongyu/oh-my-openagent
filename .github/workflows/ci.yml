@@ -81,6 +81,11 @@ jobs:
       web_only: ${{ steps.classify.outputs.web_only }}
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
+      # The OS legs separately (#16737): a pull request runs macOS only for a change that can behave differently there,
+      # and Windows only for one that can behave differently there (script/ci-platform-rules.mjs). Every push and
+      # dispatch that runs the full matrix sets both.
+      macos_matrix: ${{ steps.classify.outputs.macos_matrix }}
+      windows_matrix: ${{ steps.classify.outputs.windows_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
@@ -128,6 +133,8 @@ jobs:
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_matrix=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
@@ -163,6 +170,7 @@ jobs:
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
             - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - macOS legs: `${{ steps.classify.outputs.macos_matrix || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_matrix || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
           JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -238,7 +246,7 @@ jobs:
   test-windows-2:
     name: test-windows-2 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -373,7 +381,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.lsp-daemon-tests.outcome }} ${{ steps.root-tests-windows-2a.outcome }} ${{ steps.root-tests-windows-2b.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -428,7 +436,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.test-windows-2.result }}
           TEST_OUTCOMES: ${{ needs.test-windows-2.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -629,10 +637,21 @@ jobs:
   # 869/897. Native binary parity remains independent. Each job's full install runs prepare and provides the LSP
   # daemon/runtime artifacts its suites need. ci-macos-partition.test.ts proves the jobs run every root test file
   # exactly once; ci-macos-combined.test.ts pins each part to one job and each job budget to its part budgets.
+  # PR macOS slots (#16737): the account has five hosted macOS runners for every repository, and a release's darwin
+  # builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide concurrency
+  # groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 and the darwin parity leg -> slot 3), so pull
+  # requests hold at most three macOS runners (running or queued for one) at any time. `queue: max` keeps up to 100
+  # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
+  # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
+  # dispatches (release CI) and dev's platform run get a group of their own per job (a literal job name: github.job is
+  # empty when a job-level concurrency expression is evaluated), so nothing holds them.
   macos-combined-1:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
+      queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -721,8 +740,11 @@ jobs:
 
   macos-combined-2:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-macos-combined-2', github.run_id, github.run_attempt) }}
+      queue: max
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 64
@@ -789,8 +811,11 @@ jobs:
 
   macos-combined-3:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-macos-combined-3', github.run_id, github.run_attempt) }}
+      queue: max
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 42
@@ -869,7 +894,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }} ${{ needs.macos-combined-2.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.lsp || 'missing' }} ${{ needs.macos-combined-1.outputs.shard1a || 'missing' }} ${{ needs.macos-combined-2.outputs.shard1b || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -894,7 +919,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }} ${{ needs.macos-combined-2.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.lsp || 'missing' }} ${{ needs.macos-combined-2.outputs.shard2a || 'missing' }} ${{ needs.macos-combined-1.outputs.shard2b || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -919,7 +944,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.codex || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -942,7 +967,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-3.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-3.outputs.senpi || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -955,7 +980,7 @@ jobs:
   test-windows-1:
     name: test-windows-1 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -1082,7 +1107,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.root-tests-windows-1a.outcome }} ${{ steps.root-tests-windows-1b.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1136,7 +1161,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.test-windows-1.result }}
           TEST_OUTCOMES: ${{ needs.test-windows-1.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -1220,7 +1245,7 @@ jobs:
     # Preserve required matrix check names during the Ubuntu image migration.
     # Outside the full matrix a macOS/Windows leg still reports its required context, from an ubuntu
     # runner with every heavy step skipped, so it never waits for a hosted macOS/Windows slot (#10856).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os }}
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -1233,23 +1258,23 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run full Codex compatibility suite
@@ -1280,17 +1305,17 @@ jobs:
           done
           exit $status
       - name: Build Codex platform smoke prerequisites
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bash .github/scripts/ci-codex-platform-build.sh
 
       - name: Run Codex platform smoke tests (.mjs via node --test)
         id: codex-smoke-node-tests
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bash .github/scripts/ci-codex-platform-node.sh
 
       - name: Run Codex platform smoke tests (.ts via bun test)
         id: codex-smoke-bun-tests
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts
 
       # A leg whose test steps were all skipped must never look like a pass.
@@ -1302,7 +1327,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.codex-full-tests.outcome }} ${{ steps.codex-component-tests.outcome }} ${{ steps.codex-smoke-node-tests.outcome }} ${{ steps.codex-smoke-bun-tests.outcome }}
           RUN_HEAVY: ${{ matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy || needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os "$LEG_OS" --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1328,7 +1353,7 @@ jobs:
   senpi-tests-windows:
     name: senpi-tests-windows (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
     # #11815: without a job budget a hung leg sits until GitHub's 360-minute default.
     timeout-minutes: 100
     runs-on: windows-latest
@@ -1444,7 +1469,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.senpi-tests-windows.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1497,7 +1522,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.senpi-tests-windows.result }}
           TEST_OUTCOMES: ${{ needs.senpi-tests-windows.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -2016,11 +2041,17 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
+  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
+  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
+  # macos-combined-1).
   native-binary-parity:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
