@@ -31,6 +31,7 @@
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
         "script/ci-shard-coverage.ts",
+        "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",

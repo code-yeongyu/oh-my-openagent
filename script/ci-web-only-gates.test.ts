@@ -4,8 +4,10 @@
 // merges green and turns the next dev push red. This pins the CI contract between the classifier, the typecheck job
 // and the root package scripts.
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { load } from "js-yaml"
+import { evaluate } from "../test-support/github-expression"
 import { type CiMode, classifyCiMode } from "./ci-fast-path.mjs"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,5 +74,97 @@ describe("web-only pull request gates", () => {
     const commands = runs.flatMap((run) => expandScripts(run, scripts, reached))
     for (const gate of ["check:copy", "fmt:check", "knip:check"]) expect(reached).toContain(gate)
     expect(commands.some((command) => /\boxlint\b.*\bpackages\/web\b/.test(command))).toBe(true)
+  })
+})
+
+// #16739: a web-only pull request runs no root test job, so the root tests that read docs/** or packages/web/** run in
+// web-doc-tests, and the required Linux test contexts fail with that job. Evaluated with the workflow's own expressions.
+type WorkflowJob = { if?: string; steps?: { name?: string; if?: string; run?: string; env?: Record<string, string> }[] }
+const workflowJobs = (
+  load(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")) as {
+    jobs: Record<string, WorkflowJob>
+  }
+).jobs
+
+function ciModeOutputs(mode: CiMode): Record<string, string> {
+  return {
+    web_only: String(mode.webOnly),
+    run_heavy: String(mode.runHeavy),
+    run_tests: String(mode.runTests),
+    full_matrix: String(mode.fullMatrix),
+    web_doc_tests: String(mode.webDocTests),
+    linux_runner: '"ubuntu-26.04"',
+  }
+}
+
+function jobRuns(id: string, mode: CiMode): boolean {
+  const condition = workflowJobs[id]?.if
+  if (condition === undefined) return true
+  return Boolean(
+    evaluate(condition, {
+      github: { event_name: "pull_request" },
+      needs: { "ci-mode": { outputs: ciModeOutputs(mode) } },
+    }),
+  )
+}
+
+const docsOnlyPullRequest = classifyCiMode({
+  eventName: "pull_request",
+  headCommitMessage: "docs: reword the remote sessions reference",
+  changedPaths: ["docs/reference/remote-sessions.md", "packages/web/messages/en.json"],
+  diffAvailable: true,
+  mergeParentCount: 1,
+})
+
+describe("web-only pull request root tests (#16739)", () => {
+  test("#given a docs-only pull request #then web-doc-tests runs the selected root tests and every heavy leg stays skipped", () => {
+    expect(docsOnlyPullRequest).toMatchObject({ webOnly: true, runHeavy: false, runTests: false, webDocTests: true })
+    expect(jobRuns("web-doc-tests", docsOnlyPullRequest)).toBe(true)
+    const runs = (workflowJobs["web-doc-tests"]?.steps ?? []).map((step) => step.run ?? "")
+    expect(runs).toContain("bun script/ci-web-doc-tests.ts")
+
+    const heavy = Object.entries(workflowJobs)
+      .filter(([, job]) => /outputs\.run_(?:heavy|tests)\b/.test(job.if ?? ""))
+      .map(([id]) => id)
+    expect(heavy).toContain("test-linux")
+    expect(heavy.filter((id) => jobRuns(id, docsOnlyPullRequest))).toEqual([])
+  })
+
+  test.each([
+    ["a runtime pull request", { eventName: "pull_request", changedPaths: ["packages/omo-native/src/cli.ts"] }],
+    ["a docs-only dev push", { eventName: "push", ref: "refs/heads/dev", changedPaths: ["docs/guide/overview.md"] }],
+  ])("#given %s #then web-doc-tests is skipped", (_name, input) => {
+    const mode = classifyCiMode({ ...input, headCommitMessage: "x", diffAvailable: true, mergeParentCount: 1 })
+    expect(mode.webDocTests).toBe(false)
+    expect(jobRuns("web-doc-tests", mode)).toBe(false)
+  })
+
+  describe.skipIf(process.platform === "win32")("#given the required Linux test contexts", () => {
+    const gate = workflowJobs["linux-test-status"]?.steps?.find(
+      (step) => step.env?.["WEB_DOC_TESTS_RESULT"] !== undefined,
+    )
+    const judge = (result: string) =>
+      spawnSync("bash", ["-c", gate?.run ?? "exit 0"], {
+        env: { ...process.env, WEB_DOC_TESTS_RESULT: result },
+        encoding: "utf8",
+      }).status
+
+    test("#when a docs-only pull request is judged #then the web-doc-tests gate applies", () => {
+      expect(gate?.if).toBeDefined()
+      expect(
+        evaluate(gate?.if, { github: {}, needs: { "ci-mode": { outputs: ciModeOutputs(docsOnlyPullRequest) } } }),
+      ).toBe(true)
+    })
+
+    test.each(["failure", "skipped", "cancelled", ""])(
+      "#when web-doc-tests ended %p #then the contexts fail",
+      (result) => {
+        expect(judge(result)).not.toBe(0)
+      },
+    )
+
+    test("#when web-doc-tests succeeded #then the contexts pass", () => {
+      expect(judge("success")).toBe(0)
+    })
   })
 })

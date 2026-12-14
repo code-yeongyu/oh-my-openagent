@@ -83,6 +83,7 @@ jobs:
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       run_tests: ${{ steps.classify.outputs.run_tests }}
+      web_doc_tests: ${{ steps.classify.outputs.web_doc_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
       # Runners (#16569): GitHub-hosted for every event except a release's own CI run, which publish.yml's pin-ci
       # dispatches on a release-ci/<sha>-<run>-<attempt> ref. Only a maintainer's dispatch can create that ref, so no pull
@@ -130,6 +131,7 @@ jobs:
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
@@ -159,6 +161,7 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Generated release push: `${{ steps.classify.outputs.generated_release_push || 'unknown' }}`.
             - Web-only change: `${{ steps.classify.outputs.web_only || 'unknown' }}`.
+            - Root tests that read docs or web files, run alone: `${{ steps.classify.outputs.web_doc_tests || 'unknown' }}` (a web-only pull request, #16739).
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
@@ -576,7 +579,7 @@ jobs:
   # parts did not run although the classifier asked for heavy validation.
   linux-test-status:
     name: test
-    needs: [ci-mode, test-linux]
+    needs: [ci-mode, test-linux, web-doc-tests]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-26.04
     strategy:
@@ -605,6 +608,16 @@ jobs:
         id: coverage
         if: needs.test-linux.result == 'success'
         run: bun script/ci-shard-coverage.ts root "$RUNNER_TEMP/ci-shard-records"
+      # A web-only pull request runs web-doc-tests instead of test-linux (#16739); these contexts fail with it.
+      - name: Root tests that read docs and web files passed
+        if: needs.ci-mode.outputs.web_doc_tests == 'true'
+        env:
+          WEB_DOC_TESTS_RESULT: ${{ needs.web-doc-tests.result }}
+        run: |
+          if [ "$WEB_DOC_TESTS_RESULT" != success ]; then
+            echo "::error title=web-doc-tests::the root tests that read docs/** or packages/web/** did not pass: $WEB_DOC_TESTS_RESULT"
+            exit 1
+          fi
       - name: Write job summary
         if: always()
         env:
@@ -1213,6 +1226,52 @@ jobs:
             - Runs root `bun run lint` (copy, format, oxlint) and `bun run knip:check` on every event, web-only pull requests included.
             - Fails when `npm install --package-lock-only` would rewrite `packages/omo-codex/plugin/package-lock.json` (the release stamp's refresh).
           JOB_SUMMARY_NEXT: Start with the first TypeScript diagnostic; shared package failures can cascade into adapters.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # A web-only pull request runs no root test job (run_tests=false), yet some root tests read docs/** or packages/web/**
+  # (#16739). This job runs exactly those on Linux: script/ci-web-doc-tests.ts selects them by the paths they name, and
+  # the required `test (ubuntu-latest, ...)` contexts fail with this job.
+  web-doc-tests:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.web_doc_tests == 'true'
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+
+      # The full install runs the root `prepare` build: some selected tests read its outputs (dist, synced skills).
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Remove stale self-package test copies
+        run: bun run script/remove-stale-self-package-tests.ts
+
+      - name: Run the root tests that read docs and web files
+        run: bun script/ci-web-doc-tests.ts
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Root tests that read docs and web files (ubuntu-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs on a web-only pull request, which runs no other root test job (#16739).
+            - Selects every root test whose source names a path under `docs/` or `packages/web/` (`script/ci-web-doc-tests.ts`).
+          JOB_SUMMARY_NEXT: Open the first failing test; the docs or web change broke a file it reads. `test (ubuntu-latest, 1/2)` and `2/2` report this job's result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   codex-compatibility:

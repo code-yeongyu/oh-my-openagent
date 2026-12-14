@@ -116,6 +116,7 @@ describe("ci-mode OS matrix", () => {
       runTests: true,
       fullMatrix: false,
       runtimeTouching: true,
+      webDocTests: false,
     })
   })
 })

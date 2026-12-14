@@ -213,6 +213,9 @@ export function classifyCiMode({
   // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
   // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
   const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
+  // A web-only pull request runs no root test job, so the root tests that read docs/** or packages/web/** run on their
+  // own (#16739, script/ci-web-doc-tests.ts).
+  const webDocTests = !runHeavy
 
   return {
     generatedReleasePush,
@@ -221,6 +224,7 @@ export function classifyCiMode({
     runTests,
     fullMatrix,
     runtimeTouching,
+    webDocTests,
   }
 }
 
