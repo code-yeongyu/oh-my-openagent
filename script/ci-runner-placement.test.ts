@@ -266,6 +266,8 @@ const WRITE_TOKEN =
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+const DEPLOY_DRY_RUN =
+  "proves the hosted deploy job's exact path (digest check, unpack, wrangler) with --dry-run and no token; dispatch with dry_run only"
 
 /**
  * Jobs that resolve to a GitHub-hosted label for a trusted event, keyed `<file>/<job> <label>`, with the reason.
@@ -273,6 +275,8 @@ const MUTATES_HOST =
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
+  "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
+  "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "ci.yml/codex-compatibility windows-latest": WINDOWS,
   "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
@@ -351,20 +355,15 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
 const KEY_JOB_EXCEPTIONS: Readonly<Record<string, string>> = {}
 
 const KEY_PENDING_RELEASE = "omo-release lane, #16569"
-const KEY_PENDING_DEPLOY = "build on InstaBox, deploy with the key on a minimal hosted job (#16412)"
 /**
  * Shrink-only: key jobs still being moved to minimal hosted jobs. Delete an entry in the PR that moves its job; an entry
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
 const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "cutover-target-deploy.yml/deploy": KEY_PENDING_DEPLOY,
-  "get-worker-deploy.yml/deploy": KEY_PENDING_DEPLOY,
   "publish.yml/prepare-release-state": KEY_PENDING_RELEASE,
   "publish.yml/release": KEY_PENDING_RELEASE,
   "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
-  "refresh-model-capabilities.yml/refresh": KEY_PENDING_DEPLOY,
   "release-announce.yml/announce": KEY_PENDING_RELEASE,
-  "web-deploy.yml/deploy": KEY_PENDING_DEPLOY,
 }
 
 // --- key jobs ------------------------------------------------------------------------------------------------------

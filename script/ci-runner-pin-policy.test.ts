@@ -13,7 +13,6 @@ const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "package-labels.yml/ensure-labels",
   "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
-  "refresh-model-capabilities.yml/refresh",
 ]
 
 const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
