@@ -45,6 +45,18 @@ export async function temporaryHome() {
   return home
 }
 
+// A refresh child gets no secret and no inherited environment, only the variables an OS-started process always has. On
+// Windows that includes SystemRoot and WINDIR, which the system's own libraries (Winsock, the crypto providers) read.
+// They are not what made those children slow on CI: measured on a Windows runner, a child with this environment reads
+// its process identity through kernel32 in 1 ms and starts as fast as one with the full environment (#16323).
+const WINDOWS_SYSTEM_KEYS = ["SystemRoot", "SystemDrive", "WINDIR", "PATHEXT", "ComSpec"] as const
+
+export function childEnv(home: string): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: home, USERPROFILE: home }
+  if (process.platform === "win32") for (const key of WINDOWS_SYSTEM_KEYS) env[key] = process.env[key]
+  return env
+}
+
 let noProxyHolders = 0
 let noProxyBefore: string | undefined
 

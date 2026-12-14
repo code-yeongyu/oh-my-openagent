@@ -3,6 +3,7 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { pollSyncSession } from "./sync-session-poller"
 import { __resetTimingConfig, __setTimingConfig } from "./timing"
 import type { OpencodeClient, ToolContextWithMetadata } from "./types"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 const toolContext: ToolContextWithMetadata = {
   sessionID: "ses_parent",
@@ -43,6 +44,7 @@ describe("pollSyncSession for a session that no longer exists", () => {
       {
         sessionID: "ses_deleted",
         agentToUse: "oracle",
+        ...createVirtualClock(),
         toastManager: null,
         taskId: undefined,
         anchorMessageCount: 0,
@@ -82,6 +84,7 @@ describe("pollSyncSession for a session that no longer exists", () => {
       {
         sessionID: "ses_idle",
         agentToUse: "oracle",
+        ...createVirtualClock(),
         toastManager: null,
         taskId: undefined,
       },

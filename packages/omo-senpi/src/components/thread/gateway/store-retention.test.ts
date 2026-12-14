@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 import { DELIVERY_RETENTION_MS, RETENTION_SWEEP_BATCH, RETENTION_SWEEP_INTERVAL_MS } from "./constants"
 import { gatewayDatabasePath } from "./paths"
+import { receiptDigest } from "./receipt-storage-key"
 import type { GatewayStore } from "./store"
 import { createGatewayHarness, type GatewayHarness } from "./testing/harness"
 
@@ -80,8 +81,8 @@ describe("gateway store retention", () => {
       insertDelivery(db, "d-receipt", "applied", t0, { seq: 5 })
       insertDelivery(db, "d-recent", "applied", t0 + 30 * DAY, { seq: 6, root: "root-live" })
       db.run(
-        "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES ('session:A', 'deliver', 'k', 'h', 'completed', 'd-receipt', 'i', ?, ?, ?)",
-        [t0, t0, t0 + 60 * DAY],
+        "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES ('session:A', 'deliver', ?, 'h', 'completed', 'd-receipt', 'i', ?, ?, ?)",
+        [receiptDigest("session:A", "deliver", "k"), t0, t0, t0 + 60 * DAY],
       )
       db.run(
         "INSERT INTO rate_buckets (sender, target_durable_id, tokens, updated_at) VALUES ('session:A', 'B', 0, ?), ('session:C', 'B', 0, ?)",
@@ -145,18 +146,22 @@ describe("gateway store retention", () => {
         for (let index = 1; index <= total; index++) {
           db.run(
             "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES ('session:A', 'thread_rename', ?, 'h', 'completed', NULL, 'i', ?, ?, ?)",
-            [`k-${index}`, t0, t0, t0 + DAY],
+            [receiptDigest("session:A", "thread_rename", `k-${index}`), t0, t0, t0 + DAY],
           )
         }
       })()
       h.clock.now = t0 + 2 * DAY
       // The receipt check of a keyed call clears only its own key's expired receipt.
       await toolCall(store, h.clock.now, "first")
-      expect(ids(db, "receipts", "idempotency_key").filter((key) => key.startsWith("k-"))).toHaveLength(
+      expect(db.query("SELECT 1 FROM receipts WHERE expires_at <= ?").all(h.clock.now)).toHaveLength(
         total - RETENTION_SWEEP_BATCH,
       )
       await toolCall(store, h.clock.now, "second")
-      expect(ids(db, "receipts", "idempotency_key")).toEqual(["call-first", "call-second"])
+      expect(ids(db, "receipts", "hex(idempotency_key)")).toEqual(
+        ["call-first", "call-second"]
+          .map((key) => receiptDigest("session:A", "thread_rename", key).toString("hex").toUpperCase())
+          .sort(),
+      )
     } finally {
       db.close()
     }
@@ -173,12 +178,11 @@ describe("gateway store retention", () => {
         for (let index = 1; index <= count; index++) {
           db.run(
             "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES ('session:A', 'thread_rename', ?, 'h', 'completed', NULL, 'i', ?, ?, ?)",
-            [`${prefix}-${index}`, t0, t0, expiresAt],
+            [receiptDigest("session:A", "thread_rename", `${prefix}-${index}`), t0, t0, expiresAt],
           )
         }
       })()
-    const expired = (prefix: string) =>
-      ids(db, "receipts", "idempotency_key").filter((key) => key.startsWith(`${prefix}-`)).length
+    const count = (principal: string) => db.query("SELECT 1 FROM receipts WHERE principal = ?").all(principal).length
     const toolCall = async (key: string) => {
       const scope = { principal: "session:caller", operation: "thread_list", idempotency_key: key }
       expect(await store.toolReceiptBegin({ ...scope, now: h.clock.now, args_hash: "h" })).toEqual({ kind: "accepted" })
@@ -190,17 +194,17 @@ describe("gateway store retention", () => {
       seed("old", total, t0 + DAY)
       h.clock.now = t0 + 2 * DAY
       await toolCall("call-1")
-      expect(expired("old")).toBe(total - RETENTION_SWEEP_BATCH)
+      expect(count("session:A")).toBe(total - RETENTION_SWEEP_BATCH)
       await toolCall("call-2")
-      expect(expired("old")).toBe(0)
+      expect(count("session:A")).toBe(0)
 
       seed("later", 1, t0 + DAY)
       h.clock.now += RETENTION_SWEEP_INTERVAL_MS - 1
       await toolCall("call-3")
-      expect(expired("later")).toBe(1)
+      expect(count("session:A")).toBe(1)
       h.clock.now += 1
       await toolCall("call-4")
-      expect({ later: expired("later"), calls: expired("call") }).toEqual({ later: 0, calls: 4 })
+      expect({ later: count("session:A"), calls: count("session:caller") }).toEqual({ later: 0, calls: 4 })
     } finally {
       db.close()
     }
@@ -266,7 +270,14 @@ describe("gateway store retention", () => {
           for (let index = 1; index <= total; index++) {
             db.run(
               "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES (?, ?, ?, 'h', 'completed', NULL, 'i', ?, ?, ?)",
-              [entry.principal, entry.operation, `${prefix}-${index}`, t0, t0, t0 + DAY],
+              [
+                entry.principal,
+                entry.operation,
+                receiptDigest(entry.principal, entry.operation, `${prefix}-${index}`),
+                t0,
+                t0,
+                t0 + DAY,
+              ],
             )
           }
         })()

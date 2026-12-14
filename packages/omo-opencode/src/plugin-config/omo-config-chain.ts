@@ -1,5 +1,6 @@
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import {
+  collectAllowedProviders,
   loadOmoConfig,
   mergeOmoConfigRecords,
   OmoConfigSchema,
@@ -181,6 +182,17 @@ export function loadOmoOpenCodeConfigChain(
   if (Object.keys(resolvedModels.config).length > 0) {
     const source = loaded.layers[0]?.source.path ?? directory
     views.push({ config: resolvedModels.config, keyPrefix: "", path: source })
+  }
+
+  // task.allowedProviders only narrows across layers (omo#10378); this view goes last so no other view can widen it.
+  const allowedProviders = collectAllowedProviders({
+    layers: loaded.layers,
+    harness: "opencode",
+    ...(selectedProfile === undefined ? {} : { profile: selectedProfile }),
+  })
+  if (allowedProviders !== undefined) {
+    const source = loaded.layers[0]?.source.path ?? directory
+    views.push({ config: { task: { allowedProviders: [...allowedProviders] } }, keyPrefix: "", path: source })
   }
 
   let protectedUserView: Record<string, unknown> = {}

@@ -33,13 +33,15 @@ export const gistOps = (gh: GitHub) => ({
     run: async ({ visibility, filter, includeContent, limit }) => {
       const max = limit ?? 10;
       const pattern = filter === undefined ? undefined : new RegExp(filter);
+      const want = pattern === undefined ? max : max + 1;
       const content = pattern !== undefined && includeContent === true;
       const items = [];
       let after: string | null = null;
+      let hasNextPage = false;
       do {
         const page: unknown = at(
           await gh.graphql(LIST, {
-            n: pattern === undefined ? Math.min(100, max) : 100,
+            n: pattern === undefined ? Math.min(100, want - items.length) : 100,
             after,
             privacy: (visibility ?? "all").toUpperCase(),
             content,
@@ -64,14 +66,15 @@ export const gistOps = (gh: GitHub) => ({
             updatedAt: str(g, "updatedAt"),
             url: str(g, "url"),
           });
-          if (items.length >= max) break;
+          if (items.length >= want) break;
         }
-        after =
-          at(page, "pageInfo", "hasNextPage") === true
-            ? optStr(page, "pageInfo", "endCursor")
-            : null;
-      } while (after !== null && items.length < max);
-      return { items };
+        hasNextPage = bool(page, "pageInfo", "hasNextPage");
+        after = hasNextPage ? optStr(page, "pageInfo", "endCursor") : null;
+      } while (after !== null && items.length < want);
+      return {
+        items: items.slice(0, max),
+        truncated: items.length > max || (pattern === undefined && hasNextPage),
+      };
     },
   }),
   view: op({

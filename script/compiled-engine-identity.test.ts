@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { compareEngineOrdinal, engineBuildIdentityFrom, type EngineBuildIdentity } from "@code-yeongyu/senpi"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { OmoBuildInfo } from "../packages/omo-native/build-info"
 import { compileDefinesForOmoBinary, createStampedPackageJson } from "./build-omo-binary"
 import { readSenpiPackageJson } from "./engine-build-defines"
 import { senpiPackageDir } from "./engine-sidecar-sources"
+import { removeTreeSync } from "../test-support/remove-tree"
 
 const entry = join(import.meta.dir, "fixtures", "compiled-engine-identity", "entry.ts")
 const pinned = readSenpiPackageJson(senpiPackageDir) as { readonly version: string }
@@ -25,8 +26,9 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "omo-engine-identity-"))
 })
 
+// Windows briefly holds the just-run omo.exe image after the probe exits, so a bare rmSync fails with EBUSY (#16351).
 afterAll(() => {
-  rmSync(root, { recursive: true, force: true })
+  removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
 })
 
 function compiledOmobIdentity(): EngineBuildIdentity {

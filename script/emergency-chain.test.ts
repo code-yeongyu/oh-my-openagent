@@ -14,11 +14,7 @@ const workflow = (inputs: readonly string[]) =>
 
 describe("dispatchInputs", () => {
   test("reads the input names of a workflow_dispatch block and nothing after it", () => {
-    expect([...dispatchInputs(workflow(["version", "sha", "ci_basis_receipt"]))]).toEqual([
-      "version",
-      "sha",
-      "ci_basis_receipt",
-    ])
+    expect([...dispatchInputs(workflow(["version", "sha", "force_tests"]))]).toEqual(["version", "sha", "force_tests"])
   })
 })
 
@@ -34,11 +30,7 @@ function world(options: { readonly omoInputs?: readonly string[]; readonly pinne
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" })
       if (line.includes("/compare/")) return ok("ahead")
       if (line.includes("publish-npm.yml?ref=main"))
-        return ok(
-          Buffer.from(workflow(["version", "sha", "ci_basis_receipt", "ci_basis_head", "force_tests"])).toString(
-            "base64",
-          ),
-        )
+        return ok(Buffer.from(workflow(["version", "sha", "force_tests"])).toString("base64"))
       if (line.includes("publish.yml?ref=dev"))
         return ok(Buffer.from(workflow(options.omoInputs ?? ["bump", "source_sha"])).toString("base64"))
       if (line.startsWith("npm view")) return ok(JSON.stringify(npm[command[2] ?? ""] ?? []))
@@ -71,7 +63,6 @@ const options = {
   incident: INCIDENT,
   reason: "startup crash",
   senpiSha: SENPI_SHA,
-  senpiReceipt: null,
   senpiPrs: null,
   desktopVersion: "0.0.53",
   from: "queue" as const,

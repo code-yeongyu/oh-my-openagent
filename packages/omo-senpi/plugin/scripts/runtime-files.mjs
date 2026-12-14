@@ -80,7 +80,10 @@ export const SDK_RUNTIME_FILES = [
     // 623,485 at omo train 2026-11-30 train 21: 622,526 + #15729 +585 + #15189 +162 + #15816 +212 (LEAD-approved)
     // 623,743 at omo train 2026-11-30 train 22 (measured; #15741, #15880, #15834 as LEAD-approved)
     // 623,799 at #15919 standalone (measured; the qwen3.8-max chain entry, +56)
-    ceiling: 623_799,
+    // 625,412 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14692 +4, #14785 +9, #14701 +272, #16086 +415, #16090 (#15073) +913; the other merges add 0 B
+    // 626,138 with #15212 (#15881), measured at its merge of dev f987b61ff3 (625,412): +726, sync.recover's principal-matrix
+    // row and recovery membership reads on the root's sync path
+    ceiling: 626_138,
     staticSet: "omo-sdk-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -123,7 +126,12 @@ export const SDK_RUNTIME_FILES = [
     // 333,579 at train 20: 333,504 + #15805 +72 + 3 B (LEAD-approved)
     // 335,935 at train 21: 333,579 + #15189 +2,356 (kept list + thread/tools/backlog-ops.ts) (LEAD-approved)
     // 337,129 at train 22 (measured; #15880's sign_in_required relabel reaches the thread runtime, LEAD-approved)
-    ceiling: 337_129,
+    // 344,092 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #16082 +226, #16087 +88, #16086 +1,461, #16080 +478, #16089 +956, #16085 +461,
+    // #16090 (#15073) +3,205, #16079 +88; the other merges add 0 B
+    // 344,342 with #16109 (measured by CI with bun 1.4.4 and node 24.22.0): +250 B, thread/workspace-root.ts (the process-wide
+    // git-root cache that replaces a per-call memo; thread_list spawns no git for all_scope, #16107).
+    // 344,405 with #16056 (measured after merging dev 35c279d6de, bun 1.4.5): +63 B, a thread closed for good lists as retired.
+    ceiling: 344_405,
     staticSet: "omo-sdk-threads-static-modules.json",
     packages: ["typebox"],
   },
@@ -148,7 +156,9 @@ export const SDK_RUNTIME_FILES = [
     // proper-lockfile for the engine settings lock (with graceful-fs, retry and signal-exit).
     // 319,781 at train 22 (measured; #15853 owner-only config records, #15849 junction refusal, LEAD-approved)
     // 319,823 at #15919 standalone (measured; +42)
-    ceiling: 319_823,
+    // 321,460 at #16242 (measured with bun 1.4.5; +1,637): senpi-task's category gate and model chain follow model
+    // families, which keeps model-core's model-family-matchers.ts in the row (#16240)
+    ceiling: 321_460,
     staticSet: "omo-sdk-config-static-modules.json",
     packages: ["graceful-fs", "jsonc-parser", "proper-lockfile", "retry", "signal-exit", "zod"],
   },
@@ -176,9 +186,22 @@ export const SDK_RUNTIME_FILES = [
     // 295,248 at train 21: 295,036 + #15816 +212 (LEAD-approved)
     // 295,420 at train 22 (measured; #15834, #15880, LEAD-approved)
     // 295,476 at #15919 standalone (measured; +56)
-    ceiling: 295_476,
+    // 295,501 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +27 (enroll was 295,474 measured under the 295,476 ceiling)
+    ceiling: 295_501,
     staticSet: "omo-sdk-enroll-static-modules.json",
     packages: ["zod"],
+  },
+  {
+    name: "topics",
+    entry: "src/components/omo-sdk/topics/runtime-entry.ts",
+    output: "runtime/omo-sdk/topics.js",
+    specifier: "#omo-sdk-topics-runtime",
+    lazy: true,
+    // 98,040 at its introduction (#16192, measured with bun 1.4.4 on dev a0317eff; LEAD-approved lazy file): the application-topic core on its own device-service connection, which
+    // the root loads on the first deviceService.topics call; the car that introduces a file sets its pin.
+    ceiling: 98_040,
+    staticSet: "omo-sdk-topics-static-modules.json",
+    packages: [],
   },
   {
     name: "account",
@@ -199,7 +222,9 @@ export const SDK_RUNTIME_FILES = [
     // 343,266 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +601
     // 343,478 at train 21: 343,266 + #15816 +212 (LEAD-approved)
     // 344,244 at train 22 (measured; #15872 +659, #15880 +59, LEAD-approved)
-    ceiling: 344_244,
+    // 344,289 with #14939's not_applied thread code (code registry, +59 on dev 344,230; measured, LEAD-approved)
+    // 344,307 with #15871's threads.retract call registration (code registry, +18 on 344,289; measured, LEAD-approved)
+    ceiling: 344_307,
     staticSet: "omo-sdk-account-static-modules.json",
     packages: ["zod"],
   },
@@ -217,7 +242,8 @@ export const SDK_RUNTIME_FILES = [
     // +54 codes.ts (#15803's codes), -18 custody/hand-over.ts (the terminal opened after admission); LEAD-ruled.
     // 53,955 at train 20: 52,592 + #15449's code registry +1,363 (LEAD-approved)
     // 54,548 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +593
-    ceiling: 54_548,
+    // 54,572 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24
+    ceiling: 54_572,
     staticSet: "omo-sdk-custody-static-modules.json",
     packages: [],
   },
@@ -234,7 +260,8 @@ export const SDK_RUNTIME_FILES = [
     // 454,060 at train 20: 450,115 (450,102 + 13 B train-19 thread inputs) + #15805 -26 + #15702 +3,223 + #15709 +748 (LEAD-approved; the credential lock and owed revokes live in this runtime)
     // 454,620 with #15819 (git started by absolute path; the resolver rides every runtime that embeds memory git): +560
     // 454,766 at train 22 (measured; #15834, #15872, #15880, LEAD-approved)
-    ceiling: 454_766,
+    // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
+    ceiling: 456_347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
     packages: ["typebox", "zod"],
   },
@@ -249,3 +276,33 @@ export const RUNTIME_IMPORT_MAP = "package.json"
 /** Every row's output under one plugin output root, by row name. */
 export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
   Object.fromEntries(table.map((row) => [row.name, join(root, ...row.output.split("/"))]))
+
+// The chunks the runtime files share (#15857): one bun --splitting build emits what two or more files use once, and each
+// file imports its chunks by a static relative import. A chunk is named for the bundler's content hash and the build
+// stamp, so a chunk of another build never has a name this build's files import. `ceiling` is the bytes of all chunks
+// together, `staticSet` the modules they keep. The list of a build's chunks is its stamp.json's `chunks`.
+export const SDK_RUNTIME_CHUNKS = {
+  name: "chunks",
+  // 742,115 measured at this change's build (bun 1.4.4): the 32 chunks of the split build of dev's seven files.
+  ceiling: 742_115,
+  staticSet: "omo-sdk-chunks-static-modules.json",
+}
+
+export const SDK_RUNTIME_CHUNK_FILE = /^chunk-[a-z0-9]+-[A-Za-z0-9_-]{16}\.js$/
+
+/** The stamp file beside the runtime files, relative to the plugin root. */
+export const SDK_RUNTIME_STAMP = join("runtime", "omo-sdk", "stamp.json")
+
+/**
+ * The chunk files a build's stamp.json lists, relative to the plugin root and joined with `pathJoin` (`path.win32.join`
+ * on Windows). A name that is not a chunk name is refused: the list names files beside the runtime files, never a path.
+ */
+export function sdkRuntimeChunkPaths(stampText, pathJoin = join) {
+  const { chunks } = JSON.parse(stampText)
+  if (!Array.isArray(chunks)) throw new Error("stamp.json lists no chunks")
+  return chunks.map((name) => {
+    if (typeof name !== "string" || !SDK_RUNTIME_CHUNK_FILE.test(name))
+      throw new Error(`stamp.json names ${String(name)}`)
+    return pathJoin("runtime", "omo-sdk", name)
+  })
+}

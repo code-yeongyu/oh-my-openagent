@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os"
 import { basename, delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { createSandbox, digestDirectory, seedSandbox } from "./drive.mjs"
+import { createSandbox, digestDirectory, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import {
   changedRealPaths,
   classifyRealSenpiChanges,
@@ -27,10 +27,10 @@ import {
   CHILD_FIRST,
   CHILD_SECOND,
   MAIN_FOLLOWUP_SCRIPT,
-  MAIN_SPAWN_SCRIPT,
   NEGATIVE_SCRIPT,
   SYNC_FINAL,
   SYNC_SCRIPT,
+  mainSpawnScript,
 } from "./task-e2e-scenarios.mjs"
 import { isAlive, killTree } from "./task-e2e-process.mjs"
 import { runTaskResumeScenarios } from "./task-resume-e2e.mjs"
@@ -40,6 +40,9 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "task-e2e-mock-provider.ts")
 const realSenpiAgentDir = join(homedir(), ".senpi", "agent")
 const OMO_CONFIG = {
+  // Children run on the task host, the path whose extension isolation `extension_suppression` guards (#8975):
+  // under `auto` the mock category resolves in-process, where the check cannot fail.
+  task: { default_execution_mode: "process" },
   categories: {
     mockcat: { description: "Local mock category pinned to the mock provider.", model: "omo-mock/mock-1" },
   },
@@ -57,12 +60,14 @@ function findOnPath(bin) {
 function seedScenario(script, { withMarker } = {}) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-e2e-mock-provider.ts")
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")
   mkdirSync(omoDir, { recursive: true })
   writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(OMO_CONFIG, null, 2)}\n`)
-  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(script, null, 2)}\n`)
+  const resolvedScript = typeof script === "function" ? script(sandbox) : script
+  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(resolvedScript, null, 2)}\n`)
   let markerLog
   if (withMarker === true) {
     markerLog = join(sandbox.root, "marker-invocations.log")
@@ -134,7 +139,7 @@ function markerCount(markerLog) {
 }
 
 function runMainFlow(senpiBin, checks, capture, pids) {
-  const scenario = seedScenario(MAIN_SPAWN_SCRIPT, { withMarker: true })
+  const scenario = seedScenario(mainSpawnScript, { withMarker: true })
   const first = driveSenpi(senpiBin, scenario, "spawn a background child and keep working", pids)
   const taskId = readStoreTaskIds(scenario.stateDir)[0]
   const sessionId = sessionIdFromEvents(first.events)
@@ -275,6 +280,7 @@ async function main() {
   const receipt = evidenceReceipt(payload)
   writeEvidenceMaybe(outDir, receipt)
   console.log(JSON.stringify(receipt))
+  if (result === "FAIL") process.exitCode = 1
 }
 
 function evidenceReceipt(payload) {

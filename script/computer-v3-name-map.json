@@ -475,7 +475,6 @@
       "script/build-omo-native.ts",
       "script/build-omob.ts",
       "script/changelog-shipping-policy.test.ts",
-      "script/ci-fast-path.full-matrix.test.ts",
       "script/ci-fast-path.mjs",
       "script/docs-paths-exist.test.mjs",
       "script/engine-trust-helper-workflow.test.ts",

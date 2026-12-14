@@ -50,7 +50,13 @@ function verbLines(value: string): string[] {
   return [
     ...openedLines(value),
     ...receipts(value).flatMap((sent) => sendLines(value, sent)),
-    ...modelLines(value, value),
+    ...modelLines(value, { model: value }),
+    ...modelLines(value, {
+      model: value,
+      model_switch: "after_compaction",
+      in_effect: { model: value, thinking_level: value },
+      pending: { model: value, thinking_level: value },
+    }),
     ...interruptLines(value, interrupted(value)),
     ...closeLines(value, { closed: false, dropped_deliveries: [value] }),
   ]

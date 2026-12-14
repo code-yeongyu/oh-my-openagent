@@ -23,7 +23,7 @@ describe("#14333: the relay result's effective_mode follows the receiver's answe
     const a = account({ stateOutcomes: [LOST_PROBE] })
     const { run } = surface(a.remote)
     const sent = await run("thread_send", { thread: "dur-on-b", message: "x", delivery: "follow_up" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "started" }, effective_mode: "start" })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "new_turn" }, effective_mode: "start" })
     expect(types(a.sent)).toContain(ADMIT)
   })
 
@@ -40,7 +40,7 @@ describe("#14333: the relay result's effective_mode follows the receiver's answe
     const a = account({ admitOutcome: answered({ kind: "queued" }) })
     const { run } = surface(a.remote)
     const sent = await run("thread_send", { thread: "dur-on-b", message: "x" })
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued" }, effective_mode: "follow_up" })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" }, effective_mode: "follow_up" })
   })
 
   test("#given the receiver already holds the delivery #when it answers already_admitted #then the result is queued on the follow_up lane", async () => {
@@ -49,7 +49,7 @@ describe("#14333: the relay result's effective_mode follows the receiver's answe
     const sent = await run("thread_send", { thread: "dur-on-b", message: "x" })
     expect(sent).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       deduplicated: true,
       effective_mode: "follow_up",
     })
@@ -63,7 +63,7 @@ describe("#14333: the relay result's effective_mode follows the receiver's answe
       const sent = await run("thread_send", { thread: ENDED, message: "x" })
       expect(sent).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", waiting_on: { kind: wait } },
+        delivery: { kind: "follow_up", waiting_on: { kind: wait } },
         effective_mode: "follow_up",
       })
     },

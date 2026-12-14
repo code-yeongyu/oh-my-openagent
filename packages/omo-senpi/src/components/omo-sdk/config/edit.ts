@@ -272,12 +272,12 @@ function durableFileSystem(files: EditFiles, target: EditTarget, plan: Plan): Om
   }
 }
 
-function writeEdit(
+async function writeEdit(
   context: EditContext,
   target: EditTarget,
   edits: readonly ParsedEdit[],
   plan: Plan,
-): OmoResult<EditResult> {
+): Promise<OmoResult<EditResult>> {
   const result = updateOmoConfig({
     scope: target.scope,
     targetPath: target.path,
@@ -298,7 +298,7 @@ function writeEdit(
     findings: plan.findings,
     created: !plan.existed,
   }
-  writeEditRecord(context, {
+  await writeEditRecord(context, {
     id: receipt.id,
     file: target.file,
     target: target.path,

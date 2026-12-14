@@ -59,7 +59,9 @@ export type RelayDeliverySuccess = {
   readonly effective_mode?: EffectiveLane
 }
 
-export type DeliveryOutcome = GatewayDeliveryResult | RelayDeliverySuccess
+export type DeliveryOutcome = (GatewayDeliveryResult | RelayDeliverySuccess) & {
+  readonly not_carried?: readonly ["summary"]
+}
 
 /**
  * The port between the one delivery pipeline and the way a delivery reaches its receiver. The local transport is the

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
@@ -456,7 +456,9 @@ describe("waiting for a person (A3.2.6)", () => {
     h.clock.now += 1
     expect(await carrier.evaluate("s1")).toEqual({ kind: "closed_waiting" })
     expect(sent(fake, "close_session")).toHaveLength(1)
-    expect(await store.woken.list()).toEqual([])
+    // #15290: the closed session's queued row is woken for again once the person's wait clears.
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested" }])
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
   })
 
   test("#given a wait that ended before 30 minutes #when the carrier reads no wait #then the first-seen time is cleared", async () => {
@@ -473,14 +475,39 @@ describe("waiting for a person (A3.2.6)", () => {
     expect(await carrier.evaluate("s1")).toMatchObject({ kind: "waiting", since: h.clock.now })
   })
 
-  test("#given a question its owner left unanswered #when the wake opens it #then nothing is lifted, the wait state is stored, and the row ends without ending the question", async () => {
+  // #15290: the row stays requested, so the carrier's sweep wakes the session once the person's wait clears; nothing else
+  // (no sweep over woken rows, no new intake, no restart) would ever wake it for the rows already queued.
+  test("#given a question its owner left unanswered #when the wake opens it #then nothing is lifted, the wait state is stored, and the row stays requested without ending the question", async () => {
     const { fake, store, carrier, path } = await setup()
     fake.setSnapshot(path("s1"), PARKED_APPROVAL)
     expect(await carrier.wake("s1")).toEqual({ kind: "waiting" })
     expect(sent(fake, "wake")).toEqual([])
     expect(sent(fake, "close_session")).toEqual([])
     expect(await store.sessionWait.read({ durable_id: "s1" })).toMatchObject({ wait: "waiting" })
-    expect(await store.woken.list()).toEqual([])
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested", attempts: 0 }])
+  })
+
+  test("#given a session skipped for a person's wait with a queued row #when the person answers and the session goes idle #then the sweep wakes it with no new intake and no restart (#15290)", async () => {
+    const { h, fake, store, carrier, path } = await setup()
+    const file = path("s1")
+    fake.setSnapshot(file, PARKED_APPROVAL)
+    expect(await carrier.wake("s1")).toEqual({ kind: "waiting" })
+    const opens = sent(fake, "open_session").length
+
+    // Still waiting and the session file unchanged: the re-check opens nothing.
+    h.clock.now += 10 * 60_000
+    await carrier.sweep()
+    expect(sent(fake, "open_session")).toHaveLength(opens)
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "requested" }])
+
+    // The person answers: the answer lands in the session file and the session goes idle.
+    appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "answer" })}\n`)
+    fake.setSnapshot(file, FINISHED)
+    h.clock.now += 10 * 60_000
+    await carrier.sweep()
+    expect(sent(fake, "wake")).toHaveLength(1)
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "s1", state: "open" }])
+    expect(await store.sessionWait.read({ durable_id: "s1" })).toBeNull()
   })
 
   test("#given a question tool still open #when a row from another device wakes the session #then it waits for the person and no wake is sent", async () => {
@@ -900,6 +927,66 @@ describe("a row whose claimant is gone", () => {
     expect(sent(setupResult.fake, "open_session")).toEqual([])
   })
 
+  // #14558: nothing wakes the session, so only the carrier's own sweep can settle a claim its dead host left past the TTL.
+  test("#given a row a host that exited holds past its TTL, and nothing wakes the session #when the carrier sweeps #then the row is refused expired and nothing opens (#14558)", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await exitedClaimant())
+    const [claimed] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (claimed === undefined) throw new Error("the row is gone")
+    setupResult.h.clock.now = claimed.expires_at + 1
+
+    await setupResult.carrier.sweep()
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [
+        row.delivery_id,
+        row.state,
+        row.reason,
+      ]),
+    ).toEqual([[id, "refused", "expired"]])
+    expect(sent(setupResult.fake, "open_session")).toEqual([])
+  })
+
+  test("#given a row a running host holds past its TTL #when the carrier sweeps #then the claim stays its own (#14558)", async () => {
+    const setupResult = await setup()
+    const id = await claimedBy(setupResult, await claimantIdentity(process.pid))
+    const [claimed] = await setupResult.store.list({ target_durable_id: "s1" })
+    if (claimed === undefined) throw new Error("the row is gone")
+    setupResult.h.clock.now = claimed.expires_at + 1
+
+    await setupResult.carrier.sweep()
+    expect(
+      (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
+    ).toEqual([[id, "admitting"]])
+  })
+
+  test("#given a store whose only work is a claim a host that exited holds #when a carrier starts #then it arms its sweep timer, so the claim is settled without a wake (#14558)", async () => {
+    const setupResult = await setup()
+    await claimedBy(setupResult, await exitedClaimant())
+    expect(await setupResult.store.woken.list()).toEqual([])
+    let fired: () => void = () => undefined
+    const armed = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("waited 5s for the carrier to arm its sweep timer")), 5_000)
+      timer.unref?.()
+      fired = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+    const successor = createCarrier({
+      store: setupResult.store,
+      sessionsDirectory: setupResult.sessions,
+      ensureHost: async () => undefined,
+      connect: () => connectCarrierHost({ socket: setupResult.fake.socketPath, keyRoot: () => setupResult.h.agentDir }),
+      sameDevice: () => true,
+      schedule: () => {
+        fired()
+        return () => undefined
+      },
+    })
+    carriers.push(successor)
+    await armed
+  })
+
   test("#given a same-device row claimed by a host that is still running #when the session is woken #then the claim stays its own and nothing opens", async () => {
     const setupResult = await setup()
     const id = await claimedBy(setupResult, await claimantIdentity(process.pid))
@@ -909,6 +996,43 @@ describe("a row whose claimant is gone", () => {
       (await setupResult.store.list({ target_durable_id: "s1" })).map((row) => [row.delivery_id, row.state]),
     ).toEqual([[id, "admitting"]])
     expect(sent(setupResult.fake, "open_session")).toEqual([])
+  })
+})
+
+// #15297: while a carrier opens a session its own drain admits nothing (A3.1.5), so a terminal that starts the session
+// itself drains nothing during that window. When the open does not happen (the terminal holds the file, the open is
+// deferred, a person's wait), the session's own drain must run again for its queued rows: the store re-publishes their
+// inbox markers, which the session's inbox watch turns into a drain.
+describe("a wake that does not open gives the session's own drain its rows back (#15297)", () => {
+  test.each([
+    ["held elsewhere", { success: false, error: "session_path_in_use", errorCode: "session_path_in_use" }, "busy"],
+    ["deferred", { success: false, error: "host_stopping", errorCode: "host_stopping" }, "deferred"],
+  ] as const)(
+    "#given a queued row and an open refused (%s) #when the carrier's wake ends without opening #then the row's inbox marker is published again",
+    async (_label, refusal, outcome) => {
+      const { h, carrier, path } = await setup({ openRefusal: () => refusal })
+      path("s1")
+      await carrier.sweep()
+      const inbox = join(h.agentDir, "gateway", "inbox", "s1")
+      const [marker] = readdirSync(inbox)
+      if (marker === undefined) throw new Error("the queued row has no inbox marker")
+      const before = statSync(join(inbox, marker)).ino
+      expect(await carrier.wake("s1")).toMatchObject({ kind: outcome })
+      // A new file renamed over the marker: the rename the session's inbox watch turns into a drain.
+      expect(statSync(join(inbox, marker)).ino).not.toBe(before)
+    },
+  )
+
+  test("#given a queued row #when the carrier's wake opens the session #then its marker is left alone (the engine's wake runs the drain)", async () => {
+    const { h, carrier, path } = await setup()
+    path("s1")
+    await carrier.sweep()
+    const inbox = join(h.agentDir, "gateway", "inbox", "s1")
+    const [marker] = readdirSync(inbox)
+    if (marker === undefined) throw new Error("the queued row has no inbox marker")
+    const before = statSync(join(inbox, marker)).ino
+    expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+    expect(statSync(join(inbox, marker)).ino).toBe(before)
   })
 })
 

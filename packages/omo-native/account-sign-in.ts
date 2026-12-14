@@ -30,28 +30,30 @@ export type { SignInVerbDependencies } from "./account-sign-in-finish"
 const USAGE =
   'omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {"deviceName"?: string, "replace"?: boolean}, {"via": "invite", "step": "keys", "deviceName"?: string} or {"via": "invite", "invite": string, "issuer": string}'
 
-const deviceNameSchema = z.string().trim().min(1).max(128)
-const optionsSchema = z.union([
-  z
-    .object({
-      deviceName: deviceNameSchema.optional(),
-      replace: z.boolean().optional(),
-      // Set by the omo SDK root that started this verb and writes the call's custody records itself, so one sign-in is
-      // recorded once. A program of the same user could set it; it could equally write the owner-only log itself.
-      custodyRecordedByCaller: z.literal(true).optional(),
-    })
-    .strict(),
-  z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
-  z
-    .object({
-      via: z.literal("invite"),
-      invite: z.string().regex(DEVICE_INVITE),
-      // The issuer's shape and its binding to this machine's service are the redeem step's checks, answered as a refusal.
-      issuer: z.string().min(1).max(512),
-    })
-    .strict(),
-])
-type Options = z.infer<typeof optionsSchema>
+function createOptionsSchema() {
+  const deviceNameSchema = z.string().trim().min(1).max(128)
+  return z.union([
+    z
+      .object({
+        deviceName: deviceNameSchema.optional(),
+        replace: z.boolean().optional(),
+        // Set by the omo SDK root that started this verb and writes the call's custody records itself, so one sign-in is
+        // recorded once. A program of the same user could set it; it could equally write the owner-only log itself.
+        custodyRecordedByCaller: z.literal(true).optional(),
+      })
+      .strict(),
+    z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
+    z
+      .object({
+        via: z.literal("invite"),
+        invite: z.string().regex(DEVICE_INVITE),
+        // The issuer's shape and its binding to this machine's service are the redeem step's checks, answered as a refusal.
+        issuer: z.string().min(1).max(512),
+      })
+      .strict(),
+  ])
+}
+type Options = z.infer<ReturnType<typeof createOptionsSchema>>
 
 // The options arrive as one JSON line on stdin, never on the command line: a device name is the caller's text, an invite
 // is a secret, and argv is visible to every process on the target. A refused line is never echoed.
@@ -66,7 +68,7 @@ async function readOptions(flags: readonly string[], readStdin: () => Promise<st
   } catch {
     return undefined
   }
-  const parsed = optionsSchema.safeParse(raw)
+  const parsed = createOptionsSchema().safeParse(raw)
   return parsed.success ? parsed.data : undefined
 }
 

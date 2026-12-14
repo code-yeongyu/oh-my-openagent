@@ -1177,7 +1177,7 @@
     "typescript/no-non-null-assertion": 1
   },
   "packages/omo-senpi/src/components/init-deep-advisor/component.test.ts": {
-    "typescript/no-non-null-assertion": 3
+    "typescript/no-non-null-assertion": 2
   },
   "packages/omo-senpi/src/components/init-deep-advisor/coverage.test.ts": {
     "typescript/no-non-null-assertion": 15
@@ -1660,9 +1660,6 @@
   },
   "packages/omo-senpi/src/components/task/task-inprocess-ancestry.test.ts": {
     "omo-testing/no-flake-masking": 3
-  },
-  "packages/omo-senpi/src/components/telemetry/ingest-key.test.ts": {
-    "omo-testing/no-flake-masking": 1
   },
   "packages/omo-senpi/src/components/telemetry/omo-native-disabled-load.test.ts": {
     "omo-testing/no-flake-masking": 4
@@ -2220,9 +2217,6 @@
   },
   "script/package-registration-audit.test.ts": {
     "omo-testing/no-flake-masking": 1
-  },
-  "script/publish-gate-reuse-ci-basis-waiver.test.ts": {
-    "omo-testing/no-flake-masking": 5
   },
   "script/publish-readiness-budget.test.ts": {
     "omo-testing/no-flake-masking": 5

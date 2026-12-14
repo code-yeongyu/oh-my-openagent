@@ -17,8 +17,17 @@ import {
 import { dirname, join } from "node:path"
 
 import type { OmoResult } from ".."
+import { currentUserSid } from "../../../../../device-service-core/src/local-api/dacl"
+import { verifyExactDacl } from "../../../../../device-service-core/src/release/windows-dacl"
 import { configSandbox, type ConfigSandbox, errorOf, LAUNCH, valueOf } from "./config-sandbox.test-support"
 import { NODE_CONFIG_FILES } from "./files"
+
+// The owner-only guarantee on this platform (#15784): an exact protected DACL for this user on Windows, where mode bits
+// restrict nothing, and the POSIX mode elsewhere.
+const ownerOnly = async (path: string, kind: "dir" | "file"): Promise<boolean> =>
+  process.platform === "win32"
+    ? verifyExactDacl(path, await currentUserSid(), kind)
+    : (statSync(path).mode & 0o777) === (kind === "dir" ? 0o700 : 0o600)
 
 let sandbox: ConfigSandbox
 afterEach(() => sandbox.cleanup())
@@ -80,8 +89,8 @@ describe("config.edit", () => {
     )
 
     const record = join(recordsDir(), `${receipt.id}.json`)
-    expect(statSync(record).mode & 0o777).toBe(0o600)
-    expect(statSync(recordsDir()).mode & 0o777).toBe(0o700)
+    expect(await ownerOnly(record, "file")).toBe(true)
+    expect(await ownerOnly(recordsDir(), "dir")).toBe(true)
     const stored = JSON.parse(readFileSync(record, "utf-8"))
     expect(stored).toMatchObject({
       file: "omo_user",
@@ -100,6 +109,8 @@ describe("config.edit", () => {
     const path = join(sandbox.agentDir, "settings.jsonc")
     writeFileSync(path, body)
     chmodSync(path, 0o600)
+    // Windows keeps only a read-only bit, so the kept mode is whatever the file had before the edit.
+    const mode = statSync(path).mode & 0o777
     const config = sandbox.config()
 
     const { receipt } = valueOf(
@@ -107,11 +118,11 @@ describe("config.edit", () => {
     )
 
     expect(readFileSync(path, "utf-8")).toBe(body.replace('"modelFallback": true', '"modelFallback": false'))
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(statSync(path).mode & 0o777).toBe(mode)
     expect(receipt.changed_paths).toEqual(["engine:retry.modelFallback"])
     expect(valueOf(await config.revert({ receipt }))).toEqual({ reverted: true, sha256: sha256(body) })
     expect(readFileSync(path, "utf-8")).toBe(body)
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(statSync(path).mode & 0o777).toBe(mode)
   })
 
   test("#given a path of the other file kind #when it is edited #then it answers path_not_allowed and writes nothing", async () => {
@@ -129,27 +140,27 @@ describe("config.edit", () => {
     expect(sandbox.snapshot()).toEqual(before)
   })
 
-  test("#given a deep-low edit #when it is not acknowledged #then it answers policy_blocked with no backup and no record; acknowledged, it writes", async () => {
+  test("#given an OpenAI model on unspecified-low #when it is not acknowledged #then it answers policy_blocked with no backup and no record; acknowledged, it writes", async () => {
     sandbox = configSandbox()
     const path = sandbox.userConfig(USER_JSONC)
     const before = sandbox.snapshot()
     const config = sandbox.config()
-    const edits = [{ path: "categories.deep-low.model", value: GPT_55 }]
+    const edits = [{ path: "categories.unspecified-low.model", value: GPT_55 }]
 
     const error = errorOf(await config.edit({ file: "omo_user", edits }))
     expect(error.code).toBe("policy_blocked")
     expect(error.details?.["findings"]).toContainEqual({
-      rule: "deep_low_changed",
+      rule: "unspecified_openai",
       severity: "block",
-      path: "categories.deep-low.model",
+      path: "categories.unspecified-low.model",
     })
     expect(sandbox.snapshot()).toEqual(before)
     expect(backupsBeside(path)).toEqual([])
     expect(existsSync(recordsDir())).toBe(false)
 
-    const { receipt } = valueOf(await config.edit({ file: "omo_user", edits, acknowledge: ["deep_low_changed"] }))
-    expect(receipt.changed_paths).toEqual(["categories.deep-low.model"])
-    expect(receipt.findings.map((finding) => finding.rule)).toContain("deep_low_changed")
+    const { receipt } = valueOf(await config.edit({ file: "omo_user", edits, acknowledge: ["unspecified_openai"] }))
+    expect(receipt.changed_paths).toEqual(["categories.unspecified-low.model"])
+    expect(receipt.findings.map((finding) => finding.rule)).toContain("unspecified_openai")
     expect(backupsBeside(path)).toHaveLength(1)
   })
 
@@ -282,6 +293,27 @@ describe("config.edit", () => {
 
     expect(error.code).toBe("internal_error")
     expect(sandbox.snapshot()).toEqual(before)
+  })
+
+  test("#given an edit #when its private record is written #then the records directory is secured before the record and the record after it", async () => {
+    sandbox = configSandbox()
+    sandbox.userConfig(USER_JSONC)
+    const secured: string[] = []
+    const fileSystem = {
+      ...NODE_CONFIG_FILES,
+      secure: async (path: string, kind: "dir" | "file") => {
+        secured.push(`${kind}:${path.slice(recordsDir().length).replaceAll("\\", "/")}:${existsSync(path)}`)
+        await NODE_CONFIG_FILES.secure(path, kind)
+      },
+    }
+
+    const { receipt } = valueOf(
+      await sandbox
+        .config({ ports: { fileSystem } })
+        .edit({ file: "omo_user", edits: [{ path: "categories.quick.model", value: GPT_55 }] }),
+    )
+
+    expect(secured).toEqual(["dir::true", `file:/${receipt.id}.json:true`])
   })
 })
 

@@ -163,8 +163,9 @@ describe("org and auth", () => {
     ]);
     expect(await orgOps(gh).list.invoke({ limit: 5 })).toEqual({
       items: ["acme", "b"],
+      truncated: false,
     });
-    expect(new URL(seen[0]?.url ?? "").searchParams.get("per_page")).toBe("5");
+    expect(new URL(seen[0]?.url ?? "").searchParams.get("per_page")).toBe("6");
   });
 
   const authRoutes = (scopes: Record<string, string>) => [

@@ -53,7 +53,7 @@ export const HELD: readonly Taken[] = [
     "toolkit.status",
     "toolkit.steer",
   ),
-  ...typed("threads.send#author", "threads.sendAndFollow#author", "threads.create#launch_spec"),
+  ...typed("threads.send#author", "threads.create#launch_spec"),
   ...typed("threads.create#prompt.author", "threads.extensions.register#sessionCallable"),
   ...typed("daemon.ensure#launch_spec", "daemon.ensure#mcp_presenter_enforcement", "daemon.handoff#launch_spec"),
   ...typed("install.plugin#codex_autonomous", "engine.models.list#setup", "engine.promptSizes#setup"),
@@ -208,8 +208,3 @@ export const SESSION_FIELDS: Readonly<Record<string, readonly string[]>> = {
     "accounts[].check",
   ],
 }
-
-/** The day omo's engine pin exports the engine's contract, delete the snapshot and import it (the engine pin's PR owns it). */
-export const AWAITING_ENGINE_PIN = {
-  why: "the engine exports AuthStatus, SessionAuthStatus and RESULT_FREE_FIELDS only at senpi#7463 (56cddc3b81), not at omo's pin",
-} as const

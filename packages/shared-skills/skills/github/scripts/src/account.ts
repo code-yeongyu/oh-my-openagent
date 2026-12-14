@@ -188,11 +188,11 @@ export const orgOps = (gh: GitHub) => ({
       "Logins of the organizations the authenticated user belongs to. Replaces `gh org list`.",
     input: s.object({ limit: limitField(30) }),
     annotations: reads,
-    run: async ({ limit }) => ({
-      items: (await gh.list("user/orgs", limit ?? 30)).map((o) =>
-        str(o, "login"),
-      ),
-    }),
+    run: async ({ limit }) => {
+      const max = limit ?? 30;
+      const raw = await gh.list("user/orgs", max + 1);
+      return { items: raw.slice(0, max).map((o) => str(o, "login")), truncated: raw.length > max };
+    },
   }),
 });
 

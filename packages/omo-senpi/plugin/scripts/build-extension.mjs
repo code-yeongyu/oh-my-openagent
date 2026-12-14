@@ -27,7 +27,7 @@ export {
   SENPI_LOADER_ALIASES,
   THREAD_SDK_RELATIVE_PATH,
 }
-export { toPortableBuildPath } from "./build-artifact.mjs"
+export { minifiedText, toPortableBuildPath } from "./build-artifact.mjs"
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const {

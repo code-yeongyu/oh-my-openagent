@@ -65,15 +65,31 @@ export const pair = [
   run(scenario("other-device", undefined, "other_device")),
 ]
 
-let headRuns: Promise<readonly EffectEvidence[]> | undefined
-/** The head's real run evidence for every row the tree builds today, run once per process through the real drivers. */
-export const headEvidence = (): Promise<readonly EffectEvidence[]> =>
-  (headRuns ??= loadScenarioRuns().then((runs) =>
+const headRows = new Set(filledRows.map((row) => row.id))
+const namespaceOf = (id: string) => id.split(".", 1)[0] ?? id
+export const headNamespaces = [...new Set([...headRows].map(namespaceOf))]
+let drivers: ReturnType<typeof loadScenarioRuns> | undefined
+const byNamespace = new Map<string, Promise<readonly EffectEvidence[]>>()
+
+/** Fresh head evidence, shared by all contracts. Every real driver for a filled row still runs. */
+export function namespaceEvidence(namespace: string): Promise<readonly EffectEvidence[]> {
+  const cached = byNamespace.get(namespace)
+  if (cached !== undefined) return cached
+  const result = (drivers ??= loadScenarioRuns()).then((runs) =>
     runEffectScenarios(
       filledRows,
-      runs.filter((run) => filledRows.some((row) => row.id === run.scenario.row)),
+      runs.filter(({ scenario }) => headRows.has(scenario.row) && namespaceOf(scenario.row) === namespace),
     ),
-  ))
+  )
+  byNamespace.set(namespace, result)
+  return result
+}
+
+export async function headEvidence(): Promise<readonly EffectEvidence[]> {
+  const records: EffectEvidence[] = []
+  for (const namespace of headNamespaces) records.push(...(await namespaceEvidence(namespace)))
+  return records
+}
 
 /** The real table scenarios of the rows the tree builds today, for a control that passes a table of its own. */
 export const headScenarios: readonly TableScenario[] = loadScenarioTable()

@@ -18,4 +18,11 @@ export {
   uninstallColdWake,
   type UnitState,
 } from "@oh-my-opencode/device-service-core"
+export {
+  type PendingDeviceServiceUpdate,
+  readPendingDeviceServiceUpdate,
+  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  type WindowsTaskState,
+} from "@oh-my-opencode/device-service-core/service-diagnostics"
+export { queryWindowsRelayTask } from "@oh-my-opencode/device-service-core/windows-task-query"
 export { createLocalSessions } from "./local-sessions"

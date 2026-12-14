@@ -69,13 +69,19 @@ export async function pollSyncSession(
     hasActiveChildBackgroundTasks?: (sessionID: string) => boolean
     hasPendingParentWake?: (sessionID: string) => boolean
     childWakeGraceMs?: number
+    /** Injectable clock (default Date.now). Tests drive a virtual clock so no poll result depends on wall time. */
+    now?: () => number
+    /** Injectable poll delay (default real timer wait). Tests advance the virtual clock here instead of sleeping. */
+    sleep?: (ms: number) => Promise<void>
   },
   timeoutMs?: number,
 ): Promise<string | null> {
+  const now = input.now ?? Date.now
+  const sleep = input.sleep ?? wait
   const syncTiming = getTimingConfig()
   const maxPollTimeMs = Math.max(timeoutMs ?? getDefaultSyncPollTimeoutMs(), 50)
   const maxTurns = input.maxAssistantTurns ?? DEFAULT_MAX_ASSISTANT_TURNS
-  const pollStart = Date.now()
+  const pollStart = now()
   let inactiveStart = pollStart
   let pollCount = 0
   let nonActivePollsSinceMessageFetch = 0
@@ -113,14 +119,14 @@ export async function pollSyncSession(
     if (childWaitAssistantId === undefined || currentAssistantId !== childWaitAssistantId) {
       return false
     }
-    childSettleStartedAt ||= Date.now()
-    return Date.now() - childSettleStartedAt < childSettleMs
+    childSettleStartedAt ||= now()
+    return now() - childSettleStartedAt < childSettleMs
   }
 
   log("[task] Starting poll loop", { sessionID: input.sessionID, agentToUse: input.agentToUse, maxTurns })
 
   while (true) {
-    const inactiveElapsedMs = Date.now() - inactiveStart
+    const inactiveElapsedMs = now() - inactiveStart
     if (inactiveElapsedMs >= maxPollTimeMs) {
       timedOut = true
       break
@@ -142,7 +148,7 @@ export async function pollSyncSession(
             error: errorMessage,
           })
           if (attempt < abortFetchAttempts) {
-            await wait(syncTiming.POLL_INTERVAL_MS)
+            await sleep(syncTiming.POLL_INTERVAL_MS)
           }
         }
       }
@@ -161,7 +167,7 @@ export async function pollSyncSession(
       return `Task aborted.\n\nSession ID: ${input.sessionID}`
     }
 
-    await wait(syncTiming.POLL_INTERVAL_MS)
+    await sleep(syncTiming.POLL_INTERVAL_MS)
     pollCount++
 
     let sessionStatus:
@@ -185,7 +191,7 @@ export async function pollSyncSession(
       log("[task] Poll status", {
         sessionID: input.sessionID,
         pollCount,
-        elapsed: Math.floor((Date.now() - pollStart) / 1000) + "s",
+        elapsed: Math.floor((now() - pollStart) / 1000) + "s",
         inactiveElapsed: Math.floor(inactiveElapsedMs / 1000) + "s",
         sessionStatus: sessionStatus?.type ?? "not_in_status",
       })
@@ -211,7 +217,7 @@ export async function pollSyncSession(
       sessionStatus &&
       (sessionStatus.updatedAt ?? sessionStatus.revision ?? sessionStatus.messageCount ?? sessionStatus.type)
     const statusChanged = statusRevision !== undefined && String(statusRevision) !== lastStatusRevision
-    if (statusChanged) inactiveStart = Date.now()
+    if (statusChanged) inactiveStart = now()
 
     // An active status (busy/retry/running) is not progress by itself: a child that hit a
     // terminal provider error can sit in "busy" forever with an unchanged message set.
@@ -246,7 +252,7 @@ export async function pollSyncSession(
       (messages.length !== lastObservedMessageCount || currentAssistantId !== lastObservedAssistantId)
     lastObservedMessageCount = messages.length
     lastObservedAssistantId = currentAssistantId
-    if (messageStateChanged) inactiveStart = Date.now()
+    if (messageStateChanged) inactiveStart = now()
 
     const sessionError = getTerminalSessionError(messages)
     if (sessionError) {

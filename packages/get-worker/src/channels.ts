@@ -3,6 +3,10 @@ import type { RequestContext } from "./env"
 import { type Channel, channelPointerKey, isReleaseVersion, releaseVersionOfNpmVersion } from "./release-names"
 
 const POINTER_TTL_SECONDS = 60
+// Clients must revalidate every time: a channel pointer kept stale downstream installs an old release.
+// The zone's Browser Cache TTL raises any shorter browser-facing max-age (14400 s on get.omo.dev), so
+// the one-minute TTL is kept only on the Worker's own edge-cache copy, never on the response.
+const CLIENT_CACHE_CONTROL = "no-cache"
 const NPM_DIST_TAGS = "https://registry.npmjs.org/-/package/omo-ai/dist-tags"
 
 type Resolved = { readonly version: string; readonly source: "r2" | "npm" }
@@ -58,8 +62,11 @@ export async function serveChannel(request: Request, ctx: RequestContext, channe
       ctx.waitUntil(ctx.cache.put(cacheKey, fresh.clone()))
       return fresh
     })())
-  if (request.method === "GET" && response.ok) {
-    const version = (await response.clone().text()).trim()
+  const headers = new Headers(response.headers)
+  if (response.ok) headers.set("Cache-Control", CLIENT_CACHE_CONTROL)
+  const served = new Response(response.body, { status: response.status, headers })
+  if (request.method === "GET" && served.ok) {
+    const version = (await served.clone().text()).trim()
     recordDownload(ctx.env, {
       kind: "channel",
       source: "worker",
@@ -69,5 +76,5 @@ export async function serveChannel(request: Request, ctx: RequestContext, channe
       qa: isQaInstall(request),
     })
   }
-  return response
+  return served
 }

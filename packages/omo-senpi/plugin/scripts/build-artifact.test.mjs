@@ -3,9 +3,108 @@ import { watch } from "node:fs"
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { expect, test } from "bun:test"
 
 import { artifactsMatch, closeNodeMinifier, minifyBundle, normalizeBuiltinImports } from "./build-artifact.mjs"
+
+test("SDK linking shares live import bindings without resolving runtime files during the build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-sdk-imports-"))
+  const entry = join(root, "sdk.mjs")
+  try {
+    await writeFile(
+      entry,
+      [
+        'import { value as first } from "./port.mjs"',
+        'import { value as second, increment } from "./port.mjs"',
+        "export const read = () => [first, second]",
+        'export const open = () => import("#private-runtime")',
+        "console.log(JSON.stringify([read(), increment(), read()]))",
+      ].join("\n"),
+    )
+    await minifyBundle(entry, true)
+    const { imports } = new Bun.Transpiler().scan(await readFile(entry, "utf8"))
+    expect(imports).toEqual([
+      { path: "./port.mjs", kind: "import-statement" },
+      { path: "#private-runtime", kind: "dynamic-import" },
+    ])
+    await writeFile(join(root, "port.mjs"), "export let value = 0; export const increment = () => ++value")
+    const node = Bun.spawn(["node", entry], { stdout: "pipe", stderr: "inherit" })
+    expect(await new Response(node.stdout).text()).toBe("[[0,0],1,[1,1]]\n")
+    expect(await node.exited).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+// Platform contract (#16471): a native addon loaded in a pool worker that is then terminated crashes Windows with
+// 0xC0000005. Each worker records its start and every native-addon load before it runs the real worker module.
+test("#given an SDK bundle minified through the Node worker pool #when it is linked #then no worker loads a native addon (#16471)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "omo-minify-pool-native-"))
+  const entry = join(root, "sdk.mjs")
+  const probe = join(root, "probe-worker.mjs")
+  const driver = join(root, "driver.mjs")
+  const log = join(root, "worker.log")
+  try {
+    await writeFile(
+      entry,
+      [
+        'import { value as first } from "./port.mjs"',
+        'import { value as second, increment } from "./port.mjs"',
+        "console.log(JSON.stringify([[first, second], increment(), [first, second]]))",
+      ].join("\n"),
+    )
+    await writeFile(
+      probe,
+      [
+        'import { appendFileSync } from "node:fs"',
+        'import { workerData } from "node:worker_threads"',
+        'appendFileSync(workerData.probe.log, "start\\n")',
+        "const dlopen = process.dlopen",
+        "process.dlopen = function (module, filename, ...rest) {",
+        "  appendFileSync(workerData.probe.log, `dlopen ${filename}\\n`)",
+        "  return dlopen.call(this, module, filename, ...rest)",
+        "}",
+        "await import(workerData.probe.target)",
+      ].join("\n"),
+    )
+    await writeFile(
+      driver,
+      [
+        'import { syncBuiltinESMExports } from "node:module"',
+        'import { pathToFileURL } from "node:url"',
+        'import workerThreads from "node:worker_threads"',
+        "const [artifact, probe, log, bundle] = process.argv.slice(2)",
+        "const Worker = workerThreads.Worker",
+        "workerThreads.Worker = class extends Worker {",
+        "  constructor(filename, options = {}) {",
+        "    const target = pathToFileURL(String(filename)).href",
+        "    super(probe, { ...options, workerData: { ...options.workerData, probe: { log, target } } })",
+        "  }",
+        "}",
+        "syncBuiltinESMExports()",
+        "const { createMinifyPool } = await import(pathToFileURL(artifact).href)",
+        "const pool = createMinifyPool(2)",
+        "try {",
+        "  await pool.minify(bundle, true)",
+        "} finally {",
+        "  await pool.close()",
+        "}",
+      ].join("\n"),
+    )
+    const artifact = fileURLToPath(new URL("./build-artifact.mjs", import.meta.url))
+    const build = Bun.spawn(["node", driver, artifact, probe, log, entry], { stdout: "inherit", stderr: "inherit" })
+    expect(await build.exited).toBe(0)
+
+    expect((await readFile(log, "utf8")).trim().split("\n")).toEqual(["start"])
+    await writeFile(join(root, "port.mjs"), "export let value = 0; export const increment = () => ++value")
+    const node = Bun.spawn(["node", entry], { stdout: "pipe", stderr: "inherit" })
+    expect(await new Response(node.stdout).text()).toBe("[[0,0],1,[1,1]]\n")
+    expect(await node.exited).toBe(0)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 test("#given Node and Bun builtin catalogs #when imports are normalized #then Bun namespaces stay unchanged and both outputs match", async () => {
   const root = await mkdtemp(join(tmpdir(), "omo-builtin-normalize-"))

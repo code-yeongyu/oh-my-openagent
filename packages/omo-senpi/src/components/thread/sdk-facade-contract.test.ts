@@ -91,6 +91,7 @@ describe("thread SDK facade: the shipped contract", () => {
       "release",
       "rename",
       "resume",
+      "retract",
       "send",
       "setMetadata",
       "set_model",
