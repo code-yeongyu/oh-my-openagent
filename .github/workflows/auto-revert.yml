@@ -63,6 +63,18 @@ jobs:
           git config user.email "${id}+${login}@users.noreply.github.com"
           bun script/auto-revert.ts
 
+      # The scope canary (#16737): a red platform run names every PR in its range whose PR CI skipped the OS that
+      # failed, on that PR and on the tracking issue, so a rule that under-selects is found by the full run on dev.
+      - name: Report PRs whose CI skipped the failing OS
+        if: always() && github.event.workflow_run.conclusion == 'failure' && endsWith(github.event.workflow_run.path, 'ci-platform.yml')
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          RED_RUN_ID: ${{ github.event.workflow_run.id }}
+          RED_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          CANARY_TRACKING_ISSUE: "16737"
+        run: bun script/ci-scope-canary.ts
+
       - name: Write job summary
         if: always()
         shell: bash
