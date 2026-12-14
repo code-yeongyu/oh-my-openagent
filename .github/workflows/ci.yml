@@ -33,6 +33,13 @@ env:
   # The default (10) outlasts the 3-4 minute budgets of typecheck and build: a release-ci build on InstaBox timed out
   # in a stalled restore (run 49234943935) while every other restore that day took 0-41 s (#16412).
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
 jobs:
   # Job timeouts are about twice each job's measured p95 (25 green PR runs + 12 green dev pushes, 2026-11-22),
@@ -186,6 +193,7 @@ jobs:
   # Block PRs targeting master branch (comment + auto-close, then fail the check)
   block-master-pr:
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     if: github.event_name == 'pull_request'
     permissions:
       pull-requests: write
@@ -414,6 +422,7 @@ jobs:
     needs: [ci-mode, test-windows-2]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -596,6 +605,7 @@ jobs:
     needs: [ci-mode, test-linux]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -887,6 +897,7 @@ jobs:
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -912,6 +923,7 @@ jobs:
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -937,6 +949,7 @@ jobs:
     needs: [ci-mode, macos-combined-1]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -962,6 +975,7 @@ jobs:
     needs: [ci-mode, macos-combined-3]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [macos-latest]
@@ -1139,6 +1153,7 @@ jobs:
     needs: [ci-mode, test-windows-1]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -1255,6 +1270,7 @@ jobs:
     # Outside the full matrix a macOS/Windows leg still reports its required context, from an ubuntu
     # runner with every heavy step skipped, so it never waits for a hosted macOS/Windows slot (#10856).
     runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -1502,6 +1518,7 @@ jobs:
     needs: [ci-mode, senpi-tests-windows]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [windows-latest]
@@ -1726,6 +1743,7 @@ jobs:
     needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -2171,6 +2189,7 @@ jobs:
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [ci-mode, lint-ratchet, windows-test-1-status, windows-test-2-status, linux-test-status, macos-test-1-status, macos-test-2-status, typecheck, codex-compatibility, macos-codex-status, windows-senpi-status, linux-senpi-status, macos-senpi-status, build, omo-ai-payload-check]
     if: >-
       github.event_name == 'push' &&
