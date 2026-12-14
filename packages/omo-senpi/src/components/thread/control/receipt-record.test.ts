@@ -68,6 +68,26 @@ test("#given an archive by short name #when the stored row replays #then it keep
   expect(currentResult(decodeResult(JSON.parse(stored), input))).toEqual(first)
 })
 
+test("#given a short thread address #when an interrupt replays #then both stopped and failed jobs keep their type and identity", async () => {
+  const outcome = await interruptOver(
+    async () => ({
+      interrupted: true,
+      background: {
+        stopped: [{ kind: "bash", id: "job-a" }],
+        failed: [{ kind: "bash", id: "job-b", reason: "timeout" }],
+      },
+    }),
+    undefined,
+  )
+  const first = { kind: "ok", thread: "t-1", ...outcome } as const
+  for (const thread of ["a", "b", "bash"]) {
+    const input = { thread, idempotency_key: "k" }
+    const stored = JSON.stringify(encodeResult("thread_interrupt", first, input))
+    if (thread === "bash") expect(stored).not.toContain('"bash"')
+    expect(currentResult(decodeResult(JSON.parse(stored), input))).toEqual(first)
+  }
+})
+
 test("#given an interrupt job with a free-form failure reason #when recorded #then it never stores the input as a closed reason", async () => {
   const input = { thread: "interrupt-canary", idempotency_key: "k" }
   const outcome = await interruptOver(
