@@ -28,6 +28,31 @@ export type EndpointListing = {
   readonly failure?: unknown
 }
 
+// The host retains a wake handle for a parked file, not a runtime that can answer reads.
+async function parkedFiles(sessions: readonly ThreadHostSession[], socket: string): Promise<DiskSession[]> {
+  const disk: DiskSession[] = []
+  for (const session of sessions) {
+    if (!session.dormant || !session.sessionPath) continue
+    const { durableSessionId, createdAt, updatedAt } = session
+    if (durableSessionId && createdAt && updatedAt && Date.parse(createdAt) <= Date.parse(updatedAt)) {
+      disk.push({
+        durable_id: durableSessionId,
+        name: session.name ?? null,
+        cwd: session.cwd,
+        created_at: createdAt,
+        updated_at: updatedAt,
+        session_path: session.sessionPath,
+        source_host: socket,
+        ...(session.archived ? { archived: true } : {}),
+      })
+    } else {
+      const stored = await readDiskSessionAsync(session.sessionPath, socket)
+      if (stored && (!durableSessionId || stored.durable_id === durableSessionId)) disk.push(stored)
+    }
+  }
+  return disk
+}
+
 function isConnectRefusal(error: unknown): boolean {
   const code = record(error) ? error.code : undefined
   return code === "ENOENT" || code === "ECONNREFUSED"
@@ -136,23 +161,25 @@ export function createEndpointLister(
       const { sessions } = dataRecord(listed, "list_sessions") as { sessions: ThreadHostSession[] }
       const version = tui ? tuiVersions.get(resolve(endpoint.socket)) : hostVersion
       const controls = acceptedControls(endpoint.kind, commands)
-      const tagged = sessions.map((session) => ({
-        ...session,
-        row_evidence: engineEvidence(
-          rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
-          session,
-          Reflect.get(session, "hold"),
-        ).row_evidence,
-        socket: endpoint.socket,
-        endpoint_kind: endpoint.kind,
-        controls,
-        ...(version === undefined ? {} : { engine_version: version }),
-        ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
-      }))
+      const tagged = sessions
+        .filter((session) => !session.dormant)
+        .map((session) => ({
+          ...session,
+          row_evidence: engineEvidence(
+            rowHold || (tui && (session.activity === "running" || session.activity === "idle")),
+            session,
+            Reflect.get(session, "hold"),
+          ).row_evidence,
+          socket: endpoint.socket,
+          endpoint_kind: endpoint.kind,
+          controls,
+          ...(version === undefined ? {} : { engine_version: version }),
+          ...(tui && session.durableSessionId === undefined ? { durableSessionId: session.sessionId } : {}),
+        }))
       if (tui) tuiFailures.delete(endpoint.socket)
       lastListed.set(
         endpoint.socket,
-        tagged.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
+        sessions.flatMap((session) => (typeof session.sessionPath === "string" ? [session.sessionPath] : [])),
       )
       return {
         host: {
@@ -164,7 +191,7 @@ export function createEndpointLister(
           legacy: endpoint.socket === legacy,
         },
         sessions: tagged,
-        disk: [],
+        disk: await parkedFiles(sessions, endpoint.socket),
       }
     } catch (error) {
       // A terminal or a host removes its socket when it exits, so an endpoint whose socket is gone has ended: it holds
