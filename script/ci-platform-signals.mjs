@@ -30,7 +30,8 @@ export const OS_PATHS = [
   /(?:darwin|macos|launchd|keychain|windows|win32)/i,
   /^packages\/memory-core\/src\/(?:memfs|git|fs)\//,
   /(?:^|\/)(?:(?:[^/]*-)?locks?(?:-[^/]*)?\.(?:[cm]?[jt]s|rs)$|locks?\/)/,
-  /^packages\/omo-codex\/plugin\/hooks\//,
+  // Codex hook manifests at the plugin root and inside each component: every entry carries a Windows command.
+  /^packages\/omo-codex\/plugin\/(?:components\/[^/]+\/)?hooks\//,
   /^packages\/utils\/src\/(?:runtime|command-executor|process-sweep)\//,
   /^packages\/omo-opencode\/src\/shared\/(?:command-executor\/|spawn-with-windows-hide\.ts$)/,
   /^packages\/senpi-task\/src\/runners\/rpc(?:-host)?\//,

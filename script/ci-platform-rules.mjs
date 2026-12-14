@@ -73,12 +73,19 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   if (isOsNeutralPath(path)) return {}
   if (toolConfigPath.test(path)) return both("tool configuration (fail open)")
   if (/\.mdx?$/i.test(path)) return both("markdown a skill or test may load (fail open)")
-  if (!codeFile.test(path)) return dataFile.test(path) ? {} : both("unmapped path (fail open)")
+  if (!codeFile.test(path) && !dataFile.test(path)) return both("unmapped path (fail open)")
   const diff = readChangedDiff(path)
   const hunks = diff === undefined ? undefined : hunkLines(diff)
   const content = readChangedFile(path) ?? hunks
   if (content === undefined) return both("content unreadable (fail open)")
   const result = {}
+  if (!codeFile.test(path)) {
+    // Data (manifests, configs, fixtures): the changed hunks carry the platform signal, e.g. a hook's commandWindows.
+    const changed = hunks ?? content
+    if (MAC_TOKENS.test(changed)) result.macos = "macOS-specific token in data"
+    if (WIN_TOKENS.test(changed)) result.windows = "Windows-specific token in data"
+    return result
+  }
   if (MAC_TOKENS.test(content)) result.macos = "macOS-specific token"
   if (WIN_TOKENS.test(content)) result.windows = "Windows-specific token"
   if (testFile.test(path)) return result
