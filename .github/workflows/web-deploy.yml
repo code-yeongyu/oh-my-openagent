@@ -12,7 +12,7 @@ on:
         required: false
         default: ""
       dry_run:
-        description: "Build and run `wrangler deploy --dry-run` from the artifact on a hosted runner, without the token; deploys nothing"
+        description: "Build, then run the hosted deploy path with `--dry-run` and no token; deploys nothing"
         type: boolean
         default: false
   push:
@@ -68,20 +68,17 @@ jobs:
           ACCEPT_MISSING_ASSET_HISTORY: ${{ github.event_name == 'workflow_dispatch' && inputs.missing_history_reason || '' }}
         run: bun scripts/retain-static-assets.mjs .open-next/assets https://omo.dev 1800 --bootstrap-current
 
-      - name: Bundle with the resolved dependencies (no token)
+      - name: Bundle and pack the Worker (no token)
+        id: pack
+        working-directory: .
         env:
           WRANGLER_ENV: ${{ inputs.environment }}
         run: |
           if [ -n "$WRANGLER_ENV" ]; then
-            bunx wrangler deploy --dry-run --env "$WRANGLER_ENV"
+            bash .github/scripts/cloudflare-worker-bundle.sh pack packages/web "$RUNNER_TEMP/web-worker.tgz" --env "$WRANGLER_ENV" >> "$GITHUB_OUTPUT"
           else
-            bunx wrangler deploy --dry-run
+            bash .github/scripts/cloudflare-worker-bundle.sh pack packages/web "$RUNNER_TEMP/web-worker.tgz" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Pack the Worker
-        id: pack
-        working-directory: .
-        run: bash .github/scripts/cloudflare-worker-bundle.sh pack packages/web "$RUNNER_TEMP/web-worker.tgz" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -203,8 +200,8 @@ jobs:
           JOB_SUMMARY_TITLE: Web deploy dry run
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Runs the deploy job's exact path (digest check, unpack, wrangler) with `--dry-run` and no token.
-          JOB_SUMMARY_NEXT: Compare its "Total Upload" line with the build job's dry run; a difference means the artifact misses an input.
+            - Runs the deploy job's exact path (digest check, unpack, `wrangler deploy --no-bundle` of the built bundle) with `--dry-run` and no token.
+          JOB_SUMMARY_NEXT: Compare its "Total Upload" line with the build job's dry run; a difference means the deploy would not upload the bundle the build produced.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # A deploy is not done until the live site serves live GitHub figures with a working token (#16590): a lapsed
