@@ -132,14 +132,20 @@ export function classifyCiMode({
 
   const runHeavy = classificationEvent === "push" || !webOnly
   const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
+  const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
   const platforms =
     classificationEvent === "push"
-      ? { macos: everyOs, windows: everyOs }
+      ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
       : !diffAvailable
-        ? { macos: true, windows: true }
+        ? { macos: true, windows: true, reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" } }
         : platformsOfChange(changedPaths, readChangedFile, readChangedDiff)
   const macosMatrix = everyOs || platforms.macos
   const windowsMatrix = everyOs || platforms.windows
+  // The deciding path and rule per OS, for the job summary (#16737); a skipped leg says no path needed it.
+  const osReasons = {
+    macos: platforms.reasons.macos ?? "no changed path needs macOS",
+    windows: platforms.reasons.windows ?? "no changed path needs Windows",
+  }
   // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
   const fullMatrix = macosMatrix || windowsMatrix
   // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
@@ -154,6 +160,7 @@ export function classifyCiMode({
     fullMatrix,
     macosMatrix,
     windowsMatrix,
+    osReasons,
     runtimeTouching,
   }
 }
@@ -198,6 +205,11 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.wholeFile} from the whole file (diff range ${range}).`
   process.stderr.write(`${probeLine}\n`)
   const summary = process.env["GITHUB_STEP_SUMMARY"]
-  if (summary) appendFileSync(summary, `- ${probeLine}\n`)
+  const osLines = [
+    `macOS legs: ${mode.macosMatrix ? "run" : "skipped"}: ${mode.osReasons.macos}.`,
+    `Windows legs: ${mode.windowsMatrix ? "run" : "skipped"}: ${mode.osReasons.windows}.`,
+  ]
+  process.stderr.write(`${osLines.join("\n")}\n`)
+  if (summary) appendFileSync(summary, `- ${probeLine}\n${osLines.map((line) => `- ${line}\n`).join("")}`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }
