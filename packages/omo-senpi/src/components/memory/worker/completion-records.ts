@@ -81,6 +81,8 @@ function isCompletionRecord(value: unknown): value is ReflectionCompletionRecord
       (Array.isArray(record.conflictPaths) && record.conflictPaths.every((path) => typeof path === "string"))) &&
     typeof record.startedAt === "string" &&
     typeof record.finishedAt === "string" &&
+    (record.droppedCount === undefined ||
+      (Number.isSafeInteger(record.droppedCount) && Number(record.droppedCount) >= 0)) &&
     !!delivery &&
     typeof delivery === "object" &&
     !Array.isArray(delivery) &&

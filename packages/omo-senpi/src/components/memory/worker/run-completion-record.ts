@@ -60,6 +60,8 @@ export function ledgerCompletionRecord(input: {
       ? { mergedCommitSha: decision.integrationSha }
       : {}),
     ...(current.validatedChangedPaths === undefined ? {} : { filesChanged: current.validatedChangedPaths.length }),
+    ...(decision.droppedCount === undefined ? {} : { droppedCount: decision.droppedCount }),
+    ...(decision.dropReason === undefined ? {} : { dropReason: decision.dropReason }),
     consecutiveFailures: input.consecutiveFailures,
     ...(current.launcher === undefined ? {} : { launcher: current.launcher }),
     delivery: { status: "pending" },
