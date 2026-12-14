@@ -198,40 +198,44 @@ describe("operator darwin wiring", () => {
     )
   })
 
-  test("the desktop-engine matrix keeps both darwin legs only when the input is empty", () => {
+  test("desktop-engine builds no darwin leg in either mode: the darwin chain or operator-darwin supplies them", () => {
     const text = readFileSync(new URL("../.github/workflows/publish-platform.yml", import.meta.url), "utf8")
-    expect(desktopEngineLegs(text).map((leg) => leg.host)).toEqual([
-      "darwin-arm64",
-      "darwin-x64",
-      "linux-x64",
-      "linux-arm64",
-      "win32-x64",
-      "win32-arm64",
-    ])
-    expect(desktopEngineLegs(text, TAG).map((leg) => leg.host)).toEqual([
-      "linux-x64",
-      "linux-arm64",
-      "win32-x64",
-      "win32-arm64",
-    ])
+    const hosts = ["linux-x64", "linux-arm64", "win32-x64", "win32-arm64"]
+    expect(desktopEngineLegs(text).map((leg) => leg.host)).toEqual(hosts)
+    expect(desktopEngineLegs(text, TAG).map((leg) => leg.host)).toEqual(hosts)
   })
 
-  test("the hosted keychain-helper runs only without the input, and operator-darwin only with it", () => {
-    expect(job(platform, "keychain-helper").if).toContain("inputs.operator_darwin_artifacts == ''")
+  test("the darwin chain runs only without the input, and operator-darwin only with it", () => {
+    for (const name of [
+      "darwin-helpers",
+      "sign-capture-helpers",
+      "sign-keychain-helper",
+      "desktop-engine-darwin",
+      "sign-desktop-engine-darwin",
+      "sign-darwin",
+      "darwin-smoke",
+    ])
+      expect({ name, if: job(platform, name).if }).toEqual({
+        name,
+        if: expect.stringContaining("inputs.operator_darwin_artifacts == ''"),
+      })
     expect(job(platform, "operator-darwin").if).toContain("inputs.operator_darwin_artifacts != ''")
     expect(job(platform, "operator-darwin")["runs-on"]).toBe("ubuntu-24.04")
     // LOW-3 (#13945 review): the job is capped well below the 6 h default; each lookup inside it is bounded too.
     expect(job(platform, "operator-darwin")["timeout-minutes"]).toBe(30)
   })
 
-  test("build waits for the verified operator artifacts and leaves macOS only for the hosted mode", () => {
-    const build = job(platform, "build")
-    expect(build.needs).toEqual(expect.arrayContaining(["desktop-engine", "keychain-helper", "operator-darwin"]))
-    expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
-    expect(build.if).toContain("inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success'")
-    expect(build["runs-on"]).toContain(
-      "startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest'",
+  test("build-darwin waits for the verified operator artifacts or the signed darwin chain, never a Mac", () => {
+    const build = job(platform, "build-darwin")
+    expect(build.needs).toEqual(
+      expect.arrayContaining(["sign-desktop-engine-darwin", "sign-keychain-helper", "operator-darwin"]),
     )
+    expect(build.if).toContain("inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'")
+    expect(build.if).toContain(
+      "inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success'",
+    )
+    expect(build["runs-on"]).toBe("instabox-large")
+    expect(job(platform, "build").needs).toEqual(["desktop-engine"])
   })
 
   test("#13964 L2: the pinned-verifier guard runs before any operator-supplied input is downloaded or read", () => {
