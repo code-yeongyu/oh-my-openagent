@@ -7,6 +7,7 @@ import { SessionCategoryRegistry } from "../../shared/session-category-registry"
 import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../shared/model-resolver"
 import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
+import { allowedFallbackModels, allowedProvidersForSession } from "../../shared/delegation-allowed-providers"
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -38,7 +39,18 @@ export function getRawFallbackModels(
   return getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
 }
 
+// omo#10378: a delegated child's fallback is chosen among the providers task.allowedProviders lists now, so a chain
+// never offers one the dispatch gate would refuse.
 function getRawFallbackModelsForSession(
+  sessionID: string,
+  agent: string | undefined,
+  pluginConfig: OhMyOpenCodeConfig,
+): (string | FallbackModelObject)[] | undefined {
+  const models = configuredFallbackModelsForSession(sessionID, agent, pluginConfig)
+  return models === undefined ? models : allowedFallbackModels(models, allowedProvidersForSession(sessionID))
+}
+
+function configuredFallbackModelsForSession(
   sessionID: string,
   agent: string | undefined,
   pluginConfig: OhMyOpenCodeConfig,
