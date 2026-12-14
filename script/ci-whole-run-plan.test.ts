@@ -1,14 +1,14 @@
-import { describe, expect, onTestFinished, test } from "bun:test"
-import { execFileSync, spawnSync } from "node:child_process"
+import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { removeTreeSync } from "../test-support/remove-tree"
 import type { CiMode } from "./ci-fast-path.mjs"
 import { jobScript, planWholeRun, SHARDS, wholeRunArguments } from "./ci-whole-run-plan"
 import { classifyPullRequest } from "./ci-whole-run-mode"
+import { repoWithChange } from "./fixtures/ci-changed-tree"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -25,28 +25,6 @@ const linuxOnly: CiMode = {
   runtimeTouching: true,
 }
 const options = { sha: "0".repeat(40), base: "dev", repo: "code-yeongyu/oh-my-openagent", mode: linuxOnly }
-
-// Build committed trees without checking out names containing ':' or '*' on Windows.
-function repoWithChange(
-  changedPath: string,
-  content = "export const value = 1\n",
-  decoy?: string,
-): { dir: string; head: string } {
-  const dir = mkdtempSync(join(tmpdir(), "omo-whole-run-mode-"))
-  onTestFinished(() => removeTreeSync(dir))
-  const options = { cwd: dir, windowsHide: true }
-  execFileSync("git", ["init", "-q", "-b", "dev"], options)
-  const commit = "commit refs/heads/dev\ncommitter t <t@example.invalid> 1700000000 +0000\n"
-  const file = (path: string, body: string) => `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
-  const input =
-    `${commit}data 4\nbase\n\n${commit}data 6\nchange\n` +
-    file(changedPath, content) +
-    (decoy ? file(decoy, "export const value = 2\n") : "") +
-    "\n"
-  execFileSync("git", ["fast-import", "--quiet"], { ...options, input })
-  const head = execFileSync("git", ["rev-parse", "HEAD"], { ...options, encoding: "utf8" }).trim()
-  return { dir, head }
-}
 
 function withJob(yml: string, job: string, body: string): string {
   return yml.replace(/^jobs:\n/m, `jobs:\n  ${job}:\n${body}`)
