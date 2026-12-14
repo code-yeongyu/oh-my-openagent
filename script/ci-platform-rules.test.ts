@@ -99,7 +99,7 @@ describe("R2/R3: global inputs and unmapped paths run every OS", () => {
 
 describe("R4: bundles follow their mapped sources", () => {
   test.each([
-    ["packages/omo-senpi/plugin/extensions/omo.js", "packages/omo-senpi/src/index.ts"],
+    ["packages/omo-senpi/plugin/extensions/omo.js", "packages/omo-senpi/src/components/ast-grep/index.ts"],
     ["packages/omo-codex/scripts/install-dist/install-local.mjs", "packages/omo-codex/src/install/run.ts"],
     ["packages/omo-native/bin/lib/service-auth.generated.js", "packages/omo-native/launcher-commands.ts"],
     ["packages/omo-native/bin/lib/brand-logo.generated.js", "script/build-brand-logo.ts"],
@@ -160,7 +160,7 @@ describe("R5/R6: macOS at least as wide as the former full-matrix rule; Windows 
   })
 
   test("#given a platform branch outside the changed hunks #then the hunk decides", () => {
-    const content = 'export const win = process.platform === "win32"\n\n\n\n\nexport const add = 1\n'
+    const content = "export const os = process.platform\n\n\n\n\nexport const add = 1\n"
     expect(legs([path], { [path]: content }, { [path]: hunk("-export const add = 0", "+export const add = 1") })).toEqual(linuxOnly)
   })
 

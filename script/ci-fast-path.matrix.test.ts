@@ -18,6 +18,8 @@ const base = {
   changedPaths: ["packages/utils/src/a.ts"],
   diffAvailable: true,
   mergeParentCount: 2,
+  // Readable plain content: an unreadable changed file fails open to every OS (#16737).
+  readChangedFile: () => "export const a = 1\n",
 }
 
 describe("ci-mode OS matrix", () => {
@@ -106,7 +108,7 @@ describe("ci-mode OS matrix", () => {
         ...["--event", "pull_request", "--message", "x", "--diff-available", "true", "--merge-parents", "2"],
         ...["--labels", '["ci:full-matrix"]', "--head-ref", "release/v9.9.9-source-state", "--platforms", "all"],
       ],
-      { input: "packages/utils/src/a.ts\0", encoding: "utf8" },
+      { input: "README.md\0", encoding: "utf8" },
     )
     expect(result.status, result.stderr).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual({
@@ -117,7 +119,8 @@ describe("ci-mode OS matrix", () => {
       fullMatrix: false,
       macosMatrix: false,
       windowsMatrix: false,
-      runtimeTouching: true,
+      osReasons: { macos: "no changed path needs macOS", windows: "no changed path needs Windows" },
+      runtimeTouching: false,
     })
   })
 })
@@ -203,7 +206,8 @@ describe("ci-mode platform-sensitive pull requests", () => {
 
   test.each(platformClasses)("#given $name #then the near miss stays on Linux", ({ nearMiss }) => {
     expect(isPlatformSensitivePath(nearMiss)).toBe(false)
-    expect(classifyCiMode({ ...pullRequest, changedPaths: [nearMiss] }).fullMatrix).toBe(false)
+    const readChangedFile = () => "export const near = 1\n"
+    expect(classifyCiMode({ ...pullRequest, changedPaths: [nearMiss], readChangedFile }).fullMatrix).toBe(false)
   })
 
   test.each([
@@ -240,15 +244,20 @@ describe("ci-mode platform-sensitive pull requests", () => {
     expect(mode.fullMatrix).toBe(fullMatrix)
   })
 
-  test.each([
-    { name: "a test file", path: "packages/utils/src/new-module.test.ts" },
-    { name: "a generated bundle", path: "packages/omo-senpi/plugin/extensions/omo.js" },
-    { name: "the generated Codex installer bundle", path: "packages/omo-codex/scripts/install-dist/install-local.mjs" },
-    { name: "a deleted file", path: "packages/utils/src/removed.ts" },
-  ])("#given $name #then its content is not probed", ({ path }) => {
-    const readChangedFile = (read: string) =>
-      read === path && !path.endsWith("removed.ts") ? 'import { spawn } from "node:child_process"\n' : undefined
+  test("#given a test file #then its spawn is not probed", () => {
+    const path = "packages/utils/src/new-module.test.ts"
+    const readChangedFile = () => 'import { spawn } from "node:child_process"\n'
     expect(classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile }).fullMatrix).toBe(false)
+  })
+
+  // A bundle changed without its mapped source, and a deleted file with no diff to read, fail open (#16737).
+  test.each([
+    { name: "a generated bundle without its source", path: "packages/omo-senpi/plugin/extensions/omo.js" },
+    { name: "the Codex installer bundle without its source", path: "packages/omo-codex/scripts/install-dist/install-local.mjs" },
+    { name: "a deleted file with no diff", path: "packages/utils/src/removed.ts" },
+  ])("#given $name #then every OS runs", ({ path }) => {
+    const mode = classifyCiMode({ ...pullRequest, changedPaths: [path], readChangedFile: () => undefined })
+    expect(mode).toMatchObject({ macosMatrix: true, windowsMatrix: true })
   })
 
   // A unified diff of one file whose single hunk carries `body` (lines already prefixed with "+", "-" or " ").
@@ -267,7 +276,9 @@ describe("ci-mode platform-sensitive pull requests", () => {
       name: "process.platform elsewhere in the file, an unrelated hunk",
       content: 'export const sep = process.platform === "win32" ? ";" : ":"\nexport const add = (a, b) => a + b\n',
       body: [" export const one = 1", "-export const add = (a, b) => a + b", "+export const add = (a, b) => b + a"],
-      fullMatrix: false,
+      // The file names win32, so Windows runs on that token; macOS follows the hunk, which has no platform branch.
+      fullMatrix: true,
+      macos: false,
     },
     {
       name: "process.platform in the hunk's context",
@@ -300,7 +311,7 @@ describe("ci-mode platform-sensitive pull requests", () => {
       body: ["-readFileSync(d)", "+readFileSync(c)"],
       fullMatrix: true,
     },
-  ])("#given $name #then fullMatrix is $fullMatrix (#16412)", ({ content, body, start, fullMatrix }) => {
+  ])("#given $name #then fullMatrix is $fullMatrix (#16412)", ({ content, body, start, fullMatrix, macos }) => {
     const path = "packages/utils/src/module.ts"
     const mode = classifyCiMode({
       ...pullRequest,
@@ -309,6 +320,7 @@ describe("ci-mode platform-sensitive pull requests", () => {
       readChangedDiff: (read) => (read === path ? hunk(path, body, start) : undefined),
     })
     expect(mode.fullMatrix).toBe(fullMatrix)
+    if (macos !== undefined) expect(mode.macosMatrix).toBe(macos)
   })
 
   // The four cases from the two #16589 reviews, as real `git diff -U3` output: each changes a process invocation whose
@@ -432,7 +444,8 @@ describe("ci-mode platform-sensitive pull requests", () => {
         )
       const withRange = classify({ BASE_SHA: baseSha, GITHUB_SHA: headSha })
       expect(withRange.status, withRange.stderr).toBe(0)
-      expect(JSON.parse(withRange.stdout)).toMatchObject({ fullMatrix: false })
+      // The win32 token keeps Windows; macOS follows the hunk, which does not touch the platform branch.
+      expect(JSON.parse(withRange.stdout)).toMatchObject({ macosMatrix: false, windowsMatrix: true })
       const withoutRange = classify({ BASE_SHA: "", GITHUB_SHA: "" })
       expect(JSON.parse(withoutRange.stdout)).toMatchObject({ fullMatrix: true })
     } finally {
@@ -456,9 +469,11 @@ describe("ci-mode platform-sensitive pull requests", () => {
           [classifier, "--event", "pull_request", "--message", "x", "--diff-available", "true", "--merge-parents", "1"],
           { cwd: checkout, input: paths, encoding: "utf8" },
         )
+      // pkg/gone.ts has neither content nor a diff to read, so it fails open (#16737).
       for (const [paths, fullMatrix] of [
-        ["pkg/spawner.ts\0pkg/gone.ts\0", true],
-        ["pkg/logic.ts\0pkg/gone.ts\0", false],
+        ["pkg/spawner.ts\0", true],
+        ["pkg/logic.ts\0", false],
+        ["pkg/logic.ts\0pkg/gone.ts\0", true],
       ] as const) {
         const result = classify(paths)
         expect(result.status, result.stderr).toBe(0)
