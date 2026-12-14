@@ -367,4 +367,98 @@ describe("payload consent exchanges", () => {
       payloadExchanges(payload([line("assistant", "Shall I?", "1"), line("user", "", "2"), line("user", "ok", "3")])),
     ).toEqual([])
   })
+
+  test("#given a normal payload with two distinct proposals both answered 'ok' #when a fact quotes 'ok' #then the receipt is not stamped with either proposal", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "facts-ambiguous-proposals-"))
+    try {
+      const extractionPath = join(root, "extraction.jsonl")
+      await Bun.write(extractionPath, "")
+      const blue = "Use blue labels?"
+      const large = "Use large print?"
+      expect(proposalId(blue)).not.toBe(proposalId(large))
+      const forward = payload([
+        line("assistant", blue, "1"),
+        line("user", "ok", "2"),
+        line("assistant", large, "3"),
+        line("user", "ok", "4"),
+      ])
+      const reverse = payload([
+        line("assistant", large, "1"),
+        line("user", "ok", "2"),
+        line("assistant", blue, "3"),
+        line("user", "ok", "4"),
+      ])
+
+      // then the payload pairs each proposal with the reply that directly followed it
+      expect(payloadExchanges(forward)).toEqual([
+        { proposal: blue, reply: "ok" },
+        { proposal: large, reply: "ok" },
+      ])
+      expect(payloadExchanges(reverse)).toEqual([
+        { proposal: large, reply: "ok" },
+        { proposal: blue, reply: "ok" },
+      ])
+
+      // when
+      for (const [toolCallId, script] of [
+        ["forward", forward],
+        ["reverse", reverse],
+      ] as const) {
+        const tool = createFactsRecordTool({ extractionPath, exchanges: payloadExchanges(script) })
+        await tool.execute(toolCallId, {
+          scope: "project",
+          text: "Use large print.",
+          date: "2026-12-14",
+          source: "user",
+          user_quote: "ok",
+        })
+      }
+
+      // then neither order stamps the fact with a proposal the payload does not relate it to
+      const records = (await readFile(extractionPath, "utf8"))
+        .trim()
+        .split("\n")
+        .map((record) => JSON.parse(record))
+      expect(records.map((record) => record.receipt)).toEqual([
+        { source: "agent", downgraded: true },
+        { source: "agent", downgraded: true },
+      ])
+      expect(records.map((record) => record.text)).toEqual(["Use large print.", "Use large print."])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a normal payload repeating one proposal with different whitespace #when a fact quotes 'ok' #then the user receipt still names that proposal", async () => {
+    // given
+    const root = await mkdtemp(join(tmpdir(), "facts-repeated-proposal-"))
+    try {
+      const extractionPath = join(root, "extraction.jsonl")
+      await Bun.write(extractionPath, "")
+      const large = "Use large print?"
+      const repeated = payload([
+        line("assistant", large, "1"),
+        line("user", "ok", "2"),
+        line("assistant", "  Use\nlarge print? ", "3"),
+        line("user", "ok", "4"),
+      ])
+      const tool = createFactsRecordTool({ extractionPath, exchanges: payloadExchanges(repeated) })
+
+      // when
+      await tool.execute("repeat", {
+        scope: "project",
+        text: "Use large print.",
+        date: "2026-12-14",
+        source: "user",
+        user_quote: "ok",
+      })
+
+      // then
+      const [record] = (await readFile(extractionPath, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+      expect(record.receipt).toEqual({ source: "user", userQuote: "ok", approves: proposalId(large) })
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

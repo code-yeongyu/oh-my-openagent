@@ -27,6 +27,38 @@ describe("claim receipts", () => {
     })
   })
 
+  test("#given one consent reply answered two distinct proposals #when resolved in either order #then it is not attributed to one of them", () => {
+    // given
+    const exchanges = [
+      { proposal: "Use blue labels?", reply: "ok" },
+      { proposal: "Use large print?", reply: "ok" },
+    ]
+    // when / then
+    expect(resolveClaimReceipt({ source: "user", userQuote: "ok" }, exchanges)).toEqual({
+      source: "agent",
+      downgraded: true,
+    })
+    expect(resolveClaimReceipt({ source: "user", userQuote: "ok" }, [...exchanges].reverse())).toEqual({
+      source: "agent",
+      downgraded: true,
+    })
+  })
+
+  test("#given the same proposal repeated with different whitespace #when one reply matches both #then the user receipt names that proposal", () => {
+    // given
+    const exchanges = [
+      { proposal: "Use large print?", reply: "ok" },
+      { proposal: "  Use\nlarge print? ", reply: "ok" },
+    ]
+    expect(proposalId(exchanges[0].proposal)).toBe(proposalId(exchanges[1].proposal))
+    // when / then
+    expect(resolveClaimReceipt({ source: "user", userQuote: "ok" }, exchanges)).toEqual({
+      source: "user",
+      userQuote: "ok",
+      approves: proposalId("Use large print?"),
+    })
+  })
+
   test("#given the #10488 flip: a user claim quoting the agent's own suggestion #when resolved #then it is downgraded to an agent suggestion", () => {
     expect(resolveClaimReceipt({ source: "user", userQuote: "remove plugins X and Y" }, USER_TEXTS)).toEqual({
       source: "agent",

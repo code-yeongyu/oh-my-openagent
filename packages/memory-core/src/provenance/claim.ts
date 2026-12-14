@@ -49,11 +49,20 @@ export function resolveClaimReceipt(claim: ClaimInput, exchanges: readonly Conse
   if (claim.source === "agent") return { source: "agent" }
   if (claim.source !== "user") return { source: "inferred" }
   const quote = typeof claim.userQuote === "string" ? claim.userQuote : ""
+  let matched: { readonly message: string; readonly approves: string } | undefined
   for (const exchange of exchanges) {
     const message = quotedUserMessage(quote, [exchange.reply])
-    if (message !== undefined) return { source: "user", userQuote: message, approves: proposalId(exchange.proposal) }
+    if (message === undefined) continue
+    const approves = proposalId(exchange.proposal)
+    // One consent reply answers one proposal. When the same words match two distinct proposals the claim has no
+    // verifiable referent, so it keeps no user source instead of naming whichever exchange happened to match first.
+    // A proposal repeated with different whitespace keeps its one id and still verifies.
+    if (matched !== undefined && matched.approves !== approves) return { source: "agent", downgraded: true }
+    matched ??= { message, approves }
   }
-  return { source: "agent", downgraded: true }
+  return matched === undefined
+    ? { source: "agent", downgraded: true }
+    : { source: "user", userQuote: matched.message, approves: matched.approves }
 }
 
 // A stable id for the proposal a consent answered: the first 16 hex digits of SHA-256 over its whitespace-collapsed text.
