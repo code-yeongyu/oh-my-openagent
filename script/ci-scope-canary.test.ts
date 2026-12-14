@@ -2,7 +2,15 @@
 
 import { describe, expect, test } from "bun:test"
 import type { CiRun, Commit } from "./auto-revert-culprit.ts"
-import { type CanaryPorts, findScopeMisses, missComment, type Os } from "./ci-scope-canary.ts"
+import {
+  type CanaryPorts,
+  type CommentPort,
+  findScopeMisses,
+  missComment,
+  type Os,
+  reportScopeMisses,
+  type ScopeMiss,
+} from "./ci-scope-canary.ts"
 
 const sha = (name: string) => name.padEnd(40, "0")
 const merge = (name: string, pr: number): Commit => ({
@@ -50,6 +58,34 @@ describe("CI scope canary (#16737)", () => {
     const result = findScopeMisses({ runId: 3, headSha: sha("m3"), ports: ports([]) })
     expect(result.misses).toEqual([])
     expect(result.note).toContain("no macOS or Windows leg")
+  })
+
+  // A store of comments by issue or pull-request number, as GitHub's issue-comments API keeps them for both kinds.
+  function commentStore(): CommentPort & { readonly posted: Map<number, string[]> } {
+    const posted = new Map<number, string[]>()
+    return {
+      posted,
+      commented: (target, marker) => (posted.get(target) ?? []).some((body) => body.includes(marker)),
+      post: (target, body) => void posted.set(target, [...(posted.get(target) ?? []), body]),
+    }
+  }
+
+  test("#given two missed PRs #then each PR and the tracking issue get one comment per miss, and a second run posts nothing", () => {
+    const misses: ScopeMiss[] = [
+      { pr: 30, merge: sha("m3"), os: "macos", reason: "no changed path needs macOS", paths: ["a.ts"] },
+      { pr: 20, merge: sha("m2"), os: "windows", reason: "no changed path needs Windows", paths: ["b.ts"] },
+    ]
+    const comments = commentStore()
+    const run = () => reportScopeMisses({ misses, runUrl: "https://example.invalid/run/3", tracking: 16737, comments })
+    expect(run()).toHaveLength(2)
+    expect([...comments.posted].map(([target, bodies]) => [target, bodies.length]).sort()).toEqual([
+      [16737, 2],
+      [20, 1],
+      [30, 1],
+    ])
+    run()
+    expect(comments.posted.get(16737)).toHaveLength(2)
+    expect(comments.posted.get(30)).toHaveLength(1)
   })
 
   test("#given a miss #then its comment carries the per-merge, per-OS marker that keeps it to one post", () => {
