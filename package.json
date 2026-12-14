@@ -257,7 +257,7 @@
     "@oh-my-opencode/utils": "workspace:*",
     "@opencode-ai/plugin": "1.18.31",
     "@opencode-ai/sdk": "1.18.31",
-    "@opencode/plugin": "2.0.32",
+    "@opencode/plugin": "2.5.1",
     "@opentui/core": "^0.9.9",
     "@opentui/keymap": "^0.9.9",
     "@types/js-yaml": "^4.0.9",
@@ -281,7 +281,7 @@
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
     "posthog-node": "^5.52.4",
-    "puppeteer-core": "^25.11.0",
+    "puppeteer-core": "^25.19.0",
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
@@ -299,6 +299,10 @@
     "oh-my-opencode-windows-x64-baseline": "5.1.110"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
+    "tar": "8.1.8",
+    "toml": "5.0.1",
+    "zod": "4.6.7",
     "hono": "^4.13.8",
     "@hono/node-server": "2.1.1",
     "express-rate-limit": "^8.7.0",
