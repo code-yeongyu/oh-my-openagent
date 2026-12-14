@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { trustedRunner } from "./ci-trusted-runner"
 
 // GitHub moves ubuntu-latest to Ubuntu 26.04 between October 19 and November 19, 2026 (#9928).
 // A job may resolve to ubuntu-latest only if the #9928 inventory reviewed it; every other job runs
@@ -12,8 +13,6 @@ const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "package-labels.yml/ensure-labels",
   "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
-  "refresh-model-capabilities.yml/refresh",
-  "stats.yml/stats",
 ]
 
 const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
@@ -95,12 +94,12 @@ function floatingJobs(): string[] {
 }
 
 describe("Ubuntu runner pin policy (#9928)", () => {
-  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays pinned to Ubuntu", () => {
+  test("#given macOS status matrices #when required contexts are preserved #then their physical runner stays Linux (InstaBox or pinned Ubuntu)", () => {
     const workflow = Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "ci.yml"), "utf8")) as {
       jobs: Record<string, Job>
     }
     for (const id of ["macos-test-1-status", "macos-test-2-status", "macos-codex-status", "macos-senpi-status"]) {
-      expect(workflow.jobs[id]?.["runs-on"]).toBe("ubuntu-26.04")
+      expect(workflow.jobs[id]?.["runs-on"]).toBe(trustedRunner("small"))
     }
   })
 
