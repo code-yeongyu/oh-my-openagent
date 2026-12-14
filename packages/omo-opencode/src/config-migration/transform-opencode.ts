@@ -65,6 +65,7 @@ export const IMPORTABLE_OPENCODE_KEYS: ReadonlySet<string> = new Set([
   "sisyphus_agent",
   "skills",
   "start_work",
+  "task",
   "team_mode",
   "telemetry",
   "tmux",
@@ -72,6 +73,25 @@ export const IMPORTABLE_OPENCODE_KEYS: ReadonlySet<string> = new Set([
   "ulw_execute",
   "websearch",
 ])
+
+/**
+ * `task` imports only `allowedProviders` (omo#10378), the one `task` key the `[opencode]` view reads, so a delegation
+ * allowlist set in a legacy file is never dropped by the move to omo.json; every other `task.*` key is reported. Fail
+ * closed like the loader: a value that is not a list of provider ids carries as `[]`, which allows no provider.
+ */
+function importTask(entry: unknown): TransformedLegacyKeys {
+  if (!isPlainRecord(entry)) return { imported: {}, notImported: ["task"] }
+  const notImported = Object.keys(entry)
+    .filter((key) => key !== "allowedProviders")
+    .map((key) => `task.${key}`)
+  if (!Object.hasOwn(entry, "allowedProviders")) return { imported: {}, notImported }
+  const value = entry["allowedProviders"]
+  const allowedProviders =
+    Array.isArray(value) && value.every((name) => typeof name === "string" && name.trim() !== "")
+      ? value.map((name: string) => name.trim())
+      : []
+  return { imported: { task: { allowedProviders } }, notImported }
+}
 
 type TransformedLegacyKeys = {
   readonly imported: Record<string, unknown>
@@ -87,7 +107,11 @@ function transformLegacyKeys(value: Readonly<Record<string, unknown>>): Transfor
   const imported: Record<string, unknown> = {}
   const notImported = new Set<string>()
   for (const [key, entry] of Object.entries(config)) {
-    if (IMPORTABLE_OPENCODE_KEYS.has(key)) imported[key] = entry
+    if (key === "task") {
+      const task = importTask(entry)
+      Object.assign(imported, task.imported)
+      for (const dropped of task.notImported) notImported.add(dropped)
+    } else if (IMPORTABLE_OPENCODE_KEYS.has(key)) imported[key] = entry
     else notImported.add(key)
   }
   return { imported, notImported: [...notImported].sort() }
