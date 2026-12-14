@@ -685,13 +685,14 @@ jobs:
   # instabox-macos (#16737) holds no hosted slot. `queue: max` keeps up to 100
   # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
   # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
-  # dispatches (release CI) and dev's platform run get a group of their own per job, so nothing holds them.
+  # dispatches (release CI) and dev's platform run get a group of their own per job (a literal job name: github.job is
+  # empty when a job-level concurrency expression is evaluated), so nothing holds them.
   macos-combined-1:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
       queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
@@ -784,7 +785,7 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-macos-combined-2', github.run_id, github.run_attempt) }}
       queue: max
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -855,7 +856,7 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}', github.run_id, github.run_attempt, github.job) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-macos-combined-3', github.run_id, github.run_attempt) }}
       queue: max
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -2136,7 +2137,7 @@ jobs:
     runs-on: ${{ startsWith(matrix.os, 'macos') && needs.ci-mode.outputs.macos_runner == 'instabox-macos' && 'instabox-macos' || matrix.os }}
     timeout-minutes: 60
     concurrency:
-      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && matrix.target == 'darwin-arm64' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, github.job, matrix.target) }}
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner != 'instabox-macos' && matrix.target == 'darwin-arm64' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
       queue: max
     strategy:
       fail-fast: false

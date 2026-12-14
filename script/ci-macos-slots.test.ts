@@ -73,8 +73,9 @@ function macosLegs(): { name: string; job: Job; matrix: Record<string, unknown> 
   return legs
 }
 
-function groupOf(job: Job, github: object, matrix: Record<string, unknown>, name: string): string {
-  return interpolate(field(field(job, "concurrency"), "group"), { github: { ...github, job: name }, needs, matrix })
+// github.job is empty when GitHub evaluates a job-level concurrency group, so the group is rendered without it.
+function groupOf(job: Job, github: object, matrix: Record<string, unknown>): string {
+  return interpolate(field(field(job, "concurrency"), "group"), { github, needs, matrix })
 }
 
 describe("pull-request macOS slots", () => {
@@ -84,7 +85,7 @@ describe("pull-request macOS slots", () => {
       ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity (darwin-arm64)"],
     )
     for (const { job } of legs) expect(field(field(job, "concurrency"), "queue")).toBe("max")
-    const groups = legs.map(({ name, job, matrix }) => groupOf(job, pullRequest, matrix, name))
+    const groups = legs.map(({ job, matrix }) => groupOf(job, pullRequest, matrix))
     expect([...new Set(groups)].sort()).toEqual(["ci-pr-macos-slot-1", "ci-pr-macos-slot-2", "ci-pr-macos-slot-3"])
   })
 
@@ -92,7 +93,7 @@ describe("pull-request macOS slots", () => {
     { name: "a dev push", github: devPush },
     { name: "a release-ci dispatch", github: releaseDispatch },
   ])("#given $name #then every macOS leg gets a group of its own", ({ github }) => {
-    const groups = macosLegs().map(({ name, job, matrix }) => groupOf(job, github, matrix, name))
+    const groups = macosLegs().map(({ job, matrix }) => groupOf(job, github, matrix))
     expect(groups.some((group) => group.startsWith("ci-pr-macos-slot"))).toBe(false)
     expect(new Set(groups).size).toBe(groups.length)
   })
@@ -104,7 +105,7 @@ describe("pull-request macOS slots", () => {
   test("#given the Windows parity leg on a pull request #then it is not held by a macOS slot", () => {
     const parity = jobs["native-binary-parity"]
     if (parity === undefined) throw new Error("native-binary-parity job missing")
-    expect(groupOf(parity, pullRequest, { target: "windows-x64" }, "native-binary-parity")).not.toContain("slot")
+    expect(groupOf(parity, pullRequest, { target: "windows-x64" })).not.toContain("slot")
   })
 })
 

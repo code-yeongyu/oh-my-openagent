@@ -133,6 +133,40 @@ function realPorts(repo: string): CanaryPorts {
   }
 }
 
+/** Comments on any issue or pull request by number: the issue-comments API serves both. */
+export type CommentPort = {
+  readonly commented: (target: number, marker: string) => boolean
+  readonly post: (target: number, body: string) => void
+}
+
+/** Posts each miss on its pull request and on the tracking issue, once per merge and OS; returns the summary lines. */
+export function reportScopeMisses(input: {
+  readonly misses: readonly ScopeMiss[]
+  readonly runUrl: string
+  readonly tracking: number
+  readonly comments: CommentPort
+}): string[] {
+  const lines: string[] = []
+  for (const miss of input.misses) {
+    const body = missComment(miss, input.runUrl)
+    const marker = `<!-- ci-scope-canary:${miss.merge}:${miss.os} -->`
+    for (const target of [miss.pr, input.tracking])
+      if (!input.comments.commented(target, marker)) input.comments.post(target, body)
+    lines.push(`- #${miss.pr} skipped ${OS_NAME[miss.os]}: ${miss.reason}`)
+  }
+  return lines
+}
+
+function realComments(repo: string): CommentPort {
+  return {
+    commented: (target, marker) =>
+      sh("gh", ["api", "--paginate", `repos/${repo}/issues/${target}/comments`, "--jq", ".[].body"]).includes(marker),
+    post: (target, body) => {
+      sh("gh", ["api", "--method", "POST", `repos/${repo}/issues/${target}/comments`, "-F", "body=@-"], { input: body })
+    },
+  }
+}
+
 if (import.meta.main) {
   const repo = process.env["GITHUB_REPOSITORY"] ?? ""
   const runId = Number(process.env["RED_RUN_ID"])
@@ -141,16 +175,11 @@ if (import.meta.main) {
   const tracking = Number(process.env["CANARY_TRACKING_ISSUE"] ?? "16737")
   if (repo === "" || !Number.isInteger(runId) || headSha === "")
     throw new Error("GITHUB_REPOSITORY, RED_RUN_ID and RED_HEAD_SHA are required")
-  const github = realGitHub(repo, "dev")
   const { misses, note } = findScopeMisses({ runId, headSha, ports: realPorts(repo) })
   const lines = [`## CI scope canary`, "", `- Run: ${runUrl}`, `- Range: ${note}`]
-  for (const miss of misses) {
-    const body = missComment(miss, runUrl)
-    const marker = `<!-- ci-scope-canary:${miss.merge}:${miss.os} -->`
-    for (const target of [miss.pr, tracking]) if (!github.commented(target, marker)) github.comment(target, body)
-    lines.push(`- #${miss.pr} skipped ${OS_NAME[miss.os]}: ${miss.reason}`)
+  lines.push(...reportScopeMisses({ misses, runUrl, tracking, comments: realComments(repo) }))
+  for (const miss of misses)
     console.log(`::warning title=CI scope canary::#${miss.pr} skipped ${OS_NAME[miss.os]} (${miss.reason})`)
-  }
   if (misses.length === 0) lines.push("- Every PR in the range ran the OS legs that failed.")
   const summary = process.env["GITHUB_STEP_SUMMARY"]
   if (summary) appendFileSync(summary, `${lines.join("\n")}\n`)
