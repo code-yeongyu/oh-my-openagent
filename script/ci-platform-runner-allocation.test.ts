@@ -709,7 +709,8 @@ function paidOnPullRequest(file: string, parsed: Workflow): string[] {
     if (PAID_BOX.test(JSON.stringify(definition["steps"] ?? ""))) problems.push(`${file}/${name} starts a paid box`)
     if (definition["uses"] !== undefined) continue
     for (const { github, inputs } of contexts) {
-      const ciModeSteps = isRecord(found["ci-mode"]) && Array.isArray(found["ci-mode"]["steps"]) ? found["ci-mode"]["steps"] : []
+      const ciModeSteps =
+        isRecord(found["ci-mode"]) && Array.isArray(found["ci-mode"]["steps"]) ? found["ci-mode"]["steps"] : []
       const trustStep = ciModeSteps.find((entry: unknown) => isRecord(entry) && entry["id"] === "trust")
       const trusted = isRecord(trustStep) && Boolean(evaluate(trustStep["if"], { github, inputs }))
       const steps = {
@@ -822,7 +823,9 @@ describe("#given the start watcher of dev's platform run", () => {
     ],
     ["a plain dev push", { ...push, ref: "refs/heads/dev" }, {}, false],
   ] as const)("#then the watchdog for %s runs: %p", (_name, github, inputs, runs) => {
-    const needs = { "ci-mode": { result: "success", outputs: { macos_runner: "instabox-macos", macos_matrix: "true" } } }
+    const needs = {
+      "ci-mode": { result: "success", outputs: { macos_runner: "instabox-macos", macos_matrix: "true" } },
+    }
     expect(Boolean(evaluate(job("ci.yml", "macos-start-watchdog")["if"], { github, needs, inputs }))).toBe(runs)
   })
 

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "6b02820c84e0116f54e98a194e5814c0955ad35d7df99c48303063222fec6d89",
+  "workflowSha256": "fe9587d10455b28fb21307b08860946f86e68f08379065180c7c88e2357b2a91",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -13,6 +13,10 @@
     "ci-mode": [
       "Run actions/checkout@v7",
       "Classify CI mode",
+      "Decide whether this run may use dedicated macOS runners",
+      "Restore the InstaBox macOS job ledger",
+      "Pick the macOS runner",
+      "Save the InstaBox macOS job ledger",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
       "Write job summary"
@@ -426,6 +430,12 @@
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Watch the instabox-macos legs start",
+      "Cancel the run so its rerun takes hosted macOS",
       "Write job summary"
     ],
     "native-binary-parity (macos-15, darwin-arm64, aarch64-apple-darwin, omo-darwin-arm64, true)": [
