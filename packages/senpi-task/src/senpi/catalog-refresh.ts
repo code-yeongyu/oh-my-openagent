@@ -20,14 +20,17 @@ export type RefreshableModelCatalog = {
   }): Promise<{ readonly errors: ReadonlyMap<string, Error> }>
 }
 
-export type CatalogRecheckInput<T> = {
+type RefreshOptions = {
+  readonly env?: NodeJS.ProcessEnv
+  readonly now?: () => number
+  readonly warn?: (message: string, details?: unknown) => void
+}
+
+export type CatalogRecheckInput<T> = RefreshOptions & {
   /** The check. `afterRefresh` is true on the one re-run, so a caller caching catalog reads must read past it. */
   readonly check: (afterRefresh: boolean) => T | Promise<T>
   readonly missed: (result: T) => boolean
   readonly catalog: RefreshableModelCatalog | undefined
-  readonly env?: NodeJS.ProcessEnv
-  readonly now?: () => number
-  readonly warn?: (message: string, details?: unknown) => void
 }
 
 type RefreshState = { readonly done: Promise<void>; settledAt: number | undefined }
@@ -55,7 +58,7 @@ export function refreshableModelCatalog(registry: unknown): RefreshableModelCata
   return typeof Reflect.get(runtime, "refresh") === "function" ? (runtime as RefreshableModelCatalog) : undefined
 }
 
-function refreshOnce(catalog: RefreshableModelCatalog, input: CatalogRecheckInput<unknown>): Promise<void> {
+function refreshOnce(catalog: RefreshableModelCatalog, input: RefreshOptions): Promise<void> {
   const now = input.now ?? Date.now
   const previous = refreshes.get(catalog)
   if (previous !== undefined && (previous.settledAt === undefined || now() - previous.settledAt < REFRESH_REUSE_MS)) {
@@ -71,7 +74,7 @@ function refreshOnce(catalog: RefreshableModelCatalog, input: CatalogRecheckInpu
   return state.done
 }
 
-async function runRefresh(catalog: RefreshableModelCatalog, input: CatalogRecheckInput<unknown>): Promise<void> {
+async function runRefresh(catalog: RefreshableModelCatalog, input: RefreshOptions): Promise<void> {
   const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS)
   const env = input.env ?? process.env
   try {
