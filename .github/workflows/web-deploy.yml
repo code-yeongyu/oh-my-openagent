@@ -219,7 +219,7 @@ jobs:
     needs: deploy
     if: ${{ !inputs.environment }}
     runs-on: instabox-small
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
