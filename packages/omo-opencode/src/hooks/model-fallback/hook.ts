@@ -90,7 +90,7 @@ export function setPendingModelFallback(
  * Gets the next fallback model for a session.
  * Increments attemptCount each time called.
  */
-export function getNextFallback(
+function getNextFallback(
   controller: Pick<ModelFallbackStateController, "getNextFallback">,
   sessionID: string,
 ): { providerID: string; modelID: string; variant?: string } | null {
@@ -106,26 +106,6 @@ export function clearPendingModelFallback(
   sessionID: string,
 ): void {
   controller.clearPendingModelFallback(sessionID)
-}
-
-/**
- * Checks if there's a pending fallback for a session.
- */
-export function hasPendingModelFallback(
-  controller: Pick<ModelFallbackStateController, "hasPendingModelFallback">,
-  sessionID: string,
-): boolean {
-  return controller.hasPendingModelFallback(sessionID)
-}
-
-/**
- * Gets the current fallback state for a session (for debugging).
- */
-export function getFallbackState(
-  controller: Pick<ModelFallbackStateController, "getFallbackState">,
-  sessionID: string,
-): ModelFallbackState | undefined {
-  return controller.getFallbackState(sessionID)
 }
 
 /**

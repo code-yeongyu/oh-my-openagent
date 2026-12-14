@@ -82,9 +82,9 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     }),
     resolveContext,
     recall: {
-      snapshotSession: (eventCtx) => {
+      snapshotSession: async (eventCtx) => {
         try {
-          return readSession(eventCtx)
+          return await readSession(eventCtx)
         } catch {
           return undefined
         }
@@ -163,8 +163,8 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
     const ctx = {
       sessionManager: {
         getSessionId: () => guard(sessionId),
-        getBranch: () => guard(branch),
-        getEntries: () => guard(branch),
+        getBranch: async () => guard(branch),
+        getEntries: async () => guard(branch),
       },
       get modelRegistry(): unknown {
         return guard(registry)

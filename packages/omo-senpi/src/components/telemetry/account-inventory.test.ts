@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { join } from "node:path"
 
 import * as engineTables from "@earendil-works/pi-ai"
 import { apiKeyEnvProviders } from "@earendil-works/pi-ai"
@@ -160,10 +159,6 @@ type EngineAccounts = {
 type EngineStore = { CredentialSlotRepository: new (path: string) => unknown }
 type EngineAuth = { AuthStorage: { inMemory(data?: Record<string, unknown>): { getAll(): Record<string, unknown> } } }
 
-const senpiDist = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-const engineImport = async <T>(...path: string[]): Promise<T> =>
-  (await import(pathToFileURL(join(senpiDist, ...path)).href)) as T
-
 describe("parity with the engine's own account listing (senpi getCredentialAccounts), generative", () => {
   const PROVIDERS = [
     "anthropic-subscription",
@@ -210,9 +205,11 @@ describe("parity with the engine's own account listing (senpi getCredentialAccou
   )
 
   it(`#given every provider x credential shape x env slot combination (${CASES.length}) #then our count equals the engine listing for every provider`, async () => {
-    const { getCredentialAccounts } = await engineImport<EngineAccounts>("core", "credential-accounts.js")
-    const { CredentialSlotRepository } = await engineImport<EngineStore>("core", "credential-pool", "state-store.js")
-    const { AuthStorage } = await engineImport<EngineAuth>("core", "auth-storage.js")
+    const { getCredentialAccounts } =
+      (await import("@code-yeongyu/senpi/credential-accounts")) as unknown as EngineAccounts
+    const { CredentialSlotRepository } =
+      (await import("@code-yeongyu/senpi/credential-accounts")) as unknown as EngineStore
+    const { AuthStorage } = (await import("@code-yeongyu/senpi")) as unknown as EngineAuth
     const repository = new CredentialSlotRepository(join(tempDir(), "credential-pool-state.json"))
     const mismatches: string[] = []
     for (const [provider, shape, credential, mode] of CASES) {

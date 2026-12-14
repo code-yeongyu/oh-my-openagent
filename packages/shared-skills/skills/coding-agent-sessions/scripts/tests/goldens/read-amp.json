@@ -1,0 +1,48 @@
+{
+  "count": 1,
+  "results": [
+    {
+      "session": {
+        "platform": "amp",
+        "id": "T-amp-1",
+        "path": "<ROOT>/home/.local/share/amp/threads/T-amp-1.json",
+        "cwd": "/tmp/amp",
+        "created_at": "2026-02-22T08:26:37.025000+00:00",
+        "updated_at": "2026-05-28T20:26:40+00:00",
+        "provider": null,
+        "model": "claude-synthetic-amp",
+        "first_user_message": "amp prompt alpha",
+        "last_user_message": "amp last prompt",
+        "usage": {
+          "message_count": 3
+        },
+        "parent_id": null,
+        "agent": null,
+        "subagent_count": 0,
+        "detail_hint": "python3 -B scripts/find-agent-sessions.py read T-amp-1 --platform amp"
+      },
+      "prompts": {
+        "first_user_message": "amp prompt alpha",
+        "last_user_message": "amp last prompt"
+      },
+      "events": [
+        {
+          "type": "message",
+          "message": {
+            "role": "user",
+            "content": "amp prompt alpha"
+          }
+        },
+        {
+          "type": "message",
+          "message": {
+            "role": "user",
+            "content": "amp last prompt"
+          }
+        }
+      ],
+      "subagents": [],
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read T-amp-1 --platform amp"
+    }
+  ]
+}

@@ -112,4 +112,34 @@ describe("run process liveness across start-identity schemes", () => {
     // then
     expect(verdict).toBe(true)
   })
+
+  // #15362: a start an older reader recorded as local wall time (`ps-lstart:`) is judged against today's UTC reading by
+  // the zone bound: only a gap no POSIX offset (up to 24:59:59 either way) covers proves reuse (#15383).
+  test.each([
+    ["no zone offset maps onto", "ps-lstart:Tue Sep 15 14:59:03 2026", "ps-lstart-utc:Thu Sep 17 14:59:03 2026", true],
+    [
+      "a real zone offset maps onto",
+      "ps-lstart:Tue Sep 15 23:59:03 2026",
+      "ps-lstart-utc:Tue Sep 15 14:59:03 2026",
+      false,
+    ],
+    [
+      "names, in another scheme (#8304), the same instant as",
+      "ps-lstart:Tue Sep 15 15:00:00 2026",
+      "proc-start-epoch:1789452000",
+      false,
+    ],
+  ] as const)(
+    "#given a live pid whose legacy ps-lstart start %s the live start #when classified and probed #then reuse is proven only outside the zone bound",
+    async (_name, recorded, actual, reused) => {
+      // given
+      const seams = { getPidLiveness: alive, getProcessStartIdentity: async () => actual }
+
+      // when
+      const verdicts = [await classifyRunProcess(222, recorded, seams), await isLauncherDead(111, recorded, seams)]
+
+      // then
+      expect(verdicts).toEqual([reused ? "dead" : "alive", reused])
+    },
+  )
 })

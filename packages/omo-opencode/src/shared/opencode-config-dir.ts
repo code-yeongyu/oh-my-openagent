@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, posix, resolve, win32 } from "node:path"
 
 import type { OpenCodeBinaryType, OpenCodeConfigDirOptions, OpenCodeConfigPaths } from "./opencode-config-dir-types"
@@ -19,16 +19,16 @@ function getTauriConfigDir(identifier: string): string {
 
   switch (platform) {
     case "darwin":
-      return join(homedir(), "Library", "Application Support", identifier)
+      return join(userHomeDir(), "Library", "Application Support", identifier)
 
     case "win32": {
-      const appData = process.env.APPDATA || join(homedir(), "AppData", "Roaming")
+      const appData = process.env.APPDATA || join(userHomeDir(), "AppData", "Roaming")
       return win32.join(appData, identifier)
     }
 
     case "linux":
     default: {
-      const xdgConfig = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+      const xdgConfig = process.env.XDG_CONFIG_HOME || join(userHomeDir(), ".config")
       return join(xdgConfig, identifier)
     }
   }
@@ -90,7 +90,7 @@ function getCliDefaultConfigDir(): string {
     envXdgConfig !== undefined && envXdgConfig.length > 0 && isWslEnvironment() && isWindowsUserConfigRoot(envXdgConfig)
   const xdgConfig = shouldIgnoreWindowsXdg
     ? posix.join(getWslLinuxHomeDir(envXdgConfig) ?? "/home", ".config")
-    : envXdgConfig || join(homedir(), ".config")
+    : envXdgConfig || join(userHomeDir(), ".config")
   const configDir = isWslEnvironment() ? posix.join(xdgConfig, "opencode") : join(xdgConfig, "opencode")
   return resolveConfigPath(configDir)
 }

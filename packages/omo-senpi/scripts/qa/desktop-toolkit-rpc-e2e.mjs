@@ -26,7 +26,7 @@ const repo = resolve(here, "../../../..")
 const evidenceDir = process.argv.includes("--evidence-dir")
   ? process.argv[process.argv.indexOf("--evidence-dir") + 1]
   : undefined
-const senpiCli = process.env.SENPI_QA_CLI ?? join(repo, "node_modules/@code-yeongyu/senpi/dist/cli.js")
+const senpiCli = process.env.SENPI_QA_CLI ?? fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))
 const mockProviderEntry = join(here, "mock-provider", "index.ts")
 const EVENT_TIMEOUT_MS = 60_000
 const TOKEN = `qa-toolkit-token-${process.pid}-${Date.now()}`

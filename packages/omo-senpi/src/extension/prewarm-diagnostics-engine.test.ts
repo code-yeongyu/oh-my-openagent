@@ -154,9 +154,9 @@ test("#given a real session with a late unsafe component #when draft prewarm ski
     await session.extensionRunner?.emit({ type: "agent_start" })
     await session.extensionRunner?.emit({ type: "agent_start" })
     // then
-    const entry = manager
-      .getEntries()
-      .find((entry) => entry.type === "custom" && entry.customType === "prompt-cache-prewarm")
+    const entry = (await manager.getEntries()).find(
+      (entry) => entry.type === "custom" && entry.customType === "prompt-cache-prewarm",
+    )
     const skipped = z.object({ data: z.object({ phase: z.literal("skipped"), reason: z.string() }) }).parse(entry)
     expect(warnings).toHaveLength(1)
     expect(warnings[0]).toMatchObject({

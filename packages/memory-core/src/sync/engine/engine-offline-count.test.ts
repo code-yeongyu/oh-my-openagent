@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 
 import { type Device, GIT_TEST_TIMEOUT, makeDevice } from "./engine-harness.test-support"
 import { OFFLINE_SHOWN_AFTER_ATTEMPTS } from "./failure"
@@ -64,6 +66,20 @@ test(
   },
   GIT_TEST_TIMEOUT,
 )
+
+test("#given a journal an older build wrote, whose count meant every catch-up #when the upgraded engine opens it #then that count is dropped, never shown as an offline count (#14150)", async () => {
+  const { b } = await pair()
+  await b.engine.runCycle()
+  const stateFile = join(b.repo.gitDir, "omo-sync", "state.json")
+  // An older build stored the count it wrote on every cycle under the same name, with no version beside it.
+  const { offlineCountVersion: _, ...current } = JSON.parse(await readFile(stateFile, "utf8")) as Record<
+    string,
+    unknown
+  >
+  await writeFile(stateFile, JSON.stringify({ ...current, updatedWhileOffline: 5 }))
+  await b.restart()
+  expect(await b.engine.status()).toEqual({ kind: "synced", at: b.clock.now() })
+})
 
 test(
   "#given a returning engine with nothing new to receive #when its first cycle completes #then the offline count is zero",

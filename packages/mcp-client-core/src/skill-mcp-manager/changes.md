@@ -1,3 +1,14 @@
+## 2026-11-30 - MCP conformance batch O (D-63..D-72)
+
+HTTP authorization follows the server's responses: `oauth-fetch.ts` sets
+`Authorization` per request, refreshes on 401 and then signs in with the
+`WWW-Authenticate` challenge, and steps up on 403 `insufficient_scope`, each
+resent once. The error-text handlers in `oauth-handler.ts` and the manager's
+auth retry branches are removed. The 2026-07-28 path mirrors `x-mcp-header`
+arguments into `Mcp-Param-*`, drops tools with invalid annotations, and answers
+HeaderMismatch with one re-list and one resend. An unanswered `server/discover`
+falls back to legacy after 2 s instead of 30 s.
+
 ## 2026-10-22 - Preserve notice state across reconnects (#10693)
 
 The manager reuses its environment policy after disconnectAll, so closing its

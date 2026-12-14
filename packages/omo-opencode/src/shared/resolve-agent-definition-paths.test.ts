@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test"
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs"
 import { join } from "path"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { tmpdir } from "os"
 
 import { resolveAgentDefinitionPaths } from "./resolve-agent-definition-paths"
@@ -39,7 +39,7 @@ describe("resolveAgentDefinitionPaths", () => {
     test("#then ~ is expanded to homedir", () => {
       const result = resolveAgentDefinitionPaths(["~/agents/test.md"], tempDir, null)
 
-      expect(result).toEqual([join(homedir(), "agents", "test.md")])
+      expect(result).toEqual([join(userHomeDir(), "agents", "test.md")])
     })
   })
 

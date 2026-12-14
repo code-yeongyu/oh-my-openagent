@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto"
 import { existsSync, rmSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 
 import { decorateEndpoints, formatEndpointLines, statusPayload } from "./daemon-status.js"
+import { observedLaunch } from "./host-launch.js"
 import { hostStopBudgetMs } from "./daemon-stop-budget.js"
 
 export function parseEngineLine(stdout) {
@@ -86,18 +88,27 @@ export function runGc({ engine, migration, agentDir, env, json, pruneStoreIndex,
   return result.exitCode
 }
 
-export function runHandoff({ engine, pluginRoot, agentDir, env, policy, config, stdout, stderr }) {
+/** #15263: after the operator daemon's handoff, the primary now serving it must carry the product plugin. */
+async function observedDaemonCall(call, { args, agentDir, pluginRoot, observe }) {
+  if (observe === undefined) return { exitCode: call.result.exitCode, parsed: call.parsed }
+  const answer = await observedLaunch(
+    { exitCode: call.result.exitCode, stdout: call.result.stdout ?? "" },
+    { args, agentDir, pluginRoot, observe },
+  )
+  return { exitCode: answer.exitCode, parsed: parseEngineLine(answer.stdout) }
+}
+
+const pluginNote = (parsed) => (parsed?.productPlugin ? `; product plugin: ${parsed.productPlugin}` : "")
+
+export async function runHandoff({ engine, pluginRoot, agentDir, env, policy, config, stdout, stderr, observe }) {
   const all = readAllEndpoints(engine, agentDir, env)
   if (all.kind === "legacy") {
-    const call = endpointCall(
-      engine,
-      buildEnsureArgs("handoff", undefined, pluginRoot, policy),
-      agentDir,
-      hostCommandEnvironment(env, agentDir, config),
-    )
+    const args = buildEnsureArgs("handoff", undefined, pluginRoot, policy)
+    const call = endpointCall(engine, args, agentDir, hostCommandEnvironment(env, agentDir, config))
     if (call.result.stderr) stderr.write(call.result.stderr)
-    stdout.write(`daemon: ${call.parsed?.action ?? "handoff"}\n`)
-    return call.result.exitCode
+    const daemon = await observedDaemonCall(call, { args, agentDir, pluginRoot, observe })
+    stdout.write(`daemon: ${daemon.parsed?.action ?? "handoff"}${pluginNote(daemon.parsed)}\n`)
+    return daemon.exitCode
   }
   let refused = false
   const commandEnv = hostCommandEnvironment(env, agentDir, config)
@@ -112,10 +123,35 @@ export function runHandoff({ engine, pluginRoot, agentDir, env, policy, config, 
       : buildEnsureArgs("ensure", endpoint.socket, pluginRoot, policy)
     const call = endpointCall(engine, args, agentDir, commandEnv)
     if (call.result.stderr) stderr.write(call.result.stderr)
-    if (call.result.exitCode !== 0 || call.parsed?.action === "refuse") refused = true
-    stdout.write(`${endpoint.socket}: ${call.parsed?.action ?? "refuse"}\n`)
+    const answer = daemon
+      ? await observedDaemonCall(call, { args, agentDir, pluginRoot, observe })
+      : { exitCode: call.result.exitCode, parsed: call.parsed }
+    if (answer.exitCode !== 0 || answer.parsed?.action === "refuse") refused = true
+    stdout.write(`${endpoint.socket}: ${answer.parsed?.action ?? "refuse"}${pluginNote(answer.parsed)}\n`)
   }
   return refused ? 3 : 0
+}
+
+/**
+ * #14375: an ensure that reused a host serving another runtime build than this install (the same engine with other plugin
+ * bytes, which the engine's ensure reuses) asks the engine's conditional idle handover for the installed build. The host
+ * keeps serving until none of its sessions is busy and then hands over; while it waits, its status carries the pending
+ * handover. The `never` policy touches no running host. Answers the engine's handover reply, or undefined when no
+ * handover was due.
+ */
+export function handOverStaleHost({ engine, ensured, pluginRoot, policy, agentDir, env }) {
+  if (policy === "never" || ensured?.action !== "reuse") return undefined
+  const { runtimeBuildId, clientRuntimeBuildId, instanceId, generation, socket } = ensured
+  if (typeof runtimeBuildId !== "string" || typeof clientRuntimeBuildId !== "string") return undefined
+  if (runtimeBuildId === clientRuntimeBuildId) return undefined
+  if (typeof instanceId !== "string" || !Number.isInteger(generation) || typeof socket !== "string") return undefined
+  const args = [
+    ...["host", "handoff", "--json", "--when", "idle", "--operation", randomUUID()],
+    ...["--if-instance", instanceId, "--if-generation", String(generation), "--target-build", clientRuntimeBuildId],
+    ...["--socket", socket, "--launch-spec", join(pluginRoot, "daemon-launch-spec.json"), "--policy", policy],
+  ]
+  const { result, parsed } = endpointCall(engine, args, agentDir, env)
+  return { exitCode: result.exitCode, stderr: result.stderr, parsed, from: runtimeBuildId, to: clientRuntimeBuildId }
 }
 
 function buildEnsureArgs(command, socket, pluginRoot, policy) {

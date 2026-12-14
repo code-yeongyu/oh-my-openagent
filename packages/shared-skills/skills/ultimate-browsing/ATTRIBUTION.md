@@ -1,7 +1,8 @@
 # ATTRIBUTION / NOTICE
 
 This skill (`ultimate-browsing`, part of `@oh-my-opencode/shared-skills`) ships
-project-original content and one vendored-and-modified upstream engine.
+project-original content and one vendored-and-modified upstream engine, and it
+references one external project without including any of it.
 Each component's provenance, license, and required notices are reproduced below.
 
 ---
@@ -40,12 +41,24 @@ pinned, what a future re-vendor must preserve, and what it must not import — i
 The following are authored by the oh-my-openagent project and carry no third-party
 license obligation:
 
-- `references/insane-search/**` and `references/agent-reach/**` — the Tier-1 and
-  Tier-1.5 reference docs.
+- `references/insane-search/**` — the Tier-1 reference docs.
 - `scripts/extract_cookies.py`, `scripts/cookie_paths.py`, `scripts/cookie_crypto.py`
   and their tests — the cross-platform cookie module.
 - `SKILL.md`, `references/chrome-stealth.md`.
 
 These reference platform-native CLIs and public APIs by name (e.g. `xhs`, `yt-dlp`,
-`agent-reach`, `mcporter`, Jina Reader, V2EX public API). Those are external tools the
-user installs separately; this skill includes none of their source.
+Jina Reader, public platform APIs). Those are external tools the user installs
+separately; this skill includes none of their source.
+
+---
+
+## 3. Agent-Reach — external project, referenced only
+
+Tier 1.5 points to the external **Agent-Reach** project:
+https://github.com/Panniantong/Agent-Reach
+
+No local copy of Agent-Reach is included in this skill: no code, no documentation,
+and no per-platform command reference. `SKILL.md` only tells the agent to read and
+follow the upstream README and docs at that URL when a task needs Tier 1.5. Agent-Reach
+is licensed and maintained by its upstream authors; see the upstream repository
+for its license and notices.

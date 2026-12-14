@@ -295,26 +295,26 @@ describe("composeStatusLine not-yet-started grammar", () => {
     // given / when
     const line = composeStatusLine({
       identity: "Audit renderers",
-      target: "category:deep-low(provider/model:medium)",
+      target: "category:deep(provider/model:medium)",
       stats: { runtime_ms: 41_000, turns: 0, tool_calls: 0, failed_turns: 0 },
       verb: "starting",
     })
 
     // then — a run that has not landed a turn claims neither motion nor spend
-    expect(line).toBe("Audit renderers · category:deep-low(provider/model:medium) · starting")
+    expect(line).toBe("Audit renderers · category:deep(provider/model:medium) · starting")
   })
 
   test("#given failed attempts without a successful turn #when composed #then the failed counter replaces the turn and cost tokens", () => {
     // given / when
     const line = composeStatusLine({
       identity: "Audit renderers",
-      target: "category:deep-low(provider/model:medium)",
+      target: "category:deep(provider/model:medium)",
       stats: { runtime_ms: 41_000, turns: 0, tool_calls: 0, failed_turns: 2 },
       verb: "retrying",
     })
 
     // then
-    expect(line).toBe("Audit renderers · category:deep-low(provider/model:medium) · failed 2 · retrying")
+    expect(line).toBe("Audit renderers · category:deep(provider/model:medium) · failed 2 · retrying")
   })
 
   test("#given a normal run #when composed #then the turn, tool, cost and tps tokens render exactly as today", () => {

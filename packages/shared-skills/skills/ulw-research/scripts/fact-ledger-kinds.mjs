@@ -50,7 +50,7 @@ export function exactFromDecimal(value) {
 }
 
 /** @returns {string[]} what is wrong with a locator object, each message prefixed with `at`. */
-export function locatorErrors(locator, at) {
+function locatorErrors(locator, at) {
   const errors = []
   if (!isObject(locator)) return errors
   if (!isNonEmpty(locator.artifact)) errors.push(`${at}.artifact must be a non-empty string`)
@@ -255,7 +255,7 @@ export const isLegacyDerived = (row) =>
 export const isCurrentDerived = (row) => isObject(row) && DERIVED_KINDS.includes(row.kind) && !isLegacyDerived(row)
 
 /** An exact carrying keys beyond num and den: never normalized, never silently stripped, flagged on use. */
-export const hasUnknownExactKeys = (exact) =>
+const hasUnknownExactKeys = (exact) =>
   isObject(exact) && isString(exact.num) && isString(exact.den) && Object.keys(exact).sort().join(",") !== "den,num"
 /** Any integer pair dev's writer accepted, reduced: sign on num, no leading zeros, gcd 1; anything else as given. */
 function readExact(exact) {
@@ -276,7 +276,7 @@ function readExact(exact) {
 const readDecimal = (value) => (isDecimal(value) ? value.replace(/^(-?)0+(?=\d)/, "$1") : value)
 
 /** A source unit read through the alias table; unknown, scaled, or unparseable text stays as given. */
-export function sourceUnit(unit) {
+function sourceUnit(unit) {
   try {
     const canonical = canonicalUnit(unit)
     return isString(canonical) && !inputScale(unit) ? canonical : unit

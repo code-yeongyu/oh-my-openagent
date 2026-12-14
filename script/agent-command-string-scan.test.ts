@@ -61,6 +61,26 @@ describe("agent command string scan", () => {
       }
     })
 
+    test("#when a generated declaration tree mirrors a source comment naming a legacy command #then only the source counts (#13413)", () => {
+      const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
+      try {
+        const mirror = "packages/omo-native/bin/lib/remote-sdk-types/omo-senpi/src/remote"
+        mkdirSync(join(root, mirror), { recursive: true })
+        mkdirSync(join(root, "packages/omo-senpi/src/remote"), { recursive: true })
+        writeFileSync(join(root, "packages/omo-senpi/src/remote/factories.ts"), "// like `omo version`\n")
+        writeFileSync(join(root, mirror, "factories.d.ts"), "// like `omo version`\n")
+        for (const args of [
+          ["init", "-q"],
+          ["add", "."],
+        ]) {
+          expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0)
+        }
+        expect(collectHits(root)).toEqual(["packages/omo-senpi/src/remote/factories.ts: omo version"])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
     test("#when the fold moves a fragment naming a legacy command into a root or package changes.md #then the hits are unchanged (#12609)", () => {
       const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
       const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0)
@@ -89,6 +109,31 @@ describe("agent command string scan", () => {
         // then
         expect(collectHits(root)).toEqual(before)
         expect(before).toEqual(["guide.md: omo doctor"])
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+  })
+
+  describe("#given the omo-sdk build's content-hashed shared chunks", () => {
+    test("#when an SDK edit moves a hit into a chunk with a new hash #then the hit keeps one stable key, so the allowlist does not churn", () => {
+      const root = mkdtempSync(join(tmpdir(), "agent-command-scan-"))
+      const dir = "packages/omo-senpi/plugin/runtime/omo-sdk"
+      const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], { cwd: root }).exitCode).toBe(0)
+      try {
+        mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, dir, "chunk-ah96wh9z-dX84b7qM9_aM_2Pv.js"), 'spawn("/usr/local/bin/omo")\n')
+        writeFileSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"), 'spawn("/opt/bin/omo")\n')
+        git("init", "-q")
+        git("add", ".")
+        const before = collectHits(root)
+
+        rmSync(join(root, dir, "chunk-ry1jnhe5-dX84b7qM9_aM_2Pv.js"))
+        writeFileSync(join(root, dir, "chunk-0k3f9q2z-Zq81cN0aVx7LmT4e.js"), 'spawn("/opt/bin/omo")\n')
+        git("add", "-A")
+
+        expect(before).toEqual([`${dir}/chunk-*.js: /bin/omo x2`])
+        expect(collectHits(root)).toEqual(before)
       } finally {
         rmSync(root, { recursive: true, force: true })
       }

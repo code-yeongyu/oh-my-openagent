@@ -6,7 +6,9 @@ import { answerWorktreeRequest } from "../worktree/worktree-rpc"
 
 // #14394: b is online and its engine takes the open, but b's route never lists the session it made (the Desktop app's
 // host). Nothing can address that thread: its name is not applied, its first prompt cannot be delivered, and no tool
-// reaches it. The create must not answer ok with an orphan thread: it ends what it opened and refuses, typed.
+// reaches it. The create must not answer ok with an orphan thread: it refuses, typed. #15393: the relay carries no
+// record naming a session on the endpoint route (decision H1), so nothing here can end that session: the refusal says
+// so and names what is left on b (the thread, and the worktree it runs in), and no such record is ever sent.
 const { account, surface, cleanup } = createRemoteThreadFixture()
 const kit = gitRepoKit()
 afterEach(async () => {
@@ -17,8 +19,10 @@ afterEach(async () => {
 // b's engine holds the file of the session it made, as it does every session it opened.
 const UNROUTED_FILES = { "dur-on-b": B_FILE, "dur-new-on-b": "/home/b/.omo/agent/sessions/dur-new-on-b.jsonl" }
 type Sent = ReturnType<typeof account>["sent"]
-const endpointUnloads = (sent: Sent) =>
-  sent.filter((entry) => entry.via === "endpoint" && entry.rpc?.["type"] === "unload_session")
+const endpointRecordsNamingASession = (sent: Sent) =>
+  sent.filter((entry) => entry.via === "endpoint" && entry.rpc !== undefined && "sessionId" in entry.rpc)
+const unloads = (sent: Sent) => sent.filter((entry) => entry.rpc?.["type"] === "unload_session")
+const LEFT_ON_B = { device: "b", reason: "route_unlisted", created: true, thread: "dur-new-on-b", unload: "no_route" }
 const admissions = (sent: Sent) => sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")
 
 describe("thread_create on a device whose route does not reach the session it opened (#14394)", () => {
@@ -26,15 +30,15 @@ describe("thread_create on a device whose route does not reach the session it op
     ["a name and a first prompt", { name: "remote-lane", prompt: "go" }],
     ["a first prompt only", { prompt: "go" }],
   ] as const)(
-    "#given b's engine takes the open but b's route never lists the new session #when thread_create runs on b with %s #then host_unavailable naming b, the session ended there, and no prompt sent",
+    "#given b's engine takes the open but b's route never lists the new session #when thread_create runs on b with %s #then host_unavailable naming the thread left on b, no record naming a session on the endpoint route, and no prompt sent",
     async (_case, args) => {
       const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
       const { run } = surface(a.remote)
-      expect(await run("thread_create", { device: "studio", ...args })).toMatchObject({
-        kind: "error",
-        error: { code: "host_unavailable", details: { device: "b", reason: "route_unlisted", created: false } },
-      })
-      expect(endpointUnloads(a.sent).map((entry) => entry.rpc?.["sessionId"])).toEqual(["rpc-9"])
+      const result = await run("thread_create", { device: "studio", ...args })
+      expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: LEFT_ON_B } })
+      expect(result).not.toMatchObject({ error: { message: expect.stringContaining("Nothing was left behind") } })
+      expect(endpointRecordsNamingASession(a.sent)).toEqual([])
+      expect(unloads(a.sent)).toEqual([])
       expect(admissions(a.sent)).toEqual([])
     },
   )
@@ -49,20 +53,15 @@ describe("thread_create on a device whose route does not reach the session it op
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "open_session")).toHaveLength(1)
   })
 
-  // #14397 review M1: a create with a worktree made that worktree on b before the open; refusing the create removes it,
-  // and a removal that fails says so, naming what is left, instead of claiming nothing was left behind.
-  const withFarWorktrees = (
-    a: ReturnType<typeof account>,
-    farRoot: string,
-    removal: "answers" | "fails",
-  ): RemoteThreadSurface => ({
+  // #14397 review M1, #14623 review M5: a create with a worktree made that worktree on b before the open. The session
+  // left on b may still run in it, so the refusal never removes it: it stays on b and the refusal names it.
+  const withFarWorktrees = (a: ReturnType<typeof account>, farRoot: string): RemoteThreadSurface => ({
     ...a.remote,
     sessions: {
       ...a.remote.sessions,
       sessionCommand: async (device, session, rpc, options) => {
         if (rpc["type"] !== "extension_request") return a.remote.sessions.sessionCommand(device, session, rpc, options)
         const asked = rpc["data"] as Record<string, unknown>
-        if (asked["remove"] !== undefined && removal === "fails") return { kind: "refused", reason: "request_timeout" }
         return {
           kind: "ok",
           response: { type: "response", success: true, data: await answerWorktreeRequest(asked, farRoot) },
@@ -71,29 +70,14 @@ describe("thread_create on a device whose route does not reach the session it op
     },
   })
 
-  test("#given b's route never lists the new session #when thread_create runs on b with a worktree #then the refusal removes that worktree from b, and nothing is left behind", async () => {
+  test("#given b's route never lists the new session #when thread_create runs on b with a worktree #then the worktree stays on b and the refusal names it with the thread left there", async () => {
     const repo = kit.repository()
     const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
-    const result = await surface(withFarWorktrees(a, kit.folder("thread-wt-far-"), "answers")).run("thread_create", {
+    const result = await surface(withFarWorktrees(a, kit.folder("thread-wt-far-"))).run("thread_create", {
       device: "studio",
       name: "remote-lane",
       cwd: repo,
-      worktree: { branch: "far-unrouted" },
-    })
-
-    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { created: false } } })
-    expect(result).not.toMatchObject({ error: { details: { worktree: expect.anything() } } })
-    expect(kit.git(repo, "branch", "--list", "far-unrouted")).toBe("")
-  })
-
-  test("#given the same, and b does not remove the worktree #when thread_create runs on b with a worktree #then the refusal names the worktree left on b and the cleanup failure", async () => {
-    const repo = kit.repository()
-    const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
-    const result = await surface(withFarWorktrees(a, kit.folder("thread-wt-far-"), "fails")).run("thread_create", {
-      device: "studio",
-      name: "remote-lane",
-      cwd: repo,
-      worktree: { branch: "far-left" },
+      worktree: { branch: "far-kept" },
     })
 
     expect(result).toMatchObject({
@@ -101,44 +85,20 @@ describe("thread_create on a device whose route does not reach the session it op
       error: {
         code: "host_unavailable",
         message: expect.stringContaining("worktree"),
-        details: {
-          created: false,
-          worktree: { branch: "far-left" },
-          cleanup: { details: { reason: "worktree_left_behind" } },
-        },
+        details: { ...LEFT_ON_B, worktree: { branch: "far-kept" } },
       },
     })
-    expect(result).not.toMatchObject({ error: { message: expect.stringContaining("Nothing was left behind") } })
-  })
-
-  // #14397 review L2: an open whose reply names no routing id cannot be ended through the endpoint; the refusal says
-  // that, never that ending it failed.
-  test("#given b's open reply names no routing id and b's route never lists the session #when thread_create runs on b #then the refusal says the session could not be ended because b named no routing id", async () => {
-    const a = account({
-      openUnrouted: true,
-      unlistedReason: "route_unlisted",
-      sessionFiles: UNROUTED_FILES,
-      openData: { state: { durableSessionId: "dur-new-on-b" } },
-    })
-    const result = await surface(a.remote).run("thread_create", { device: "studio", name: "remote-lane" })
-
-    expect(result).toMatchObject({
-      kind: "error",
-      error: {
-        code: "host_unavailable",
-        details: { created: true, reason: "route_unlisted", unload: "no_routing_id" },
-      },
-    })
-    expect(endpointUnloads(a.sent)).toEqual([])
+    expect(kit.git(repo, "branch", "--list", "far-kept")).not.toBe("")
+    expect(endpointRecordsNamingASession(a.sent)).toEqual([])
   })
 
   // #14397 review L1: a create with an alias only (no name, no prompt) reaches the open too; it is checked the same way.
-  test("#given b's route never lists the new session #when thread_create runs on b with an alias only #then host_unavailable and the session ended there", async () => {
+  test("#given b's route never lists the new session #when thread_create runs on b with an alias only #then host_unavailable naming the thread left on b", async () => {
     const a = account({ openUnrouted: true, unlistedReason: "route_unlisted", sessionFiles: UNROUTED_FILES })
     const result = await surface(a.remote).run("thread_create", { device: "studio", alias: "remote-alias-only" })
 
-    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: { created: false } } })
-    expect(endpointUnloads(a.sent).map((entry) => entry.rpc?.["sessionId"])).toEqual(["rpc-9"])
+    expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable", details: LEFT_ON_B } })
+    expect(endpointRecordsNamingASession(a.sent)).toEqual([])
   })
 })
 
@@ -155,7 +115,7 @@ describe("thread_create on a device whose route lists a new session a moment lat
       const result = await surface(a.remote).run("thread_create", { device: "studio", ...args })
 
       expect(result).toMatchObject({ kind: "ok", device: "b" })
-      expect(endpointUnloads(a.sent)).toEqual([])
+      expect(unloads(a.sent)).toEqual([])
     },
   )
 })

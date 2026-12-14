@@ -225,11 +225,11 @@ export function createSkillInvocationTracker(pi: SenpiExtensionAPI): SkillInvoca
   // replayed through the same observers. Tool results replay from any engine. A user entry replays
   // only when the engine recorded a trusted `inputSource` on the entry: an entry with no source cannot
   // be told apart from injected input, so it never arms the user-request channel.
-  pi.on("session_start", (_payload, eventCtx) => {
+  pi.on("session_start", async (_payload, eventCtx) => {
     const sessionId = extractSessionId(eventCtx)
     if (sessionId === undefined) return
     // A host that cannot read the branch has nothing to replay; keep the live state rather than wipe it.
-    const persisted = persistedMessages(eventCtx)
+    const persisted = await persistedMessages(eventCtx)
     if (persisted === undefined) return
     // Same-process transitions hand state over (adoptHandoff); on an engine that records no input
     // source, that handoff can hold a typed request the transcript cannot prove. Keep it: snapshot the
@@ -310,12 +310,12 @@ type Snapshot = {
 
 type PersistedMessage = { readonly message: Record<string, unknown>; readonly inputSource: unknown }
 
-function persistedMessages(eventCtx: unknown): readonly PersistedMessage[] | undefined {
+async function persistedMessages(eventCtx: unknown): Promise<readonly PersistedMessage[] | undefined> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx["sessionManager"])) return undefined
   const manager = eventCtx["sessionManager"]
   const read = typeof manager["getBranch"] === "function" ? manager["getBranch"] : manager["getEntries"]
   if (typeof read !== "function") return undefined
-  const entries: unknown = read.call(manager)
+  const entries: unknown = await read.call(manager)
   if (!Array.isArray(entries)) return undefined
   return entries.flatMap((entry: unknown) =>
     isRecord(entry) && entry["type"] === "message" && isRecord(entry["message"])

@@ -12,7 +12,7 @@
 	},
 	"types": "./src/index.ts",
 	"scripts": {
-		"typecheck": "tsgo --noEmit -p tsconfig.json",
+		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test",
 		"generate": "bun scripts/generate-engine-schema.ts && biome format --write src/engine-schema.generated.ts"
 	},

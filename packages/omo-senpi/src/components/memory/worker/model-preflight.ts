@@ -51,6 +51,7 @@ type ModelPreflightInput = {
 }
 
 type CatalogCacheEntry = {
+  readonly fingerprint: string
   readonly visible: ReadonlySet<string>
   readonly probedAt: number
 }
@@ -116,27 +117,26 @@ async function extensionModels(input: ModelPreflightInput): Promise<ReadonlySet<
 }
 
 async function visibleModels(input: ModelPreflightInput, mode: CatalogMode): Promise<ReadonlySet<string>> {
-  const cacheKey = await modelCatalogCacheKey(input.launch, input.configSources, mode)
+  const cacheKey = JSON.stringify([
+    mode,
+    input.launch.command,
+    input.launch.prefixArgs,
+    input.configSources.map((source) => source.path),
+  ])
+  const fingerprint = await modelCatalogFingerprint(input.configSources)
   const now = (input.now ?? Date.now)()
   const cached = catalogCache.get(cacheKey)
-  if (cached !== undefined && now - cached.probedAt < CATALOG_CACHE_TTL_MS) return cached.visible
-  const visible = await catalogOwner.runInAsyncScope(
-    probeChildModels,
-    undefined,
-    input.launch,
-    mode,
-    input.env,
-    input.timeoutMs ?? PREFLIGHT_TIMEOUT_MS,
-  )
-  catalogCache.set(cacheKey, { visible, probedAt: now })
+  if (cached?.fingerprint === fingerprint && now - cached.probedAt < CATALOG_CACHE_TTL_MS) return cached.visible
+  const visible = await probeChildModels(input.launch, mode, input.env, input.timeoutMs ?? PREFLIGHT_TIMEOUT_MS)
+  catalogCache.set(cacheKey, { fingerprint, visible, probedAt: now })
   return visible
 }
 
-export function resetModelPreflightCacheForTests(): void {
-  catalogCache.clear()
+function probeChildModels(...args: Parameters<typeof runCatalogProbe>): Promise<ReadonlySet<string>> {
+  return catalogOwner.runInAsyncScope(runCatalogProbe, undefined, ...args)
 }
 
-async function probeChildModels(
+async function runCatalogProbe(
   launch: SenpiLauncher,
   mode: CatalogMode,
   env: NodeJS.ProcessEnv,
@@ -199,23 +199,20 @@ function parseModelCatalog(output: string): ReadonlySet<string> {
   return models
 }
 
-async function modelCatalogCacheKey(
-  launch: SenpiLauncher,
+async function modelCatalogFingerprint(
   sources: readonly { readonly path: string; readonly exists: boolean }[],
-  mode: CatalogMode,
 ): Promise<string> {
   const sourceMtimes = await Promise.all(
-    sources
-      .filter((source) => source.exists)
-      .map(async (source) => {
-        try {
-          return `${source.path}:${(await stat(source.path)).mtimeMs}`
-        } catch {
-          return `${source.path}:missing`
-        }
-      }),
+    sources.map(async (source) => {
+      if (!source.exists) return null
+      try {
+        return (await stat(source.path)).mtimeMs
+      } catch {
+        return null
+      }
+    }),
   )
-  return JSON.stringify([mode, launch.command, launch.prefixArgs, sourceMtimes])
+  return JSON.stringify(sourceMtimes)
 }
 
 function asMemoryModelChain(candidates: readonly ReflectionModelCandidate[]): MemoryModelChain {

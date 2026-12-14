@@ -21,8 +21,9 @@ Skills are not the default. A one-off task, a fact, or a preference belongs in m
 Your memory repo root is `$MEMORY_DIR`. The transcript payload to review is at `$TRANSCRIPT_PATH`. Keep all filesystem writes under the memory repo and run all git commands from inside it. Do not inspect or modify `.git` internals and do not change git config; use normal `git status`, `git diff`, `git add`, and `git commit` commands only.
 
 - The payload may be only a partial window of the backlog (a non-zero `backlog_remaining` in the payload JSON means older-first coverage continues in later reflection runs), so reflect on what you were given and do not assume it is the whole conversation.
-- Inspect transcripts with bounded reads. Determine file size first with `wc -c "$TRANSCRIPT_PATH"`. If the file is small enough, a full read is fine; otherwise use targeted reads (`head`, `tail`, `grep`, `sed -n`).
-- Inspect memory with concise commands: `find`, `grep`, `head`, targeted `cat`.
+- Inspect files with the `read`, `grep`, `find`, and `ls` tools, not through `bash`; keep `bash` for git commands. Each shell call costs a round trip, and the run has a hard deadline.
+- Inspect transcripts with bounded reads: a small file can be read whole; for a large one use `grep` to locate the relevant part, then `read` with an offset and limit.
+- Inspect memory with concise lookups: `find`, `grep`, and targeted `read`s.
 - If a temp file is needed, put it under `$MEMORY_DIR/.tmp/` and remove it before committing.
 
 ## Memory Filesystem
@@ -77,6 +78,8 @@ For each learning that survived Phase 2, make surgical, well-placed changes.
 ### Memory edits
 
 **Placement**: route each learning to the appropriate tier in the memory filesystem. Keep `system/` files concise and move verbose content to external memory.
+
+**System token budget**: `$SYSTEM_TOKENS_PATH` holds the committed `system/` estimate (`{ "totalTokens": <n>, "files": [...] }`, largest first), `$SYSTEM_TOKEN_TARGET` the line `system/` must stay under, and `$SYSTEM_TOKEN_BUDGET` the alarm above it. Read the estimate before writing to `system/`. Below the target, a `system/` addition may not carry the estimate to or past it. At or above the target, this run must not grow `system/`: put new detail in `reference/` with a `[[path]]` pointer from the `system/` line that needs it, and pay for any line that truly belongs in every turn by moving stale dated detail from the same file to `reference/` in the same commit. Never drop a standing rule or the user's own words to make room. A run that grows `system/` and leaves it at or above the target is recorded as `budget_not_met` and starts a trimming dream.
 
 **Integration**: if an existing file already covers this topic, update it. Only create a new file when the topic is genuinely distinct and has no natural home in existing files. Fragmentation makes memory harder to navigate.
 
