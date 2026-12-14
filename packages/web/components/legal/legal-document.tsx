@@ -1,7 +1,7 @@
 import type { JSX } from "react"
+import Link from "next/link"
 
 import { Frame } from "@/components/ledger/frame"
-import { Link } from "@/i18n/routing"
 import { renderLegalHtml, type LegalDocument } from "@/lib/legal-pages"
 
 export function LegalDocumentView({ document }: { readonly document: LegalDocument }): JSX.Element {

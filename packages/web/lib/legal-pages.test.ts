@@ -42,17 +42,18 @@ describe("omo.dev legal pages (/terms and /privacy)", () => {
     }
   })
 
-  test.each([
-    "/terms",
-    "/privacy",
-    ...locales.flatMap((locale) => [`/${locale}/terms`, `/${locale}/privacy`]),
-  ])("proxy routes %s without redirecting away from the legal page", (path) => {
-    const response = proxy(new NextRequest(new URL(path, "https://omo.dev")))
-    expect(response.status).not.toBe(404)
-    expect(response.status).not.toBe(500)
-    const location = response.headers.get("location")
-    if (location !== null) {
-      expect(location).toMatch(/\/(terms|privacy)$/)
+  test.each(["/terms", "/privacy"])("%s stays canonical regardless of language", (path) => {
+    const url = new URL(`${path}?source=account`, "https://omo.dev")
+    const headers = { "accept-language": "ko", cookie: "NEXT_LOCALE=ko" }
+    const response = proxy(new NextRequest(url, { headers }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("location")).toBeNull()
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull()
+    for (const locale of locales) {
+      const legacy = new URL(`/${locale}${url.pathname}${url.search}`, url)
+      const redirect = proxy(new NextRequest(legacy, { headers }))
+      expect(redirect.status).toBe(308)
+      expect(redirect.headers.get("location")).toBe(url.href)
     }
   })
 })
