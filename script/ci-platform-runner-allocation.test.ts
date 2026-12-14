@@ -111,7 +111,9 @@ function scheduledRunners(file: string, github: Record<string, unknown>, fullMat
   return runners
 }
 
-const nonLinux = (runners: string[]) => runners.filter((runner) => !/: ubuntu-/.test(runner))
+// InstaBox's Linux sizes are Linux too (#16412); instabox-macos is not.
+const nonLinux = (runners: string[]) =>
+  runners.filter((runner) => !/: (?:ubuntu-|instabox-(?:small|medium|large)$)/.test(runner))
 
 function pullRequestWorkflows(): string[] {
   return readdirSync(workflowsDir)
@@ -289,16 +291,26 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// Ordinary CI stays hosted. release-runner-event-guard.test.ts limits dedicated runners to trusted release and deploy jobs.
+// #16412: every trusted event of this repository (a push, a dispatch, a pull request from one of its branches) runs the
+// Linux legs on InstaBox; a fork pull request, and a fork's own push runs, stay GitHub-hosted. Security contract: fork code
+// must never reach a dedicated runner. ci-runner-placement.test.ts holds every workflow to the same predicate.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
 
   test.each([
     ["a pull request from a branch of this repository", pullRequest()],
-    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
+    ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
+  ])("#then %s runs them on InstaBox", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: instabox-large"]))
+  })
+
+  test.each([
+    ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
+    ["a fork's own push", { ...push, repository: "someone/oh-my-openagent" }],
+    ["a fork's own dispatch", { ...push, event_name: "workflow_dispatch", repository: "someone/oh-my-openagent" }],
   ])("#then %s runs them on GitHub-hosted runners", (_name, github) => {
     expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
@@ -526,16 +538,25 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
   })
 
   test.each([
-    ["a pull request from a branch of this repository", pullRequest()],
     ["a fork pull request", pullRequest([], "someone/oh-my-openagent")],
     [
       "a fork pull request whose branch is named release-ci/x",
       { ...pullRequest([], "someone/oh-my-openagent"), ref: "refs/heads/release-ci/x" },
     ],
+    ["a fork's own dispatch on release-ci/x", { ...releaseDispatch, repository: "someone/oh-my-openagent" }],
+  ])("#then %s schedules no InstaBox runner", (_name, github) => {
+    expect(dedicated(github)).toEqual([])
+  })
+
+  // Outside a release's own CI run the macOS legs stay hosted (dev's platform run and trusted pull requests: #16742).
+  test.each([
+    ["a pull request from a branch of this repository", pullRequest()],
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules no InstaBox runner", (_name, github) => {
-    expect(dedicated(github)).toEqual([])
+  ])("#then %s schedules only InstaBox Linux, never InstaBox macOS", (_name, github) => {
+    const runners = dedicated(github)
+    expect(runners.length).toBeGreaterThan(0)
+    expect(runners.filter((runner) => !/: instabox-(?:small|medium|large)$/.test(runner))).toEqual([])
   })
 })
