@@ -53,26 +53,45 @@ describe("terminateRpcChild", () => {
     }
   })
 
-  test("#given an EOF-cooperating root #when parking #then its uncooperative descendant is gone", async () => {
+  test("#given an EOF-cooperating root #when parking #then its uncooperative descendant is gone", () =>
+    checkParkedTree("park"))
+
+  test("#given a root exiting after grace #when it beats taskkill lookup #then only its own descendant is reaped", () =>
+    checkParkedTree("late-park"))
+
+  async function checkParkedTree(mode: "park" | "late-park") {
     const sibling = spawn(process.execPath, [PROCESS_TREE_PATH, "descendant"], {
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
     })
     const ready = once(sibling.stdout, "data")
-    const child = spawn(process.execPath, [PROCESS_TREE_PATH, "park"], {
-      stdio: ["pipe", "pipe", "ignore"],
+    const child = spawn(process.execPath, [PROCESS_TREE_PATH, mode], {
+      stdio: mode === "park" ? ["pipe", "pipe", "ignore"] : ["pipe", "pipe", "ignore", "ipc"],
       windowsHide: true,
     })
     let pid: number | undefined
     try {
+      if (!child.stdout) throw new Error("missing tree readiness pipe")
       const [[chunk]] = await Promise.all([once(child.stdout, "data"), ready])
       pid = Number.parseInt(String(chunk).trim(), 10)
       expect(Number.isSafeInteger(pid) && pid > 0).toBe(true)
       if (!sibling.pid) throw new Error("missing sibling pid")
       expect(isRunning(pid)).toBe(true)
       expect(isRunning(sibling.pid)).toBe(true)
-      const stop = isWin32 ? terminateRpcChild : terminateWindowsProcessTree
-      await stop(child, { park: true })
+      if (mode === "late-park") {
+        let fallback = 0
+        await terminateWindowsProcessTree(child, { park: true }, undefined, () => {
+          fallback++
+          child.send("lookup started")
+          // The live sibling stands in for the still-pending lookup. It
+          // cannot close first or perform the descendant cleanup for us.
+          return sibling
+        })
+        expect(fallback).toBe(1)
+      } else {
+        const stop = isWin32 ? terminateRpcChild : terminateWindowsProcessTree
+        await stop(child, { park: true })
+      }
       expect(child.exitCode).toBe(0)
       await waitUntilStopped(pid)
       expect(isRunning(pid)).toBe(false)
@@ -86,7 +105,7 @@ describe("terminateRpcChild", () => {
         if (sibling.pid) expect(isRunning(sibling.pid)).toBe(false)
       }
     }
-  })
+  }
 
   test.skipIf(isWin32)(
     "#given a cooperating child #when terminating #then SIGTERM ends it without escalation",

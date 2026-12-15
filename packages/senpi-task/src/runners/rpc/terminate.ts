@@ -84,18 +84,21 @@ export async function terminateWindowsProcessTree(
   child: ChildProcess,
   options?: TerminateOptions,
   readParents?: () => Map<number, number> | null,
-  spawnTaskkill = spawn,
+  spawnTaskkill: (pid: number) => ChildProcess = startTaskkill,
 ): Promise<void> {
   const pid = child.pid
   if (pid === undefined || hasExited(child)) {
     return
   }
+  const deadline = performance.now() + 2 * PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const exited = childExit(child)
   let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const input = options?.park ? child.stdin : null
-  if (input?.writable && !input.destroyed && !input.writableEnded) {
-    const tree = captureParkTree(pid, readParents)
-    try {
+  const writable = input?.writable && !input.destroyed && !input.writableEnded
+  const tree = writable ? captureParkTree(pid, readParents) : undefined
+  let lookup: ChildProcess | undefined
+  try {
+    if (writable) {
       // Spend half the existing observation window, not an extra timeout.
       const grace = observationMs / 2
       // A missing snapshot prevents signalling descendants, not closing our own pipe.
@@ -103,19 +106,40 @@ export async function terminateWindowsProcessTree(
         observationMs -= grace
         await waitForExitOrDelay(exited, grace)
       }
-      if (hasExited(child)) {
-        if (tree) await reapParkedDescendants(tree.survivors())
-        return
-      }
+    }
+    if (!hasExited(child)) {
+      lookup = spawnTaskkill(pid)
+      await forceWindowsTree(child, lookup, exited, observationMs, deadline)
+    }
+  } finally {
+    // The root can exit *after* grace but before taskkill finds it. Keep
+    // ownership through that race, sharing the original two windows.
+    try {
+      if (tree && hasExited(child)) await reapParkedDescendants(tree.survivors(), deadline)
     } finally {
-      tree?.close()
+      // A detached lookup may still be resolving the PID. Don't block
+      // parking on it, but keep the original root handle until it exits.
+      if (tree && lookup?.pid !== undefined && !hasExited(lookup)) lookup.once("exit", tree.close)
+      else tree?.close()
     }
   }
-  const taskkill = spawnTaskkill("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
+}
+
+function startTaskkill(pid: number): ChildProcess {
+  return spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
     shell: false,
     stdio: "ignore",
     windowsHide: true,
   })
+}
+
+async function forceWindowsTree(
+  child: ChildProcess,
+  taskkill: ChildProcess,
+  exited: Promise<void>,
+  observationMs: number,
+  deadline: number,
+): Promise<void> {
   // taskkill.exe itself is a process that can hang (AV hooks, a tree member it cannot open): its own
   // completion is not the cleanup contract. The child's exit EVENT is. Race the tool's close against
   // the child's exit and the shared observation window, then reap the tool best-effort (#14300: the
@@ -146,10 +170,14 @@ export async function terminateWindowsProcessTree(
   // stdio pipes outlive the process, and the unbounded wait held a cleanup hook for 46.8 s until its
   // bound (hosted run 44169815547, job 134346049552). The POSIX path already races post-kill liveness
   // against an observation window; Windows now matches: bounded observation, never an open-ended wait.
-  await waitForExitOrDelay(exited, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+  await waitForExitOrDelay(exited, remainingObservation(deadline))
 }
 
-async function reapParkedDescendants(owned: [number, bigint][]): Promise<void> {
+function remainingObservation(deadline: number): number {
+  return Math.max(0, Math.min(PROCESS_EXIT_OBSERVATION_TIMEOUT_MS, deadline - performance.now()))
+}
+
+async function reapParkedDescendants(owned: [number, bigint][], deadline: number): Promise<void> {
   for (const [pid, born] of owned) {
     if (process.platform === "win32") endWindowsDescendant(pid, born)
     else if (readProcessStartTime(pid) === born) {
@@ -162,7 +190,7 @@ async function reapParkedDescendants(owned: [number, bigint][]): Promise<void> {
   }
   if (!owned.length) return
   const alive = () => owned.some(([pid, born]) => readProcessStartTime(pid) === born)
-  await waitForCondition(alive, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+  await waitForCondition(alive, remainingObservation(deadline))
   if (alive()) throw new Error("An owned RPC descendant survived cooperative exit")
 }
 
