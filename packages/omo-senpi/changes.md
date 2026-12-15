@@ -1,3 +1,7 @@
+## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
+
+Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
+
 ## 2026-12-14 - Finish an expired opening on takeover (#16797)
 
 The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.

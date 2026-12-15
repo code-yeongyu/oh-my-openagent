@@ -652,6 +652,7 @@
     "packages/memory-core/src/locks/os-file-lock.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
+    "packages/memory-core/src/locks/win32-process-image.ts",
     "packages/memory-core/src/memfs/frontmatter-keys.ts",
     "packages/memory-core/src/memfs/hooks-commit-msg.ts",
     "packages/memory-core/src/memfs/hooks-scripts.ts",
