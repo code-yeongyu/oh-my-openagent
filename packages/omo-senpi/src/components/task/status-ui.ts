@@ -201,7 +201,9 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
   function syncChildSubscriptions(records: readonly TaskRecord[]): void {
     if (deps.manager.subscribeChild === undefined || deps.manager.wasBackground === undefined) return
     const activeBackgroundIds = new Set(
-      records.filter((record) => !isTerminal(record.status) && recordIsBackground(record)).map((record) => record.task_id),
+      records
+        .filter((record) => !isTerminal(record.status) && recordIsBackground(record))
+        .map((record) => record.task_id),
     )
     for (const [taskId, unsubscribe] of subscriptions) {
       if (activeBackgroundIds.has(taskId)) continue
