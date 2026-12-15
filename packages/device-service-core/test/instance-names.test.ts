@@ -81,7 +81,10 @@ describe("deviceServiceUnitNames", () => {
     const relocated = join(home, "relocated", "device-service")
     mkdirSync(relocated, { recursive: true })
     mkdirSync(dirname(builtIn), { recursive: true })
-    writeFileSync(join(dirname(builtIn), "device-service.location.json"), JSON.stringify({ v: 1, state_dir: relocated }))
+    writeFileSync(
+      join(dirname(builtIn), "device-service.location.json"),
+      JSON.stringify({ v: 1, state_dir: relocated }),
+    )
     expect(deviceServiceUnitNames(relocated, host)).toEqual(LEGACY)
     expect(deviceServiceUnitNames(builtIn, host)).toEqual(LEGACY)
     const other = join(home, "other", "device-service")
