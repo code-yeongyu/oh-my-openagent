@@ -24,6 +24,7 @@ import { readFactsPeoplePayload } from "./facts-people-payload"
 import { readFactsAgreementsPayload, resolveFactsAgreements } from "./facts-agreements"
 import { launchFactsInProcess } from "./facts-in-process-launch"
 import { resolveFactsModel } from "./facts-model"
+import { resolveMemoryModelAfterRefresh } from "./model-resolution-recheck"
 import { readRunJson } from "./worker/run-artifacts"
 
 export type { FactsExtractorRunnerOptions, FactsLaunchResult } from "./facts-runner-types"
@@ -140,12 +141,13 @@ export class FactsExtractorRunner {
     const loaded = this.options.loadConfig()
     const deadlineMs = this.options.deadlineMs ?? FACTS_DEADLINE_MS
     const modelRegistry = modelSelection.registry
-    const resolution = resolveFactsModel(
-      loaded.config,
-      modelRegistry,
-      modelSelection.sessionModel,
-      this.options.identity.id,
-    )
+    const resolution = await resolveMemoryModelAfterRefresh({
+      resolve: () =>
+        resolveFactsModel(loaded.config, modelRegistry, modelSelection.sessionModel, this.options.identity.id),
+      registry: modelRegistry,
+      ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      warn: (message, details) => this.options.logger?.warn(message, details),
+    })
     const childModelRegistry = isChildModelRegistry(modelRegistry) ? modelRegistry : undefined
     if (
       childModelRegistry === undefined ||
@@ -266,7 +268,11 @@ export class FactsExtractorRunner {
         },
       })
       if (cancelled) {
-        return await this.abandonCancelledRun(runDir, runId)
+        try {
+          return await this.abandonCancelledRun(runDir, runId)
+        } finally {
+          await this.queue.releaseClaim(batch, claimId)
+        }
       }
     } catch (error) {
       const reason: FactsFailureReason = "child_exit"

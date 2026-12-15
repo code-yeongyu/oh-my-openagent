@@ -7,7 +7,7 @@ import { buildIdentityPaths, type ReflectionWorktree, type ReservedRun } from "@
 
 import { loadedMemoryConfig, memorySettings } from "../memory.test-support"
 import { prepareReflectionCandidateSpawn } from "./reflection-spawn-input"
-import { prepareReflectionForkSpawn, prepareReflectionSpawn } from "./spawn"
+import { prepareReflectionSpawn } from "./spawn"
 import { realpathSync } from "node:fs"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
@@ -207,30 +207,15 @@ describe("worker senpi prefix args", () => {
     expect(prepared.env.SENPI_PACKAGE_DIR).toBe("/opt/omo-runtime")
   })
 
-  test("#given senpiCommand and senpiPrefixArgs #when a reflection fork spawn is prepared #then args start with the prefix before -p/--fork", async () => {
+  test("#given an extension-routed candidate #when the spawn is prepared #then extensions load with omo turned off", async () => {
     const base = await root()
-    const prepared = await prepareReflectionForkSpawn({
-      ...reflectionInput(base),
-      parentSessionFile: join(base, "parent.jsonl"),
-    })
 
-    expect(prepared.args[0]).toBe(PREFIX_MARKER)
-    expect(prepared.args.indexOf("-p")).toBeGreaterThan(0)
-    expect(prepared.args.indexOf("--fork")).toBeGreaterThan(prepared.args.indexOf("-p"))
-  })
-
-  test("#given an extension-routed candidate #when the quick and fork spawns are prepared #then only the quick child turns omo off", async () => {
-    const base = await root()
-    const input = { ...reflectionInput(base), loadExtensions: true }
-
-    const quick = await prepareReflectionSpawn(input)
-    const fork = await prepareReflectionForkSpawn({ ...input, parentSessionFile: join(base, "parent.jsonl") })
+    const prepared = await prepareReflectionSpawn({ ...reflectionInput(base), loadExtensions: true })
 
     expect({
-      quickNoExtensions: quick.args.includes("--no-extensions"),
-      quickOmo: quick.env.OMO_SENPI_DISABLED,
-      forkOmo: fork.env.OMO_SENPI_DISABLED,
-    }).toEqual({ quickNoExtensions: false, quickOmo: "1", forkOmo: undefined })
+      noExtensions: prepared.args.includes("--no-extensions"),
+      omo: prepared.env.OMO_SENPI_DISABLED,
+    }).toEqual({ noExtensions: false, omo: "1" })
   })
 
   test("#given runner-style senpiPrefixArgs #when prepareReflectionCandidateSpawn builds the spawn #then the prefix is forwarded onto args", async () => {

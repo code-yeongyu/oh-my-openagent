@@ -1,8 +1,9 @@
+import type { MachineWriteResult } from "../../protocol/src/composed-tools.ts";
 import type { MachineFindQuery } from "../../protocol/src/machine-lookup.ts";
 import type { MachineToolDefinition } from "../../protocol/src/manifest-tools.ts";
 import type { ShellResult } from "../../protocol/src/terminal.ts";
 import { type FleetEventOptions, type FleetEventSource } from "./fleet-events.ts";
-import { type BoundCallOptions, type InvokeCall, type MachineProxyHost, type PullTreeCall, type PushTreeCall, type ReadCall, type WriteCall } from "./machine-proxy.ts";
+import { type BoundCallOptions, type InvokeCall, type MachineProxyHost, type ReadCall, type WriteCall } from "./machine-proxy.ts";
 import { TaskContext } from "./task-context.ts";
 import type { CapabilityTokenMintInput, CapabilityTokenMintResult, ConnectMachineHubOptions, DevicePolicy, DurableResultStatus, MachineCallOptions, MachineTaskOptions, MachineTransportKind, ReadHandle, ShellRequestPayload, StandaloneMachine, StandaloneMachineHub, StandaloneMachineRecord } from "./types.ts";
 export declare const connectMachineHub: (options: ConnectMachineHubOptions) => Promise<StandaloneMachineHub>;
@@ -25,8 +26,6 @@ export declare class ConnectedMachineHub implements StandaloneMachineHub, Machin
     /** The read family's view of this hub: invoke, the capability table, the artifact broker and the
      *  session-authenticated fetch, with nothing else of the client exposed to it. */
     private readonly readDeps;
-    /** The tree family's view of this hub: invoke, the tree-transfer gate, the uploading transport and the fetch. */
-    private readonly treeDeps;
     private nextWireSeq;
     private nextAdhocWireSeq;
     constructor(options: ConnectMachineHubOptions, snapshot: HubSnapshot);
@@ -44,10 +43,7 @@ export declare class ConnectedMachineHub implements StandaloneMachineHub, Machin
     close(): Promise<void>;
     createTaskContext(taskId: string, options?: MachineTaskOptions): TaskContext;
     taskContextRequired(): never;
-    pushTree(call: PushTreeCall): Promise<unknown>;
-    pullTree(call: PullTreeCall): Promise<unknown>;
-    private requireTreeTransfer;
-    write(call: WriteCall): Promise<unknown>;
+    write(call: WriteCall): Promise<MachineWriteResult>;
     /** Bytes, always: a caller that persists this result gets the file, never a handle object it forgot to
      *  recognise. `readHandle()` is the explicit streaming door. */
     read(call: ReadCall): Promise<Uint8Array>;

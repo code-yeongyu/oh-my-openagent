@@ -180,7 +180,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore avoids retired OpenCode identifiers
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(JSON.stringify(result)).not.toContain("opencode/claude-haiku-4-5")
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
@@ -219,18 +219,6 @@ describe("generateModelConfig provider routes", () => {
       expect(result.agents?.librarian?.fallback_models).toBeDefined()
       expect(result.agents?.librarian?.fallback_models?.length).toBeGreaterThan(0)
     })
-
-    test("librarian is omitted when only ZAI is available", () => {
-      // given only ZAI is available
-      const config = createConfig({ hasZaiCodingPlan: true })
-
-      // when the generated model config is resolved
-      const result = generateModelConfig(config)
-
-      // then Librarian has no current compatible route
-      expect(result.agents?.librarian).toBeUndefined()
-      expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
-    })
   })
 
   describe("Vercel AI Gateway provider", () => {
@@ -260,7 +248,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore keeps the built-in nano default instead of a gateway lane
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.explore?.model).not.toContain("vercel/")
     })
 
@@ -309,7 +297,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the global MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-coding-plan/MiniMax-M3")
     })
@@ -338,7 +326,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the regional MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
     })

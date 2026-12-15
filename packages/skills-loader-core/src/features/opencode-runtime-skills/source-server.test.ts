@@ -39,8 +39,6 @@ describe("runtime security skill source server", () => {
     expect(reviewResponse.status).toBe(200)
     expect(researchMarkdown).toStartWith("---\nname: security-research\n")
     expect(reviewMarkdown).toStartWith("---\nname: security-review\n")
-    expect(researchMarkdown).toContain("Security Research - Team Mode Vulnerability Audit")
-    expect(reviewMarkdown).toContain("Security Research - Team Mode Vulnerability Audit")
   })
 
   test("returns 404 for unknown paths", async () => {

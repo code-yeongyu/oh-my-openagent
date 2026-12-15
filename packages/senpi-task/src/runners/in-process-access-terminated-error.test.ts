@@ -19,16 +19,18 @@ describe("in-process access_terminated_error fallback", () => {
       expect(harness.session.getLastAssistantText()).toBe("fallback completed")
       // senpi 2026.9.29 (senpi #2319) tags a switch caused by a usage limit with its scope;
       // "reached your usage limit for this billing cycle" names no model, so it is account-wide.
+      // senpi 2026.12.1-6 (senpi #7990) also records how long the switch holds: a fallback is turn-scoped.
       expect(harness.events).toContainEqual({
         type: "retry_fallback_applied",
         from: "runtime-fallback-test/dead-primary",
         to: `${FALLBACK_PROVIDER}/healthy-fallback`,
         chainKey: "runtime-fallback-test/dead-primary",
         reason: "billing",
+        scope: "turn",
         limit: "account",
       })
     } finally {
-      harness.dispose()
+      await harness.dispose()
     }
   }, 20_000)
 
@@ -54,7 +56,7 @@ describe("in-process access_terminated_error fallback", () => {
       expect(harness.events.some((event) => event.type === "retry_fallback_applied")).toBe(false)
       expect(harness.session.getLastAssistantText()).toBeUndefined()
     } finally {
-      harness.dispose()
+      await harness.dispose()
     }
   })
 })

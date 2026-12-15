@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 export function resolveCodexInstallerBinDir(input: {
@@ -10,7 +10,7 @@ export function resolveCodexInstallerBinDir(input: {
   const explicitBinDir = input.binDir ?? input.env?.CODEX_LOCAL_BIN_DIR
   if (explicitBinDir !== undefined && explicitBinDir.trim().length > 0) return resolve(explicitBinDir.trim())
 
-  const homeDir = input.homeDir ?? homedir()
+  const homeDir = input.homeDir ?? userHomeDir()
   const defaultCodexHome = resolve(homeDir, ".codex")
   const resolvedCodexHome = resolve(input.codexHome)
   if (resolvedCodexHome !== defaultCodexHome) return join(resolvedCodexHome, "bin")

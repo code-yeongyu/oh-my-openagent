@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 
-import { mkdir } from "../fs/resilient"
+import { mkdir, readFile, stat } from "../fs/resilient"
 import type { MemoryIdentity } from "../identity"
 import type { TranscriptJournal } from "../journal"
 import { createLockRecord, reflectionSchedulerLockPath, withLock } from "../locks"
@@ -29,12 +29,15 @@ import {
 import { PARK_FILENAME, ReflectionParkFile, type ReflectionParkTransition } from "./park-file"
 import {
   currentLauncherIdentity,
+  moveReservationFileAside,
   readRun,
   sweepReservationTemporaries,
   writeJsonAtomic,
   writeOptionalRun,
   type ReflectionLauncherIdentity,
 } from "./reservation-files"
+
+import { recordReflectionRunIdMark, reflectionRunNumber } from "./run-id-high-water"
 
 export type { ReflectionLauncherIdentity } from "./reservation-files"
 
@@ -57,6 +60,9 @@ export interface ReflectionReservationLockOptions {
 
 export interface ReflectionCompletionOptions extends ReflectionReservationLockOptions {
   readonly failure?: ReflectionFailureSignal
+  readonly allEntriesDropped?: boolean
+  /** A declined launch clears its active reservation, leaving pending work for a healthy launcher. */
+  readonly deferPending?: true
 }
 
 export interface CompletionResult {
@@ -158,6 +164,12 @@ export class ReflectionReservationStore {
       runId,
       async () => {
         const current = await this.readStateUnlocked()
+        if (options?.deferPending === true) {
+          if (current.active?.runId !== runId) throw new Error(`Reflection run is not active: ${runId}`)
+          const state = await this.parkFile.read()
+          await writeOptionalRun(this.activePath, undefined)
+          return { outcome, park: { state, parked: state.parkedAt !== undefined, justParked: false } }
+        }
         const conversationIds = new Set([
           ...(current.active?.request.conversationIds ?? []),
           ...(current.pending?.request.conversationIds ?? []),
@@ -194,7 +206,7 @@ export class ReflectionReservationStore {
             lastRunId: runId,
           })
         }
-        const park = await this.parkFile.transition(current.active, runId, outcome, options?.failure)
+        const park = await this.parkFile.transition(current.active, runId, outcome, options)
         const launch =
           park.parked && transition.launch !== undefined && isAutomaticReflectionRequest(transition.launch.request)
             ? undefined
@@ -253,6 +265,37 @@ export class ReflectionReservationStore {
     )
   }
 
+  /**
+   * Moves `pending.json` aside as `pending.json.stale-<time>` (bytes unchanged) when `isStale` decides the queued
+   * run must never launch late (#15917): nothing promotes it afterwards, and its run id stays minted. `isStale`
+   * sees the state and when `pending.json` was last written, under the scheduler lock. Returns the run set aside.
+   */
+  async setAsidePending(
+    isStale: (state: ReservationState, pendingWrittenAt: number | undefined) => Promise<boolean>,
+    lockOptions?: ReflectionReservationLockOptions,
+  ): Promise<ReservedRun | undefined> {
+    return this.locked(
+      undefined,
+      async () => {
+        const state = await this.readStateUnlocked()
+        if (state.pending === undefined) return undefined
+        const writtenAt = await stat(this.pendingPath).then(
+          (status) => status.mtimeMs,
+          () => undefined,
+        )
+        if (!(await isStale(state, writtenAt))) return undefined
+        const reflectionDir = this.options.identity.paths.reflection
+        const runNumber = reflectionRunNumber(state.pending.runId)
+        if (runNumber > 0) await recordReflectionRunIdMark(reflectionDir, runNumber)
+        const bytes = await readFile(this.pendingPath, "utf8")
+        const moved = await moveReservationFileAside(reflectionDir, "pending.json", "stale", bytes, this.now())
+        return moved === undefined ? undefined : state.pending
+      },
+      undefined,
+      lockOptions,
+    )
+  }
+
   async readState(lockOptions?: ReflectionReservationLockOptions): Promise<ReservationState> {
     return this.locked(undefined, () => this.readStateUnlocked(), undefined, lockOptions)
   }
@@ -268,6 +311,7 @@ export class ReflectionReservationStore {
       ...run,
       reservedAt: this.now().toISOString(),
       launcherPid: launcher.pid,
+      ...(launcher.machineId === null ? {} : { launcherMachineId: launcher.machineId }),
       launcherHostname: launcher.hostname,
       launcherProcessStart: launcher.processStart,
     }

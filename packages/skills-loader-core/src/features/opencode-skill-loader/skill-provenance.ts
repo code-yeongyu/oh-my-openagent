@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve, sep } from "node:path"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { sharedSkillsRootPath } from "@oh-my-opencode/shared-skills"
 import { getClaudeConfigDir, getOpenCodeConfigDirs, detectWorktreePath } from "../../shared"
 
@@ -55,7 +55,7 @@ function spelledInsideProject(path: string, root: string): boolean {
 }
 
 export function knownUserSkillRoots(): string[] {
-  const home = homedir()
+  const home = userHomeDir()
   return [
     join(getClaudeConfigDir(), "skills"),
     join(home, ".agents", "skills"),
@@ -69,7 +69,7 @@ export function knownHostUserRoots(): string[] {
   return [
     ...knownUserSkillRoots(),
     ...getOpenCodeConfigDirs({ binary: "opencode" }),
-    join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "opencode", "node_modules"),
+    join(process.env.XDG_CACHE_HOME ?? join(userHomeDir(), ".cache"), "opencode", "node_modules"),
   ]
 }
 
@@ -137,7 +137,7 @@ export function userAllowedPaths(provenance: SkillProvenance): { roots: string[]
 }
 
 function shortPath(path: string): string {
-  return pathIsInside(path, homedir()) ? `~${path.slice(homedir().length)}` : path
+  return pathIsInside(path, userHomeDir()) ? `~${path.slice(userHomeDir().length)}` : path
 }
 
 export class SkillLinkBlockedError extends Error {
