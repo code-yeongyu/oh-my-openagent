@@ -158,7 +158,7 @@ describe("dropTimestampOffsets", () => {
 describe("maskKernelBun", () => {
   test("#given the codemode host line recorded on bun 1.4.5 and run on bun 1.4.4 #when both are masked #then they compare equal and other bun mentions stay", () => {
     const line = (bun) => ({
-      description: `<host:cpu-model> · <host:cores> cores · bun ${bun}. Cells execute here. Run bun test.`,
+      description: `<host:cpu-model> · <host:cores> cores · bun ${bun}. Cells execute here. Run bun test.\nJS runs in-process on Bun ${bun}: top-level await`,
     })
 
     expect(maskKernelBun(line("1.4.4"))).toEqual(maskKernelBun(line("1.4.5")))
