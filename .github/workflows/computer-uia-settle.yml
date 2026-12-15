@@ -38,7 +38,8 @@ jobs:
 
       - name: Read and settle tests
         shell: bash
-        run: cargo test -p omo-computer-backend-win32 --locked --lib uia::
+        run: |
+          cargo test -p omo-computer-backend-win32 --locked --lib uia::
 
       - name: Observe the disposable WPF provider
         id: fixture
