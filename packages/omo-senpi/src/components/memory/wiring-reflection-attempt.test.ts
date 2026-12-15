@@ -15,7 +15,10 @@ import {
 
 afterEach(cleanupStaleLockFixtures)
 
-async function shadowedRun(attempt: number, launcherPid: number) {
+// Any earlier final hides the newer ledger from the session scan, not only a failed one (#16844).
+const EARLIER_OUTCOMES = ["failed", "timed_out", "merge_conflict", "no_changes"] as const
+
+async function shadowedRun(attempt: number, launcherPid: number, earlierOutcome: string = "failed") {
   const item = await staleLockFixture()
   const runId = "reflection-run-3"
   const started = Date.now() - 600_000
@@ -34,7 +37,7 @@ async function shadowedRun(attempt: number, launcherPid: number) {
   await mkdir(dir, { recursive: true })
   const final = join(dir, "final.json")
   const outcome = join(dir, "outcome.json")
-  await writeRunJsonAtomic(final, { version: 1, runId, outcome: "failed", finishedAt: prior })
+  await writeRunJsonAtomic(final, { version: 1, runId, outcome: earlierOutcome, finishedAt: prior })
   await writeRunJsonAtomic(outcome, {
     version: 1,
     runId,
@@ -71,33 +74,39 @@ test("backfill never attributes a failed final without a generation to a later l
   expect(await runReceiptStamp(dir)).toBeUndefined()
 })
 
-test("repeated /reflect promotes a request only once when an older failure reused the same attempt number", async () => {
-  const { item, runId, evidence } = await shadowedRun(1, await deadPid())
-  const before = await evidence()
-  const first = await runReflect(item)
-  const second = await runReflect(item)
-  expect(first).toContain(`the previous run ${runId} had stopped without releasing its lock`)
-  expect(second).toContain("a run is already active")
-  expect(item.launched.map((run) => run.runId)).toEqual(["reflection-run-64"])
-  expect((await item.store.readState()).pending?.runId).toBe("reflection-run-65")
-  expect((await item.journal.getState()).reflected_completed_steps).toBe(0)
-  expect(await evidence()).toEqual(before)
-})
+test.each(EARLIER_OUTCOMES)(
+  "repeated /reflect promotes a request only once when an older %s run reused the same attempt number",
+  async (earlier) => {
+    const { item, runId, evidence } = await shadowedRun(1, await deadPid(), earlier)
+    const before = await evidence()
+    const first = await runReflect(item)
+    const second = await runReflect(item)
+    expect(first).toContain(`the previous run ${runId} had stopped without releasing its lock`)
+    expect(second).toContain("a run is already active")
+    expect(item.launched.map((run) => run.runId)).toEqual(["reflection-run-64"])
+    expect((await item.store.readState()).pending?.runId).toBe("reflection-run-65")
+    expect((await item.journal.getState()).reflected_completed_steps).toBe(0)
+    expect(await evidence()).toEqual(before)
+  },
+)
 
-test("doctor releases a dead later attempt without consuming pending work or replacing the older failure", async () => {
-  const { item, runId, request, doctor, evidence } = await shadowedRun(2, await deadPid())
-  const before = await evidence()
-  await item.store.tryReserve({ ...request, focus: "keep this request" })
-  const pending = join(item.paths.reflection, "pending.json")
-  const queued = await readFile(pending, "utf8")
-  const first = await doctor()
-  const second = await doctor()
-  expect(first).toMatchObject({ action: "reaped", decision: { runId }, pendingKept: "reflection-run-64" })
-  expect(second.action).toBe("none")
-  expect(await readFile(pending, "utf8")).toBe(queued)
-  expect((await item.store.readState()).active).toBeUndefined()
-  expect(await evidence()).toEqual(before)
-})
+test.each(EARLIER_OUTCOMES)(
+  "doctor releases a dead later attempt without consuming pending work or replacing an older %s final",
+  async (earlier) => {
+    const { item, runId, request, doctor, evidence } = await shadowedRun(2, await deadPid(), earlier)
+    const before = await evidence()
+    await item.store.tryReserve({ ...request, focus: "keep this request" })
+    const pending = join(item.paths.reflection, "pending.json")
+    const queued = await readFile(pending, "utf8")
+    const first = await doctor()
+    const second = await doctor()
+    expect(first).toMatchObject({ action: "reaped", decision: { runId }, pendingKept: "reflection-run-64" })
+    expect(second.action).toBe("none")
+    expect(await readFile(pending, "utf8")).toBe(queued)
+    expect((await item.store.readState()).active).toBeUndefined()
+    expect(await evidence()).toEqual(before)
+  },
+)
 
 test("a previous failure never releases a live launcher on either surface", async () => {
   const { item, runId, doctor } = await shadowedRun(2, process.pid)

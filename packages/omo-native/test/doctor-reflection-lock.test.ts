@@ -278,7 +278,7 @@ describe("omo doctor reflection lock report (#10377)", () => {
       kind: "reap",
       action: "release-shadowed",
       runId,
-      reason: "a prior failure shadows an expired attempt with no live processes",
+      reason: "an earlier run's final record shadows an expired attempt with no live processes",
     })
     expect(lines[0]).toContain("Next step: omo doctor --fix")
   })

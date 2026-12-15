@@ -381,13 +381,14 @@ async function evidenceFields(path: string, probe: StaleLockProbe): Promise<Reco
   return parsed.ok ? fieldsOf(parsed.value) : {}
 }
 
-// Legacy run ids could recur across reservations, including another attempt 1. A failed final can
-// therefore hide an unfinished ledger from the session scan. Never adopt that final as the new
+// Legacy run ids could recur across reservations, including another attempt 1. An earlier final of
+// any outcome (failed, timed_out, merged, ...) can therefore hide an unfinished ledger from the session
+// scan, which skips every run dir holding a terminal record. Never adopt that final as the new
 // attempt's result. Only release after the holder, publisher, supervisor and child are all gone.
-async function shadowedFailure(reflectionDir: string, runId: string, probe: StaleLockProbe): Promise<boolean> {
+async function shadowedByEarlierFinal(reflectionDir: string, runId: string, probe: StaleLockProbe): Promise<boolean> {
   const dir = join(reflectionDir, "runs", runId)
   const final = await evidenceFields(join(dir, "final.json"), probe)
-  if (final.runId !== runId || final.outcome !== "failed" || typeof final.finishedAt !== "string") return false
+  if (final.runId !== runId || typeof final.outcome !== "string" || typeof final.finishedAt !== "string") return false
   const active = await evidenceFields(join(reflectionDir, "active.lock"), probe)
   if (!isReservedRun(active) || active.runId !== runId || typeof active.reservedAt !== "string") return false
   const current = await evidenceFields(join(dir, "ledger.json"), probe)
@@ -423,14 +424,14 @@ export async function decideStaleReflectionLock(
   const verdict = await classifyReflectionLockHolder(reflectionDir, probe)
   if (verdict.state === "none" || verdict.state === "live") return { verdict, decision: { kind: "none" } }
   if (verdict.state === "dead") {
-    if (await shadowedFailure(reflectionDir, verdict.runId, probe)) {
+    if (await shadowedByEarlierFinal(reflectionDir, verdict.runId, probe)) {
       return {
         verdict,
         decision: {
           kind: "reap",
           action: "release-shadowed",
           runId: verdict.runId,
-          reason: "a prior failure shadows an expired attempt with no live processes",
+          reason: "an earlier run's final record shadows an expired attempt with no live processes",
         }, // rule:shadowed-failure
       }
     }

@@ -380,6 +380,7 @@ const priorFailure = {
     finishedAt: "2026-10-17T00:00:01.000Z",
   }),
 }
+const SHADOWED = "an earlier run's final record shadows an expired attempt with no live processes"
 const retryStarted = new Date(REAPER_NOW - 5 * 60_000).toISOString()
 const sameReservation = {
   [OUTCOME]: JSON.stringify({
@@ -410,12 +411,27 @@ export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
     name: "a failed final from an older attempt shadows a newer expired ledger with no surviving processes",
     rule: "shadowed-failure",
     facts: stuckHolder({ files: priorFailure }),
-    expected: reap("release-shadowed", "a prior failure shadows an expired attempt with no live processes"),
+    expected: reap("release-shadowed", SHADOWED),
   },
+  ...["timed_out", "merge_conflict", "merged", "no_changes"].map((outcome) => ({
+    name: `an older ${outcome} final shadows a newer expired ledger the same way a failed one does`,
+    facts: stuckHolder({
+      files: {
+        ...priorFailure,
+        [join(RUN_DIR, "final.json")]: JSON.stringify({
+          version: 1,
+          runId: RUN,
+          outcome,
+          finishedAt: "2026-10-17T00:00:01.000Z",
+        }),
+      },
+    }),
+    expected: reap("release-shadowed", SHADOWED),
+  })),
   {
     name: "an older numbered attempt failed during this reservation before the expired retry started",
     facts: stuckHolder({ files: { ...sameReservation, [LEDGER]: ledger({ startedAt: retryStarted, attempt: 2 }) } }),
-    expected: reap("release-shadowed", "a prior failure shadows an expired attempt with no live processes"),
+    expected: reap("release-shadowed", SHADOWED),
   },
   {
     name: "timestamps alone cannot prove a retry inside one reservation",
