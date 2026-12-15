@@ -1288,6 +1288,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
+      onUnexpected?: (error: unknown) => unknown
       /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
       installedEngineVersion?: () => Promise<string | undefined>
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
@@ -1544,6 +1546,7 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
+      ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       ...(extra.installedEngineVersion === undefined ? {} : { installedEngineVersion: extra.installedEngineVersion }),
     }
     const tools = createThreadTools(toolOptions)
@@ -1574,6 +1577,7 @@ export function createRemoteThreadFixture() {
         store: countedStore,
         ...(remote === undefined ? {} : { remote }),
         firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
+        ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       })
     return {
       run,
