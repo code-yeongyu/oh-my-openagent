@@ -298,7 +298,7 @@ const MACOS =
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
 const RELEASE_KEYLESS =
-  "release generation split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
+  "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
@@ -380,9 +380,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
   "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/release-build ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/post-publish-verify ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/publish-wrapper ubuntu-24.04": RELEASE_LANE,
   "publish.yml/registry-wait ubuntu-24.04": RELEASE_LANE,
   "publish.yml/release-announce-recovery ubuntu-24.04": RELEASE_LANE,
@@ -397,15 +399,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
 /** Key jobs that may run somewhere other than a literal hosted ubuntu-* label, or with build steps, and why. */
 const KEY_JOB_EXCEPTIONS: Readonly<Record<string, string>> = {}
 
-const KEY_PENDING_RELEASE = "omo-release lane, #16569"
 /**
  * Shrink-only: key jobs still being moved to minimal hosted jobs. Delete an entry in the PR that moves its job; an entry
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
-const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "publish.yml/release": KEY_PENDING_RELEASE,
-  "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
-}
+const KEY_JOB_PENDING: Readonly<Record<string, string>> = {}
 
 // --- key jobs ------------------------------------------------------------------------------------------------------
 

@@ -2402,13 +2402,22 @@ jobs:
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
-  release:
+  # The keyless half of release (#16569): it installs dependencies, renders the release notes and builds the LazyCodex
+  # marketplace commit with no release credential, and hands both to release as one artifact whose SHA256SUMS digest
+  # release re-checks. release holds the marketplace key and GH_PAT and installs, builds and generates nothing.
+  release-build:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
+    permissions:
+      contents: read
     outputs:
-      created: ${{ steps.github-release.outputs.created }}
+      marketplace_changed: ${{ steps.marketplace.outputs.changed }}
+      marketplace_head: ${{ steps.marketplace.outputs.head }}
+      lazycodex_changed: ${{ steps.lazycodex-release-state.outputs.lazycodex_changed }}
+      previous_lazycodex_version: ${{ steps.lazycodex-release-state.outputs.previous_lazycodex_version }}
+      handoff_sha256: ${{ steps.handoff.outputs.sha256 }}
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
@@ -2421,9 +2430,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
-          # GH_PAT (sisyphus-dev-ai, workflow scope) can mirror source that
-          # includes workflow changes; the default token cannot.
-          token: ${{ secrets.GH_PAT }}
+          persist-credentials: false
 
       - run: git fetch --force --tags
 
@@ -2445,28 +2452,32 @@ jobs:
           # Fail-closed: a missing or empty section aborts before the release is created.
           set -euo pipefail
           bun run script/generate-changelog.ts > /tmp/contributors.md || true
-          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > /tmp/changelog.md
-          cat /tmp/changelog.md
+          mkdir -p "$RUNNER_TEMP/release-handoff"
+          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-handoff/changelog.md"
+          cat "$RUNNER_TEMP/release-handoff/changelog.md"
 
 
-      # The marketplace mirror and the LazyCodex GitHub release follow every channel that publishes
-      # lazycodex-ai: the 5.0.0 line ships as 5.0.0-beta.N only, and a stable-only gate left Codex
-      # marketplace users on the last 4.x for months.
+
+      # The marketplace repository is public: this read-only checkout keeps no credential, and release pushes the commit
+      # built here with the marketplace key.
       - name: Checkout LazyCodex marketplace
         if: inputs.publish_lazycodex == true
         uses: actions/checkout@v7
         with:
           repository: code-yeongyu/lazycodex
           path: lazycodex-marketplace
-          token: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Sync LazyCodex Codex marketplace
+      - name: Build the LazyCodex Codex marketplace commit
+        id: marketplace
         if: inputs.publish_lazycodex == true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           LAZYCODEX_RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-handoff"
           jq --arg v "$VERSION" '.version = $v' packages/omo-codex/plugin/.codex-plugin/plugin.json > tmp.json
           mv tmp.json packages/omo-codex/plugin/.codex-plugin/plugin.json
           jq --arg v "$VERSION" '.version = $v' packages/omo-codex/plugin/package.json > tmp.json
@@ -2487,10 +2498,16 @@ jobs:
           git add .agents/plugins/marketplace.json .github/workflows/pr-source-guidance.yml plugins/omo
           if git diff --cached --quiet; then
             echo "LazyCodex marketplace already up to date"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             git commit -m "chore: sync Codex marketplace v${VERSION}"
-            git push origin HEAD:main
+            # release pushes this commit with the marketplace key; it leaves this job as a bundle (#16569).
+            git update-ref refs/release/marketplace HEAD
+            git bundle create "$RUNNER_TEMP/release-handoff/marketplace.bundle" refs/release/marketplace --not --remotes=origin
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
+
 
       - name: Resolve LazyCodex release payload
         id: lazycodex-release-state
@@ -2528,13 +2545,131 @@ jobs:
           fi
           echo "previous_lazycodex_version=${PREVIOUS_LAZYCODEX_VERSION}" >> "$GITHUB_OUTPUT"
 
+
+      - name: Hand the release notes and marketplace commit to release
+        id: handoff
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release-handoff"
+          mkdir -p "$dir"
+          sums="$(mktemp)"
+          (cd "$dir" && find . -maxdepth 1 -type f -printf '%f\0' | sort -z | xargs -0 -r sha256sum) > "$sums"
+          mv "$sums" "$dir/SHA256SUMS"
+          cat "$dir/SHA256SUMS"
+          echo "sha256=$(sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release hand-off
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-handoff
+          path: ${{ runner.temp }}/release-handoff
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release build
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Renders the release notes and builds the LazyCodex marketplace commit, with no release credential.
+            - Hands both to release as one artifact named by its SHA256SUMS digest.
+          JOB_SUMMARY_NEXT: Inspect the first failing changelog, marketplace build or payload step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Holds GITHUB_TOKEN write, LAZYCODEX_SYNC_TOKEN and GH_PAT and installs, builds and generates nothing (#16569): it
+  # re-checks release-build's hand-off, pushes its marketplace commit, creates the releases, uploads the assets the
+  # platform jobs built, and mirrors master. bun runs only this repository's dependency-free release scripts.
+  release:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
+    outputs:
+      created: ${{ steps.github-release.outputs.created }}
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      needs.release-metadata.result == 'success' &&
+      needs.prepare-release-state.result == 'success' &&
+      needs.publish-main.result == 'success' &&
+      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      && needs.release-build.result == 'success'
+    steps:
+      # Blobless: the steps below read tags and the release scripts, and push only commits the remote already has.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Download the release hand-off
+        uses: actions/download-artifact@v8
+        with:
+          name: release-handoff
+          path: ${{ runner.temp }}/release-handoff
+
+      - name: Check the release hand-off
+        env:
+          HANDOFF_SHA256: ${{ needs.release-build.outputs.handoff_sha256 }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release-handoff"
+          [[ "$HANDOFF_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::release-build handed over no digest."; exit 1; }
+          echo "${HANDOFF_SHA256}  ${dir}/SHA256SUMS" | sha256sum -c --strict -
+          (cd "$dir" && sha256sum -c --strict SHA256SUMS)
+          listed="$(awk '{print $2}' "$dir/SHA256SUMS" | sort)"
+          present="$(cd "$dir" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort)"
+          [ "$listed" = "$present" ] || { echo "::error::The hand-off holds files its SHA256SUMS does not list."; exit 1; }
+          # The release notes go where Create GitHub release reads them; a LazyCodex-only release renders none.
+          if [ -f "$dir/changelog.md" ]; then cp "$dir/changelog.md" /tmp/changelog.md; fi
+
+      - name: Checkout LazyCodex marketplace
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.marketplace_changed == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: code-yeongyu/lazycodex
+          path: lazycodex-marketplace
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The marketplace mirror follows every channel that publishes lazycodex-ai: the 5.0.0 line ships as 5.0.0-beta.N
+      # only, and a stable-only gate left Codex marketplace users on the last 4.x for months.
+      - name: Push the LazyCodex Codex marketplace commit
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.marketplace_changed == 'true'
+        working-directory: lazycodex-marketplace
+        env:
+          MARKETPLACE_HEAD: ${{ needs.release-build.outputs.marketplace_head }}
+          GH_TOKEN: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/release-handoff/marketplace.bundle"
+          git bundle verify -q "$bundle"
+          git fetch -q --no-tags "$bundle" refs/release/marketplace
+          if [ "$(git rev-parse FETCH_HEAD)" != "$MARKETPLACE_HEAD" ]; then
+            echo "::error::The marketplace bundle's head $(git rev-parse FETCH_HEAD) is not ${MARKETPLACE_HEAD}."
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/code-yeongyu/lazycodex.git"
+          trap 'git remote set-url origin "https://github.com/code-yeongyu/lazycodex.git"' EXIT
+          git push origin "${MARKETPLACE_HEAD}:refs/heads/main"
+
       - name: Create LazyCodex GitHub release
-        if: inputs.publish_lazycodex == true && steps.lazycodex-release-state.outputs.lazycodex_changed == 'true'
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.lazycodex_changed == 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          PREVIOUS_LAZYCODEX_VERSION: ${{ steps.lazycodex-release-state.outputs.previous_lazycodex_version }}
+          PREVIOUS_LAZYCODEX_VERSION: ${{ needs.release-build.outputs.previous_lazycodex_version }}
           GH_TOKEN: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
         run: |
           # pipefail matters: an empty tag list is indistinguishable from "no releases
@@ -2558,6 +2693,7 @@ jobs:
           LATEST_FLAG="$(gh release list --repo code-yeongyu/lazycodex --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
           gh release view "v${VERSION}" --repo code-yeongyu/lazycodex >/dev/null 2>&1 || \
             gh release create "v${VERSION}" "$LATEST_FLAG" --repo code-yeongyu/lazycodex --target main --title "v${VERSION}" --notes-file /tmp/lazycodex-release-notes.md
+
 
       - name: Create GitHub release
         id: github-release
@@ -2609,6 +2745,7 @@ jobs:
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
+
       - name: Download release-binary artifacts
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
         uses: actions/download-artifact@v8
@@ -2617,6 +2754,7 @@ jobs:
           path: .omo/release-binaries
           merge-multiple: true
 
+
       - name: Download desktop-engine artifacts
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
         uses: actions/download-artifact@v8
@@ -2624,6 +2762,7 @@ jobs:
           pattern: desktop-engine-*
           path: .omo/release-binaries
           merge-multiple: true
+
 
       - name: Upload release assets
         # Runs for both stable and dist-tagged releases: the compiled binaries
@@ -2671,6 +2810,7 @@ jobs:
             .omo/release-binaries/senpi-desktop-engine-linux-* \
             .omo/release-binaries/senpi-desktop-engine-win32-* \
             .omo/release-binaries/senpi-desktop-engine-checksums.txt --clobber
+
 
       - name: Verify uploaded assets
         # Intentionally ungated: release assets are part of the release
@@ -2721,17 +2861,19 @@ jobs:
           )
           echo "Verified $(grep -c . <<<"$RELEASED") release assets for v${VERSION}"
 
+
       - name: Delete draft release
         if: inputs.lazycodex_only != true
         run: gh release delete next --yes 2>/dev/null || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+
       - name: Mirror release to master
         # Non-blocking: npm is already published by this point, so a mirror
         # failure must never fail the release. With no error swallow, a genuine
         # failure still surfaces as a red step for visibility.
-        # Auth: uses the GH_PAT persisted by checkout (workflow scope) so the
+        # Auth: GH_PAT (workflow scope), set on the remote for this push only, so the
         # push can carry the release's .github/workflows/* diff — the default
         # GITHUB_TOKEN cannot, which is why this silently failed the whole v4.x line.
         # Fast-forward only: master always trails the new tag (releases move
@@ -2741,8 +2883,13 @@ jobs:
         continue-on-error: true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
+          set -euo pipefail
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
           git push origin "v${VERSION}^{commit}:refs/heads/master"
+
 
       - name: Write job summary
         if: always()
@@ -2751,11 +2898,11 @@ jobs:
           JOB_SUMMARY_TITLE: Release finalization
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Applies and commits release state when needed.
-            - Creates or reuses the release tag.
-            - Syncs LazyCodex marketplace payload and creates GitHub releases.
+            - Re-checks release-build's hand-off, then pushes its LazyCodex marketplace commit and creates the GitHub releases.
+            - Uploads and verifies the release assets the platform jobs built.
             - Attempts the protected `master` mirror update after release.
-          JOB_SUMMARY_NEXT: Inspect the first failing release-state, marketplace sync, or GitHub release step.
+            - Holds the release keys and installs, builds and generates nothing.
+          JOB_SUMMARY_NEXT: Inspect the first failing hand-off, marketplace push, or GitHub release step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   release-announce:
@@ -2942,20 +3089,16 @@ jobs:
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  post-publish-verify:
+  # Holds NODE_AUTH_TOKEN and installs nothing (#16569): it waits until the registry serves omo-ai and moves the beta
+  # dist-tag up to a stable release with the npm CLI and this repository's dependency-free beta-follows-latest.mjs.
+  # post-publish-verify, which installs the published packages, runs after it with no key.
+  move-omo-ai-beta:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The readiness loop below is 240 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
+    # The readiness loop below is 360 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
     timeout-minutes: 150
-    # It does not need registry-wait: it waits for omo-ai itself (the readiness loop below), and the LazyCodex smoke
-    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
-    # packages, which alone hit npm's ~55-minute processing step (#15400).
     needs: [release-metadata, prepare-release-state, publish-main, release]
-    # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
-    # already public by this point, so blocking the release job on them could only produce the worst
-    # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
-    # red job that must be investigated - it just cannot strand a published release.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
@@ -2965,8 +3108,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            script/beta-follows-latest.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v7
         with:
@@ -3102,6 +3249,51 @@ jobs:
               ;;
           esac
           echo "::warning::Could not re-read the omo-ai dist-tags after the move to $OMO_AI_VERSION; the dist-tag guard re-reads it"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: omo-ai beta dist-tag
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits until the registry serves omo-ai@${{ needs.release-metadata.outputs.omo_ai_version }} and its tarball.
+            - On a stable release, moves omo-ai beta up to it unless beta holds a newer prerelease.
+            - Holds the npm token and installs nothing.
+          JOB_SUMMARY_NEXT: Inspect the readiness or dist-tag step; post-publish-verify re-reads the dist-tags.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  post-publish-verify:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
+    runs-on: ubuntu-24.04
+    # The LazyCodex smoke below polls for lazycodex-ai itself; bound the job so a stuck probe can't hold a runner for
+    # GitHub's 6 h default (#9492). It holds no key: move-omo-ai-beta, which it needs, waits for omo-ai and writes beta.
+    timeout-minutes: 150
+    # It does not need registry-wait: move-omo-ai-beta waits for omo-ai itself, and the LazyCodex smoke
+    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
+    # packages, which alone hit npm's ~55-minute processing step (#15400).
+    needs: [release-metadata, prepare-release-state, publish-main, release, move-omo-ai-beta]
+    # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
+    # already public by this point, so blocking the release job on them could only produce the worst
+    # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
+    # red job that must be investigated - it just cannot strand a published release.
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      needs.release-metadata.result == 'success' &&
+      needs.publish-main.result == 'success' &&
+      needs.release.result == 'success'
+      && needs.move-omo-ai-beta.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
 
       - name: Guard omo-ai dist-tags
         if: inputs.lazycodex_only != true
