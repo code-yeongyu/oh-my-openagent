@@ -12,6 +12,7 @@ import {
 
 const DENY_ENV = "RELEASE_NOTES_PRIVATE_NAMES"
 const REQUIRE_ENV = "CI_RELEASE_NOTES_REQUIRE_DENY"
+const FULL_NOTES_URL = "https://github.com/code-yeongyu/oh-my-openagent/blob/v0.0.0/CHANGELOG.md"
 const ENTRIES = ["acme-org/acme-svc", "hidden-tool"]
 
 let savedDeny: string | undefined
@@ -207,7 +208,7 @@ describe("the published body backstop", () => {
   test("#given a redactor that misses a shape #when the body is composed #then it refuses with line numbers and no name", () => {
     let message = ""
     try {
-      composeReleaseBody("fine\nsee acme-svc here", "x\nhidden-tool", "footer", identity)
+      composeReleaseBody("fine\nsee acme-svc here", "x\nhidden-tool", "footer", FULL_NOTES_URL, undefined, identity)
     } catch (error) {
       message = error instanceof Error ? error.message : String(error)
     }
@@ -217,7 +218,9 @@ describe("the published body backstop", () => {
   })
 
   test("#given the real redactor #when the body is composed #then it is published", () => {
-    expect(composeReleaseBody("see acme-svc here", "", "footer")).toBe("see tracked internally here\n\nfooter\n")
+    expect(composeReleaseBody("see acme-svc here", "", "footer", FULL_NOTES_URL)).toBe(
+      "see tracked internally here\n\nfooter\n",
+    )
   })
 
   test("#given print-release-notes and a shape the redactor misses #when run #then it exits 1 naming only line numbers", async () => {

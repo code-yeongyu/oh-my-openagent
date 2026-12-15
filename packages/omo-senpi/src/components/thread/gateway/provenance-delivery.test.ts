@@ -167,7 +167,7 @@ test("#given an unclassified session sender #when delivering internally #then th
     undefined,
     undefined,
   ])
-  expect(result).toMatchObject({ details: { result: { kind: "ok", delivery: { kind: "started" } } } })
+  expect(result).toMatchObject({ details: { result: { kind: "ok", delivery: { kind: "new_turn" } } } })
   const [row] = await receiver.store.list()
   if (row === undefined) throw new Error("missing delivery")
   expect(row.envelope.provenance).toEqual({

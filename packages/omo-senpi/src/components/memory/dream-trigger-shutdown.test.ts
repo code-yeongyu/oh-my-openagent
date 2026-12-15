@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { mkdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { createShutdownDrain } from "./shutdown-drain"
 import {
   DREAM_VOLUME_GATE_BYTES,
@@ -52,6 +54,40 @@ describe("dream shutdown evaluator", () => {
     expect(f.launches[0]?.request.origin).toBe("shutdown")
   })
 
+  test("#given an eligible hosted session whose generation is draining #when quit drains the journal #then no shutdown dream is reserved", async () => {
+    const env: NodeJS.ProcessEnv = { SENPI_RPC_HOST_INSTANCE_ID: "host-generation" }
+    const f = await fixture({ env })
+    const daemonDir = join(f.identity.paths.root, "rpc-host-daemon", "endpoint")
+    env.SENPI_RPC_HOST_DAEMON_DIR = daemonDir
+    const generation = join(daemonDir, "generations", "host-generation")
+    await mkdir(generation, { recursive: true })
+    await writeFile(
+      join(generation, "drain-request.json"),
+      JSON.stringify({
+        sender: { pid: 1, kind: "stop" },
+        reason: "operator_drain",
+        nonce: "test-request",
+        at: new Date(NOW_MS).toISOString(),
+      }),
+    )
+    let flushed = false
+    const drain = createShutdownDrain({
+      steps: {
+        ...noopSteps,
+        flushJournal: async () => {
+          flushed = true
+        },
+      },
+    })
+    drain.registerEvaluator(f.wiring.shutdownEvaluator())
+
+    await drain.run({ reason: "quit", sessionId: CONVERSATION, deadlineAt: NOW_MS + 30_000, now: () => NOW_MS })
+
+    expect(flushed).toBe(true)
+    expect(f.launches).toHaveLength(0)
+    expect(await f.store.readState()).toEqual({})
+  })
+
   test("#given every gate passing #when a non-quit shutdown drains #then the evaluator never runs", async () => {
     const f = await fixture()
     const drain = createShutdownDrain({ steps: noopSteps })
@@ -95,6 +131,38 @@ describe("dream shutdown evaluator", () => {
       deadlineAt: NOW_MS + 1500,
       signal: controller.signal,
     })
+    expect(f.launches).toHaveLength(0)
+    expect(await f.store.readState()).toEqual({})
+  })
+
+  test("#given drain starts just after dream reservation #when the evaluator returns #then it releases without launching", async () => {
+    const env: NodeJS.ProcessEnv = { SENPI_RPC_HOST_INSTANCE_ID: "host-generation" }
+    let reserve: DreamTriggerSession["store"]["tryReserve"] | undefined
+    const f = await fixture({
+      env,
+      reservationStore: {
+        readState: async () => ({}),
+        tryReserve: async (request, signal) => {
+          if (reserve === undefined) throw new Error("reservation delegate unavailable")
+          const result = await reserve(request, signal)
+          await writeFile(join(generation, "drain-request.json"), "{}")
+          return result
+        },
+      },
+    })
+    reserve = f.store.tryReserve.bind(f.store)
+    const daemonDir = join(f.identity.paths.root, "rpc-host-daemon", "endpoint")
+    env.SENPI_RPC_HOST_DAEMON_DIR = daemonDir
+    const generation = join(daemonDir, "generations", "host-generation")
+    await mkdir(generation, { recursive: true })
+
+    await f.wiring.shutdownEvaluator()({
+      reason: "quit",
+      sessionId: CONVERSATION,
+      deadlineAt: NOW_MS + 1500,
+      signal: new AbortController().signal,
+    })
+
     expect(f.launches).toHaveLength(0)
     expect(await f.store.readState()).toEqual({})
   })

@@ -108,6 +108,10 @@ fn deaf_listener_refuses_exec_before_any_os_call() {
 struct WithHelper;
 
 impl ProcessSource for WithHelper {
+    fn own_pid(&self) -> Option<u32> {
+        Some(std::process::id())
+    }
+
     fn snapshot(&self) -> ProcessSnapshot {
         let helper = ProcessInfo {
             pid: 4242,
@@ -167,7 +171,7 @@ fn a_self_set_window_is_refused_on_every_fake_persona() {
             assert!(backend.sink().is_empty());
         }
         let mut backend = fake(StopPathScript::Live, persona);
-        let mut other = guard(Box::new(OwnProcess::default()));
+        let mut other = guard(Box::new(OwnProcess::default())).in_world_of(&backend);
         other
             .open(
                 StopPolicy::default_for(Transport::Local),

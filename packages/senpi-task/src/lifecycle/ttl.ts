@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
+import { releaseDeletedTaskName } from "../manager/names"
 import type { ExpungeOwner } from "../store"
 import { claimantAlive, TERMINAL_STATUSES, type LifecycleContext } from "./context"
 import { destroyResidentTask } from "./destroy"
@@ -145,8 +146,7 @@ async function finishExpunge(
   if (ended === true) {
     // Phase 2: children dir, spill, log, then drop the tombstone. An expunged record can never be
     // revived, so its runtime parent kernel-tool binding goes with it.
-    if (context.store.completeExpunge(taskId, owner)) {
-      context.kernelToolBindings?.release(taskId)
+    if (completeExpiredRecord(context, taskId, owner)) {
       result.deleted.push(taskId)
     } else {
       result.retained.push(taskId)
@@ -179,7 +179,7 @@ async function settleDeferred(
       context.store.restoreExpunging(taskId, owner)
       return
     }
-    if (context.store.completeExpunge(taskId, owner)) context.kernelToolBindings?.release(taskId)
+    completeExpiredRecord(context, taskId, owner)
   } catch (error) {
     log("senpi-task TTL expunge could not settle after a late close; the next sweep retries", {
       taskId,
@@ -188,6 +188,14 @@ async function settleDeferred(
   } finally {
     clearHostSessionEnd(context, taskId)
   }
+}
+
+function completeExpiredRecord(context: LifecycleContext, taskId: string, owner: ExpungeOwner): boolean {
+  const record = loadTombstone(context, taskId)
+  if (!context.store.completeExpunge(taskId, owner)) return false
+  context.kernelToolBindings?.release(taskId)
+  if (record !== null) releaseDeletedTaskName(context.store, record)
+  return true
 }
 
 // A throw while ending the child must not strand a tombstone this still-running process owns: no later

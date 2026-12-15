@@ -16,7 +16,10 @@ export type DevicesApi = {
   /** The account's devices as this machine's device service lists them, this device `current`. */
   readonly list: () => Promise<OmoResult<readonly ListedDevice[]>>
   /** Renames a device of this account and answers it as the account lists it afterwards. */
-  readonly rename: (target: { readonly id: string; readonly name: string }) => Promise<OmoResult<LiveDevice>>
+  readonly rename: (
+    target: { readonly id: string; readonly name: string },
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<OmoResult<LiveDevice>>
 }
 
 export type DeviceListing = {

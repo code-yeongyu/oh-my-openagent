@@ -9,16 +9,23 @@ describe("fixture ownership of in-flight git work", () => {
     const runRoot = mkdtempSync(join(tmpdir(), "isolation-abandonment-"))
     try {
       const abandoned = join(runRoot, "abandoned.test.ts")
+      // The abandoned test's repository exists before the run: a whole repo() is seven git calls, which on a win32
+      // runner outlast the 300 ms bound, so the test was abandoned during setup instead of during its batch read.
+      const batchRepo = join(runRoot, "batch-repo")
+      const init = spawnSync("git", ["init", "-q", batchRepo], { encoding: "utf8" })
+      expect(init.status, init.stderr).toBe(0)
       writeFileSync(
         abandoned,
         [
           'import { test } from "bun:test"',
           `import { git, repo } from ${JSON.stringify(join(import.meta.dir, "backends", "git-fixture"))}`,
+          `import { fixture } from ${JSON.stringify(join(import.meta.dir, "test-fixture"))}`,
           "",
           "test('abandoned mid-git', async () => {",
-          "  const f = await repo()",
+          "  // The fixture owns this test's teardown, so it settles the git child the test leaves behind.",
+          "  await fixture()",
           "  // A batch read waits on stdin forever, so this test is abandoned while the git child runs.",
-          "  void git(f.repoRoot, 'cat-file', '--batch')",
+          `  void git(${JSON.stringify(batchRepo)}, 'cat-file', '--batch')`,
           "  await new Promise(() => undefined)",
           "}, 300)",
           "",

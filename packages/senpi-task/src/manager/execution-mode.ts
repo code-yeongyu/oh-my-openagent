@@ -23,12 +23,8 @@ export function resolveExecutionMode(sources: ExecutionModeSources): ExecutionMo
   return sources.specMode ?? sources.agentMode ?? configured ?? "in-process"
 }
 
-/**
- * What the ensured daemon must advertise before `auto` routes children to it as sessions:
- * `session_context` (the plugin gates itself per session by the role omo attaches) and
- * `generation_handoff` (an engine upgrade parks and reopens children instead of killing them).
- */
-export const AUTO_HOST_CAPABILITIES = ["session_context", "generation_handoff"] as const
+// Current Senpi hosts grant handoffs explicitly. Older hosts advertise generation_handoff instead.
+export const AUTO_HOST_CAPABILITIES = ["session_context", "handoff_admission"] as const
 
 export type AutoExecutionModeInput = {
   readonly platform: NodeJS.Platform
@@ -40,8 +36,11 @@ export type AutoExecutionModeInput = {
 /** The `auto` decision itself: pure, so the once-per-session gate below is the only stateful part. */
 export function resolveAutoExecutionMode(input: AutoExecutionModeInput): ExecutionMode {
   if (input.platform === "win32" || input.processRunner !== "host") return "in-process"
-  const advertised = new Set(input.capabilities ?? [])
-  return AUTO_HOST_CAPABILITIES.every((capability) => advertised.has(capability)) ? "process" : "in-process"
+  const [sessionContext, handoffAdmission] = AUTO_HOST_CAPABILITIES
+  const capabilities = input.capabilities
+  if (!capabilities?.includes(sessionContext)) return "in-process"
+  const canHandoff = capabilities.includes(handoffAdmission) || capabilities.includes("generation_handoff")
+  return canHandoff ? "process" : "in-process"
 }
 
 /**

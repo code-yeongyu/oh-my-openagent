@@ -29,6 +29,7 @@ describe("discussionOps.list", () => {
     });
     expect(out.items).toHaveLength(150);
     expect(out.endCursor).toBe("c2");
+    expect(out.truncated).toBe(true);
     expect(out.items[0]).toMatchObject({
       number: 1,
       category: "Q&A",
@@ -63,6 +64,7 @@ describe("discussionOps.list", () => {
     expect(out).toMatchObject({
       repo: "acme/widgets",
       endCursor: null,
+      truncated: false,
       items: [{ number: 7 }],
     });
   });

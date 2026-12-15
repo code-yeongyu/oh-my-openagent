@@ -123,6 +123,51 @@ describe("thread_create with an approval mode (#13409): the creator may keep or 
       }
     })
 
+  // FAP host table (#15871 coverage ruling): with no preset named, full-access when the creator's mode allows it, else
+  // the first of auto, accept-edits, read-only it allows; a creator allowing none of them keeps its own mode.
+  const defaults: Array<[creator: string | undefined, opened: string | undefined]> = [
+    ["full-access", "full-access"],
+    ["workspace", "accept-edits"],
+    ["accept-edits", "accept-edits"],
+    ["auto", "auto"],
+    ["read-only", "read-only"],
+    ["ask", "ask"],
+    [undefined, undefined],
+  ]
+  for (const [creator, opened] of defaults)
+    test(`#given a creator in ${creator ?? "an unknown mode"} #when it creates a thread on b naming no preset #then the frame ${opened === undefined ? "names none" : `names ${opened}`}`, async () => {
+      const a = account()
+      const { run } = surface(creator === undefined ? a.remote : { ...a.remote, permissionPreset: () => creator })
+      expect(await run("thread_create", { name: "thread-create-options-default", device: "studio" })).toMatchObject({
+        kind: "ok",
+      })
+      const [frame] = openFrames(a.sent) as Array<Record<string, unknown>>
+      expect(frame?.["permissionPreset"]).toBe(opened)
+    })
+
+  test("#given a preset this host does not run #when a creator asks for it #then unsupported names the supported modes and nothing is opened", async () => {
+    const a = account()
+    const { run } = surface({ ...a.remote, permissionPreset: () => "full-access" })
+    expect(
+      await run("thread_create", {
+        name: "thread-create-options-unknown",
+        device: "studio",
+        permission_preset: "yolo",
+      }),
+    ).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          reason: "preset_unsupported",
+          requested: "yolo",
+          supported: ["full-access", "workspace", "accept-edits", "auto", "read-only", "ask"],
+        },
+      },
+    })
+    expect(a.sent).toEqual([])
+  })
+
   test("#given a creator in workspace #when it asks for read-only here #then this device's open names read-only", async () => {
     const a = account()
     const { run, openSession } = surface({ ...a.remote, permissionPreset: () => "workspace" })
@@ -142,7 +187,7 @@ describe("thread_create with a first prompt (#13410)", () => {
       { kind: "ok" }
     > & { prompt?: Record<string, unknown> }
     expect(result).toMatchObject({ kind: "ok", thread: "dur-new-on-b", device: "b" })
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" }, deduplicated: false })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" }, deduplicated: false })
     // A peer session's message is an admitted delivery on b, as thread_send makes it (#12882), never a raw prompt.
     const admitted = a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")
     expect(admitted).toEqual([expect.objectContaining({ via: "session", device: "b" })])
@@ -172,7 +217,7 @@ describe("thread_create with a first prompt (#13410)", () => {
     const result = (await run("thread_create", { device: "studio", prompt: "build it" })) as {
       prompt?: Record<string, unknown>
     }
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" } })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" } })
     expect(a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")).toEqual([
       expect.objectContaining({ session: "relay-key-9" }),
     ])
@@ -183,7 +228,7 @@ describe("thread_create with a first prompt (#13410)", () => {
     const { run, enqueuedRequests } = surface(a.remote)
     const result = (await run("thread_create", { prompt: "build it" })) as { prompt?: Record<string, unknown> }
     expect(result).toMatchObject({ kind: "ok", thread: "dur-created-here" })
-    expect(result.prompt).toMatchObject({ delivery: { kind: "started" } })
+    expect(result.prompt).toMatchObject({ delivery: { kind: "new_turn" } })
     // #14045: the row carries the creator's authority, so the new thread's drain admits it as its own first message;
     // a later thread_send from the same session does not.
     await run("thread_send", { thread: "dur-created-here", message: "and then this" })
@@ -235,7 +280,11 @@ describe("thread_create whose first prompt does not start", () => {
       result.kind === "ok" && result.delivery.kind === "queued_offline"
         ? {
             ...result,
-            delivery: { kind: "queued", queue_position: result.delivery.queue_position, waiting_on: { kind: "wake" } },
+            delivery: {
+              kind: "follow_up",
+              queue_position: result.delivery.queue_position,
+              waiting_on: { kind: "wake" },
+            },
           }
         : result,
   }
@@ -456,7 +505,7 @@ describe("thread_create whose first prompt does not start", () => {
         details: {
           reason: "claim_failed",
           thread: "dur-created-here",
-          prompt: { delivery: { kind: "started" }, delivery_id: expect.any(String) },
+          prompt: { delivery: { kind: "new_turn" }, delivery_id: expect.any(String) },
         },
       },
     })
@@ -473,7 +522,7 @@ describe("thread_create whose first prompt does not start", () => {
       kind: "ok",
       thread: "dur-created-here",
       alias: "lane-started",
-      prompt: { delivery: { kind: "started" } },
+      prompt: { delivery: { kind: "new_turn" } },
     })
     expect(a.aliases.get("lane-started")?.session_id).toBe("dur-created-here")
   })
@@ -513,7 +562,7 @@ describe("thread_create whose first prompt does not start", () => {
     expect(await run("thread_create", { device: "studio", prompt: "build it" })).toMatchObject({
       kind: "ok",
       thread: "dur-new-on-b",
-      prompt: { delivery: { kind: "queued" } },
+      prompt: { delivery: { kind: "follow_up" } },
     })
   })
 })
@@ -535,7 +584,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     })) as {
       prompt?: { delivery?: { waiting_on?: unknown } }
     }
-    expect(result).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "queued" } } })
+    expect(result).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "follow_up" } } })
     expect(result.prompt?.delivery?.waiting_on).toBeUndefined()
     expect(enqueuedRequests("dur-local")).toHaveLength(1)
   })
@@ -546,7 +595,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     expect(await run("thread_create", { thread: "dur-local", prompt: "after the answer" })).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "approval" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "approval" } } },
     })
   })
 
@@ -555,7 +604,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     const { run } = surface(a.remote)
     expect(
       await run("thread_create", { thread: "dur-on-b", prompt: "after this", delivery: "follow_up" }),
-    ).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "queued" } } })
+    ).toMatchObject({ kind: "ok", deduplicated: true, prompt: { delivery: { kind: "follow_up" } } })
   })
 
   // #14363 delta review L1: b stored the prompt for a session its host parked and wakes it with the delivery, as a
@@ -569,7 +618,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     expect(first).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } } },
     })
     expect((first as { prompt?: { next_action?: string } }).prompt?.next_action).toEqual(
       expect.stringContaining("thread_read"),
@@ -599,7 +648,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     const first = await run("thread_create", args)
     expect(first).toMatchObject({
       kind: "ok",
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "engine_turn_cap", ...cap, device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "engine_turn_cap", ...cap, device: "b" } } },
     })
     const next = (first as { prompt?: { next_action?: string } }).prompt?.next_action
     expect(next).toEqual(expect.stringContaining("dur-on-b"))
@@ -622,7 +671,7 @@ describe("thread_create whose first prompt the thread admitted to its queue", ()
     ).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      prompt: { delivery: { kind: "queued", waiting_on: { kind: "approval", device: "b" } } },
+      prompt: { delivery: { kind: "follow_up", waiting_on: { kind: "approval", device: "b" } } },
     })
   })
 })
@@ -639,7 +688,7 @@ describe("thread_create naming a thread that is live already, with a prompt", ()
       kind: "ok",
       thread: "dur-on-b",
       deduplicated: true,
-      prompt: { delivery: { kind: "started" } },
+      prompt: { delivery: { kind: "new_turn" } },
     })
     expect(types(a.sent).filter((type) => type === "open_session")).toEqual([])
     expect(types(a.sent).filter((type) => type === "admit_external_message")).toHaveLength(1)
@@ -658,20 +707,18 @@ describe("thread_create naming a thread that is live already, with a prompt", ()
 })
 
 // The owner's live lost-prompt case: thread_create({ ..., message: "<brief>" }) answered ok with no prompt and no error,
-// because an unknown field was dropped silently. A field a tool does not take is refused, naming it and the field meant.
+// because an unknown field was dropped silently. `message` is now thread_create's alias of `prompt` (#15073), so the
+// brief runs; a field a tool does not take is still refused, naming it and the field meant.
 describe("thread tool fields the tool does not take", () => {
-  test("#given a create that passes its brief as message #when created #then invalid_arguments names message, suggests prompt, and nothing is created", async () => {
+  test("#given a create that passes its brief as message #when created here and on another device #then the brief is delivered as the prompt, never dropped", async () => {
     const a = account()
-    const { run, openSession } = surface(a.remote)
+    const { run } = surface(a.remote)
     const here = await run("thread_create", { name: "misnamed-here", message: "build it" })
     const there = await run("thread_create", { name: "misnamed-there", device: "studio", message: "build it" })
-    for (const result of [here, there])
-      expect(result).toMatchObject({
-        kind: "error",
-        error: { code: "invalid_arguments", details: { field: "message", suggestion: "prompt" } },
-      })
-    expect(openSession).not.toHaveBeenCalled()
-    expect(a.sent).toEqual([])
+    for (const result of [here, there]) {
+      expect(result).toMatchObject({ kind: "ok" })
+      expect((result as { prompt?: unknown }).prompt).not.toBeNull()
+    }
   })
 
   test("#given a create with a name and no prompt #when created #then the result says prompt null: nothing was sent", async () => {

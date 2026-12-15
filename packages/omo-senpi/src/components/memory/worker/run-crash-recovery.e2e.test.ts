@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import {
   buildIdentityPaths,
+  getProcessStartIdentity,
   readMemoryReceipts,
   receiptIdentity,
   type MemoryKillPoint,
 } from "@oh-my-opencode/memory-core"
+
+import { classifyRunProcess } from "./run-liveness"
 
 // Every case runs a launcher, a supervisor, a bootstrap and a model child, then an out-of-process
 // reconciliation. Synchronisation is on process exit events and durable files, never on time.
@@ -43,25 +46,22 @@ const EVIDENCE = [
 ]
 
 const roots: string[] = []
-const pids: number[] = []
+// Every process a case started, with the start identity it had when it was recorded. Windows hands a freed pid to
+// the next process within seconds, so a bare pid that is "alive" at teardown can belong to an unrelated process:
+// only a pid whose current start identity still matches the recorded one is this case's survivor, and only that
+// process may be killed.
+const owned: Array<{ readonly pid: number; readonly start: string | null }> = []
 
 afterEach(async () => {
-  const survivors = pids.splice(0).filter(isAlive)
+  const recorded = owned.splice(0)
+  const verdicts = await Promise.all(recorded.map(({ pid, start }) => classifyRunProcess(pid, start, {})))
+  const survivors = recorded.filter((_, index) => verdicts[index] === "alive").map(({ pid }) => pid)
   for (const pid of survivors) process.kill(pid, "SIGKILL")
   expect(survivors).toEqual([])
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
   )
 })
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
 
 interface Hermetic {
   readonly root: string
@@ -111,7 +111,7 @@ async function drive(item: Hermetic, args: readonly string[], killPoint?: Memory
     stdio: ["ignore", "pipe", "pipe"],
   })
   if (child.pid === undefined) throw new Error("driver did not start")
-  pids.push(child.pid)
+  const pid = child.pid
   let stdout = ""
   let stderr = ""
   child.stdout.on("data", (chunk) => {
@@ -120,17 +120,37 @@ async function drive(item: Hermetic, args: readonly string[], killPoint?: Memory
   child.stderr.on("data", (chunk) => {
     stderr += String(chunk)
   })
-  return await new Promise<Exit>((resolve, reject) => {
+  let exited: string | undefined
+  const exit = new Promise<Exit>((resolve, reject) => {
     const bound = setTimeout(() => {
       child.kill("SIGKILL")
-      reject(new Error(`driver ${args.join(" ")} did not exit\n${stdout}\n${stderr}`))
+      // A driver killed at a kill point never flushes its piped stdout, so name the run's phase from its files and
+      // whether the driver itself exited (`exit`) or only its stdio stayed open (`close` never came).
+      reject(
+        new Error(
+          `driver ${args.join(" ")} did not exit (driver ${exited === undefined ? "still running" : `exited ${exited}`}; run files: ${runFiles(item).join(", ") || "none"})\n${stdout}\n${stderr}`,
+        ),
+      )
     }, 100_000)
     child.on("error", reject)
+    child.on("exit", (code, signal) => {
+      exited = `${code ?? signal}`
+    })
     child.on("close", (code, signal) => {
       clearTimeout(bound)
-      resolve({ pid: child.pid ?? -1, code, signal, stdout, stderr })
+      resolve({ pid, code, signal, stdout, stderr })
     })
   })
+  // The start identity is read while the driver runs; a driver gone before it could be read is not recorded, so
+  // teardown never kills by a pid it cannot tie to this case.
+  owned.push({ pid, start: await getProcessStartIdentity(pid) })
+  return await exit
+}
+
+function runFiles(item: Hermetic): string[] {
+  const dir = runDir(item)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir).sort()
 }
 
 function expectKilled(exit: Exit): void {
@@ -194,7 +214,12 @@ async function recordProcesses(item: Hermetic): Promise<void> {
   const ledgerPath = join(runDir(item), "ledger.json")
   if (!existsSync(ledgerPath)) return
   const ledger = await json(ledgerPath)
-  for (const pid of [ledger.pid, ledger.childPid]) if (typeof pid === "number") pids.push(pid)
+  for (const [pid, start] of [
+    [ledger.pid, ledger.processStart],
+    [ledger.childPid, ledger.childProcessStart],
+  ]) {
+    if (typeof pid === "number") owned.push({ pid, start: typeof start === "string" ? start : null })
+  }
 }
 
 async function expectEvidencePreserved(item: Hermetic, before: Map<string, string>): Promise<void> {

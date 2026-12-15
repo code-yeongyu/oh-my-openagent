@@ -9,6 +9,7 @@ export {
   ColdWakeUnitError,
   DEVICE_SERVICE_VERSION,
   deviceServiceHost,
+  deviceServiceUnitNames,
   installColdWake,
   installDeviceService,
   readColdWake,
@@ -18,4 +19,11 @@ export {
   uninstallColdWake,
   type UnitState,
 } from "@oh-my-opencode/device-service-core"
+export {
+  type PendingDeviceServiceUpdate,
+  readPendingDeviceServiceUpdate,
+  windowsRelayTaskEnableCommand,
+  type WindowsTaskState,
+} from "@oh-my-opencode/device-service-core/service-diagnostics"
+export { queryWindowsRelayTask } from "@oh-my-opencode/device-service-core/windows-task-query"
 export { createLocalSessions } from "./local-sessions"

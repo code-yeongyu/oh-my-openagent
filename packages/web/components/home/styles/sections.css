@@ -1,14 +1,10 @@
 /* Sections */
 .section {
-  padding-block: var(--space-10) 0;
-  scroll-margin-top: 72px;
+  padding-block: var(--space-9) 0;
+  overflow-wrap: anywhere;
 }
 
 /* 4.2 Section index (herdr's README.md list) */
-.index {
-  margin-top: var(--space-9);
-}
-
 .index ol {
   border-top: 1px solid var(--line);
   display: grid;
@@ -53,7 +49,7 @@
 }
 
 .index {
-  margin-top: var(--space-8);
+  margin-top: var(--space-6);
 }
 .stats {
   display: grid;
@@ -69,6 +65,7 @@
   gap: 2px;
 }
 .stats span {
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--ink-soft);
 }
@@ -131,6 +128,8 @@
   list-style: none;
 }
 .chips .chip {
+  max-width: 100%;
+  white-space: normal;
   padding: 6px 12px;
   font-size: var(--text-sm);
   color: var(--ink);
@@ -366,12 +365,15 @@
 }
 .install__tabs {
   display: flex;
-  gap: 2px;
+  gap: var(--space-1);
+  min-width: 0;
+  flex-wrap: wrap;
 }
 .install__tabs button,
 .copy {
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -390,12 +392,15 @@
 .install__tabs button[aria-selected="true"] {
   background: var(--surface-2);
   color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink-soft);
 }
 .copy {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-input);
+  margin-left: auto;
+  justify-content: center;
 }
 .copy svg {
   width: 13px;
@@ -419,14 +424,14 @@
 }
 
 @media (min-width: 640px) {
-  .rows--two {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (min-width: 900px) {
+  .rows--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .split {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     align-items: center;
@@ -495,13 +500,13 @@
   }
 }
 
-/* Eyebrow status dot (current omo.dev): pulses unless reduced motion. */
+/* Keep the status marker without a perpetual pulse. */
 .eyebrow__dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: eyebrow-pulse 2.2s var(--ease-standard) infinite;
+  animation: eyebrow-pulse 2.2s var(--ease-standard) 2;
 }
 .eyebrow__dot--busy {
   background: var(--wait);
@@ -530,15 +535,28 @@
 }
 .hero__graph {
   width: 100%;
-  margin-top: var(--space-8);
+  margin-top: var(--space-6);
   text-align: left;
 }
 
-/* Touch-width hit targets for the install block (after its desktop sizes above). */
-@media (max-width: 767px) {
-  .install__tabs button,
+/* Tabs keep their labels and wrapping order when Copy needs its own line. */
+.install .code__head {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+@media (max-width: 479px) {
+  .install__tabs,
   .copy {
-    min-height: 44px;
-    min-width: 44px;
+    width: 100%;
+  }
+  .install__tabs button {
+    flex: auto;
+  }
+  .stats strong {
+    font-size: var(--text-h3);
+  }
+  .stats span {
+    hyphens: auto;
   }
 }

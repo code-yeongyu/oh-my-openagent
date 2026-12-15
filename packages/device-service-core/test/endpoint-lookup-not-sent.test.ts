@@ -82,6 +82,13 @@ const OTHER_DIR = "FAKE_endpoint_key_tst2"
 const PRIMARY = "cHJpbWFyeS1lbmRwb2ludC"
 
 describe("DeviceService.endpointCommand: opens on the device's primary engine endpoint (omo#14195)", () => {
+  test("#given a modern device lists zero endpoints #when create is requested #then it reports the missing primary without dispatching (#15003)", async () => {
+    const { error, calls } = await failure(async () => ({ endpoints: [] }), "0.1.42")
+    expect(error).toBeInstanceOf(NoPrimaryEndpointError)
+    expect(error.not_sent).toBe(true)
+    expect(calls.commandTo).toBe(0)
+  })
+
   test("#given a 0.1.11+ service and a host naming a primary it does not list first #when an endpoint command is sent #then it asks for primary and opens there", async () => {
     const { error, calls } = await failure(
       async () => ({ endpoints: [OTHER_DIR, SHARD, PRIMARY], primary: PRIMARY }),

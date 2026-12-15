@@ -312,7 +312,15 @@ describe("enrollDevice spending an enrollment grant", () => {
       ports: {
         desktopLaunch: () => false,
         credentialStore: {
-          read: async () => ({ device: { id: "dev-a", name: "laptop" }, signingPrivateKey: "unused" }),
+          // A whole stored credential, as the account calls read one (A1b); this call uses only its device.
+          read: async () => ({
+            accessToken: "token",
+            accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+            refreshToken: "fake-refresh-token",
+            device: { id: "dev-a", name: "laptop" },
+            signingPrivateKey: "unused",
+            sealingPrivateKey: "unused",
+          }),
         },
         session: {
           accessToken: async () => "token",

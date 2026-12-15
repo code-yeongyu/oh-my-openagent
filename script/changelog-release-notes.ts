@@ -10,6 +10,8 @@
  * publishing a release with silently empty notes.
  */
 
+import { RELEASE_BODY_LIMIT } from "./release-notes-budget"
+
 const UNRELEASED_HEADING = "## [Unreleased]"
 
 /** `## [1.2.3] - 2026-09-11`, capturing the version token. */
@@ -761,20 +763,57 @@ export function assertNoPrivateNames(finalText: string): void {
   }
 }
 
+const join = (parts: readonly string[]): string =>
+  `${parts
+    .filter((part) => part.trim())
+    .map((part) => part.trim())
+    .join("\n\n")}\n`
+
 /**
- * Release body = authored notes, then the contributor block, then the install footer. The finished body is
- * verified against the deny list before it is returned; `redact` is injectable so the backstop can be tested.
+ * Release body = authored notes, then the contributor block, then the install footer. A body over GitHub's limit drops
+ * the contributor block for a link to the full notes (5.1.91's 418,417-character body was refused); notes that are still
+ * too long keep their leading whole lines and end on that link. Notes and contributors are redacted first, and the
+ * fitted body is verified against the deny list before it is returned; `redact` is injectable so the backstop can be
+ * tested.
  */
 export function composeReleaseBody(
   notes: string,
   contributors: string,
   installFooter: string,
+  fullNotesUrl: string,
+  limit = RELEASE_BODY_LIMIT,
   redact: (text: string) => string = neutralizeCrossRepoReferences,
 ): string {
-  const parts = [redact(notes.trim())]
-  if (contributors.trim()) parts.push(redact(contributors.trim()))
-  if (installFooter.trim()) parts.push(installFooter.trim())
-  const body = parts.join("\n\n") + "\n"
+  const body = fitReleaseBody(
+    redact(notes.trim()),
+    contributors.trim() ? redact(contributors.trim()) : "",
+    installFooter,
+    fullNotesUrl,
+    limit,
+  )
   assertNoPrivateNames(body)
   return body
+}
+
+function fitReleaseBody(
+  notes: string,
+  contributors: string,
+  installFooter: string,
+  fullNotesUrl: string,
+  limit: number,
+): string {
+  const full = join([notes, contributors, installFooter])
+  if (full.length <= limit) return full
+  const link = `These notes are cut to fit GitHub's release limit. The full notes: ${fullNotesUrl}`
+  const withoutContributors = join([notes, link, installFooter])
+  if (withoutContributors.length <= limit) return withoutContributors
+  const budget = limit - join(["", link, installFooter]).length - 2
+  const kept: string[] = []
+  let length = 0
+  for (const line of notes.trim().split("\n")) {
+    if (length + line.length + 1 > budget) break
+    kept.push(line)
+    length += line.length + 1
+  }
+  return join([kept.join("\n"), link, installFooter])
 }

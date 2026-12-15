@@ -18,6 +18,9 @@ const CONFIG_RUNTIME_CALLS = [
   "readModelSwaps",
   "sessionFileFor",
   "installedEngineVersion",
+  "editConfig",
+  "revertConfig",
+  "nodeConfigFiles",
 ] as const satisfies readonly (keyof CheckedConfigRuntime)[]
 
 // After the loader's stamp check; the answer names the check that failed, never a value read from the file.

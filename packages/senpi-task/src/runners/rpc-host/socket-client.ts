@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { createConnection, type Socket } from "node:net"
 import { StringDecoder } from "node:string_decoder"
 import { isReadCommand, readRpcDiagnostic } from "./read-rpc-diagnostic"
+import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
 export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
@@ -20,7 +21,9 @@ export { resolveRpcSocketTransport } from "./socket-transport"
  * terminal drops a connection whose secret has not arrived within its handshake window (senpi
  * `SOCKET_HANDSHAKE_TIMEOUT_MS`), which a blocked caller cannot send; a read (`isReadCommand`) that lost its connection
  * that way (the host dropped it before any response byte, after a stall that began after the dial, while the caller had
- * written nothing yet or had not yet run on time again), with budget left, is dialed once more. Nothing else is retried.
+ * written nothing yet or had not yet run on time again), with budget left, is dialed once more. A handshake the host
+ * refused as overloaded (senpi#7055) is dialed once more after its `retry_after_ms` when the budget covers that wait
+ * (#16235): the refusal answers the first frame, so nothing else reached the host. Nothing else is retried.
  *
  * `signal` is the caller's: once it aborts, the connection is closed and the conversation fails at once (#9451), never
  * redialed. A signal that already aborted dials nothing, and neither does a budget that is already spent (`timeoutMs`
@@ -55,6 +58,12 @@ export async function withRpcSocket<T>(
         const budgetLeft = performance.now() < deadline + meter.total()
         if (redial && attempt === 1 && lost?.duringStall === true && budgetLeft) {
           diagnostic?.redialed()
+          continue
+        }
+        const wait =
+          attempt === 1 ? overloadedRedialDelay(error, deadline + meter.total() - performance.now()) : undefined
+        if (wait !== undefined) {
+          await waitBeforeRedial(wait, options.signal, abortedError)
           continue
         }
         // Only failures a socket recorded (connect, close, timeout) are transport failures; the operation's own throws are not.

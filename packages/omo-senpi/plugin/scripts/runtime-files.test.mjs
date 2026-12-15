@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { REQUIRED_PLUGIN_ARTIFACTS } from "../../src/install/plugin-artifacts.ts"
 import { checkInstallCliCurrent } from "./build-install.mjs"
 import { runtimeFileExternals } from "./build-extension-core.mjs"
 import { staticSetPath } from "./omo-sdk-static-set.mjs"
-import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths, SDK_RUNTIME_FILES } from "./runtime-files.mjs"
+import { RUNTIME_IMPORT_MAP, runtimeArtifactPaths, SDK_RUNTIME_FILES, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 // Slice P1c (#15031): the SDK root's runtime files are one declaration table. Every list that names a runtime file is
 // derived from it, so a row added there reaches the build, the freshness check and the installer without a second
@@ -75,6 +75,10 @@ const LAZY_ENTRIES = {
   threads: () => import("../../src/components/thread/sdk-core/runtime-entry.ts"),
   config: () => import("../../src/components/omo-sdk/config/runtime-entry.ts"),
   enroll: () => import("../../src/components/omo-sdk/enroll/runtime-entry.ts"),
+  topics: () => import("../../src/components/omo-sdk/topics/runtime-entry.ts"),
+  account: () => import("../../src/components/omo-sdk/account/runtime-entry.ts"),
+  custody: () => import("../../src/components/omo-sdk/custody/runtime-entry.ts"),
+  signIn: () => import("../../src/components/omo-sdk/account/sign-in-runtime-entry.ts"),
 }
 
 describe("the boundary between the files carries data and functions only", () => {
@@ -107,4 +111,26 @@ describe("the boundary between the files carries data and functions only", () =>
           })
       }
     })
+})
+
+// #15857: the chunks the runtime files share are listed in stamp.json by file name. The installer, the freshness check
+// and the payload check join that list into paths with the host's own path module, so a Windows install gets
+// backslashed paths; a name that is not a chunk name is refused rather than joined.
+describe("the shared chunks' list and specifiers", () => {
+  const chunk = "chunk-abc123xy-AAAAAAAAAAAAAAAA.js"
+  const stamp = JSON.stringify({ stamp: "s", chunks: [chunk] })
+
+  test("#given a stamp.json chunk list #when joined with win32 or posix paths #then each is under runtime/omo-sdk in that platform's form", () => {
+    expect(sdkRuntimeChunkPaths(stamp, win32.join)).toEqual([`runtime\\omo-sdk\\${chunk}`])
+    expect(sdkRuntimeChunkPaths(stamp, posix.join)).toEqual([`runtime/omo-sdk/${chunk}`])
+  })
+
+  test.each([
+    ["../chunk-abc123xy-AAAAAAAAAAAAAAAA.js"],
+    ["sub\\chunk-abc123xy-AAAAAAAAAAAAAAAA.js"],
+    ["chunk-abc123xy.js"],
+    [7],
+  ])("#given a chunk list naming %p #then it is refused, never joined as a path", (name) => {
+    expect(() => sdkRuntimeChunkPaths(JSON.stringify({ stamp: "s", chunks: [name] }), win32.join)).toThrow()
+  })
 })

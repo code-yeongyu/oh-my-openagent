@@ -57,7 +57,7 @@ export const projectFieldOps = (gh: GitHub) => ({
     annotations: reads,
     run: async ({ owner, number, limit }) => {
       let login = owner;
-      const raw = await collect(limit ?? 30, async (first, after) => {
+      const { raw, truncated } = await collect(limit ?? 30, async (first, after) => {
         const r = await projectQuery(
           gh,
           owner,
@@ -68,7 +68,7 @@ export const projectFieldOps = (gh: GitHub) => ({
         login = r.login;
         return at(r.project, "fields");
       });
-      return { owner: login, number, items: raw.map(field) };
+      return { owner: login, number, items: raw.map(field), truncated };
     },
   }),
   fieldCreate: op({

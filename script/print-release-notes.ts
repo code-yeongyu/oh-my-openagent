@@ -24,8 +24,9 @@ async function main(): Promise<void> {
   const notes = extractReleaseNotes(await Bun.file(path).text(), version)
   const contributorsFile = process.argv[3]
   const contributors = contributorsFile ? await Bun.file(contributorsFile).text() : ""
+  const fullNotesUrl = `https://github.com/code-yeongyu/oh-my-openagent/blob/v${version}/CHANGELOG.md`
   try {
-    process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version)))
+    process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version), fullNotesUrl))
   } catch (error) {
     if (!(error instanceof PrivateNameLeakError)) throw error
     console.error(error.message)

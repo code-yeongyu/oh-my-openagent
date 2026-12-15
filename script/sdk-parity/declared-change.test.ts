@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { sha256 } from "./baseline"
+import { type Baseline, sha256 } from "./baseline"
 import { type ExemptionProvider, loadBaseScenarioTable } from "./declared-change"
 import { candidateDigest, EXEMPTION_PROVIDERS, type GateInput, gateReport, renderReport } from "./gate"
-import { HEAD, input, liveGolden, PRODUCERS, rows, unresolved } from "./gate-fixture"
+import { HEAD, input, liveGolden, original, PRODUCERS, rows, unresolved } from "./gate-fixture"
 import type { Outcome } from "./scenario-run"
 import { SCENARIOS, type Scenario } from "./scenarios"
 import { readDeclaredVersions } from "./version-mask"
@@ -318,11 +318,25 @@ describe("the exempt mark and what it binds", () => {
     const base = liveGolden("native-version", declared)
     const bumped = { ...declared, engine: "2099.1.2" }
     const after = { ...base, stdout: `${base["stdout"]}`.split(declared.engine).join("2099.1.2") }
+    // A declaration is judged only on an unresolved capability, so install.version stays open here (slice C1c clears it).
+    const versionEntry = (JSON.parse(original) as Baseline).entries.filter((entry) => entry.id === "install.version")
+    const withVersionOpen = (entries: GateInput["head"]["unresolved"]) => [
+      ...entries.filter((entry) => entry.id !== "install.version"),
+      ...versionEntry,
+    ]
     const report = gateReport(
       input({
         scenarios: SCENARIOS.filter((scenario) => scenario.id === "native-version"),
-        base: { ...input().base, outcomes: { "native-version": base } },
-        head: { ...input().head, outcomes: { "native-version": after } },
+        base: {
+          ...input().base,
+          outcomes: { "native-version": base },
+          unresolved: withVersionOpen(input().base.unresolved ?? []),
+        },
+        head: {
+          ...input().head,
+          outcomes: { "native-version": after },
+          unresolved: withVersionOpen(input().head.unresolved),
+        },
         versions: { base: declared, head: bumped },
         body: "SDK-Parity-Changed: native-version answer\n",
       }),
@@ -471,5 +485,39 @@ describe("a change to how outcomes are produced or normalized", () => {
     const report = gateReport(input({ changedFiles: ["docs/reference/omo-thread.md"] }))
     expect(report.gateChanges).toEqual([])
     expect(verifyReview(renderReport(report), "", "").decision).toBe("accepted")
+  })
+})
+
+describe("the declared form: tool_added, a thread tool added on a new row (LEAD ruling, omo#15883)", () => {
+  // A resolved row stands in for the row this pull request adds: absent from the merge base's rows, cleared in the body.
+  const TOOL = { name: "thread_added", parameters: { properties: {}, required: [] } }
+  const T1: Scenario = { id: "t1", capability: RESOLVED, surface: "tool", tool: TOOL.name, args: { unknown_field: 1 } }
+  const MISSING: Outcome = { threw: "Tool not found: thread_added" }
+  const added = (before: Outcome, base: Partial<GateInput["base"]> = {}, scenario: Scenario = T1): GateInput =>
+    input({
+      scenarios: [scenario],
+      base: { ...input().base, rows: rows.filter((row) => row.id !== RESOLVED), outcomes: { t1: before }, ...base },
+      head: { ...input().head, tools: [TOOL], outcomes: { t1: refused(ERROR) } },
+      body: `SDK-Parity-Row-Cleared: ${RESOLVED}\nSDK-Parity-Changed: t1 tool_added\n`,
+    })
+
+  test("#given a tool the merge base lacks, a throw there and a refusal at the head #then the declaration exempts it", () => {
+    expect(failuresOf(added(MISSING))).toEqual([])
+  })
+
+  test.each([
+    ["the merge base has the tool", added(MISSING, { tools: [TOOL] }), /merge base already has the tool/],
+    [
+      "the merge base answered",
+      added(refused({ ...ERROR, code: "unsupported" })),
+      /did not throw for the missing tool/,
+    ],
+    [
+      "the capability is a row on the merge base",
+      added(MISSING, { rows }, { ...T1, capability: "threads.get" }),
+      /is a row on the merge base/,
+    ],
+  ] as const)("#given %s #then tool_added refuses it", (_name, gate, expected) => {
+    expect(failuresOf(gate).join("\n")).toMatch(expected)
   })
 })

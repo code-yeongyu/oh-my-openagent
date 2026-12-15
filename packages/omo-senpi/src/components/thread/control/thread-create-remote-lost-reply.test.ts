@@ -239,7 +239,11 @@ describe("thread_create on another device survives a lost open reply", () => {
     expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "internal_error" } })
     expect(await run("thread_create", args)).toMatchObject({
       kind: "error",
-      error: { code: "idempotency_uncertain", details: { error_note: first.error.message } },
+      // The receipt keeps the first cause as its closed code and identifier details, never its sentence (#14951 ruling d).
+      error: {
+        code: "idempotency_uncertain",
+        details: { error_note: first.error.code, first_cause: first.error.details },
+      },
     })
     expect(opens(a.sent)).toHaveLength(1)
   })
@@ -414,18 +418,20 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
 
     const first = await run("thread_create", args)
     expect(first).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
-    const firstError = (first as { error: { message: string; details: Record<string, unknown> } }).error
+    const firstError = (first as { error: { code: string; details: Record<string, unknown> } }).error
     for (const _ of [1, 2])
       expect(await run("thread_create", args)).toMatchObject({
         kind: "error",
         error: {
           code: "idempotency_uncertain",
-          details: { error_note: firstError.message, first_cause: firstError.details },
+          details: { error_note: firstError.code, first_cause: firstError.details },
         },
       })
   })
 
-  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then the adopted session is ended by the routing id b's engine names and the receipt stays uncertain", async () => {
+  // #15393: the relay carries no record naming a session on the endpoint route (decision H1), so the adopted session is
+  // not ended from here: the retry names it as left on b, and no such record is sent.
+  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then host_unavailable names the thread left on b and no endpoint record names a session", async () => {
     const a = account({
       openLosesReply: 1,
       listFailsAfterLostReply: true,
@@ -437,14 +443,17 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
     const id = createdThreadId("dur-caller", "remote-lost-unrouted")
 
     expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
-    expect(await run("thread_create", args)).toMatchObject({
+    const left = {
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "route_unlisted", created: false } },
-    })
-    const unloads = a.sent.filter((entry) => entry.via === "endpoint" && entry.rpc?.["type"] === "unload_session")
-    expect(unloads.map((entry) => entry.rpc?.["sessionId"])).toEqual([`rpc-lost-${id}`])
-    // Not replayed as a final answer: the next retry runs again and, with nothing left on b, answers uncertain.
-    expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
+      error: {
+        code: "host_unavailable",
+        details: { reason: "route_unlisted", created: true, thread: id, unload: "no_route" },
+      },
+    }
+    expect(await run("thread_create", args)).toMatchObject(left)
+    expect(a.sent.filter((entry) => entry.via === "endpoint" && "sessionId" in (entry.rpc ?? {}))).toEqual([])
+    // The session is still on b: a later retry names it again and never opens a second one.
+    expect(await run("thread_create", args)).toMatchObject(left)
     expect(opens(a.sent)).toHaveLength(1)
   })
 })

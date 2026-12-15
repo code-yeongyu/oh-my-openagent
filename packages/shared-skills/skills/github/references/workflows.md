@@ -148,7 +148,7 @@ jobs:
 | Which workflows exist, and which are disabled | `workflow.list({ repo, all: true })` |
 | One workflow's state, file and latest runs | `workflow.view({ repo, workflow: "ci.yml" })` |
 | Turn a workflow off or on | `workflow.disable`, `workflow.enable` |
-| Start a run | `run.dispatch`, then `run.list({ workflow })` for its id |
+| Start a run | `run.dispatch`, then look for its `id` in `run.list({ workflow })`'s `items` if dispatch did not return `runId` |
 | Wait for it | `run.wait`, or a monitor: [waiting.md](waiting.md) |
 | Why it failed | `run.logs({ runId, grep: "##\\[error\\]" })` |
 | Run the failed jobs again | `run.rerun({ runId, failed: true })` |

@@ -4,6 +4,7 @@ import type { offenderGrowth } from "../remote-import-guard-adapter"
 import { moveTrees, offenderBaseGrowth } from "../remote-import-guard-moves"
 import { type Baseline, baselineProblems, ORIGINAL_PATH, PIN_PATH, UNRESOLVED_PATH } from "./baseline"
 import { conformanceProblems, type EffectEvidence } from "./conformance"
+import { EDITION_GAPS_PATH, type EditionGap, editionGapAdditionProblems } from "./edition-gaps"
 import { PORT_CONTEXT } from "./conformance-run"
 import { REPO_ROOT } from "./registry"
 import type { Row } from "./schema"
@@ -104,6 +105,27 @@ export function offenderBaseProblems(git: GitPort, head: OffenderRecord, ref: st
         probe.base,
         REPO_ROOT,
       ),
+    ),
+  }
+}
+
+/** A gap the merge base does not have fails unless this head clears its row (edition-gaps.ts). */
+export function editionGapBaseProblems(
+  git: GitPort,
+  head: readonly EditionGap[],
+  headUnresolved: ReadonlySet<string>,
+  ref: string = BASE_REF,
+): BaseCheck {
+  const probe = probeBase(git, ref)
+  if (!probe.readable) return { skipped: probe.reason }
+  const gaps = showAt(git, probe.base, EDITION_GAPS_PATH)
+  const unresolved = showAt(git, probe.base, UNRESOLVED_PATH)
+  return {
+    problems: editionGapAdditionProblems(
+      head,
+      gaps === undefined ? [] : (JSON.parse(gaps) as { entries: EditionGap[] }).entries,
+      new Set(unresolved === undefined ? [] : (JSON.parse(unresolved) as Baseline).entries.map((entry) => entry.id)),
+      headUnresolved,
     ),
   }
 }
