@@ -340,7 +340,7 @@ describe("#13012 route parity", () => {
     },
   )
 
-  test("#given a signed-in device whose service endpoint is briefly gone (an update swap, #14172) #when a durable id is sent to #then host_unavailable, never not_found", async () => {
+  test("#given a signed-in device whose service endpoint is briefly gone (an update swap, #14172) #when a durable id is sent to #then device_service_unavailable, never not_found", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "omo-restarting-device-service-"))
     try {
       // The adopted identity outlives the service process, and the new process holds the state before its per-boot socket is up.
@@ -366,7 +366,7 @@ describe("#13012 route parity", () => {
         await surface(remote).run("thread_send", { thread: B_ROW.durable_id ?? "", message: "continue" }),
       ).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { state: "unreachable" } },
+        error: { code: "device_service_unavailable", details: { state: "unreachable" } },
       })
       expect(connects).toBe(0)
     } finally {

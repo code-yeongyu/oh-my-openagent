@@ -9,7 +9,7 @@ import { normalizeSDKResponse } from "./normalize-sdk-response"
 // `session.processor` enters an "Aborted process" loop) would leave the cached
 // promise pending forever and every hook that calls `truncator.truncate(...)`
 // would hang on it (issue #4086).
-export const DEFAULT_CONTEXT_WINDOW_USAGE_FETCH_TIMEOUT_MS = 5_000
+const DEFAULT_CONTEXT_WINDOW_USAGE_FETCH_TIMEOUT_MS = 5_000
 
 declare function setTimeout(callback: () => void, delay?: number): ReturnType<typeof globalThis.setTimeout>
 declare function clearTimeout(timeout: ReturnType<typeof globalThis.setTimeout>): void

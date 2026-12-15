@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "fs"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, posix, resolve, win32 } from "path"
 import { isWithinProject } from "./contains-path"
 import { log } from "./logger"
@@ -32,7 +32,7 @@ function expandEnvironmentVariable(match: string, variableName: string | undefin
   }
 
   if (variableName === "HOME") {
-    return homedir()
+    return userHomeDir()
   }
 
   return match

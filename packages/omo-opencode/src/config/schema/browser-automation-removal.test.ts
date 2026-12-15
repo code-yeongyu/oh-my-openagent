@@ -19,7 +19,7 @@ describe("browser provider removal", () => {
     expect(result.error.issues).toMatchObject([
       {
         code: "invalid_value",
-        message: `Browser provider ${JSON.stringify(input)} is no longer supported; ${replacement}`,
+        message: `This browser provider is no longer supported; ${replacement}`,
       },
     ])
   })
@@ -35,7 +35,7 @@ describe("browser provider removal", () => {
     expect(result.error.issues).toMatchObject([
       {
         path: ["browser_automation_engine", "provider"],
-        message: `Browser provider ${JSON.stringify(removedProvider)} is no longer supported; ${replacement}`,
+        message: `This browser provider is no longer supported; ${replacement}`,
       },
     ])
   })

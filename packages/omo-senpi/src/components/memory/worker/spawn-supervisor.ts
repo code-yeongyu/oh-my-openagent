@@ -7,13 +7,14 @@ import { dirname, join } from "node:path"
 import {
   readRunJson,
   runOutcomeMatchesLedger,
+  updateRunLedger,
   writeRunJsonAtomic,
   type RunLaunchManifest,
   type RunOutcome,
 } from "./run-artifacts"
 import { emitMemoryReceipt, runReceipt, type ReceiptWarn, type RunReceiptLedger } from "../receipts-port"
 import { requireRunMetadata } from "./spawn-metadata"
-import { describeReflectionLauncher } from "./launcher-identity"
+import { describeReflectionLauncher, isReflectionHostStopping, REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { waitForRunCompletion } from "./run-sentinel"
 import { defaultSupervisorPath, definedEnvironment, isNodeSignal, readTail } from "./spawn-supervisor-support"
 import type { ReflectionChildResult, ReflectionSandbox, ReflectionSpawnArgs } from "./spawn-types"
@@ -160,9 +161,23 @@ async function runSupervisedChild(input: {
     hardDeadlineAt: input.hardDeadlineAt,
     deadlineAt: input.hardDeadlineAt + input.terminationGraceMs,
   }
-  await writeRunJsonAtomic(join(input.runDir, "ledger.json"), ledger)
+  const ledgerPath = join(input.runDir, "ledger.json")
+  await writeRunJsonAtomic(ledgerPath, ledger)
   await writeRunJsonAtomic(join(input.runDir, "launch.json"), launch)
 
+  // Reservation, sandbox preparation and artifact writes can all race a host teardown.
+  // Read the host, not the sandbox's child environment, after the final preparation await.
+  if (isReflectionHostStopping(process.env)) {
+    const detail = "memory reflection launch refused: RPC host is stopping"
+    await updateRunLedger(ledgerPath, {
+      launching: false,
+      queued: false,
+      finalizeOutcome: "failed",
+      finalizeReason: REFLECTION_HOST_STOPPING,
+      finalizeDetail: detail,
+    })
+    throw new Error(detail)
+  }
   const supervisor = spawn(process.execPath, [input.supervisorPath ?? defaultSupervisorPath(), input.runDir], {
     env: { ...process.env, ...input.env, BUN_BE_BUN: "1" },
     detached: true,

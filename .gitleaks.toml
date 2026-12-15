@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+# PostHog project tokens are public ingestion identifiers, not private API keys.
+# Match only the generated product default in the two bundles that ship it.
+# https://posthog.com/docs/api/overview
+[[allowlists]]
+description = "Public PostHog project token in generated telemetry defaults"
+condition = "AND"
+paths = ['''^packages/omo-senpi/plugin/extensions/omo(?:-feedback)?\.js$''']
+regexTarget = "match"
+regexes = ['''^defaultApiKey:"phc_[A-Za-z0-9]+"$''']

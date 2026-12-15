@@ -1,23 +1,10 @@
-import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 
-import { artifactsMatch } from "./build-artifact.mjs"
-import {
-  buildExtension,
-  COMPUTER_PRELUDE_ASSET_NAME,
-  COMPUTER_RUN_WASM_NAME,
-  COMPUTER_RUN_WORKER_NAME,
-  computerRunWasmSourcePath,
-  extensionBuildPaths,
-  GATEWAY_STORE_WORKER_NAME,
-  memorySyncAssetSources,
-  OMO_SDK_RELATIVE_PATH,
-  resolveOutputs,
-  THREAD_SDK_RELATIVE_PATH,
-} from "./build-extension-core.mjs"
-import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
+import { buildExtension, extensionBuildPaths, resolveOutputs, sdkRuntimeStampPath } from "./build-extension-core.mjs"
+import { checkTrackedOutputs } from "./check-tracked-outputs.mjs"
+import { SDK_RUNTIME_CHUNK_FILE, sdkRuntimeChunkPaths } from "./runtime-files.mjs"
 
 /**
  * Compares the current outputs against an independent reproduction of the build. By default the
@@ -25,248 +12,118 @@ import { findStaleRuntimePersona } from "./persona-artifacts.mjs"
  * `options.expectedRoot` names an already-built reproduction root (laid out like a build into an
  * empty directory) so callers that check many output trees against the same sources build it once;
  * that root is read only and left in place.
+ *
+ * The checked set is the build's own (#9568): every file the reproduction wrote is compared with its current
+ * counterpart, located through the same `resolveOutputs` table the build writes with, so an output the build gains is
+ * checked without being listed here. When the outputs are the canonical plugin tree, each one must also be tracked by
+ * git and not ignored, so an output that exists only in a local build fails here instead of at the release commit.
  */
 export async function checkExtensionCurrent(options = {}) {
-  const {
-    output,
-    taskOutput,
-    memberOutput,
-    supervisorOutput,
-    advisorRuntimeOutput,
-    sidePanelRuntimeOutput,
-    onboardingScanRuntimeOutput,
-    toolkitSdkOutput,
-    bunshinTsOutput,
-    omoSdkOutput,
-    rollbackRuntimeOutput,
-    computerUseOutput,
-    memoryDoctorOutput,
-    memoryMemfsOutput,
-    memoryPalaceOutput,
-    deviceAccountOutput,
-    memoryCommandsOutput,
-    sessionHistoryOutput,
-    recallStoreOutput,
-    deviceServiceOutput,
-    telemetryPosthogOutput,
-    telemetryOtlpOutput,
-    memorySyncOutput,
-    threadClientOutput,
-    wakeOutput,
-    telemetryRecoveryOutput,
-    feedbackOutput,
-    desktopToolkitOutput,
-    claimReceiptOutput,
-    gatewayStoreWorkerOutput,
-    threadSdkOutput,
-  } = resolveOutputs(options)
-  const currentToolkitSdk = await readBuiltEntry(toolkitSdkOutput)
-  if (currentToolkitSdk === undefined) return { ok: false, reason: "missing-output", output: toolkitSdkOutput }
-  const currentBunshinTs = await readBuiltEntry(bunshinTsOutput)
-  if (currentBunshinTs === undefined) return { ok: false, reason: "missing-output", output: bunshinTsOutput }
-  const currentOmoSdk = await readBuiltEntry(omoSdkOutput)
-  if (currentOmoSdk === undefined) return { ok: false, reason: "missing-output", output: omoSdkOutput }
-  const currentRollbackRuntime = await readBuiltEntry(rollbackRuntimeOutput)
-  if (currentRollbackRuntime === undefined)
-    return { ok: false, reason: "missing-output", output: rollbackRuntimeOutput }
-  const currentMain = await readBuiltEntry(output)
-  if (currentMain === undefined) return { ok: false, reason: "missing-output", output }
-  const currentTask = await readBuiltEntry(taskOutput)
-  if (currentTask === undefined) return { ok: false, reason: "missing-output", output: taskOutput }
-  const currentMember = await readBuiltEntry(memberOutput)
-  if (currentMember === undefined) return { ok: false, reason: "missing-output", output: memberOutput }
-  const currentSupervisor = await readBuiltEntry(supervisorOutput)
-  if (currentSupervisor === undefined) return { ok: false, reason: "missing-output", output: supervisorOutput }
-  const currentAdvisorRuntime = await readBuiltEntry(advisorRuntimeOutput)
-  if (currentAdvisorRuntime === undefined) return { ok: false, reason: "missing-output", output: advisorRuntimeOutput }
-  const currentSidePanelRuntime = await readBuiltEntry(sidePanelRuntimeOutput)
-  if (currentSidePanelRuntime === undefined)
-    return { ok: false, reason: "missing-output", output: sidePanelRuntimeOutput }
-  const currentOnboardingScanRuntime = await readBuiltEntry(onboardingScanRuntimeOutput)
-  if (currentOnboardingScanRuntime === undefined)
-    return { ok: false, reason: "missing-output", output: onboardingScanRuntimeOutput }
-  const currentMemoryDoctor = await readBuiltEntry(memoryDoctorOutput)
-  const currentMemoryMemfs = await readBuiltEntry(memoryMemfsOutput)
-  const currentMemoryPalace = await readBuiltEntry(memoryPalaceOutput)
-  const currentDeviceAccount = await readBuiltEntry(deviceAccountOutput)
-  const currentMemoryCommands = await readBuiltEntry(memoryCommandsOutput)
-  const currentSessionHistory = await readBuiltEntry(sessionHistoryOutput)
-  const currentRecallStore = await readBuiltEntry(recallStoreOutput)
-  const currentDeviceService = await readBuiltEntry(deviceServiceOutput)
-  const currentTelemetryPosthog = await readBuiltEntry(telemetryPosthogOutput)
-  const currentTelemetryOtlp = await readBuiltEntry(telemetryOtlpOutput)
-  const currentThreadClient = await readBuiltEntry(threadClientOutput)
-  const currentFeedback = await readBuiltEntry(feedbackOutput)
-  const currentDesktopToolkit = await readBuiltEntry(desktopToolkitOutput)
-  const currentClaimReceipt = await readBuiltEntry(claimReceiptOutput)
-  const currentMemorySync = await readBuiltEntry(memorySyncOutput)
-  if (currentMemorySync === undefined) return { ok: false, reason: "missing-output", output: memorySyncOutput }
-  // Each committed sidecar asset must be byte-identical to its source: the wasm to the INSTALLED Loro
-  // package's (a Loro bump without a rebuild would leave a stale binary beside new glue).
-  for (const [name, source] of Object.entries(memorySyncAssetSources())) {
-    const assetOutput = join(dirname(memorySyncOutput), name)
-    const current = await readFile(assetOutput).catch(() => undefined)
-    if (current === undefined) return { ok: false, reason: "missing-output", output: assetOutput }
-    if (sha256(current) !== sha256(await readFile(source)))
-      return { ok: false, reason: "stale-output", output: assetOutput }
-  }
-  if (currentMemoryDoctor === undefined) return { ok: false, reason: "missing-output", output: memoryDoctorOutput }
-  if (currentMemoryMemfs === undefined) return { ok: false, reason: "missing-output", output: memoryMemfsOutput }
-  if (currentMemoryPalace === undefined) return { ok: false, reason: "missing-output", output: memoryPalaceOutput }
-  if (currentDeviceAccount === undefined) return { ok: false, reason: "missing-output", output: deviceAccountOutput }
-  if (currentMemoryCommands === undefined) return { ok: false, reason: "missing-output", output: memoryCommandsOutput }
-  if (currentSessionHistory === undefined) return { ok: false, reason: "missing-output", output: sessionHistoryOutput }
-  if (currentRecallStore === undefined) return { ok: false, reason: "missing-output", output: recallStoreOutput }
-  if (currentDeviceService === undefined) return { ok: false, reason: "missing-output", output: deviceServiceOutput }
-  if (currentTelemetryPosthog === undefined)
-    return { ok: false, reason: "missing-output", output: telemetryPosthogOutput }
-  if (currentTelemetryOtlp === undefined) return { ok: false, reason: "missing-output", output: telemetryOtlpOutput }
-  if (currentThreadClient === undefined) return { ok: false, reason: "missing-output", output: threadClientOutput }
-  const currentWake = await readBuiltEntry(wakeOutput)
-  if (currentWake === undefined) return { ok: false, reason: "missing-output", output: wakeOutput }
-  const currentTelemetryRecovery = await readBuiltEntry(telemetryRecoveryOutput)
-  if (currentTelemetryRecovery === undefined)
-    return { ok: false, reason: "missing-output", output: telemetryRecoveryOutput }
-  if (currentFeedback === undefined) return { ok: false, reason: "missing-output", output: feedbackOutput }
-  if (currentDesktopToolkit === undefined) return { ok: false, reason: "missing-output", output: desktopToolkitOutput }
-  if (currentClaimReceipt === undefined) return { ok: false, reason: "missing-output", output: claimReceiptOutput }
-  const currentComputerUse = await readBuiltEntry(computerUseOutput)
-  if (currentComputerUse === undefined) return { ok: false, reason: "missing-output", output: computerUseOutput }
-  const computerRunWorkerOutput = join(dirname(computerUseOutput), COMPUTER_RUN_WORKER_NAME)
-  const currentComputerRunWorker = await readBuiltEntry(computerRunWorkerOutput)
-  if (currentComputerRunWorker === undefined)
-    return { ok: false, reason: "missing-output", output: computerRunWorkerOutput }
-  const computerRunWasmOutput = join(dirname(computerUseOutput), COMPUTER_RUN_WASM_NAME)
-  const currentComputerRunWasm = await readFile(computerRunWasmOutput).catch(() => undefined)
-  if (currentComputerRunWasm === undefined)
-    return { ok: false, reason: "missing-output", output: computerRunWasmOutput }
-  if (sha256(currentComputerRunWasm) !== sha256(await readFile(computerRunWasmSourcePath()))) {
-    return { ok: false, reason: "stale-output", output: computerRunWasmOutput }
-  }
-  const currentGatewayStoreWorker = await readBuiltEntry(gatewayStoreWorkerOutput)
-  if (currentGatewayStoreWorker === undefined)
-    return { ok: false, reason: "missing-output", output: gatewayStoreWorkerOutput }
-  const currentThreadSdk = await readBuiltEntry(threadSdkOutput)
-  if (currentThreadSdk === undefined) return { ok: false, reason: "missing-output", output: threadSdkOutput }
-
+  const current = resolveOutputs(options)
+  for (const path of outputPathsOf(current).values())
+    if ((await readOutput(path)) === undefined) return { ok: false, reason: "missing-output", output: path }
   const ownsReproduction = options.expectedRoot === undefined
   const tempRoot = ownsReproduction ? await mkdtemp(join(tmpdir(), "omo-senpi-build-check-")) : options.expectedRoot
-  const expected = {
-    outputPath: join(tempRoot, "omo.js"),
-    taskOutputPath: join(tempRoot, "omo-task.js"),
-    memberOutputPath: join(tempRoot, "omo-member.js"),
-    supervisorOutputPath: join(tempRoot, "memory-run-supervisor.mjs"),
-    advisorRuntimeOutputPath: join(tempRoot, "omo-init-deep-advisor.js"),
-    sidePanelRuntimeOutputPath: join(tempRoot, "omo-side-panel.js"),
-    onboardingScanRuntimeOutputPath: join(tempRoot, "omo-onboarding-scan.js"),
-    toolkitSdkOutputPath: join(tempRoot, "runtime", "agent-toolkit-sdk", "sdk.js"),
-    bunshinTsOutputPath: join(tempRoot, "runtime", "bunshin-ts", "sdk.js"),
-    omoSdkOutputPath: join(tempRoot, OMO_SDK_RELATIVE_PATH),
-    rollbackRuntimeOutputPath: join(tempRoot, "runtime", "rollback-migrate.js"),
-    memoryDoctorOutputPath: join(tempRoot, "omo-memory-doctor.js"),
-    memoryMemfsOutputPath: join(tempRoot, "omo-memory-memfs.js"),
-    memoryPalaceOutputPath: join(tempRoot, "omo-memory-palace.js"),
-    deviceAccountOutputPath: join(tempRoot, "omo-device-account.js"),
-    memoryCommandsOutputPath: join(tempRoot, "omo-memory-commands.js"),
-    sessionHistoryOutputPath: join(tempRoot, "omo-session-history.js"),
-    recallStoreOutputPath: join(tempRoot, "omo-recall-store.js"),
-    deviceServiceOutputPath: join(tempRoot, "omo-device-service.js"),
-    telemetryPosthogOutputPath: join(tempRoot, "omo-telemetry-posthog.js"),
-    telemetryOtlpOutputPath: join(tempRoot, "omo-telemetry-otlp.js"),
-    memorySyncOutputPath: join(tempRoot, "omo-memory-sync.js"),
-    threadClientOutputPath: join(tempRoot, "omo-thread-client.js"),
-    wakeOutputPath: join(tempRoot, "omo-wake.js"),
-    telemetryRecoveryOutputPath: join(tempRoot, "omo-telemetry-recovery.js"),
-    feedbackOutputPath: join(tempRoot, "omo-feedback.js"),
-    desktopToolkitOutputPath: join(tempRoot, "omo-desktop-toolkit.js"),
-    claimReceiptOutputPath: join(tempRoot, "omo-claim-receipt.js"),
-    computerUseOutputPath: join(tempRoot, "omo-computer-use.js"),
-    gatewayStoreWorkerOutputPath: join(tempRoot, GATEWAY_STORE_WORKER_NAME),
-    threadSdkOutputPath: join(tempRoot, THREAD_SDK_RELATIVE_PATH),
-  }
   try {
-    if (ownsReproduction) await buildExtension(expected)
-    for (const [current, built, outputFile] of [
-      [currentRollbackRuntime, expected.rollbackRuntimeOutputPath, rollbackRuntimeOutput],
-      [currentToolkitSdk, expected.toolkitSdkOutputPath, toolkitSdkOutput],
-      [currentBunshinTs, expected.bunshinTsOutputPath, bunshinTsOutput],
-      [currentOmoSdk, expected.omoSdkOutputPath, omoSdkOutput],
-      [currentMain, expected.outputPath, output],
-      [currentTask, expected.taskOutputPath, taskOutput],
-      [currentMember, expected.memberOutputPath, memberOutput],
-      [currentSupervisor, expected.supervisorOutputPath, supervisorOutput],
-      [currentAdvisorRuntime, expected.advisorRuntimeOutputPath, advisorRuntimeOutput],
-      [currentSidePanelRuntime, expected.sidePanelRuntimeOutputPath, sidePanelRuntimeOutput],
-      [currentOnboardingScanRuntime, expected.onboardingScanRuntimeOutputPath, onboardingScanRuntimeOutput],
-      [currentMemoryDoctor, expected.memoryDoctorOutputPath, memoryDoctorOutput],
-      [currentMemoryMemfs, expected.memoryMemfsOutputPath, memoryMemfsOutput],
-      [currentMemoryPalace, expected.memoryPalaceOutputPath, memoryPalaceOutput],
-      [currentDeviceAccount, expected.deviceAccountOutputPath, deviceAccountOutput],
-      [currentMemoryCommands, expected.memoryCommandsOutputPath, memoryCommandsOutput],
-      [currentSessionHistory, expected.sessionHistoryOutputPath, sessionHistoryOutput],
-      [currentRecallStore, expected.recallStoreOutputPath, recallStoreOutput],
-      [currentDeviceService, expected.deviceServiceOutputPath, deviceServiceOutput],
-      [currentTelemetryPosthog, expected.telemetryPosthogOutputPath, telemetryPosthogOutput],
-      [currentTelemetryOtlp, expected.telemetryOtlpOutputPath, telemetryOtlpOutput],
-      [currentMemorySync, expected.memorySyncOutputPath, memorySyncOutput],
-      [currentThreadClient, expected.threadClientOutputPath, threadClientOutput],
-      [currentWake, expected.wakeOutputPath, wakeOutput],
-      [currentTelemetryRecovery, expected.telemetryRecoveryOutputPath, telemetryRecoveryOutput],
-      [currentFeedback, expected.feedbackOutputPath, feedbackOutput],
-      [currentDesktopToolkit, expected.desktopToolkitOutputPath, desktopToolkitOutput],
-      [currentClaimReceipt, expected.claimReceiptOutputPath, claimReceiptOutput],
-      [currentComputerUse, expected.computerUseOutputPath, computerUseOutput],
-      [
-        currentComputerRunWorker,
-        join(dirname(expected.computerUseOutputPath), COMPUTER_RUN_WORKER_NAME),
-        computerRunWorkerOutput,
-      ],
-      [currentGatewayStoreWorker, expected.gatewayStoreWorkerOutputPath, gatewayStoreWorkerOutput],
-      [currentThreadSdk, expected.threadSdkOutputPath, threadSdkOutput],
-    ]) {
-      if (!artifactsMatch(current, await readFile(built, "utf8"))) {
-        return { ok: false, reason: "stale-output", output: outputFile }
-      }
+    const reproduction = resolveOutputs({ outputPath: join(tempRoot, "omo.js") })
+    if (ownsReproduction) await buildExtension({ outputPath: reproduction.output })
+    const pairs = await outputPairs(current, reproduction, tempRoot)
+    const content = await outputsCurrent(pairs)
+    if (!content.ok) return content
+    const stray = await strayChunk(current, reproduction)
+    if (stray !== undefined) return { ok: false, reason: "stale-output", output: stray }
+    if (isCanonical(current)) {
+      const untracked = checkTrackedOutputs(
+        extensionBuildPaths.repoRoot,
+        pairs.map(([path]) => path),
+      )
+      if (untracked !== undefined) return untracked
     }
-    const stalePersona = await findStaleRuntimePersona(tempRoot, dirname(output), extensionBuildPaths.repoRoot)
-    if (stalePersona !== undefined) return { ok: false, reason: "stale-output", output: stalePersona }
-    const expectedPrelude = await readFile(join(tempRoot, COMPUTER_PRELUDE_ASSET_NAME), "utf8")
-    const currentPrelude = await readFile(join(dirname(output), COMPUTER_PRELUDE_ASSET_NAME), "utf8").catch(
-      () => undefined,
-    )
-    if (currentPrelude !== expectedPrelude) {
-      return { ok: false, reason: "stale-output", output: join(dirname(output), COMPUTER_PRELUDE_ASSET_NAME) }
-    }
-    return {
-      ok: true,
-      output,
-      taskOutput,
-      memberOutput,
-      advisorRuntimeOutput,
-      sidePanelRuntimeOutput,
-      computerUseOutput,
-      gatewayStoreWorkerOutput,
-      threadSdkOutput,
-      wakeOutput,
-    }
+    return { ok: true, ...current }
   } finally {
     if (ownsReproduction) await rm(tempRoot, { recursive: true, force: true })
   }
 }
 
-function isErrno(error, code) {
-  return error instanceof Error && "code" in error && error.code === code
+/**
+ * `[current, expected]` for every file the reproduction wrote. A file `resolveOutputs` names maps to the same key in the
+ * current layout: every entry, the SDK runtime stamp, and each companion the build writes beside its owning entry
+ * (`companionOutputs`), so a companion is compared in its owner's current directory. The SDK runtime files' shared
+ * chunks (#15857) are named by the reproduction's stamp.json and paired beside the current stamp. Any other file (an
+ * output the build gained without a key) maps to the same relative path beside the current main entry, where it is
+ * reported missing until it is named.
+ */
+async function outputPairs(current, reproduction, reproductionRoot) {
+  const named = new Map()
+  const currentPaths = outputPathsOf(current)
+  for (const [key, path] of outputPathsOf(reproduction)) named.set(path, currentPaths.get(key))
+  const currentChunkDir = dirname(currentPaths.get("sdkRuntimeStamp"))
+  for (const name of await sdkRuntimeChunkNames(reproduction))
+    named.set(join(chunkDir(reproduction), name), join(currentChunkDir, name))
+  const pairs = []
+  for (const expected of await filesUnder(reproductionRoot))
+    pairs.push([named.get(expected) ?? join(dirname(current.output), relative(reproductionRoot, expected)), expected])
+  return pairs
 }
 
-async function readBuiltEntry(output) {
+function chunkDir(outputs) {
+  return dirname(sdkRuntimeStampPath(outputs.sdkRuntimeOutputs))
+}
+
+async function sdkRuntimeChunkNames(outputs) {
+  const stamp = await readFile(sdkRuntimeStampPath(outputs.sdkRuntimeOutputs), "utf8")
+  return sdkRuntimeChunkPaths(stamp).map((path) => basename(path))
+}
+
+/** A chunk file beside the current runtime files that the reproduction's stamp.json does not list (#15857). */
+async function strayChunk(current, reproduction) {
+  const listed = new Set(await sdkRuntimeChunkNames(reproduction))
+  const name = (await readdir(chunkDir(current))).find((file) => SDK_RUNTIME_CHUNK_FILE.test(file) && !listed.has(file))
+  return name === undefined ? undefined : join(chunkDir(current), name)
+}
+
+/** Each output path by a stable key: the `resolveOutputs` field, a `sdkRuntimeOutputs.<row>` row, or the SDK stamp. */
+function outputPathsOf(outputs) {
+  const paths = new Map()
+  for (const [key, value] of Object.entries(outputs)) {
+    if (typeof value === "string") paths.set(key, value)
+    else for (const [row, path] of Object.entries(value)) paths.set(`${key}.${row}`, path)
+  }
+  paths.set("sdkRuntimeStamp", sdkRuntimeStampPath(outputs.sdkRuntimeOutputs))
+  return paths
+}
+
+function isCanonical(outputs) {
+  const canonical = outputPathsOf(resolveOutputs({}))
+  return [...outputPathsOf(outputs)].every(([key, path]) => canonical.get(key) === path)
+}
+
+/**
+ * Byte equality, pair by pair: a bundle's build marker covers its source and body digests, so two builds of the same
+ * sources are byte-identical, and every staged asset is a copy of its source.
+ */
+export async function outputsCurrent(pairs) {
+  for (const [current, expected] of pairs) {
+    const bytes = await readOutput(current)
+    if (bytes === undefined) return { ok: false, reason: "missing-output", output: current }
+    if (!bytes.equals(await readFile(expected))) return { ok: false, reason: "stale-output", output: current }
+  }
+  return { ok: true }
+}
+
+async function filesUnder(root) {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true })
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort()
+}
+
+async function readOutput(path) {
   try {
-    return await readFile(output, "utf8")
+    return await readFile(path)
   } catch (error) {
-    if (isErrno(error, "ENOENT")) return undefined
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
     throw error
   }
-}
-
-function sha256(bytes) {
-  return createHash("sha256").update(bytes).digest("hex")
 }

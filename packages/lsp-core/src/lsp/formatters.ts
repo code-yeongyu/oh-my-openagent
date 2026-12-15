@@ -23,7 +23,7 @@ const DIAGNOSTIC_SEVERITY_FILTERS = {
   hint: 4,
 } as const satisfies Readonly<Record<FilteredSeverity, number>>
 
-export function uriToPath(uri: string): string {
+function uriToPath(uri: string): string {
   return fileURLToPath(uri)
 }
 
@@ -41,11 +41,11 @@ export function formatLocation(loc: Location | LocationLink): string {
   return `${uri}:${line}:${char}`
 }
 
-export function formatSymbolKind(kind: number): string {
+function formatSymbolKind(kind: number): string {
   return SYMBOL_KIND_MAP[kind] ?? `Unknown(${kind})`
 }
 
-export function formatSeverity(severity: number | undefined): string {
+function formatSeverity(severity: number | undefined): string {
   if (!severity) return "unknown"
   return SEVERITY_MAP[severity] ?? `unknown(${severity})`
 }

@@ -1,8 +1,7 @@
 name: Computer conformance fixtures
 
 on:
-  # A pull request runs the macOS/Windows jobs only with ci:full-matrix (#13802), so the push run on dev is where
-  # they run for every merge; platform-red-tracker.yml watches it.
+  # A pull request runs the Linux jobs only (#16077); the push run on dev runs macOS/Windows for every merge.
   push:
     branches: [master, dev]
     paths:
@@ -22,21 +21,24 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # One group per ref, and only a pull request cancels: the master mirror pushes the commit dev just ran, and a
-  # cancelled dev run would hide its macOS/Windows red from platform-red-tracker.yml.
+  # One group per ref, and only a pull request cancels: a cancelled dev run would hide its macOS/Windows red from
+  # auto-revert.yml.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
+jobs:
   native-linux:
     name: fixture native-linux (ubuntu-26.04)
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -105,9 +107,8 @@ jobs:
 
   native-windows:
     name: fixture native-windows (windows-latest)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -152,7 +153,7 @@ jobs:
 
   electron-linux:
     name: fixture electron (ubuntu-26.04)
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -259,9 +260,8 @@ jobs:
 
   electron-windows:
     name: fixture electron (windows-latest)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -333,7 +333,7 @@ jobs:
 
   webview-linux:
     name: fixture webview (ubuntu-26.04)
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -412,9 +412,8 @@ jobs:
 
   native-macos:
     name: fixture native-macos (macos-15)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -458,9 +457,8 @@ jobs:
 
   electron-macos:
     name: fixture electron (macos-15)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -558,9 +556,8 @@ jobs:
 
   webview-macos:
     name: fixture webview (macos-15)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -631,9 +628,8 @@ jobs:
 
   webview-windows:
     name: fixture webview (windows-latest)
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

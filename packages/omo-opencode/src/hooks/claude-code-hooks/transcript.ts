@@ -59,7 +59,7 @@ interface TranscriptCacheEntry {
   createdAt: number
 }
 
-export const TRANSCRIPT_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+const TRANSCRIPT_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
 const TRANSCRIPT_CACHE_PRUNE_INTERVAL_MS = TRANSCRIPT_CACHE_TTL_MS
 
 const transcriptCache = new Map<string, TranscriptCacheEntry>()

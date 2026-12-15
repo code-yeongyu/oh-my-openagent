@@ -23,6 +23,7 @@ import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createEngineHostRuntime } from "./host-execution-mode"
 import { wireHostPrewarm } from "./host-prewarm"
 import { TaskRuntimeContext } from "./runtime-context"
+import { toolCallStart } from "./tool-call-start.test-support"
 
 const CAPABLE = ["multi_session", "extension_events", "session_context", "session_kind", "generation_handoff"]
 const dirs: string[] = []
@@ -62,6 +63,8 @@ export function world(input: {
   const root = mkdtempSync(process.platform === "win32" ? join(tmpdir(), "omo-t9-") : "/tmp/omo-t9-")
   dirs.push(root)
   const agentDir = join(root, "agent")
+  // The agent dir is the key root: a host refuses one that group or others can write, so its mode is not the umask's.
+  mkdirSync(join(agentDir, "rpc"), { recursive: true, mode: 0o755 })
   const shard = (name: string): string => join(agentDir, "rpc", "shards", `${name}.sock`)
   const pi = new FakeExtensionAPI()
   const sessionContext =
@@ -162,22 +165,6 @@ export function world(input: {
       pi.dispatch("before_agent_start", { type: "before_agent_start" }, sessionCtx(sessionId)),
     toolCallStart: (sessionId: string, toolName: string) =>
       pi.dispatch("message_update", toolCallStart(toolName), sessionCtx(sessionId)),
-  }
-}
-
-/** The streamed `message_update` whose event opens a tool call, before any argument arrives. */
-export function toolCallStart(toolName: string) {
-  const partial = {
-    role: "assistant",
-    content: [
-      { type: "text", text: "delegating" },
-      { type: "toolCall", id: "call-1", name: toolName, arguments: {} },
-    ],
-  }
-  return {
-    type: "message_update",
-    message: partial,
-    assistantMessageEvent: { type: "toolcall_start", contentIndex: 1, partial },
   }
 }
 

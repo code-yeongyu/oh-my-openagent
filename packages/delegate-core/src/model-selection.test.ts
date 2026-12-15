@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
 import {
   resolveModelForDelegateTask,
   type DelegateFallbackEntry,
@@ -226,5 +227,25 @@ describe("resolveModelForDelegateTask", () => {
       fallbackEntry: copilotSolEntry,
       matchedFallback: true,
     })
+  })
+
+  // Senpi categories and model profiles resolve through this walker, so family rungs (#16240) must
+  // follow the registry here too, on the rung's listed provider only (#9146).
+  test("#given a family rung and a newer GA member on a listed provider #when fallback resolves #then the newest member wins", () => {
+    const fallbackEntry: DelegateFallbackEntry = { providers: ["anthropic"], model: LATEST_MODEL_BY_FAMILY.claudeOpus }
+    const result = resolveModelForDelegateTask(
+      {
+        availableModels: new Set([
+          `anthropic/${LATEST_MODEL_BY_FAMILY.claudeOpus}`,
+          "anthropic/claude-opus-5-6",
+          "anthropic/claude-opus-6-preview",
+          "openrouter/claude-opus-7",
+        ]),
+        fallbackChain: [fallbackEntry],
+      },
+      noCacheDeps,
+    )
+
+    expect(result).toEqual({ model: "anthropic/claude-opus-5-6", fallbackEntry, matchedFallback: true })
   })
 })

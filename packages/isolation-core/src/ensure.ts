@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join } from "node:path"
 import { IsolationUnavailableError, resolveCandidates, type BackendKind, type IsolationBackend } from "./backend"
 import { chooseBaseDir } from "./base-dir"
@@ -49,7 +49,7 @@ export async function relocateSandbox(
 
 export async function ensureIsolation(options: EnsureIsolationOptions): Promise<IsolationHandle> {
   const { repoRoot, id, backends } = options
-  const { baseDir, crossDevice } = await chooseBaseDir(repoRoot, options.homeDir ?? homedir(), id)
+  const { baseDir, crossDevice } = await chooseBaseDir(repoRoot, options.homeDir ?? userHomeDir(), id)
   const { candidates } = resolveCandidates(options.platform ?? process.platform, options.preferred)
   const creating = `${baseDir}.creating-${process.pid}`
   const merged = join(creating, "m")
