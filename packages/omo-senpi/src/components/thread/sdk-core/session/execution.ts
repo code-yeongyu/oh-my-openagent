@@ -13,7 +13,7 @@ import { readReceipt } from "../../remote/lazy-ops"
 import { sessionErrorText } from "../../tools/session-error"
 import type { HostEnsureFailure } from "../../wake/host-ensure"
 import { controlRefusalOf } from "../../control/port"
-import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "../../control/receipts"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying, withReceiptExpiry } from "../../control/receipts"
 import { type ThreadHostView, type ThreadHostViewRequest, type ThreadToolSurfaceOptions } from "../../tools/ports"
 import { failure, hostView } from "../../tools/internals"
 import { releasedOnAbort } from "./remote-abort"
@@ -134,14 +134,22 @@ export function createSessionExecution(
     const budget = new AbortController()
     const effectiveSignal = signal === undefined ? budget.signal : AbortSignal.any([signal, budget.signal])
     // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
+    // One receipt book, two projections (#14951): a key the SDK's caller named is that caller's contract until its receipt
+    // expires, so the SDK's answers carry receipt_expires_at; the thread tools keep their shipped answer.
+    const explicit = operator !== undefined && explicitKey !== undefined && explicitKey.length > 0
+    let expiresAt: number | undefined
     const begin = async (inspect: boolean): Promise<ThreadToolResult | undefined> => {
       const admission = await receipts.admit(scope, receiptInput ?? value, {
         inspect,
+        explicit,
         cancelled: () => isCancelled(effectiveSignal),
       })
       if (admission.kind === "answer") return admission.result
       if (admission.retrying !== undefined) retrying = admission.retrying
-      if (!inspect) admitted = true
+      if (!inspect) {
+        admitted = true
+        expiresAt = admission.expires_at
+      }
       return undefined
     }
     const admit = () => (pending ??= begin(false))
@@ -155,7 +163,7 @@ export function createSessionExecution(
     let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ThreadToolResult> => {
       const message = sessionErrorText(error)
-      if (admitted) await receipts.fail(scope, message)
+      if (admitted) await receipts.fail(scope, error)
       return sessionFailure(error, message, scope.idempotency_key, ensureFailure)
     }
     // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
@@ -277,7 +285,7 @@ export function createSessionExecution(
       if (isCancelled(signal)) return await notStarted()
     }
     if (receipted) await receipts.settle(scope, result, retrying)
-    return result
+    return explicit && expiresAt !== undefined ? withReceiptExpiry(result, expiresAt) : result
   }
 
   return {
