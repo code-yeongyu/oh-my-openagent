@@ -103,6 +103,20 @@ test("#given a legacy tool marker and partial blocks #when Senpi rewrites replay
   expect(history).toEqual(original)
 })
 
+test("#given a legacy marker beside incomplete text #when Senpi converts history without the context hook #then the replay scan does not throw", () => {
+  // The session continuation check converts the stored projection directly, bypassing context hooks (#16902).
+  const legacy = { type: "text", text: "[Tool Call: read (id: old)]\nArguments: {}" }
+  const history = [assistant([legacy, { type: "text" }]), nextUser]
+
+  const converted = convertToLlm(history)
+
+  expect(converted.at(-1)).toEqual(nextUser)
+  expect(converted[0]).toMatchObject({
+    role: "assistant",
+    content: [{ type: "text", text: "The read call did not run. Proposed input: {}" }, { type: "text" }],
+  })
+})
+
 test("#given clean assistant history #when compose handles context #then it returns no replacement", async () => {
   const pi = withInertSenpiSeams(new FakeExtensionAPI())
   await composeOmoSenpiExtension([], { env: {} })(pi)
