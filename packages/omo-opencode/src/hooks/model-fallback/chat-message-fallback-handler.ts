@@ -36,9 +36,10 @@ export async function applyFallbackToChatMessage(params: {
   if (!sessionID) return
   // A rung's reasoning wins over its variant: lowered for the rung's own model into a variant, or into
   // the session's reasoningEffort prompt param when the model has no such variant (#9918).
-  const fallback = params.fallback.reasoning === undefined
-    ? params.fallback
-    : { ...params.fallback, variant: applySessionPromptParams(sessionID, params.fallback).variant }
+  const fallback =
+    params.fallback.reasoning === undefined
+      ? params.fallback
+      : { ...params.fallback, variant: applySessionPromptParams(sessionID, params.fallback).variant }
 
   output.message["model"] = {
     providerID: fallback.providerID,

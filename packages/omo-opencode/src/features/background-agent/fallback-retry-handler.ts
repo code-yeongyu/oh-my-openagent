@@ -195,14 +195,15 @@ export async function tryFallbackRetry(args: {
   const transformedModelId = deps.transformModelForProvider(providerID, nextFallback.model)
   // A rung's reasoning wins over its variant, lowered for the rung's own model like the sync path does;
   // keeping it on the task model lets the relaunch set reasoningEffort where no variant exists (#9918).
-  const nextModel = nextFallback.reasoning === undefined
-    ? { providerID, modelID: transformedModelId, variant: nextFallback.variant }
-    : {
-        providerID,
-        modelID: transformedModelId,
-        variant: lowerReasoningForModel(nextFallback.reasoning, { providerID, modelID: transformedModelId }).variant,
-        reasoning: nextFallback.reasoning,
-      }
+  const nextModel =
+    nextFallback.reasoning === undefined
+      ? { providerID, modelID: transformedModelId, variant: nextFallback.variant }
+      : {
+          providerID,
+          modelID: transformedModelId,
+          variant: lowerReasoningForModel(nextFallback.reasoning, { providerID, modelID: transformedModelId }).variant,
+          reasoning: nextFallback.reasoning,
+        }
   task.attemptCount = selectedAttemptCount
   const failedAttemptID = ensureCurrentAttempt(task, previousModel).attemptId
   const nextAttempt = failedAttemptID
