@@ -77,6 +77,26 @@ describe("#given the unpinned release route after per-commit dev CI", () => {
 })
 
 // The selector is bash in publish.yml's Linux release job; Windows runs no release step.
+describe("#given a light dev push's ci.yml run (#16412)", () => {
+  // A dev push's ci.yml run is the light set: its Linux test jobs are skipped whole. select_green_push falls back to a
+  // ci.yml run when a SHA lists no platform run, so the push proof that always follows it must refuse that run.
+  const SKIPPED_ON_LIGHT = /^(test-linux|senpi-tests-linux|senpi-eq)\b|macos|windows|darwin/
+  const lightRun = (pages: Page[]): Page[] =>
+    pages.map((page) => ({
+      ...page,
+      jobs: page.jobs.map((job) =>
+        SKIPPED_ON_LIGHT.test(job.name) ? { ...job, conclusion: "skipped", steps: [] } : job,
+      ),
+    }))
+
+  test("#when the proof judges it #then it refuses, naming each skipped Linux test job", () => {
+    const problems = judge(lightRun(passedPages()))
+    for (const job of ["test-linux (remainder-1)", "senpi-tests-linux (one)", "senpi-eq"]) {
+      expect(problems).toContain(`job ${job} is completed/skipped`)
+    }
+  })
+})
+
 describe.skipIf(process.platform === "win32")(
   "#given select_green_push over ci.yml and ci-platform.yml runs of one SHA",
   () => {

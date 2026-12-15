@@ -54,15 +54,12 @@ function step(where: { readonly job: string; readonly name: string }): Step & { 
 }
 
 function runThroughReleaseBranchPush(): string {
-  const job = stepsOf(PRE_PUSH.job)
   const push = step(PRE_PUSH).run
-  const beforePush = job.slice(
-    0,
-    job.findIndex((candidate) => candidate.name === PRE_PUSH.name),
-  )
-  const proof = beforePush.find((candidate) => candidate.name === VERIFY_STAMP)?.run ?? ":"
+  // The proof runs in the keyless generation job, which prepare-release-state needs (#16569); the push takes the stamp
+  // that job handed over, here the prepared commit the checkout holds.
+  const proof = step({ job: "generate-release-state", name: VERIFY_STAMP }).run
   // Preserve the real push but never install credentials or leave the scratch origin.
-  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\n${push}`
+  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\nSTAMP_SHA="$(command git rev-parse HEAD)"\n${push}`
 }
 
 const STUBS = [
@@ -370,6 +367,8 @@ describe("publish.yml child path release tag", () => {
         "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
         "inputs.operator_darwin_artifacts": "",
         "inputs.operator_darwin_manifest_sha256": "",
+        "inputs.lazycodex_only": false,
+        "inputs.emergency_prs": "",
         "needs.verify-exact-pinned-stamp.result": verify,
       }
       for (const job of Object.values(workflow.jobs))
@@ -379,26 +378,40 @@ describe("publish.yml child path release tag", () => {
     },
   )
 
-  test("#given a child without a source #when verify-exact-pinned-stamp is skipped #then the tag job still runs", () => {
-    const values: Record<string, string | boolean> = {
-      "github.repository": "code-yeongyu/oh-my-openagent",
-      "inputs.source_sha": "",
-      "inputs.prepared_release_sha": "89abcdef0123456789abcdef0123456789abcdef",
-      "needs.verify-exact-pinned-stamp.result": "skipped",
-    }
-    for (const name of workflow.jobs[TAG_JOB]?.if?.match(/needs\.[\w-]+\.result/g) ?? [])
-      if (!(name in values)) values[name] = "success"
-    expect(runsWhen(TAG_JOB, values)).toBe(true)
-  })
+  test.each([
+    [
+      "a LazyCodex-only child (pinned, nothing stamped)",
+      { "inputs.lazycodex_only": true, "inputs.emergency_prs": "" },
+      true,
+    ],
+    ["an emergency child", { "inputs.lazycodex_only": false, "inputs.emergency_prs": "15700" }, true],
+    ["an omo child", { "inputs.lazycodex_only": false, "inputs.emergency_prs": "" }, false],
+  ] as const)(
+    "#given %s whose verify-exact-pinned-stamp is skipped #then the tag job runs: %s",
+    (_name, kind, runs) => {
+      const values: Record<string, string | boolean> = {
+        "github.repository": "code-yeongyu/oh-my-openagent",
+        "inputs.source_sha": "0123456789abcdef0123456789abcdef01234567",
+        "inputs.prepared_release_sha": "0123456789abcdef0123456789abcdef01234567",
+        ...kind,
+        "needs.verify-exact-pinned-stamp.result": "skipped",
+      }
+      for (const name of workflow.jobs[TAG_JOB]?.if?.match(/needs\.[\w-]+\.result/g) ?? [])
+        if (!(name in values)) values[name] = "success"
+      expect(runsWhen(TAG_JOB, values)).toBe(runs)
+    },
+  )
 
   test.each(Object.keys(PRE_TAG_WRITERS))(
     "#given the pre-tag writer %s #then its guard keeps every write off the child run",
     (name) => {
       const guard = PRE_TAG_WRITERS[name]?.guard
       expect({ name, guard: typeof guard }).toEqual({ name, guard: "string" })
-      const writes = stepsOf(name).filter(
-        (s) => publishersOf({ jobs: { probe: { steps: [s] } } }).publishers.length > 0,
-      )
+      const caller = workflow.jobs[name]?.uses
+      const writes =
+        caller === undefined
+          ? stepsOf(name).filter((s) => publishersOf({ jobs: { probe: { steps: [s] } } }).publishers.length > 0)
+          : [{ name: caller }]
       expect(writes.length).toBeGreaterThan(0)
       for (const write of writes) {
         const guarded = [workflow.jobs[name]?.if, write.if].some(
@@ -417,7 +430,7 @@ describe("publish.yml child path release tag", () => {
       const output = join(root, "output")
       writeFileSync(output, "")
       const sha = "0123456789abcdef0123456789abcdef01234567"
-      const run = step({ job: "prepare-release-state", name: "Prepare release state (generation)" }).run
+      const run = step({ job: "generate-release-state", name: "Prepare release state (generation)" }).run
       const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
         cwd: root,
         encoding: "utf8",

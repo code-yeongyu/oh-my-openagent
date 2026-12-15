@@ -82,32 +82,42 @@ describe("facts runner shutdown abort boundary", () => {
     expect(await queue.listPending()).toHaveLength(0)
   }, 30_000)
 
-  test("#given a drain whose first batch just committed #when cancelActive lands before the next batch #then the drain launches nothing more and nothing writes after cancel resolves (#13319)", async () => {
-    // given: a successful first run continues the drain while more work is queued.
-    const { root, identity, queue } = await fixture()
-    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact"))
-    const consume = queue.markConsumed.bind(queue)
-    let cancel: Promise<void> | undefined
-    queue.markConsumed = async (entries) => {
-      await consume(entries)
-      if (cancel !== undefined) return
-      await enqueue(queue, identity, "session-2", "m2", "The runner drains after success.")
-      // The hook: the first run's terminal write, after its child has settled - the window between
-      // drain attempts that the in-flight child cancel never covered.
-      cancel ??= runner.cancelActive()
-    }
+  test.each([
+    { cancelBetweenBatches: true, expectedRuns: 1, expectedPending: 1 },
+    { cancelBetweenBatches: false, expectedRuns: 2, expectedPending: 0 },
+  ])(
+    "#given two successive batches #when cancelBetweenBatches=$cancelBetweenBatches #then exactly $expectedRuns batches finish and $expectedPending remain queued (#13319)",
+    async ({ cancelBetweenBatches, expectedRuns, expectedPending }) => {
+      // given: queue the second batch only after the first child has settled.
+      const { root, identity, queue } = await fixture()
+      const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact"))
+      const consume = queue.markConsumed.bind(queue)
+      let queuedSecondBatch = false
+      let cancel: Promise<void> | undefined
+      queue.markConsumed = async (entries) => {
+        await consume(entries)
+        if (queuedSecondBatch) return
+        queuedSecondBatch = true
+        await enqueue(queue, identity, "session-2", "m2", "The runner drains after success.")
+        // The first run's terminal write is the boundary between drain attempts.
+        if (cancelBetweenBatches) cancel = runner.cancelActive()
+      }
 
-    // when
-    const result = await runner.launchPending()
-    if (cancel === undefined) throw new Error("the first batch never committed")
-    await cancel
-    const runsAfterCancel = await readdir(join(identity.paths.facts, "runs"))
+      // when
+      const result = await runner.launchPending()
+      await cancel
+      const runs = await readdir(join(identity.paths.facts, "runs"))
 
-    // then: one run, the second batch untouched and still queued.
-    expect(result.status).toBe("committed")
-    expect(runsAfterCancel).toHaveLength(1)
-    expect(await queue.listPending()).toHaveLength(1)
-  })
+      // then: cancellation preserves batch two; an uninterrupted drain commits both.
+      expect(result.status).toBe("committed")
+      expect(queuedSecondBatch).toBe(true)
+      expect(runs).toHaveLength(expectedRuns)
+      for (const run of runs) {
+        expect(existsSync(join(identity.paths.facts, "runs", run, "final.json"))).toBe(true)
+      }
+      expect(await queue.listPending()).toHaveLength(expectedPending)
+    },
+  )
 
   test("#given a test teardown while a drain's child is still running #when the fixture cleans up #then the drain has settled before the root is removed (#13319)", async () => {
     // given: the shape a timed-out test leaves behind - a launch nobody awaits, its child never idle.
