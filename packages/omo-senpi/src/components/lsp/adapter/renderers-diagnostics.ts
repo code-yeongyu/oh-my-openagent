@@ -58,7 +58,7 @@ export function renderDiagnosticsCall(args: DiagnosticsArgs, theme: Theme): Text
 export function renderDiagnosticsResult(
   result: ResultLike<LspDiagnosticsDetails>,
   options: RenderResultOptions,
-  theme: Theme,
+  theme: Pick<Theme, "fg">,
 ): Text {
   if (options.isPartial) return new Text(theme.fg("warning", "Checking..."), 0, 0)
 
@@ -80,6 +80,12 @@ export function renderDiagnosticsResult(
   }
 
   const total = details.totalDiagnostics
+  if (details.unconfirmed || details.unconfirmedFiles?.length) {
+    // The daemon text includes per-file caveats, even when the previous publish was empty.
+    const summary = theme.fg("warning", `Unconfirmed diagnostics (${total}). Results may be out of date.`)
+    const output = result.content[0]?.text
+    return new Text(options.expanded && output ? `${summary}\n${output}` : summary, 0, 0)
+  }
   if (total === 0) {
     return new Text(theme.fg("success", "No diagnostics"), 0, 0)
   }

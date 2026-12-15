@@ -11,7 +11,7 @@ import {
   type DesignatedChildInput,
 } from "./__fixtures__/designated-child"
 import { chainIds } from "./__fixtures__/model-chain-ids"
-import type { ModelChainWorld } from "./__fixtures__/model-chain-world"
+import { COUNT_TOOL, type ModelChainWorld } from "./__fixtures__/model-chain-world"
 
 // #12006 / #11781 on every runner: a process child and a host session build their settings from the
 // user's settings file, where senpi's own fallback (user chains over the shipped defaults) is on, and
@@ -39,7 +39,7 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     // given / when
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [primary],
       scripts: { [primary]: ["quota"] },
       userFallbackChains: userChains,
@@ -56,7 +56,7 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     // given / when
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [primary, opus55],
       scripts: { [primary]: ["refusal"], [opus55]: ["refusal"] },
       userFallbackChains: userChains,
@@ -69,20 +69,34 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     expect(record.failure_kind).toBe("model_chain_exhausted")
   }, 60_000)
 
-  test("#given a two-model chain whose first model is spent #when the second works #then the child completes on the second and calls nothing else", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "unspecified-low",
-      chain: [primary, second],
-      scripts: { [primary]: ["quota"] },
-      userFallbackChains: userChains,
-    })
+  // A tool that runs in the child's own engine: the parent's shared tool in process, a builtin elsewhere.
+  const tool = { tool: runner === "in-process" ? COUNT_TOOL : "ls" }
+  test.each([
+    ["is spent", ["quota"], 0],
+    ["answers 400 unknown provider (#10832)", ["unknownProvider"], 0],
+    ["ran a tool and then answers 400 unknown provider (#10832)", [tool, "unknownProvider"], 1],
+  ] as const)(
+    "#given a two-model chain whose first model %s #when the second works #then the child completes on the second with the same transcript and calls nothing else",
+    async (_why, steps, toolResults) => {
+      // given / when
+      const { record, world } = await runCategoryChild({
+        runner,
+        category: "unspecified-low",
+        chain: [primary, second],
+        scripts: { [primary]: steps },
+        userFallbackChains: userChains,
+      })
 
-    // then
-    expect(record.status).toBe("completed")
-    expect(calledModels(world)).toEqual([primary, second])
-  }, 60_000)
+      // then: every call after the tool carried its result, so the second model continued the same transcript.
+      expect(record.status).toBe("completed")
+      expect(world.calls).toEqual([
+        { model: primary, toolResults: 0 },
+        ...(toolResults > 0 ? [{ model: primary, toolResults }] : []),
+        { model: second, toolResults },
+      ])
+    },
+    60_000,
+  )
 })
 
 describe.each(["in-process", "process", "host"] as const)("senpi's shipped default chain on a %s child", (runner) => {
@@ -96,7 +110,7 @@ describe.each(["in-process", "process", "host"] as const)("senpi's shipped defau
     expect(shipped[modelId(opus55)]?.map((rung) => rung.split(":")[0])).toContain(modelId(shippedRung))
     const { record, world } = await runCategoryChild({
       runner,
-      category: "deep-high",
+      category: "deep",
       chain: [opus55],
       scripts: { [opus55]: ["quota"] },
     })
@@ -119,7 +133,7 @@ describe("a process child whose engine cannot hold its designated chain (#12759)
     // when
     const { record, world } = await runCategoryChild({
       runner: "process",
-      category: "deep-high",
+      category: "deep",
       chain: [primary],
       scripts: { [primary]: ["quota"] },
       userFallbackChains: { [primary]: [parent, second] },
@@ -149,7 +163,7 @@ describe("each child's designated chain on one socket host stays its own session
     const { records, world: oneHost } = await runCategoryChildren(
       [
         { runner: "host", category: "unspecified-low", chain: [primary, second], scripts, userFallbackChains },
-        { runner: "host", category: "deep-high", chain: [opus55], scripts, userFallbackChains },
+        { runner: "host", category: "deep", chain: [opus55], scripts, userFallbackChains },
       ],
       (adopted) => {
         world = adopted
