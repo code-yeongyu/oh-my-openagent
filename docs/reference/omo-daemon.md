@@ -262,6 +262,15 @@ Trust rules match the engine's own: a group- or world-writable spec, or one whos
 path contains `..`, is refused before anything is started. Edit the spec by
 rebuilding the plugin, not by hand.
 
+A task host (`p-*`) runs the same spec with `core.no_extensions: true`: it starts with
+`--no-extensions`, so a task child loads only the spec's extensions, exactly as an
+in-process or per-child-process child does, and never the agent-dir, project or settings
+extensions. The ensure asks the engine for that isolation, so a running task host that
+discovers extensions (one an older omo started) is refused `profile_isolation_unmet`
+instead of attached to; it exits on its idle window and the next ensure starts an isolated
+one. The shipped file itself keeps discovery on, because the operator host and Desktop
+thread hosts serve user sessions from it.
+
 ## Policy and configuration (`~/.omo/omo.jsonc`)
 
 `task.host_engine_policy` and `task.host_idle_exit_ms` are read through the omo config
