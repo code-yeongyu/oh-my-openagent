@@ -43,19 +43,29 @@ export const phraseWords = (fill: number): ReadonlyArray<string> => {
 }
 export const ENROLLED = phraseWords(17)
 
-/** Every rendering of the enrolled phrase a leak could take: words, the joined phrase and the entropy encodings. */
+/**
+ * A phrase word leaks only as a whole token. Inside a longer token (`massive`, `mass-ulw`) it is ordinary text that
+ * any unrelated output caught by the global console spy can hold, so a substring match reports false leaks (#16748).
+ */
+const WORD_CANARIES: ReadonlyArray<readonly [string, RegExp]> = [
+  ...new Set(ENROLLED.filter((word) => word.length >= 4)),
+].map((word) => [word, new RegExp(`(?<![\\w-])${word}(?![\\w-])`)])
+
+/** Every other rendering of the enrolled phrase a leak could take: the joined phrase and the entropy encodings. */
 const CANARIES: ReadonlyArray<string> = (() => {
   const entropy = Buffer.alloc(32, 17)
   return [
-    ...new Set(ENROLLED.filter((word) => word.length >= 4)),
     ENROLLED.join(" "),
+    ENROLLED.join("-"),
     entropy.toString("hex"),
     entropy.toString("base64"),
     entropy.toString("base64url"),
   ]
 })()
-export const hits = (captured: ReadonlyArray<string>): ReadonlyArray<string> =>
-  CANARIES.filter((canary) => captured.some((text) => text.includes(canary)))
+export const hits = (captured: ReadonlyArray<string>): ReadonlyArray<string> => [
+  ...WORD_CANARIES.filter(([, pattern]) => captured.some((text) => pattern.test(text))).map(([word]) => word),
+  ...CANARIES.filter((canary) => captured.some((text) => text.includes(canary))),
+]
 
 export const enrolledWorld = async (): Promise<World> => {
   const world = await createWorld()
