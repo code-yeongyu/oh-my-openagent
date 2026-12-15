@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { type ColdWakeHost, readColdWake } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
 import type { RunCommand } from "../../src/install.ts"
+import { DEFAULT_UNITS } from "./cold-wake-fakes.ts"
 
 // omo#13594: `omo remote status` reads both units back from the service manager itself (not from what omo last wrote),
 // and whether the agent dir's host carries the pin. A unit between two runs of its ensure counts as running.
@@ -53,7 +54,7 @@ function linuxHost(answers: {
       )
     return ok(argv.includes("omo-session-host.service") ? answers.sessionHost : answers.relayd)
   }
-  return { platform: "linux", home: "/h", uid: 1000, run, pause: async () => {} }
+  return { platform: "linux", home: "/h", uid: 1000, run, pause: async () => {}, units: DEFAULT_UNITS }
 }
 
 describe("reading back the units on Linux", () => {
@@ -173,7 +174,7 @@ function darwinHost(printed: string, pinned: boolean | "fail" | undefined): Cold
     if (argv[0] === "plutil") return ok(`${ENTRY_DARWIN}\n`)
     return ok(argv.at(-1)?.endsWith("relay-daemon") ? "\tstate = running\n" : printed)
   }
-  return { platform: "darwin", home, uid: 501, run, pause: async () => {} }
+  return { platform: "darwin", home, uid: 501, run, pause: async () => {}, units: DEFAULT_UNITS }
 }
 
 const IDLE_JOB = "\tstate = not running\n\tlast exit code = 0\n"
