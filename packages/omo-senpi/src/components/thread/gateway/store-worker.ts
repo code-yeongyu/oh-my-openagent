@@ -578,8 +578,7 @@ async function endWake(
 }
 
 function isGated(ctx: ops.StoreContext, request: Timed<WokenSessionKey>): boolean {
-  const row = selectWokenRow(ctx, request.durable_id)
-  return row?.state === "opening" && row.lease_expires_at !== null && row.lease_expires_at > request.now
+  return ops.openingGated(ctx, request.durable_id, request.now)
 }
 
 function listWoken(ctx: ops.StoreContext): WokenSessionRow[] {

@@ -166,6 +166,14 @@ pub trait Backend: Send {
         None
     }
 
+    /// The engine's own process chain in the world this backend drives, root first and the
+    /// engine last: the self set's baseline. `None` (the default) is the host's processes, the
+    /// engine's real pid and its ancestors; the fake answers its scenario's `self_set`, since
+    /// its windows carry scripted pids that a real pid can only collide with by chance.
+    fn self_chain(&self) -> Option<Vec<u32>> {
+        None
+    }
+
     /// The consent view the hand tool host hands the engine at `session.open`, as the host
     /// wrote it (`design/d-safety.md` '## Approval and consent'). `None`: no host view, and the
     /// session keeps its default view.

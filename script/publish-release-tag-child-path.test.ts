@@ -54,15 +54,12 @@ function step(where: { readonly job: string; readonly name: string }): Step & { 
 }
 
 function runThroughReleaseBranchPush(): string {
-  const job = stepsOf(PRE_PUSH.job)
   const push = step(PRE_PUSH).run
-  const beforePush = job.slice(
-    0,
-    job.findIndex((candidate) => candidate.name === PRE_PUSH.name),
-  )
-  const proof = beforePush.find((candidate) => candidate.name === VERIFY_STAMP)?.run ?? ":"
+  // The proof runs in the keyless generation job, which prepare-release-state needs (#16569); the push takes the stamp
+  // that job handed over, here the prepared commit the checkout holds.
+  const proof = step({ job: "generate-release-state", name: VERIFY_STAMP }).run
   // Preserve the real push but never install credentials or leave the scratch origin.
-  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\n${push}`
+  return `git() { if [ "$1 $2" != "remote set-url" ]; then command git "$@"; fi; }\n(\n${proof}\n)\nSTAMP_SHA="$(command git rev-parse HEAD)"\n${push}`
 }
 
 const STUBS = [
@@ -336,21 +333,52 @@ describe("publish.yml child path release tag", () => {
     expect(exposed).toEqual([])
   })
 
-  // Evaluates a job's `if` the way Actions does for the operators publish.yml uses (&&, ||, !, ==, !=, parentheses,
-  // always()), with every needs.<job>.result, inputs.<name> and github.<field> read from `values`.
-  function runsWhen(job: string, values: Record<string, string | boolean>): boolean {
-    const condition = workflow.jobs[job]?.if
-    if (!condition) throw new Error(`${job} has no if`)
+  // Evaluate the subset of Actions expressions used in job conditions and the landing alert's version.
+  function evaluate(job: string, condition: string, values: Record<string, string | boolean>): unknown {
     const expression = condition
       .replace(/\$\{\{|\}\}/g, "")
       .replace(/\balways\(\)/g, "true")
-      .replace(/\b(?:needs\.[\w-]+\.result|inputs\.[\w-]+|github\.[\w-]+)\b/g, (name) => {
+      .replace(/\b(?:needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|inputs\.[\w-]+|github\.[\w-]+)\b/g, (name) => {
         if (!(name in values)) throw new Error(`${job}'s if reads ${name}, which the case does not set`)
         return JSON.stringify(values[name])
       })
     if (!/^[\s\w'"().&|!=/-]*$/.test(expression)) throw new Error(`${job}'s if uses syntax this check does not model`)
-    return Boolean(new Function(`return (${expression.replace(/'/g, '"')})`)())
+    return new Function(`return (${expression.replace(/'/g, '"')})`)()
   }
+
+  function runsWhen(job: string, values: Record<string, string | boolean>): boolean {
+    const condition = workflow.jobs[job]?.if
+    if (!condition) throw new Error(`${job} has no if`)
+    return Boolean(evaluate(job, condition, values))
+  }
+
+  test.each([
+    ["parent cancelled before metadata", "", "cancelled", "cancelled", "", "", false],
+    ["parent failed after version selection", "", "skipped", "failure", VERSION, VERSION, false],
+    ["tagged child failed to land", "abc", "failure", "failure", VERSION, "", true],
+    ["tagged child cancelled before metadata", "abc", "cancelled", "cancelled", "", VERSION, true],
+    ["published release cancelled during landing", "", "success", "cancelled", VERSION, "", true],
+    ["no version for the title", "abc", "cancelled", "cancelled", "", "", false],
+    ["successful landing", "abc", "success", "success", VERSION, VERSION, false],
+  ] as const)("landing-alert: %s (#16720)", (_case, sha, release, landing, metadata, input, alerts) => {
+    const job = "landing-alert"
+    const values = {
+      "inputs.prepared_release_sha": sha,
+      "inputs.version": input,
+      "inputs.lazycodex_only": false,
+      "needs.release.result": release,
+      "needs.land-release-state.result": landing,
+      "needs.release-metadata.outputs.version": metadata,
+    }
+    expect(runsWhen(job, values)).toBe(alerts)
+    if (alerts) {
+      expect(runsWhen(job, { ...values, "inputs.lazycodex_only": true })).toBe(false)
+      const versions = stepsOf(job)
+        .filter((step) => step.run?.includes("gh issue create"))
+        .map((step) => evaluate(job, step.env?.VERSION ?? "''", values))
+      expect(versions).toEqual([VERSION])
+    }
+  })
 
   test.each([
     ["succeeded", "success", true],
@@ -433,7 +461,7 @@ describe("publish.yml child path release tag", () => {
       const output = join(root, "output")
       writeFileSync(output, "")
       const sha = "0123456789abcdef0123456789abcdef01234567"
-      const run = step({ job: "prepare-release-state", name: "Prepare release state (generation)" }).run
+      const run = step({ job: "generate-release-state", name: "Prepare release state (generation)" }).run
       const result = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
         cwd: root,
         encoding: "utf8",
