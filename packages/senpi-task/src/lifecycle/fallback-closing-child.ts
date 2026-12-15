@@ -3,6 +3,7 @@ import type { HostSessionIdentity, TaskRecord } from "../state"
 import { delay, type LifecycleContext } from "./context"
 import { forgetClosedChild } from "./fallback-handoff"
 import { closeHostSession, closeHostSessionConfirmed } from "./host-session-close"
+import type { IdleReclaimerTimer } from "./port"
 
 const closingAttempts = new Map<string, Promise<boolean>>()
 
@@ -12,8 +13,14 @@ const closingAttempts = new Map<string, Promise<boolean>>()
  * a TTL sweep - must end that child too, or it is left running with nothing pointing at it. Returns
  * true only once the child is confirmed gone (closed, already absent, or its process dead); on false
  * the identity stays on the record so the next pass retries, and a revival must not launch beside it.
+ * `waitForLateClose` is the runtime-fallback handoff, which has no next pass: a close still unanswered at
+ * `hostCloseTimeoutMs` is awaited for `fallbackHandoffCloseGraceMs` more before it counts as unconfirmed (#16901).
  */
-export async function endClosingFallbackChild(context: LifecycleContext, record: TaskRecord): Promise<boolean> {
+export async function endClosingFallbackChild(
+  context: LifecycleContext,
+  record: TaskRecord,
+  options: { readonly waitForLateClose?: boolean } = {},
+): Promise<boolean> {
   const closing = record.fallback_closing_child
   if (closing === undefined) return true
   if (closing.requires_confirmation === true && closing.host_session !== undefined) {
@@ -33,19 +40,22 @@ export async function endClosingFallbackChild(context: LifecycleContext, record:
         }
         if (outcome.kind === "pending") {
           awaitingLateClose = true
-          void outcome.settled
+          const late = outcome.settled
             .then((ended) => {
               if (ended) forget()
+              return ended
             })
-            .catch((error: unknown) =>
+            .catch((error: unknown) => {
               log("senpi-task late suspension close bookkeeping failed", {
                 taskId: record.task_id,
                 error: String(error),
-              }),
-            )
+              })
+              return false
+            })
             .finally(() => {
               closingAttempts.delete(key)
             })
+          if (options.waitForLateClose === true) return withinHandoffGrace(context, late)
         }
         return false
       })
@@ -62,6 +72,19 @@ export async function endClosingFallbackChild(context: LifecycleContext, record:
   if (!ended) return false
   context.store.mutate(record.task_id, (fresh) => forgetClosedChild(fresh, closing))
   return true
+}
+
+async function withinHandoffGrace(context: LifecycleContext, late: Promise<boolean>): Promise<boolean> {
+  let timer: IdleReclaimerTimer | undefined
+  const expired = new Promise<false>((resolve) => {
+    timer = context.hostCloseScheduler.setInterval(() => resolve(false), Math.max(0, context.fallbackHandoffCloseGraceMs))
+    timer.unref?.()
+  })
+  try {
+    return await Promise.race([late, expired])
+  } finally {
+    if (timer !== undefined) context.hostCloseScheduler.clearInterval(timer)
+  }
 }
 
 async function signalClosingProcess(
