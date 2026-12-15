@@ -108,9 +108,9 @@ describe("omo thread: the unexpected-failure log (B8)", () => {
   test("#given a full log readable by others #when a call fails unexpectedly #then it is neither written nor rotated, and the message names no file", async () => {
     const result = await run((agentDir) => {
       mkdirSync(join(agentDir, "logs"), { mode: 0o700 })
-      writeFileSync(join(agentDir, "logs", "thread-unexpected.log"), "x".repeat(UNEXPECTED_LOG_MAX_BYTES), {
-        mode: 0o644,
-      })
+      const file = join(agentDir, "logs", "thread-unexpected.log")
+      writeFileSync(file, "x".repeat(UNEXPECTED_LOG_MAX_BYTES), { mode: 0o644 })
+      chmodSync(file, 0o644)
     })
     const logs = join(result.agentDir, "logs")
     // POSIX refuses a log others can read. Windows reports every file as 0o666 and keeps privacy in the profile's ACL,

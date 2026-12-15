@@ -409,9 +409,18 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const started = await store.woken.start({ durable_id: durableId })
     if (started.kind === "not_yet") return started
     if (started.kind !== "started") return { kind: "busy", code: "wake_in_progress" }
-    const fence = { durable_id: durableId, generation: started.row.generation }
+    return await finishOpening(durableId, started.row.generation, target.session_path, target.cwd)
+  }
 
-    const opened = await open(target.session_path, target.cwd)
+  // Taking over an unfinished open changes its owner, not the gate the receiver is waiting on.
+  const finishOpening = async (
+    durableId: string,
+    generation: number,
+    sessionPath: string,
+    cwd: string,
+  ): Promise<CarrierWakeOutcome> => {
+    const fence = { durable_id: durableId, generation }
+    const opened = await open(sessionPath, cwd)
     if (opened.kind !== "opened") {
       if (opened.kind === "refused" && (HELD_ELSEWHERE.has(opened.code) || DEFINITIVE.has(opened.code))) {
         await store.woken.end(fence)
@@ -422,17 +431,23 @@ export function createCarrier(options: CarrierOptions): Carrier {
       if (retry.kind === "lost_lease") return { kind: "busy", code: "wake_in_progress" }
       return { kind: "deferred", attempts: retry.row.attempts }
     }
-    const entry = carry(durableId, opened.connection, opened.sessionId, started.row.generation)
+    const entry = carry(durableId, opened.connection, opened.sessionId, generation)
+    // The host call can outlast the lease. Check ownership before changing wait state or wake counts.
+    if ((await store.woken.renew(fence)).kind === "lost_lease") {
+      await releaseOwn(entry)
+      forget(entry)
+      return { kind: "busy", code: "wake_in_progress" }
+    }
     if (opened.view.held) {
       if (opened.attached) await releaseOwn(entry)
       else await quietRelease(entry)
-      await recordHeld(durableId, target.session_path, opened.view)
+      await recordHeld(durableId, sessionPath, opened.view)
       await store.woken.end(fence)
       forget(entry)
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
-      await recordPersonWait(durableId, target.session_path, opened.view)
+      await recordPersonWait(durableId, sessionPath, opened.view)
       await releaseOwn(entry)
       // #15290: the row stays requested for a re-check, so the sweep wakes the session once the person's wait clears;
       // nothing else (no sweep over woken rows, no new intake, no restart) would wake it for the rows already queued.
@@ -466,6 +481,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const allowance = await openAllowance(durableId, target)
     if (allowance !== "open") {
       await store.woken.end({ durable_id: durableId, generation: taken.row.generation })
+      return
+    }
+    if (taken.row.state === "opening") {
+      await finishOpening(durableId, taken.row.generation, target.session_path, target.cwd)
       return
     }
     const opened = await open(target.session_path, target.cwd)
