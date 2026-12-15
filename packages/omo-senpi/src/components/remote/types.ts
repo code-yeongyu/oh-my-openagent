@@ -14,6 +14,14 @@ import type { PermissionPreset } from "../thread/contracts/permission-presets"
 import type { AliasRegistry } from "../thread/remote/alias-port"
 import type { RemoteCode } from "./codes"
 
+/** What `sessions.setModel` answers (#14939). Absent `model_switch`: a session on this device, which reports no state. */
+export type RemoteModelSet = {
+  readonly model: string
+  readonly model_switch?: "applied" | "after_compaction"
+  readonly in_effect?: { readonly model: string; readonly thinking_level: string }
+  readonly pending?: { readonly model: string; readonly thinking_level?: string }
+}
+
 // The types of the one remote module (design one-remote-module v8-core r2, section B1 and Appendix B, as confirmed).
 // They reach only leaf files (types-closure.test.ts): the local API's protocol vocabulary, never the device service SDK
 // or the thread gateway, so the published declarations carry no private module graph. A type the layer below declares
@@ -89,7 +97,10 @@ export type SessionRow = {
   readonly thread: ThreadHandle
   /** The session's omo durable id when its device publishes it: the id every thread tool names it by (decision 0027 D2). */
   readonly durable_id?: string
+  /** The session's name, else its fallback (thread-address-core `rowName`), the same on both legs. */
   readonly name: string
+  /** Set when `name` is a fallback: the session has no name of its own, and only a real name is an address. */
+  readonly unnamed?: true
   readonly title: string
   readonly device: DeviceRow
   readonly project: string
@@ -124,7 +135,12 @@ export type SendRequest = {
 export type SendReceipt = {
   readonly thread: ThreadHandle
   readonly device: DeviceRow
+  /**
+   * The send's own id: the `clientMessageId` its prompt carried, which the engine stamps on every record of the turn
+   * that answers it (senpi ClientMessageEvents), live and in any replay. Pass the receipt as follow/wait `from`.
+   */
   readonly delivery_id?: string
+  /** The engine turn the send started or steered (`get_state.currentTurnId`); absent for a queued send. */
   readonly turn_id?: string
   readonly queued_id?: string
 } & (
@@ -132,7 +148,18 @@ export type SendReceipt = {
   | {
       readonly lane: "queued"
       readonly queue_position: number
-      readonly waiting_on?: { readonly kind: "approval"; readonly device?: string }
+      /**
+       * What the message waits on, on its device: an approval its person must answer, a hold (a Stop, an interrupted run),
+       * or the engine-turn cap that stopped automatic turns (senpi#7138; a person's message or a Resume lifts it).
+       */
+      readonly waiting_on?:
+        | { readonly kind: "approval" | "hold"; readonly device?: string }
+        | {
+            readonly kind: "engine_turn_cap"
+            readonly reason: string
+            readonly count: number
+            readonly device?: string
+          }
     }
   | { readonly lane: "queued_offline"; readonly queue_position: number; readonly wake: "started" | "none" }
 )
@@ -149,8 +176,17 @@ export type PendingRequest = {
 export type FollowOutcome = {
   readonly reason: "settled" | "session_closed" | "interrupted" | "queued_unfollowable"
   readonly text?: string
+  /** Followed `from` a send: that receipt's `turn_id`, the same identity. Otherwise the engine run's id. */
   readonly turn_id?: string
 }
+/**
+ * The options of sessions.follow and sessions.wait. `from` anchors them on one send (#13753): with a receipt that carries
+ * a `delivery_id`, they follow only the turn that answers that send and end on its end, whatever the attach replays;
+ * without one they follow the session from now on. `from` may also be the send's receipt still pending (#13414 4c-2):
+ * a caller follows before it sends, so no record of a fast turn arrives unseen; the attach opens at once, its records are
+ * held until the receipt resolves and judged by it then, and a rejected promise ends follow (and wait) with a failure.
+ */
+export type FollowOpts = Opts & { readonly from?: SendReceipt | Promise<SendReceipt> }
 export type FollowEvent =
   | { readonly kind: "receipt"; readonly receipt: SendReceipt }
   | { readonly kind: "text"; readonly delta: string }
@@ -273,7 +309,7 @@ export type InterruptJob = { readonly kind: string; readonly id: string; readonl
  * is a mirror, not the thread type itself: derive it from thread/contracts/results.ts once #13444 lands on dev.
  */
 export type InterruptResult = {
-  readonly thread_id: string
+  readonly thread: string
   readonly turn_id?: string
   readonly interrupted: boolean
   readonly background:
@@ -356,6 +392,17 @@ export type RemoteClientDeps<
     label: string,
   ) => Promise<{ readonly socketPath: string; readonly sessionRef: string; readonly close: () => Promise<void> }>
   /**
+   * Attaches to a session on THIS device through its engine's operator endpoint (`remote/local-attach.ts`
+   * `createLocalAttach`): the device service cannot attach a device to itself (peer_not_found). It opens a socket, so a
+   * caller outside omo remote's local-only graph (#13440) injects it. Absent, attach, follow and wait on a session of
+   * this device answer `unsupported{feature:"local_attach"}`.
+   */
+  readonly localAttach?: (target: {
+    readonly device: string
+    readonly session: string
+    readonly durableId: string
+  }) => Promise<Attach>
+  /**
    * The approval mode of the session this client acts for (a session or connector sender): an open may keep or narrow
    * it, never widen it. Absent, only the narrowest mode passes.
    */
@@ -402,15 +449,26 @@ export type RemoteClient = {
       page?: { readonly before?: string; readonly tail?: number },
       opts?: Opts,
     ) => R<ReadPage>
-    /** Status changes, turn ends and the turn's stream, from now on; survives relay, service and engine restarts. */
-    readonly follow: (thread: ThreadHandle, opts?: Opts) => RemoteStream<FollowEvent>
-    readonly wait: (thread: ThreadHandle, opts?: Opts) => R<WaitResult>
+    /**
+     * Status changes, turn ends and the turn's stream, from now on (or, with `opts.from`, the turn that answers that
+     * send); survives relay, service and engine restarts.
+     */
+    readonly follow: (thread: ThreadHandle, opts?: FollowOpts) => RemoteStream<FollowEvent>
+    readonly wait: (thread: ThreadHandle, opts?: FollowOpts) => R<WaitResult>
     readonly interrupt: (thread: ThreadHandle, opts?: Opts) => R<InterruptResult>
-    /** The session's own model ("provider/id"); never a device default. */
-    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<{ readonly model: string }>
+    /**
+     * The session's own model ("provider/id"); never a device default. `model_switch` says whether it is in effect or held
+     * until the session's next compaction (#14939), with `in_effect` ("provider/id" and thinking level, read after the
+     * switch) and, when held, `pending` (the model it switches to and a thinking level it did not send).
+     */
+    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<RemoteModelSet>
     /** The session's own thinking level; never a device default. */
     readonly setReasoning: (thread: ThreadHandle, level: string, opts?: Opts) => R<{ readonly reasoning: string }>
-    readonly close: (thread: ThreadHandle, opts?: Opts) => R<{ readonly closed: boolean }>
+    /** `dropped_deliveries`: messages the session had not read that the close handed back to their senders (omo#14234). */
+    readonly close: (
+      thread: ThreadHandle,
+      opts?: Opts & { readonly force?: boolean; readonly graceful?: boolean; readonly wait_ms?: number },
+    ) => R<{ readonly closed: boolean; readonly dropped_deliveries: readonly string[] }>
     readonly archive: (thread: ThreadHandle, archived: boolean, opts?: Opts) => R<{ readonly archived: boolean }>
   }
   /** One session's live attach: its snapshot, records, pending UI requests and their answers. */

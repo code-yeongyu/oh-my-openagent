@@ -10,6 +10,8 @@ import { createDagJournal } from "./journal"
 import { applyDagRunMutation, DagManagerError, createDagManager, type DagRunRecordV1 } from "./manager"
 import { createDagFileStore } from "./store"
 import type { DagNodeId, DagRunEvent, DagRunId } from "./types"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
+import { noLiveHolder } from "./__fixtures__/reattached-run"
 
 const cleanupRoots: string[] = []
 const parentSessionId = "ses_parent"
@@ -40,7 +42,7 @@ function definition(overrides: Partial<DagDefinition> = {}): DagDefinition {
 }
 
 function manager(projectDir: string, options: { readonly now?: () => number } = {}) {
-  const store = createDagFileStore({ project_dir: projectDir }, options.now === undefined ? {} : { now: options.now })
+  const store = createDagFileStore(ownedTaskState(projectDir), options.now === undefined ? {} : { now: options.now })
   return {
     store,
     dag: createDagManager({
@@ -68,7 +70,7 @@ function raceWorkerSource(projectDir: string, prompt: string, barrierDir: string
     `const { createDagManager } = await import(${JSON.stringify(managerPath)})`,
     `const { createDagFileStore } = await import(${JSON.stringify(join(import.meta.dir, "store.ts"))})`,
     `const { existsSync, watch } = await import("node:fs")`,
-    `const store = createDagFileStore({ project_dir: ${JSON.stringify(projectDir)} })`,
+    `const store = createDagFileStore(${JSON.stringify(ownedTaskState(projectDir))})`,
     `const dag = createDagManager({ store })`,
     `const releasePath = ${JSON.stringify(join(barrierDir, "release"))}`,
     `const waitForRelease = () => new Promise((resolve, reject) => {`,
@@ -146,7 +148,7 @@ async function raceStarts(projectDir: string, prompts: readonly string[]): Promi
   const outcomes = await Promise.all(readers.map(async (read) => JSON.parse(await read()) as RaceOutcome))
   const exits = await Promise.all(children.map((child) => child.exited))
   const stderr = await Promise.all(errors)
-  exits.forEach((code, index) => expect(code, stderr[index]).toBe(0))
+  for (const [index, code] of exits.entries()) expect(code, stderr[index]).toBe(0)
   return outcomes
 }
 
@@ -276,7 +278,7 @@ describe("createDagManager start", () => {
 
   test("#given a configured node ceiling #when a definition exceeds it #then invalid_definition names the configured bound", async () => {
     // given
-    const store = createDagFileStore({ project_dir: tempProject() })
+    const store = createDagFileStore(ownedTaskState(tempProject()))
     const dag = createDagManager({ store, settings: { max_nodes_per_run: 1 } })
 
     // when
@@ -309,7 +311,7 @@ describe("createDagManager start", () => {
 describe("createDagManager skill materialization seam", () => {
   test("#given a materializeSkills hook #when a run is created #then per node effectivePrompt slots are persisted without entering the fingerprint", async () => {
     // given
-    const store = createDagFileStore({ project_dir: tempProject() })
+    const store = createDagFileStore(ownedTaskState(tempProject()))
     const plain = createDagManager({ store })
     const withSkills = createDagManager({
       store,
@@ -515,6 +517,7 @@ describe("createDagManager amend", () => {
     completeDiamond(store, started.snapshot.runId)
 
     const amended = await dag.amend({
+      holder: noLiveHolder,
       runId: started.snapshot.runId,
       definition: diamond("build b differently"),
       parentSessionId,
@@ -568,12 +571,18 @@ describe("createDagManager amend", () => {
     })
 
     await expect(
-      dag.amend({ runId: started.snapshot.runId, definition: diamond("changed"), parentSessionId }),
+      dag.amend({
+        holder: noLiveHolder,
+        runId: started.snapshot.runId,
+        definition: diamond("changed"),
+        parentSessionId,
+      }),
     ).rejects.toMatchObject({ code: "amend_running_node", nodeIds: ["B"] })
 
     store.writeCheckpoint(started.snapshot.runId, completed)
     await expect(
       dag.amend({
+        holder: noLiveHolder,
         runId: started.snapshot.runId,
         definition: {
           ...diamond(),
@@ -584,7 +593,7 @@ describe("createDagManager amend", () => {
     ).rejects.toMatchObject({ code: "invalid_amendment" })
 
     const withoutD = { ...diamond(), nodes: diamond().nodes.filter((node) => node.id !== "D") }
-    const amended = await dag.amend({ key: "diamond", definition: withoutD, parentSessionId })
+    const amended = await dag.amend({ holder: noLiveHolder, key: "diamond", definition: withoutD, parentSessionId })
     expect(amended.nodes.map((node) => node.id as string)).toEqual(["A", "B", "C"])
   })
 
@@ -594,6 +603,7 @@ describe("createDagManager amend", () => {
     completeDiamond(store, started.snapshot.runId)
 
     const amended = await dag.amend({
+      holder: noLiveHolder,
       runId: started.snapshot.runId,
       definition: diamond("build b", [{ id: "E", prompt: "build e", category: "quick", dependsOn: ["D"] }]),
       parentSessionId,
@@ -614,7 +624,7 @@ describe("createDagManager amend", () => {
 
   test("#given a materialized run #when changed and added nodes are amended #then skills rematerialize once for only those nodes", async () => {
     const project = tempProject()
-    const store = createDagFileStore({ project_dir: project })
+    const store = createDagFileStore(ownedTaskState(project))
     const calls: string[][] = []
     const dag = createDagManager({
       store,
@@ -627,6 +637,7 @@ describe("createDagManager amend", () => {
     completeDiamond(store, started.snapshot.runId)
 
     const amended = await dag.amend({
+      holder: noLiveHolder,
       runId: started.snapshot.runId,
       definition: diamond("changed", [{ id: "E", prompt: "build e", category: "quick", dependsOn: ["D"] }]),
       parentSessionId,
@@ -644,10 +655,16 @@ describe("createDagManager amend", () => {
   test("#given invalid selectors or a missing run #when amended #then invalid_arguments and run_not_found are returned", async () => {
     const { dag } = manager(tempProject())
     await expect(
-      dag.amend({ runId: "run-missing" as DagRunId, key: "missing", definition: diamond(), parentSessionId }),
+      dag.amend({
+        holder: noLiveHolder,
+        runId: "run-missing" as DagRunId,
+        key: "missing",
+        definition: diamond(),
+        parentSessionId,
+      }),
     ).rejects.toMatchObject({ code: "invalid_arguments" })
     await expect(
-      dag.amend({ runId: "run-missing" as DagRunId, definition: diamond(), parentSessionId }),
+      dag.amend({ holder: noLiveHolder, runId: "run-missing" as DagRunId, definition: diamond(), parentSessionId }),
     ).rejects.toMatchObject({ code: "run_not_found" })
   })
 
@@ -655,7 +672,12 @@ describe("createDagManager amend", () => {
     const { store, dag } = manager(tempProject())
     const started = await dag.start({ definition: diamond(), parentSessionId, rootSessionId })
     const old = completeDiamond(store, started.snapshot.runId)
-    const amended = await dag.amend({ runId: started.snapshot.runId, definition: diamond("changed"), parentSessionId })
+    const amended = await dag.amend({
+      holder: noLiveHolder,
+      runId: started.snapshot.runId,
+      definition: diamond("changed"),
+      parentSessionId,
+    })
     const amendmentEvent = store.readEvents(started.snapshot.runId, 1, { limit: 10 }).events[0] as DagRunEvent
     const retriedPayload = dagNodeRetriedEvent({
       nodeId: "B" as DagNodeId,
@@ -691,7 +713,12 @@ describe("createDagManager amend", () => {
     const { store, dag } = manager(tempProject())
     const started = await dag.start({ definition: diamond(), parentSessionId, rootSessionId })
     const old = completeDiamond(store, started.snapshot.runId)
-    await dag.amend({ runId: started.snapshot.runId, definition: diamond("changed"), parentSessionId })
+    await dag.amend({
+      holder: noLiveHolder,
+      runId: started.snapshot.runId,
+      definition: diamond("changed"),
+      parentSessionId,
+    })
 
     // when the record the event replays against violates the amendment's preconditions: the node it
     // changes is now running, and the fingerprint no longer matches previousFingerprint.
@@ -727,7 +754,7 @@ describe("createDagManager concurrent starts", () => {
     const outcomes = await raceStarts(projectDir, ["draft the plan", "draft the plan"])
 
     // then
-    const store = createDagFileStore({ project_dir: projectDir })
+    const store = createDagFileStore(ownedTaskState(projectDir))
     expect(runFiles(store)).toHaveLength(1)
     expect(outcomes).toEqual(
       expect.arrayContaining([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: true })]),
@@ -745,11 +772,19 @@ describe("createDagManager concurrent starts", () => {
     const outcomes = await raceStarts(projectDir, ["draft the plan", "draft a different plan"])
 
     // then
-    const store = createDagFileStore({ project_dir: projectDir })
+    const store = createDagFileStore(ownedTaskState(projectDir))
     const runs = runFiles(store)
     expect(runs).toHaveLength(1)
-    expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(1)
-    expect(outcomes.filter((outcome) => outcome.code === "definition_conflict")).toHaveLength(1)
+    // Every child outcome rides the failure message, so a loser that neither won nor conflicted names itself.
+    const seen = JSON.stringify(outcomes)
+    expect(
+      outcomes.filter((outcome) => outcome.ok),
+      seen,
+    ).toHaveLength(1)
+    expect(
+      outcomes.filter((outcome) => outcome.code === "definition_conflict"),
+      seen,
+    ).toHaveLength(1)
     const winner = outcomes.find((outcome) => outcome.ok)?.runId as DagRunId
     const checkpoint = store.readCheckpoint<{ readonly definitionFingerprint: string }>(winner)
     expect(store.readKey(parentSessionId, "release-plan")).toMatchObject({

@@ -9,7 +9,7 @@ import { isSyncItemKey } from "../item"
 import { adoptLandedRenders } from "./apply"
 import { planBatches } from "./batches"
 import type { EngineDeps } from "./engine-deps"
-import { batchBound, heldPrint } from "./held"
+import { batchBudget, heldPrint } from "./held"
 import { acceptedKeys, rejectItem } from "./item-keys"
 import type { CycleRecord, SyncJournal } from "./journal"
 import { fsRefusal, readWorking, throughSymlink } from "./landing"
@@ -86,7 +86,7 @@ async function rewindQueued(deps: EngineDeps, journal: SyncJournal): Promise<voi
   const carried = new Set((pending.outgoing?.items ?? []).map((item) => item.digest))
   const queued = planBatches(
     pending.items.filter((item) => !carried.has(item.digest)),
-    batchBound(deps),
+    batchBudget(deps),
   ).held
   if (queued.length === 0) return
   const rewound = new Set<string>()
@@ -117,7 +117,7 @@ async function rewindQueued(deps: EngineDeps, journal: SyncJournal): Promise<voi
  * fails the cycle, never the wire). Entries already marked imported are skipped unread.
  */
 async function adoptJournaled(deps: EngineDeps, journal: SyncJournal): Promise<ReadonlySet<string>> {
-  const sendable = planBatches((await journal.pending()).items, batchBound(deps)).batches.flat()
+  const sendable = planBatches((await journal.pending()).items, batchBudget(deps)).batches.flat()
   const withheld = new Set<string>()
   const adopted = new Set<string>()
   for (const item of sendable) {
@@ -169,9 +169,10 @@ export async function capture(
   const incoming = await verifiedIncomingKeys(journal)
   const rewoundJoining = await rewindJoining(deps, journal, incoming)
   const known = await acceptedKeys(deps, journal, "capture", deps.store.keys())
+  const knownSet = new Set(known)
   const joining = new Set([
     ...rewoundJoining,
-    ...[...incoming].filter((key) => !known.includes(key) && files.byKey.has(key)),
+    ...[...incoming].filter((key) => !knownSet.has(key) && files.byKey.has(key)),
   ])
   const keys = [...new Set([...known, ...files.byKey.keys()])].filter((key) => !joining.has(key)).sort()
   const prints = (await journal.state()).held?.prints ?? {}
@@ -190,7 +191,8 @@ export async function capture(
       const ops = unchanged ? null : await deps.store.capture(key, text)
       if (ops === null && !unchanged) continue
       // Checked before the segment sees it: a held edit is never journaled (#12284).
-      if (ops === null || ops.byteLength > batchBound(deps)) {
+      const budget = batchBudget(deps)
+      if (ops === null || budget.cost({ key, bytes: ops.byteLength }) > budget.limit) {
         // The doc did not move (held ops are never imported), so this version is the one the next cycle compares.
         held.set(key, unchanged && prior !== undefined ? prior : heldPrint(text, await deps.store.version(key)))
         await rejectItem(deps, journal, "capture", key, "oversized")

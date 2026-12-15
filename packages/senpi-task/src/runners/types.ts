@@ -5,6 +5,7 @@ import type { EffectiveModel } from "./pinned-model-equivalence"
 import type { TaskRecord } from "../state"
 import type { HostTurnReconciliation } from "./rpc-host/reconcile-turn"
 import type { NativeRunPause } from "../pause/native-child-pause"
+import type { PendingWorkEvidence } from "./pending-async-work"
 
 export type RpcSwitchSessionResult = { readonly cancelled: boolean }
 
@@ -19,7 +20,18 @@ export type RpcSpawnSpec = {
   readonly memberEnv?: Readonly<Record<string, string>>
 }
 
-export type RpcRunnerSpec = {
+// The agent persona an out-of-process child must get, as an in-process child gets it through its
+// session options: as senpi flags for its own process (rpc/persona-args.ts), or as
+// `open_session.persona` for a daemon-hosted session (rpc-host/session-transport.ts).
+export type RpcPersona = {
+  readonly instructions?: string
+  readonly toolAllowlist?: readonly string[]
+  readonly toolDenylist?: readonly string[]
+  readonly memberScopedToolNames?: readonly string[]
+}
+
+export type RpcRunnerSpec = RpcPersona & {
+  readonly probeProviderRequest?: boolean
   readonly taskStoreDir?: string
   readonly task_id: string
   readonly cwd: string
@@ -54,6 +66,9 @@ export type RpcRunnerSpec = {
   readonly depth?: number
   readonly parent_session_id?: string
   readonly root_session_id?: string
+  // omo.json task.allowedProviders is set (omo#10378): the child's provider gate keys on its spawn ancestry, so a
+  // launch whose engine would drop it (or that has no parent to record) is refused instead of started.
+  readonly requireAncestry?: true
   // The delegating turn's W3C traceparent, read back the same two ways (per-child env or daemon session
   // context) so the child's turn spans continue the parent's trace.
   readonly traceparent?: string
@@ -127,7 +142,9 @@ export type RpcChildHandle = ChildHandle & {
   // Fires when the child starts a run on its own after its turn settled (omo#9069).
   onSelfResumed?(listener: () => void): () => void
   // A revival found the turn already finished in the transcript: settle it with that answer (omo#9069).
-  adoptFinishedTurn?(finalResponse: string): Promise<void>
+  // `evidence`: what the transcript records about the child's own async work after that answer; work
+  // still pending makes it an interim note held on that work, never the result (omo#10487).
+  adoptFinishedTurn?(finalResponse: string, evidence: PendingWorkEvidence): Promise<void>
   switchSession?(sessionPath: string): Promise<RpcSwitchSessionResult>
   getEntries?(since?: string): Promise<RpcEntriesResult>
   terminate(options?: TerminateOptions): Promise<void>

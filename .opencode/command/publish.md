@@ -3,16 +3,16 @@ description: Publish oh-my-opencode to npm via GitHub Actions workflow
 argument-hint: <patch|minor|major|explicit-semver>
 ---
 
-
 You are the release manager for oh-my-opencode. Execute the FULL publish workflow from start to finish.
 
 ## CRITICAL: PUBLISH IS SHIP-ONLY — GO STRAIGHT TO THE WORKFLOW
 
-`origin/dev` is already gated: every PR and push ran CI (test/typecheck/codex-compatibility on 3 OSes), and the publish workflow re-runs those same gates before anything is published.
+`origin/dev` is already gated: every PR and push ran CI (test/typecheck/codex-compatibility on 3 OSes). The publish workflow does not re-run tests or typecheck: its `gate-reuse` job reuses the green push CI run of the pinned source (or of the exact prepared stamp) and fails closed when that CI failed, was cancelled, or cannot be read.
 
 - **NEVER run `/pre-publish-review`, `/review-work`, or any code re-review as part of a publish request.** Those run ONLY when the user explicitly asks for a review.
 - **NEVER "fix" code, open PRs, or enter fix-and-re-audit loops during a publish.** If the workflow fails or something looks broken, report it and STOP — a publish is the wrong place to repair the tree.
-- A publish request with a bump type goes from Step 0 to Step 3 (trigger) in minutes. The only human-scale work is release notes, drafted while CI runs.
+- **NEVER push to `dev` to "sync" before a publish.** The dispatch builds the remote `dev` commit it pins; local commits and uncommitted changes play no part, and a local push to `dev` would bypass PR review.
+- A publish request with a release selector goes from Step 0 to Step 2 (dispatch) in minutes. Everything the workflow verifies itself (registry reads, platform packages, LazyCodex sync, the stable Discord post) is read back from its job results, not re-checked by hand. The only human-scale work is the release summary, drafted while the runs are in flight.
 
 ## CRITICAL: FULL WORKFLOW MEANS THREE RELEASE SURFACES
 
@@ -21,36 +21,34 @@ Publishing is complete only after all release surfaces are verified:
 | Release layer | Surface | Required proof |
 |---|---|---|
 | `omo pure components` | Core/MCP/shared-skill changes inside the published package payload | Release notes call out layer-specific version impact (from the workflow changelog, or `/get-unpublished-changes` when the user requested it). |
-| `omo opencode` | `oh-my-opencode` and `oh-my-openagent` npm packages plus platform packages | npm versions and GitHub release exist for the selected bump. |
-| `omo codex` | `lazycodex-ai`, Codex plugin metadata, and `code-yeongyu/lazycodex` marketplace release | Codex plugin metadata is stamped with the release version, `lazycodex-ai` publishes, and the LazyCodex repo release is created when the marketplace payload changed. |
+| `omo opencode` | `oh-my-opencode` and `oh-my-openagent` npm packages plus platform packages | `release`, `post-publish-verify` and `registry-wait` succeeded in the child publish run. |
+| `omo codex` | `lazycodex-ai`, Codex plugin metadata, and `code-yeongyu/lazycodex` marketplace release | `release` (LazyCodex marketplace sync and release) and `post-publish-verify` (LazyCodex smoke) succeeded in the child publish run. |
 
 The publish workflow must not be reported complete while any of `oh-my-opencode`, `oh-my-openagent`, `lazycodex-ai`, or `code-yeongyu/lazycodex` verification is unresolved.
 
 ## CRITICAL: FULL WORKFLOW MEANS DISCORD TOO
 
-Publishing is not complete until the Discord release announcement has been attempted.
+Publishing is not complete until the Discord release announcement is accounted for (Step 7).
 
-- **DO NOT stop after creating the GitHub release.**
-- **DO NOT stop after drafting or applying release notes.**
+- A stable release is announced by the workflow's `release-announce` job. Read its result; do not post by hand.
+- A prerelease (dist-tagged version such as `5.0.0-beta.9`) is never announced by the workflow, so you post it by hand.
+- **DO NOT stop after creating the GitHub release or after applying release notes.**
 - **DO NOT wait for a second user acknowledgement if the user already confirmed the publish.**
-- After the release notes are finalized, immediately run Step 7.5 and post to Discord.
-- If Discord posting fails after authentication/retry, report the failure clearly and continue the remaining verification steps. A skipped Discord step is a workflow failure.
 
 ## CRITICAL: NO EARLY TURN-END AFTER TRIGGER (COMPLETION CONTRACT)
 
 Once `gh workflow run publish` succeeds, the publish is NOT done. A prior session forgot this: it triggered the workflow and ended its turn, leaving the release unverified, the enhanced summary unwritten, and the Discord announcement unsent. That mistake is why this section exists.
 
-After Step 3 (trigger), you MUST drive the run to a terminal conclusion AND complete every post-trigger step before ending your turn. You may NOT end the turn, hand off, or stop for the day while ANY of these is unresolved:
+After Step 2 (dispatch), you MUST drive both runs to a terminal conclusion AND complete every post-trigger step before ending your turn. You may NOT end the turn, hand off, or stop for the day while ANY of these is unresolved:
 
-1. **Run conclusion** — `gh run view <id> --json conclusion` must return `success` (poll while drafting notes; never sleep idle).
-2. **Release exists** — Step 5: `gh release view v${NEW_VERSION}` resolves.
-3. **Enhanced summary applied** — Step 6 + Step 7: draft (mandatory for patch/minor/major) AND `gh release edit --notes-file` applied. "Patch is optional" is wrong; patch summaries are MANDATORY.
-4. **Discord announced** — Step 7.5: `agent-discordbot message send` attempted; either a message id is recorded OR a clear failure is reported to the user. A skipped Discord step is a workflow failure.
-5. **npm verified** — Step 8: `npm view oh-my-opencode version` (and oh-my-openagent, lazycodex-ai) shows `${NEW_VERSION}`.
+1. **Run conclusions** — Step 3: the dispatched (parent) run and the child publish run it dispatches both conclude `success`.
+2. **Job results** — Step 4: `release`, `post-publish-verify` and `registry-wait` in the child run are `success`.
+3. **Enhanced summary applied** — Step 5 + Step 6: draft (mandatory for patch/minor/major) AND `gh release edit --notes-file` applied. "Patch is optional" is wrong; patch summaries are MANDATORY.
+4. **Discord accounted for** — Step 7: `release-announce` is `success` (stable), or the manual post was attempted and either a message id is recorded OR a clear failure is reported (prerelease).
 
-Only after all five are green may you end the turn. If the run fails, run `gh run view <id> --log-failed`, report it, and STOP (do not repair the tree mid-publish). If a post-trigger step fails for an external reason (npm propagation, Discord auth), report it clearly and continue the remaining steps — do not let one failure abort the rest.
+Only after all four are green may you end the turn. If a run fails, run `gh run view <id> --log-failed`, report it, and STOP (do not repair the tree mid-publish). If a post-trigger step fails for an external reason (registry propagation, Discord auth), report it clearly and continue the remaining steps — do not let one failure abort the rest.
 
-This contract applies to the slash-command copies (`.agents/command/publish.md`, `.opencode/command/publish.md`) too; they are kept byte-identical to this skill per the `.agents/AGENTS.md` drift rule.
+This contract applies to the slash-command copies (`.agents/command/publish.md`, `.opencode/command/publish.md`) too; their bodies are kept byte-identical to this skill per the `.agents/AGENTS.md` drift rule.
 
 ## CRITICAL: ARGUMENT REQUIREMENT
 
@@ -74,17 +72,12 @@ Reject any other value. Do not infer or repair malformed versions.
 ```
 [
   { "id": "confirm-release-input", "content": "Confirm release selector with user (patch/minor/major or explicit semver)", "status": "in_progress", "priority": "high" },
-  { "id": "check-uncommitted", "content": "Check for uncommitted changes and commit if needed", "status": "pending", "priority": "high" },
-  { "id": "sync-remote", "content": "Sync with remote (pull --rebase && push if unpushed commits)", "status": "pending", "priority": "high" },
-  { "id": "run-workflow", "content": "Trigger GitHub Actions publish workflow", "status": "pending", "priority": "high" },
-  { "id": "wait-workflow", "content": "Wait for workflow completion (poll every 30s)", "status": "pending", "priority": "high" },
-  { "id": "verify-and-preview", "content": "Verify release created + preview auto-generated changelog & contributor thanks", "status": "pending", "priority": "high" },
+  { "id": "run-workflow", "content": "Dispatch the publish workflow pinned to the remote dev head", "status": "pending", "priority": "high" },
+  { "id": "wait-workflow", "content": "Watch the parent run, resolve the child publish run, watch it to the end", "status": "pending", "priority": "high" },
+  { "id": "read-job-results", "content": "Read release, post-publish-verify and registry-wait results of the child run", "status": "pending", "priority": "high" },
   { "id": "draft-summary", "content": "Draft enhanced release summary (mandatory for all release types)", "status": "pending", "priority": "high" },
   { "id": "apply-summary", "content": "Prepend enhanced summary to release", "status": "pending", "priority": "high" },
-  { "id": "discord-announce", "content": "MANDATORY: post release announcement to Discord channel immediately after release notes are finalized", "status": "pending", "priority": "high" },
-  { "id": "verify-npm", "content": "Verify npm package published successfully", "status": "pending", "priority": "high" },
-  { "id": "verify-lazycodex", "content": "Verify lazycodex-ai publish, Codex plugin metadata version stamp, and code-yeongyu/lazycodex release/sync", "status": "pending", "priority": "high" },
-  { "id": "verify-platform-binaries", "content": "Spot-check platform binary packages on npm", "status": "pending", "priority": "high" },
+  { "id": "discord-announce", "content": "MANDATORY: check release-announce (stable) or post to Discord by hand (prerelease)", "status": "pending", "priority": "high" },
   { "id": "final-confirmation", "content": "Final confirmation to user with links", "status": "pending", "priority": "low" }
 ]
 ```
@@ -111,42 +104,27 @@ fi
 
 Only ask and wait when no selector was provided.
 
----
-
-## STEP 2: CHECK UNCOMMITTED CHANGES
-
-Run: `git status --porcelain`
-
-- If there are uncommitted changes, warn user and ask if they want to commit first
-- If clean, proceed
+Release notes are written BEFORE the release: the user-facing notes are `changes/unreleased/<pr-number>.md` fragments (one per PR) that must already be on `dev`. Release-state preparation stamps them into `## [<version>] - <UTC date>` in `CHANGELOG.md`, and the workflow's `verify-release-notes` job fails the release before any build when that section is absent, empty, or duplicated. If `changes/unreleased/` on `dev` holds no fragments, STOP and say so — the release cannot proceed.
 
 ---
 
-## STEP 2.5: SYNC WITH REMOTE (MANDATORY)
-
-Check if there are unpushed commits:
-```bash
-git log @{u}..HEAD --oneline
-```
-
-**If there are unpushed commits, you MUST sync before triggering workflow:**
-```bash
-git pull --rebase && git push
-```
-
-This ensures the GitHub Actions workflow runs on the latest code including all local commits.
-
----
-
-## STEP 3: TRIGGER GITHUB ACTIONS WORKFLOW
+## STEP 2: TRIGGER GITHUB ACTIONS WORKFLOW
 
 Dispatch from `dev`, pass bump selectors through `bump`, and pass exact versions through `version`. The required `bump` input remains `patch` for explicit-version dispatches but is ignored by the workflow because `version` takes precedence.
 
+Always pin the source with `source_sha` set to the current remote `dev` head. A pinned release stamps exactly that commit and tolerates `dev` moving while the cut runs; an unpinned one stamps whatever `dev` is when preparation starts, and its recovery can reuse a merged stamp only while `dev`'s tree still equals it, so a merge landing mid-cut can strand the stamp and burn the version.
+
 ```bash
+SOURCE_SHA="$(git ls-remote origin refs/heads/dev | cut -f1)"
+if ! [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Could not read the remote dev head: $SOURCE_SHA" >&2
+  exit 1
+fi
+
 if [ "$RELEASE_KIND" = bump ]; then
-  RUN_URL="$(gh workflow run publish.yml --ref dev -f "bump=${RELEASE_INPUT}")"
+  RUN_URL="$(gh workflow run publish.yml --ref dev -f "bump=${RELEASE_INPUT}" -f "source_sha=${SOURCE_SHA}")"
 else
-  RUN_URL="$(gh workflow run publish.yml --ref dev -f bump=patch -f "version=${RELEASE_INPUT}")"
+  RUN_URL="$(gh workflow run publish.yml --ref dev -f bump=patch -f "version=${RELEASE_INPUT}" -f "source_sha=${SOURCE_SHA}")"
 fi
 
 if ! [[ "$RUN_URL" =~ ^https://github.com/code-yeongyu/oh-my-openagent/actions/runs/[0-9]+$ ]]; then
@@ -165,74 +143,69 @@ The returned run ID owns this release attempt. Never replace it with a latest-ru
 
 ---
 
-## STEP 4: WAIT FOR WORKFLOW COMPLETION
+## STEP 3: WATCH THE PARENT RUN, THEN THE CHILD PUBLISH RUN
 
-The publish run is a single workflow with sequential stages. Expected timeline (from recent real runs, ~30 min total):
+A release is two runs of `publish.yml`. The dispatched (parent) run prepares and tags the release state, then dispatches a child run from the tag `v<version>` so npm provenance matches the built source. Everything that publishes, verifies, or announces runs in the child.
 
-| Stage (job) | What it does | Typical |
+| Run | Stage (job) | What it does |
 |---|---|---|
-| `test` / `typecheck` / `codex-compatibility` (3 OS) | Re-runs the CI gates on the release source | 4–8 min (Windows is the long pole) |
-| `prepare-release-state` | Stamps versions, opens + auto-merges the `release: vX.Y.Z` PR, waits for that PR's required CI checks | 10–15 min (dominant stage) |
-| `publish-platform` (build + publish, 12 targets) | Builds and publishes both platform package families | 3–4 min |
-| `publish-main` → `release` | Publishes `oh-my-opencode` / `oh-my-openagent` / `lazycodex-ai`, creates the GitHub release, syncs `code-yeongyu/lazycodex` | 4–6 min |
+| parent | `pin-ci` → `gate-reuse` | Runs push CI for the pinned source on its own ref and reuses that green run; no tests run in publish itself |
+| parent | `release-metadata` → `prepare-release-state` | Resolves the version, stamps it, opens + auto-merges the `release: vX.Y.Z` PR (typically the longest parent stage) |
+| parent | `verify-exact-pinned-stamp` → `dispatch-provenance-safe-publish` | Proves the stamp sits on the pin, tags `v<version>`, dispatches the child |
+| child | `tag-prepared-source` → `verify-release-notes` → `publish-platform` | Checks the tag and the CHANGELOG section, builds and publishes both platform package families |
+| child | `publish-main` / `publish-wrapper` → `release` | Publishes the npm packages, creates the GitHub release, syncs `code-yeongyu/lazycodex` |
+| child | `post-publish-verify` / `registry-wait` / `installer-mirror*` → `release-announce` | Reads every package back from npm (up to 90 min when npm is slow), moves the installer channel, announces stable releases |
 
-Poll job-level status every 30 seconds and report stage transitions to the user:
+Watch the parent to its end (no hand-rolled polling loop), then resolve the child by its source pin and watch it too:
+
 ```bash
-gh run view "${RUN_ID}" --json status,conclusion,jobs --jq '{status, conclusion, stage: ([.jobs[] | select(.status=="in_progress") | .name] | join(", "))}'
+gh run watch "${RUN_ID}" --exit-status || { gh run view "${RUN_ID}" --log-failed; exit 1; }
+
+# The child runs on tag v<version>; its commit is the stamp whose first parent is SOURCE_SHA.
+PARENT_CREATED="$(gh run view "${RUN_ID}" --json createdAt --jq '.createdAt')"
+git fetch -q --tags origin
+CHILD_RUN_ID="" NEW_VERSION=""
+while read -r ID TAG SHA; do
+  if [ "$(git rev-parse "${SHA}^1")" = "${SOURCE_SHA}" ]; then
+    if [ -n "$CHILD_RUN_ID" ]; then
+      echo "More than one child publish run stamps ${SOURCE_SHA}; report both and stop." >&2
+      exit 1
+    fi
+    CHILD_RUN_ID="$ID" NEW_VERSION="${TAG#v}"
+  fi
+done < <(gh run list --workflow=publish.yml --event=workflow_dispatch --created ">=${PARENT_CREATED}" \
+  --json databaseId,headBranch,headSha \
+  --jq '.[] | select(.headBranch | test("^v[0-9]")) | "\(.databaseId) \(.headBranch) \(.headSha)"')
+if [ -z "$CHILD_RUN_ID" ] || { [ "$RELEASE_KIND" = version ] && [ "$NEW_VERSION" != "$RELEASE_INPUT" ]; }; then
+  echo "No child publish run for ${SOURCE_SHA} (version '${NEW_VERSION}'); report and stop." >&2
+  exit 1
+fi
+
+gh run watch "${CHILD_RUN_ID}" --exit-status || gh run view "${CHILD_RUN_ID}" --log-failed
 ```
 
-**IMPORTANT: Use polling loop, NOT sleep commands.** Use the waiting time to draft the enhanced release summary (Step 6) — do not sit idle, and do not start any review activity.
-
-If conclusion is `failure`, show error and stop:
-```bash
-gh run view "${RUN_ID}" --log-failed
-```
+Run the child watch in a background session and draft the enhanced release summary (Step 5) meanwhile — do not sit idle, and do not start any review activity. If the parent fails, show its failed log and stop. If the child fails, still read Step 4's job results: they tell whether the release exists and which surface is missing.
 
 ---
 
-## STEP 5: VERIFY RELEASE & PREVIEW AUTO-GENERATED CONTENT
+## STEP 4: READ THE CHILD RUN'S VERIFICATION RESULTS
 
-Two goals: confirm the release exists, then show the user what the workflow already generated.
-
-```bash
-# Pull latest (workflow committed version bump)
-git pull --rebase
-NEW_VERSION=$(node -p "require('./package.json').version")
-
-# Verify release exists on GitHub
-gh release view "v${NEW_VERSION}" --json tagName,url --jq '{tag: .tagName, url: .url}'
-```
-
-**Release notes are written BEFORE the release, not after.**
-
-The release body is extracted from the `CHANGELOG.md` section for this version. Add the user-facing notes as `changes/unreleased/<pr-number>.md` fragments (one per PR, named for the PR) and land them before dispatching `/publish`; release-state preparation
-stamps that heading into `## [<version>] - <UTC date>` and commits it with the release state, so the
-published commit already carries its own notes.
-
-Preview exactly what the release body will be:
+The child run already verified every published surface. Read the results instead of re-checking npm, platform packages, or the GitHub release by hand:
 
 ```bash
-bun run script/generate-changelog.ts > /tmp/contributors.md
-bun run script/print-release-notes.ts "${NEW_VERSION}" /tmp/contributors.md
+gh run view "${CHILD_RUN_ID}" --json jobs \
+  --jq '.jobs[] | select(.name | test("^(release|post-publish-verify|registry-wait)$")) | {name, conclusion}'
 ```
 
-<agent-instruction>
-After running the preview, present the output to the user and say:
+- `release` — the GitHub release `v${NEW_VERSION}` exists with its assets, and the LazyCodex marketplace sync and release ran.
+- `post-publish-verify` — omo-ai readiness and dist-tags, the published-package probes, and the LazyCodex smoke passed.
+- `registry-wait` — every main and platform package of this release is served by npm at its exact version.
 
-> **This is the exact body the release will publish:** the assembled fragments,
-> then contributor thank-yous for non-team contributors, then the install footer.
->
-> Both steps are fail-closed: an absent, empty, or duplicated section aborts the release instead of
-> publishing blank notes, and re-stamping a version that already has a section is refused.
->
-> If `changes/unreleased/` holds no fragments, STOP and write them first — the release cannot proceed.
-
-**APPROVAL GATE (single, binary):** The user's initial publish request with a named bump type IS the only approval this workflow requires. Do NOT wait for a separate acknowledgement here. Present the preview, then IMMEDIATELY proceed to Step 6. The only exception: if the user explicitly said "let me review the changelog before you continue" (or equivalent), stop and wait. Otherwise continue without ending the turn.
-</agent-instruction>
+All three must be `success`. A red `post-publish-verify` or `registry-wait` after a green `release` means the packages are published and the release exists: report the failing job and its `--log-failed` output; do not re-run publishes yourself.
 
 ---
 
-## STEP 6: DRAFT ENHANCED RELEASE SUMMARY
+## STEP 5: DRAFT ENHANCED RELEASE SUMMARY
 
 <decision-gate>
 
@@ -246,7 +219,7 @@ After running the preview, present the output to the user and say:
 
 ### LAST RELEASE BEFORE THE OMO NATIVE CLI PUBLIC RELEASE
 
-When the user identifies this as the final release before the OmO Native CLI public release, the GitHub summary MUST begin with this dedicated heading and the Discord announcement MUST repeat it as a dedicated heading immediately after `@here`:
+When the user identifies this as the final release before the OmO Native CLI public release, the GitHub summary MUST begin with this dedicated heading and any Discord announcement you post by hand MUST repeat it as a dedicated heading immediately after `@here`:
 
 `## LAST RELEASE BEFORE THE OMO NATIVE CLI PUBLIC RELEASE`
 
@@ -292,7 +265,7 @@ Rules are now cached by file modification time. If your project has 50+ rule fil
 
 ### Drafting Process
 
-1. **Analyze** the commit list from Step 5's preview. Identify 2-5 themes that matter to users.
+1. **Analyze** the `changes/unreleased/` fragments at `${SOURCE_SHA}` (`git show "${SOURCE_SHA}:changes/unreleased/"` lists them) while the runs are in flight; they are exactly what the release body will hold. Once `release` succeeds, reconcile with `gh release view "v${NEW_VERSION}" --json body`. Identify 2-5 themes that matter to users.
 2. **Write** the summary to `/tmp/release-summary-v${NEW_VERSION}.md`.
 3. **Present** the draft to the user for review and approval before applying.
 
@@ -309,21 +282,21 @@ cat /tmp/release-summary-v${NEW_VERSION}.md
 Present the draft to the user:
 > "Here's the release summary I drafted. This will appear AT THE TOP of the release notes, above the auto-generated commit changelog and contributor thanks."
 
-**APPROVAL GATE (same single gate):** The initial publish confirmation covers this step too. Present the draft, then IMMEDIATELY proceed to Step 7 (apply) and Step 7.5 (Discord). Do NOT stop to wait for approval unless the user explicitly requested a release-note review hold before the publish started. The Discord announcement (Step 7.5) is mandatory and must not be blocked by a review hold that was never requested.
+**APPROVAL GATE (single, binary):** The user's initial publish request with a release selector IS the only approval this workflow requires. Present the draft, then IMMEDIATELY proceed to Step 6 (apply) and Step 7 (Discord). Do NOT stop to wait for approval unless the user explicitly requested a release-note review hold before the publish started. Step 7 is mandatory and must not be blocked by a review hold that was never requested.
 </agent-instruction>
 
 ---
 
-## STEP 7: APPLY ENHANCED SUMMARY TO RELEASE
+## STEP 6: APPLY ENHANCED SUMMARY TO RELEASE
 
-This step is MANDATORY. The enhanced summary from Step 6 must always be applied.
+This step is MANDATORY. The enhanced summary from Step 5 must always be applied, once the child run's `release` job has succeeded.
 
 <architecture>
 The final release note structure:
 
 ```
 ┌─────────────────────────────────────┐
-│  Enhanced Summary (from Step 6)     │  ← You wrote this
+│  Enhanced Summary (from Step 5)     │  ← You wrote this
 │  - Theme-based, user-impact focused │
 ├─────────────────────────────────────┤
 │  ---  (separator)                   │
@@ -365,12 +338,21 @@ gh release view "v${NEW_VERSION}" --json url --jq '.url'
 
 ---
 
-## STEP 7.5: POST RELEASE NOTES TO DISCORD
+## STEP 7: DISCORD ANNOUNCEMENT
 
-After the release notes are finalized, post them to the Discord channel. This step is mandatory for every publish run.
+**Stable release (`NEW_VERSION` has no `-`):** the child run's `release-announce` job posts it. It runs only for a stable version (empty dist tag) and only after `release`, `post-publish-verify`, `registry-wait` and the installer mirror succeeded. Read its result:
+
+```bash
+gh run view "${CHILD_RUN_ID}" --json jobs \
+  --jq '.jobs[] | select(.name | startswith("release-announce")) | {name, conclusion}'
+```
+
+`success` is the proof; do not post by hand as well. If it was skipped or failed, `release-announce-recovery` names the recovery command (`gh workflow run release-announce.yml -f tag=v${NEW_VERSION} -f dry_run=false`): report it to the user and run it only after confirming no post exists.
+
+**Prerelease (dist-tagged, `NEW_VERSION` contains `-`):** the workflow never announces it. Post by hand:
 
 <hard-gate>
-The workflow is not complete until this step has either:
+A prerelease is not complete until this step has either:
 1. Sent a Discord message successfully and recorded the message ID, or
 2. Failed after `agent-discordbot auth status` plus one send retry, with the release bot-token failure reported to the user.
 
@@ -423,48 +405,24 @@ If the message fails to send, warn the user and continue — do NOT block the pu
 
 ---
 
-## STEP 8: VERIFY NPM PUBLICATION
-
-Poll npm registry until the new version appears:
-```bash
-npm view oh-my-opencode version
-```
-
-Compare with expected version. If not matching after 2 minutes, warn user about npm propagation delay.
-
----
-
-## STEP 8.5: SPOT-CHECK PLATFORM BINARY PACKAGES
-
-Platform packages are built and published by the `publish-platform` jobs INSIDE the same publish run — there is no separate workflow to wait for, and `publish-main` already refuses to publish unless matching platform binaries exist. Spot-check a representative sample:
-
-```bash
-for PKG in oh-my-opencode-darwin-arm64 oh-my-openagent-linux-x64 oh-my-opencode-windows-x64; do
-  npm view "$PKG" version
-done
-```
-
-Each should show `${NEW_VERSION}`. On mismatch, warn the user and point at the `publish-platform` jobs in the run — do not re-run anything yourself.
-
----
-
-## STEP 9: FINAL CONFIRMATION
+## STEP 8: FINAL CONFIRMATION
 
 Report success to user with:
 - New version number
+- Parent and child run URLs
 - GitHub release URL: https://github.com/code-yeongyu/oh-my-opencode/releases/tag/v{version}
 - npm package URL: https://www.npmjs.com/package/oh-my-opencode
-- Platform packages status: spot-checked platform package versions
+- Conclusions of `release`, `post-publish-verify`, `registry-wait` and `release-announce` (or the manual Discord message id for a prerelease)
 
 ---
 
 ## ERROR HANDLING
 
-- **Workflow fails**: Show failed logs, suggest checking Actions tab
-- **Release not found**: Wait and retry, may be propagation delay
-- **npm not updated**: npm can take 1-5 minutes to propagate, inform user
+- **Parent run fails**: Show `gh run view "${RUN_ID}" --log-failed` and stop. The `prepare-release-state` error names the recovery: with a pin, re-dispatch with the same `version` and `source_sha` to reuse a stamp already merged into `dev`; otherwise publish an unused version.
+- **Child run fails**: Show its failed logs and name the failing job. `publish-main` is blocked by design until the `publish-platform` targets pass; a failure after `release` leaves the published packages and the release in place.
+- **`registry-wait` / `post-publish-verify` red**: registry propagation, not a failed publish — report it; never re-publish.
+- **No child run found**: the parent did not reach `dispatch-provenance-safe-publish`; read that job's log.
 - **Permission denied**: User may need to re-authenticate with `gh auth login`
-- **Platform jobs fail**: Show logs from the `publish-platform` jobs in the same run, name the failing target, and stop — `publish-main` is blocked by design until they pass
 
 ## LANGUAGE
 

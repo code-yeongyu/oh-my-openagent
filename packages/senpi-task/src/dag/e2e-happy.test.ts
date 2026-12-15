@@ -16,6 +16,8 @@ import { createDagManager, type DagManager, type DagRunRecordV1, type DagStartRe
 import { createDagScheduler, type DagNodeSendResult, type DagRunReentry, type DagScheduler } from "./scheduler"
 import { createDagFileStore, type DagFileStore } from "./store"
 import type { DagNodeId, DagRunEvent, DagRunId } from "./types"
+import { createDagRunReservations } from "./run-reservations"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 // bunfig preloads test-setup.ts to raise the default timeout, but Bun honours a preload's
 // setDefaultTimeout only for the FIRST test file of a run; every later file silently reverts to
@@ -171,8 +173,8 @@ type E2eFixture = {
 
 function e2eFixture(options: { readonly admit?: AdmitResident; readonly runner?: ManagedRunner } = {}): E2eFixture {
   const project = tempProject()
-  const store = createDagFileStore({ project_dir: project })
-  const taskStore = createTaskRecordStore({ project_dir: project })
+  const store = createDagFileStore(ownedTaskState(project))
+  const taskStore = createTaskRecordStore(ownedTaskState(project))
   const runner = new ScriptedRunner()
   const activeRunner = options.runner ?? runner
   const taskManager = createTaskManager({
@@ -212,6 +214,7 @@ function e2eFixture(options: { readonly admit?: AdmitResident; readonly runner?:
       const runId = started.snapshot.runId
       if (!schedulers.has(runId) && started.snapshot.status === "pending") {
         const scheduler = createDagScheduler({
+          reservations: createDagRunReservations(),
           store,
           taskManager,
           initialRecord: manager.record(runId, parentSessionId),
@@ -258,6 +261,7 @@ function e2eFixture(options: { readonly admit?: AdmitResident; readonly runner?:
     const existing = schedulers.get(runId)
     if (existing !== undefined) return existing
     const fresh = createDagScheduler({
+      reservations: createDagRunReservations(),
       store,
       taskManager,
       initialRecord: manager.record(runId, parentSessionId),
@@ -313,7 +317,9 @@ function expectedSuccessSequence(waves: readonly (readonly string[])[]): readonl
 // Frontier admission interleaves events the barrier used to serialize: a dependent is admitted as
 // soon as ITS dependencies settle, so a staggered run emits several wave.started groupings for one
 // wave index and a later wave's completed can precede an earlier wave's. Waves here are
-// informational groupings over the compiled graph, never execution barriers.
+// informational groupings over the compiled graph, never execution barriers. A child that settles
+// while an admission batch is in flight folds at once and the nodes it unblocks join that batch
+// (#10057), so completions interleave with the batch's attachments.
 function expectedFrontierSequence(): readonly string[] {
   return [
     "dag.run.created",
@@ -329,14 +335,14 @@ function expectedFrontierSequence(): readonly string[] {
     "dag.node.transitioned:design:pending>scheduled",
     "dag.node.transitioned:budget:pending>scheduled",
     "dag.wave.started:1:[design,budget]",
-    "dag.node.task-attached:design",
-    "dag.node.transitioned:design:scheduled>running",
-    "dag.node.task-attached:budget",
-    "dag.node.transitioned:budget:scheduled>running",
     "dag.node.transitioned:research:running>completed",
     "dag.wave.completed:0:[intake,research]",
     "dag.node.transitioned:evidence:pending>scheduled",
     "dag.wave.started:1:[evidence]",
+    "dag.node.task-attached:design",
+    "dag.node.transitioned:design:scheduled>running",
+    "dag.node.task-attached:budget",
+    "dag.node.transitioned:budget:scheduled>running",
     "dag.node.task-attached:evidence",
     "dag.node.transitioned:evidence:scheduled>running",
     "dag.node.transitioned:design:running>completed",

@@ -26,7 +26,7 @@ import { validateHello, validateRequest } from "../../../src/local-api/validate.
 import { compareVersions } from "../../../src/release/version.ts"
 import { dispatch } from "./fake-owner-handlers.ts"
 import { type FakeOwnerMode, TERMINAL_COMMANDS, type Withheld } from "./fake-owner-modes.ts"
-import type { Conn, OwnerState } from "./fake-owner-state.ts"
+import type { Conn, Outcome, OwnerState } from "./fake-owner-state.ts"
 import type { World } from "./world.ts"
 
 // The reference owner the conformance fixtures run against: every request of the vocabulary over a real local
@@ -54,6 +54,8 @@ export type FakeOwnerOptions = {
   readonly terminalCommands?: readonly string[]
   /** Called when the mode keeps an answer back, so a test can await it before moving a fake clock. */
   readonly onWithheld?: (what: Withheld) => void
+  /** Answers a request before the World does; `undefined` leaves it to the World (the X1a proof's fake relay). */
+  readonly intercept?: (state: OwnerState, conn: Conn, request: LocalRequest) => Outcome | undefined
 }
 
 const noopSecure: SecureFile = async () => {}
@@ -87,9 +89,11 @@ export const startFakeOwner = async (options: FakeOwnerOptions): Promise<FakeOwn
     log: [],
     adoptions: 0,
     adoptRequests: [],
+    statusRequests: [],
     attaches: new Map(),
     bindings: new Map(),
     commands: [],
+    admittedPrompts: new Map(),
     uploads: new UploadAssembler(),
     endpoints: new Set(),
     reports: [],
@@ -177,7 +181,7 @@ export const startFakeOwner = async (options: FakeOwnerOptions): Promise<FakeOwn
         state.withheld("response")
         return
       }
-      const outcome = dispatch(state, conn, request)
+      const outcome = options.intercept?.(state, conn, request) ?? dispatch(state, conn, request)
       send(
         "error" in outcome.reply
           ? errorReply(
@@ -226,8 +230,10 @@ export const startFakeOwner = async (options: FakeOwnerOptions): Promise<FakeOwn
 
 // A relayd at or above 0.1.3 (relay-spec ADOPT_ACCOUNT_MIN_SERVICE_VERSION) accepts device.adopt's optional `account`
 // (omo-relay-daemon#730); an older one runs the shipped strict validator, which refuses any unknown field. Every
-// raw device.adopt is recorded as sent, so a test can see exactly which fields went over the wire.
+// raw device.adopt and status.get is recorded as sent, so a test can see exactly which fields went over the wire.
 const acceptAdoptAccount = (state: OwnerState, message: unknown): unknown => {
+  if (typeof message === "object" && message !== null && Reflect.get(message, "type") === "status.get")
+    state.statusRequests.push({ ...message })
   if (typeof message !== "object" || message === null || Reflect.get(message, "type") !== "device.adopt") return message
   state.adoptRequests.push({ ...message })
   if (compareVersions(state.world.service_version, "0.1.3") < 0 || !("account" in message)) return message

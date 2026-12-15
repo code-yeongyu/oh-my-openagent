@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../utils/src/home-directory"
 import { dirname, join, resolve } from "node:path"
 import { loadOmoConfig, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
 import {
@@ -115,7 +115,7 @@ export async function computerUseDoctorReport(input: ComputerUseDoctorInput): Pr
       input.launchEngine,
     ),
   })
-  const home = input.env.HOME ?? homedir()
+  const home = input.env.HOME ?? userHomeDir()
   const launched =
     settings.enginePath !== undefined && "path" in resolved
       ? { path: resolved.path, value: probe(resolved.path) }

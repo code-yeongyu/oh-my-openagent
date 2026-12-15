@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
   ColdWakeUnitError,
@@ -25,7 +28,7 @@ describe("the cold-wake unit names", () => {
 })
 
 describe("the systemd user unit", () => {
-  test("runs the compiled omo's pinned daemon run for the agent dir, always on, never killing the host it started", () => {
+  test("runs the compiled omo's pinned daemon run once per start (oneshot, no rerun loop), never killing the host it started", () => {
     const launch = SessionHostLaunch.from({
       omoBin: "/home/u/.local/bin/omo",
       execPath: "/home/u/.local/bin/omo",
@@ -39,12 +42,11 @@ describe("the systemd user unit", () => {
         "StartLimitIntervalSec=0",
         "",
         "[Service]",
-        "Type=simple",
+        "Type=oneshot",
+        "TimeoutStartSec=300",
         'ExecStart="/home/u/.local/bin/omo" "daemon" "run" "--pinned"',
         'Environment="OMO_CODING_AGENT_DIR=/home/u/.omo/agent"',
         'Environment="PATH=/home/u/.local/bin:/usr/bin"',
-        "Restart=always",
-        "RestartSec=30",
         "KillMode=process",
         "",
         "[Install]",
@@ -70,6 +72,68 @@ describe("the systemd user unit", () => {
     expect(systemdSessionHostUnit(launch)).not.toContain("PATH=")
   })
 
+  // omo#13781: a compiled omo writing the unit for an npm launcher must not pair its own executable with omo.js.
+  test.each([
+    ["node", "/runtime/node"],
+    [undefined, "/runtime/bun"],
+  ] as const)(
+    "runs an npm launcher from a compiled caller under a JS runtime (preferred %s)",
+    (preferredRuntime, expected) => {
+      const launch = SessionHostLaunch.from({
+        omoBin: "/npm/bin/omo.js",
+        execPath: "/bin/omo",
+        agentDir: AGENT_DIR,
+        preferredRuntime,
+        findRuntime: (name) => `/runtime/${name}`,
+      })
+      expect(launch.argv).toEqual([expected, "/npm/bin/omo.js", "daemon", "run", "--pinned"])
+    },
+  )
+
+  test("falls back to node for an npm launcher when a compiled caller finds no bun", () => {
+    const launch = SessionHostLaunch.from({
+      omoBin: "/npm/bin/omo.js",
+      execPath: "/bin/omo",
+      agentDir: AGENT_DIR,
+      findRuntime: (name) => (name === "node" ? "/usr/bin/node" : null),
+    })
+    expect(launch.argv[0]).toBe("/usr/bin/node")
+  })
+
+  // The unit's PATH is a POSIX `:` list and the lookup skips a non-executable `bun`; Windows has neither the delimiter
+  // nor an execute bit, and no systemd unit runs there.
+  test.skipIf(process.platform === "win32")(
+    "finds the JS runtime for an npm launcher on the unit PATH when the caller passes no lookup",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "session-host-unit-"))
+      try {
+        writeFileSync(join(dir, "bun"), "")
+        writeFileSync(join(dir, "node"), "")
+        chmodSync(join(dir, "node"), 0o755)
+        const launch = SessionHostLaunch.from({
+          omoBin: "/npm/bin/omo.js",
+          execPath: "/bin/omo",
+          agentDir: AGENT_DIR,
+          path: `/missing:${dir}`,
+        })
+        expect(launch.argv[0]).toBe(join(dir, "node"))
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test("refuses an npm launcher when a compiled caller finds no JS runtime", () => {
+    expect(() =>
+      SessionHostLaunch.from({
+        omoBin: "/npm/bin/omo.js",
+        execPath: "/bin/omo",
+        agentDir: AGENT_DIR,
+        findRuntime: () => null,
+      }),
+    ).toThrow(ColdWakeUnitError)
+  })
+
   test("escapes quotes, backslashes, % specifiers and $ expansion so a path stays one literal argument", () => {
     const launch = SessionHostLaunch.from({
       omoBin: '/opt/a "b"\\c/%h/$HOME/omo',
@@ -83,7 +147,7 @@ describe("the systemd user unit", () => {
 })
 
 describe("the launchd LaunchAgent", () => {
-  test("runs at load, is kept alive with a throttle, and abandons the detached host to keep running", () => {
+  test("runs at load and on each kickstart, is never kept alive (no rerun loop), and abandons the detached host to keep running", () => {
     const launch = SessionHostLaunch.from({
       omoBin: "/Users/u/.local/bin/omo",
       execPath: "/Users/u/.local/bin/omo",
@@ -112,10 +176,6 @@ describe("the launchd LaunchAgent", () => {
   </dict>
   <key>RunAtLoad</key>
   <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>ThrottleInterval</key>
-  <integer>30</integer>
   <key>AbandonProcessGroup</key>
   <true/>
   <key>ProcessType</key>

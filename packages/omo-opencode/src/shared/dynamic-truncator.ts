@@ -4,19 +4,13 @@ import {
   getContextWindowUsage,
   invalidateContextWindowUsageCache,
   _setContextWindowUsageFetchTimeoutMsForTesting,
-  DEFAULT_CONTEXT_WINDOW_USAGE_FETCH_TIMEOUT_MS,
 } from "./context-window-usage"
 import type { TruncationOptions, TruncationResult } from "./dynamic-truncator-types"
 import { truncateToTokenLimit } from "./token-limit-truncator"
 
 const DEFAULT_TARGET_MAX_TOKENS = 50_000
 
-export {
-  DEFAULT_CONTEXT_WINDOW_USAGE_FETCH_TIMEOUT_MS,
-  getContextWindowUsage,
-  invalidateContextWindowUsageCache,
-  _setContextWindowUsageFetchTimeoutMsForTesting,
-}
+export { getContextWindowUsage, invalidateContextWindowUsageCache, _setContextWindowUsageFetchTimeoutMsForTesting }
 export { truncateToTokenLimit }
 export type { TruncationOptions, TruncationResult }
 

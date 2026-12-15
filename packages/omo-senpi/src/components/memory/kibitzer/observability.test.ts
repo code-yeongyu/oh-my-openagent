@@ -108,7 +108,7 @@ describe("kibitzer observability contract", () => {
       "before_agent_start",
       { type: "before_agent_start" },
       {
-        sessionManager: { getSessionId: () => "prompt-session", getBranch: () => [] },
+        sessionManager: { getSessionId: () => "prompt-session", getBranch: async () => [] },
       },
     )
 

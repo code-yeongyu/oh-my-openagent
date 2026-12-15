@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, posix, resolve, win32 } from "node:path"
 import type { WorktreeRequest } from "../worktree/thread-worktree"
 import { folderFailure } from "../worktree/failures"
@@ -17,7 +17,7 @@ export function placeFolder(plan: CreatePlan, worktree: WorktreeRequest | undefi
   const asked = plan.request.cwd
   let cwd = asked
   if (asked !== undefined && here && !isAbsolute(asked)) {
-    const home = asked === "~" || asked.startsWith("~/") ? homedir() + asked.slice(1) : undefined
+    const home = asked === "~" || asked.startsWith("~/") ? userHomeDir() + asked.slice(1) : undefined
     if (home === undefined && callerCwd === undefined)
       return {
         kind: "done",

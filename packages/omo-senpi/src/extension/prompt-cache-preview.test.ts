@@ -240,6 +240,8 @@ async function runPrefixScenario(options: {
     options.disposeSession ??
     (async (live: Session): Promise<void> => {
       await live.dispose()
+      // The fallback logger's cleanup settles only after dispose(); the HOME goes once it has (#13122).
+      await live.whenToolChildClosed()
     })
   let mcpDisposed: boolean | undefined
   let homeEntries: string[] = []

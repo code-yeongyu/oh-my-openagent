@@ -1,6 +1,9 @@
 import { closeSync, openSync, readSync } from "node:fs"
 
 import { findDiskSessions } from "../address-book"
+import { retirementOf } from "../retired"
+import type { Retirement } from "../retired-failure"
+import { closedAtOf } from "../retirement-here"
 import { parseSessionLines, SESSION_FACTS_WINDOW_BYTES, summarizeSessionEntries } from "../session-facts"
 
 /** `unknown`: a header this classifier cannot read, or a `kind` this build does not know. Never woken. */
@@ -14,6 +17,14 @@ export type WakeTarget =
       readonly session_path: string
       readonly cwd: string
       readonly session_kind: WakeSessionKind
+      /**
+       * When the session was last closed on request (#14273): the newest unload its transcript records as done, in ms on
+       * this device's clock. Absent when the transcript's tail records none (never closed that way, or by an omo that
+       * sent no effect id).
+       */
+      readonly closed_at?: number
+      /** The thread is retired (`retired.ts`): no wake opens it and every row for it is refused `target_retired`. */
+      readonly retired?: Retirement
     }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -55,10 +66,14 @@ export function resolveWakeTarget(sessionsDirectory: string, durableId: string):
   const [only] = found
   if (only === undefined) return { kind: "gone" }
   if (found.length > 1) return { kind: "ambiguous", session_paths: found.map((session) => session.session_path) }
+  const closedAt = closedAtOf(only.session_path)
+  const retired = retirementOf(sessionsDirectory, durableId, closedAt)
   return {
     kind: "found",
     session_path: only.session_path,
     cwd: only.cwd,
     session_kind: sessionKindOf(headerOf(only.session_path)),
+    ...(closedAt === undefined ? {} : { closed_at: closedAt }),
+    ...(retired === undefined ? {} : { retired }),
   }
 }
