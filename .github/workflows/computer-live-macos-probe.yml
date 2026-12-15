@@ -38,6 +38,20 @@ jobs:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --out "$RUNNER_TEMP/hosted-macos-live"
 
+      - name: Probe pid-routed delivery (P2 matrix)
+        if: always()
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/probes/hosted-macos-live.ts --pid-route --out "$RUNNER_TEMP/hosted-macos-live-pid-route"
+
+      - name: Upload pid-route matrix
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-pid-route-${{ matrix.os }}
+          path: ${{ runner.temp }}/hosted-macos-live-pid-route
+          if-no-files-found: error
+
       - name: Upload ledger fragment
         if: always()
         uses: actions/upload-artifact@v7
@@ -62,7 +76,7 @@ jobs:
     name: hosted macos live ledger
     needs: [probe]
     if: always() && github.event_name != 'pull_request'
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

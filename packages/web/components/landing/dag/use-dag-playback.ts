@@ -38,6 +38,7 @@ export interface DagClock {
 export function useDagPlayback(ref: RefObject<HTMLElement | null>, enabled: boolean): DagClock {
   const [visible, setVisible] = useState(false)
   const [shown, setShown] = useState(true)
+  const [focused, setFocused] = useState(false)
   const [clock, setClock] = useState<Omit<DagClock, "playing">>({ clockMs: 0, cycle: 0 })
   const elapsedRef = useRef(0)
 
@@ -59,7 +60,25 @@ export function useDagPlayback(ref: RefObject<HTMLElement | null>, enabled: bool
     return () => document.removeEventListener("visibilitychange", onVisibility)
   }, [])
 
-  const playing = enabled && visible && shown
+  // A replay remounts all nodes. Preserve the current view and keyboard focus while exploring.
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const pause = (): void => setFocused(true)
+    const resume = (event: FocusEvent): void => {
+      if (!(event.relatedTarget instanceof Node && element.contains(event.relatedTarget))) {
+        setFocused(false)
+      }
+    }
+    element.addEventListener("focusin", pause)
+    element.addEventListener("focusout", resume)
+    return () => {
+      element.removeEventListener("focusin", pause)
+      element.removeEventListener("focusout", resume)
+    }
+  }, [ref])
+
+  const playing = enabled && visible && shown && !focused
   useEffect(() => {
     if (!playing) return
     let frame = 0

@@ -32,6 +32,18 @@ on:
         required: false
         type: string
         default: ""
+    # The callers pass only these (#9919). Missing material ad-hoc signs unless vars.MACOS_SIGNING_REQUIRED is true.
+    secrets:
+      CSC_LINK:
+        required: false
+      CSC_KEY_PASSWORD:
+        required: false
+      APPLE_API_KEY:
+        required: false
+      APPLE_API_KEY_ID:
+        required: false
+      APPLE_API_ISSUER:
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -57,21 +69,36 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout (dev push run 49275308210, #16412). npm's fetch timeout stays at its default here: it bounds a whole
+  # request, and an npm publish upload of a platform package must not be cut at 60 s (script/ci-job-timeouts.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
+
   desktop-engine:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
+    # Like the build legs, it must not inherit the npm publisher's OIDC. The darwin engines are built by
+    # desktop-engine-darwin and signed by sign-desktop-engine-darwin (#16569).
+    permissions:
+      contents: read
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     strategy:
       fail-fast: false
       matrix:
-        # The two darwin legs drop out when operator-built darwin artifacts replace them (#13921); the
-        # operator-darwin job then uploads verified desktop-engine-darwin-* artifacts under the same names.
         # Native arm64 Linux runners, so --selftest executes the arm64 build itself; 22.04 keeps the same glibc
         # floor as the x64 engine.
-        include: ${{ fromJSON(format('[{0}{1}]', inputs.operator_darwin_artifacts == '' && '{"host":"darwin-arm64","runner":"macos-15","rust_target":"aarch64-apple-darwin","clang_arch":"arm64","binary":"senpi-desktop-engine"},{"host":"darwin-x64","runner":"macos-15","rust_target":"x86_64-apple-darwin","clang_arch":"x86_64","binary":"senpi-desktop-engine"},' || '', '{"host":"linux-x64","runner":"ubuntu-22.04","rust_target":"x86_64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"linux-arm64","runner":"ubuntu-22.04-arm","rust_target":"aarch64-unknown-linux-gnu","binary":"senpi-desktop-engine"},{"host":"win32-x64","runner":"windows-latest","rust_target":"x86_64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"},{"host":"win32-arm64","runner":"windows-11-arm","rust_target":"aarch64-pc-windows-msvc","binary":"senpi-desktop-engine.exe"}')) }}
+        include:
+          - { host: linux-x64, runner: ubuntu-22.04, rust_target: x86_64-unknown-linux-gnu, binary: senpi-desktop-engine }
+          - { host: linux-arm64, runner: ubuntu-22.04-arm, rust_target: aarch64-unknown-linux-gnu, binary: senpi-desktop-engine }
+          - { host: win32-x64, runner: windows-latest, rust_target: x86_64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
+          - { host: win32-arm64, runner: windows-11-arm, rust_target: aarch64-pc-windows-msvc, binary: senpi-desktop-engine.exe }
     steps:
       - uses: actions/checkout@v7
 
@@ -86,46 +113,7 @@ jobs:
           rustup default "$toolchain"
           rustup target add "${{ matrix.rust_target }}"
 
-      - name: Build and sign Darwin capture helper
-        if: startsWith(matrix.host, 'darwin-')
-        timeout-minutes: 75
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
-          CLANG_ARCH: ${{ matrix.clang_arch }}
-        run: |
-          set -euo pipefail
-          HELPER_DIR="${RUNNER_TEMP}/desktop-capture-helper"
-          HELPER="${HELPER_DIR}/senpi-desktop-capture-helper"
-          mkdir -p "$HELPER_DIR"
-          /usr/bin/clang -arch "$CLANG_ARCH" \
-            -x objective-c -std=c11 -fobjc-arc -O2 -Wall \
-            -mmacosx-version-min=13.0 \
-            -framework AppKit -framework ScreenCaptureKit -framework CoreVideo \
-            crates/senpi-desktop-backend-macos/native/senpi-desktop-capture-helper.m \
-            -o "$HELPER"
-          # The helper carries the engine's identifier (build.rs signs dev builds the same way). The
-          # engine stages it at a fresh temp path on every start, so TCC charges Screen Recording to the
-          # responsible process (the app that launched OmO), not to the helper. It is signed, not
-          # notarized: the engine writes it unquarantined into a private directory at runtime, so
-          # Gatekeeper never assesses it.
-          bash .github/scripts/macos-sign-and-notarize.sh --sign-only \
-            --identifier ai.sisyphuslabs.senpi-desktop-engine "$HELPER"
-          test -s "$HELPER"
-          codesign -dv --verbose=2 "$HELPER" 2>&1 | grep -qx "Identifier=ai.sisyphuslabs.senpi-desktop-engine" \
-            || { echo "::error::the capture helper is not signed with the engine identifier" >&2; exit 1; }
-          echo "SENPI_DESKTOP_CAPTURE_HELPER_SIGNED=$HELPER_DIR" >> "$GITHUB_ENV"
-
       - name: Build desktop engine
-        env:
-          # rustc defaults x86_64-apple-darwin to macOS 10.12, which links the Swift back-deploy
-          # libraries through @rpath with no LC_RPATH: the x64 engine then aborts in dyld at launch.
-          # 11.0 is the arm64 default and keeps both Darwin engines on the OS Swift runtime.
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: cargo build --release -p senpi-desktop-engine --locked --target "${{ matrix.rust_target }}"
 
       - name: Stage desktop engine release asset
@@ -136,14 +124,7 @@ jobs:
             ".omo/desktop-engine-assets"
 
       - name: Smoke native desktop engine
-        if: matrix.host != 'darwin-x64'
         run: "target/${{ matrix.rust_target }}/release/${{ matrix.binary }} --selftest"
-
-      - name: Smoke x64 Darwin desktop engine under Rosetta
-        if: matrix.host == 'darwin-x64'
-        run: |
-          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
-          arch -x86_64 "target/${{ matrix.rust_target }}/release/${{ matrix.binary }}" --selftest
 
       # The memory-core git floor-job helper (omo#10391) ships on Windows only, unsigned like the engine, with a static
       # CRT (design v4.2 section 3). Its own cargo call, so RUSTFLAGS reaches no other package. The selftest proves the
@@ -166,12 +147,11 @@ jobs:
           [[ "$SELFTEST" == "selftest ok "* ]]
 
       # The engine CA importer's fact helper (omo#10762) ships on macOS and Windows; Linux reads its trust store
-      # from files and gets none. The Windows build stays unsigned, like the Windows engine.
+      # from files and gets none. The Windows build stays unsigned, like the Windows engine; desktop-engine-darwin builds
+      # the macOS ones.
       - name: Build engine trust helper
-        if: startsWith(matrix.host, 'darwin-') || startsWith(matrix.host, 'win32-')
+        if: startsWith(matrix.host, 'win32-')
         env:
-          # Same floor as the engine: rustc otherwise defaults x86_64-apple-darwin to macOS 10.12.
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
           HOST: ${{ matrix.host }}
           RUST_TARGET: ${{ matrix.rust_target }}
         run: |
@@ -185,68 +165,6 @@ jobs:
           mkdir -p "$HELPER_DIR"
           cp "target/${RUST_TARGET}/release/omo-engine-trust-helper${EXE}" "$HELPER_DIR/"
           chmod 755 "$HELPER_DIR/omo-engine-trust-helper${EXE}"
-
-      - name: Sign Darwin engine trust helper
-        if: startsWith(matrix.host, 'darwin-')
-        timeout-minutes: 75
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
-          HOST: ${{ matrix.host }}
-        run: |
-          set -euo pipefail
-          HELPER=".omo/desktop-engine-assets/engine-trust-helper-${HOST}/omo-engine-trust-helper"
-          # Signed, not notarized, like the capture helper: the compiled omo extracts it unquarantined into its
-          # runtime directory and spawns it from there, so Gatekeeper never assesses it. The bytes signed here
-          # are the bytes the build job hashes into the runtime manifest.
-          bash .github/scripts/macos-sign-and-notarize.sh --sign-only \
-            --identifier ai.sisyphuslabs.omo-engine-trust-helper "$HELPER"
-          test -s "$HELPER"
-          codesign -dv --verbose=2 "$HELPER" 2>&1 | grep -qx "Identifier=ai.sisyphuslabs.omo-engine-trust-helper" \
-            || { echo "::error::the engine trust helper is not signed with its identifier" >&2; exit 1; }
-
-      # Runs the signed bytes under the hardened runtime and decodes what they print with the production decoder.
-      # The macOS helper takes no input; it reads the runner's own trust store.
-      - name: Smoke signed Darwin engine trust helper
-        if: startsWith(matrix.host, 'darwin-')
-        env:
-          HOST: ${{ matrix.host }}
-        run: |
-          set -euo pipefail
-          HELPER=".omo/desktop-engine-assets/engine-trust-helper-${HOST}/omo-engine-trust-helper"
-          OUTPUT="${RUNNER_TEMP}/engine-trust-helper-output.json"
-          if [ "$HOST" = darwin-x64 ]; then
-            arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
-            arch -x86_64 "$HELPER" < /dev/null > "$OUTPUT"
-          else
-            "$HELPER" < /dev/null > "$OUTPUT"
-          fi
-          bun script/engine-trust-helper-smoke.ts < "$OUTPUT"
-
-      - name: Sign and notarize Darwin desktop engine
-        if: startsWith(matrix.host, 'darwin-')
-        timeout-minutes: 75
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
-          HOST: ${{ matrix.host }}
-        run: |
-          set -euo pipefail
-          ASSET=".omo/desktop-engine-assets/senpi-desktop-engine-${HOST}"
-          bash .github/scripts/macos-sign-and-notarize.sh --identifier ai.sisyphuslabs.senpi-desktop-engine "$ASSET"
-          if [ "$HOST" = darwin-x64 ]; then
-            arch -x86_64 "$ASSET" --selftest
-          else
-            "$ASSET" --selftest
-          fi
 
       - name: Upload desktop engine artifact
         uses: actions/upload-artifact@v7
@@ -267,38 +185,251 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Builds the Rust desktop engine for the declared host.
-            - Stages the shared release asset name and signs Darwin binaries.
-            - Runs --selftest on every leg; the x64 Darwin cross-build runs it under Rosetta.
+            - Stages the shared release asset name (Linux and Windows; the darwin engines come from the darwin chain).
+            - Runs --selftest on every leg.
           JOB_SUMMARY_NEXT: Check the Rust target build or signed asset staging output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # The signed keychain helper (#11262): one universal build, signed with its fixed identifier and
-  # notarized, then gated on its exact designated requirement. Every darwin output takes these bytes:
-  # the darwin build legs (compiled payload and platform packages), publish-main (omo-ai) and the
-  # GitHub release asset the desktop fetches.
-  keychain-helper:
+  # A job's timeout-minutes counts only once it has started, so an instabox-macos job waiting for a VM could hang the
+  # release (#16569: the vendor is short on macOS capacity). This watcher, on the dedicated Linux runner because hosted
+  # Linux queues too, fails the run loudly when one of the darwin chain's three keyless macOS jobs (darwin-helpers,
+  # desktop-engine-darwin, darwin-smoke) has not started within INSTABOX_START_TIMEOUT_MINUTES. A refusal, not a fallback.
+  instabox-start-watch:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
-    runs-on: macos-latest
+    runs-on: instabox-small
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/instabox-start-watch.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Fail the release if an InstaBox macOS job does not start
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect=3
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: InstaBox macOS start watch
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits for this release's three instabox-macos jobs (darwin-helpers, desktop-engine-darwin, darwin-smoke) to get a runner.
+            - Fails and cancels the run when one has not started within 10 minutes of being queued; nothing falls back to hosted macOS.
+          JOB_SUMMARY_NEXT: The error names the jobs that did not start; retry the release once InstaBox macOS capacity is back.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # =============================================================================
+  # Darwin chain (#16569): native compiles on keyless InstaBox macOS, every Developer ID signature and notarization
+  # on a minimal hosted Ubuntu job (rcodesign, proven equivalent by macos-signing-canary.yml), each artifact handed on
+  # by name + sha256. Each signature is made as soon as its input exists:
+  #   darwin-helpers (macOS) -> sign-capture-helpers ---> desktop-engine-darwin (macOS) -> sign-desktop-engine-darwin
+  #                          \-> sign-keychain-helper ---------------------------------------------------------\
+  #   build-darwin (InstaBox Linux, cross-compiled) <------------------------------------------------------------+
+  #     -> sign-darwin (notarizes the three binaries in one submission) -> darwin-smoke (macOS, keyless)
+  # The macOS jobs run one after another, so a release holds at most one InstaBox macOS VM at a time.
+  # =============================================================================
+  darwin-helpers:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    # Keyless: compiles the two Darwin helpers that later builds embed, and nothing else. workflow_call/dispatch only.
+    runs-on: instabox-macos
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
 
-      - name: Build universal keychain helper
+      # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
+      # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
+      - name: Build Darwin capture helpers
         run: |
           set -euo pipefail
-          HELPER_DIR="${RUNNER_TEMP}/omo-keychain"
-          mkdir -p "$HELPER_DIR"
-          bun packages/omo-native/keychain-helper/build.ts --out "$HELPER_DIR/omo-keychain"
-          echo "KEYCHAIN_HELPER=$HELPER_DIR/omo-keychain" >> "$GITHUB_ENV"
+          for pair in darwin-arm64:arm64 darwin-x64:x86_64; do
+            host="${pair%%:*}"; arch="${pair##*:}"
+            mkdir -p ".omo/darwin-helpers/capture-helper-${host}"
+            /usr/bin/clang -arch "$arch" \
+              -x objective-c -std=c11 -fobjc-arc -O2 -Wall \
+              -mmacosx-version-min=13.0 \
+              -framework AppKit -framework ScreenCaptureKit -framework CoreVideo \
+              crates/senpi-desktop-backend-macos/native/senpi-desktop-capture-helper.m \
+              -o ".omo/darwin-helpers/capture-helper-${host}/senpi-desktop-capture-helper"
+          done
+
+      # The keychain helper (#11262): one universal build. Every darwin output takes the signed bytes: the darwin build
+      # legs (compiled payload and platform packages), publish-main (omo-ai) and the GitHub release asset.
+      - name: Build universal keychain helper
+        run: bun packages/omo-native/keychain-helper/build.ts --out .omo/darwin-helpers/omo-keychain
+
+      - name: Pack unsigned helpers
+        id: pack
+        run: |
+          set -euo pipefail
+          tar -cf darwin-helpers-unsigned.tar -C .omo/darwin-helpers .
+          echo "sha256=$(shasum -a 256 darwin-helpers-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned helpers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: darwin-helpers-unsigned
+          path: darwin-helpers-unsigned.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin helpers (unsigned)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Compiles the ScreenCaptureKit capture helper for arm64 and x86_64 and the universal keychain helper.
+            - Uploads them unsigned with the tarball's sha256 as a job output; no signing material is present here.
+          JOB_SUMMARY_NEXT: Check the clang or keychain helper build output.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  sign-capture-helpers:
+    needs: darwin-helpers
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    # Signing material, so hosted and minimal: download, check digest, sign, verify, upload.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - &sign-checkout
+        name: Check out the signing scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/darwin-signature-verify.ts
+            .github/scripts/install-rcodesign.sh
+            .github/scripts/omo-bun-executable.entitlements
+            .github/scripts/rcodesign-sign-and-notarize.sh
+            .github/scripts/write-job-summary.sh
+            .github/workflows/operator-darwin-anchors.ts
+            .github/workflows/operator-darwin-cms.ts
+            .github/workflows/operator-darwin-macho.ts
+            .github/workflows/operator-darwin-services.ts
+            .github/workflows/operator-darwin-verify.ts
+          sparse-checkout-cone-mode: false
+
+      - &sign-bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - &sign-rcodesign
+        name: Install rcodesign
+        run: bash .github/scripts/install-rcodesign.sh
+
+      - &sign-download-helpers
+        name: Download unsigned helpers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: darwin-helpers-unsigned
+          path: .omo/unsigned
+
+      - &sign-check-helpers
+        name: Refuse helpers that differ from what darwin-helpers built
+        env:
+          EXPECTED: ${{ needs.darwin-helpers.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "${EXPECTED}  .omo/unsigned/darwin-helpers-unsigned.tar" | sha256sum -c -
+          mkdir -p .omo/helpers
+          tar -xpf .omo/unsigned/darwin-helpers-unsigned.tar -C .omo/helpers
+
+      # The capture helper carries the engine's identifier (build.rs signs dev builds the same way). It is signed, not
+      # notarized: the engine writes it unquarantined into a private directory at runtime, so Gatekeeper never assesses it.
+      - name: Sign capture helpers
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/rcodesign-sign-and-notarize.sh --sign-only \
+            --identifier ai.sisyphuslabs.senpi-desktop-engine \
+            .omo/helpers/capture-helper-darwin-arm64/senpi-desktop-capture-helper \
+            .omo/helpers/capture-helper-darwin-x64/senpi-desktop-capture-helper
+
+      - name: Verify capture helper signatures
+        if: vars.MACOS_SIGNING_REQUIRED == 'true'
+        run: |
+          bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" \
+            --identifier ai.sisyphuslabs.senpi-desktop-engine .omo/helpers/capture-helper-darwin-*/senpi-desktop-capture-helper
+
+      - name: Pack signed capture helpers
+        id: pack
+        run: |
+          set -euo pipefail
+          tar -cf darwin-capture-helpers.tar -C .omo/helpers capture-helper-darwin-arm64 capture-helper-darwin-x64
+          echo "sha256=$(sha256sum darwin-capture-helpers.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed capture helpers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: darwin-capture-helpers
+          path: darwin-capture-helpers.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin signing (${{ github.job }})
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses any input whose sha256 differs from the producing job's output.
+            - Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.
+            - Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.
+          JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  sign-keychain-helper:
+    needs: darwin-helpers
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *sign-checkout
+      - *sign-bun
+      - *sign-rcodesign
+      - *sign-download-helpers
+      - *sign-check-helpers
 
       - name: Sign and notarize keychain helper
-        timeout-minutes: 75
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -307,24 +438,26 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           # Forced: an ad-hoc helper would fail every install's requirement check.
           MACOS_SIGNING_REQUIRED: "true"
-        run: |
-          set -euo pipefail
-          bash .github/scripts/macos-sign-and-notarize.sh --identifier com.mengmota.omo-keychain-helper "$KEYCHAIN_HELPER"
+        run: bash .github/scripts/rcodesign-sign-and-notarize.sh --identifier com.mengmota.omo-keychain-helper .omo/helpers/omo-keychain
 
+      # The exact designated requirement, both architectures and no entitlements: the helper contract
+      # (script/keychain-helper-release.ts), plus Apple's notarization ticket for each slice.
       - name: Verify keychain helper signature
-        run: bun script/keychain-helper-release.ts verify "$KEYCHAIN_HELPER"
+        run: |
+          bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" --notarized --keychain-helper \
+            --identifier com.mengmota.omo-keychain-helper .omo/helpers/omo-keychain
 
       - name: Package keychain helper artifacts
         run: |
           set -euo pipefail
-          chmod 0755 "$KEYCHAIN_HELPER"
+          chmod 0755 .omo/helpers/omo-keychain
           mkdir -p .omo/keychain-helper .omo/release-binaries
           # The tarball keeps the mode across jobs; upload-artifact alone would drop u+x.
-          tar -czf .omo/keychain-helper/omo-keychain.tar.gz -C "$(dirname "$KEYCHAIN_HELPER")" omo-keychain
-          cp "$KEYCHAIN_HELPER" .omo/release-binaries/omo-keychain-darwin-universal
+          tar -czf .omo/keychain-helper/omo-keychain.tar.gz -C .omo/helpers omo-keychain
+          cp .omo/helpers/omo-keychain .omo/release-binaries/omo-keychain-darwin-universal
 
       - name: Upload keychain helper artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: keychain-helper
           path: .omo/keychain-helper/omo-keychain.tar.gz
@@ -332,7 +465,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload keychain helper release asset artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binary-omo-keychain
           path: .omo/release-binaries/omo-keychain-darwin-universal
@@ -341,15 +474,230 @@ jobs:
 
       - name: Write job summary
         if: always()
-        shell: bash
         env:
-          JOB_SUMMARY_TITLE: Keychain helper release build
+          JOB_SUMMARY_TITLE: Darwin signing (${{ github.job }})
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Builds the universal (arm64 + x86_64) omo-keychain helper from the release commit.
-            - Signs it as com.mengmota.omo-keychain-helper with the hardened runtime and notarizes it.
-            - Fails unless its designated requirement, team, architectures and mode match the helper contract.
-          JOB_SUMMARY_NEXT: Check the clang build, the signing/notarization log, or the requirement mismatch printed by the verify step.
+            - Refuses any input whose sha256 differs from the producing job's output.
+            - Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.
+            - Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.
+          JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  desktop-engine-darwin:
+    needs: sign-capture-helpers
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    # Keyless: builds both Darwin engines (arm64 natively, x86_64 cross-compiled and run under Rosetta) and both engine
+    # trust helpers on one InstaBox macOS VM, embedding the signed capture helper.
+    runs-on: instabox-macos
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install pinned Rust toolchain and targets
+        run: |
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Download signed capture helpers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: darwin-capture-helpers
+          path: .omo/signed
+
+      - name: Refuse capture helpers that differ from what sign-capture-helpers signed
+        env:
+          EXPECTED: ${{ needs.sign-capture-helpers.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "${EXPECTED}  .omo/signed/darwin-capture-helpers.tar" | shasum -a 256 -c -
+          mkdir -p "${RUNNER_TEMP}/capture-helpers"
+          tar -xpf .omo/signed/darwin-capture-helpers.tar -C "${RUNNER_TEMP}/capture-helpers"
+
+      - name: Build Darwin desktop engines and engine trust helpers
+        env:
+          # rustc defaults x86_64-apple-darwin to macOS 10.12, which links the Swift back-deploy libraries through @rpath
+          # with no LC_RPATH: the x64 engine then aborts in dyld at launch. 11.0 keeps both on the OS Swift runtime.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          set -euo pipefail
+          for pair in darwin-arm64:aarch64-apple-darwin darwin-x64:x86_64-apple-darwin; do
+            host="${pair%%:*}"; target="${pair##*:}"
+            SENPI_DESKTOP_CAPTURE_HELPER_SIGNED="${RUNNER_TEMP}/capture-helpers/capture-helper-${host}" \
+              cargo build --release -p senpi-desktop-engine --locked --target "$target"
+            bun script/desktop-engine-release.ts stage "$host" "target/${target}/release/senpi-desktop-engine" \
+              ".omo/desktop-engine-assets"
+            cargo build --release -p omo-engine-trust-helper --locked --target "$target"
+            # A host-named directory: publish.yml merges every desktop-engine artifact into one directory and uploads
+            # only its top-level omo-* and senpi-desktop-engine-* files as release assets.
+            mkdir -p ".omo/desktop-engine-assets/engine-trust-helper-${host}"
+            install -m 0755 "target/${target}/release/omo-engine-trust-helper" \
+              ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"
+          done
+
+      # The unsigned bytes run here; darwin-smoke runs the signed engines again after sign-desktop-engine-darwin.
+      - name: Smoke the engines and engine trust helpers
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 --selftest
+          arch -x86_64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 --selftest
+          # The trust helper is smoked under the hardened runtime, as it will run once signed: an ad-hoc runtime
+          # signature on a copy (keyless), decoded with the production decoder.
+          for host in darwin-arm64 darwin-x64; do
+            copy="${RUNNER_TEMP}/trust-helper-${host}"
+            cp ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper" "$copy"
+            codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper "$copy"
+            if [ "$host" = darwin-x64 ]; then
+              arch -x86_64 "$copy" < /dev/null > "${RUNNER_TEMP}/trust-helper-${host}.json"
+            else
+              "$copy" < /dev/null > "${RUNNER_TEMP}/trust-helper-${host}.json"
+            fi
+            bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"
+          done
+
+      - name: Pack unsigned engines
+        id: pack
+        run: |
+          set -euo pipefail
+          tar -cf desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets \
+            senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64 \
+            engine-trust-helper-darwin-arm64 engine-trust-helper-darwin-x64
+          echo "sha256=$(shasum -a 256 desktop-engine-darwin-unsigned.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned engines
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-desktop-engine-darwin
+          path: desktop-engine-darwin-unsigned.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin desktop engines (unsigned)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Builds senpi-desktop-engine and omo-engine-trust-helper for darwin-arm64 and darwin-x64, embedding the signed capture helper.
+            - Runs --selftest on both engines (x64 under Rosetta) and the trust helper under an ad-hoc hardened runtime.
+            - Uploads them unsigned with the tarball's sha256; no signing material is present here.
+          JOB_SUMMARY_NEXT: Check the cargo build, the capture helper digest, or the selftest output.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  sign-desktop-engine-darwin:
+    needs: desktop-engine-darwin
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.operator_darwin_artifacts == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *sign-checkout
+      - *sign-bun
+      - *sign-rcodesign
+
+      - name: Download unsigned engines
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-desktop-engine-darwin
+          path: .omo/unsigned
+
+      - name: Refuse engines that differ from what desktop-engine-darwin built
+        env:
+          EXPECTED: ${{ needs.desktop-engine-darwin.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "${EXPECTED}  .omo/unsigned/desktop-engine-darwin-unsigned.tar" | sha256sum -c -
+          mkdir -p .omo/desktop-engine-assets
+          tar -xpf .omo/unsigned/desktop-engine-darwin-unsigned.tar -C .omo/desktop-engine-assets
+
+      # The trust helper is signed, not notarized, like the capture helper: the compiled omo extracts it unquarantined
+      # into its runtime directory. The engines are notarized together, in one submission.
+      - name: Sign engine trust helpers and sign and notarize engines
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+        run: |
+          set -euo pipefail
+          cd .omo/desktop-engine-assets
+          bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" --sign-only \
+            --identifier ai.sisyphuslabs.omo-engine-trust-helper \
+            engine-trust-helper-darwin-arm64/omo-engine-trust-helper engine-trust-helper-darwin-x64/omo-engine-trust-helper
+          bash "$GITHUB_WORKSPACE/.github/scripts/rcodesign-sign-and-notarize.sh" \
+            --identifier ai.sisyphuslabs.senpi-desktop-engine \
+            senpi-desktop-engine-darwin-arm64 senpi-desktop-engine-darwin-x64
+
+      - name: Verify engine signatures and notarization
+        if: vars.MACOS_SIGNING_REQUIRED == 'true'
+        run: |
+          set -euo pipefail
+          cd .omo/desktop-engine-assets
+          verify=(bun "$GITHUB_WORKSPACE/.github/scripts/darwin-signature-verify.ts" --summary "$GITHUB_STEP_SUMMARY")
+          "${verify[@]}" --identifier ai.sisyphuslabs.omo-engine-trust-helper engine-trust-helper-darwin-*/omo-engine-trust-helper
+          "${verify[@]}" --notarized --identifier ai.sisyphuslabs.senpi-desktop-engine senpi-desktop-engine-darwin-*
+
+      # Same artifact names and layout as the other desktop-engine legs and operator-darwin, so the build legs and
+      # publish.yml consume them unchanged.
+      - name: Stage per-host artifacts
+        run: |
+          set -euo pipefail
+          for host in darwin-arm64 darwin-x64; do
+            mkdir -p ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}"
+            install -m 0755 ".omo/desktop-engine-assets/senpi-desktop-engine-${host}" ".omo/out/desktop-engine-${host}/"
+            install -m 0755 ".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper" \
+              ".omo/out/desktop-engine-${host}/engine-trust-helper-${host}/omo-engine-trust-helper"
+          done
+          (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper)
+
+      - name: Upload desktop-engine-darwin-arm64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-engine-darwin-arm64
+          path: .omo/out/desktop-engine-darwin-arm64/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload desktop-engine-darwin-x64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-engine-darwin-x64
+          path: .omo/out/desktop-engine-darwin-x64/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin signing (${{ github.job }})
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses any input whose sha256 differs from the producing job's output.
+            - Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.
+            - Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.
+          JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Operator-built darwin artifacts (#13921) replace the hosted macOS legs: desktop-engine darwin-arm64/x64,
@@ -582,34 +930,35 @@ jobs:
   # =============================================================================
   # Job 1: Build binaries for all platforms
   # - Windows builds on windows-latest (avoid bun cross-compile segfault)
-  # - All other platforms build on ubuntu-latest
   # - Uploads compressed artifacts for the publish job
   # =============================================================================
   build:
-    needs: [desktop-engine, keychain-helper, operator-darwin]
-    # With operator-built darwin artifacts the hosted keychain-helper is skipped and operator-darwin must pass;
-    # otherwise operator-darwin is skipped and both hosted jobs must pass, as before.
+    needs: [desktop-engine]
     if: >-
       always() && !cancelled() &&
       github.repository == 'code-yeongyu/oh-my-openagent' &&
-      needs.desktop-engine.result == 'success' &&
-      ((inputs.operator_darwin_artifacts == '' && needs.keychain-helper.result == 'success') ||
-       (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
-    # Linux legs (and operator-built darwin legs, which only package the npm launcher and need no macOS) run on
-    # InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's ubuntu-24.04 image,
-    # deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared hosted pool.
-    # Only the publish workflows may use InstaBox, and this one never runs for a pull request
-    # (script/ci-platform-runner-allocation.test.ts). The npm publish below stays on GitHub's runners (OIDC).
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == '' && 'macos-latest' || 'instabox-large' }}
+      needs.desktop-engine.result == 'success'
+    # Linux legs run on InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's
+    # ubuntu-24.04 image, deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared
+    # hosted pool. Windows x64 stays hosted: InstaBox has no Windows runner. No build leg holds a signing key (#16569); the
+    # darwin legs are build-darwin below, which reuses these steps.
+    # The hosted npm publisher needs OIDC for provenance. Build legs must not inherit that permission.
+    permissions:
+      contents: read
+    # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
+    # npm pack) and has no runner that can exec it, so it builds on InstaBox too: it was the hosted tail of the run
+    # (8.2 min queue in dry run 49262690442, #16412). The x64 Windows legs exec their binary, so they stay hosted.
+    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || 'instabox-large' }}
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
     strategy:
       fail-fast: false
-      max-parallel: 11
+      max-parallel: 9
       matrix:
-        platform: [darwin-arm64, darwin-x64, darwin-x64-baseline, linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
-    steps:
+        platform: [linux-x64, linux-x64-baseline, linux-arm64, linux-x64-musl, linux-x64-musl-baseline, linux-arm64-musl, windows-x64, windows-x64-baseline, windows-arm64]
+    steps: &build-steps
       - uses: actions/checkout@v7
 
       - name: Set up Python for packaged eval
@@ -872,26 +1221,6 @@ jobs:
           ls -lh .omo/release-binaries/
         timeout-minutes: 45
 
-      - name: Sign and notarize Darwin release binary
-        if: steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')
-        timeout-minutes: 75
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
-          BINARY: omo-${{ matrix.platform }}
-        run: |
-          set -euo pipefail
-          bash .github/scripts/macos-sign-and-notarize.sh \
-            --identifier ai.sisyphuslabs.omo \
-            --entitlements .github/scripts/omo-bun-executable.entitlements \
-            ".omo/release-binaries/${BINARY}"
-          # Signing rewrites the bytes the build step digested.
-          (cd .omo/release-binaries && shasum -a 256 "$BINARY" > SHA256SUMS)
-
       - name: Smoke test release binary
         if: steps.release-assets.outputs.binary_exists != 'true'
         env:
@@ -950,14 +1279,6 @@ jobs:
             fi
           }
 
-          assert_keychain_helper_provisioned() {
-            local helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"
-            if [ ! -x "$helper" ]; then
-              echo "first-run provisioning did not materialize an executable ${helper}"
-              return 1
-            fi
-            bun script/keychain-helper-release.ts verify "$helper"
-          }
 
           pty_smoke() {
             # Round-trip the binary through a real pty on the pty-smoked legs.
@@ -987,10 +1308,10 @@ jobs:
           verify_checksum_and_size_only() {
             # No arm64 Windows runner exists: verify digest and size budget
             # without executing the binary.
-            if [[ "$TARGET" == darwin-* ]]; then
-              ( cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS )
-            else
+            if command -v sha256sum >/dev/null; then
               ( cd .omo/release-binaries && sha256sum -c SHA256SUMS )
+            else
+              ( cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS )
             fi
             # Same 260 MiB budget as MAX_BINARY_BYTES in script/build-omo-binary.ts: it bounds the
             # download every install and update makes. Print the headroom; warn under 5 MiB.
@@ -1009,16 +1330,10 @@ jobs:
           }
 
           case "$TARGET" in
-            darwin-arm64)
-              # arm64 macOS runner: native exec.
-              isolate
-              assert_version_line
-              assert_first_run_provisioned
-              assert_keychain_helper_provisioned
-              pty_smoke
-              ;;
-            darwin-x64|darwin-x64-baseline)
-              # Cross-compiled Darwin legs are digest/manifest checked, not native eval legs.
+            darwin-*)
+              # Cross-compiled on Linux and still unsigned: digest and size budget here. darwin-smoke execs the signed
+              # darwin-arm64 binary natively (version, first run, keychain helper requirement, pty, eval) after
+              # sign-darwin, and Gatekeeper-checks every darwin binary.
               verify_checksum_and_size_only
               ;;
             linux-x64|linux-x64-baseline)
@@ -1063,13 +1378,6 @@ jobs:
           esac
         timeout-minutes: 20
 
-      - name: Smoke eval registration in fresh binary
-        if: steps.release-assets.outputs.binary_exists != 'true' && matrix.platform == 'darwin-arm64'
-        run: |
-          bun script/qa/omo-native-eval-smoke.mjs \
-            --binary .omo/release-binaries/omo-darwin-arm64
-        timeout-minutes: 5
-
       # The npm payload is uploaded only after this leg's release-binary smokes passed:
       # a failed smoke leaves this platform with no payload, so only its publish stops.
       - name: Compress binary
@@ -1080,8 +1388,13 @@ jobs:
           cd "$PACKAGE_DIR"
           
           if [[ "$PLATFORM" == windows-* ]]; then
-            # Windows: use 7z (pre-installed on windows-latest)
-            7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json
+            # Windows: a zip. 7z is pre-installed on windows-latest and on the Ubuntu 24.04 image InstaBox mirrors; zip is
+            # the fallback on a Linux builder without it (windows-arm64 builds on InstaBox).
+            if command -v 7z >/dev/null; then
+              7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json
+            else
+              zip -r ../../binary-${PLATFORM}.zip bin/ package.json
+            fi
           else
             # Unix: use tar.gz
             tar -czvf ../../binary-${PLATFORM}.tar.gz bin/ package.json
@@ -1102,11 +1415,20 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # Darwin binaries leave unsigned, under a name publish.yml's release-binary-* download never matches; sign-darwin
+      # uploads the signed bytes as release-binary-darwin-*. The digest is the job output sign-darwin checks them against.
+      - name: Record unsigned darwin binary digest
+        id: unsigned-digest
+        if: steps.release-assets.outputs.binary_exists != 'true' && startsWith(matrix.platform, 'darwin-')
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: echo "${PLATFORM}=$(sha256sum ".omo/release-binaries/omo-${PLATFORM}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: Upload release binary artifact
         if: steps.release-assets.outputs.binary_exists != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: release-binary-${{ matrix.platform }}
+          name: ${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}release-binary-${{ matrix.platform }}
           path: .omo/release-binaries/omo-*
           retention-days: 1
           if-no-files-found: error
@@ -1124,13 +1446,314 @@ jobs:
           JOB_SUMMARY_NEXT: Check validation output first, then the build launcher or artifact upload step for this platform.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # The darwin legs of the build above, with the same steps (YAML anchor), as their own job so they start as soon as
+  # their signed engines and keychain helper exist and sign-darwin starts as soon as they finish, never waiting for
+  # the hosted Windows legs. Bun cross-compiles them on InstaBox Linux, as it does linux-arm64.
+  build-darwin:
+    needs: [sign-desktop-engine-darwin, sign-keychain-helper, operator-darwin]
+    # With operator-built darwin artifacts (#13921) the signing chain is skipped and operator-darwin must pass.
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      ((inputs.operator_darwin_artifacts == '' && needs.sign-desktop-engine-darwin.result == 'success' &&
+        needs.sign-keychain-helper.result == 'success') ||
+       (inputs.operator_darwin_artifacts != '' && needs.operator-darwin.result == 'success'))
+    permissions:
+      contents: read
+    runs-on: instabox-large
+    timeout-minutes: 90
+    # One output per leg (distinct keys, so matrix legs do not overwrite each other): the sha256 of the unsigned
+    # release binary that sign-darwin must receive. Empty when the leg built none (the asset already exists).
+    outputs:
+      darwin-arm64: ${{ steps.unsigned-digest.outputs.darwin-arm64 }}
+      darwin-x64: ${{ steps.unsigned-digest.outputs.darwin-x64 }}
+      darwin-x64-baseline: ${{ steps.unsigned-digest.outputs.darwin-x64-baseline }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [darwin-arm64, darwin-x64, darwin-x64-baseline]
+    steps: *build-steps
+
+  sign-darwin:
+    needs: build-darwin
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.operator_darwin_artifacts == '' &&
+      needs.build-darwin.result == 'success'
+    # Signing material, so hosted and minimal: download, check digests, sign, notarize once, verify, upload.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      sha256sums: ${{ steps.digest.outputs.sha256sums }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - *sign-checkout
+      - *sign-bun
+      - *sign-rcodesign
+
+      - name: Download unsigned darwin release binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: unsigned-release-binary-darwin-*
+          path: .omo/release-binaries
+          merge-multiple: true
+
+      - name: Refuse binaries that differ from what build-darwin built
+        id: inputs
+        env:
+          DARWIN_ARM64: ${{ needs.build-darwin.outputs.darwin-arm64 }}
+          DARWIN_X64: ${{ needs.build-darwin.outputs.darwin-x64 }}
+          DARWIN_X64_BASELINE: ${{ needs.build-darwin.outputs.darwin-x64-baseline }}
+        run: |
+          set -euo pipefail
+          files=()
+          for pair in "darwin-arm64:${DARWIN_ARM64}" "darwin-x64:${DARWIN_X64}" "darwin-x64-baseline:${DARWIN_X64_BASELINE}"; do
+            platform="${pair%%:*}"; expected="${pair#*:}"
+            file=".omo/release-binaries/omo-${platform}"
+            if [ -z "$expected" ]; then
+              # The leg built nothing because the release already carries this asset; an unexpected file is refused.
+              [ ! -e "$file" ] || { echo "::error::omo-${platform} arrived without a digest from build-darwin" >&2; exit 1; }
+              echo "omo-${platform}: already on the release, nothing to sign"
+              continue
+            fi
+            echo "${expected}  ${file}" | sha256sum -c -
+            files+=("$file")
+          done
+          echo "files=${files[*]}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign and notarize darwin release binaries
+        if: steps.inputs.outputs.files != ''
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+          FILES: ${{ steps.inputs.outputs.files }}
+        run: |
+          set -euo pipefail
+          read -r -a files <<<"$FILES"
+          # All darwin binaries in one notarization submission.
+          bash .github/scripts/rcodesign-sign-and-notarize.sh \
+            --identifier ai.sisyphuslabs.omo \
+            --entitlements .github/scripts/omo-bun-executable.entitlements \
+            "${files[@]}"
+
+      - name: Verify darwin release binary signatures and notarization
+        if: steps.inputs.outputs.files != '' && vars.MACOS_SIGNING_REQUIRED == 'true'
+        env:
+          FILES: ${{ steps.inputs.outputs.files }}
+        run: |
+          set -euo pipefail
+          read -r -a files <<<"$FILES"
+          bun .github/scripts/darwin-signature-verify.ts --summary "$GITHUB_STEP_SUMMARY" --notarized \
+            --identifier ai.sisyphuslabs.omo "${files[@]}"
+
+      - name: Record signed digests
+        id: digest
+        if: steps.inputs.outputs.files != ''
+        run: |
+          set -euo pipefail
+          (cd .omo/release-binaries && sha256sum omo-darwin-* > SHA256SUMS)
+          cat .omo/release-binaries/SHA256SUMS
+          {
+            echo "sha256sums<<EOF"
+            cat .omo/release-binaries/SHA256SUMS
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload release-binary-darwin-arm64
+        if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-binary-darwin-arm64
+          path: .omo/release-binaries/omo-darwin-arm64
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload release-binary-darwin-x64
+        if: hashFiles('.omo/release-binaries/omo-darwin-x64') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-binary-darwin-x64
+          path: .omo/release-binaries/omo-darwin-x64
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload release-binary-darwin-x64-baseline
+        if: hashFiles('.omo/release-binaries/omo-darwin-x64-baseline') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-binary-darwin-x64-baseline
+          path: .omo/release-binaries/omo-darwin-x64-baseline
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin signing (${{ github.job }})
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses any input whose sha256 differs from the producing job's output.
+            - Signs with rcodesign and the Developer ID certificate on Linux; notarizes where Gatekeeper assesses the file.
+            - Verifies every slice's signer chain, team, identifier, hardened runtime (and notarization ticket) before upload.
+          JOB_SUMMARY_NEXT: Check the digest step first, then the rcodesign signing/notary log, then the Linux verify step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Keyless macOS check of what sign-darwin and sign-desktop-engine-darwin produced, before anything is published:
+  # codesign --verify --strict and Gatekeeper (source=Notarized Developer ID) on every signed darwin binary and engine,
+  # the native darwin-arm64 release-binary smoke the build leg cannot run on Linux, and the signed engines' selftests.
+  darwin-smoke:
+    needs: [sign-darwin, sign-desktop-engine-darwin]
+    if: >-
+      always() && !cancelled() &&
+      github.repository == 'code-yeongyu/oh-my-openagent' &&
+      inputs.operator_darwin_artifacts == '' &&
+      needs.sign-darwin.result == 'success' && needs.sign-desktop-engine-darwin.result == 'success'
+    runs-on: instabox-macos
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Set up Python for packaged eval
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Download signed darwin release binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-binary-darwin-*
+          path: .omo/release-binaries
+          merge-multiple: true
+
+      - name: Download signed darwin engines
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: desktop-engine-darwin-*
+          path: .omo/desktop-engine-assets
+          merge-multiple: true
+
+      - name: Refuse binaries that differ from what sign-darwin signed
+        env:
+          EXPECTED: ${{ needs.sign-darwin.outputs.sha256sums }}
+        run: |
+          set -euo pipefail
+          if [ -n "$EXPECTED" ]; then
+            printf '%s\n' "$EXPECTED" > .omo/release-binaries/SHA256SUMS
+            (cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS)
+          fi
+          # upload-artifact drops the mode bits.
+          chmod +x .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-* \
+            .omo/desktop-engine-assets/engine-trust-helper-*/omo-engine-trust-helper 2>/dev/null || true
+
+      - name: Check signatures and Gatekeeper
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for file in .omo/release-binaries/omo-darwin-* .omo/desktop-engine-assets/senpi-desktop-engine-*; do
+            codesign --verify --strict --verbose=2 "$file"
+            codesign -dv --verbose=2 "$file" 2>&1 | grep -E '^(Identifier|TeamIdentifier|Timestamp|Runtime Version)='
+            if [ "${MACOS_SIGNING_REQUIRED:-}" = true ]; then
+              assessment="$(spctl --assess -vvv --type open --context context:primary-signature "$file" 2>&1 || true)"
+              echo "$assessment"
+              grep -q "source=Notarized Developer ID" <<<"$assessment" \
+                || { echo "::error::Gatekeeper does not accept ${file} as notarized Developer ID" >&2; exit 1; }
+            fi
+          done
+        env:
+          MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}
+
+      # The signed engines' selftests, and the signed engine trust helpers under their Developer ID hardened runtime,
+      # decoded by the production decoder (natively on arm64, under Rosetta on x64).
+      - name: Smoke the signed engines and engine trust helpers
+        run: |
+          set -euo pipefail
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
+          .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 --selftest
+          arch -x86_64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 --selftest
+          for host in darwin-arm64 darwin-x64; do
+            helper=".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"
+            if [ "$host" = darwin-x64 ]; then
+              arch -x86_64 "$helper" < /dev/null > "${RUNNER_TEMP}/trust-helper-${host}.json"
+            else
+              "$helper" < /dev/null > "${RUNNER_TEMP}/trust-helper-${host}.json"
+            fi
+            bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"
+          done
+
+      - name: Smoke the signed darwin-arm64 release binary
+        if: hashFiles('.omo/release-binaries/omo-darwin-arm64') != ''
+        timeout-minutes: 20
+        env:
+          OMO_AI_VERSION: ${{ inputs.omo_ai_version }}
+        run: |
+          set -euo pipefail
+          BIN=.omo/release-binaries/omo-darwin-arm64
+          ENGINE_PIN="$(jq -r '.dependencies["@code-yeongyu/senpi"]' packages/omo-native/package.json)"
+          # Stamped version line, compared as a prefix through the engine pin; the build stamp after it varies.
+          EXPECTED_VERSION_LINE="omo ${OMO_AI_VERSION} (engine: senpi ${ENGINE_PIN}"
+          SMOKE_ROOT="$(mktemp -d)"
+          mkdir -p "${SMOKE_ROOT}/home" "${SMOKE_ROOT}/agent" "${SMOKE_ROOT}/xdg/config" "${SMOKE_ROOT}/xdg/data" \
+            "${SMOKE_ROOT}/xdg/state" "${SMOKE_ROOT}/xdg/cache"
+          export HOME="${SMOKE_ROOT}/home" XDG_CONFIG_HOME="${SMOKE_ROOT}/xdg/config" XDG_DATA_HOME="${SMOKE_ROOT}/xdg/data"
+          export XDG_STATE_HOME="${SMOKE_ROOT}/xdg/state" XDG_CACHE_HOME="${SMOKE_ROOT}/xdg/cache"
+          export OMO_CODING_AGENT_DIR="${SMOKE_ROOT}/agent"
+          actual="$("$BIN" --version)"
+          case "$actual" in
+            "${EXPECTED_VERSION_LINE}"*")") ;;
+            *) echo "version mismatch for darwin-arm64: expected '${EXPECTED_VERSION_LINE}...)', got '${actual}'"; exit 1 ;;
+          esac
+          test -f "${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo" \
+            || { echo "first-run provisioning did not materialize the runtime"; exit 1; }
+          helper="${HOME}/.omo/binary-runtime/${OMO_AI_VERSION}/omo-keychain"
+          test -x "$helper" || { echo "first-run provisioning did not materialize an executable ${helper}"; exit 1; }
+          bun script/keychain-helper-release.ts verify "$helper"
+          # Round-trip the binary through a real pty.
+          script -q /dev/null "$BIN" --version | tr -d '\r' | grep -F "$EXPECTED_VERSION_LINE"
+          bun script/qa/omo-native-eval-smoke.mjs --binary "$BIN"
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: Darwin release smoke (signed, keyless)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses any binary that differs from sign-darwin's SHA256SUMS.
+            - codesign --verify --strict and Gatekeeper source=Notarized Developer ID on every darwin binary and engine.
+            - Runs the signed engines' selftests, the signed engine trust helpers and the darwin-arm64 release-binary smoke (version, first run, keychain helper requirement, pty, eval).
+          JOB_SUMMARY_NEXT: A codesign or Gatekeeper failure points at sign-darwin or sign-desktop-engine-darwin; a smoke failure at the build.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   publish:
-    needs: [build, smoke-linux-arm64]
+    needs: [build, build-darwin, smoke-linux-arm64, darwin-smoke]
     # A dispatch with dry_run proves the build on its runners without publishing anything; a workflow_call has no
     # dry_run input, so publish.yml's call always publishes.
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       # Each matrix leg is an independent OIDC-provenance npm publish with no shared
@@ -1168,6 +1791,20 @@ jobs:
               echo "$PLATFORM: smoked in its own build leg"
               ;;
           esac
+
+      # darwin binaries are built on InstaBox and signed on a hosted job; only darwin-smoke runs them on a Mac, so a
+      # darwin leg publishes only when that smoke passed (#16569). An operator-supplied darwin set skips the build.
+      - name: Require the darwin smoke for darwin legs
+        if: startsWith(matrix.platform, 'darwin-') && inputs.operator_darwin_artifacts == ''
+        env:
+          DARWIN_SMOKE_RESULT: ${{ needs.darwin-smoke.result }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [ "$DARWIN_SMOKE_RESULT" != "success" ]; then
+            echo "::error::$PLATFORM is not published: the signed darwin smoke finished with '$DARWIN_SMOKE_RESULT'"
+            exit 1
+          fi
+          echo "$PLATFORM: signed darwin smoke passed"
 
       - name: Validate release inputs
         id: validate
@@ -1320,6 +1957,7 @@ jobs:
     # the arm64 publishes; a failed arm64 build still fails here (its artifact is missing).
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash

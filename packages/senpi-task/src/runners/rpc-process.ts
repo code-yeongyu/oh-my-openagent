@@ -1,4 +1,6 @@
 import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process"
+import { refuseUngatedDagChild } from "../provider-request-gate"
+import { isDagOwnedChild } from "./rpc/spawn"
 import { log } from "@oh-my-opencode/utils"
 
 import type { RpcChildHandle, RpcRunnerSpec } from "./types"
@@ -47,6 +49,9 @@ export type RpcProcessRunnerOptions = {
   readonly onMalformedLine?: MalformedLineHandler
   readonly now?: () => number
   readonly modelAdmission?: RpcModelAdmission
+  // omo.json task.allowedProviders, read at each start: a DAG-owned child runs here without the omo extension, so with
+  // the list set it is refused (LEAD read of omo#16403 F2).
+  readonly allowedProviders?: () => readonly string[] | undefined
   // The parent's `-e` extension entries, forwarded to every child so a detached process reproduces the
   // parent's extensions. Applied only when a spec does not already carry its own extensions.
   readonly inheritedExtensions?: readonly string[]
@@ -109,6 +114,9 @@ export class RpcProcessRunner {
         : specInput,
     )
     await this.modelAdmission(spec)
+    const allowed = this.options.allowedProviders?.()
+    // Read only while the list is set: the record read is the same one buildChildArgs makes.
+    refuseUngatedDagChild(allowed !== undefined && isDagOwnedChild(spec), allowed)
     const parent = new ChildParentLink(
       spec.task_id,
       this.options.dialogs,

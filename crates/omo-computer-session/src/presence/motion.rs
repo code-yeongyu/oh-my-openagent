@@ -37,16 +37,22 @@ impl MotionTable {
     /// # Panics
     /// Never for the compiled-in file: `packaged_motion_table_is_byte_equal_to_the_crate_table` parses it.
     #[must_use]
-    #[expect(clippy::expect_used, reason = "the table is compiled in and its tests parse it")]
+    #[expect(
+        clippy::expect_used,
+        reason = "the table is compiled in and its tests parse it"
+    )]
     pub fn shipped() -> &'static Self {
         static TABLE: OnceLock<MotionTable> = OnceLock::new();
-        TABLE.get_or_init(|| serde_json::from_str(MOTION_JSON).expect("the shipped cursor-motion.json parses"))
+        TABLE.get_or_init(|| {
+            serde_json::from_str(MOTION_JSON).expect("the shipped cursor-motion.json parses")
+        })
     }
 
     /// `clamp(minMs, maxMs, baseMs + perDoublingMs * log2(1 + d / distanceUnitPoints))`.
     #[must_use]
     pub fn glide_ms(&self, distance: Points) -> f64 {
-        let ms = self.base_ms + self.per_doubling_ms * (1.0 + distance.0 / self.distance_unit_points).log2();
+        let ms = self.base_ms
+            + self.per_doubling_ms * (1.0 + distance.0 / self.distance_unit_points).log2();
         ms.clamp(self.min_ms, self.max_ms)
     }
 
@@ -99,11 +105,15 @@ pub struct Display {
 /// How the cursor reaches the report's point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Travel {
-    Glide { duration_ms: f64 },
+    Glide {
+        duration_ms: f64,
+    },
     /// A hop inside the pointer's footprint: drawn at the target at once.
     Place,
     /// Reduced motion: drawn at the target, fading in.
-    Fade { duration_ms: f64 },
+    Fade {
+        duration_ms: f64,
+    },
 }
 
 /// One drawn frame.
@@ -131,11 +141,15 @@ impl Plan {
         let table = MotionTable::shipped();
         let distance = display.scale.to_points(from.distance(report.to));
         let travel = if display.reduced_motion {
-            Travel::Fade { duration_ms: table.fade_ms }
+            Travel::Fade {
+                duration_ms: table.fade_ms,
+            }
         } else if distance < Points(CursorLook::shipped().footprint_pt) {
             Travel::Place
         } else {
-            Travel::Glide { duration_ms: table.glide_ms(distance) }
+            Travel::Glide {
+                duration_ms: table.glide_ms(distance),
+            }
         };
         Self {
             from,
@@ -161,16 +175,25 @@ impl Plan {
         let (position, opacity) = match self.travel {
             Travel::Place => (self.to, 1.0),
             Travel::Fade { duration_ms } => (self.to, table.ease(elapsed / duration_ms)),
-            Travel::Glide { duration_ms } => (self.from.toward(self.to, table.ease(elapsed / duration_ms)), 1.0),
+            Travel::Glide { duration_ms } => (
+                self.from.toward(self.to, table.ease(elapsed / duration_ms)),
+                1.0,
+            ),
         };
-        Sample { at_ms: now_ms, position, opacity }
+        Sample {
+            at_ms: now_ms,
+            position,
+            opacity,
+        }
     }
 
     #[must_use]
     pub fn end_ms(&self) -> f64 {
         match self.travel {
             Travel::Place => self.start_ms,
-            Travel::Glide { duration_ms } | Travel::Fade { duration_ms } => self.start_ms + duration_ms,
+            Travel::Glide { duration_ms } | Travel::Fade { duration_ms } => {
+                self.start_ms + duration_ms
+            }
         }
     }
 

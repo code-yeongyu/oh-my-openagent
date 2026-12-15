@@ -128,12 +128,19 @@ export const KNOWN_BUILT_RUNTIMES = [
   "packages/omo-codex/plugin/skills/browser/runtime/omowright/page-bundle.js",
   "packages/omo-senpi/plugin/skills/browser/runtime/omowright/index.js",
   "packages/omo-senpi/plugin/skills/browser/runtime/omowright/page-bundle.js",
+  "packages/omo-native/plugin/skills/browser/runtime/omowright/index.js",
+  "packages/omo-native/plugin/skills/browser/runtime/omowright/page-bundle.js",
 ]
 
 // Truly third-party npm-dependency bundles would be named here, one
 // comment per bundle. None are tracked today: git ls-files already keeps
 // untracked node_modules out of the scan (review O1).
 export const THIRD_PARTY_EXCLUDED_BUNDLES: string[] = []
+
+// A plugin tree that only one build produces: nothing under it is tracked, so it exists exactly where that build ran.
+// packages/omo-native/plugin is build:omo-native output, which only the omo-ai-payload-check job runs (#12242). Its
+// runtimes are required in CI only when the tree exists; once it does, every one of them must be there.
+const BUILD_GATED_PLUGIN_ROOTS: readonly string[] = ["packages/omo-native/plugin"]
 
 export function isKnownBuiltRuntime(relativePath: string): boolean {
   return KNOWN_BUILT_RUNTIMES.includes(relativePath)
@@ -145,11 +152,13 @@ export type BuiltRuntimeProbeVerdict = { scanned: string[]; failures: string[] }
 // absent runtime just means no build ran, but CI always builds before
 // running tests, so an absent KNOWN_BUILT_RUNTIMES file means the staging
 // path drifted and the guard silently lost coverage. When CI is set,
-// every known runtime must exist, and every scannable file discovered
+// every known runtime must exist (one under BUILD_GATED_PLUGIN_ROOTS only
+// when its tree does), and every scannable file discovered
 // under a plugin skills runtime/omowright/ directory must be listed.
 export function evaluateBuiltRuntimeProbe(input: {
   known: readonly string[]
   present: (relativePath: string) => boolean
+  treeExists: (relativePath: string) => boolean
   discovered: readonly string[]
   ci: string | undefined
 }): BuiltRuntimeProbeVerdict {
@@ -160,6 +169,8 @@ export function evaluateBuiltRuntimeProbe(input: {
       scanned.push(runtime)
       continue
     }
+    const gate = BUILD_GATED_PLUGIN_ROOTS.find((root) => runtime.startsWith(`${root}/`))
+    if (gate !== undefined && !input.treeExists(gate)) continue
     if (input.ci !== undefined) {
       failures.push(
         "CI: expected built runtime to exist: " +
@@ -262,15 +273,25 @@ function isUnderRoots(relativePath: string, roots: string[]): boolean {
 // deliberate exception: they are probed and scanned when present, and in
 // CI the probe also fails when a known runtime is missing or a staged
 // runtime file is unlisted (review B4).
-export function collectShippedSourceFiles(): string[] {
+// `builtRoots` scopes the built runtimes to the plugin trees one job built: a job that builds only omo-native
+// (omo-ai-payload-check, #12242) requires and scans only that tree's runtimes; the tracked-file scan is unchanged.
+export function collectShippedSourceFiles(builtRoots?: readonly string[]): string[] {
   const roots = shippedRootEntries()
   const files = listTrackedFiles().filter(
     (file) => isScannedSourceFile(file) && !THIRD_PARTY_EXCLUDED_BUNDLES.includes(file) && isUnderRoots(file, roots),
   )
+  const known =
+    builtRoots === undefined
+      ? KNOWN_BUILT_RUNTIMES
+      : KNOWN_BUILT_RUNTIMES.filter((runtime) => isUnderRoots(runtime, [...builtRoots]))
   const probe = evaluateBuiltRuntimeProbe({
-    known: KNOWN_BUILT_RUNTIMES,
+    known,
     present: (runtime) => readSourceFile(path.join(WORKSPACE_ROOT, runtime)) !== null,
-    discovered: discoverPluginBuiltRuntimes(),
+    treeExists: (root) => existsSync(path.join(WORKSPACE_ROOT, root)),
+    discovered:
+      builtRoots === undefined
+        ? discoverPluginBuiltRuntimes()
+        : discoverPluginBuiltRuntimes().filter((runtime) => isUnderRoots(runtime, [...builtRoots])),
     ci: process.env.CI,
   })
   if (probe.failures.length > 0) {
