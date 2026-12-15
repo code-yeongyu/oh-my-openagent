@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join } from "node:path"
 
 import { findCommentCheckerPackageBinary as findInstalledCommentChecker } from "@oh-my-opencode/comment-checker-core"
@@ -38,7 +38,7 @@ async function getBinaryVersion(binary: string): Promise<string | null> {
 }
 
 export async function checkAstGrepCli(): Promise<DependencyInfo> {
-  const runtimeDir = astGrepRuntimeDir(join(homedir(), ".omo"))
+  const runtimeDir = astGrepRuntimeDir(join(userHomeDir(), ".omo"))
   const sgPath = findSgBinarySync({ runtimeDir })
   if (sgPath === null) {
     return {

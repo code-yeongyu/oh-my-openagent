@@ -217,7 +217,9 @@ describe("omo-senpi task component wiring", () => {
     expect(toolNames(pi)).toEqual([])
     expect(pi.commands).toEqual([])
     expect(pi.messageRenderers).toEqual([])
-    expect(pi.handlers).toEqual([])
+    // a member is still a task child: only the task.allowedProviders dispatch gate (omo#10378) is wired, holding
+    // every provider request and any compaction the engine could not refuse
+    expect(pi.handlers.map((handler) => handler.event)).toEqual(["before_provider_request", "session_before_compact"])
   })
 
   it("#given a fake ExtensionAPI boot #when the task component registers #then tools, commands, the completion renderer, and event handlers are wired", async () => {
@@ -248,13 +250,15 @@ describe("omo-senpi task component wiring", () => {
     // unconditional T16 hygiene sweep handler, which registers its own session_start listener,
     // plus the workpool aggregate attach-recovery listener (registerWorkpoolTool session_start
     // → workpools.attach, which rolls back accepted-without-ack and flushes on boot), plus the
-    // host pre-warm's session_start (revival) plus its default `first-turn` edges (input, before_agent_start);
+    // host pre-warm's session_start (revival) plus its default `intent` edge (message_update);
     // the pre-warm registers nothing on win32, where task children never use a host
-    const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "input", "before_agent_start"]
+    const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "message_update"]
     // child-parent wiring's wakes for the parent's approval mode (#12853)
     const parentModeWakeEvents = ["session_start", "turn_start"]
     expect(pi.handlers.map((handler) => handler.event).sort()).toEqual(
       [
+        "before_provider_request",
+        "session_before_compact",
         ...TASK_EVENTS,
         ...SKILL_INVOCATION_TRACKER_EVENTS,
         ...DAG_LIFECYCLE_EVENTS,
@@ -367,7 +371,11 @@ describe("omo-senpi task component wiring", () => {
 
     // then
     expect(pi.tools).toEqual([])
-    expect(pi.handlers.map((handler) => handler.event)).toEqual(["session_start"])
+    expect(pi.handlers.map((handler) => handler.event)).toEqual([
+      "before_provider_request",
+      "session_before_compact",
+      "session_start",
+    ])
     expect(pi.messageRenderers).toEqual([])
     expect(logger.entries).toContainEqual({ level: "info", message: "omo-senpi task component disabled by flag" })
   })
@@ -644,10 +652,64 @@ describe("omo-senpi task component wiring", () => {
 
     // then no tools wired; only the unconditional hygiene sweep handler remains
     expect(pi.tools).toEqual([])
-    expect(pi.handlers.map((handler) => handler.event)).toEqual(["session_start"])
+    expect(pi.handlers.map((handler) => handler.event)).toEqual([
+      "before_provider_request",
+      "session_before_compact",
+      "session_start",
+    ])
     const skipWarnings = logger.entries.filter(
       (entry) => entry.level === "warn" && entry.message.includes("missing ExtensionAPI capabilities"),
     )
     expect(skipWarnings).toHaveLength(1)
+  })
+
+  it("#given the session cwd moves after registration #when omo.modelRouting.resolve is asked #then rows read the register-time project the planner's live config reads", async () => {
+    // given: two projects that route quick differently; the component registers in the first
+    const registered = tempProject()
+    const moved = tempProject()
+    for (const [dir, model] of [
+      [registered, "user-lab/registered-model"],
+      [moved, "user-lab/moved-model"],
+    ] as const) {
+      mkdirSync(join(dir, ".omo"), { recursive: true })
+      writeFileSync(join(dir, ".omo", "omo.jsonc"), JSON.stringify({ categories: { quick: { model } } }))
+    }
+    const models = [
+      { provider: "user-lab", id: "registered-model" },
+      { provider: "user-lab", id: "moved-model" },
+    ]
+    const handlers = new Map<string, (data: unknown) => unknown>()
+    const pi = new FakeExtensionAPI()
+    Object.assign(pi, {
+      rpc: {
+        emit: () => {},
+        handle: (name: string, handler: (data: unknown) => unknown) => handlers.set(name, handler),
+      },
+    })
+    await createTaskComponent({ loadJobWidgetHost: noJobWidgetHost, resolveCwd: () => registered }).register(
+      pi,
+      ctxFor(pi, createLogger()),
+    )
+
+    // when: the live context reports another cwd
+    await pi.dispatch(
+      "session_start",
+      { type: "session_start", reason: "startup" },
+      {
+        cwd: moved,
+        modelRegistry: {
+          getAvailable: () => models,
+          find: (provider: string, id: string) =>
+            models.find((model) => model.provider === provider && model.id === id),
+        },
+      },
+    )
+    const answer = (await handlers.get("omo.modelRouting.resolve")?.(undefined)) as {
+      readonly rows?: ReadonlyArray<{ readonly kind: string; readonly name: string; readonly effective: string | null }>
+    }
+
+    // then
+    const quick = answer.rows?.find((candidate) => candidate.kind === "category" && candidate.name === "quick")
+    expect(quick?.effective).toBe("user-lab/registered-model")
   })
 })

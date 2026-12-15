@@ -317,7 +317,7 @@ describe("createMemoryComponent", () => {
       ...live,
       sessionManager: {
         ...live.sessionManager,
-        getEntries: () => {
+        getEntries: async () => {
           historyReads++
           return live.sessionManager.getEntries()
         },
@@ -465,7 +465,7 @@ describe("createMemoryComponent", () => {
         {},
         {
           sessionManager: {
-            getEntries: () =>
+            getEntries: async () =>
               scenario === "conflicted"
                 ? [
                     {

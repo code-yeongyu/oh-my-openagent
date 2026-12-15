@@ -1,28 +1,29 @@
 import { ANCHOR_NEXT_STEP, recoveryAnchor } from "../crypto/anchor.ts"
 import type { RejectionCounter } from "../crypto/rejection.ts"
 import { deviceIdOf } from "../crypto/signatures.ts"
-import { loadTrustAnchor } from "../crypto/trust-pin.ts"
+import { loadTrustAnchor, type RootChangeNotice } from "../crypto/trust-pin.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
 import { openBridgeSealedWrap } from "./key-material.ts"
 import { rotationAppend } from "./keyring-append.ts"
+import { pinnedMembership } from "./membership.ts"
 import type {
   KeyringAppendRequest,
   RecoverBeginResult,
   RecoverRefusal,
-  RecoveryBridge,
+  RecoverySessionBridge,
   RecoveryEvent,
   RecoveryTransport,
   TransportRefusal,
 } from "./ports.ts"
-import { appendAndConfirmJoin, pinRecoveredRoot, rotationStored } from "./recover-join.ts"
-import { servedSaltInputs } from "./salt-inputs.ts"
+import { beginWithPasskey, beginWithPhrase } from "./recover-begin.ts"
+import { appendAndConfirmJoin, type ConfirmedJoin, pinRecoveredRoot, rotationStored } from "./recover-join.ts"
 import { loadServedChain, recoveryCandidates } from "./served-chain.ts"
-import { holdWrites, releaseWriteHold } from "./write-hold.ts"
+import { holdWrites, loadWriteHold, releaseWriteHold, type WriteHold } from "./write-hold.ts"
 
 export type RecoverRefusalReason =
   | RecoverRefusal
   | "approval-required"
-  | "unavailable"
+  | "already-member"
   | "unverified"
   | "no-recovery-key"
   | "too-many-recovery-keys"
@@ -32,19 +33,17 @@ export type RecoverRefusalReason =
   | TransportRefusal
 
 export type RecoverOutcome =
-  | {
+  | ({
       readonly ok: true
       readonly state: "recovered"
       readonly epoch: number
       readonly credentialId: string
-      readonly rootChanged?: true
-    }
-  | {
+    } & RootChangeNotice)
+  | ({
       readonly ok: true
       readonly state: "joined-read-only"
       readonly credentialId: string
-      readonly rootChanged?: true
-    }
+    } & RootChangeNotice)
   | { readonly ok: false; readonly reason: RecoverRefusalReason }
   | {
       readonly ok: false
@@ -56,12 +55,14 @@ export type RecoverInput = {
   readonly account: string
   readonly rpId: string
   readonly keyring: DeviceKeyring
-  readonly bridge: RecoveryBridge | null
+  readonly bridge: RecoverySessionBridge | null
   readonly transport: RecoveryTransport
   readonly rejections: RejectionCounter
   /** Where this device keeps its trust pin and write hold; recovery sets the pin from the anchored walk. */
   readonly stateDir: string
   readonly acknowledgeUnknownCredential?: boolean
+  /** Which enrolled key kind supplies the recovery keys (contract 6); default passkey. Only `begin` differs. */
+  readonly method?: "passkey" | "phrase"
   readonly onEvent?: (event: RecoveryEvent) => void
 }
 
@@ -81,7 +82,8 @@ type Refuse = (reason: RecoverRefusalReason) => RecoverOutcome
  * candidate from that anchored state reaches finish; after the join the device pins the anchor and
  * rotates at once to a fresh epoch wrapped only to this device and the key it used. The recovered
  * epoch's key is never used to write; a withheld rotation leaves the device read-only, persisted.
- * Once begin succeeds the handle is aborted on every exit, thrown ones included (#10412 review H1).
+ * Recovery re-run on that held device (#15423) sends no second join: with the key the hold names it
+ * completes only the rotation and releases the hold. Once begin succeeds the handle is aborted on every exit, thrown ones included (#10412 review H1).
  */
 export const recoverOnFreshDevice = async (input: RecoverInput): Promise<RecoverOutcome> => {
   const refuse: Refuse = (reason) => {
@@ -92,24 +94,27 @@ export const recoverOnFreshDevice = async (input: RecoverInput): Promise<Recover
     input.onEvent?.("sync.recovery.recover_refused")
     return { ok: false, reason, next: ANCHOR_NEXT_STEP }
   }
-  if (input.bridge === null || !input.bridge.prfSupported) return refuse("approval-required")
+  const bridge = input.bridge
+  const phrase = input.method === "phrase"
+  if (bridge === null || (phrase ? bridge.recoverBeginWithPhrase === undefined : !bridge.prfSupported))
+    return refuse("approval-required")
   const keys = input.keyring.publicKeys()
   const id = input.keyring.principal().id
   if ((await deviceIdOf(keys.signing)) !== id) return refuse("bad-device")
   const existing = await loadTrustAnchor(input.stateDir, input.account)
   if (!existing.ok && existing.reason === "corrupt_pin") return refusePin("pin-corrupt")
   const pinned = existing.ok ? existing.anchor.genesisDigest : null
-  const served = await servedSaltInputs(input.transport)
-  if (!served.ok) return refuse(served.reason)
-  if (served.salts.length === 0) return refuse("no-recovery-key")
-  const bridge = input.bridge
-  const begun = await bridge.recoverBegin({
-    account: input.account,
-    rpId: input.rpId,
-    salts: served.salts,
-    knownCredentialIds: served.salts.map((salt) => salt.credentialId),
-    acknowledgeUnknown: input.acknowledgeUnknownCredential === true,
-  })
+  const hold = await loadWriteHold(input.stateDir, input.account)
+  // D12 membership guard: a member that recovered would rotate every other device out of the account. Only this
+  // device's own unfinished recovery, held on disk, may go on to finish its rotation.
+  if (existing.ok) {
+    const membership = await pinnedMembership(input.transport, input.account, input.rejections, existing.anchor, id)
+    if (!membership.ok)
+      return membership.reason === "pin-conflict" ? refusePin("pin-conflict") : refuse(membership.reason)
+    if (membership.member && !hold.held) return refuse("already-member")
+  }
+  const begun = phrase ? await beginWithPhrase(input, bridge) : await beginWithPasskey(input, bridge)
+  if (begun === "no-recovery-key" || begun === "unavailable" || begun === "too-many-recovery-keys") return refuse(begun)
   if (!begun.ok) return refuse(begun.reason)
   try {
     return await recoverWithHandle(
@@ -117,6 +122,7 @@ export const recoverOnFreshDevice = async (input: RecoverInput): Promise<Recover
       bridge,
       begun,
       pinned,
+      hold,
       {
         kind: "device",
         id,
@@ -133,9 +139,10 @@ export const recoverOnFreshDevice = async (input: RecoverInput): Promise<Recover
 
 const recoverWithHandle = async (
   input: RecoverInput,
-  bridge: RecoveryBridge,
+  bridge: RecoverySessionBridge,
   begun: Begun,
   pinned: string | null,
+  hold: WriteHold,
   device: Device,
   refuse: Refuse,
   refusePin: (reason: "pin-conflict") => RecoverOutcome,
@@ -155,6 +162,11 @@ const recoverWithHandle = async (
   const { authority, head, pin } = served.state
   if (authority === null || head === null || pin === null) return refuse("unverified")
   if (pinned !== null && pin.genesisDigest !== pinned) return refusePin("pin-conflict")
+  const resuming = authority.members.get(device.id)
+  if (resuming !== undefined) {
+    if (!hold.held || resuming.signing_public_key !== device.signing_public_key) return refuse("already-member")
+    if (hold.credentialId !== begun.credentialId) return refuse("key-mismatch")
+  }
   const candidate = recoveryCandidates(served.state, wrapRows).find(
     (entry) => entry.key.credential_id === begun.credentialId,
   )
@@ -172,17 +184,20 @@ const recoverWithHandle = async (
     },
   })
   if (!recovered.ok) return refuse(recovered.reason)
-  // The hold goes on disk BEFORE the join can land (#10412 review r2 M1): a crash or a throw after
-  // the join or the pin then leaves the device read-only. Only a verified rotation releases it.
-  await holdWrites(input.stateDir, input.account, recovered.credentialId)
-  const confirmed = await appendAndConfirmJoin(
-    input.transport,
-    input.account,
-    input.rejections,
-    anchor,
-    head,
-    recovered,
-  )
+  // The bridge finishes the credential it began with; a reply naming another one is never written to the hold.
+  if (recovered.credentialId !== begun.credentialId) return refuse("key-mismatch")
+  let confirmed: ConfirmedJoin
+  if (resuming === undefined) {
+    // The hold goes on disk BEFORE the join can land (#10412 review r2 M1): a crash or a throw after
+    // the join or the pin then leaves the device read-only. Only a verified rotation releases it.
+    await holdWrites(input.stateDir, input.account, recovered.credentialId)
+    confirmed = await appendAndConfirmJoin(input.transport, input.account, input.rejections, anchor, head, recovered)
+  } else {
+    // The held device's join already landed (#15423): the bridge's join for this head is never sent.
+    const usedKey = authority.registry.get(recovered.credentialId)
+    if (usedKey === undefined) return refuse("not-enrolled")
+    confirmed = { ok: true, authority, head, pin, usedKey }
+  }
   if (!confirmed.ok) return refuse(confirmed.reason)
   const pinnedRoot = await pinRecoveredRoot(input, confirmed.pin)
   if (!pinnedRoot.ok) return refusePin("pin-conflict")

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, jest, test } from "bun:test"
 import { mkdir, mkdtemp, writeFile, readFile, readdir } from "node:fs/promises"
 import { realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +10,7 @@ import { GitMemoryRepo, TranscriptJournal, buildIdentityPaths } from "@oh-my-ope
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import {
+  MEMORY_REFLECTIONS_DEADLINE_MS,
   MEMORY_STATUS_RPC_METHOD,
   MEMORY_UPDATED_RPC_EVENT,
   createMemoryRpcBridge,
@@ -35,22 +36,25 @@ interface FakeRpcHost {
   readonly pi: SenpiExtensionAPI
   readonly emits: Array<{ name: string; data: unknown }>
   readonly handlers: Map<string, (data: unknown) => unknown | Promise<unknown>>
+  readonly handleOptions: Map<string, unknown>
 }
 
 function rpcHost(options: { readonly withHandle?: boolean } = {}): FakeRpcHost {
   const emits: Array<{ name: string; data: unknown }> = []
   const handlers = new Map<string, (data: unknown) => unknown | Promise<unknown>>()
+  const handleOptions = new Map<string, unknown>()
   const rpc: NonNullable<SenpiExtensionAPI["rpc"]> = {
     emit: (name, data) => {
       emits.push({ name, data })
     },
   }
   if (options.withHandle !== false) {
-    rpc.handle = (name, handler) => {
+    rpc.handle = (name, handler, options) => {
       handlers.set(name, handler)
+      handleOptions.set(name, options)
     }
   }
-  return { pi: { rpc } as unknown as SenpiExtensionAPI, emits, handlers }
+  return { pi: { rpc } as unknown as SenpiExtensionAPI, emits, handlers, handleOptions }
 }
 
 function stubRepo(overrides: Partial<MemoryRpcGitRepo> = {}): MemoryRpcGitRepo {
@@ -408,6 +412,36 @@ describe("memory rpc bridge", () => {
       expect(await result).toMatchObject({ kind: "unavailable" })
     },
   )
+  test("#given a bound session #when reflections are registered #then they are a session-scoped observable read (#12829)", () => {
+    const host = rpcHost()
+    createMemoryRpcBridge(host.pi, { resolveContext: () => undefined, activeRun: () => undefined })
+    expect(host.handleOptions.get("omo.memory.reflections")).toEqual({ observe: "session" })
+  })
+
+  test("#given a cold read that has not answered #when the deadline passes #then reflections answer unavailable (#12829)", async () => {
+    const context = await contextFixture()
+    const host = rpcHost()
+    const started = Promise.withResolvers<void>()
+    jest.useFakeTimers()
+    try {
+      const bridge = createMemoryRpcBridge(host.pi, {
+        resolveContext: () => context,
+        activeRun: () => undefined,
+        readReflections: () => {
+          started.resolve()
+          return new Promise(() => {})
+        },
+      })
+      bridge.attach("session-1")
+      const result = host.handlers.get("omo.memory.reflections")?.({})
+      await started.promise
+      jest.advanceTimersByTime(MEMORY_REFLECTIONS_DEADLINE_MS)
+      expect(await result).toEqual({ kind: "unavailable", reason: "Memory reflections are not ready yet." })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test("#given a bound session #when reflections are requested #then a read-only page is returned", async () => {
     const context = await contextFixture()
     const host = rpcHost()
@@ -794,20 +828,29 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
     bridge.dispose()
   })
 
-  // A held file (#12284) reaches the desktop the same way as a freeze above: a failure of the "unknown" kind,
-  // carrying its reason, action and held keys (the desktop's schema ignores fields it does not know).
+  // A held file (#12284) is not a failure (#12392): it reaches the desktop as the synced (or never synced) state it
+  // is, with an additive `held` object naming the files (the desktop's schema ignores fields it does not know). A
+  // pause that carries held files keeps the "unknown" failure an older desktop renders, and names them the same way.
   const cases: ReadonlyArray<readonly [string, SyncStatusReader, MemoryRpcSync | undefined]> = [
     [
       "synced",
-      async () => ({ kind: "synced", at: Date.parse("2026-10-22T10:00:00.000Z"), updatedWhileOffline: 0 }),
+      async () => ({ kind: "synced", at: Date.parse("2026-10-22T10:00:00.000Z") }),
       { state: "synced", lastSyncedAtISO: "2026-10-22T10:00:00.000Z" },
     ],
     ["never synced", async () => ({ kind: "never_synced" }), { state: "never_synced" }],
-    ["paused at a refused entry", async () => ({ kind: "paused", seq: 1, code: "signature" }), { state: "paused" }],
+    // #11056: a pause names the refused entry and its closed refusal code; unavailable names why, as a closed code.
     [
-      "unavailable on this device",
-      async () => ({ kind: "sync-unavailable", reason: "Another process holds the engine." }),
-      { state: "unavailable" },
+      "paused at a refused entry",
+      async () => ({ kind: "paused", seq: 1, code: "signature" }),
+      { state: "paused", refused: { seq: 1, code: "signature" } },
+    ],
+    [
+      "unavailable because the sync engine would not load",
+      async () => ({
+        kind: "sync-unavailable",
+        reason: "the device account sidecar could not be loaded: Error: Cannot find module",
+      }),
+      { state: "unavailable", unavailable: { code: "engine_unavailable", reason: expect.any(String) } },
     ],
     [
       "off because its configuration is invalid",
@@ -816,34 +859,71 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
         variable: "OMO_SERVICE_API_URL",
         reason: "OMO_SERVICE_API_URL is not a valid service URL",
       }),
-      { state: "unavailable" },
+      {
+        state: "unavailable",
+        unavailable: { code: "config_invalid", variable: "OMO_SERVICE_API_URL", reason: expect.any(String) },
+      },
     ],
     [
-      "holding files too large to sync (#12284)",
+      "holding files too large to sync, everything else synced (#12284, #12392)",
       async () => ({
-        kind: "failing",
-        since: Date.parse("2026-10-22T10:00:00.000Z"),
-        attempts: 2,
-        failure: {
-          kind: "oversized_item",
-          keys: ["big.md", "old.md"],
-          stuck: ["old.md"],
-          limitBytes: 8388608,
-          reason: "r",
-          action: "a",
+        kind: "held",
+        at: Date.parse("2026-10-22T11:00:00.000Z"),
+        held: {
+          since: Date.parse("2026-10-22T10:00:00.000Z"),
+          attempts: 2,
+          failure: {
+            kind: "oversized_item",
+            keys: ["big.md", "old.md"],
+            stuck: ["old.md"],
+            limitBytes: 8388608,
+            reason: "r",
+            action: "a",
+          },
         },
       }),
       {
-        state: "failing",
-        failure: {
-          kind: "unknown",
+        state: "synced",
+        lastSyncedAtISO: "2026-10-22T11:00:00.000Z",
+        held: {
+          keys: ["big.md", "old.md"],
+          stuckKeys: ["old.md"],
+          limitBytes: 8388608,
           reason: "r",
           action: "a",
           sinceISO: "2026-10-22T10:00:00.000Z",
           attempts: 2,
-          keys: ["big.md", "old.md"],
-          stuckKeys: ["old.md"],
+        },
+      },
+    ],
+    [
+      "holding files before any sync completed (#12392)",
+      async () => ({
+        kind: "held",
+        at: null,
+        held: {
+          since: Date.parse("2026-10-22T10:00:00.000Z"),
+          attempts: 1,
+          failure: {
+            kind: "oversized_item",
+            keys: ["big.md"],
+            stuck: [],
+            limitBytes: 8388608,
+            reason: "r",
+            action: "a",
+          },
+        },
+      }),
+      {
+        state: "never_synced",
+        held: {
+          keys: ["big.md"],
+          stuckKeys: [],
           limitBytes: 8388608,
+          reason: "r",
+          action: "a",
+          sinceISO: "2026-10-22T10:00:00.000Z",
+          attempts: 1,
         },
       },
     ],
@@ -868,6 +948,7 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
       }),
       {
         state: "paused",
+        refused: { seq: 1, code: "signature" },
         failure: {
           kind: "unknown",
           reason: "r",
@@ -877,6 +958,65 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
           keys: ["big.md", "old.md"],
           stuckKeys: ["old.md"],
           limitBytes: 8388608,
+        },
+        held: {
+          keys: ["big.md", "old.md"],
+          stuckKeys: ["old.md"],
+          limitBytes: 8388608,
+          reason: "r",
+          action: "a",
+          sinceISO: "2026-10-22T10:00:00.000Z",
+          attempts: 2,
+        },
+      },
+    ],
+    [
+      "failing on a service refusal, which the desktop reads as unknown with its cause (#13635)",
+      async () => ({
+        kind: "failing",
+        since: Date.parse("2026-10-22T10:00:00.000Z"),
+        attempts: 1,
+        failure: {
+          kind: "service_refused",
+          reason: "r",
+          action: "a",
+          cause: { errorClass: "SyncHttpError", code: "payload_too_large", httpStatus: 413, stage: "push" },
+        },
+      }),
+      {
+        state: "failing",
+        failure: {
+          kind: "unknown",
+          reason: "r",
+          action: "a",
+          sinceISO: "2026-10-22T10:00:00.000Z",
+          attempts: 1,
+          cause: { errorClass: "SyncHttpError", code: "payload_too_large", httpStatus: 413, stage: "push" },
+        },
+      },
+    ],
+    [
+      "failing on an unexpected error (#13635)",
+      async () => ({
+        kind: "failing",
+        since: Date.parse("2026-10-22T10:00:00.000Z"),
+        attempts: 3,
+        failure: {
+          kind: "unknown",
+          reason: "r",
+          action: "a",
+          cause: { errorClass: "GitCommandError", exitCode: 128, stage: "apply" },
+        },
+      }),
+      {
+        state: "failing",
+        failure: {
+          kind: "unknown",
+          reason: "r",
+          action: "a",
+          sinceISO: "2026-10-22T10:00:00.000Z",
+          attempts: 3,
+          cause: { errorClass: "GitCommandError", exitCode: 128, stage: "apply" },
         },
       },
     ],
@@ -904,6 +1044,44 @@ describe("memory rpc bridge sync field (omo #10637)", () => {
         expect(["stranded_lock", "auth_expired", "offline", "unknown"]).toContain(String(snapshot.sync.failure.kind))
       expect(snapshot.sync).toEqual(expected)
       expect("sync" in snapshot).toBe(expected !== undefined)
+      bridge.dispose()
+    },
+  )
+
+  // The RPC boundary (#11056): an unavailable reason is our own copy; the runner's error text (a loader error,
+  // a path, a URL the user set) stays in the log and never reaches the desktop.
+  test.each([
+    [
+      "the engine sidecar would not load",
+      { kind: "sync-unavailable", reason: "Error: Cannot find module '/private/omo/extensions/omo-memory-sync.js'" },
+      "/private/omo/extensions",
+    ],
+    [
+      "the service URL is invalid",
+      {
+        kind: "sync-config-invalid",
+        variable: "OMO_SERVICE_API_URL",
+        reason: "OMO_SERVICE_API_URL is not a valid service URL: Invalid URL: hxxp://private.example",
+      },
+      "private.example",
+    ],
+  ] as const)(
+    "#given sync is unavailable because %s #when the status is pulled #then the runner's text does not cross",
+    async (_name, status, privateText) => {
+      const context = await contextFixture()
+      const host = rpcHost()
+      const bridge = createMemoryRpcBridge(host.pi, {
+        resolveContext: () => context,
+        activeRun: () => undefined,
+        createGitRepo: () => stubRepo(),
+        syncStatus: async () => status,
+      })
+      bridge.attach("session-1")
+
+      const snapshot = (await host.handlers.get(MEMORY_STATUS_RPC_METHOD)?.({})) as MemoryRpcSnapshot
+
+      expect(snapshot.sync?.unavailable?.reason).toEqual(expect.any(String))
+      expect(JSON.stringify(snapshot.sync)).not.toContain(privateText)
       bridge.dispose()
     },
   )

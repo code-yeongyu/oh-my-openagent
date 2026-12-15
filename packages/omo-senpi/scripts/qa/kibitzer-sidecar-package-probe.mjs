@@ -6,7 +6,7 @@
 // `<evidence-dir>/omo-command.txt`, the file the recovery probe consumes through `--command-file`.
 //
 // The host of a local-path pi package is the senpi CLI the package resolves to from its own
-// location: the same `@code-yeongyu/senpi/dist/cli.js` walk production performs when it launches a
+// location: the same walk to `@code-yeongyu/senpi` and its declared `senpi` bin production performs when it launches a
 // memory child (worker/senpi-command.ts `resolveInstalledSenpiCli`), anchored at the plugin root
 // named by the manifest rather than at the source tree, so a relocated or foreign install cannot be
 // mistaken for the shipped one. A `.js` entry runs under this very bun (`resolveCommand` in the
@@ -39,7 +39,6 @@ export const LAYER = "probe"
 export const COMMAND_FILE = "omo-command.txt"
 export const RECEIPT_FILE = "package-probe.json"
 export const SENPI_PACKAGE = join("@code-yeongyu", "senpi")
-export const SENPI_CLI_RELATIVE = join("dist", "cli.js")
 /** Mirrors worker/senpi-command.ts PACKAGE_DIR_ENV_NAMES: roots senpi reads as its own package directory. */
 export const PACKAGE_DIR_ENV_NAMES = ["OMO_PACKAGE_DIR", "SENPI_PACKAGE_DIR", "PI_PACKAGE_DIR"]
 /** The artifacts whose manifest digests must still describe the files on disk. */
@@ -79,6 +78,14 @@ function sha256File(path) {
   return existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : undefined
 }
 
+/** The CLI path a senpi package declares as its `senpi` bin, relative to the package root. */
+function declaredSenpiBin(packageDir) {
+  const bin = readJson(join(packageDir, "package.json"))?.bin
+  const relative = typeof bin === "string" ? bin : bin?.senpi
+  if (typeof relative !== "string") throw new Error(`${packageDir} declares no senpi bin`)
+  return relative
+}
+
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"))
 }
@@ -92,18 +99,18 @@ function canonical(path) {
 }
 
 /**
- * The senpi CLI the plugin at `pluginRoot` resolves to: the first `@code-yeongyu/senpi/dist/cli.js`
- * along the `node_modules` chain that starts at the plugin root itself. Returns the resolution trail
+ * The senpi CLI the plugin at `pluginRoot` resolves to: the `senpi` bin of the first `@code-yeongyu/senpi`
+ * package along the `node_modules` chain that starts at the plugin root itself. Returns the resolution trail
  * so the receipt shows every directory that was consulted, not only the winner.
  */
 export function resolveHostExecutable(pluginRoot) {
   const require = createRequire(join(pluginRoot, "package.json"))
   const trail = []
   for (const modulesDir of require.resolve.paths(join(SENPI_PACKAGE, "package.json")) ?? []) {
-    const candidate = join(modulesDir, SENPI_PACKAGE, SENPI_CLI_RELATIVE)
-    const present = existsSync(candidate)
+    const packageDir = join(modulesDir, SENPI_PACKAGE)
+    const present = existsSync(join(packageDir, "package.json"))
     trail.push({ modulesDir, present })
-    if (present) return { executable: candidate, packageDir: join(modulesDir, SENPI_PACKAGE), trail }
+    if (present) return { executable: join(packageDir, declaredSenpiBin(packageDir)), packageDir, trail }
   }
   return { executable: undefined, packageDir: undefined, trail }
 }
@@ -236,7 +243,7 @@ export function probePackage({ manifestPath, pluginRootOverride, senpiCliOverrid
       "host.resolved",
       executable !== undefined,
       executable === undefined
-        ? `no ${SENPI_PACKAGE}/${SENPI_CLI_RELATIVE} along ${resolved.trail.map((step) => step.modulesDir).join(" -> ") || "an empty node_modules chain"}`
+        ? `no ${SENPI_PACKAGE} package along ${resolved.trail.map((step) => step.modulesDir).join(" -> ") || "an empty node_modules chain"}`
         : `${executable} (${resolved.trail.length} node_modules dir(s) consulted)`,
       "host-unresolved",
     )

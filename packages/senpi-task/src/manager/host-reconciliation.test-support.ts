@@ -7,6 +7,7 @@ import { createTaskRecord } from "../state"
 import { createTaskRecordStore } from "../store"
 import { makeManager, tempProject } from "./__fixtures__/manager-fakes"
 import { respawnManagedTask } from "./manager-respawn"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 export const reconciliationHarness = hostRunnerHarness()
 
@@ -54,7 +55,7 @@ export async function stoppedChild(receipt: InputEffectStatus) {
       instance_id: session.instanceId,
     },
   }
-  const baseStore = createTaskRecordStore({ project_dir: project })
+  const baseStore = createTaskRecordStore(ownedTaskState(project))
   const resumed = Promise.withResolvers<void>()
   const events: string[] = []
   const store = {
@@ -67,7 +68,7 @@ export async function stoppedChild(receipt: InputEffectStatus) {
     },
   }
   store.save(record)
-  const { manager } = makeManager({ project, store })
+  const { manager, inProcess } = makeManager({ project, store })
   const result = await respawnManagedTask({
     beforeLaunch: () => undefined,
     record,
@@ -93,7 +94,7 @@ export async function stoppedChild(receipt: InputEffectStatus) {
     if (active === undefined) throw new Error("missing continued session")
     host.emitRecord(active.routingId, { type: "agent_start" })
   }
-  return { host, result, record, manager, store, events, startContinuation, resumed: resumed.promise }
+  return { host, result, record, manager, inProcess, store, events, startContinuation, resumed: resumed.promise }
 }
 
 /** senpi's `rpc_client_message_admission` entry for one input receipt (admission states map queued/running/completed). */

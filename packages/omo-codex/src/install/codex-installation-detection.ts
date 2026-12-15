@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { posix, win32 } from "node:path"
 import { bunWhich } from "../../../omo-opencode/src/shared/bun-which-shim"
 import type { CodexInstallPlatform } from "./types"
@@ -52,7 +52,7 @@ export async function detectCodexInstallation(
 ): Promise<CodexInstallationDetection> {
   const platform = input.platform ?? process.platform
   const env = input.env ?? process.env
-  const homeDir = input.homeDir ?? homedir()
+  const homeDir = input.homeDir ?? userHomeDir()
   const exists = input.exists ?? existsSync
   const which = input.which ?? bunWhich
   const checkedPaths: string[] = [CODEX_PATH_CHECK_LABEL]

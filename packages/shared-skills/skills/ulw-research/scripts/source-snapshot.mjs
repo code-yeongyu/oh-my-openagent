@@ -75,7 +75,7 @@ function nameBefore(text, at, letters) {
 }
 
 /** Every `Full Name (ACR)` and `ACR (Full Name)` in the text, ordered by position. */
-export function findAcronyms(text, sentences) {
+function findAcronyms(text, sentences) {
   const entries = []
   for (const match of text.matchAll(ACRONYM_AFTER)) {
     const name = nameBefore(text, match.index, match[1].length)

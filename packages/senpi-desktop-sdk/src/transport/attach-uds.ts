@@ -12,21 +12,7 @@ import {
   STANDARD_RPC_ERRORS,
 } from "@oh-my-opencode/senpi-desktop-protocol"
 import { ComputerError, refusal } from "../errors"
-
-/**
- * Engine methods an attach client never sends: the daemon owns its session, grant and stop paths, as the
- * `--oneshot` / `--mcp` bridge does (`oneshot.rs`). Pinned against `engine.schema.json` by the attach test.
- */
-export const BRIDGE_REFUSED_METHODS: Readonly<Record<string, "hostOnly" | "testOnly">> = {
-  "session.open": "hostOnly",
-  "session.close": "hostOnly",
-  "control.grant": "hostOnly",
-  "control.revoke": "hostOnly",
-  "stopPath.start": "hostOnly",
-  "stopPath.heartbeat": "hostOnly",
-  "stopPath.resume": "hostOnly",
-  "$/test.advanceClock": "testOnly",
-}
+import { BRIDGE_REFUSED_METHODS } from "./bridge-refusals"
 
 /** What the attach client reads from its process; only tests pass other values. */
 export interface AttachEnvironment {
@@ -176,6 +162,8 @@ class AttachedPort implements RpcPort {
   #nextId = 1
   #buffer = ""
   #ended = false
+  /** An error the daemon answered with a null id (it could not read which request failed); it closes next. */
+  #unmatched: RpcPortFailure | undefined
 
   constructor(socket: net.Socket) {
     this.#socket = socket
@@ -188,7 +176,9 @@ class AttachedPort implements RpcPort {
     this.#closed = new Promise((resolve) => {
       socket.once("close", () => {
         this.#ended = true
-        const closed = new PortError({ message: `the desktop daemon connection closed${failure}`, code: "Closed" })
+        const closed = new PortError(
+          this.#unmatched ?? { message: `the desktop daemon connection closed${failure}`, code: "Closed" },
+        )
         for (const waiter of this.#pending.values()) {
           waiter.cleanup()
           waiter.reject(closed)
@@ -223,6 +213,12 @@ class AttachedPort implements RpcPort {
     if (this.#ended) {
       return Promise.reject(
         new PortError({ message: `${method}: the connection is closed`, code: "Closed", nothingSent: true }),
+      )
+    }
+    // An abort listener only hears a future abort; a signal aborted already sends nothing.
+    if (options.signal?.aborted) {
+      return Promise.reject(
+        new PortError({ message: `${method}: cancelled before it was sent`, code: "Cancelled", nothingSent: true }),
       )
     }
     const id = this.#nextId++
@@ -274,6 +270,11 @@ class AttachedPort implements RpcPort {
     }
     if (typeof message.method === "string" && message.id === undefined) {
       for (const listener of [...this.#listeners]) listener(message as JsonRpcNotification)
+      return
+    }
+    if (message.id === null && message.error !== undefined) {
+      const { error } = message
+      this.#unmatched = { message: error.message, rpcCode: error.code, data: error.data ?? null }
       return
     }
     if (typeof message.id !== "number") return

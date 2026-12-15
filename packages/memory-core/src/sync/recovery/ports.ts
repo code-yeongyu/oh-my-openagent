@@ -1,6 +1,9 @@
 import type { KeyringBody, KeyringEntry, SyncAuthor, VerifiedWrap, WrapEntry } from "../crypto/entry.ts"
 import type { Principal, RecoveryKey } from "../crypto/parse.ts"
+import type { PhraseKeyBlocker } from "../genesis/phrase-gate.ts"
 import type { SyncOperationOptions } from "../operation-authority.ts"
+import type { PhraseEnrollBridgeRequest } from "./bridge-enroll-phrase.ts"
+import type { PhraseRecoverBeginRequest } from "./bridge-recover-phrase.ts"
 
 /**
  * The platform passkey API the native bridge drives (macOS AuthenticationServices, the Windows
@@ -142,17 +145,27 @@ export type RecoverFinishRequest = {
 /** The next step a person sees for an expired, used or unknown recovery handle. */
 export const RECOVER_AGAIN = "start recovery again" as const
 
-export type RecoverRefusal =
-  | "cancelled"
-  | "no-prf"
-  | "no-user-verification"
-  | "not-enrolled"
-  | "history-incomplete"
-  | "key-mismatch"
-  | "countersign-mismatch"
-  | "wrap-refused"
-  | "wrap-unbound"
-  | "recovery-expired"
+/**
+ * Every refusal a recovery bridge (the reference bridge or desktop main) may send for begin or finish. The engine's
+ * channel proxy to desktop main decodes main's replies against exactly this list; main sends `rp-mismatch` from its
+ * passkey bridge and `too-many-attempts` from its phrase window's local lockout (D12 sections 1 and 6).
+ */
+export const RECOVER_REFUSALS = [
+  "cancelled",
+  "no-prf",
+  "no-user-verification",
+  "not-enrolled",
+  "history-incomplete",
+  "key-mismatch",
+  "countersign-mismatch",
+  "wrap-refused",
+  "wrap-unbound",
+  "recovery-expired",
+  "unavailable",
+  "rp-mismatch",
+  "too-many-attempts",
+] as const
+export type RecoverRefusal = (typeof RECOVER_REFUSALS)[number]
 
 export type SignedJoin = {
   readonly body: KeyringBody
@@ -184,7 +197,17 @@ export interface RecoveryBridge {
   recoverFinish(request: RecoverFinishRequest): Promise<RecoverBridgeResult>
   recoverAbort(handle: string): Promise<void>
   signalRemoved(rpId: string, credentialId: string): Promise<"signalled" | "unsupported">
+  /** Phrase recovery begin (contract 6): same result and handle as `recoverBegin`; absent where no phrase surface exists. */
+  recoverBeginWithPhrase?(request: PhraseRecoverBeginRequest): Promise<RecoverBeginResult>
+  /** Phrase enrollment with the engine-drawn credential id (M3); absent where no phrase surface exists. */
+  enrollPhrase?(request: PhraseEnrollBridgeRequest): Promise<EnrollBridgeResult>
 }
+
+/** The bridge members recovery on a fresh device drives; a channel proxy to desktop main implements only these. */
+export type RecoverySessionBridge = Pick<
+  RecoveryBridge,
+  "prfSupported" | "recoverBegin" | "recoverFinish" | "recoverAbort" | "recoverBeginWithPhrase"
+>
 
 /** A row of `GET /v1/sync/entries`: ciphertext-free chain metadata. */
 export type ChainRow = {
@@ -218,10 +241,17 @@ export type KeyringAppendRequest = {
   readonly wraps: ReadonlyArray<WrapEntry>
 }
 
-export type TransportRefusal = "stale_base" | "rate_limited" | "not_found" | "refused"
+/** `phrase_keys_not_accepted`: the service refuses a record introducing a phrase key while its flag is off (A1.1-M1). */
+export type TransportRefusal = "stale_base" | "rate_limited" | "not_found" | "refused" | "phrase_keys_not_accepted"
 
 export type AppendResult =
-  { readonly ok: true; readonly seq: number } | { readonly ok: false; readonly reason: TransportRefusal }
+  | { readonly ok: true; readonly seq: number }
+  | {
+      readonly ok: false
+      readonly reason: TransportRefusal
+      /** Set on `phrase_keys_not_accepted` when the service names the devices to update first (per-account phrase gate). */
+      readonly devices?: ReadonlyArray<PhraseKeyBlocker>
+    }
 
 /** The signed-in account's sync routes this module uses (contract 1.17.0 bootstrap reads and appends). */
 export interface RecoveryTransport {
@@ -240,3 +270,4 @@ export type RecoveryEvent =
   | "sync.recovery.recover_refused"
   | "sync.recovery.removed"
   | "sync.trust.root_changed"
+  | "sync.trust.root_check_skipped"

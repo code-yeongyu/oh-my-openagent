@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { ACCOUNT, createHarness, type Harness, isDarwin } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+} from "./keychain-helper.test-support"
 
 const MAX_VALUE = 65_536
 const refused = (reason: string) => ({ error: "refused", reason })
@@ -12,14 +18,15 @@ const hexPlist = (partitions: readonly string[]): string =>
   ).toString("hex")
 
 describe.skipIf(!isDarwin)("omo-keychain helper refusals (#11262 design 1, Refusals)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
 
   beforeAll(async () => {
-    harness = await createHarness()
-  })
+    harness = await lifecycle.setup()
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   afterAll(async () => {
-    await harness.dispose()
+    await lifecycle.dispose()
   })
 
   const cases: ReadonlyArray<readonly [string, object | string, string]> = [
@@ -83,8 +90,28 @@ describe.skipIf(!isDarwin)("omo-keychain helper refusals (#11262 design 1, Refus
     const malformed = await harness.run({ v: 2, verb: "read", account: ACCOUNT }, { binary: release, args: [] })
     expect(malformed.reply).toEqual(refused("unknown-v"))
     const bytes = readFileSync(release).toString("latin1")
-    for (const flag of ["--keychain", "--no-ui", "--hold-before-reply", "--as-root", "--classify-partition"])
+    for (const flag of [
+      "--keychain",
+      "--no-ui",
+      "--hold-before-reply",
+      "--as-root",
+      "--classify-partition",
+      "--stall-mutation",
+      "--lifetime-ms",
+      "--grace-ms",
+      "--store-root",
+    ])
       expect(bytes.includes(flag)).toBe(false)
+    // OmO's own keychain (#13116 r2 finding 7): a release build serves it only when HOME is the password-database home,
+    // and refuses before any keychain call otherwise.
+    const environments: readonly Readonly<Record<string, string>>[] = [{}, { HOME: harness.dir }]
+    for (const env of environments) {
+      const store = await harness.run(
+        { v: 1, verb: "read", account: ACCOUNT, store: "omo" },
+        { binary: release, args: [], env },
+      )
+      expect(store.reply).toEqual({ error: "store-refused", reason: "home" })
+    }
   })
 
   test("Q5 switch: the default build serves root; the refuse-root build refuses it", async () => {

@@ -607,7 +607,7 @@ describe("backgroundWidgetRows not-yet-started grammar", () => {
   it("#given failed provider attempts #when the live row renders #then the failed counter replaces the turn token and the verb reads retrying", () => {
     const row =
       backgroundWidgetRows(
-        [record({ task_id: "st_retry", task_summary: "Retrying child", status: "running", category: "deep-low" })],
+        [record({ task_id: "st_retry", task_summary: "Retrying child", status: "running", category: "deep" })],
         new Map([]),
         now,
         () => ({

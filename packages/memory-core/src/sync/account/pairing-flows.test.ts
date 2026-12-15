@@ -95,6 +95,7 @@ describe("pairing a new device", () => {
           baseUrl: server.url,
           token: () => ownerToken,
           account: world.account,
+          serviceDeviceId: "service-device",
           keyring: world.owner.keyring,
           pinDir: approverPins,
           spaceId: new Uint8Array(16),
@@ -141,6 +142,7 @@ describe("pairing a new device", () => {
         baseUrl: server.url,
         token: () => token,
         account: world.account,
+        serviceDeviceId: "service-device",
         keyring: joining.keyring,
         pinDir: joinerPins,
         spaceId: new Uint8Array(16),
@@ -325,6 +327,6 @@ describe("turning sync on", () => {
         chain: createAccountHttp(options),
         pairing: createPairingHttp(options),
       }),
-    ).toEqual({ kind: "needs_first_device" })
+    ).toEqual({ kind: "method_required", methods: [] })
   }, 30_000)
 })

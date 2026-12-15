@@ -1,27 +1,39 @@
-import { join } from "node:path"
-
 import { loadPiTui } from "@oh-my-opencode/senpi-task"
-
-import { defaultCommentCheckerCacheDir } from "../components/comment-checker/resolver"
 
 import { createDagSdkRootProvisioning } from "./dag-sdk-root-provisioning"
 import { isOmoSenpiDisabledByEnv } from "./disable-env"
-import { AGENT_TOOLKIT_SDK_ROOT_ENV, BUNSHIN_TS_SDK_ROOT_ENV, createSdkRootProvisioning } from "./sdk-root-provisioning"
+import {
+  AGENT_TOOLKIT_SDK_ROOT_ENV,
+  BUNSHIN_TS_SDK_ROOT_ENV,
+  createSdkRootProvisioning,
+  OMO_SDK_ROOT_ENV,
+} from "./sdk-root-provisioning"
 import { IdleInjectionCoordinator } from "./idle-injection-coordinator"
 import { deliverItems } from "./deliver-items"
 import { publishWakeQueueBaselineOnSessionStart, publishWakeQueueChildWork } from "./wake-queue-source"
-import { createFirstPaintScheduler, createStartupDeferral, type StartupWorkScheduler } from "./startup-deferral"
+import {
+  createFirstPaintScheduler,
+  createStartupDeferral,
+  type ExtensionPlacement,
+  type StartupWorkScheduler,
+} from "./startup-deferral"
 import { installToolCaptureRegistry } from "./tool-capture-registry"
 import { createPrewarmDiagnostics } from "./prewarm-diagnostics"
 import { absentSenpiSeamsNotice, installRemoteWakeRefusal } from "./senpi-seams"
 import type { ComponentContext, ComponentLogger, OmoSenpiComponent, SenpiExtensionAPI } from "./types"
 import { releaseHerdrAgentHint } from "./herdr-agent-hint"
+import { applyPythonBytecodeCacheDefault, prunePythonBytecodeCache } from "./python-bytecode-cache"
 
 export interface ComposeOmoSenpiExtensionOptions {
   logger?: ComponentLogger
   /** Test seam for the startup deferral; production uses its next-tick scheduler. */
   scheduleStartupWork?: StartupWorkScheduler
   env?: NodeJS.ProcessEnv
+  /**
+   * Where this generation runs. senpi does not report its side to an extension yet, so production composes as
+   * "fused" (today); the hand reads it once the host exposes the side of a split session.
+   */
+  placement?: () => ExtensionPlacement
 }
 
 const REQUIRED_CAPABILITIES = [
@@ -89,22 +101,16 @@ export function composeOmoSenpiExtension(
     })
   const provisionAgentToolkitSdkRoot = runtimeSdkRoot(AGENT_TOOLKIT_SDK_ROOT_ENV, "agent-toolkit-sdk")
   const provisionBunshinTsSdkRoot = runtimeSdkRoot(BUNSHIN_TS_SDK_ROOT_ENV, "bunshin-ts", "bunshin-ts")
+  const provisionOmoSdkRoot = runtimeSdkRoot(OMO_SDK_ROOT_ENV, "omo-sdk", "omo")
 
   return async (pi: unknown): Promise<void> => {
     releaseHerdrAgentHint()
-    // Shell children inherit process.env: a bundled skill's Python must not write __pycache__ into a signed app (#11373),
-    // so bytecode goes to <user cache>/omo-senpi/pycache unless the user set either variable, even to an empty string.
-    if (process.env.PYTHONDONTWRITEBYTECODE === undefined) {
-      process.env.PYTHONPYCACHEPREFIX ??= join(
-        defaultCommentCheckerCacheDir(process.platform, process.env, "omo-senpi"),
-        "..",
-        "pycache",
-      )
-    }
+    const ownedPythonBytecodeCache = applyPythonBytecodeCacheDefault(process.env, process.platform)
     // Publish the dag eval sdk directory so JavaScript cells can import it from OMO_DAG_SDK_ROOT.
     provisionDagSdkRoot()
     provisionAgentToolkitSdkRoot()
     provisionBunshinTsSdkRoot()
+    provisionOmoSdkRoot()
 
     const missing = getMissingCapabilities(pi)
     if (missing.length > 0 || !isSenpiExtensionAPI(pi)) {
@@ -196,10 +202,15 @@ export function composeOmoSenpiExtension(
         options.scheduleStartupWork ??
         createFirstPaintScheduler({
           on: (event, handler, registrationOptions) => pi.on(event, handler, registrationOptions),
+          placement: options.placement?.() ?? "fused",
         }),
       onError: (label, error) => logger.warn("omo-senpi deferred startup work failed", { label, error }),
     })
     pi.on("session_shutdown", () => startupDeferral.retire())
+    if (ownedPythonBytecodeCache !== undefined)
+      startupDeferral.defer("python bytecode cache prune", async () => {
+        await prunePythonBytecodeCache(ownedPythonBytecodeCache)
+      })
 
     // Warm the pi-tui lazy boundary once for the whole extension, before any component registers.
     // Renderers across several components (fallback-architect notices, memory worker entries, task
