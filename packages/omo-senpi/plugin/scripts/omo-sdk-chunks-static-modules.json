@@ -748,6 +748,7 @@
     "packages/omo-senpi/src/components/omo-sdk/root/thread-failures.ts",
     "packages/omo-senpi/src/components/omo-sdk/runtime-stamp.ts",
     "packages/omo-senpi/src/components/omo-sdk/terminal-check/agent-markers.ts",
+    "packages/omo-senpi/src/components/omo-sdk/unexpected-port.ts",
     "packages/omo-senpi/src/components/process-account.ts",
     "packages/omo-senpi/src/components/remote/codes.ts",
     "packages/omo-senpi/src/components/remote/deadlines.ts",

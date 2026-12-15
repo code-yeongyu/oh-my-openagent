@@ -7,7 +7,7 @@ import type { OmoSdkPorts } from "../options"
 import { boundaryRefusals } from "./authority"
 
 // Security design 8.2 at the root, with the security owner's rulings on review 6065026586: every custody-bearing call
-// (signIn, signOut, forget, the store switch) is recorded, a refusal at the boundary or under a desktop launch included,
+// (signIn, signOut, forget, the store switch, devices.revoke) is recorded, a refusal at the boundary or under a desktop launch included,
 // under the root's own principal and with the refusal's code only.
 
 function recorder() {
@@ -37,9 +37,11 @@ const CUSTODY_CALLS = [
   "account.forget",
   "account.store.enable",
   "account.store.disable",
+  "devices.revoke",
 ] as const satisfies readonly RootCallKey[]
 const INPUTS: Partial<Record<RootCallKey, unknown>> = {
   "account.signIn": { method: "device_code", onUserCode: () => undefined },
+  "devices.revoke": { device: "dev-2", confirm_name: "desktop" },
 }
 
 function rootOf(principal: OmoPrincipal, ports: OmoSdkPorts, signIn?: Parameters<typeof assembleOmoSdk>[1]["signIn"]) {
