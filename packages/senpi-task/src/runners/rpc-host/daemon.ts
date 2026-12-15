@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -25,10 +25,15 @@ import {
   type LoadedDaemonLaunchSpec,
 } from "./daemon-contract"
 import { daemonLaunchOptions, daemonLaunchProfileId } from "./launch-options"
-import { DAEMON_LAUNCH_SPEC_FILENAME, DaemonLaunchSpecError, readDaemonLaunchSpec } from "./launch-spec"
+import {
+  DAEMON_LAUNCH_SPEC_FILENAME,
+  DaemonLaunchSpecError,
+  readDaemonLaunchSpec,
+  taskHostLaunchSpec,
+} from "./launch-spec"
 import { shareDaemonEnsure } from "./daemon-single-flight"
 import { classifyEnsureFailure } from "./ensure-failure"
-import { ensureHostClaimingOwner } from "./owner-claim"
+import { ensureHostClaimingOwner, forgetOwnerClaimRefusal } from "./owner-claim"
 import { writeStartedShardSidecar } from "./shard-sidecar"
 import { log } from "@oh-my-opencode/utils"
 
@@ -58,6 +63,7 @@ interface DaemonCacheEntry {
   readonly socket: string
   readonly expiresAt: number
   readonly ensured: EnsuredTaskDaemon
+  readonly cancelExpiry: () => void
   // The host generation the entry vouches for, when the ensure learned it.
   readonly hostInstanceId?: string
 }
@@ -75,7 +81,9 @@ export function forgetTaskDaemon(socket: string, instanceId?: string): void {
   const entry = cached.get(socket)
   if (entry === undefined) return
   if (instanceId !== undefined && entry.hostInstanceId !== undefined && entry.hostInstanceId !== instanceId) return
+  entry.cancelExpiry()
   cached.delete(socket)
+  forgetOwnerClaimRefusal(socket)
 }
 
 /**
@@ -99,8 +107,17 @@ export async function ensureTaskDaemon(input: EnsureTaskDaemonInput): Promise<En
   const now = ports.now ?? Date.now
   const hit = cached.get(socket)
   if (hit !== undefined && hit.expiresAt > now()) return hit.ensured
+  if (hit !== undefined) forgetTaskDaemon(socket)
 
-  return shareDaemonEnsure(socket, () => ensureTaskDaemonOnce(input, socket, now))
+  return shareDaemonEnsure(socket, async () => {
+    try {
+      return await ensureTaskDaemonOnce(input, socket, now)
+    } catch (error) {
+      // A failed ensure never acquires a cache entry to own the refusal marker.
+      forgetOwnerClaimRefusal(socket)
+      throw error
+    }
+  })
 }
 
 async function ensureTaskDaemonOnce(
@@ -111,21 +128,28 @@ async function ensureTaskDaemonOnce(
   const ports = input.ports ?? {}
   const host = ports.host ?? (await loadTaskDaemonHostPort())
   const launchSpec = ports.launchSpec ?? loadDaemonLaunchSpec(ports.launchSpecPath)
+  // A task host serves task children only, so it never discovers extensions (#8975).
+  const spec = taskHostLaunchSpec(launchSpec.spec)
   const launch = daemonLaunchOptions({
-    spec: launchSpec.spec,
+    spec,
     specPath: launchSpec.path,
     parentEnv: input.env,
     idleExitMs: ports.idleExitMs ?? launchSpec.spec.tunables.idleExitMs,
     policy: input.policy,
   })
 
-  const running = await host.probeHost({ socket })
+  // The host is launched in input.agentDir and writes its launch key record there (senpi#7568): every probe of it, and
+  // the engine's own ensure, prove it under that dir and no other.
+  const keyRoot = input.agentDir
+  const running = await host.probeHost({ socket, keyRoot })
   const decision = host.decideHostAction(
     {
       protocolVersion: TASK_DAEMON_PROTOCOL_VERSION,
       requiredCapabilities: TASK_DAEMON_REQUIRED_CAPABILITIES,
       identity: host.engineBuildIdentity(),
-      launchProfileId: daemonLaunchProfileId(launchSpec.spec, launchSpec.path),
+      launchProfileId: daemonLaunchProfileId(spec, launchSpec.path),
+      // senpi#8586: a running host that discovers extensions is refused `profile_isolation_unmet`, never attached to.
+      requiresNoExtensions: true,
       startedByUs: false,
     },
     running,
@@ -149,6 +173,7 @@ async function ensureTaskDaemonOnce(
   const request: EnsureHostInput = {
     socket,
     agentDir: input.agentDir,
+    keyRoot,
     ...(input.owner === undefined ? {} : { owner: "caller" }),
     hostArgs: launch.hostArgs,
     env: launch.env,
@@ -170,7 +195,7 @@ async function ensureTaskDaemonOnce(
   // quiescence grace (seconds), so a non-owner ensuring after that exit may find the host gone.
   let answered: SenpiHostProtocolInfo | undefined = running
   try {
-    answered ??= await host.probeHost({ socket: ensured.socket })
+    answered ??= await host.probeHost({ socket: ensured.socket, keyRoot })
   } finally {
     ensured.release?.()
   }
@@ -189,13 +214,24 @@ async function ensureTaskDaemonOnce(
     ...(capabilities === undefined ? {} : { capabilities }),
   }
   if (decision.action === "start") await recordStartedEndpoint(input, ensured.socket, now)
-  cached.set(socket, {
+  const schedule = ports.scheduleCacheExpiry ?? scheduleCacheExpiry
+  const entry: DaemonCacheEntry = {
     socket,
     expiresAt: now() + TASK_DAEMON_CACHE_TTL_MS,
     ensured: result,
     ...(hostInstanceId === undefined ? {} : { hostInstanceId }),
-  })
+    cancelExpiry: schedule(() => {
+      if (cached.get(socket) === entry) forgetTaskDaemon(socket)
+    }, TASK_DAEMON_CACHE_TTL_MS),
+  }
+  cached.set(socket, entry)
   return result
+}
+
+function scheduleCacheExpiry(callback: () => void, delay: number): () => void {
+  const timer = setTimeout(callback, delay)
+  timer.unref()
+  return () => clearTimeout(timer)
 }
 
 // The sidecar is informational (the agent-dir store index is authoritative), so a write failure is
@@ -247,7 +283,7 @@ function loadDaemonLaunchSpec(
 /** omo-native `bun-runtime.js` semantics, POSIX half: this process is bun, or a bun is installed. */
 function bunRuntimeAvailable(env: Readonly<Record<string, string | undefined>>): boolean {
   if (process.versions.bun !== undefined) return true
-  const roots = [env["BUN_INSTALL"] ?? join(homedir(), ".bun"), join(homedir(), ".bun")]
+  const roots = [env["BUN_INSTALL"] ?? join(userHomeDir(), ".bun"), join(userHomeDir(), ".bun")]
   if (roots.some((root) => existsSync(join(root, "bin", "bun")))) return true
   return (env["PATH"] ?? "").split(":").some((entry) => entry !== "" && existsSync(join(entry, "bun")))
 }
@@ -259,7 +295,7 @@ function hostUnavailableReason(reason: string): HostUnavailableReason {
 }
 
 function sanitize(error: unknown): string {
-  const home = homedir()
+  const home = userHomeDir()
   const raw = error instanceof Error ? error.message : String(error)
   const masked = home === "" ? raw : raw.replaceAll(home, "~")
   // Control bytes and stack newlines never reach the operator line the fallback warning carries.

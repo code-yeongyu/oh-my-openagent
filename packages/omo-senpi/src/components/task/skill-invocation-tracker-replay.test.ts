@@ -6,7 +6,9 @@ import { createSkillInvocationTracker } from "./skill-invocation-tracker"
 type Entry = { readonly type: string; readonly inputSource?: unknown; readonly message?: Record<string, unknown> }
 
 function resumedCtx(sessionId: string, branch: readonly Entry[]) {
-  return { sessionManager: { getSessionId: () => sessionId, getBranch: () => branch, getEntries: () => branch } }
+  return {
+    sessionManager: { getSessionId: () => sessionId, getBranch: async () => branch, getEntries: async () => branch },
+  }
 }
 
 function user(text: string, inputSource?: unknown): Entry {

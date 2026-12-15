@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "threads.locate/on-other-device",
+      "differs": "The address is resolved over the account listing (sessions.list, aliases.resolve), never through remote sessions.resolve (sdk-core/reads.ts:70).",
+      "owner": "T1a",
+      "retires_with": "T1a"
+    },
+    {
+      "id": "threads.release/move",
+      "differs": "move is not acted on, so the call answers not_implemented (omo-sdk/root/threads.ts:121).",
+      "owner": "T1c",
+      "retires_with": "T1c"
+    }
+  ]
+}

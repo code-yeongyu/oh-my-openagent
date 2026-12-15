@@ -1,4 +1,5 @@
 import { transformModelForProvider, type DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
+import { newestFamilyModelOnProvider } from "@oh-my-opencode/model-core"
 
 import type { ResolvedModelRecord, ResolvedModelSource } from "./state"
 
@@ -65,7 +66,8 @@ export function chainRungCandidates(options: ChainRungCandidateOptions): readonl
 
 /**
  * Every rung of `chain`, in chain order, resolved to its first available provider with the
- * provider-specific model-id transform applied. Rungs with no available provider are skipped.
+ * provider-specific model-id transform applied, or to the newest GA member of the rung's family that
+ * provider lists (#16240). Rungs with no available provider are skipped.
  */
 export function availableChainCandidates(
   chain: readonly DelegateFallbackEntry[],
@@ -74,8 +76,11 @@ export function availableChainCandidates(
   return chain.flatMap((entry): readonly ModelChainCandidate[] => {
     for (const provider of entry.providers) {
       const modelID = entry.model.startsWith(`${provider}/`) ? entry.model.slice(provider.length + 1) : entry.model
-      const concrete = `${provider}/${transformModelForProvider(provider, modelID)}`
-      if (!availableModels.has(concrete)) continue
+      const literal = `${provider}/${transformModelForProvider(provider, modelID)}`
+      const concrete =
+        newestFamilyModelOnProvider(entry.model, provider, availableModels) ??
+        (availableModels.has(literal) ? literal : undefined)
+      if (concrete === undefined) continue
       return [
         {
           model: concrete,

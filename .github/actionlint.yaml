@@ -4,3 +4,17 @@
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    # Dedicated InstaBox runners: trusted CI events, releases and production builds (#16412).
+    - instabox-small
+    - instabox-medium
+    - instabox-large
+    - instabox-macos
+
+# GitHub added `queue: max` to concurrency on 2026-05-07 (up to 100 pending jobs per group instead of one):
+# https://docs.github.com/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs
+# Every actionlint release so far (v1.7.12 is from 2026-03-30) predates it and rejects the key. ci.yml's pull-request
+# macOS slots (#16737) need it, so exactly that one message is ignored there; any other concurrency mistake still fails.
+paths:
+  .github/workflows/ci.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"'

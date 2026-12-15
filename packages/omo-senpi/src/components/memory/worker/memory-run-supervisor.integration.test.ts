@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { readFile, readdir } from "node:fs/promises"
+import { readFile, readdir, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { rmEfaultTolerant } from "../teardown.test-support"
 import { windowsTreeKillArgs } from "../../../../../memory-core/src/concurrency/windows-process-tree.mjs"
@@ -290,7 +290,7 @@ describe("memory run supervisor", () => {
     expect(JSON.parse(await readFile(join(runDir, "ledger.json"), "utf8"))).toMatchObject({ childPid })
   }, 60_000)
 
-  test("#given a child that exits during termination grace #when the absolute deadline arrives #then timeout is recorded without escalation", async () => {
+  test("#given a child that exits during termination grace #when the absolute deadline arrives #then timeout preserves the child's exit status", async () => {
     // given
     const runDir = await makeRun({ mode: "graceful", hardDeadlineAt: 2_000, terminationGraceMs: 2_000 })
     await createTestClock(runDir, 1_000)
@@ -300,7 +300,8 @@ describe("memory run supervisor", () => {
     const exit = waitForExit(supervisor)
     await waitForPath(join(runDir, "child-started.json"))
     await advanceClock(runDir, 2_000)
-    if (process.platform === "win32") await advanceClock(runDir, 4_000)
+    if (process.platform !== "win32") await waitForPath(join(runDir, "child-exit.json"))
+    await advanceClock(runDir, 4_000)
     const outcome = await readOutcome(runDir)
     await exit
 
@@ -311,6 +312,31 @@ describe("memory run supervisor", () => {
       expect(existsSync(join(runDir, "child-terminated.json"))).toBe(true)
     }
   }, 60_000)
+
+  // win32 tree-kills the model at the deadline, so a child cannot hold its exit there.
+  test.skipIf(process.platform === "win32")(
+    "#given the deadline fired #when the clock steps back before the child closes #then child-exit still records timedOut",
+    async () => {
+      // given
+      const runDir = await makeRun({ mode: "held-exit", hardDeadlineAt: 2_000, terminationGraceMs: 60_000 })
+      await createTestClock(runDir, 1_000)
+
+      // when
+      const supervisor = launchSupervisor(runDir)
+      const exit = waitForExit(supervisor)
+      await waitForPath(join(runDir, "child-started.json"))
+      await advanceClock(runDir, 2_000)
+      await waitForPath(join(runDir, "child-terminated.json"))
+      await advanceClock(runDir, 1_500)
+      await writeFile(join(runDir, "release-exit"), "")
+      await readOutcome(runDir)
+      await exit
+
+      // then
+      const childExit = JSON.parse(await readFile(join(runDir, "child-exit.json"), "utf8")) as Record<string, unknown>
+      expect(childExit).toMatchObject({ code: 0, signal: null, timedOut: true })
+    },
+  )
 
   test("#given a child that ignores SIGTERM #when termination grace expires #then the process group is killed", async () => {
     // given

@@ -32,11 +32,6 @@ export interface BunInstallResult {
   error?: string
 }
 
-export async function runBunInstall(): Promise<boolean> {
-  const result = await runBunInstallWithDetails()
-  return result.success
-}
-
 function getDefaultWorkspaceDir(): string {
   return join(getOpenCodeCacheDir(), "packages")
 }

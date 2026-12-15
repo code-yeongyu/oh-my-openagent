@@ -14,6 +14,7 @@ export function buildDreamTriggerWiring(
   work: InFlightReads,
 ) {
   return createDreamTriggerWiring({
+    env: options.env,
     work,
     resolveSession: (eventCtx) => {
       const sessionId = sessionIdFrom(eventCtx)

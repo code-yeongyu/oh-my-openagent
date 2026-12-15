@@ -57,7 +57,9 @@ export async function updateCodexConfig(input: {
   )
   config = ensureFeatureEnabled(config, "plugins")
   config = ensureFeatureEnabled(config, "plugin_hooks")
-  config = ensureFeatureEnabled(config, "multi_agent")
+  // Codex enables multi_agent by default (0.118+; omo already needs 0.130+ for plugin_hooks) and now deprecates
+  // the key, warning on every start while it is set. Drop it whatever its value so sub-agents stay on (#16429).
+  config = removeFeature(config, "multi_agent")
   config = removeFeature(config, "child_agents_md")
   config = removeUnsupportedCodexMultiAgentModeConfig(config)
   config = ensureCodexReasoningConfig(

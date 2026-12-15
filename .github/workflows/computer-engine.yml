@@ -30,22 +30,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
+jobs:
   native-contract:
     name: computer native contract (${{ matrix.os }})
-    needs: platform
     strategy:
       fail-fast: false
       matrix:
-        # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
+        # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
         include: >-
-          ${{ fromJSON(needs.platform.outputs.full_matrix != 'true' && '[{"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
+          ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
           {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-26", "rust_target": "aarch64-apple-darwin"},
           {"os": "macos-15", "rust_target": "aarch64-apple-darwin"},
           {"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},

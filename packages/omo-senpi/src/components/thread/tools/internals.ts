@@ -9,17 +9,19 @@ import {
   type DiskSession,
   type ThreadSurface,
 } from "../address-book"
-import { resolveTarget, workspaceDirectories, type ThreadAddressEntry } from "../addressing"
+import { namesAnEntry, workspaceDirectories, type ThreadAddressEntry } from "../addressing"
 import type {
   ThreadActivity,
   ThreadModel,
   ThreadRetryWait,
   ThreadState,
   ThreadToolName,
+  ThreadToolAnswer,
   ThreadToolResult,
   ThreadTranscriptItem,
 } from "../contracts"
-import { threadToolFailure, type ThreadErrorCode } from "../errors"
+import { inSendResultOrder } from "../contracts/send-result-order"
+import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
 import { THREAD_TOOL_EXPOSURE, THREAD_TOOL_METADATA } from "../metadata"
 import { readSessionFacts, threadTitle } from "../session-facts"
 import { threadLink } from "../thread-link"
@@ -31,10 +33,11 @@ import {
   type ThreadToolSurfaceOptions,
 } from "./ports"
 import { activityDetail, retryWait, threadModel, threadState } from "./thread-state"
+import { claimedRowProof, engineRowProof } from "./row-liveness"
 
 // biome-ignore lint/suspicious/noExplicitAny: the tool definitions are heterogeneous by design.
 export type AnyTool = ToolDefinition<any, any>
-export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolResult }>
+export type ToolOutput = AgentToolResult<{ readonly result: ThreadToolAnswer }>
 
 export function failure(
   code: ThreadErrorCode,
@@ -45,17 +48,58 @@ export function failure(
   return { kind: "error", error: threadToolFailure(code, message, next, details) }
 }
 
+/** The error result of a failure refusal() made, the same object, so its template provenance reaches the receipt. */
+export function failureResult(error: ThreadToolFailure): ThreadToolResult {
+  return { kind: "error", error }
+}
+
+/**
+ * The receipt note of a thread_create left uncertain (#14569): its first uncertain answer's message and details (the
+ * reason, a worktree it kept, a cleanup), so a retry answers that cause and can finish what the first run made.
+ */
+export function uncertainNote(error: { readonly message: string; readonly details?: unknown }): string {
+  return JSON.stringify({ message: error.message, ...(error.details === undefined ? {} : { details: error.details }) })
+}
+
+/** A receipt note as `uncertainNote` wrote it; any other note is its own message, with no details. */
+export function noteCause(note: string): {
+  readonly message: string
+  readonly details?: Readonly<Record<string, unknown>>
+} {
+  if (note.startsWith("{"))
+    try {
+      const parsed: unknown = JSON.parse(note)
+      if (
+        typeof parsed === "object" &&
+        parsed !== null &&
+        typeof (parsed as { message?: unknown }).message === "string"
+      ) {
+        const { message, details } = parsed as { message: string; details?: unknown }
+        return typeof details === "object" && details !== null && !Array.isArray(details)
+          ? { message, details: details as Readonly<Record<string, unknown>> }
+          : { message }
+      }
+    } catch {
+      // Not a structured note: the text is the message.
+    }
+  return { message: note }
+}
+
 /** The answer to an operation whose earlier run under the same key may have acted: read before retrying. */
 export function uncertainFailure(note: string | null): ThreadToolResult {
+  const cause = note === null ? undefined : noteCause(note)
   return failure(
     "idempotency_uncertain",
     "The earlier operation may have been delivered.",
     "Read the target transcript before deciding whether to retry.",
-    note === null ? undefined : { error_note: note },
+    cause === undefined
+      ? undefined
+      : { error_note: cause.message, ...(cause.details === undefined ? {} : { first_cause: cause.details }) },
   )
 }
 
-export function output(result: ThreadToolResult): ToolOutput {
+export function output(answer: ThreadToolAnswer): ToolOutput {
+  const result = "delivery" in answer ? inSendResultOrder(answer) : answer
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
     details: { result },
@@ -83,6 +127,8 @@ export type ThreadToolSummary = Omit<
   /** Deprecated beside `state`: `resumable` when no engine holds the thread, else `live`. */
   readonly status: "live" | "resumable"
   readonly state: ThreadState
+  readonly liveness?: import("./row-liveness").RowLiveness
+  readonly verification?: "unverified"
   /** The engine's finer activity of a held thread (senpi#6688); `state` folds it. */
   readonly activity?: ThreadActivity
   /** With `errored`: the failed turn's category. */
@@ -136,15 +182,17 @@ export function summary(session: ThreadHostSession, entry?: AddressEntry): Threa
   } = session
   const created = entry?.created_at ?? session.created_at ?? session.createdAt ?? new Date().toISOString()
   const held = session.status !== "closed" && entry?.alive !== false
+  const opening = session.status === "opening"
   return {
     ...rest,
     thread_id: id,
     name: entry?.title ?? threadTitle(session.name, null) ?? "",
     status: held ? "live" : "resumable",
-    state: threadState({ archived, held, activity }),
+    ...engineRowProof(threadState({ archived, held, activity, opening }), session),
+    ...(opening ? { controls: [] } : {}),
     ...threadModel(model),
-    ...activityDetail(held && archived !== true, activity, error_code, turn_id),
-    ...retryWait(held && archived !== true && activity === "running", waiting),
+    ...activityDetail(held && !opening && archived !== true, activity, error_code, turn_id),
+    ...retryWait(held && !opening && archived !== true && activity === "running", waiting),
     created_at: created,
     updated_at: entry === undefined ? (session.updated_at ?? session.updatedAt ?? created) : entry.updated_at,
     ...(entry === undefined ? {} : { endpoint: entry.endpoint, surface: entry.surface }),
@@ -220,11 +268,7 @@ export function sendAddressBook(
   const known = new Set(book.map((entry) => entry.durable_id))
   if (known.has(address)) return book
   const root = options.callerWorkspaceRoot()
-  const resolved = resolveTarget(toThreadAddressEntries(book), address, {
-    all_scope: allScope,
-    callerWorkspaceRoot: root,
-  })
-  const idOnly = resolved.kind !== "error" || resolved.code !== "not_found"
+  const idOnly = namesAnEntry(toThreadAddressEntries(book), address, { all_scope: allScope, callerWorkspaceRoot: root })
   const found = findDiskSessions(sessionsDirectory, address, {
     all_scope: allScope,
     workspaceRoots: workspaceDirectories(root),
@@ -250,7 +294,7 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
     thread_id: entry.thread_id,
     name: entry.title ?? "",
     status: "resumable",
-    state: threadState({ archived: entry.archived, held: false }),
+    ...claimedRowProof(threadState({ archived: entry.archived, held: false }), entry),
     created_at: entry.created_at,
     updated_at: entry.updated_at,
     endpoint: entry.endpoint,
@@ -261,7 +305,10 @@ export function degradedSummary(entry: AddressEntry): ThreadToolSummary & { read
 }
 
 /** The per-session methods of the endpoint that listed `session`: routing ids are only unique per endpoint. */
-export function sessionPort(options: ThreadToolSurfaceOptions, session: ThreadHostSession): ThreadSessionPort {
+export function sessionPort(
+  options: Pick<ThreadToolSurfaceOptions, "host">,
+  session: ThreadHostSession,
+): ThreadSessionPort {
   return session.socket !== undefined && options.host.endpoint !== undefined
     ? options.host.endpoint(session.socket)
     : options.host

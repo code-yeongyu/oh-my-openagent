@@ -18,7 +18,7 @@ import {
 } from "./fact-ledger-kinds.mjs"
 import { malformed } from "./unit-rules.mjs"
 
-export { DECIMAL, isNonEmpty, isString } from "./fact-ledger-kinds.mjs"
+export { DECIMAL, isString } from "./fact-ledger-kinds.mjs"
 
 export const LEDGER_SCHEMA_VERSION = 1
 export const FACT_KINDS = Object.freeze(["measured", "quote", "derived", "assumed", "converted"])
@@ -254,7 +254,7 @@ function validateHistory(ledger, errors) {
 }
 
 /** operands and derived_from name existing rows, never the row itself, and close no cycle. */
-export function provenanceErrors(rows) {
+function provenanceErrors(rows) {
   const errors = []
   const refs = new Map()
   for (const row of rows)

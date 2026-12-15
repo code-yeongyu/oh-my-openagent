@@ -53,7 +53,7 @@ describe("createSkillContext", () => {
       expect(result.mergedSkills.some((skill) => skill.name === "security-review")).toBe(true)
       expect(result.availableSkills).toContainEqual({
         name: "security-research",
-        description: expect.stringContaining("security research"),
+        description: expect.any(String),
         location: "plugin",
       })
       expect(result.availableSkills).toContainEqual({

@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util"
 import { refuse } from "./unit-errors.mjs"
 
-export const METADATA = ["population", "accounting_basis", "snapshot_window", "entity", "valid_at"]
+const METADATA = ["population", "accounting_basis", "snapshot_window", "entity", "valid_at"]
 export const sameDeclared = isDeepStrictEqual
 export const nonEmpty = (value) => typeof value === "string" && value.trim().length > 0
 export const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value)

@@ -5,8 +5,6 @@ import {
 import type { PipelineModelResolutionRequest, PipelineModelResolutionResult } from "@oh-my-opencode/model-core"
 import * as connectedProvidersCache from "./connected-providers-cache"
 
-export { _setModelResolutionLogImplementationForTesting }
-
 export function resolveModelPipeline(
   request: PipelineModelResolutionRequest,
 ): PipelineModelResolutionResult | undefined {
