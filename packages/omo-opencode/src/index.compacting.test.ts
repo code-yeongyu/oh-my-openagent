@@ -413,4 +413,28 @@ describe("experimental.compaction.autocontinue pre-compaction turn gate (#12118)
     //#then
     expect(output.enabled).toBe(true)
   })
+
+  it.each([
+    ["resolves to an error", { error: { message: "unavailable" } }, true],
+    ["resolves without data", {}, true],
+    ["resolves to a successful empty list", { data: [] }, false],
+  ])("after a completed answer, when the todo read %s, autocontinue enabled is %p", async (_label, todoResponse, expected) => {
+    //#given
+    const client = {
+      session: {
+        messages: mock(async () => ({
+          data: [userPrompt, assistantTurn({ finish: "stop" }), compactionTrigger, compactionSummary],
+        })),
+        todo: mock(async () => todoResponse),
+      },
+    }
+    const handler = createCompactionAutocontinueHandler({}, { client })
+    const output = { enabled: true }
+
+    //#when
+    await handler({ sessionID: "ses_todo_read", agent: "sisyphus", message: compactionTrigger.info }, output)
+
+    //#then
+    expect(output.enabled).toBe(expected)
+  })
 })

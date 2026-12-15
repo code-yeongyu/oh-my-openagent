@@ -165,8 +165,26 @@ async function compactedTurnWasCompleted(
   return false
 }
 
+function readConfirmedTodoList(response: unknown): TodoLike[] | undefined {
+  if (Array.isArray(response)) {
+    return response as TodoLike[]
+  }
+  if (typeof response !== "object" || response === null) {
+    return undefined
+  }
+  const { data, error } = response as { data?: unknown; error?: unknown }
+  if (error != null || !Array.isArray(data)) {
+    return undefined
+  }
+  return data as TodoLike[]
+}
+
+// Only a successful todo list may veto: an unreadable list may hide open todos.
 async function hasIncompleteTodos(client: CompactionAutocontinueSessionClient, sessionID: string): Promise<boolean> {
-  const todos = normalizeSDKResponse(await client.session.todo({ path: { id: sessionID } }), [] as TodoLike[])
+  const todos = readConfirmedTodoList(await client.session.todo({ path: { id: sessionID } }))
+  if (todos === undefined) {
+    return true
+  }
   return todos.some((todo) => todo.status === "pending" || todo.status === "in_progress")
 }
 
