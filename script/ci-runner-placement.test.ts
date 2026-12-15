@@ -308,6 +308,8 @@ const WRITE_TOKEN =
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+const REAL_FILESYSTEMS =
+  "loop-mounts btrfs and ext4 images and loads the zfs module; the InstaBox VM kernel has no btrfs (#16872)"
 const DEPLOY_DRY_RUN =
   "proves the hosted deploy job's exact path (digest check, unpack, wrangler) with --dry-run and no token; dispatch with dry_run only"
 
@@ -317,6 +319,7 @@ const DEPLOY_DRY_RUN =
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
+  "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
@@ -363,8 +366,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "get-worker-ci.yml/install-windows windows-latest": WINDOWS,
   "git-job-helper.yml/windows-helper windows-11-arm": WINDOWS,
   "git-job-helper.yml/windows-helper windows-latest": WINDOWS,
-  "memory-takeover-trace.yml/trace macos-latest": MACOS,
-  "memory-takeover-trace.yml/trace windows-latest": WINDOWS,
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
   "publish-platform.yml/build windows-latest": WINDOWS,
