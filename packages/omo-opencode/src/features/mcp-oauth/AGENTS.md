@@ -9,8 +9,8 @@ Full OAuth 2.0 authorization flow for MCP servers requiring authentication. Impl
 ## AUTHORIZATION FLOW
 
 ```
-1. discovery.ts → fetch /.well-known/oauth-authorization-server
-2. dcr.ts → Dynamic Client Registration (if server supports it)
+1. discovery.ts → protected resource metadata (challenge URL, path-inserted, root), then authorization server metadata (RFC 8414, then OIDC); refuse without PKCE S256
+2. dcr.ts → configured client id, else Client ID Metadata Document, else Dynamic Client Registration
 3. oauth-authorization-flow.ts → generate PKCE verifier/challenge
 4. callback-server.ts → local HTTP server on random port for redirect
 5. Open browser → authorization URL

@@ -18,6 +18,7 @@ export const BuiltinSkillNameSchema = z.enum([
   "playwright",
   "dev-browser",
   "frontend",
+  "git",
   "git-master",
   "review-work",
   "remove-ai-slops",
@@ -47,7 +48,7 @@ export const OverridableAgentNameSchema = z.enum([
   "atlas",
 ])
 
-export const AgentNameSchema = BuiltinAgentNameSchema
+const AgentNameSchema = BuiltinAgentNameSchema
 export type AgentName = z.infer<typeof AgentNameSchema>
 
 export type BuiltinSkillName = z.infer<typeof BuiltinSkillNameSchema>

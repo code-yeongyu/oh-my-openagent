@@ -1,3 +1,4 @@
+import { dispatchCall } from "../../call-budget/call-deadline"
 import { createHash, randomUUID } from "node:crypto"
 
 import { resolveTarget, type ThreadAddressEntry } from "../addressing"
@@ -10,19 +11,14 @@ import { senderFacts } from "./envelope"
 import { resultFromRow } from "./result"
 import { resolveProvenance } from "./provenance-resolver"
 import type { GatewayStore } from "./store"
-import type {
-  DeliveryAuthority,
-  ExternalAuthor,
-  GatewayDeliveryMode,
-  GatewayDeliveryResult,
-  GatewaySender,
-  Provenance,
-} from "./types"
+import type { DeliveryAuthority, GatewayDeliveryMode, GatewayDeliveryResult, GatewaySender, Provenance } from "./types"
 
 export type GatewayTarget = {
   readonly durable_id: string
   readonly endpoint: GatewayEndpointRef | null
   readonly liveness: EndpointLiveness
+  /** Set when the target's endpoint answered but its dial was refused for the host's identity. */
+  readonly refusal?: "host_identity_unproven"
 }
 
 export type GatewayResolution =
@@ -34,6 +30,7 @@ export type GatewayResolve = (address: string, options: { readonly all_scope?: b
 export type GatewayAddressEntry = ThreadAddressEntry & {
   readonly endpoint: GatewayEndpointRef | null
   readonly liveness: EndpointLiveness
+  readonly refusal?: "host_identity_unproven"
 }
 
 export type GatewayDeliverRequest = {
@@ -51,6 +48,8 @@ export type GatewayDeliverRequest = {
   readonly inbound_hop?: number
   /** Set only by thread_create's first prompt to the thread it made (#14045). */
   readonly authority?: DeliveryAuthority
+  /** Set only by a sub-session notice (#15221 row 25). */
+  readonly notice?: string
 }
 
 export type GatewayEngine = {
@@ -59,8 +58,12 @@ export type GatewayEngine = {
 
 export type GatewayEngineOptions = {
   /** Sender-owned context, kept outside every delivery/tool request. */
+  readonly makeDeliveryId?: () => string
   readonly senderProvenance?: () => Promise<Provenance>
-  readonly store: Pick<GatewayStore, "now" | "enqueue" | "completeReceipt" | "deliveryView" | "abandonReceipt">
+  readonly store: Pick<
+    GatewayStore,
+    "now" | "enqueue" | "completeReceipt" | "deliveryView" | "abandonReceipt" | "receiptOutcome"
+  >
   readonly endpoints: GatewayEndpointPort
   readonly resolve: GatewayResolve
   readonly now?: () => number
@@ -81,7 +84,15 @@ export function resolveFromEntries(
       return { kind: "error", error: threadToolFailure(resolved.code, resolved.message, resolved.next_action, details) }
     }
     const entry = resolved.entry as GatewayAddressEntry
-    return { kind: "ok", target: { durable_id: entry.thread_id, endpoint: entry.endpoint, liveness: entry.liveness } }
+    return {
+      kind: "ok",
+      target: {
+        durable_id: entry.thread_id,
+        endpoint: entry.endpoint,
+        liveness: entry.liveness,
+        ...(entry.refusal === undefined ? {} : { refusal: entry.refusal }),
+      },
+    }
   }
 }
 
@@ -124,14 +135,16 @@ function argsHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex")
 }
 
-/** The arguments a delivery receipt is keyed by: a retry with the same ones replays, different ones conflict. */
-export function deliveryArgsHash(fields: {
+/**
+ * The arguments a delivery receipt is keyed by: a retry with the same ones replays, different ones conflict. The hash
+ * keeps the `binding: null` every send carried before the binding removal (#14312), so a receipt written by an older
+ * build still replays its unchanged retry instead of answering idempotency_conflict (#14623 review M1).
+ */
+function deliveryArgsHash(fields: {
   readonly target: string
   readonly text: string
   readonly mode: GatewayDeliveryMode
   readonly expected_turn_id: number | null
-  readonly binding: { readonly binding_id: string; readonly revision: number } | null
-  readonly author: ExternalAuthor | undefined
   readonly collapse_key?: string
 }): string {
   return argsHash({
@@ -139,8 +152,7 @@ export function deliveryArgsHash(fields: {
     text: fields.text,
     mode: fields.mode,
     expected_turn_id: fields.expected_turn_id,
-    binding: fields.binding,
-    author: fields.author,
+    binding: null,
     ...(fields.collapse_key === undefined ? {} : { collapse_key: fields.collapse_key }),
   })
 }
@@ -176,42 +188,43 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
       request.sender,
       await (options.senderProvenance?.() ?? resolveProvenance({ cwd: process.cwd() })),
     )
-    const deliveryId = randomUUID()
+    const deliveryId = (options.makeDeliveryId ?? randomUUID)()
     const idempotencyKey = request.idempotency_key ?? `auto:${deliveryId}`
-    const outcome = await store.enqueue({
-      provenance: facts.provenance,
-      now: now(),
-      delivery_id: deliveryId,
-      target_durable_id: target.durable_id,
-      sender_principal: facts.principal,
-      rate_principal: facts.rate_principal,
-      sender_node: facts.node,
-      sender_turn: facts.turn,
-      cause_delivery_id: facts.cause,
-      ...(request.inbound_hop === undefined ? {} : { inbound_hop: request.inbound_hop }),
-      ...(request.authority === undefined ? {} : { authority: request.authority }),
-      claimed_root_id: request.root_id ?? null,
-      origin: facts.origin(deliveryId),
-      actor: facts.actor,
-      body: request.text,
-      mode,
-      expected_turn_id: request.expected_turn_id ?? null,
-      binding: facts.binding,
-      receipt: {
-        idempotency_key: idempotencyKey,
-        args_hash: deliveryArgsHash({
-          target: target.durable_id,
-          text: request.text,
-          mode,
-          expected_turn_id: request.expected_turn_id ?? null,
-          binding: facts.binding,
-          author: request.sender.kind === "external" ? request.sender.origin.author : undefined,
-          ...(request.collapse_key === undefined ? {} : { collapse_key: request.collapse_key }),
-        }),
-      },
-      endpoint_kind: endpoint?.kind ?? null,
-      ...(request.collapse_key === undefined ? {} : { collapse_key: request.collapse_key }),
-    })
+    const outcome = await dispatchCall(() =>
+      store.enqueue({
+        provenance: facts.provenance,
+        now: now(),
+        delivery_id: deliveryId,
+        target_durable_id: target.durable_id,
+        sender_principal: facts.principal,
+        rate_principal: facts.rate_principal,
+        sender_node: facts.node,
+        sender_turn: facts.turn,
+        cause_delivery_id: facts.cause,
+        ...(request.inbound_hop === undefined ? {} : { inbound_hop: request.inbound_hop }),
+        ...(request.authority === undefined ? {} : { authority: request.authority }),
+        ...(request.notice === undefined ? {} : { notice: request.notice }),
+        claimed_root_id: request.root_id ?? null,
+        origin: facts.origin(deliveryId),
+        actor: facts.actor,
+        body: request.text,
+        mode,
+        expected_turn_id: request.expected_turn_id ?? null,
+        binding: null,
+        receipt: {
+          idempotency_key: idempotencyKey,
+          args_hash: deliveryArgsHash({
+            target: target.durable_id,
+            text: request.text,
+            mode,
+            expected_turn_id: request.expected_turn_id ?? null,
+            ...(request.collapse_key === undefined ? {} : { collapse_key: request.collapse_key }),
+          }),
+        },
+        endpoint_kind: endpoint?.kind ?? null,
+        ...(request.collapse_key === undefined ? {} : { collapse_key: request.collapse_key }),
+      }),
+    )
     if (outcome.kind === "busy")
       return fail("overloaded", "The gateway store is locked by a suspended writer; nothing was sent.", {
         budget: "store_lock",
@@ -219,7 +232,17 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
     if (outcome.kind === "refused") return fail(outcome.code, outcome.message, outcome.details)
     if (outcome.kind === "replay") {
       const replayed = outcome.result as GatewayDeliveryResult
-      return replayed.kind === "ok" ? { ...replayed, deduplicated: true } : replayed
+      if (replayed.kind !== "ok") return replayed
+      return {
+        ...replayed,
+        deduplicated: true,
+        outcome: await store.receiptOutcome({
+          now: now(),
+          principal: facts.principal,
+          delivery_id: replayed.delivery_id,
+          target_durable_id: replayed.thread_id,
+        }),
+      }
     }
     const settle = async (result: GatewayDeliveryResult): Promise<GatewayDeliveryResult> => {
       await store.completeReceipt({ now: now(), principal: facts.principal, idempotency_key: idempotencyKey, result })
@@ -230,7 +253,10 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
       return await settle(absorbed.kind === "ok" ? { ...absorbed, collapsed: true } : absorbed)
     }
     try {
-      if (endpoint === null) return await settle(resultFromRow(outcome.row, outcome.queue_position, null, false, true))
+      if (endpoint === null) {
+        const offline = resultFromRow(outcome.row, outcome.queue_position, null, false, true)
+        return await settle(target.refusal === undefined ? offline : waitingOnHostIdentity(offline))
+      }
       let reply: Awaited<ReturnType<GatewayEndpointPort["wake"]>> | undefined
       try {
         reply = await options.endpoints.wake(endpoint, [deliveryId])
@@ -261,4 +287,20 @@ export function createGatewayEngine(options: GatewayEngineOptions): GatewayEngin
   }
 
   return { deliver }
+}
+
+/**
+ * A target whose endpoint answered but was refused for its host's identity is not offline: a live host holds the session
+ * and its own drain takes the row from the store, while this process never wakes or dials it.
+ */
+function waitingOnHostIdentity(result: GatewayDeliveryResult): GatewayDeliveryResult {
+  if (result.kind !== "ok" || result.delivery.kind !== "queued_offline") return result
+  return {
+    ...result,
+    delivery: {
+      kind: "follow_up",
+      queue_position: result.delivery.queue_position,
+      waiting_on: { kind: "host_identity_unproven" },
+    },
+  }
 }

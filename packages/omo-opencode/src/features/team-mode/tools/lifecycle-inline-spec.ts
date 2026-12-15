@@ -6,7 +6,7 @@ import { normalizeTeamSpecInput } from "@oh-my-opencode/team-core/team-registry/
 import { validateSpec } from "@oh-my-opencode/team-core/team-registry/validator"
 import { TeamSpecSchema, type TeamSpec } from "@oh-my-opencode/team-core/types"
 
-export const TEAM_CREATE_USAGE =
+const TEAM_CREATE_USAGE =
   'team_create requires exactly one of teamName or inline_spec. Use team_create({ teamName: "existing-team" }) or team_create({ inline_spec: { name: "team-name", members: [{ name: "worker", category: "quick", prompt: "Do the assigned work." }] } }).'
 
 function omitEmptyStringArgs(rawArgs: unknown): unknown {
@@ -17,7 +17,7 @@ function omitEmptyStringArgs(rawArgs: unknown): unknown {
   return Object.fromEntries(Object.entries(rawArgs).filter(([, value]) => value !== ""))
 }
 
-export const TeamCreateArgsSchema = z.preprocess(
+const TeamCreateArgsSchema = z.preprocess(
   omitEmptyStringArgs,
   z
     .object({

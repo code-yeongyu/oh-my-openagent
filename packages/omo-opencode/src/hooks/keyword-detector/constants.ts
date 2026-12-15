@@ -8,12 +8,10 @@ import { getUltraworkMessage, isPlannerAgent, isNonOmoAgent } from "./ultrawork"
 import { TEAM_PATTERN, TEAM_MESSAGE } from "./team"
 import { HYPERPLAN_PATTERN, HYPERPLAN_MESSAGE } from "./hyperplan"
 
-export { isPlannerAgent, isNonOmoAgent, getUltraworkMessage }
-export { TEAM_PATTERN, TEAM_MESSAGE }
-export { HYPERPLAN_PATTERN, HYPERPLAN_MESSAGE }
+export { isPlannerAgent, isNonOmoAgent }
 
 // Hyperplan-ultrawork combo: strict adjacency, both word orders
-export const HYPERPLAN_ULTRAWORK_PATTERN =
+const HYPERPLAN_ULTRAWORK_PATTERN =
   /\b(?:hpp|hyperplan)\s+(?:ultrawork|ulw(?!-\w))\b|\b(?:ultrawork|ulw(?!-\w))\s+(?:hpp|hyperplan)\b/i
 
 const HYPERPLAN_ULTRAWORK_BANNER = `<hyperplan-ultrawork-mode>
@@ -22,7 +20,7 @@ const HYPERPLAN_ULTRAWORK_BANNER = `<hyperplan-ultrawork-mode>
 Apply the ultrawork protocol below as your execution framework. You MUST ALSO load the hyperplan skill immediately via \`skill(name="hyperplan")\` and follow its full adversarial workflow: do NOT improvise, do NOT skip rounds, do NOT write the plan yourself.
 </hyperplan-ultrawork-mode>`
 
-export function getHyperplanUltraworkMessage(agentName?: string, modelID?: string): string {
+function getHyperplanUltraworkMessage(agentName?: string, modelID?: string): string {
   return `${HYPERPLAN_ULTRAWORK_BANNER}\n\n${getUltraworkMessage(agentName, modelID)}`
 }
 

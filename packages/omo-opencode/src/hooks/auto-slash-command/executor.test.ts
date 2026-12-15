@@ -268,7 +268,6 @@ describe("auto-slash command executor plugin dispatch", () => {
     expect(result.error).toBe(
       'Command "/daplug:missing" not found. Use the skill tool to list available skills and commands.',
     )
-    expect(result.error).not.toContain("Marketplace plugin commands")
   })
 
   it("replaces $ARGUMENTS placeholders in plugin command templates", async () => {

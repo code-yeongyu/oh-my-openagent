@@ -11,7 +11,7 @@ import { relayAddressEntry } from "../remote/address-book"
 import type { RemoteDevice, RemoteThreadSurface } from "../remote/ports"
 import { remoteReady } from "../remote/remote-ops"
 import { accountDevices, readAccount, readRoster, rosterAccount, type Account, type Ready } from "./account"
-import { deviceNameOf, resolveBare, type AccountAttempt } from "./bare"
+import { deviceNameOf, holdersRefusal, resolveBare, type AccountAttempt } from "./bare"
 import { deviceRows, resolveAccountDevice } from "./device"
 import { resolveOnDevice } from "./on-device"
 import { pinned } from "./probe"
@@ -19,6 +19,32 @@ import { asRefusal, toolRefusal, withAddresses, type ThreadRefusal } from "./ref
 import type { Found, ResolveContext, ResolveOptions, Resolved } from "./types"
 
 const failed = (error: unknown): AccountAttempt => ({ kind: "failed", error })
+
+/**
+ * Why a `<device>/<thread>` address that misses here could not be looked for on its device (#15691 review): the account
+ * was not read because this caller has no device service, or because its relay is not set up (signed out, off, no
+ * service installed). It is that cause, never a plain not_found that hides the device; only a bare address that misses
+ * here stays this device's not_found.
+ */
+async function unreached(
+  remote: RemoteThreadSurface | undefined,
+  ready: () => Promise<Ready>,
+  device: string,
+): Promise<ThreadRefusal | undefined> {
+  if (remote === undefined)
+    return asRefusal(
+      threadToolFailure(
+        "device_service_unavailable",
+        `The address names device ${device}, and this caller has no device service to reach another device through.`,
+        "Address a thread on this device, or call from where this device's device service runs.",
+        { reason: "no_device_service", device },
+      ),
+    )
+  const status = await ready().catch(() => undefined)
+  return status !== undefined && "kind" in status
+    ? asRefusal({ ...status.error, details: { ...status.error.details, device } })
+    : undefined
+}
 
 /** Reads the account at most once per resolution, whichever step asks first, on the resolution's one status round. */
 function once(remote: RemoteThreadSurface, ready: () => Promise<Ready>): () => Promise<AccountAttempt> {
@@ -146,35 +172,18 @@ async function otherHolder(
     )
   const account = attempt.account
   const thread = hit.entry.thread_id
-  const byDevice = new Map(
-    [
-      ...ctx.local.filter((entry) => entry.thread_id === thread),
-      ...account.rows
-        .filter((row) => row.device !== account.here && (row.durable_id ?? "") === thread)
-        .map((row) => relayAddressEntry(row)),
-    ].map((entry) => [entry.transport?.row.device ?? "here", entry] as const),
-  )
-  if (byDevice.size <= 1) return undefined
-  return withAddresses(
-    {
-      kind: "error",
-      ...threadToolFailure(
-        "ambiguous_target",
-        `Session ${thread} is listed on more than one device and nothing names which one sent it; none was picked.`,
-        "Address the session on one device with <device>/<session id>.",
-      ),
-      candidates: [...byDevice].map(([device, entry]) => ({
-        thread,
-        name: entry.name,
-        cwd: entry.cwd,
-        preview: entry.preview ?? "",
-        updatedAt: entry.updated_at,
-        state: entry.status,
-        device,
-      })),
-    },
-    account.here,
-    deviceNameOf(account),
+  const holders = [
+    ...ctx.local.filter((entry) => entry.thread_id === thread),
+    ...account.rows
+      .filter((row) => row.device !== account.here && (row.durable_id ?? "") === thread)
+      .map((row) => relayAddressEntry(row)),
+  ]
+  if (new Set(holders.map((entry) => entry.transport?.row.device ?? "here")).size <= 1) return undefined
+  return holdersRefusal(
+    thread,
+    holders,
+    account,
+    `Session ${thread} is listed on more than one device and nothing names which one sent it; none was picked.`,
   )
 }
 
@@ -207,10 +216,13 @@ export async function resolveAddress(
   // #12709: the device part is resolved from the roster alone, and the thread part from that one device's reads; the
   // account-wide listing round is read only for the whole text's bare reading.
   const roster = remote === undefined ? undefined : await readRoster(remote, ready()).catch(failed)
-  if (remote === undefined || roster?.kind !== "account")
-    return parsed.device === HERE
-      ? await bare(parsed.thread, { ...ctx, local: ctx.localFor?.(parsed.thread) ?? ctx.local })
-      : await bare(text)
+  if (remote === undefined || roster?.kind !== "account") {
+    if (parsed.device === HERE)
+      return await bare(parsed.thread, { ...ctx, local: ctx.localFor?.(parsed.thread) ?? ctx.local })
+    const whole = await bare(text)
+    if (whole.kind !== "error" || whole.code !== "not_found") return whole
+    return (await unreached(remote, ready, parsed.device)) ?? whole
+  }
   const device = resolveAccountDevice(roster.account, parsed.device, { online: opts.need === "online" })
   if (device.kind === "error") {
     const whole = await resolveBare(ctx, text, opts, read)

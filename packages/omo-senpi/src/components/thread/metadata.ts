@@ -60,7 +60,7 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     name: "thread_send",
     label: "Send message to session",
     description:
-      "Delivers a message into another session that is already running, for when the user wants to talk to that session mid-task; its reply comes back through thread_read, and a bound chat thread's replies through thread_report and thread_answer (in an eval cell: tool.thread_read(), tool.thread_report(), tool.thread_answer())" +
+      "Delivers a message into another session that is already running, for when the user wants to talk to that session mid-task; its reply comes back through thread_read (tool.thread_read() in an eval cell)" +
       ROUTE_TO_TASK,
     exposure: THREAD_TOOL_EXPOSURE,
   },
@@ -69,6 +69,14 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     label: "Interrupt session turn",
     description:
       "Stops the turn running in another session, and the background jobs that turn started, for when the user wants to halt a session that is going down the wrong path; the result's background lists what was stopped" +
+      ROUTE_TO_TASK,
+    exposure: THREAD_TOOL_EXPOSURE,
+  },
+  {
+    name: "thread_retract",
+    label: "Withdraw queued follow-up",
+    description:
+      "Withdraws a follow-up sent to another session before its turn starts, by the turn_id its send answered; a turn that already started answers too_late with its status" +
       ROUTE_TO_TASK,
     exposure: THREAD_TOOL_EXPOSURE,
   },
@@ -117,30 +125,17 @@ export const THREAD_TOOL_METADATA: readonly ThreadToolEntry[] = [
     exposure: THREAD_TOOL_EXPOSURE,
   },
   {
-    name: "thread_report",
-    label: "Report to chat thread",
+    name: "harnesses",
+    label: "List harnesses",
     description:
-      "Posts a milestone, result, question or completion from this session to its bound chat thread, for when the user wants progress relayed to that chat; replies flow back through thread_read, thread_report and thread_answer (in an eval cell: tool.thread_read(), tool.thread_report(), tool.thread_answer())",
+      "Lists the agent harnesses this device can start a session on, with what each supports (steer, fork, presets, reasoning levels), for when a caller needs a harness id or must check a feature before creating a session",
     exposure: THREAD_TOOL_EXPOSURE,
   },
   {
-    name: "thread_outbox",
-    label: "Read chat outbox",
+    name: "devices",
+    label: "List devices",
     description:
-      "Returns the reports waiting for a bound chat thread with a cursor, for when a connector collects what sessions posted",
-    exposure: THREAD_TOOL_EXPOSURE,
-  },
-  {
-    name: "thread_outbox_ack",
-    label: "Acknowledge chat outbox",
-    description: "Marks outbox rows up to a cursor as posted to the chat, for when a connector confirms delivery",
-    exposure: THREAD_TOOL_EXPOSURE,
-  },
-  {
-    name: "thread_answer",
-    label: "Answer relayed question",
-    description:
-      "Resolves a question a session relayed to a chat thread with the answer that arrived there, for when a connector hands back a chat user's reply",
+      "Lists the account's devices a session can be created on, by name, with whether each is online and which one is this machine, for when a caller must pick a device before creating a session",
     exposure: THREAD_TOOL_EXPOSURE,
   },
 ]

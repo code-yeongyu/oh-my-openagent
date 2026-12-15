@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolve } from "node:path"
 
 import {
@@ -12,6 +12,7 @@ import {
   type SetupPlans,
   type SetupStageResult,
 } from "../../../../omo-native/bin/lib/setup-stream.js"
+import { describeReadFailure } from "../../../../omo-native/bin/lib/read-failure.js"
 import type { OnboardingEngineAuthStore } from "./scan-component"
 import type {
   OnboardingApplyResponse,
@@ -84,7 +85,7 @@ export async function runOnboardingScan(
   const startedAt = performance.now()
   const send = (body: EventBody): void =>
     emit({ scanId: options.scanId, ...body, elapsedMs: Math.round(performance.now() - startedAt) })
-  const home = environment.home ?? homedir()
+  const home = environment.home ?? userHomeDir()
   const env = environment.env ?? process.env
   const agentDir = environment.agentDir ?? canonicalAgentDir(env, home)
   const results: SetupStageResult[] = []
@@ -98,7 +99,8 @@ export async function runOnboardingScan(
     if (result.disabled === true) continue
     const source: OnboardingScanSource = result.source
     if (result.error !== undefined) {
-      send({ kind: "source_failed", source, reason: result.error.message })
+      // A source's error can carry runtime text quoting a file it read; the reason keeps the kind only.
+      send({ kind: "source_failed", source, reason: describeReadFailure(result.error) })
       continue
     }
     for (const item of result.items) send({ kind: "item", source, item })
@@ -162,7 +164,7 @@ export async function onboardingHistorySummary(
   budgetMs: number = ONBOARDING_HISTORY_BUDGET_MS,
 ): Promise<string | undefined> {
   const options: SessionHistoryOptions = {
-    homeDir: environment.home ?? homedir(),
+    homeDir: environment.home ?? userHomeDir(),
     env: environment.env ?? process.env,
     ...environment.sessionHistory,
   }

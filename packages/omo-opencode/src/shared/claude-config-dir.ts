@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 export function getClaudeConfigDir(): string {
@@ -7,5 +7,5 @@ export function getClaudeConfigDir(): string {
     return envConfigDir
   }
 
-  return join(homedir(), ".claude")
+  return join(userHomeDir(), ".claude")
 }

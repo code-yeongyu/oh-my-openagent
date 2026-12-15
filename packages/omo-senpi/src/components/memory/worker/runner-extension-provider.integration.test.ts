@@ -4,7 +4,6 @@ import { join } from "node:path"
 
 import { readReflectionParkFile } from "@oh-my-opencode/memory-core"
 
-import { resetModelPreflightCacheForTests } from "./model-preflight"
 import { REFLECTION_PARKED_ENTRY_TYPE } from "./park-alert"
 import { REFLECTION_HEALTH_ENTRY_TYPE } from "./health-alert"
 import { reflectionRemediation } from "./remediation"
@@ -17,7 +16,6 @@ setDefaultTimeout(60_000)
 const harnesses: RunnerHarness[] = []
 
 afterEach(async () => {
-  resetModelPreflightCacheForTests()
   await Promise.all(
     harnesses
       .splice(0)

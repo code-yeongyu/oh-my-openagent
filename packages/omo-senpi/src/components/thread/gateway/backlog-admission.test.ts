@@ -59,6 +59,8 @@ async function fillFollowUps(h: GatewayHarness, sender: HarnessSession, count: n
     runtime_instance: null,
   })
   const db = new Database(gatewayDatabasePath(h.agentDir))
+  // The store worker may hold the write lock under suite load: wait for it as the store's own connections do.
+  db.run("PRAGMA busy_timeout = 5000")
   try {
     const insert = db.prepare(
       "INSERT INTO deliveries (delivery_id, target_durable_id, seq, sender, envelope, body, bytes, mode_requested, mode_effective, state, admitted_by, claimed_at, attempt, admission_kind, root_id, hop, created_at, updated_at, expires_at) VALUES (?, 'lead', ?, ?, ?, ?, ?, 'follow_up', ?, ?, ?, ?, ?, ?, 'root-seeded', 1, ?, ?, ?)",
@@ -96,6 +98,11 @@ async function fillFollowUps(h: GatewayHarness, sender: HarnessSession, count: n
         )
         h.clock.now += 3 * 60_000
       }
+      // The store allocates the next seq from session_meta, as its own enqueue keeps it: advance it past the seeded rows.
+      db.run(
+        "INSERT INTO session_meta (durable_id, next_seq) VALUES ('lead', ?) ON CONFLICT(durable_id) DO UPDATE SET next_seq = MAX(next_seq, excluded.next_seq)",
+        [count + 1],
+      )
     })()
     // close() leaves the database open while a prepared statement is unfinalized; Windows then cannot delete it.
     insert.finalize()
@@ -113,7 +120,7 @@ describe("omo#14428 target backlog admission", () => {
       mode: "steer",
       expected_turn_id: lead.runtime.epoch,
     })
-    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steered" } })
+    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steer" } })
     lead.runtime.toolBoundary()
     await h.quiesce()
 
@@ -186,10 +193,13 @@ describe("omo#14428 target backlog admission", () => {
     })
   })
 
-  test("#given one sender repeats an alert under one collapse key 100 times while the session is busy #then at most one of them is undelivered", async () => {
+  test("#given one sender repeats an alert under one collapse key while the session is busy #then at most one of them is undelivered", async () => {
     const { h, lead, sender } = seat()
     const results: GatewayDeliveryResult[] = []
-    for (let index = 0; index < 100; index++) {
+    // The busy runtime takes the first send; from the second on every repeat is absorbed by it (store-ops
+    // collapseEarlier), and no window the 3-minute spacing crosses (pair bucket, queued TTL) depends on the count.
+    // Each send is two fsynced store commits, so a longer run costs only real I/O and timed out under load (#15037).
+    for (let index = 0; index < 12; index++) {
       results.push(
         await send(sender, `Q unanswered for ${index * 3} min`, {
           collapse_key: "slack:C1:1700000000.1",
@@ -286,7 +296,7 @@ describe("omo#14428 target backlog admission", () => {
       expected_turn_id: lead.runtime.epoch,
     })
 
-    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steered" } })
+    expect(steer).toMatchObject({ kind: "ok", delivery: { kind: "steer" } })
   })
 
   test("#given a collapse key whose earlier row still waits in the gateway #when the sender repeats it #then the newer text replaces it and the older is refused superseded", async () => {

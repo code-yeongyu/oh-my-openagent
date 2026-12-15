@@ -11,31 +11,28 @@ import { pathToFileURL } from "node:url"
 const ranOutcomes = new Set(["success", "failure", "cancelled"])
 
 export function judgeLeg({ outcomes, os, runHeavy, fullMatrix, jobStatus }) {
-  if (outcomes.some((outcome) => ranOutcomes.has(outcome))) {
+  if (jobStatus !== "skipped" && outcomes.some((outcome) => ranOutcomes.has(outcome))) {
     return { exitCode: 0, level: "none", message: `Tests ran on ${os}.` }
   }
-  if (jobStatus !== "success") {
+  if (jobStatus !== "success" && jobStatus !== "skipped") {
     return {
       exitCode: 1,
       level: "error",
       message: `tests not run on ${os}: an earlier step failed or the run was cancelled before the tests started.`,
     }
   }
-  // run_heavy=false is the classifier's deliberate skip (web-only change or a
-  // generated release merge, whose version bumps still touch runtime paths).
-  // Outside the full matrix a pull request proves macOS and Windows on the
-  // post-merge push instead (#10856, #13802), so only ubuntu is required here.
-  const required = runHeavy && (os === "ubuntu-latest" || fullMatrix)
+  // A full matrix is required even if the classifier also said to skip heavy work.
+  const required = fullMatrix || (runHeavy && os === "ubuntu-latest")
   if (required) {
     return {
       exitCode: 1,
       level: "error",
-      message: `tests not run: this change needs the tests on ${os}, but every test step of this leg was skipped. Add the ci:full-matrix label for a separate diagnostic run with optional full-matrix / ... checks that do not gate merge. Keep the label and push a commit or reopen the PR to rerun required checks.`,
+      message: `tests not run: this change needs the tests on ${os}, but every test step of this leg was skipped.`,
     }
   }
   const message = runHeavy
-    ? `tests intentionally not run on ${os}: pull requests run the tests on Linux only and the post-merge push to dev runs every OS. Add the ci:full-matrix label for a separate run with optional full-matrix / ... checks that do not gate merge. Keep the label and push a commit or reopen the PR to run the full matrix in required checks.`
-    : `tests intentionally not run on ${os}: the change is web or docs only, or a generated release merge, so no leg runs the heavy tests.`
+    ? `tests intentionally not run on ${os}: pull requests run the tests on Linux only and the post-merge push to dev runs every OS.`
+    : `tests intentionally not run on ${os}: the pull request is web or docs only.`
   return { exitCode: 0, level: "notice", message }
 }
 
