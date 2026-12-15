@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: cargo clippy -p omo-computer-backend-win32 --locked --all-targets -- -D warnings
 
-      - name: Record fixture evidence
+      - name: Write job summary
         if: always()
         shell: bash
         env:
