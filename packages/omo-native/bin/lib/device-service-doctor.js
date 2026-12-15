@@ -1,6 +1,6 @@
 // @ts-check
 // omo#16122, omo#16139: non-blocking device-service diagnostics for the doctor command.
-// Emits findings only when a real defect is observed (the Windows \OmO\RelayDaemon task disabled, or a staged
+// Emits findings only when a real defect is observed (the instance's Windows task in \OmO disabled, or a staged
 // device-service release newer than the running version), so healthy output stays silent. The state dir, the task
 // query and the staged-release read are device-service-core's own (readDeviceServiceDiagnostics, bundled into
 // device-service-diagnostics.generated.js), so the doctor reads exactly what the service and `omo remote status` read.
@@ -25,7 +25,7 @@ export async function deviceServiceDoctorFindings(options = {}) {
       finding(
         "daemon",
         "warn",
-        `Device service: the device service's scheduled task (\\OmO\\RelayDaemon) is disabled (re-enable with: ${diagnostics.enableCommand})`,
+        `Device service: the device service's scheduled task (\\OmO\\${diagnostics.task}) is disabled (re-enable with: ${diagnostics.enableCommand})`,
         { task_state: "disabled", command: diagnostics.enableCommand },
       ),
     )

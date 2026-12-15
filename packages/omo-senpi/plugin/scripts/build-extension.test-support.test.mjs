@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { Worker } from "node:worker_threads"
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -7,6 +8,7 @@ import { pathToFileURL } from "node:url"
 import { afterEach, expect, test } from "bun:test"
 
 import { killGroup } from "../../../omo-native/test/daemon-test-runner.ts"
+import { childTreeCpuSeconds } from "../../../omo-native/test/process-tree-cpu.ts"
 import { boundBuild, createBuildFixture } from "./build-extension.test-support.mjs"
 
 const scratch = []
@@ -66,6 +68,8 @@ async function waitGone(pids) {
 async function expectTreeGone(error, dir) {
   const leader = Number(String(error).match(/process group (\d+)$/)?.[1])
   const blocked = Number(await readFile(join(dir, "blocked.pid"), "utf8"))
+  expect(leader).toBeGreaterThan(1)
+  expect(blocked).toBeGreaterThan(1)
   await waitGone([leader, blocked])
   expect({ leader: alive(leader), blocked: alive(blocked) }).toEqual({ leader: false, blocked: false })
 }
@@ -206,22 +210,27 @@ guarded(
 // #14780 review L2: a sampler that cannot read the tree disables both bounds, so it must end the build as its own
 // outcome (the "unmeasurable" bound of watchTreeProgress), not pass for a stall or wait for the job limit.
 guarded(
-  "#given a tree sampler that always fails #when a hung build is bounded #then it fails as unmeasurable and its process group is gone",
+  "#given a tree sampler that always fails once the build blocks #when bounded #then it fails as unmeasurable and its process group is gone",
   async () => {
     // given
     const { dir, url } = await buildModule(blockedBuild(SLEEPS))
+    // #16805: both Node processes must start before we inject the fault. Keep the real progress
+    // guard active during startup, or a slow launch can be killed before the child records its PID.
+    const pidFile = join(dir, "blocked.pid")
+    let injected = false
+    const sample = (pid) => {
+      if (!existsSync(pidFile)) return childTreeCpuSeconds(pid)
+      injected = true
+      return -1
+    }
 
     // when
     const error = await rejection(
-      boundBuild(
-        "shared extension build",
-        await outputRoot(),
-        {},
-        { buildModule: url, stallMs: 1_500, sample: () => -1 },
-      ),
+      boundBuild("shared extension build", await outputRoot(), {}, { buildModule: url, stallMs: 1_500, sample }),
     )
 
     // then
+    expect(injected).toBe(true)
     expect(String(error)).toMatch(
       /shared extension build could not read its process tree's CPU for \d+s, so neither bound could be checked; killed process group \d+$/,
     )
