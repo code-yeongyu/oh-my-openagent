@@ -95,18 +95,6 @@ export function createMemoryRuntimeWiring(
     return currentLaunchFacts().sessionModel
   }
 
-  function resolveParentContextTokens(): number | undefined {
-    return currentLaunchFacts().parentContextTokens
-  }
-
-  function resolveParentSessionFile(): string | undefined {
-    return currentLaunchFacts().parentSessionFile
-  }
-
-  function resolveParentCacheReusable(): boolean {
-    return currentLaunchFacts().parentCacheReusable
-  }
-
   function snapshotLaunchFacts(eventCtx: unknown): LaunchFacts | undefined {
     try {
       return readLaunchFacts(eventCtx)
@@ -202,9 +190,6 @@ export function createMemoryRuntimeWiring(
       cwd: options.cwd,
       resolveModelRegistry,
       resolveSessionModel,
-      resolveParentContextTokens,
-      resolveParentSessionFile,
-      resolveParentCacheReusable,
       resolveAgentDir,
       ...(options.logger === undefined ? {} : { logger: options.logger }),
       ...(liveSession === undefined
