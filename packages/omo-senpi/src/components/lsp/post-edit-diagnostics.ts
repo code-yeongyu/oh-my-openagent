@@ -104,7 +104,7 @@ export async function appendPostEditDiagnostics(
         type: "text" as const,
         text: blocking
           ? `\n\nLSP errors detected in ${filePath}, please fix:\n${diagnostics}`
-          : `\n\nLSP note for ${filePath}:\n${diagnostics}`,
+          : `\n\nLSP note for ${filePath} (the edit itself is not affected):\n${diagnostics}`,
       })),
     ],
     widgetLines: undefined,

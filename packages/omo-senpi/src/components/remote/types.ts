@@ -14,6 +14,14 @@ import type { PermissionPreset } from "../thread/contracts/permission-presets"
 import type { AliasRegistry } from "../thread/remote/alias-port"
 import type { RemoteCode } from "./codes"
 
+/** What `sessions.setModel` answers (#14939). Absent `model_switch`: a session on this device, which reports no state. */
+export type RemoteModelSet = {
+  readonly model: string
+  readonly model_switch?: "applied" | "after_compaction"
+  readonly in_effect?: { readonly model: string; readonly thinking_level: string }
+  readonly pending?: { readonly model: string; readonly thinking_level?: string }
+}
+
 // The types of the one remote module (design one-remote-module v8-core r2, section B1 and Appendix B, as confirmed).
 // They reach only leaf files (types-closure.test.ts): the local API's protocol vocabulary, never the device service SDK
 // or the thread gateway, so the published declarations carry no private module graph. A type the layer below declares
@@ -140,7 +148,18 @@ export type SendReceipt = {
   | {
       readonly lane: "queued"
       readonly queue_position: number
-      readonly waiting_on?: { readonly kind: "approval"; readonly device?: string }
+      /**
+       * What the message waits on, on its device: an approval its person must answer, a hold (a Stop, an interrupted run),
+       * or the engine-turn cap that stopped automatic turns (senpi#7138; a person's message or a Resume lifts it).
+       */
+      readonly waiting_on?:
+        | { readonly kind: "approval" | "hold"; readonly device?: string }
+        | {
+            readonly kind: "engine_turn_cap"
+            readonly reason: string
+            readonly count: number
+            readonly device?: string
+          }
     }
   | { readonly lane: "queued_offline"; readonly queue_position: number; readonly wake: "started" | "none" }
 )
@@ -163,9 +182,11 @@ export type FollowOutcome = {
 /**
  * The options of sessions.follow and sessions.wait. `from` anchors them on one send (#13753): with a receipt that carries
  * a `delivery_id`, they follow only the turn that answers that send and end on its end, whatever the attach replays;
- * without one they follow the session from now on.
+ * without one they follow the session from now on. `from` may also be the send's receipt still pending (#13414 4c-2):
+ * a caller follows before it sends, so no record of a fast turn arrives unseen; the attach opens at once, its records are
+ * held until the receipt resolves and judged by it then, and a rejected promise ends follow (and wait) with a failure.
  */
-export type FollowOpts = Opts & { readonly from?: SendReceipt }
+export type FollowOpts = Opts & { readonly from?: SendReceipt | Promise<SendReceipt> }
 export type FollowEvent =
   | { readonly kind: "receipt"; readonly receipt: SendReceipt }
   | { readonly kind: "text"; readonly delta: string }
@@ -435,8 +456,12 @@ export type RemoteClient = {
     readonly follow: (thread: ThreadHandle, opts?: FollowOpts) => RemoteStream<FollowEvent>
     readonly wait: (thread: ThreadHandle, opts?: FollowOpts) => R<WaitResult>
     readonly interrupt: (thread: ThreadHandle, opts?: Opts) => R<InterruptResult>
-    /** The session's own model ("provider/id"); never a device default. */
-    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<{ readonly model: string }>
+    /**
+     * The session's own model ("provider/id"); never a device default. `model_switch` says whether it is in effect or held
+     * until the session's next compaction (#14939), with `in_effect` ("provider/id" and thinking level, read after the
+     * switch) and, when held, `pending` (the model it switches to and a thinking level it did not send).
+     */
+    readonly setModel: (thread: ThreadHandle, model: string, opts?: Opts) => R<RemoteModelSet>
     /** The session's own thinking level; never a device default. */
     readonly setReasoning: (thread: ThreadHandle, level: string, opts?: Opts) => R<{ readonly reasoning: string }>
     /** `dropped_deliveries`: messages the session had not read that the close handed back to their senders (omo#14234). */

@@ -2,7 +2,6 @@ import { expect } from "bun:test"
 import { existsSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { rmEfaultTolerant } from "../teardown.test-support"
-import { resetModelPreflightCacheForTests } from "./model-preflight"
 import { createRunnerHarness, type RunnerHarness } from "./runner.test-support"
 
 const harnesses: RunnerHarness[] = []
@@ -28,7 +27,6 @@ async function removeRoot(root: string): Promise<void> {
 }
 
 export async function cleanupRunnerHarnesses(): Promise<void> {
-  resetModelPreflightCacheForTests()
   await Promise.all(harnesses.splice(0).map((item) => removeRoot(item.root)))
 }
 

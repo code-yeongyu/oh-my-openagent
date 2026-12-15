@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { loadSenpiOmoConfig } from "../config-resolution"
 import { classifyPostEditFileLocation, type PostEditDiagnosticsOutcome } from "@oh-my-opencode/lsp-core/post-edit"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { resolveSessionAgentDir } from "../memory/session-context-resolver"
 import { createFormatterStep } from "../formatter/formatter"
@@ -17,6 +18,7 @@ import {
   lsp_symbols,
 } from "./adapter/descriptors.js"
 import { getConfigNotices } from "./adapter/migration-notices.js"
+import { scopeLspDaemonToAgentDir } from "./daemon-scope.js"
 import { callPackagedDaemonTool, clearPackagedDaemonToolClientCache } from "./daemon-tool-client.js"
 import {
   appendPostEditDiagnostics,
@@ -63,6 +65,7 @@ export function createLspComponent(options: LspComponentOptions = {}): OmoSenpiC
   return {
     name: "lsp",
     register(pi, ctx) {
+      scopeLspDaemonToAgentDir()
       const cwd = pi.cwd ?? process.cwd()
       const runPostEditDiagnostics =
         options.postEdit?.runDiagnostics ?? createLspDiagnosticsRunner(cwd, options.callDaemonTool)
@@ -213,7 +216,8 @@ export async function handlePostEditDiagnosticsToolResult(
     reportToolHookStatus(ctx, "(OmO) Checking LSP Diagnostics")
   }
   const agentDirs = [resolveSessionAgentDir(ctx) ?? resolveAgentHome({ env: process.env })]
-  const locateFile = (filePath: string) => classifyPostEditFileLocation(filePath, { cwd, agentDirs })
+  const locateFile = (filePath: string) =>
+    classifyPostEditFileLocation(filePath, { cwd, agentDirs, homeDirs: [userHomeDir()] })
   const result = await appendPostEditDiagnostics(
     event,
     runDiagnostics,

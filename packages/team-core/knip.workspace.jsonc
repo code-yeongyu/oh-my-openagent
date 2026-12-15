@@ -30,8 +30,6 @@
     "packages/team-core/src/team-layout-tmux/index.ts": ["canVisualize", "createTeamLayout", "removeTeamLayout"],
     // pre-existing at origin dev 4686e425b5: unused export(s) rebalanceTeamWindow
     "packages/team-core/src/team-layout-tmux/rebalance-team-window.ts": ["rebalanceTeamWindow"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) TEAM_SESSION_PATTERN
-    "packages/team-core/src/team-layout-tmux/sweep-stale-team-sessions.ts": ["TEAM_SESSION_PATTERN"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BroadcastNotPermittedError, DuplicateMessageIdError, PayloadTooLargeError, RecipientBackpressureError, pollAndBuildInjection
     "packages/team-core/src/team-mailbox/index.ts": ["BroadcastNotPermittedError", "DuplicateMessageIdError", "PayloadTooLargeError", "RecipientBackpressureError", "pollAndBuildInjection"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TeamDeletingError
@@ -40,8 +38,8 @@
     "packages/team-core/src/team-registry/paths.ts": ["TeamPathTraversalError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) InvalidTransitionError, RuntimeStateError
     "packages/team-core/src/team-state-store/index.ts": ["InvalidTransitionError", "RuntimeStateError"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) GitUnavailableError, createWorktree, isGitAvailable, validateWorktreeSpec, findOrphanWorktrees, removeWorktree
-    "packages/team-core/src/team-worktree/index.ts": ["GitUnavailableError", "createWorktree", "isGitAvailable", "validateWorktreeSpec", "findOrphanWorktrees", "removeWorktree"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) removeWorktree
+    "packages/team-core/src/team-worktree/index.ts": ["removeWorktree"],
     // pre-existing at origin dev 4686e425b5: unused export(s) isGitAvailable
     "packages/team-core/src/team-worktree/manager.ts": ["isGitAvailable"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MESSAGE_KINDS, MEMBER_KINDS, TASK_STATUSES, RUNTIME_STATUSES, SubagentMemberSchema

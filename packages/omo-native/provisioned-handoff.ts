@@ -1,6 +1,7 @@
 import { closeSync, fstatSync } from "node:fs"
 import { dirname, isAbsolute } from "node:path"
 import { propagateResult, runChild } from "./bin/lib/child-process.js"
+import { forwardRawHostLaunch } from "./bin/lib/host-launch.js"
 import { inspectPrivateFdTable, PRIVATE_FDS_ENV, privateFdHandoffFor } from "./bin/lib/private-fd-table.js"
 import { isProvisionedExecutable } from "./compile-runtime"
 
@@ -24,6 +25,7 @@ type ReexecOptions = {
   argv?: string[]
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
+  identity?: { pid: number; parentPid: number }
   execve?: ((file: string, argv: string[], env: NodeJS.ProcessEnv) => void) | null
   run?: typeof runChild
   propagate?: typeof propagateResult
@@ -103,8 +105,10 @@ export async function reexecProvisionedRuntime(expected: string, options: Reexec
   const table = env[PRIVATE_FDS_ENV]
   // The compiled Windows hop captures the pair too; helper spawns must never see its declaration.
   if (platform === "win32") delete env[PRIVATE_FDS_ENV]
-  const privateHandoff = privateFdHandoffFor(env, table, platform)
-  const handoff = holdsStartupPipe(env, platform) ? withStartupPipe(privateHandoff, env) : privateHandoff
+  const { pid, parentPid } = options.identity ?? { pid: process.pid, parentPid: process.ppid }
+  const childEnv = forwardRawHostLaunch(env, parentPid, pid)
+  const privateHandoff = privateFdHandoffFor(childEnv, table, platform)
+  const handoff = holdsStartupPipe(env, platform) ? withStartupPipe(privateHandoff, childEnv) : privateHandoff
   // Named sockets it cannot forward would stay open in this waiting parent, so their peer never saw EOF.
   if (handoff !== undefined) for (const fd of inspectPrivateFdTable(table, platform).discard) closeSync(fd)
   if (handoff === undefined && platform !== "win32" && typeof execve === "function") {
@@ -115,7 +119,7 @@ export async function reexecProvisionedRuntime(expected: string, options: Reexec
       // A provisioned binary that cannot replace this image still uses the async fallback.
     }
   }
-  const result = await run(expected, argv, handoff ?? { env })
+  const result = await run(expected, argv, handoff ?? { env: childEnv })
   propagate(result)
 }
 

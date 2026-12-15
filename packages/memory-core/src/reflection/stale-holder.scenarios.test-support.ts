@@ -5,11 +5,14 @@ import type { ReflectionLockProbe, ReflectionLockVerdict } from "./stale-holder"
 import type { StaleLockDecision, StaleLockProbe, StrandedRunDecision } from "./stale-lock-reaper"
 
 export const REFLECTION_DIR = "/memory/agents/agent-a/runtime/reflection"
-const RUN = "reflection-run-64"
+export const RUN = "reflection-run-64"
 const HOST = "this-host"
-const LAUNCHER = 11096
+// Launcher machine ids as recorded in active.lock: already the domain-separated hash (launcher-host.ts).
+const MACHINE = "a".repeat(64)
+const OTHER_MACHINE = "b".repeat(64)
+export const LAUNCHER = 11096
 const CLAIMANT = 4200
-const LOCK = join(REFLECTION_DIR, "active.lock")
+export const LOCK = join(REFLECTION_DIR, "active.lock")
 const VALID_OUTCOME = JSON.stringify({
   version: 1,
   runId: "reflection-run-64",
@@ -27,6 +30,8 @@ interface Facts {
   readonly files: Readonly<Record<string, FileState>>
   readonly pids: Readonly<Record<number, ProcessLiveness>>
   readonly starts: Readonly<Record<number, string | null>>
+  /** This machine's launcher id; absent means a lookup fails the scenario (no lookup on that path). */
+  readonly machineId?: string | null
 }
 
 export interface Scenario {
@@ -36,13 +41,18 @@ export interface Scenario {
   readonly expected: ReflectionLockVerdict
 }
 
-function lock(fields: Record<string, unknown> = {}): string {
+export function lock(fields: Record<string, unknown> = {}): string {
   return JSON.stringify({ runId: RUN, launcherPid: LAUNCHER, launcherHostname: HOST, ...fields })
 }
 
 // A provably dead holder: every rule passes. Each scenario below changes exactly one fact of it.
-function deadHolder(
-  change: { files?: Record<string, FileState | undefined>; pids?: Facts["pids"]; starts?: Facts["starts"] } = {},
+export function deadHolder(
+  change: {
+    files?: Record<string, FileState | undefined>
+    pids?: Facts["pids"]
+    starts?: Facts["starts"]
+    machineId?: string | null
+  } = {},
 ): Facts {
   const files: Record<string, FileState> = {
     [LOCK]: lock(),
@@ -53,7 +63,12 @@ function deadHolder(
     if (state === undefined) delete files[path]
     else files[path] = state
   }
-  return { files, pids: change.pids ?? {}, starts: change.starts ?? {} }
+  return {
+    files,
+    pids: change.pids ?? {},
+    starts: change.starts ?? {},
+    ...(change.machineId === undefined ? {} : { machineId: change.machineId }),
+  }
 }
 
 const stuck = (runId: string, reason: string): ReflectionLockVerdict => ({ state: "stuck", runId, reason })
@@ -90,6 +105,30 @@ export const SCENARIOS: readonly Scenario[] = [
     rule: "other-host",
     facts: deadHolder({ files: { [LOCK]: lock({ launcherHostname: "other-host" }) } }),
     expected: stuck(RUN, "it is owned by host other-host, which cannot be checked from here"),
+  },
+  {
+    name: "this machine owns the lock under the hostname it had before a network change (#11818)",
+    facts: deadHolder({
+      files: { [LOCK]: lock({ launcherHostname: "Mac-765", launcherMachineId: MACHINE }) },
+      machineId: MACHINE,
+    }),
+    expected: { state: "dead", runId: RUN },
+  },
+  {
+    name: "another machine with this machine's hostname owns the lock (#11822)",
+    facts: deadHolder({ files: { [LOCK]: lock({ launcherMachineId: OTHER_MACHINE }) }, machineId: MACHINE }),
+    expected: stuck(RUN, `it is owned by host ${HOST}, which cannot be checked from here`),
+  },
+  {
+    name: "a legacy lock with no machine id under another hostname stays foreign",
+    facts: deadHolder({ files: { [LOCK]: lock({ launcherHostname: "Mac-765" }) } }),
+    expected: stuck(RUN, "it is owned by host Mac-765, which cannot be checked from here"),
+  },
+  {
+    name: "the lock records a machine id and this platform has none",
+    rule: "machine-unknown",
+    facts: deadHolder({ files: { [LOCK]: lock({ launcherMachineId: MACHINE }) }, machineId: null }),
+    expected: stuck(RUN, `it is owned by host ${HOST}, whose machine cannot be identified here`),
   },
   {
     name: "the launcher is alive",
@@ -235,6 +274,10 @@ export function probeFor(facts: Facts): ReflectionLockProbe {
       return state
     },
     hostname: () => HOST,
+    machineId: async () => {
+      if (facts.machineId === undefined) throw new Error("the launcher machine id was looked up")
+      return facts.machineId
+    },
     getPidLiveness: (pid) => facts.pids[pid] ?? "dead",
     getProcessStartIdentity: async (pid) => facts.starts[pid] ?? null,
   }
@@ -291,6 +334,7 @@ function stuckHolder(
     pids?: Facts["pids"]
     starts?: Facts["starts"]
     mtimes?: Record<string, number>
+    machineId?: string | null
   } = {},
 ): ReaperFacts {
   const files: Record<string, FileState> = {
@@ -300,7 +344,13 @@ function stuckHolder(
     if (state === undefined) delete files[path]
     else files[path] = state
   }
-  return { files, pids: change.pids ?? {}, starts: change.starts ?? {}, mtimes: change.mtimes ?? {} }
+  return {
+    files,
+    pids: change.pids ?? {},
+    starts: change.starts ?? {},
+    mtimes: change.mtimes ?? {},
+    ...(change.machineId === undefined ? {} : { machineId: change.machineId }),
+  }
 }
 
 const TORN_OLD = REAPER_NOW - 2 * 60 * 60_000
@@ -320,6 +370,13 @@ const kept = (runId: string, reason: string): StaleLockDecision => ({ kind: "stu
 export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
   { name: "no lock", facts: stuckHolder({ files: { [LOCK]: undefined } }), expected: { kind: "none" } },
   { name: "a live launcher", facts: stuckHolder({ pids: { [LAUNCHER]: "alive" } }), expected: { kind: "none" } },
+  {
+    // A local lock reaches the reaper's liveness guard only through a stuck verdict; with no platform id the
+    // reservation records no machine id, so ownership falls to the hostname and the guard alone keeps it.
+    name: "a local launcher that cannot be checked on a platform with no machine id",
+    facts: stuckHolder({ pids: { [LAUNCHER]: "unknown" }, machineId: null }),
+    expected: kept(RUN, `launcher pid ${LAUNCHER} could not be checked`),
+  },
   {
     name: "a dead holder with a recorded outcome",
     rule: "finalize",
@@ -344,6 +401,35 @@ export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
     rule: "launch-interrupted",
     facts: stuckHolder(),
     expected: reap("launch-interrupted", `launcher pid ${LAUNCHER} is gone and the run never started`),
+  },
+  {
+    name: "a dead launcher with no ledger on this machine under an earlier hostname (#11818)",
+    facts: stuckHolder({
+      files: {
+        [LOCK]: lock({
+          launcherHostname: "Mac-765",
+          launcherMachineId: MACHINE,
+          reservedAt: RESERVED_AT,
+          request: { trigger: "manual", conversationIds: [], snapshots: [] },
+        }),
+      },
+      machineId: MACHINE,
+    }),
+    expected: reap("launch-interrupted", `launcher pid ${LAUNCHER} is gone and the run never started`),
+  },
+  {
+    name: "a launcher with no ledger on another machine sharing this hostname (#11822)",
+    facts: stuckHolder({
+      files: {
+        [LOCK]: lock({
+          launcherMachineId: OTHER_MACHINE,
+          reservedAt: RESERVED_AT,
+          request: { trigger: "manual", conversationIds: [], snapshots: [] },
+        }),
+      },
+      machineId: MACHINE,
+    }),
+    expected: kept(RUN, `it is owned by host ${HOST}, which cannot be checked from here`),
   },
   {
     name: "a dead launcher whose run finished with a folded outcome",
@@ -462,6 +548,40 @@ export const REAPER_SCENARIOS: readonly ReaperScenario[] = [
       mtimes: { [LOCK]: TORN_OLD },
     }),
     expected: kept("unknown", "active.lock is not valid JSON and its launcher is on host other-host"),
+  },
+  {
+    name: "a torn active.lock naming another machine that shares this hostname (#11822)",
+    facts: stuckHolder({
+      files: {
+        [LOCK]: `{"runId":"${RUN}","launcherPid":${LAUNCHER},"launcherMachineId":"${OTHER_MACHINE}","launcherHostname":"${HOST}","laun`,
+      },
+      mtimes: { [LOCK]: TORN_OLD },
+      machineId: MACHINE,
+    }),
+    expected: kept("unknown", `active.lock is not valid JSON and its launcher is on host ${HOST}`),
+  },
+  {
+    name: "a torn active.lock naming a machine id this platform cannot read",
+    rule: "torn-machine-unknown",
+    facts: stuckHolder({
+      files: {
+        [LOCK]: `{"runId":"${RUN}","launcherPid":${LAUNCHER},"launcherMachineId":"${MACHINE}","launcherHostname":"${HOST}","laun`,
+      },
+      mtimes: { [LOCK]: TORN_OLD },
+      machineId: null,
+    }),
+    expected: kept("unknown", "active.lock is not valid JSON and its launcher machine cannot be identified here"),
+  },
+  {
+    name: "a torn active.lock from this machine under an earlier hostname (#11818)",
+    facts: stuckHolder({
+      files: {
+        [LOCK]: `{"runId":"${RUN}","launcherPid":${LAUNCHER},"launcherMachineId":"${MACHINE}","launcherHostname":"Mac-765","laun`,
+      },
+      mtimes: { [LOCK]: TORN_OLD },
+      machineId: MACHINE,
+    }),
+    expected: { kind: "reap", action: "lock-torn", runId: "unknown", reason: "active.lock is not valid JSON" },
   },
   {
     name: "a torn active.lock whose launcher is alive",

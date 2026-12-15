@@ -110,7 +110,7 @@ export async function getCommentCheckerPath(): Promise<string | null> {
  * Synchronously get comment-checker path (no download).
  * Returns cached path or searches known locations.
  */
-export function getCommentCheckerPathSync(): string | null {
+function getCommentCheckerPathSync(): string | null {
   return resolvedCliPath ?? findCommentCheckerPathSync()
 }
 
@@ -177,20 +177,4 @@ export async function runCommentChecker(
     debugLog("failed to run comment-checker:", error)
     return { hasComments: false, message: "" }
   }
-}
-
-/**
- * Check if CLI is available (sync check, no download).
- */
-export function isCliAvailable(): boolean {
-  const path = getCommentCheckerPathSync()
-  return path !== null && existsSync(path)
-}
-
-/**
- * Check if CLI will be available (async, may trigger download).
- */
-export async function ensureCliAvailable(): Promise<boolean> {
-  const path = await getCommentCheckerPath()
-  return path !== null && existsSync(path)
 }

@@ -24,17 +24,31 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   if (isDream && (input.systemTokenBudget === undefined || input.systemTokenTarget === undefined)) {
     throw new TypeError("dream spawn requires a system token budget and target")
   }
+  // Reflections get the token inputs too (#15054): they are the writer that grows system/.
+  const tokenBudget =
+    input.systemTokenBudget === undefined || input.systemTokenTarget === undefined
+      ? undefined
+      : {
+          budget: input.systemTokenBudget,
+          target: input.systemTokenTarget,
+          path: join(sessionDir, "system-tokens.json"),
+        }
   const dreamPaths = isDream
     ? {
         skillsUsage: join(sessionDir, "skills-usage.json"),
         memoryUsage: join(sessionDir, "memory-usage.json"),
         dreamState: join(sessionDir, "dream-state.json"),
         dreamPolicy: join(sessionDir, "dream-policy.json"),
-        systemTokens: join(sessionDir, "system-tokens.json"),
         audit: join(sessionDir, "audit.json"),
       }
     : undefined
-  const payloadPaths = [transcript, persona, prompt, ...(dreamPaths === undefined ? [] : Object.values(dreamPaths))]
+  const payloadPaths = [
+    transcript,
+    persona,
+    prompt,
+    ...(tokenBudget === undefined ? [] : [tokenBudget.path]),
+    ...(dreamPaths === undefined ? [] : Object.values(dreamPaths)),
+  ]
   // Payload files are chmod 0400 after writing, so a reused run directory (retry with the same
   // runId) must relax the mode before rewriting or the open() fails with EACCES.
   const chmodFile = input.chmodFile ?? chmod
@@ -55,6 +69,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     ),
     writeFile(persona, isDream ? loadDreamPersona().markdown : loadReflectionPersona().markdown, "utf8"),
     writeFile(prompt, buildTaskPrompt(input.run, input.worktree.dir, transcript), "utf8"),
+    ...(tokenBudget === undefined ? [] : [writeSystemTokenEstimate(input.worktree.dir, tokenBudget.path)]),
     ...(dreamPaths === undefined
       ? []
       : [
@@ -66,7 +81,6 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
             `${JSON.stringify({ version: 1, people: input.peoplePolicy }, null, 2)}\n`,
             "utf8",
           ),
-          writeSystemTokenEstimate(input.worktree.dir, dreamPaths.systemTokens),
           (async () => {
             const systemTokens = await estimateSystemTokens(input.worktree.dir)
             const audit = await auditMemoryRepo(input.worktree.dir, {
@@ -98,6 +112,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     transcript,
     persona,
     prompt,
+    ...(tokenBudget === undefined ? {} : { systemTokens: tokenBudget.path }),
     ...dreamPaths,
     ...(dreamTarget === undefined ? {} : { dreamTarget }),
   }
@@ -106,6 +121,13 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     ...withoutForeignPackageDirEnv(input.env, launch),
     MEMORY_DIR: input.worktree.dir,
     TRANSCRIPT_PATH: transcript,
+    ...(tokenBudget === undefined
+      ? {}
+      : {
+          SYSTEM_TOKENS_PATH: tokenBudget.path,
+          SYSTEM_TOKEN_BUDGET: String(tokenBudget.budget),
+          SYSTEM_TOKEN_TARGET: String(tokenBudget.target),
+        }),
     ...(dreamPaths === undefined
       ? {}
       : {
@@ -113,10 +135,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
           MEMORY_USAGE_PATH: dreamPaths.memoryUsage,
           DREAM_STATE_PATH: dreamPaths.dreamState,
           DREAM_POLICY_PATH: dreamPaths.dreamPolicy,
-          SYSTEM_TOKENS_PATH: dreamPaths.systemTokens,
           AUDIT_PATH: dreamPaths.audit,
-          SYSTEM_TOKEN_BUDGET: String(input.systemTokenBudget),
-          SYSTEM_TOKEN_TARGET: String(input.systemTokenTarget),
           ...(dreamTarget === undefined ? {} : { DREAM_TARGET_PATH: dreamTarget }),
         }),
     SENPI_MEMORY_REFLECTION: "1",
@@ -134,17 +153,20 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   // that a model only an extension-registered provider serves keeps extensions (#9175; the
   // SENPI_MEMORY_REFLECTION sentinel still disables memory inside the child);
   // --session-dir isolates JSONL storage; --model/--thinking select the category result; @file
-  // loads the mechanics prompt as the initial non-interactive message.
+  // loads the mechanics prompt as the initial non-interactive message. --no-model-fallback pins that
+  // model (a named --model alone may still fall back, senpi#8416): the runner walks the category's
+  // candidates itself across attempts and records each attempt's model (#13243).
   const args = [
     "-p",
     "--system-prompt",
     persona,
     "--tools",
-    "bash,edit",
+    REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
     "--no-skills",
     "--no-prompt-templates",
     "--no-context-files",
+    "--no-model-fallback",
     "--session-dir",
     sessionDir,
     "--model",
@@ -168,12 +190,9 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     ...(input.run.request.trigger === "dream" ? { origin: input.run.request.origin } : {}),
     mergePolicy: input.mergePolicy,
     ...(input.run.request.targetDoc === undefined ? {} : { targetDoc: input.run.request.targetDoc }),
-    ...(isDream
-      ? {
-          systemTokenBudget: input.systemTokenBudget,
-          systemTokenTarget: input.systemTokenTarget,
-        }
-      : {}),
+    ...(tokenBudget === undefined
+      ? {}
+      : { systemTokenBudget: tokenBudget.budget, systemTokenTarget: tokenBudget.target }),
     worktree: input.worktree,
     command: launch.command,
     args: [...launch.prefixArgs, ...args],
@@ -183,6 +202,11 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     paths,
   }
 }
+
+// The personas inspect the transcript and memory tree (read/grep/find/ls), edit or create notes and
+// skills (edit/write), and commit through git (bash). Inspection through bash alone pays a shell
+// round trip per step, which exhausted the run deadline on win32 (#15772).
+const REFLECTION_CHILD_TOOLS = "read,grep,find,ls,edit,write,bash"
 
 // Fork mode reuses the parent session's request prefix so the provider cache can hit. That cache
 // is keyed on the exact system prompt, tool list, and cwd, so this variant must NOT pass
@@ -201,6 +225,7 @@ export async function prepareReflectionForkSpawn(input: PrepareReflectionSpawnIn
     "-p",
     "--fork",
     parentSessionFile,
+    "--no-model-fallback",
     "--session-dir",
     base.paths.sessionDir,
     "--model",

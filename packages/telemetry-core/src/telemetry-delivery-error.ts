@@ -18,4 +18,12 @@ export class TelemetryDeliveryError extends Error {
     this.status = status
     this.permanent = status !== undefined && PERMANENT_STATUSES.has(status)
   }
+
+  /**
+   * Structural, not `instanceof`: each lazily loaded telemetry sidecar bundles its own copy of the class, so an error
+   * raised in one bundle (the OTLP sender) is not an instance of the class another bundle (the recovery sidecar) holds.
+   */
+  static isPermanent(error: unknown): boolean {
+    return error instanceof Error && error.name === "TelemetryDeliveryError" && Reflect.get(error, "permanent") === true
+  }
 }

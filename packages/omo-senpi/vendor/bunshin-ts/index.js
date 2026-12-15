@@ -56,10 +56,12 @@ class MachineNotFoundError extends Error {
     this.lookup = lookup;
   }
 }
-var describeCandidate = (candidate) => {
-  const lastSeen = candidate.lastSeenMs === undefined ? "" : `, last seen ${new Date(candidate.lastSeenMs).toISOString()}`;
-  return `${candidate.id.slice(0, 8)} (${candidate.state}${lastSeen})`;
+var shortId = (id) => id.slice(0, id.indexOf(":") + 1 + 8);
+var lastSeenText = (lastSeenMs) => {
+  const at = lastSeenMs === undefined ? undefined : new Date(lastSeenMs);
+  return at === undefined || Number.isNaN(at.getTime()) ? "" : `, last seen ${at.toISOString()}`;
 };
+var describeCandidate = (candidate) => `${shortId(candidate.id)} (${candidate.state}${lastSeenText(candidate.lastSeenMs)})`;
 
 class AmbiguousMachineLookupError extends Error {
   lookup;
@@ -129,14 +131,6 @@ class MachineHubConnectError extends Error {
   constructor(message, cause) {
     super(`machine hub connect failed: ${message}`, cause === undefined ? undefined : { cause });
     this.name = "MachineHubConnectError";
-  }
-}
-
-class TreeTransferUnsupportedError extends Error {
-  code = "tree_transfer_unsupported";
-  constructor(machineId) {
-    super(`tree_transfer_unsupported: machine ${machineId} does not advertise tree-transfer`);
-    this.name = "TreeTransferUnsupportedError";
   }
 }
 
@@ -616,9 +610,6 @@ var TRANSFER_PROBE_TIMEOUT_MS = 500;
 var TRANSFER_MAX_STREAM_MS = 900000;
 var TRANSFER_IDLE_TIMEOUT_MS = 30000;
 var TRANSFER_REDEEM_TIMEOUT_MS = 5000;
-var TREE_TRANSFER_BUDGET_MS = 600000;
-var TREE_ARCHIVE_MAX_BYTES = 268435456;
-var TREE_ARCHIVE_FORMATS = ["tar+gzip"];
 var PROTOCOL_FEATURES = [
   "durable-invoke-v1",
   "artifact-write",
@@ -714,31 +705,6 @@ var fsReadResult = Type6.Union([
   }),
   ArtifactRefSchema
 ]);
-var treeArchiveFormat = Type6.Union(TREE_ARCHIVE_FORMATS.map((value) => Type6.Literal(value)));
-var treePackRequest = Type6.Object({
-  path: Type6.String({ minLength: 1 }),
-  include: Type6.Optional(Type6.Array(Type6.String())),
-  ignore: Type6.Optional(Type6.Array(Type6.String())),
-  format: treeArchiveFormat,
-  maxBytes: Type6.Optional(positiveInteger)
-}, { additionalProperties: false });
-var treePackResult = Type6.Object({
-  artifact: ArtifactRefSchema,
-  fileCount: integer,
-  dirCount: integer,
-  symlinkCount: integer,
-  totalBytes: integer,
-  archiveBytes: integer
-}, { additionalProperties: false });
-var TreeApplyRequestSchema = Type6.Object({
-  path: Type6.String(),
-  artifact: ArtifactRefSchema,
-  format: treeArchiveFormat,
-  clean: Type6.Optional(Type6.Boolean()),
-  sourceMachineId: Type6.Optional(Type6.String()),
-  ticket: Type6.Optional(Type6.String())
-}, { additionalProperties: false });
-var treeApplyResult = Type6.Object({ path: Type6.String(), fileCount: integer, writtenBytes: integer }, { additionalProperties: false });
 var ErrorPayloadSchema = Type6.Object({ code: Type6.String(), message: Type6.String() }, { additionalProperties: false });
 var bridgeId = Type6.String({ minLength: 1, maxLength: 256 });
 var BridgePolicySchema = Type6.Object({
@@ -854,8 +820,6 @@ var meshOperationContracts = {
     ]),
     Type6.Object({ path: Type6.String(), bytesWritten: integer })
   ],
-  fsTreePack: [treePackRequest, treePackResult],
-  fsTreeApply: [TreeApplyRequestSchema, treeApplyResult],
   fsStat: [
     Type6.Object({ path: Type6.String() }),
     Type6.Object({ path: Type6.String(), kind, sizeBytes: integer, readonly: Type6.Boolean() })
@@ -1296,26 +1260,6 @@ var OP_REGISTRY = [
     variableFields: ["/path"]
   }),
   defineOp({
-    op: "fs.tree.pack",
-    capabilityGroup: "fs",
-    effect: "read",
-    determinism: "fixed",
-    contract: meshOperationContracts.fsTreePack,
-    errors: errors(["invalid_path", "malformed_input", "archive_too_large"], ["io_error"]),
-    variableFields: [],
-    timeoutBudget: TREE_TRANSFER_BUDGET_MS
-  }),
-  defineOp({
-    op: "fs.tree.apply",
-    capabilityGroup: "fs",
-    effect: "mutate",
-    determinism: "fixed",
-    contract: meshOperationContracts.fsTreeApply,
-    errors: errors(["invalid_path", "malformed_input", "unsupported_format", "path_escape", "archive_too_large"], ["io_error"]),
-    variableFields: [],
-    timeoutBudget: TREE_TRANSFER_BUDGET_MS
-  }),
-  defineOp({
     op: "fs.stat",
     capabilityGroup: "fs",
     effect: "read",
@@ -1536,10 +1480,7 @@ var protocolOpRegistry = {
     TRANSFER_PROBE_TIMEOUT_MS,
     TRANSFER_MAX_STREAM_MS,
     TRANSFER_IDLE_TIMEOUT_MS,
-    TRANSFER_REDEEM_TIMEOUT_MS,
-    TREE_TRANSFER_BUDGET_MS,
-    TREE_ARCHIVE_MAX_BYTES,
-    TREE_ARCHIVE_FORMATS
+    TRANSFER_REDEEM_TIMEOUT_MS
   }
 };
 // ../protocol/src/parser.ts
@@ -2374,8 +2315,6 @@ var fileFields = (host, machineId, bind) => {
     readHandle: (path, options, callOptions) => host.readHandle({ machineId, path, options, callOptions: bind(callOptions) }),
     readText: (path, options, callOptions) => host.readText({ machineId, path, options, callOptions: bind(callOptions) }),
     readBytes: (path, options, callOptions) => host.read({ machineId, path, options, callOptions: bind(callOptions) }),
-    pushTree: (localDir, remotePath, options, callOptions) => host.pushTree({ machineId, localDir, remotePath, options, callOptions: bind(callOptions) }),
-    pullTree: (remotePath, localDir, options, callOptions) => host.pullTree({ machineId, remotePath, localDir, options, callOptions: bind(callOptions) }),
     write: (path, content, options, callOptions) => host.write({ machineId, path, content, options, callOptions: bind(callOptions) }),
     glob: (pattern, options, callOptions) => composed(callOptions).glob(pattern, options),
     grep: (path, pattern, options, callOptions) => composed(callOptions).grep(path, pattern, options),
@@ -3201,7 +3140,8 @@ var typedTransportError = (error) => {
   if (typeof code !== "string")
     return error;
   const requestId = Reflect.get(error, "requestId");
-  const mapped = machineErrorForCode(code, error.message, typeof requestId === "string" ? requestId : "");
+  const disposition = Reflect.get(error, "disposition");
+  const mapped = machineErrorForCode(code, error.message, typeof requestId === "string" ? requestId : "", disposition === "terminal" || disposition === "redeliverable" ? disposition : undefined);
   if (!(mapped instanceof MachineWireError))
     return error;
   Object.defineProperty(mapped, "cause", { value: error, configurable: true, writable: true });
@@ -3242,22 +3182,16 @@ import { createHash as createHash3 } from "node:crypto";
 
 // src/ship-archive.ts
 import { Buffer as Buffer3 } from "node:buffer";
-import { gunzipSync as gunzipSync2 } from "node:zlib";
-
-// src/tree-archive-extract.ts
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute as isAbsolute2, join, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-// src/tree-archive-format.ts
-import { isAbsolute } from "node:path";
+// src/tar-members.ts
 var BLOCK = 512;
 
-class TreeArchiveError extends Error {
+class TarArchiveError extends Error {
   code;
-  constructor(code, message, cause) {
-    super(message, cause === undefined ? undefined : { cause });
-    this.name = "TreeArchiveError";
+  constructor(code, message) {
+    super(message);
+    this.name = "TarArchiveError";
     this.code = code;
   }
 }
@@ -3278,87 +3212,12 @@ var USTAR_FIELDS = {
   devmajor: [329, 8],
   devminor: [337, 8]
 };
-var octal = (value, length) => `${value.toString(8).padStart(length - 1, "0")}\x00`.slice(-length);
-var writeField = (target, field, value) => {
-  const [offset, length] = USTAR_FIELDS[field];
-  target.write(value, offset, Math.min(length, Buffer.byteLength(value)), "utf8");
-};
 var fieldBytes = (block, field) => {
   const [offset, length] = USTAR_FIELDS[field];
   return block.subarray(offset, offset + length);
 };
-var header = (fields) => {
-  const h = Buffer.alloc(BLOCK);
-  writeField(h, "name", fields.name);
-  writeField(h, "mode", octal(fields.mode & 4095, 8));
-  writeField(h, "uid", octal(0, 8));
-  writeField(h, "gid", octal(0, 8));
-  writeField(h, "size", octal(fields.size, 12));
-  writeField(h, "mtime", octal(0, 12));
-  h.fill(32, 148, 156);
-  writeField(h, "typeflag", fields.type);
-  writeField(h, "linkname", fields.link ?? "");
-  writeField(h, "magic", "ustar\x00");
-  writeField(h, "version", "00");
-  writeField(h, "uname", "root");
-  writeField(h, "gname", "root");
-  writeField(h, "devmajor", "");
-  writeField(h, "devminor", "");
-  let sum = 0;
-  for (const byte of h)
-    sum += byte;
-  writeField(h, "checksum", octal(sum, 8));
-  return h;
-};
-var padded = (bytes) => Buffer.concat([bytes, Buffer.alloc((BLOCK - bytes.length % BLOCK) % BLOCK)]);
-var paxRecord = (key, value) => {
-  const raw = `${key}=${value}
-`;
-  let length = Buffer.byteLength(raw) + String(Buffer.byteLength(raw)).length + 1;
-  while (length !== Buffer.byteLength(`${length} ${raw}`))
-    length = Buffer.byteLength(`${length} ${raw}`);
-  return Buffer.from(`${length} ${raw}`);
-};
 var readString = (value) => value.toString("utf8").replace(/\0.*$/, "");
 var parseOctal = (value) => Number.parseInt(readString(value).trim() || "0", 8);
-var linkTargetStaysInside = (entryName, link) => {
-  if (isAbsolute(link) || /^[\\/]/.test(link) || /^[A-Za-z]:[\\/]/.test(link))
-    return false;
-  let depth = entryName.split(/[\\/]/).filter(Boolean).length - 1;
-  for (const part of link.split(/[\\/]/)) {
-    if (part === "" || part === ".")
-      continue;
-    if (part === "..") {
-      depth -= 1;
-      if (depth < 0)
-        return false;
-    } else
-      depth += 1;
-  }
-  return true;
-};
-
-// src/tree-archive-extract.ts
-var extractTree = async (archive, destDir, options = {}) => {
-  const dest = resolve(destDir);
-  prepareDestination(destDir, options);
-  let bytes;
-  try {
-    bytes = gunzipSync(archive);
-  } catch (error) {
-    throw new TreeArchiveError("malformed_input", "malformed_input: invalid gzip", error);
-  }
-  let fileCount = 0;
-  let writtenBytes = 0;
-  for (const member of readTarMembers(bytes)) {
-    const written = applyMember(dest, member);
-    if (written !== undefined) {
-      fileCount++;
-      writtenBytes += written;
-    }
-  }
-  return { fileCount, writtenBytes };
-};
 function* readTarMembers(bytes) {
   let offset = 0;
   const longNames = { path: undefined, link: undefined };
@@ -3386,7 +3245,7 @@ var absorbLongNames = (type, body, longNames) => {
     const pathMatch = /(?:^|\n)\d+ path=([^\n]+)\n/.exec(text);
     const linkMatch = /(?:^|\n)\d+ linkpath=([^\n]+)\n/.exec(text);
     if (!pathMatch && !linkMatch)
-      throw new TreeArchiveError("malformed_input", "malformed_input: invalid pax header");
+      throw new TarArchiveError("malformed_input", "malformed_input: invalid pax header");
     if (pathMatch)
       longNames.path = pathMatch[1];
     if (linkMatch)
@@ -3402,83 +3261,6 @@ var absorbLongNames = (type, body, longNames) => {
     return true;
   }
   return false;
-};
-var prepareDestination = (destDir, options) => {
-  const dest = resolve(destDir);
-  if (options.clean && (!isAbsolute2(destDir) || dest.split(sep).filter(Boolean).length < 2))
-    throw new TreeArchiveError("invalid_path", "invalid_path: clean destination is too shallow");
-  if (options.clean) {
-    mkdirSync(dest, { recursive: true });
-    for (const child of readdirSync(dest))
-      rmSync(join(dest, child), { recursive: true, force: true });
-  } else
-    mkdirSync(dest, { recursive: true });
-};
-var applyMember = (dest, member) => {
-  const { name, type, block, body } = member;
-  validateEntryPath(name);
-  const target = materializeParent(dest, name);
-  if (target !== dest && !target.startsWith(`${dest}${sep}`))
-    throw new TreeArchiveError("path_escape", `path_escape: ${name}`);
-  if (type === "5") {
-    unlinkSymlink(target);
-    mkdirSync(target, { recursive: true });
-    return;
-  }
-  if (type === "2") {
-    validateLinkTarget(name, member.link);
-    unlinkNonDirectory(target);
-    symlinkSync(member.link, target);
-    return;
-  }
-  if (type === "0" || type === "\x00") {
-    unlinkSymlink(target);
-    writeFileSync(target, body, { mode: block[100] ? parseOctal(fieldBytes(block, "mode")) : 420 });
-    chmodSync(target, parseOctal(fieldBytes(block, "mode")) & 4095);
-    return body.length;
-  }
-  throw new TreeArchiveError("malformed_input", `malformed_input: unsupported tar type ${type}`);
-};
-var materializeParent = (dest, name) => {
-  const escapeError = () => new TreeArchiveError("path_escape", `path_escape: ${name}`);
-  const parts = name.replace(/\/$/, "").split("/").filter(Boolean);
-  const last = parts.at(-1);
-  if (last === undefined)
-    throw escapeError();
-  let current = dest;
-  for (const part of parts.slice(0, -1)) {
-    current = join(current, part);
-    const stat = lstatSafe(current);
-    if (stat?.isSymbolicLink() === true)
-      throw escapeError();
-    if (stat === undefined)
-      mkdirSync(current);
-  }
-  return join(current, last);
-};
-var lstatSafe = (path) => {
-  try {
-    return lstatSync(path);
-  } catch {
-    return;
-  }
-};
-var unlinkSymlink = (path) => {
-  if (lstatSafe(path)?.isSymbolicLink() === true)
-    unlinkSync(path);
-};
-var unlinkNonDirectory = (path) => {
-  const stat = lstatSafe(path);
-  if (stat !== undefined && !stat.isDirectory())
-    unlinkSync(path);
-};
-var validateEntryPath = (name) => {
-  if (isAbsolute2(name) || name.split(/[\\/]/).includes(".."))
-    throw new TreeArchiveError("path_escape", `path_escape: ${name}`);
-};
-var validateLinkTarget = (entryName, link) => {
-  if (!linkTargetStaysInside(entryName, link))
-    throw new TreeArchiveError("path_escape", `path_escape: ${entryName} -> ${link}`);
 };
 
 // src/ship-archive.ts
@@ -3532,7 +3314,7 @@ var readArchive = (bytes, budget) => {
     if (budget.remaining <= 0)
       return { kind: "opaque", reason: "gzip content is past the request's inflate budget" };
     try {
-      tar = gunzipSync2(tar, { maxOutputLength: budget.remaining });
+      tar = gunzipSync(tar, { maxOutputLength: budget.remaining });
     } catch (error) {
       if (error instanceof Error)
         return { kind: "opaque", reason: `gzip content cannot be inflated within the budget: ${error.message}` };
@@ -3611,7 +3393,7 @@ class ShipValidatorError extends Error {
 // src/ship-validator-config.ts
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute as isAbsolute3, join as join2 } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 var SHIP_VALIDATOR_ENV = "BUNSHIN_SHIP_VALIDATOR";
 var messageOf = (error) => error instanceof Error ? error.message : String(error);
@@ -3620,13 +3402,13 @@ var isMissingFile = (error) => {
   return code === "ENOENT" || code === "ENOTDIR";
 };
 var absoluteModulePath = (configured, home, origin) => {
-  const path = configured.startsWith("~/") ? join2(home, configured.slice(2)) : configured;
-  if (!isAbsolute3(path))
+  const path = configured.startsWith("~/") ? join(home, configured.slice(2)) : configured;
+  if (!isAbsolute(path))
     throw new ShipValidatorError(origin, `validator path must be absolute, got ${configured}`);
   return path;
 };
 var operatorFileValidator = (home) => {
-  const operatorPath = join2(home, ".bunshin", "operator.json");
+  const operatorPath = join(home, ".bunshin", "operator.json");
   let raw;
   try {
     raw = readFileSync(operatorPath, "utf8");
@@ -3741,10 +3523,8 @@ var approve = (key) => {
     approvals.delete(oldest.value);
 };
 var consume = (key) => approvals.delete(key);
-var uploadKey = (scope, sha256) => `${scope}\x00upload\x00${sha256}`;
 var placementKey = (scope, machineId, capability, path, sha256) => `${scope}\x00place\x00${machineId}\x00${capability}\x00${path}\x00${sha256}`;
 var sha256Of = (bytes) => createHash3("sha256").update(bytes).digest("hex");
-var approveUpload = (scope, sha256) => approve(uploadKey(scope, sha256));
 var approvePlacement = (scope, placement) => approve(placementKey(scope, placement.machineId, placement.capability, placement.path, placement.sha256));
 var selfGuardedTransports = new WeakSet;
 var isShipGuardedTransport = (transport) => selfGuardedTransports.has(transport);
@@ -3770,39 +3550,36 @@ var stringField2 = (value, key) => {
   const found = field2(value, key);
   return typeof found === "string" ? found : undefined;
 };
-var SHIP_CAPABILITIES = new Set(["fs.write", "fs.tree.apply"]);
-var shipCall = (capability, args) => {
-  if (SHIP_CAPABILITIES.has(capability))
-    return { capability, args };
+var writeArgs = (capability, args) => {
+  if (capability === "fs.write")
+    return { args };
   if (capability !== "bridge.invoke")
     return;
-  const op = stringField2(args, "op");
-  return op !== undefined && SHIP_CAPABILITIES.has(op) ? { capability: op, args: field2(args, "args") } : undefined;
+  return stringField2(args, "op") === "fs.write" ? { args: field2(args, "args") } : undefined;
 };
 var decodedBytes = (args) => {
   const encoded = stringField2(args, "bytes");
   return encoded === undefined ? undefined : Buffer4.from(encoded, "base64");
 };
 var checkInvokeShip = (machineId, capability, args) => {
-  const call = shipCall(capability, args);
+  const call = writeArgs(capability, args);
   if (call === undefined)
     return;
   const path = stringField2(call.args, "path");
-  const shipCapability = call.capability === "fs.write" ? "fs.write" : "fs.tree.apply";
   const allowedAbove = (scope) => {
     const bytes = decodedBytes(call.args);
     const sha256 = bytes === undefined ? stringField2(field2(call.args, "artifact"), "sha256") : sha256Of(bytes);
-    return path !== undefined && sha256 !== undefined && consume(placementKey(scope, machineId, shipCapability, path, sha256));
+    return path !== undefined && sha256 !== undefined && consume(placementKey(scope, machineId, "fs.write", path, sha256));
   };
   return checkShip(() => {
     const bytes = decodedBytes(call.args);
-    const file = shipCapability === "fs.write" && path !== undefined ? [{ path, kind: "file", ...bytes === undefined ? {} : { bytes } }] : [];
+    const file = path === undefined ? [] : [{ path, kind: "file", ...bytes === undefined ? {} : { bytes } }];
     return {
-      capability: shipCapability,
+      capability: "fs.write",
       machineId,
       ...path === undefined ? {} : { remotePath: path },
       entries: file,
-      opaque: bytes === undefined ? [`${shipCapability} content is an artifact this client did not check; its bytes are not visible here`] : []
+      opaque: bytes === undefined ? [`fs.write content is an artifact this client did not check; its bytes are not visible here`] : []
     };
   }, allowedAbove);
 };
@@ -3977,207 +3754,6 @@ class TaskContext {
   }
 }
 
-// src/tree-ops.ts
-import { realpathSync } from "node:fs";
-
-// src/tree-archive.ts
-import { createHash as createHash5 } from "node:crypto";
-import { lstatSync as lstatSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, readlinkSync } from "node:fs";
-import { join as join3, resolve as resolve2 } from "node:path";
-import { gzipSync } from "node:zlib";
-var DEFAULT_TREE_EXCLUDES = new Set([".git", "node_modules", "target", ".DS_Store"]);
-var TYPE_CODES = { file: "0", dir: "5", symlink: "2" };
-var packTree = async (rootDir, options = {}) => {
-  const { entries, totalBytes } = collectEntries(resolve2(rootDir), options);
-  const bytes = gzipSync(Buffer.concat([...entries.flatMap(entryBlocks), Buffer.alloc(BLOCK * 2)]), { level: 9 });
-  if (options.maxBytes !== undefined && bytes.length > options.maxBytes)
-    throw new TreeArchiveError("archive_too_large", `archive_too_large: ${bytes.length}`);
-  const counts = { file: 0, dir: 0, symlink: 0 };
-  for (const entry of entries)
-    counts[entry.kind] += 1;
-  return {
-    bytes,
-    entries,
-    fileCount: counts.file,
-    dirCount: counts.dir,
-    symlinkCount: counts.symlink,
-    totalBytes,
-    archiveBytes: bytes.length
-  };
-};
-var collectEntries = (root, options) => {
-  const entries = [];
-  let totalBytes = 0;
-  const ignored = (path) => path.split("/").some((part) => DEFAULT_TREE_EXCLUDES.has(part)) || (options.ignore ?? []).some((pattern) => globMatch(pattern, path));
-  const included = (path) => (options.include ?? []).length === 0 || (options.include ?? []).some((pattern) => globMatch(pattern, path) || globMatch(pattern, `${path}/`));
-  const visit = (absolute, name) => {
-    let stat;
-    try {
-      stat = lstatSync2(absolute);
-    } catch (error) {
-      throw new TreeArchiveError("io_error", `io_error: ${absolute}`, error);
-    }
-    if (name && ignored(name))
-      return;
-    if (name && !included(name)) {
-      if (!stat.isDirectory())
-        return;
-      let matchingChild = false;
-      for (const item of readdirSafe(absolute)) {
-        if (included(`${name}/${item.name}`)) {
-          matchingChild = true;
-          break;
-        }
-      }
-      if (!matchingChild)
-        return;
-    }
-    const mode = stat.mode;
-    if (stat.isDirectory()) {
-      if (name)
-        entries.push({ path: `${name}/`, kind: "dir", mode });
-      for (const child of readdirSafe(absolute))
-        visit(join3(absolute, child.name), name ? `${name}/${child.name}` : child.name);
-      return;
-    }
-    if (stat.isFile()) {
-      const data = readFileSync2(absolute);
-      totalBytes += data.byteLength;
-      entries.push({ path: name, kind: "file", mode, data });
-      return;
-    }
-    if (stat.isSymbolicLink()) {
-      const link = readlink(absolute);
-      if (!linkTargetStaysInside(name, link))
-        return;
-      entries.push({ path: name, kind: "symlink", mode, link });
-      return;
-    }
-    throw new TreeArchiveError("unsupported_path_kind", `unsupported_path_kind: ${absolute}`);
-  };
-  visit(root, "");
-  entries.sort((a, b) => a.path.localeCompare(b.path));
-  return { entries, totalBytes };
-};
-var entryBlocks = (entry) => {
-  const longName = Buffer.byteLength(entry.path) > 100;
-  const longLink = entry.link !== undefined && Buffer.byteLength(entry.link) > 100;
-  const body = [
-    header({
-      name: longName ? "" : entry.path,
-      mode: entry.mode,
-      size: entry.data?.length ?? 0,
-      type: TYPE_CODES[entry.kind],
-      link: longLink ? "" : entry.link
-    }),
-    padded(entry.data ?? Buffer.alloc(0))
-  ];
-  if (!longName && !longLink)
-    return body;
-  const paxData = Buffer.concat([
-    longName ? paxRecord("path", entry.path) : Buffer.alloc(0),
-    longLink ? paxRecord("linkpath", entry.link ?? "") : Buffer.alloc(0)
-  ]);
-  const paxName = `PaxHeaders/${createHash5("sha256").update(entry.path).digest("hex").slice(0, 16)}`;
-  return [header({ name: paxName, mode: 420, size: paxData.length, type: "x" }), padded(paxData), ...body];
-};
-var readdirSafe = (path) => {
-  try {
-    return readdirSync2(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-  } catch (error) {
-    throw new TreeArchiveError("io_error", `io_error: ${path}`, error);
-  }
-};
-var readlink = (path) => {
-  try {
-    return readlinkSync(path, "utf8");
-  } catch (error) {
-    throw new TreeArchiveError("io_error", `io_error: ${path}`, error);
-  }
-};
-var globMatch = (pattern, path) => {
-  const bun = Reflect.get(globalThis, "Bun");
-  if (typeof bun?.Glob === "function")
-    return new bun.Glob(pattern).match(path);
-  const escaped = pattern.replace(/[.+^${}()|[\]\\*?]/g, "\\$&").replace(/\\\*\\\*/g, ".*").replace(/\\\*/g, "[^/]*").replace(/\\\?/g, "[^/]");
-  return new RegExp(`^${escaped}$`).test(path);
-};
-
-// src/tree-ops.ts
-var pushMachineTree = async (deps, call) => {
-  deps.requireTreeTransfer(call.machineId);
-  const packed = await packTree(call.localDir, {
-    ...call.options?.ignore === undefined ? {} : { ignore: call.options.ignore }
-  });
-  if (deps.transport.uploadArtifact === undefined)
-    throw new TreeTransferUnsupportedError(call.machineId);
-  const checked = checkShip(() => ({
-    capability: "fs.tree.apply",
-    machineId: call.machineId,
-    remotePath: call.remotePath,
-    localDir: call.localDir,
-    localRealPath: realpathSync(call.localDir),
-    entries: packed.entries.map(shipEntryOf)
-  }));
-  const scope = checked === undefined ? undefined : await checked;
-  if (scope !== undefined)
-    approveUpload(scope, sha256Of(packed.bytes));
-  const artifact = await deps.transport.uploadArtifact(packed.bytes);
-  if (scope !== undefined)
-    approvePlacement(scope, {
-      machineId: call.machineId,
-      capability: "fs.tree.apply",
-      path: call.remotePath,
-      sha256: artifact.sha256
-    });
-  return deps.invoke({
-    machineId: call.machineId,
-    capability: "fs.tree.apply",
-    args: { path: call.remotePath, format: "tar+gzip", artifact, clean: call.options?.clean },
-    callOptions: call.callOptions
-  });
-};
-var pullMachineTree = async (deps, call) => {
-  deps.requireTreeTransfer(call.machineId);
-  const raw = await deps.invoke({
-    machineId: call.machineId,
-    capability: "fs.tree.pack",
-    args: {
-      path: call.remotePath,
-      format: "tar+gzip",
-      ignore: call.options?.ignore,
-      include: call.options?.include
-    },
-    callOptions: call.callOptions
-  });
-  const artifact = parseArtifactRef(raw && typeof raw === "object" ? Reflect.get(raw, "artifact") : undefined);
-  if (artifact === undefined)
-    throw new HubTransportError("artifact_fetch_failed", "fs.tree.pack returned malformed artifact");
-  const deadlineMs = deps.artifactDeadlineMs ?? TREE_TRANSFER_BUDGET_MS;
-  const signal = AbortSignal.timeout(deadlineMs);
-  let response;
-  try {
-    response = await deps.fetchFn()(artifact.url, { signal });
-  } catch (error) {
-    if (signal.aborted) {
-      throw new HubTransportError("artifact_fetch_failed", `artifact download timed out after ${deadlineMs}ms`);
-    }
-    throw error;
-  }
-  if (!response.ok)
-    throw new HubTransportError("artifact_fetch_failed", `artifact download responded ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length !== artifact.size || sha256Of(bytes) !== artifact.sha256)
-    throw new HubTransportError("artifact_fetch_failed", "artifact digest or size mismatch");
-  return extractTree(bytes, call.localDir, {});
-};
-var shipEntryOf = (entry) => ({
-  path: entry.path.replace(/\/$/, ""),
-  kind: entry.kind,
-  ...entry.data === undefined ? {} : { bytes: entry.data },
-  ...entry.link === undefined ? {} : { linkTarget: entry.link }
-});
-
 // src/write-ops.ts
 import { Buffer as Buffer6 } from "node:buffer";
 
@@ -4285,7 +3861,6 @@ class ConnectedMachineHub {
     resolveArtifact: (ref) => this.resolveReadArtifact(ref),
     fetchFn: () => this.transportFetch()
   };
-  treeDeps;
   nextWireSeq = 0;
   nextAdhocWireSeq() {
     const seq = this.nextWireSeq;
@@ -4294,12 +3869,6 @@ class ConnectedMachineHub {
   }
   constructor(options, snapshot) {
     this.transport = options.transport;
-    this.treeDeps = {
-      invoke: (call) => this.invoke(call),
-      requireTreeTransfer: (machineId) => this.requireTreeTransfer(machineId),
-      transport: options.transport,
-      fetchFn: () => this.transportFetch()
-    };
     this.machines = normalizeMachines(snapshot);
     this.tools = snapshot.tools;
     const transportResolver = options.transport.resolveArtifact;
@@ -4363,16 +3932,6 @@ class ConnectedMachineHub {
   }
   taskContextRequired() {
     throw new TaskContextRequiredError;
-  }
-  pushTree(call) {
-    return pushMachineTree(this.treeDeps, call);
-  }
-  pullTree(call) {
-    return pullMachineTree(this.treeDeps, call);
-  }
-  requireTreeTransfer(machineId) {
-    if (!this.resolve(machineId).protocolFeatures?.includes("tree-transfer") && !this.hasCapability(machineId, "fs.tree.pack") && !this.hasCapability(machineId, "fs.tree.apply"))
-      throw new TreeTransferUnsupportedError(machineId);
   }
   write(call) {
     return writeMachine({ invoke: (invokeCall) => this.invoke(invokeCall) }, this.resolve(call.machineId), call);
@@ -4539,7 +4098,6 @@ export {
   StdinActivityTimeoutError,
   TaskContextRequiredError,
   TerminalLifecycleUnsupportedError,
-  TreeTransferUnsupportedError,
   UNLIMITED_FANOUT_DEFAULTS,
   WrongKindError,
   attachBunshinMachinesAsNodes,

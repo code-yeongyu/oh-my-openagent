@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, parse } from "node:path"
@@ -16,8 +16,10 @@ import {
   toPortableBuildPath,
 } from "./build-extension.mjs"
 import { COMPUTER_RUN_WASM_NAME } from "./build-extension-core.mjs"
+import { COMPUTER_RUN_WORKER_NAME } from "./build-extension-asset-sources.mjs"
+import { sdkRuntimeOutputPaths } from "./runtime-files.mjs"
 import { npmPackStage, runBoundedStage, systemTar } from "./bounded-stage.test-support.mjs"
-import { createBuildFixture, outputPathsIn } from "./build-extension.test-support.mjs"
+import { createBuildFixture, outputPathsIn, BUILD_HOOK_OUTER_BOUND_MS } from "./build-extension.test-support.mjs"
 import {
   SENPI_GPT_ULTRAWORK_DIRECTIVE,
   SENPI_ULTRAWORK_DIRECTIVE,
@@ -41,6 +43,8 @@ setDefaultTimeout(90_000)
 const PACKED_STAGE_CAPS = { pack: 25_000, untar: 10_000, probe: 20_000 }
 const PACKED_TEST_TIMEOUT_MS = Object.values(PACKED_STAGE_CAPS).reduce((sum, cap) => sum + cap, 0) + 35_000
 
+// #13965: the cold builds run once as setup, bounded by their progress and CPU use, not this hook's outer bound.
+beforeAll(() => fixture.warmBuilds(), BUILD_HOOK_OUTER_BOUND_MS)
 afterEach(fixture.cleanupTest)
 afterAll(fixture.cleanupFile)
 
@@ -72,6 +76,25 @@ describe("checkExtensionCurrent", () => {
     })
   })
 
+  test("#given the build writes a file no check row names #when freshness is checked #then that file is reported missing", async () => {
+    // given: a reproduction that gained an output (as a new sidecar would) the current tree does not carry (#9568)
+    const outputs = await sharedOutputs()
+    const reproduction = await mkdtemp(join(tmpdir(), "omo-senpi-extension-test-grown-"))
+    fixture.perTestRoots.push(reproduction)
+    await cp(await reproductionRoot(), reproduction, { recursive: true })
+    await writeFile(join(reproduction, "omo-new-sidecar.js"), "export {}\n")
+
+    // when
+    const check = await checkExtensionCurrent({ ...outputs, expectedRoot: reproduction })
+
+    // then
+    expect(check).toMatchObject({
+      ok: false,
+      reason: "missing-output",
+      output: join(outputs.root, "omo-new-sidecar.js"),
+    })
+  })
+
   test("#given a missing OTLP sidecar #when freshness is checked #then it reports that output", async () => {
     const outputs = await mutableOutputs()
     await rm(outputs.telemetryOtlpOutputPath)
@@ -79,6 +102,16 @@ describe("checkExtensionCurrent", () => {
       ok: false,
       reason: "missing-output",
       output: outputs.telemetryOtlpOutputPath,
+    })
+  })
+
+  test("#given a missing sync RPC sidecar #when freshness is checked #then it reports that output", async () => {
+    const outputs = await mutableOutputs()
+    await rm(outputs.memorySyncRpcOutputPath)
+    expect(await checkExtensionCurrent(outputs)).toMatchObject({
+      ok: false,
+      reason: "missing-output",
+      output: outputs.memorySyncRpcOutputPath,
     })
   })
 
@@ -204,6 +237,41 @@ describe("checkExtensionCurrent", () => {
     expect(result).toMatchObject({ ok: false, reason: "stale-output", output: outputs.supervisorOutputPath })
   })
 
+  // #9568: the computer.run worker and its wasm ship beside omo-computer-use.js, wherever computerUseOutputPath puts it.
+  async function relocatedComputerUse() {
+    const outputs = await mutableOutputs()
+    const computerUseOutputPath = join(outputs.root, "computer", "omo-computer-use.js")
+    await mkdir(dirname(computerUseOutputPath))
+    for (const name of ["omo-computer-use.js", COMPUTER_RUN_WORKER_NAME, COMPUTER_RUN_WASM_NAME])
+      await cp(join(outputs.root, name), join(dirname(computerUseOutputPath), name))
+    return { ...outputs, computerUseOutputPath }
+  }
+
+  test("#given computer-use companions moved with a relocated computer-use output #when checked #then freshness passes", async () => {
+    // given
+    const outputs = await relocatedComputerUse()
+    await Promise.all([COMPUTER_RUN_WORKER_NAME, COMPUTER_RUN_WASM_NAME].map((name) => rm(join(outputs.root, name))))
+
+    // when
+    const result = await checkExtensionCurrent({ ...outputs, expectedRoot: await reproductionRoot() })
+
+    // then
+    expect(result).toMatchObject({ ok: true })
+  })
+
+  test("#given a stale relocated computer-run worker beside current copies at the main entry #when checked #then freshness reports the relocated worker", async () => {
+    // given
+    const outputs = await relocatedComputerUse()
+    const worker = join(dirname(outputs.computerUseOutputPath), COMPUTER_RUN_WORKER_NAME)
+    await appendFile(worker, "\nchanged\n")
+
+    // when
+    const result = await checkExtensionCurrent({ ...outputs, expectedRoot: await reproductionRoot() })
+
+    // then
+    expect(result).toMatchObject({ ok: false, reason: "stale-output", output: worker })
+  })
+
   test("#given changed generated bytes with future mtimes #when checked #then freshness fails", async () => {
     // given
     const outputs = await mutableOutputs()
@@ -266,7 +334,8 @@ describe("checkExtensionCurrent", () => {
 
     // when
     const carriers = probes.map(() => [])
-    for (const [name, path] of Object.entries(outputPathsIn(outputs.root))) {
+    const { sdkRuntimeRoot, ...files } = outputPathsIn(outputs.root)
+    for (const [name, path] of Object.entries({ ...files, ...sdkRuntimeOutputPaths(sdkRuntimeRoot) })) {
       const bundle = await readFile(path, "utf8")
       probes.forEach((probe, index) => {
         if (bundle.includes(probe)) carriers[index].push(name)
@@ -381,9 +450,10 @@ describe("checkExtensionCurrent", () => {
 
   test("#given lazy thread registration #when bundle inputs are inspected #then live RPC implementation is confined to its sidecar", async () => {
     const { mainInputs, threadClientInputs } = await sharedOutputs()
-    const suffix = "/components/thread/live-surface.ts"
-    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(false)
-    expect(threadClientInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(true)
+    for (const suffix of ["/components/thread/live-surface.ts", "/components/thread/remote/receipt.ts"]) {
+      expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(false)
+      expect(threadClientInputs.some((input) => toPortableBuildPath(input).endsWith(suffix))).toBe(true)
+    }
   })
 
   // #14204: `omo thread` and `omo daemon` import the thread client with a plain dynamic import, outside the engine,
@@ -561,8 +631,8 @@ describe("checkExtensionCurrent", () => {
     const { mainInputs, deviceAccountInputs } = await sharedOutputs()
     for (const suffix of [
       "packages/omo-senpi/src/components/memory/device-session/account-source.ts",
-      "packages/omo-opencode/src/cli/service-auth/keystore.ts",
-      "packages/omo-opencode/src/cli/service-auth/session.ts",
+      "packages/account-core/src/keystore.ts",
+      "packages/account-core/src/session.ts",
     ]) {
       expect(
         mainInputs.some((input) => toPortableBuildPath(input).endsWith(suffix)),
@@ -597,6 +667,22 @@ describe("checkExtensionCurrent", () => {
     ).toBe(true)
     expect(await readFile(outputPath, "utf8")).toContain('import("#omo-device-service-runtime")')
     expect(await readFile(deviceServiceOutputPath, "utf8")).not.toContain("#omo-device-service-runtime")
+  })
+
+  test("#given the split extension build #when claude-code inputs are inspected #then the executable download path loads only from its lazy entry", async () => {
+    const { mainInputs, claudeCodeInputs, claudeCodeOutputPath, outputPath } = await sharedOutputs()
+    const acquire = "packages/omo-senpi/src/components/claude-code/acquire.ts"
+    expect(mainInputs.some((input) => toPortableBuildPath(input).endsWith(acquire))).toBe(false)
+    expect(claudeCodeInputs.some((input) => toPortableBuildPath(input).endsWith(acquire))).toBe(true)
+    expect(
+      mainInputs.some((input) =>
+        toPortableBuildPath(input).endsWith("packages/omo-senpi/src/components/claude-code/executable-path.ts"),
+      ),
+    ).toBe(true)
+    const main = await readFile(outputPath, "utf8")
+    expect(main).toContain('import("#omo-claude-code-runtime")')
+    expect(main).not.toContain("registry.npmjs.org")
+    expect(await readFile(claudeCodeOutputPath, "utf8")).toContain("registry.npmjs.org")
   })
 
   test("#given the split extension build #when onboarding inputs are inspected #then the session-history scan loads only from its lazy entry", async () => {
@@ -803,6 +889,14 @@ describe("checkExtensionCurrent", () => {
     expect(main).toContain('import("#omo-telemetry-recovery-runtime")')
     expect(posthog).toContain('import("#telemetry-immediate-send")')
     expect(main).toContain('import("#omo-memory-sync-runtime")')
+    const rpcImplementation = /\/sync-rpc-(?:registration|coordinator|operation|claims)\.ts$/
+    expect(outputs.mainInputs.filter((input) => rpcImplementation.test(input))).toEqual([])
+    expect(
+      outputs.memorySyncRpcInputs
+        .filter((input) => rpcImplementation.test(input))
+        .map((input) => input.split("/").at(-1))
+        .sort(),
+    ).toEqual(["sync-rpc-claims.ts", "sync-rpc-coordinator.ts", "sync-rpc-operation.ts", "sync-rpc-registration.ts"])
     expect(main).toContain('import("#omo-feedback-runtime")')
     expect(main).toContain('import("#omo-desktop-toolkit-runtime")')
     expect(main).toContain('import("#omo-claim-receipt-runtime")')
@@ -822,14 +916,24 @@ describe("checkExtensionCurrent", () => {
       "#omo-recall-store-runtime": "./extensions/omo-recall-store.js",
       "#memory-external-projection": "./extensions/omo-recall-store.js",
       "#omo-device-service-runtime": "./extensions/omo-device-service.js",
+      "#omo-claude-code-runtime": "./extensions/omo-claude-code.js",
       "#omo-telemetry-posthog-runtime": "./extensions/omo-telemetry-posthog.js",
       "#omo-telemetry-otlp-runtime": "./extensions/omo-telemetry-otlp.js",
       "#omo-memory-sync-runtime": "./extensions/omo-memory-sync.js",
+      "#omo-memory-sync-rpc-runtime": "./extensions/omo-memory-sync-rpc.js",
       "#omo-feedback-runtime": "./extensions/omo-feedback.js",
       "#omo-desktop-toolkit-runtime": "./extensions/omo-desktop-toolkit.js",
       "#omo-claim-receipt-runtime": "./extensions/omo-claim-receipt.js",
       "#omo-thread-client-runtime": "./extensions/omo-thread-client.js",
+      "#omo-thread-session-runtime": "./extensions/omo-thread-client.js",
       "#omo-wake-runtime": "./extensions/omo-wake.js",
+      "#omo-sdk-enroll-runtime": "./runtime/omo-sdk/enroll.js",
+      "#omo-sdk-topics-runtime": "./runtime/omo-sdk/topics.js",
+      "#omo-sdk-sign-in-runtime": "./runtime/omo-sdk/sign-in.js",
+      "#omo-sdk-threads-runtime": "./runtime/omo-sdk/threads.js",
+      "#omo-sdk-config-runtime": "./runtime/omo-sdk/config.js",
+      "#omo-sdk-account-runtime": "./runtime/omo-sdk/account.js",
+      "#omo-sdk-custody-runtime": "./runtime/omo-sdk/custody.js",
       "#omo-telemetry-recovery-runtime": "./extensions/omo-telemetry-recovery.js",
       "#telemetry-immediate-send": "./extensions/omo-telemetry-recovery.js",
       "#omo-agent-toolkit-sdk": "./runtime/agent-toolkit-sdk/sdk.js",

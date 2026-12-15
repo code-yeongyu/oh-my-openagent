@@ -251,20 +251,11 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
-      // then
-      const tools = result.tools as Record<string, boolean> | undefined
+      // then - the tools override is migrated into permission; call_omo_agent stays allowed for explore/librarian
       const permission = result.permission as Record<string, string> | undefined
-      if (tools) {
-        expect(tools.task).toBe(false)
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
-        expect(tools.call_omo_agent).toBe(true)
-        expect(tools.read).toBe(true)
-      }
-      if (permission) {
-        expect(permission.task).toBe("deny")
-        // call_omo_agent is NOW ALLOWED for subagents to spawn explore/librarian
-        expect(permission.call_omo_agent).toBe("allow")
-      }
+      expect(permission?.task).toBe("deny")
+      expect(permission?.call_omo_agent).toBe("allow")
+      expect(permission?.read).toBe("allow")
     })
 
     test("task remains blocked when using permission format override", () => {
@@ -283,16 +274,9 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       )
 
       // then - task blocked, but call_omo_agent allowed for explore/librarian spawning
-      const tools = result.tools as Record<string, boolean> | undefined
       const permission = result.permission as Record<string, string> | undefined
-      if (tools) {
-        expect(tools.task).toBe(false)
-        expect(tools.call_omo_agent).toBe(true)
-      }
-      if (permission) {
-        expect(permission.task).toBe("deny")
-        expect(permission.call_omo_agent).toBe("allow")
-      }
+      expect(permission?.task).toBe("deny")
+      expect(permission?.call_omo_agent).toBe("allow")
     })
 
     test("tools override migrates boolean tools to permission (issue #5193)", () => {

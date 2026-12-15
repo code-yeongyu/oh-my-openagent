@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import { resolvePromptAppend } from "./resolve-file-uri"
 
@@ -9,10 +10,10 @@ describe("resolvePromptAppend", () => {
   const configDir = join(fixtureRoot, "config")
 
   // fixture inside ~/.config/opencode/ - an allowed home subdirectory
-  const opencodeConfigDir = join(homedir(), ".config", "opencode")
+  const opencodeConfigDir = join(userHomeDir(), ".config", "opencode")
   const testSubdir = join(opencodeConfigDir, `.omo-test-${Date.now()}`)
   const allowedHomeFile = join(testSubdir, "prompt.txt")
-  const arbitraryHomeFile = join(homedir(), `.omo-test-arbitrary-${Date.now()}.txt`)
+  const arbitraryHomeFile = join(userHomeDir(), `.omo-test-arbitrary-${Date.now()}.txt`)
 
   const absoluteFilePath = join(fixtureRoot, "absolute.txt")
   const relativeFilePath = join(configDir, "relative.txt")
@@ -75,7 +76,7 @@ describe("resolvePromptAppend", () => {
 
   test("resolves file URI under ~/.config/opencode/ via tilde expansion (issue #4593)", () => {
     //#given
-    const relativePath = allowedHomeFile.slice(homedir().length + 1)
+    const relativePath = allowedHomeFile.slice(userHomeDir().length + 1)
     const input = `file://~/${relativePath}`
 
     //#when

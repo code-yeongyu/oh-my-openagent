@@ -33,7 +33,7 @@ class SessionApi extends FakeExtensionAPI {
       "session_start",
       {},
       {
-        sessionManager: { getSessionId: () => id, getEntries: () => this.entries },
+        sessionManager: { getSessionId: () => id, getEntries: async () => this.entries },
       },
     )
   }

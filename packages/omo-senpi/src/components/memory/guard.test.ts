@@ -17,6 +17,7 @@ import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 import { Type } from "typebox"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { senpiPackageRoot } from "../../../test-support/senpi-package-root"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { registerMemoryGuard } from "./guard"
 import { UNVERIFIED_RECEIPT_NOTICE } from "./receipt-read-guard"
@@ -323,6 +324,105 @@ describe("memory guard never resolves a macOS automount trigger (#11545)", () =>
       expect(touched).toEqual([])
     },
   )
+
+  test("#given an unrelated automount path with dot-dot #when an external tool opens it #then it is allowed without probing the mount", async () => {
+    const setup = fixture()
+    const touched = await withAutomountTrap(async () => {
+      expect(await dispatch(setup, "vendor_read", { path: "/net/host/share/../note.md" })).toBeUndefined()
+    })
+    expect(touched).toEqual([])
+  })
+})
+
+// Cross-identity guard contract rows (security), not bug regressions: dev's guard reaches the same verdicts. They pin
+// that the segment-wise walk neither widens the guard (the link row) nor blocks an unrelated path (this row).
+test("#given an unrelated path with an unresolved segment and dot-dot #when an external tool opens it #then the memory guard does not block it", async () => {
+  const setup = fixture()
+  const path = `${setup.workspace}/missing/../note.md`
+
+  expect(await dispatch(setup, "vendor_read", { path })).toBeUndefined()
+})
+
+test("#given a link out of own memory, an unresolvable segment and dot-dot #when the raw relative path is opened #then it is denied", async () => {
+  const setup = fixture()
+  const foreignRepo = dirname(dirname(setup.foreignFile))
+  mkdirSync(join(foreignRepo, "subdir"), { recursive: true })
+  symlinkSync(
+    join(foreignRepo, "subdir"),
+    join(setup.own.identityPaths.repo, "link-to-other"),
+    process.platform === "win32" ? "junction" : "dir",
+  )
+
+  const raw = relative(setup.workspace, setup.own.identityPaths.repo) + "/link-to-other/missing/../system/persona.md"
+  const result = await dispatch(setup, "vendor_read", { path: raw })
+
+  // Unlike the jump/../ row above, collapsing the dot segments on Windows still leaves link-to-other
+  // pointing into the other identity, so both platforms reach the same verdict.
+  expect(result).toEqual({
+    block: true,
+    reason: `cross-identity memory access denied: vendor_read to ${raw} belongs to another memory identity`,
+  })
+})
+
+test.skipIf(process.platform === "win32")(
+  "#given a link out of own memory and a missing remainder with empty or dot segments #when the raw path is opened #then it is denied",
+  async () => {
+    const setup = fixture()
+    const foreignRepo = dirname(dirname(setup.foreignFile))
+    symlinkSync(foreignRepo, join(setup.own.identityPaths.repo, "link-to-other"), "dir")
+
+    for (const remainder of ["newdir//x.md", "newdir/./x.md"]) {
+      const raw = `${setup.own.identityPaths.repo}/link-to-other/${remainder}`
+      const result = await dispatch(setup, "vendor_write", { path: raw })
+
+      expect(result).toEqual({
+        block: true,
+        reason: `cross-identity memory access denied: vendor_write to ${raw} belongs to another memory identity`,
+      })
+    }
+  },
+)
+
+// LEAD read of #11925: an unresolved traversal inside a memory area is not provably the caller's own. Here the lexical
+// form lies in the own repo and no link is involved, so only that rule (not the canonical-prefix one) can deny it.
+// Windows openers collapse `..` before lookup, so there the path opens the own repo's own file and is allowed.
+test("#given a missing segment and dot-dot inside the own memory area #when an external tool opens it #then POSIX denies it and Windows opens the own file", async () => {
+  const setup = fixture()
+  const raw = `${setup.own.identityPaths.repo}/missing/../system/persona.md`
+
+  for (const tool of ["vendor_read", "vendor_write"]) {
+    const result = await dispatch(setup, tool, { path: raw })
+
+    if (process.platform === "win32") expect(result).toBeUndefined()
+    else
+      expect(result).toEqual({
+        block: true,
+        reason: `cross-identity memory access denied: ${tool} to ${raw} belongs to another memory identity`,
+      })
+  }
+})
+
+// The case from the LEAD read of #11925: a relative path through a workspace link into another identity, a missing segment
+// and `..` cannot be canonicalized, and its lexical form lies outside every memory area. The existing prefix still
+// resolves into foreign memory, so the call is denied, as dev denied it.
+test("#given an outside link into foreign memory, a missing segment and dot-dot #when an external tool opens the relative path #then it is denied", async () => {
+  const setup = fixture()
+  const foreignRepo = dirname(dirname(setup.foreignFile))
+  symlinkSync(
+    join(foreignRepo, "system"),
+    join(setup.workspace, "foreign-link"),
+    process.platform === "win32" ? "junction" : "dir",
+  )
+
+  for (const tool of ["vendor_read", "vendor_write"]) {
+    const raw = "foreign-link/missing/../persona.md"
+    const result = await dispatch(setup, tool, { path: raw })
+
+    expect(result).toEqual({
+      block: true,
+      reason: `cross-identity memory access denied: ${tool} to ${raw} belongs to another memory identity`,
+    })
+  }
 })
 
 const ENUMERATION_TOOLS = ["ls", "find", "grep", "glob"] as const
@@ -331,12 +431,7 @@ const ENUMERATION_TOOLS = ["ls", "find", "grep", "glob"] as const
 // `finalizeExecutedToolCall` path a model-issued call takes. That package is a devDependency pinned to the
 // version senpi itself depends on; the test below fails loudly when a senpi adopt leaves the pin behind.
 test("#given the senpi-agent-core devDependency #when compared with the installed senpi's own dependency #then the pins agree", () => {
-  const senpiManifest = JSON.parse(
-    readFileSync(
-      join(dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi"))), "..", "package.json"),
-      "utf8",
-    ),
-  ) as {
+  const senpiManifest = JSON.parse(readFileSync(join(senpiPackageRoot(), "package.json"), "utf8")) as {
     readonly dependencies?: Record<string, string>
   }
   const ownManifest = JSON.parse(
@@ -391,7 +486,12 @@ type AncestorSetup = {
 // A realpath'd omo home so the lexical and canonical forms of every memory path agree; only the bound identity
 // "global" exists unless a test adds more.
 function ancestorFixture(
-  options: { readonly transientToken?: string; readonly createOwn?: boolean; readonly symlinkedHome?: boolean } = {},
+  options: {
+    readonly transientToken?: string
+    readonly createOwn?: boolean
+    readonly symlinkedHome?: boolean
+    readonly hostPrunesWalks?: boolean
+  } = {},
 ): AncestorSetup {
   const realHome = realpathSync(mkdtempSync(join(tmpdir(), "omo-memory-guard-ancestor-")))
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "omo-memory-guard-ancestor-workspace-")))
@@ -414,7 +514,11 @@ function ancestorFixture(
     binding: { identity: "global", repoPathHash: "hash", boundAt: 1 },
   })
   const pi = new FakeExtensionAPI()
-  registerMemoryGuard(pi, componentContext(), { getContext: () => own, resolveCwd: () => workspace })
+  registerMemoryGuard(pi, componentContext(), {
+    getContext: () => own,
+    resolveCwd: () => workspace,
+    ...(options.hostPrunesWalks === undefined ? {} : { hostPrunesWalks: options.hostPrunesWalks }),
+  })
   return {
     pi,
     omoHome,
@@ -819,5 +923,144 @@ describe("memory guard combined tool_result handler (#12594)", () => {
     expectAncestorDenied({ block: true, reason: (results[0] as { content: { text: string }[] }).content[0]?.text }, [
       "late-id",
     ])
+  })
+})
+
+describe("memory guard when a host reports the end before the result (#12466)", () => {
+  test("#given an allowed ancestor enumeration on a host that reports the end first #when a foreign identity appears before its result #then the result is replaced by the deny", async () => {
+    const setup = ancestorFixture()
+    const session = { sessionManager: { getSessionId: () => "session-1" } }
+
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-cursor")).toBeUndefined()
+    // A synthetic second identity, created while the walk runs.
+    mkdirSync(join(setup.agentsRoot, "late-id", "runtime"), { recursive: true })
+    // This host reports the end of the execution before the tool_result hook runs.
+    await setup.pi.dispatch(
+      "tool_execution_end",
+      { type: "tool_execution_end", toolCallId: "call-cursor", toolName: "grep", result: {}, isError: false },
+      session,
+    )
+    const replaced = await finish(setup, "grep", setup.memoryRoot, "call-cursor")
+
+    expect(replaced).toEqual([{ content: [expect.objectContaining({ type: "text" })], isError: true, details: {} }])
+  })
+
+  test("#given an allowed ancestor enumeration whose end is reported first #when nothing foreign appeared #then its slot is released and its result passes through", async () => {
+    const setup = ancestorFixture()
+    const session = { sessionManager: { getSessionId: () => "session-1" } }
+    let allowed = 0
+    while (allowed < 10_000 && (await enumerate(setup, "grep", setup.memoryRoot, `call-${allowed}`)) === undefined)
+      allowed += 1
+    expect(allowed).toBeLessThan(10_000)
+
+    await setup.pi.dispatch(
+      "tool_execution_end",
+      { type: "tool_execution_end", toolCallId: "call-0", toolName: "grep", result: {}, isError: false },
+      session,
+    )
+
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-next")).toBeUndefined()
+    expect(await finish(setup, "grep", setup.memoryRoot, "call-0")).toEqual([])
+  })
+
+  test("#given a session at the pending cap #when a call already pending is retried with its own id #then the retry is allowed and a new id is still refused", async () => {
+    const setup = ancestorFixture()
+    let allowed = 0
+    while (allowed < 10_000 && (await enumerate(setup, "grep", setup.memoryRoot, `call-${allowed}`)) === undefined)
+      allowed += 1
+    expect(allowed).toBeLessThan(10_000)
+
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-0")).toBeUndefined()
+
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-new")).toEqual(
+      expect.objectContaining({ block: true }),
+    )
+  })
+})
+
+describe("memory guard pending checks across calls and sessions (#12466)", () => {
+  const end = (setup: AncestorSetup, toolCallId: string, sessionId = "session-1") =>
+    setup.pi.dispatch(
+      "tool_execution_end",
+      { type: "tool_execution_end", toolCallId, toolName: "grep", result: {}, isError: false },
+      { sessionManager: { getSessionId: () => sessionId } },
+    )
+
+  test("#given two concurrent ancestor calls #when an identity appears and only the first one's end arrives first #then each call gets its own verdict", async () => {
+    const setup = ancestorFixture()
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-a")).toBeUndefined()
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-b")).toBeUndefined()
+    mkdirSync(join(setup.agentsRoot, "late-id", "runtime"), { recursive: true })
+
+    await end(setup, "call-a")
+
+    expect(await finish(setup, "grep", setup.memoryRoot, "call-a")).toEqual([
+      expect.objectContaining({ isError: true }),
+    ])
+    expect(await finish(setup, "grep", setup.memoryRoot, "call-b")).toEqual([
+      expect.objectContaining({ isError: true }),
+    ])
+  })
+
+  test("#given a call whose end kept a deny #when the same toolCallId is retried after the identity is gone #then the retry is scanned afresh and passes", async () => {
+    const setup = ancestorFixture()
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-retry")).toBeUndefined()
+    const late = join(setup.agentsRoot, "late-id")
+    mkdirSync(join(late, "runtime"), { recursive: true })
+    await end(setup, "call-retry")
+    rmSyncEfaultTolerant(late, { recursive: true, force: true })
+
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-retry")).toBeUndefined()
+
+    expect(await finish(setup, "grep", setup.memoryRoot, "call-retry")).toEqual([])
+  })
+
+  test("#given a kept deny in one session #when another session reports a result for the same toolCallId #then that session's result is untouched", async () => {
+    const setup = ancestorFixture()
+    expect(await enumerate(setup, "grep", setup.memoryRoot, "call-shared")).toBeUndefined()
+    mkdirSync(join(setup.agentsRoot, "late-id", "runtime"), { recursive: true })
+    await end(setup, "call-shared")
+
+    const other = await setup.pi.dispatch(
+      "tool_result",
+      {
+        type: "tool_result",
+        toolCallId: "call-shared",
+        toolName: "grep",
+        input: { path: setup.memoryRoot },
+        content: [],
+        details: {},
+        isError: false,
+      },
+      { sessionManager: { getSessionId: () => "session-2" } },
+    )
+
+    expect(other.filter((result) => result !== undefined)).toEqual([])
+  })
+})
+
+describe("memory guard with a host that prunes walks (#12466)", () => {
+  test("#given the host prunes walks #when a built-in enumeration starts above the memory area with another identity present #then it is allowed and nothing waits for its result", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    for (const toolName of ["ls", "find", "grep", "glob"]) {
+      expect(await enumerate(setup, toolName, setup.memoryRoot, `call-${toolName}`)).toBeUndefined()
+      expect(await finish(setup, toolName, setup.memoryRoot, `call-${toolName}`)).toEqual([])
+    }
+  })
+
+  test("#given the host prunes walks #when a suffix-matched external enumeration starts above the memory area with another identity present #then it is still refused", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    expectAncestorDenied(await enumerate(setup, "mcp_grep", setup.memoryRoot), ["late-id"])
+  })
+
+  test("#given the host prunes walks #when a built-in call targets another identity directly #then it is still refused", async () => {
+    const setup = ancestorFixture({ hostPrunesWalks: true })
+    mkdirSync(join(setup.agentsRoot, "late-id", "repo"), { recursive: true })
+
+    expect(await enumerate(setup, "grep", join(setup.agentsRoot, "late-id"))).toMatchObject({ block: true })
   })
 })

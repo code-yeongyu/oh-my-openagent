@@ -13,6 +13,10 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
     text: "  devices                                  the devices on this account",
   },
   {
+    verbs: ["endpoints"],
+    text: "  endpoints [forget <agent-dir> [--force]]   list registered agent dirs or withdraw one without deleting it",
+  },
+  {
     verbs: ["sessions"],
     text: `  sessions [--device D] [--project P] [--state running|idle|ended]
                                            sessions across the account's devices`,
@@ -32,6 +36,12 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
                                            by a message from your other signed-in devices; on unless turned off`,
   },
   {
+    verbs: ["topic"],
+    text: `  topic send <device> <topic> <json|->     send a JSON message to an application topic on a device
+  topic watch <topic> [--after SEQ] [--count N]
+                                           print this device's messages on a topic as they arrive`,
+  },
+  {
     verbs: ["bootstrap"],
     text: "  bootstrap                                set up this device's service for your sign-in (every omo start runs it)",
   },
@@ -41,7 +51,7 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
   },
   {
     verbs: ["open"],
-    text: `  open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
+    text: `  open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
        [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]]
                                            start a session on another device; prints <device>/<session>; it runs
                                            in MODE (default: this device's own setting, else full-access), on the
@@ -50,7 +60,7 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
   },
   {
     verbs: ["send"],
-    text: `  send <session> <text> [--steer|--follow-up] [--no-wait]
+    text: `  send <session> <text|-> [--steer|--follow-up] [--no-wait]
                                            send a message and print the answer as it arrives (--steer: into the
                                            running turn; --no-wait: return once the session took it).
                                            Use the thread value from open --json, or <device>/<session>.`,
