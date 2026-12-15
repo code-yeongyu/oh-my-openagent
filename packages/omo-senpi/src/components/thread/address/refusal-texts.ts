@@ -36,6 +36,13 @@ export const ADDRESS_TEXTS = {
     message: "Nothing matched on the devices that answered; {devices} did not answer this listing round.",
     next_action: RETRY_LIST,
   },
+  "address.local_relay_not_ready": {
+    code: "host_unavailable",
+    message:
+      "{devices} did not answer because this device ({here}) cannot take answers yet: its relay streams are not ready.",
+    next_action:
+      "Retrying will not help; check this device's device service (omo remote status), and restart or update it.",
+  },
   "address.device_unanswered": {
     code: "host_unavailable",
     message: "No device that answered{answered} holds {target}; {outcomes}.",
