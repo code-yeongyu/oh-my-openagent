@@ -1,8 +1,8 @@
 // Synthetic replay only. The target stays on its original desktop while the full-screen fixture
 // takes the display to a different Space. Visibility alone cannot establish either membership.
 import { type LedgerRow, parseLedger, type Verdict } from "./hosted-macos-live-ledger.ts"
-import type { Answer } from "./hosted-macos-live-questions.ts"
 
+type Answer = Pick<LedgerRow, "verdict" | "evidence">
 const confirms = (evidence: string): Answer => ({ verdict: "CONFIRMS", evidence })
 const contradicts = (evidence: string): Answer => ({ verdict: "CONTRADICTS", evidence })
 const unmeasured = (evidence: string): Answer => ({ verdict: "UNMEASURED", evidence })
@@ -93,12 +93,16 @@ function onlySpace(ids: readonly number[] | null, expected: number | null): bool
 function placement(o: Observations): Answer {
   const before = o.before.spaces
   const after = o.after.spaces
-  const evidence = `${o.person.note}; before ${JSON.stringify(before)}; after ${JSON.stringify(after)}`
+  const evidence = JSON.stringify({
+    fixture: o.person,
+    before: { ...before, targetOnScreen: o.before.targetOnScreen },
+    after: { ...after, targetOnScreen: o.after.targetOnScreen, personOnScreen: o.after.personOnScreen },
+  })
   if (!o.person.started || !o.before.targetOnScreen || !onlySpace(before.target, before.active))
     return unmeasured(`missing control: ${evidence}`)
+  if (o.person.enteredFullScreen === null) return unmeasured(`unknown full-screen outcome: ${evidence}`)
   if (o.person.enteredFullScreen === false || o.after.targetOnScreen === true) return contradicts(evidence)
   if (
-    o.person.enteredFullScreen !== true ||
     o.after.targetOnScreen !== false ||
     o.after.personOnScreen !== true ||
     before.active === after.active ||
@@ -150,6 +154,11 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
   const missing = unmeasured(`no_second_space: ${second.evidence}`)
   const proof = second.verdict === "CONFIRMS" ? second : missing
   const switched =
+    o.person.started &&
+    o.person.enteredFullScreen === true &&
+    before.targetOnScreen &&
+    after.targetOnScreen === false &&
+    after.personOnScreen === true &&
     onlySpace(before.spaces.target, before.spaces.active) &&
     before.spaces.active !== after.spaces.active &&
     onlySpace(after.spaces.person, after.spaces.active)

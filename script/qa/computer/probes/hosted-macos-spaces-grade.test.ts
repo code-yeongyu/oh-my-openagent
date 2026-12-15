@@ -132,6 +132,22 @@ describe("second Space precondition", () => {
     expect(gradeSpaces({ ...base, before }).get("second-space-fullscreen")?.verdict).toBe("UNMEASURED")
   })
 
+  test("stale Space IDs cannot contradict a transition the fixture never completed", () => {
+    // given a missing fixture or an unknown full-screen outcome
+    const base = measured()
+    const spaces = { ...base.after.spaces, target: [PERSON_SPACE], displayCurrent: [DESKTOP] }
+    for (const person of [
+      { ...base.person, started: false },
+      { ...base.person, enteredFullScreen: null },
+    ]) {
+      // when both membership and display reads look like counterexamples
+      const graded = gradeSpaces({ ...base, person, after: { ...base.after, spaces } })
+      // then neither read establishes a negative
+      expect(graded.get("copy-spaces")?.verdict).toBe("UNMEASURED")
+      expect(graded.get("display-spaces")?.verdict).toBe("UNMEASURED")
+    }
+  })
+
   test("a lost membership or active Space change on either side invalidates only that leg", () => {
     const base = measured()
     for (const change of [{ target: [] }, { target: null }, { target: [42] }, { active: 42 }, { active: null }]) {
