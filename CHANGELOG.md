@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.122] - 2026-12-15
+
+**A full disk no longer leaves a truncated `boulder.json` or loses the write error.** `writeBoulderState` writes through a temp file and a rename, so a failed write keeps the previous state byte for byte, and it returns a typed result whose `BoulderStateWriteError` (code, path, what to do) reaches the caller; the ulw-execute hooks log it. ([#11366](https://github.com/code-yeongyu/oh-my-openagent/pull/11366), fixes [#11361](https://github.com/code-yeongyu/oh-my-openagent/issues/11361))
+
+**Atlas no longer repeats its final summary after a plan is finished.** The "plan complete" reminder is meant to reach Atlas once, but a finished session that sat idle for 10 minutes, or survived a restart, got it again on every later idle, so Atlas kept reprinting the same ORCHESTRATION COMPLETE report. The reminder is now recorded with the plan's work state, so it is sent once per plan. ([#4744](https://github.com/code-yeongyu/oh-my-openagent/issues/4744), [#10065](https://github.com/code-yeongyu/oh-my-openagent/pull/10065))
+
+### Fixed
+
+- The GitHub skill's CI wait example now fits the monitor's 60-minute limit and explains how to keep waiting without restarting CI. ([#16869](https://github.com/code-yeongyu/oh-my-openagent/pull/16869))
+
+### Changed
+
+- A thread call made under an `idempotency_key` keeps its receipt for a fixed horizon, and the SDK's keyed control answers say when it expires (`receipt_expires_at`). The receipt store keeps a hash of the key and a structured record of the answer, never the caller's text. A repeated read re-runs, and a repeated refusal answers the same sentence. ([#15808](https://github.com/code-yeongyu/oh-my-openagent/pull/15808))
+
 ## [5.1.120] - 2026-12-15
 
 ### Fixed
