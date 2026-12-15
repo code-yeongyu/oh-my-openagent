@@ -651,7 +651,8 @@ jobs:
           for attempt in 1 2 3; do
             if curl -fsSL -o "$RUNNER_TEMP/webview2.zip" "$url" \
               && echo "90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4  $RUNNER_TEMP/webview2.zip" | sha256sum -c -; then
-              unzip -q -o "$RUNNER_TEMP/webview2.zip" -d "$RUNNER_TEMP/webview2"
+              pwsh -NoProfile -NonInteractive -Command \
+                'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/webview2.zip" -DestinationPath "$env:RUNNER_TEMP/webview2" -Force -ErrorAction Stop'
               echo "result=WebView2 SDK 1.0.4314.35 fetched and verified on attempt $attempt" >> "$GITHUB_OUTPUT"
               exit 0
             fi
