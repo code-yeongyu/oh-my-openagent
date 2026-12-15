@@ -1,4 +1,4 @@
-import { GITHUB_REPOSITORY, githubHeaders } from "./github"
+import { GITHUB_REPOSITORY, fetchGitHub } from "./github"
 
 // The compiled OmO binaries every release attaches: `omo-<os>-<arch>[-variant][.exe]`. SHA256SUMS
 // and the desktop engines are release plumbing, not installs, so they are not counted.
@@ -74,7 +74,7 @@ async function walkReleasePages(init: RequestInit): Promise<number> {
   let total = 0
   for (let page = 1; page <= MAX_PAGES; page++) {
     const url = `https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=${PAGE_SIZE}&page=${page}`
-    const response = await fetch(url, { ...init, headers: githubHeaders() })
+    const response = await fetchGitHub(url, init)
     if (!response.ok) throw new Error(`Upstream ${response.status} for ${url}`)
     const { releases, binaries, downloads } = readPage(await response.json())
     total += downloads

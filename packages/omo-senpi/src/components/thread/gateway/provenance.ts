@@ -24,19 +24,9 @@ export function deliveryProvenanceLine(provenance: Provenance | undefined): stri
 /** The fields a delivery's text is rendered from: a stored row, or the delivery a send to another device makes (remote-ops.ts). */
 export type RenderedDelivery = Pick<
   DeliveryRow,
-  "delivery_id" | "envelope" | "body" | "mode_requested" | "mode_effective" | "binding_id" | "binding_revision"
+  "delivery_id" | "envelope" | "body" | "mode_requested" | "mode_effective"
 > &
   Partial<DeliveryRow>
-
-function authorFields(row: RenderedDelivery): string[] {
-  const author = "external" in row.envelope.origin ? row.envelope.origin.external.author : undefined
-  if (author === undefined) return []
-  return [
-    `author=${quotedHeaderValue(author.display)}`,
-    `author_id=${quotedHeaderValue(author.platform_user_id)}`,
-    ...(author.user_id === undefined ? [] : [`author_user_id=${quotedHeaderValue(author.user_id)}`]),
-  ]
-}
 
 /** Who sent the delivery, as a human surface labels it: the header in the text stays the model's provenance. */
 export function deliverySender(row: DeliveryRow): DeliverySender {
@@ -46,8 +36,7 @@ export function deliverySender(row: DeliveryRow): DeliverySender {
     return { kind: "agent", session_id: origin.session, ...(name === undefined ? {} : { name }) }
   }
   if (origin.external.platform === "cli") return { kind: "command_line", user: origin.external.account_id }
-  const author = origin.external.author?.display
-  return { kind: "external", platform: origin.external.platform, ...(author === undefined ? {} : { author }) }
+  return { kind: "external", platform: origin.external.platform }
 }
 
 /**
@@ -69,6 +58,29 @@ export function renderDeliveryDisplayText(row: {
   return row.envelope.authority === "creator"
     ? row.body
     : `${deliveryProvenanceLine(row.envelope.provenance)}\n${row.body}`
+}
+
+const HEADER_NOTICE = / hop=\d+ notice=([^\s\]"]+)\]$/
+
+/**
+ * The delivery id a sub-session notice reports (#15221 row 25), read from the header line only: the body is a JSON string
+ * on its own line, and `notice=` is the header's last field, right after the numeric `hop=`, so neither a body nor a quoted
+ * workspace or project name can put one where this reads it.
+ */
+export function deliveryNoticeOf(text: string): string | undefined {
+  return HEADER_NOTICE.exec(text.split("\n", 1)[0] ?? "")?.[1]
+}
+
+/** The body of a delivery `renderDeliveryText` rendered: the JSON string on the line after the header and the sentence. */
+export function deliveryBodyOf(text: string): string | undefined {
+  const sentenceEnd = text.indexOf("\n", text.indexOf("\n") + 1)
+  if (sentenceEnd < 0) return undefined
+  try {
+    const body: unknown = JSON.parse(text.slice(sentenceEnd + 1))
+    return typeof body === "string" ? body : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function renderDeliveryText(row: RenderedDelivery): string {
@@ -94,14 +106,13 @@ export function renderDeliveryText(row: RenderedDelivery): string {
             : [`device=${quotedHeaderValue(envelope.provenance.device)}`]),
         ]),
     `actor=${headerValue(envelope.actor)}`,
-    ...authorFields(row),
     `sender_session=${headerValue(senderSession)}`,
     `delivery=${headerValue(row.delivery_id)}`,
     `requested=${row.mode_requested}`,
     `effective=${effective}`,
     `root=${headerValue(envelope.root_id)}`,
     `hop=${envelope.hop}`,
-    ...(row.binding_id === null ? [] : [`binding=${headerValue(row.binding_id)}@${row.binding_revision ?? 0}`]),
+    ...(envelope.notice === undefined ? [] : [`notice=${headerValue(envelope.notice)}`]),
   ].join(" ")
   // One header line, workspace and project first: readers split the text as header, sentence, body. Every label is
   // quoted with its brackets escaped, so the line still ends at the header's own `]`.

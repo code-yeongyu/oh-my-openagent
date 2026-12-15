@@ -104,7 +104,7 @@ export function eventContext(sessionId: string, branch: readonly unknown[]): unk
   return {
     sessionManager: {
       getSessionId: () => sessionId,
-      getBranch: () => branch,
+      getBranch: async () => branch,
     },
   }
 }

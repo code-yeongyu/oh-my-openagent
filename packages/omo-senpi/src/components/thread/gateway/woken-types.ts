@@ -70,6 +70,13 @@ export type WokenSessionStore = {
     request: WokenSessionFence,
   ) => Promise<{ readonly kind: "ok"; readonly row: WokenSessionRow } | LostLease>
   readonly retryLater: (request: WokenSessionFence) => Promise<WakeRetryOutcome>
+  /**
+   * The session waits for a person (#15290): back to `requested` with a re-check time and no attempt counted, so the
+   * carrier's sweep wakes it for its queued rows once the wait clears.
+   */
+  readonly waitForPerson: (
+    request: WokenSessionFence,
+  ) => Promise<{ readonly kind: "ok"; readonly row: WokenSessionRow } | LostLease>
   /** The person's wait ended before its 30 minutes (A3.2.6): the first time it was seen is forgotten. */
   readonly clearWaiting: (request: WokenSessionFence) => Promise<{ readonly kind: "ok" } | LostLease>
   readonly end: (request: WokenSessionFence) => Promise<{ readonly kind: "ended" } | LostLease>

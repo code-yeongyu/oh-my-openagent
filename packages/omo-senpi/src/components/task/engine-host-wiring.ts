@@ -20,6 +20,8 @@ export interface EngineHostWiringInput {
   // The live user config, the same getter the planner seam reads, so a revival's current generation
   // and a child's exclude_models describe the map new plans resolve against.
   readonly getOmoConfig: () => OmoConfig
+  // task.allowedProviders read at each provider request a runner's child sends (omo#10378).
+  readonly allowedProviders: () => readonly string[] | undefined
   readonly settings: OmoTaskSettings
   readonly runtime: TaskRuntimeContext
   readonly sharedParentTools: () => readonly ToolDefinition[]
@@ -51,6 +53,8 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     ...input.lifecycle,
     config: settings,
     hostEndpoint: host.hostEndpoint,
+    // Every task host this session reaches is launched in its agent dir, where the host writes its launch key record.
+    ...(host.agentDir === undefined ? {} : { hostKeyRoot: host.agentDir }),
     // A cancel reads the daemon state of the generation a record names (omo#11765).
     ...(host.agentDir === undefined ? {} : { hostGenerationView: createHostGenerationView(host.agentDir) }),
     revivePolicy: {
@@ -87,6 +91,7 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
     hostRouting,
     ...parentLink,
     excludeModels: () => getOmoConfig().exclude_models,
+    allowedProviders: input.allowedProviders,
   }
   // One resolver for the whole session, so an ordinary spawn, a revival, a team member and a
   // workpool worker all inherit the SAME package-aware extension list (#8492).

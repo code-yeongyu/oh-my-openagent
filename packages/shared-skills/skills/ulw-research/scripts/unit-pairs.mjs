@@ -27,7 +27,7 @@ export function minusUnit(a, b, where) {
   refuse(`${where}: ${show(a)} - ${show(b)} is not a typed pair (U-U, %-%, %-%p, %p-%p)`)
 }
 
-export function plusUnit(a, b, where) {
+function plusUnit(a, b, where) {
   if (isAffine(a) || isAffine(b)) refuse(`${where}: adding affine (temperature) values has no meaning`)
   if (a === b && a === "%") refuse(`${where}: adding % values needs disjoint shares of one reference: use --op sum`)
   if (a === b) return a

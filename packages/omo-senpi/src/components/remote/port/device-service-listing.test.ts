@@ -139,7 +139,10 @@ describe("device-service adapter: the account listing is shared across the reads
       connect: async () => ({ conn: service, owned: true }),
       now: () => 0,
     })
-    expect((await port.listing?.())?.incomplete).toEqual(["d", "c", "e", "f"])
+    const listing = await port.listing?.()
+    expect(listing?.incomplete).toEqual(["d", "c", "e", "f"])
+    // The round's own states are kept, so a device row can name why its listing did not finish (#15258).
+    expect(listing?.states).toEqual({ b: "answered", c: "page_cap", d: "skipped", e: "timed_out", f: "undelivered" })
   })
 
   test("#given a round that fails #when the next read comes within the reuse window #then it lists again instead of reusing the failure", async () => {

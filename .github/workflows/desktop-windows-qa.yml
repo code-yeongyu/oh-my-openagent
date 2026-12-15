@@ -37,17 +37,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
-
   windows-desktop-qa:
     name: Windows interactive-desktop QA
-    needs: platform
-    # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-    if: needs.platform.outputs.full_matrix == 'true'
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 60
     env:

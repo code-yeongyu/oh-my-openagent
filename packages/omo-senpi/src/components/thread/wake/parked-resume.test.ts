@@ -165,7 +165,7 @@ async function parkedSession() {
     const answer = await send(key)
     if (answer.kind !== "ok" || answer.delivery_id === undefined)
       throw new Error(`the send failed: ${JSON.stringify(answer)}`)
-    expect(answer.delivery).toEqual({ kind: "queued", queue_position: 1, waiting_on: { kind: "wake" } })
+    expect(answer.delivery).toEqual({ kind: "follow_up", queue_position: 1, waiting_on: { kind: "wake" } })
     expect(await within(woken, `the carrier's wake of ${PARKED} for ${key}`)).toMatchObject({ kind: "open" })
     expect(await store.woken.list()).toMatchObject([{ durable_id: PARKED, state: "open" }])
     const { admitted, settled } = await drainOnWake(answer.delivery_id)

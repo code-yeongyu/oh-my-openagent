@@ -2,7 +2,6 @@ import type { AvailableCategory, AvailableSkill } from "../../agents/dynamic-age
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { truncateDescription } from "../../shared/truncate-description"
 export {
-  BUILTIN_CATEGORY_REQUIRES_MODEL,
   builtinCategoryGateModels,
   categoryGateServedModels,
   CATEGORY_DESCRIPTIONS,
@@ -17,7 +16,7 @@ export {
  * then summarize user requirements and clarify uncertainties before proceeding.
  * Also MANDATES dependency graphs, parallel execution analysis, and category+skill recommendations.
  */
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS = `<system>
 BEFORE you begin planning, you MUST first understand the user's request deeply.
 
 MANDATORY CONTEXT GATHERING PROTOCOL:
@@ -125,7 +124,7 @@ FOR EVERY TASK, YOU MUST RECOMMEND:
 2. Which SKILLS to load for the delegated agent
 `
 
-export const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
+const PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS = `### REQUIRED OUTPUT FORMAT
 
 For EACH task, include a recommendation block:
 
@@ -305,10 +304,7 @@ function renderPlanAgentSkillRows(skills: AvailableSkill[]): string[] {
   })
 }
 
-export function buildPlanAgentSkillsSection(
-  categories: AvailableCategory[] = [],
-  skills: AvailableSkill[] = [],
-): string {
+function buildPlanAgentSkillsSection(categories: AvailableCategory[] = [], skills: AvailableSkill[] = []): string {
   const categoryRows = renderPlanAgentCategoryRows(categories)
   const skillRows = renderPlanAgentSkillRows(skills)
 
@@ -359,7 +355,7 @@ export function isPlanAgent(agentName: string | undefined): boolean {
  * Injected into the plan system prompt and read back by fetchSyncResult so the
  * deliverable turn is selected explicitly rather than by recency.
  */
-export const PLAN_DELIVERABLE_TAG = "plan"
+const PLAN_DELIVERABLE_TAG = "plan"
 
 /**
  * Resolve the deliverable envelope tag an agent is expected to emit, or undefined

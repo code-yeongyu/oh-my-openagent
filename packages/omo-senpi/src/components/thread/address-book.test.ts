@@ -80,7 +80,11 @@ describe("assembleAddressBook", () => {
     ]
     const entries = assembleAddressBook(
       [
-        { socket: "/tmp/a.sock", error: new Error("connect ENOENT") },
+        {
+          socket: "/tmp/a.sock",
+          error: new Error("connect ENOENT /home/someone/.omo/agent/rpc/a.sock"),
+          reason: "dead",
+        },
         live("/tmp/b.sock", [{ sessionId: "route-b2", durableSessionId: "durable-b", cwd: "/work/b" }]),
       ],
       persisted,
@@ -91,7 +95,8 @@ describe("assembleAddressBook", () => {
       routing_id: null,
       liveness: "resumable",
       source_host: "/tmp/a.sock",
-      error_note: "connect ENOENT",
+      // #14317: the typed value, never the platform's connection error with its socket path.
+      error_note: "dead",
     })
     expect(entries.find((entry) => entry.durable_id === "durable-b")).toMatchObject({
       routing_id: "route-b2",
@@ -99,7 +104,7 @@ describe("assembleAddressBook", () => {
     })
   })
 
-  test("distinguishes host error, explicit down, and an empty reachable list without throwing", () => {
+  test("#given an endpoint that failed for a reason the engine did not name, one whose reply is an error, and an empty reachable list #when assembled #then both failed endpoints' threads carry error_note unanswered, never the raw error text (#14317)", () => {
     const saved = [
       disk({ durable_id: "errored", cwd: "/error", source_host: "error.sock" }),
       disk({ durable_id: "down", cwd: "/down", source_host: "down.sock" }),
@@ -114,8 +119,8 @@ describe("assembleAddressBook", () => {
     )
 
     expect(entries).toHaveLength(2)
-    expect(entries.find((entry) => entry.durable_id === "errored")?.error_note).toBe("permission denied")
-    expect(entries.find((entry) => entry.durable_id === "down")?.error_note).toBe("connection refused")
+    expect(entries.find((entry) => entry.durable_id === "errored")?.error_note).toBe("unanswered")
+    expect(entries.find((entry) => entry.durable_id === "down")?.error_note).toBe("unanswered")
   })
 
   test("includes disk-only sessions, live wins duplicates, and absent names remain null", () => {

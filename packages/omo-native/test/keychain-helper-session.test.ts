@@ -1,17 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { ACCOUNT, createHarness, type Harness, isDarwin, readLine } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+  readLine,
+} from "./keychain-helper.test-support"
 
 describe.skipIf(!isDarwin)(
   "omo-keychain helper session: EOF watcher, signals, locked keychain (#11262 design 2, 3.6)",
   () => {
+    const lifecycle = harnessLifecycle()
     let harness: Harness
 
     beforeAll(async () => {
-      harness = await createHarness()
-    })
+      harness = await lifecycle.setup()
+    }, HARNESS_SETUP_TIMEOUT_MS)
 
     afterAll(async () => {
-      await harness.dispose()
+      await lifecycle.dispose()
     })
 
     const spawnHeld = async (request: object) => {

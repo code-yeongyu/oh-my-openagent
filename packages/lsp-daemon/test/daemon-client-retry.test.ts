@@ -12,10 +12,23 @@ import { createLineDecoder, encodeJsonLine } from "../src/socket-jsonrpc.js";
 import { daemonTestPaths } from "./daemon-path-fixture.js";
 
 const tempDirectories: string[] = [];
-const servers: ReturnType<typeof createServer>[] = [];
+// #15470: a client holds its lease on the daemon open for its whole life, so the fake daemons' connections are ended
+// here before each one closes.
+const sockets = new Set<Socket>();
+const servers = {
+	list: [] as ReturnType<typeof createServer>[],
+	push(server: ReturnType<typeof createServer>): void {
+		server.on("connection", (socket) => {
+			sockets.add(socket);
+			socket.once("close", () => sockets.delete(socket));
+		});
+		this.list.push(server);
+	},
+};
 
 afterEach(async () => {
-	for (const server of servers.splice(0)) {
+	for (const socket of sockets) socket.destroy();
+	for (const server of servers.list.splice(0)) {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
 	for (const directory of tempDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -89,6 +102,10 @@ function recordMessages(socket: Socket, recorder: ReturnType<typeof createMessag
 }
 
 function answerProbe(socket: Socket, message: unknown, paths: DaemonPaths): boolean {
+	if (jsonRpcMethod(message) === "omo/attach") {
+		socket.write(encodeJsonLine({ jsonrpc: "2.0", id: jsonRpcId(message), result: { attached: true } }));
+		return true;
+	}
 	if (jsonRpcMethod(message) !== "omo/ping") return false;
 	expect(extractToken(message)).toBe(readFileSync(paths.auth, "utf8").trim());
 	socket.write(

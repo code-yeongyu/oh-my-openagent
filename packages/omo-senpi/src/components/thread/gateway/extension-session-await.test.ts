@@ -178,3 +178,53 @@ test("#given a watch that drops the wake touch made right after it was armed #wh
   expect(calls).toEqual(["status", "status"])
   expect(Date.now() - started).toBeLessThan(5_000)
 }, 10_000)
+
+test("abort at the onArmed callback settles without waiting for a wake and never expires", async () => {
+  const ctrl = new AbortController(),
+    path = wakeFile(true)
+  const ops = scripted([pending], () => refusedFinal)
+  const armed = Promise.withResolvers<void>()
+  const wait = awaitSessionRequest({
+    file: path,
+    timeoutMs: 10000,
+    ...ops,
+    abort: ctrl.signal,
+    onArmed: () => {
+      ctrl.abort()
+      armed.resolve()
+    },
+  })
+  await armed.promise
+  let resolved = false
+  void wait.then(() => (resolved = true))
+  await new Promise<void>((r) => setImmediate(r))
+  const prompt = resolved
+  if (!prompt) writeFileSync(path, "release old implementation")
+  expect(await wait).toMatchObject({ kind: "refused", code: "await_unresolved" })
+  expect(prompt).toBe(true)
+  expect(ops.calls).not.toContain("expire")
+})
+test("a missing wake directory cannot expire the request after abort during its status read", async () => {
+  const ctrl = new AbortController(),
+    reading = Promise.withResolvers<void>(),
+    answer = Promise.withResolvers<StoreExtensionResult<unknown>>()
+  let expires = 0
+  const wait = awaitSessionRequest({
+    file: wakeFile(false),
+    timeoutMs: 10000,
+    abort: ctrl.signal,
+    status: () => {
+      reading.resolve()
+      return answer.promise
+    },
+    expire: async () => {
+      expires++
+      return refusedFinal
+    },
+  })
+  await reading.promise
+  ctrl.abort()
+  answer.resolve(pending)
+  expect(await wait).toMatchObject({ kind: "refused", code: "await_unresolved" })
+  expect(expires).toBe(0)
+})

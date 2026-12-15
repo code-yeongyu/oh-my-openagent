@@ -3,12 +3,14 @@
 // the batch id is the append's idempotency key, so a crash after the server accepted the batch
 // re-sends the same id and gets the original seq back instead of a second entry.
 // The journal keeps an index of pending items with their ops in segment files (outbox.ts), so
-// each step reads and writes one batch's worth, never the whole backlog (#12286).
+// each step reads and writes one batch's ops, never the whole backlog's (#12286). The index is
+// rewritten whole at each step, so that write grows with the number of pending items.
 
 import { createHash, randomBytes } from "node:crypto"
 
-import { MAX_BATCH_BYTES, planBatches } from "./batches"
+import { planBatches } from "./batches"
 import type { EngineDeps } from "./engine-deps"
+import { batchBudget } from "./held"
 import type { SyncJournal } from "./journal"
 import type { OutgoingBatch, PendingItem, PendingOps } from "./outbox"
 
@@ -58,24 +60,18 @@ async function seal(
 export async function push(
   deps: EngineDeps,
   journal: SyncJournal,
-  batchBytes = MAX_BATCH_BYTES,
   withheld: ReadonlySet<string> = new Set(),
 ): Promise<PushOutcome> {
   let outcome: PushOutcome = "idle"
   for (;;) {
-    const step = await pushOne(deps, journal, batchBytes, withheld)
+    const step = await pushOne(deps, journal, withheld)
     if (step === "idle") return outcome
     if (step === "stale") return "stale"
     outcome = "pushed"
   }
 }
 
-async function pushOne(
-  deps: EngineDeps,
-  journal: SyncJournal,
-  batchBytes: number,
-  withheld: ReadonlySet<string>,
-): Promise<PushOutcome> {
+async function pushOne(deps: EngineDeps, journal: SyncJournal, withheld: ReadonlySet<string>): Promise<PushOutcome> {
   const pending = await journal.pending()
   let out = pending.outgoing
   if (out !== null && deps.sealer.sealedBySelf !== undefined && !(await deps.sealer.sealedBySelf(out))) {
@@ -84,19 +80,20 @@ async function pushOne(
     out = null
   }
   if (out === null) {
-    const plan = planBatches(pending.items, batchBytes, withheld)
+    const plan = planBatches(pending.items, batchBudget(deps), withheld)
     // Only ops this device could not wind back are left here (#12284 review L4): never sent, always said.
     for (const key of new Set(plan.held.map((item) => item.key)))
       deps.log?.(`sync.item.held side=push len=${Buffer.byteLength(key, "utf8")}`)
     const first = plan.batches[0]
-    if (first === undefined) {
-      await journal.outbox.sweep(pending)
-      return "idle"
-    }
+    // Nothing to send: pushCycle sweeps the outbox once the freeze is known.
+    if (first === undefined) return "idle"
     out = await seal(deps, journal, first, randomBytes(16).toString("base64url"))
   }
   const bytes = await journal.outbox.readBatch(out)
-  if (out.stage === "sealed") {
+  // A batch the service takes inline skips the reservation and the upload (#14476): one request, and a crash before
+  // its answer leaves the batch sealed, so the repost is the service's replay of the same batch id.
+  const inline = out.stage === "sealed" && bytes.length <= (deps.transport.inlineBytes?.() ?? 0)
+  if (out.stage === "sealed" && !inline) {
     out = { ...out, uploadId: await deps.transport.reserve(bytes.length, out.digest), stage: "reserved" }
     await journal.setPending({ ...pending, outgoing: out })
     deps.fault?.("reserved")
@@ -108,6 +105,7 @@ async function pushOne(
     deps.fault?.("uploaded")
   }
   const result = await deps.transport.append({
+    ...(inline ? { inline: bytes } : {}),
     uploadId: out.uploadId ?? "",
     digest: out.digest,
     baseSeq: out.baseSeq,
@@ -117,15 +115,21 @@ async function pushOne(
     recordSig: out.recordSig,
   })
   if (!result.ok) {
-    // The refused batch leaves the index, so its sealed file goes too: a freeze refuses every
-    // cycle, and each would otherwise leave one more batch behind.
-    const dropped: PendingOps = { items: (await journal.pending()).items, outgoing: null }
-    await journal.setPending(dropped)
-    await journal.outbox.sweep(dropped)
+    // The refused batch leaves the index; pushCycle removes its sealed file once the freeze is settled.
+    await journal.setPending({ items: (await journal.pending()).items, outgoing: null })
     return "stale"
   }
   deps.fault?.("append-landed")
   const sent = out
+  // The next seal on this base needs its link; the chain takes the own batch instead of reading it back (#14476).
+  await deps.sealer.appended?.({
+    seq: result.seq,
+    baseSeq: sent.baseSeq,
+    digest: sent.digest,
+    epoch: sent.epoch,
+    link: sent.link,
+    recordSig: sent.recordSig,
+  })
   await journal.recordApplied([
     { seq: result.seq, kind: "batch", batchId: sent.batchId, digest: sent.digest, objectId: "", author: "self" },
   ])

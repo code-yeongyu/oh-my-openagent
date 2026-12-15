@@ -1,6 +1,6 @@
 import { getSessionAgent } from "../../features/claude-code-session-state"
 
-export const AGENT_NAMES = [
+const AGENT_NAMES = [
   "sisyphus",
   "oracle",
   "librarian",

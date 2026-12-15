@@ -84,4 +84,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (result.skipped && strict) process.exit(1)
 }
 
-export const __scriptPath = fileURLToPath(import.meta.url)
+const __scriptPath = fileURLToPath(import.meta.url)

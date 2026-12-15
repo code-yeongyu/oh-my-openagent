@@ -7,8 +7,9 @@ import { trustAnchorDir } from "../../memory-core/src/sync/device-retire.ts"
 import { createInMemoryDeviceKeyring } from "../../memory-core/src/sync/keyring-port"
 import { Command } from "commander"
 
-import type { LiveDevice } from "../../omo-opencode/src/cli/service-auth/devices"
-import { temporaryHome } from "../../omo-opencode/src/cli/service-auth/test-support"
+import type { LiveDevice } from "../../account-core/src/devices"
+import { ApiRefusal } from "../../account-core/src/protocol"
+import { temporaryHome } from "../../account-core/src/test-support"
 import { configureSyncCommands } from "../sync-cli"
 import type { SyncContext } from "../sync-context"
 import { type EngineSyncRead, readEngineSyncStatus } from "../sync-engine-status"
@@ -23,8 +24,22 @@ const unused = (): never => {
 }
 
 const DEVICES: LiveDevice[] = [
-  { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-  { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
+  {
+    id: "dev_svc",
+    name: "laptop",
+    syncing: true,
+    syncPrincipal: "p_svc",
+    lastSeenAt: "2026-11-20T01:00:00.000Z",
+    current: true,
+  },
+  {
+    id: "dev_b",
+    name: "desk",
+    syncing: false,
+    syncPrincipal: "p_b",
+    lastSeenAt: "2026-11-19T01:00:00.000Z",
+    current: false,
+  },
   { id: "dev_old", name: "old", current: false },
 ]
 
@@ -84,6 +99,7 @@ async function status(args: string[], ctx: SyncContext, engine: EngineSyncRead) 
     env: {},
     terminalAvailable: () => false,
     engineStatus: async () => engine,
+    members: async () => new Set(["p_svc", "p_b"]),
   })
   await program.parseAsync(["sync", "status", ...args], { from: "user" })
   return { out, err, exit: process.exitCode }
@@ -106,9 +122,23 @@ describe("omo sync status", () => {
       devices: {
         ok: true,
         list: [
-          { id: "dev_svc", name: "laptop", syncing: true, lastSeenAt: "2026-11-20T01:00:00.000Z", current: true },
-          { id: "dev_b", name: "desk", syncing: false, lastSeenAt: "2026-11-19T01:00:00.000Z", current: false },
-          { id: "dev_old", name: "old", current: false },
+          {
+            id: "dev_svc",
+            name: "laptop",
+            sync: "syncing",
+            syncing: true,
+            lastSeenAt: "2026-11-20T01:00:00.000Z",
+            current: true,
+          },
+          {
+            id: "dev_b",
+            name: "desk",
+            sync: "off",
+            syncing: false,
+            lastSeenAt: "2026-11-19T01:00:00.000Z",
+            current: false,
+          },
+          { id: "dev_old", name: "old", sync: "unknown", current: false },
         ],
       },
       pending: { ok: true, list: [{ id: "pend_1", expiresAt: "2026-11-20T02:00:00.000Z", answered: false }] },
@@ -130,19 +160,35 @@ describe("omo sync status", () => {
   })
 
   test("a refused device list reports its own reason and leaves the other sections readable", async () => {
-    // given a device list that throws
+    // given a device list the account service refuses
+    const refusal = new ApiRefusal("unavailable", 503)
     const ctx = await context({
       devices: async () => {
-        throw new Error("service answered 503")
+        throw refusal
       },
     })
     // when status runs
     const { out, exit } = await status([], ctx, RUNNING)
     // then the command still succeeds, the device list names why, and the local and pending sections still report
     expect(exit).toBe(0)
-    expect(out).toContain("Devices: could not be read (service answered 503).")
+    expect(out).toContain(`Devices: could not be read (${refusal.message}).`)
     expect(out).toContain("This device: dev_svc, not joined, sync on")
     expect(out).toContain("  pend_1: expires 2026-11-20T02:00:00.000Z, waiting")
+  })
+
+  test("a device list that fails with an unexpected exception is named generically, never in the exception's words", async () => {
+    // given a device list whose lower layer throws its own text
+    const ctx = await context({
+      devices: async () => {
+        throw new Error("lower-layer-text-41c2")
+      },
+    })
+    // when status runs
+    const { out, exit } = await status([], ctx, RUNNING)
+    // then the section says only that the read failed
+    expect(exit).toBe(0)
+    expect(out).toContain("Devices: could not be read (the read failed).")
+    expect(out.join("\n")).not.toContain("lower-layer-text-41c2")
   })
 
   // Search permission is a POSIX mode bit; Windows has no mode bits, so chmod cannot make a directory unreadable there.

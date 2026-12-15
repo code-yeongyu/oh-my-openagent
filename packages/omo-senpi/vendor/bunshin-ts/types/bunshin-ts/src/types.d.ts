@@ -204,14 +204,6 @@ export interface StandaloneMachine extends MachineDirectoryFields {
     readBytes(path: string, options?: {
         readonly limitBytes?: number;
     }, callOptions?: MachineCallOptions): Promise<Uint8Array>;
-    pushTree(localDir: string, remotePath: string, options?: {
-        readonly ignore?: readonly string[];
-        readonly clean?: boolean;
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
-    pullTree(remotePath: string, localDir: string, options?: {
-        readonly ignore?: readonly string[];
-        readonly include?: readonly string[];
-    }, callOptions?: MachineCallOptions): Promise<unknown>;
     write(path: string, content: string | Uint8Array | ReadHandle, options?: {
         readonly createParentDirs?: boolean;
     }, callOptions?: MachineCallOptions): Promise<MachineWriteResult>;
