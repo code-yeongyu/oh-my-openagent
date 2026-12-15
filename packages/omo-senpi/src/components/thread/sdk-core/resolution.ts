@@ -6,7 +6,7 @@ import type { ThreadCoreContext } from "./context"
 import type { CoreLocateResult, CoreResolveResult, CoreResolveRequest, createReads } from "./reads"
 import { resolve, type ResolvePrincipal } from "../address"
 import { toThreadAddressEntries } from "../address-book"
-import { fail, guarded } from "./failures"
+import { fail } from "./failures"
 import { unknownKeys } from "../contracts"
 // The resolution calls' own logic for the SDK root (security design 4.6, revision 22; design lane ruling A), reached only
 // through threads.resolve, threads.locate and devices.resolve, so it ships in the thread runtime file and the root keeps
@@ -101,7 +101,7 @@ export function addressReads(context: ThreadCoreContext) {
     request: { readonly all_scope?: boolean; readonly thread: string },
     principal: ResolvePrincipal = { kind: "script" },
   ): Promise<CoreLocateResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, LOCATE_KEYS)
       if (refused !== undefined) return refused
       const current = await view()
@@ -150,7 +150,7 @@ export function addressReads(context: ThreadCoreContext) {
     request: CoreResolveRequest,
     principal: ResolvePrincipal = { kind: "script" },
   ): Promise<CoreResolveResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, RESOLVE_KEYS)
       if (refused !== undefined) return refused
       const book = toThreadAddressEntries(addressBook(surface, await view()))
