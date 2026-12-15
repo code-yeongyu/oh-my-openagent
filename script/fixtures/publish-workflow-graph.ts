@@ -64,7 +64,7 @@ export interface PreTagWriter {
 export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
   "prepare-release-state": {
     reason: "pushes the stamp's release/v<version> branch on the parent run only (#14818); a child run's generation sets needs_push=false",
-    guard: "steps.prepare.outputs.needs_push == 'true'",
+    guard: "needs.generate-release-state.outputs.needs_push == 'true'",
   },
   "dispatch-provenance-safe-publish": {
     reason: "runs on the parent run only; it creates the tag itself, then dispatches the child on it",
