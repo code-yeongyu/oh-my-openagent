@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
+import { remainingTestTime } from "../test-support/test-deadline"
 
 // #14818: the release-state landing contract of the changelog gate, driven through the workflow's real entry point.
 const runner = fileURLToPath(new URL("./check-pr-changelog.ts", import.meta.url))
@@ -14,8 +15,13 @@ const releaseBody = "Automated release-state PR for v5.1.51. This must merge bef
 
 const gitEnv = { ...process.env, GIT_MASTER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" }
 
-function file(path: string, body: string) {
-  return `M 100644 inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
+// Every child is bounded by the test's own remaining budget, not a fixed stopwatch: a loaded Windows runner can take
+// longer than 10 s for one cold git or gate run while the test itself still has time (#16703). spawnSync takes a
+// whole number of milliseconds, and 0 would mean no bound at all.
+const childBudget = () => Math.max(1, Math.floor(remainingTestTime()))
+
+function file(path: string, body: string, mode = "100644") {
+  return `M ${mode} inline ${path}\ndata ${Buffer.byteLength(body)}\n${body}\n`
 }
 
 // Build real commits in one fast-import stream, as in publish-release-state-landing.test.ts.
@@ -27,12 +33,15 @@ function landingFixture({
   devGainsFragment = false,
   published = false,
   tagged = false,
+  overlap = false,
+  baseEdits = "",
+  stampEdits = "",
   edits = "",
 } = {}) {
   const root = mkdtempSync(join(tmpdir(), "release-landing-"))
   onTestFinished(() => removeTreeSync(root))
-  const options = { cwd: root, env: gitEnv, windowsHide: true, timeout: 10_000 }
-  execFileSync("git", ["init", "-q", "-b", "checked"], options)
+  const options = { cwd: root, env: gitEnv, windowsHide: true }
+  execFileSync("git", ["init", "-q", "-b", "checked"], { ...options, timeout: childBudget() })
   let stream = ""
   let mark = 0
   const commit = (name: string, parents: number[], files: string) => {
@@ -44,6 +53,17 @@ function landingFixture({
     return mark
   }
 
+  // Two releases cut before either landed (#16697). The earlier release already consumed #1 on dev.
+  const first = "First. ([#1](https://github.com/code-yeongyu/oh-my-openagent/pull/1))"
+  const third = "Third. ([#3](https://github.com/code-yeongyu/oh-my-openagent/pull/3))"
+  const entry = "## 2026-10-30 - Third"
+  const previous = changelog.replace("5.1.50", "5.1.49")
+  const section = (source: string, version: string, notes: string) =>
+    source.replace("## [Unreleased]\n", `## [Unreleased]\n\n## [${version}] - 2026-10-31\n\n${notes}\n`)
+  const earlier = section(previous, "5.1.50", first)
+  const remaining = "changes/unreleased/3.md"
+  const log = "packages/fixture/changes.md"
+  const compiled = file(log, `# fixture\n\n${entry}\n\n`)
   const pin = commit(
     "pin",
     [],
@@ -51,8 +71,9 @@ function landingFixture({
       file("package.json", JSON.stringify({ files: ["packages/fixture/src"] })),
       file("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.50'\n"),
       file("packages/fixture/changes.md", "# fixture\n"),
-      file("CHANGELOG.md", changelog),
-      file("changes/unreleased/1.md", "Fragment. (#1)\n"),
+      file("CHANGELOG.md", overlap ? previous : changelog),
+      file("changes/unreleased/1.md", overlap ? first : "Fragment. (#1)\n"),
+      overlap ? file(remaining, `${third}\n\n<!-- changes-log: ${log} -->\n${entry}\n`) : "",
     ].join(""),
   )
   const stampFiles = [
@@ -64,15 +85,27 @@ function landingFixture({
     file("packages/fixture/changes.md", "# fixture\n\n## 2026-10-31 - Stamped\n"),
     file("packages/omo-senpi/plugin/extensions/omo.js", "export const version = '5.1.51'\n"),
   ].join("")
-  const stamp = commit("stamp", [pin], stampFiles)
+  const stamp = commit(
+    "stamp",
+    [pin],
+    overlap
+      ? `D changes/unreleased/1.md\nD ${remaining}\n` +
+          file("CHANGELOG.md", section(previous, "5.1.51", `${third}\n\n${first}`)) +
+          compiled +
+          stampEdits
+      : stampFiles,
+  )
   if (tagged) stream += `reset refs/tags/v5.1.51\nfrom :${stamp}\n\n`
   let base = commit(
     "dev",
     [pin],
     file("changes/unreleased/2.md", "Next. (#2)\n") +
-      file("packages/fixture/src/feature.js", "export const feature = 1\n"),
+      file("packages/fixture/src/feature.js", "export const feature = 1\n") +
+      (overlap ? "D changes/unreleased/1.md\n" + file("CHANGELOG.md", earlier) + baseEdits : ""),
   )
-  const landingFiles = stampFiles + (extraChangelogEdit ? file("changes.md", "# Extra log\n") : "")
+  const landingFiles = overlap
+    ? `D ${remaining}\n` + file("CHANGELOG.md", section(earlier, "5.1.51", third)) + compiled + edits
+    : stampFiles + (extraChangelogEdit ? file("changes.md", "# Extra log\n") : "")
   let head = commit("landing", squash ? [base] : [base, stamp], landingFiles)
   if (published) {
     const later = file("changes/unreleased/4.md", "After publication. (#4)\n")
@@ -84,6 +117,7 @@ function landingFixture({
   stream += `reset refs/heads/checked\nfrom :${checkout}\n\nget-mark :${base}\nget-mark :${stamp}\nget-mark :${head}\n`
   const [baseSha, stampSha, headSha] = execFileSync("git", ["fast-import", "--quiet"], {
     ...options,
+    timeout: childBudget(),
     input: stream,
     encoding: "utf8",
   })
@@ -97,7 +131,7 @@ function runGate(root: string, env: Record<string, string>) {
   const result = spawnSync(process.execPath, [runner], {
     cwd: root,
     encoding: "utf8",
-    timeout: 10_000,
+    timeout: childBudget(),
     env: {
       ...gitEnv,
       CHANGELOG_GATE_BASE_REF: "",
@@ -269,5 +303,33 @@ describe("published release-state PR", () => {
     if (scenario === "changed later fragment")
       expect(result.stdout).toContain("release notes differ from the published stamp")
     if (pass) expect(result.stdout).toMatch(/changelog-gate: PASS[\s\S]*package logs PASS/)
+  })
+})
+
+describe("overlapping published release cuts (#16697)", () => {
+  test.each([
+    { name: "replays only the remaining fragments", pass: true },
+    { name: "replays on the CI merge ref", pass: true, mergeRef: true },
+    { name: "rejects an edited earlier log", baseEdits: file("CHANGELOG.md", changelog) },
+    { name: "rejects a changed cut fragment", baseEdits: file("changes/unreleased/3.md", "Changed") },
+    { name: "rejects an unreproducible tag", stampEdits: file("changes.md", "Extra") },
+    { name: "rejects a hand-edited changelog", edits: file("CHANGELOG.md", changelog) },
+    { name: "rejects a hand-edited block", edits: file("packages/fixture/changes.md", "Changed") },
+    { name: "rejects a changed later fragment", edits: file("changes/unreleased/2.md", "Changed") },
+    { name: "rejects a new fragment", edits: file("changes/unreleased/4.md", "Extra") },
+    { name: "rejects a deleted later fragment", edits: "D changes/unreleased/2.md\n" },
+    { name: "rejects a changed file mode", edits: file("changes/unreleased/2.md", "Next. (#2)\n", "100755") },
+  ])("$name", (scenario) => {
+    const { root, base, head } = landingFixture({ ...scenario, overlap: true, tagged: true })
+    const result = runGate(root, {
+      CHANGELOG_GATE_BASE: base,
+      CHANGELOG_GATE_HEAD_SHA: head,
+      CHANGELOG_GATE_BRANCH: "release/v5.1.51-source-state",
+      CHANGELOG_GATE_TITLE: "release: v5.1.51",
+      CHANGELOG_GATE_BODY: releaseBody,
+      CHANGELOG_GATE_LANDING_PR: "",
+    })
+    expect(result.status, result.stdout + result.stderr).toBe(scenario.pass ? 0 : 1)
+    if (!scenario.pass) expect(result.stdout).toContain("release notes differ from the published stamp")
   })
 })

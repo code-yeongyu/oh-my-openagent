@@ -38,7 +38,11 @@ export function fakeProtocolInfo(options: FakeHostIdentityOptions): Readonly<Rec
     engineVersion,
     engineOrdinal: [...(options.engineOrdinal ?? [2026, 9, 18, 0, 0])],
     capabilities: [...(options.capabilities ?? FAKE_HOST_CAPABILITIES)],
-    launch_profile: options.launchProfile ?? { profile_id: "fake-profile" },
+    // A task host runs without extension discovery (omo#8975), so the fake one reports it the way the real one does.
+    launch_profile: options.launchProfile ?? {
+      profile_id: "fake-profile",
+      core: { extensions: [], multi_session: true, session_runtime: "in-process", no_extensions: true },
+    },
   }
 }
 
@@ -108,5 +112,10 @@ function readProtocolInfo(info: Readonly<Record<string, unknown>>): SenpiHostPro
     engineVersion: info.engineVersion,
     engineOrdinal: Array.isArray(info.engineOrdinal) ? info.engineOrdinal.map(Number) : [],
     capabilities: capabilities.map(String),
+    ...(isLaunchProfile(info.launch_profile) ? { launch_profile: info.launch_profile } : {}),
   }
+}
+
+function isLaunchProfile(value: unknown): value is { readonly profile_id: string; readonly core?: unknown } {
+  return typeof value === "object" && value !== null && typeof Reflect.get(value, "profile_id") === "string"
 }

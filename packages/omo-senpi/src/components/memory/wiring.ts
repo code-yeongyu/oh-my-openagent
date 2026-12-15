@@ -149,21 +149,23 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
   // The identity-wide recovery pass walks every run directory the identity kept, so it can outlast the settle
   // budget. Awaited on the turn end it cost every turn that budget and was cancelled before it could record
   // success, so the next turn started it again (#12355). It runs beside the turn instead: once per session,
-  // cancelled only when the session is rebound or shut down, and the shutdown drain's work settle awaits it.
+  // cancelled only when the session is rebound or shut down, and the shutdown drain awaits the retired pass so a
+  // durable transition it already admitted finishes. It is incremental: it returns at once while no run directory
+  // or reservation file changed since a pass that left nothing to reconcile.
   // Off the turn's budget it waits for the reflection-scheduler lock rather than deferring: the settle's own status
   // reads hold that lock as it starts, and a deferred pass would still count as the session's one reconcile.
-  const sessionReconciles = new Map<string, AbortController>()
+  const sessionReconciles = new Map<string, { readonly controller: AbortController; readonly done: Promise<void> }>()
   const startSessionReconcile = (sessionId: string, identity: MemoryIdentityContext): void => {
     if (sessionReconciles.has(sessionId)) return
     const controller = new AbortController()
     const { signal } = controller
-    sessionReconciles.set(sessionId, controller)
     const done = userActivity
       .reconcileOnce(sessionId, async () => {
         try {
+          // The reaper moves a torn active.lock aside first (reconciliation cannot read past it), then reconciles.
           await reconcileThroughStaleLockReaper({
             runtimeDir: identity.identityPaths.runtime,
-            reconcile: () => runtimeFor(identity).reconcile(signal, { onContention: "wait" }),
+            reconcile: () => runtimeFor(identity).reconcile(signal, { skipUnchanged: true, onContention: "wait" }),
             onLoadFailure: (error) => {
               if (options.logger !== undefined) logBindReconcileFailure(options.logger, error)
             },
@@ -183,15 +185,18 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         })
       })
       .finally(() => {
-        if (sessionReconciles.get(sessionId) === controller) sessionReconciles.delete(sessionId)
+        if (sessionReconciles.get(sessionId)?.controller === controller) sessionReconciles.delete(sessionId)
       })
+    sessionReconciles.set(sessionId, { controller, done })
+    // Off the hook's promise, so the hook tracker no longer sees it; the drain's final work settle still must (#11135).
     void work.track(() => done)
   }
-  const retireSessionReconcile = (sessionId: string): void => {
-    const controller = sessionReconciles.get(sessionId)
-    if (controller === undefined) return
+  const retireSessionReconcile = (sessionId: string): Promise<void> | undefined => {
+    const flight = sessionReconciles.get(sessionId)
+    if (flight === undefined) return undefined
     sessionReconciles.delete(sessionId)
-    controller.abort(new DOMException("Memory session retired", "AbortError"))
+    flight.controller.abort(new DOMException("Memory session retired", "AbortError"))
+    return flight.done
   }
 
   const nudgeWiring = createMemoryNudgeWiring({
@@ -409,7 +414,7 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
           })
         })
       activeSession.current = sessionId
-      retireSessionReconcile(sessionId)
+      void retireSessionReconcile(sessionId)
       userActivity.reset(sessionId)
       lastEventCtx.current = eventCtx
       reflectionLive.attach(sessionId)
@@ -428,8 +433,8 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
     },
 
     onSessionShutdown(input: ShutdownDrainInput & { readonly eventCtx?: unknown }): Promise<void> {
-      // Cancel the detached recovery pass first; the drain's work settle lets an admitted transition finish.
-      retireSessionReconcile(input.sessionId)
+      // Cancel the detached recovery pass first; the drain's reconcile settle lets an admitted transition finish.
+      const reconciling = retireSessionReconcile(input.sessionId)
       if (reflectionLive.retire(input.sessionId) && input.eventCtx !== undefined) {
         lastEventCtx.current = input.eventCtx
       }
@@ -449,7 +454,14 @@ export function createMemoryWiring(options: MemoryWiringOptions): MemoryWiring {
         factsWiringFor,
       }
       return runMemorySessionShutdown(
-        { ...parts, sessions: options.sessions, launches: runtimeWiring, work, resetSession },
+        {
+          ...parts,
+          sessions: options.sessions,
+          launches: runtimeWiring,
+          work,
+          resetSession,
+          reconciling,
+        },
         input,
       )
     },
