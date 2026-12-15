@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs"
+import { existsSync, lstatSync } from "node:fs"
+import { join } from "node:path"
 
 import { deviceServiceHost } from "../device-service-core/src/release/release-assets.ts"
 import {
@@ -7,8 +8,21 @@ import {
   WINDOWS_RELAY_TASK_ENABLE_COMMAND,
   type WindowsTaskState,
 } from "../device-service-core/src/service-diagnostics.ts"
-import { deviceServiceStateDir } from "../device-service-core/src/state-dir.ts"
+import { deviceServiceStateDir, deviceServiceStateDirIn } from "../device-service-core/src/state-dir.ts"
 import { queryWindowsRelayTask } from "../device-service-core/src/windows-task-query.ts"
+
+/** Status must not open the store or depend on a running device service. */
+export function deviceServiceDatabaseBytes(env: NodeJS.ProcessEnv): number | undefined {
+  const dir = deviceServiceStateDirIn(process.platform, env)
+  if (dir === undefined) return undefined
+  try {
+    const file = lstatSync(join(dir, "service.db"), { throwIfNoEntry: false })
+    return file?.isFile() ? file.size : undefined
+  } catch (error) {
+    if (error instanceof Error && "code" in error) return undefined
+    throw error
+  }
+}
 
 export type DeviceServiceDiagnostics = {
   readonly stateDir: string
