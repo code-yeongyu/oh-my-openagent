@@ -11,7 +11,11 @@ export const RECALL_TEXT_WINDOW = 6
 
 // Memory-owned hidden channels. Their content is derived FROM memory, so feeding them back into
 // the query planner would make recall search for the hint it just injected.
-export const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([RECALL_CUSTOM_TYPE, "omo-memorian:recall", MEMORY_NOTICE_CUSTOM_TYPE])
+export const EXCLUDED_CUSTOM_TYPES: ReadonlySet<string> = new Set([
+  RECALL_CUSTOM_TYPE,
+  "omo-memorian:recall",
+  MEMORY_NOTICE_CUSTOM_TYPE,
+])
 
 /** One line of the judge's transcript window: both roles, oldest first. */
 export interface RecallTranscriptTurn {
@@ -59,7 +63,7 @@ function judgeTurn(entry: unknown): RecallTranscriptTurn | undefined {
   return { role: message.role, text }
 }
 
-export function readSession(eventCtx: unknown): RecallSession | undefined {
+export async function readSession(eventCtx: unknown): Promise<RecallSession | undefined> {
   if (!isRecord(eventCtx)) return undefined
   const manager = eventCtx.sessionManager
   if (!isRecord(manager)) return undefined
@@ -67,7 +71,7 @@ export function readSession(eventCtx: unknown): RecallSession | undefined {
   const getBranch = manager.getBranch
   if (typeof getSessionId !== "function" || typeof getBranch !== "function") return undefined
   const id = Reflect.apply(getSessionId, manager, [])
-  const entries = Reflect.apply(getBranch, manager, [])
+  const entries: unknown = await Reflect.apply(getBranch, manager, [])
   if (typeof id !== "string" || id.length === 0 || !Array.isArray(entries)) return undefined
   return { id, entries }
 }

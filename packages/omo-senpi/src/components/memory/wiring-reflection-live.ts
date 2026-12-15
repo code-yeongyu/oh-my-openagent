@@ -23,13 +23,18 @@ import {
   type ReflectionLiveSession,
 } from "./worker"
 import { describeReflectionLauncher } from "./worker/launcher-identity"
-import { readUi } from "./wiring-context"
+import { guardedStatus, readUi } from "./wiring-context"
 import type { MemoryWiringOptions, StatusUi } from "./wiring-types"
 
 export interface MemoryReflectionLiveWiring {
   currentSession(): ReflectionLiveSession | undefined
-  registerRpc(pi: SenpiExtensionAPI, resolveContext: (sessionId: string) => MemoryIdentityContext | undefined, applyFacts?: MemoryFactsApplier): void
+  registerRpc(
+    pi: SenpiExtensionAPI,
+    resolveContext: (sessionId: string) => MemoryIdentityContext | undefined,
+    applyFacts?: MemoryFactsApplier,
+  ): void
   attach(sessionId: string): void
+  retire(sessionId: string): boolean
   bind(
     pi: SenpiExtensionAPI,
     sessionId: string,
@@ -82,6 +87,8 @@ export function createMemoryReflectionLiveWiring(
   const activeRuns = createActiveReflectionRuns()
   const healthAlertOnce = createOncePerSessionGuard()
   const liveSession: { current?: ReflectionLiveSession } = {}
+  // Print mode can rebind the same id before the previous bind's shutdown arrives.
+  const outstandingBinds = new Map<string, number>()
   const rpcBridge: { current?: MemoryRpcBridge } = {}
   const statusRefreshes = new Set<Promise<unknown>>()
   const track = (refresh: Promise<unknown>): void => {
@@ -107,6 +114,9 @@ export function createMemoryReflectionLiveWiring(
     const ui = readUi(lastEventCtx.current)
     footerLive.syncActive(activeSession.current, ui)
     await footerLive.refresh(activeSession.current, ui)
+    // syncActive started the footer restore that replaces the spinner; a refresh that finds the fingerprint already
+    // recorded returns early, so the completion is delivered only once that restore has landed too.
+    await footerLive.settled()
     await rpcBridge.current?.sync()
   }
 
@@ -121,22 +131,35 @@ export function createMemoryReflectionLiveWiring(
       })
     },
     attach(sessionId): void {
+      outstandingBinds.set(sessionId, (outstandingBinds.get(sessionId) ?? 0) + 1)
       rpcBridge.current?.attach(sessionId)
+    },
+    retire(sessionId): boolean {
+      const count = outstandingBinds.get(sessionId) ?? 0
+      if (count > 1) {
+        outstandingBinds.set(sessionId, count - 1)
+        return false
+      }
+      outstandingBinds.delete(sessionId)
+      if (activeSession.current !== sessionId) return false
+      liveSession.current = undefined
+      return true
     },
     async bind(pi, sessionId, identity, eventCtx, requestPressureDream): Promise<void> {
       const ui = readUi(eventCtx)
       // The engine emits transitions only; a failure may have started before this session became active.
       await syncNotifier?.changed(identity.identityPaths.repo, ui)
       const api = createReflectionCompletionApi(pi)
-      liveSession.current = api === undefined
-        ? undefined
-        : {
-            sessionId,
-            api,
-            identityContext: identity,
-            ...(ui === undefined ? {} : { ui }),
-            ...(options.logger === undefined ? {} : { logger: options.logger }),
-          }
+      liveSession.current =
+        api === undefined
+          ? undefined
+          : {
+              sessionId,
+              api,
+              identityContext: identity,
+              ...(ui === undefined ? {} : { ui }),
+              ...(options.logger === undefined ? {} : { logger: options.logger }),
+            }
       const initialStatus = refreshInitialStatus(options, sessionId, identity, ui, requestPressureDream)
       if (initialStatus !== undefined) track(initialStatus)
       if (liveSession.current !== undefined) {
@@ -152,6 +175,7 @@ export function createMemoryReflectionLiveWiring(
               pid: process.pid,
               sessionId,
             }),
+            (options.now ?? Date.now)(),
           )
           footerLive.syncActive(sessionId, ui)
           await footerLive.refresh(sessionId, ui)
@@ -167,11 +191,14 @@ export function createMemoryReflectionLiveWiring(
       signal?.throwIfAborted()
       const ui = readUi(eventCtx)
       const identity = options.sessions.get(sessionId)?.context
-      track(footerLive.refresh(sessionId, ui === undefined ? undefined : {
-        setStatus(key, text) {
-          if (!signal?.aborted && options.sessions.get(sessionId)?.context === identity) ui.setStatus(key, text)
-        },
-      }))
+      track(
+        footerLive.refresh(
+          sessionId,
+          ui === undefined
+            ? undefined
+            : guardedStatus(ui, () => !signal?.aborted && options.sessions.get(sessionId)?.context === identity),
+        ),
+      )
       await rpcBridge.current?.sync(signal)
     },
     async syncRpc(): Promise<void> {
@@ -181,6 +208,7 @@ export function createMemoryReflectionLiveWiring(
       if (activeSession.current === sessionId) await rpcBridge.current?.syncJournal(entries)
     },
     shutdown(identity): void {
+      if (liveSession.current !== undefined) return
       if (identity !== undefined) activeRuns.clear(identity)
       footerLive.dispose()
       rpcBridge.current?.detach()
@@ -248,16 +276,15 @@ async function drainCompletions(
   settle: (identity: string, runId: string) => void,
   healthAlertOnce: (key: string) => boolean,
   currentLauncher: ReturnType<typeof describeReflectionLauncher>,
+  now: number,
 ): Promise<void> {
   const completionsDir = join(identity.identityPaths.reflection, "completions")
-  const consumed = await consumePendingReflectionCompletions(completionsDir, identity.identity, liveSession)
+  const consumed = await consumePendingReflectionCompletions(completionsDir, identity.identity, liveSession, now)
   for (const record of consumed) settle(identity.identity, record.runId)
-  const observedRunIds = consumed
-    .filter((record) => record.outcome !== "merged" && record.outcome !== "no_changes")
-    .map((record) => record.runId)
   await emitReflectionHealthAlert(completionsDir, identity.identity, liveSession, healthAlertOnce, {
-    observedRunIds,
+    observedRunIds: consumed.map((record) => record.runId),
     currentLauncher,
+    now,
   })
   await emitReflectionParkAlert(identity.identityPaths.reflection, identity.identity, liveSession, healthAlertOnce)
 }

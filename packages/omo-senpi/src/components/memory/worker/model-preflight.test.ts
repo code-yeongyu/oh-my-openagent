@@ -1,21 +1,29 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createServer } from "node:net"
 import type { Server, Socket } from "node:net"
 
-import { preflightMemoryModels, resetModelPreflightCacheForTests } from "./model-preflight"
+import { preflightMemoryModels } from "./model-preflight"
 import type { MemoryModelChain } from "./memory-model-attempts"
-import { identityMatches, killIfAlive, pidAlive, pidTerminalWithin, readPidFileWhenWritten, readPidOnce, readPidWhenWritten, waitForFileToExist } from "./process-liveness.test-support"
+import {
+  identityMatches,
+  killIfAlive,
+  pidAlive,
+  pidTerminalWithin,
+  readPidFileWhenWritten,
+  readPidOnce,
+  readPidWhenWritten,
+  waitForFileToExist,
+} from "./process-liveness.test-support"
+import { remainingTestTime, useTestTimeout } from "../../../../../../test-support/test-deadline"
 
 const roots: string[] = []
-
-const HELPER_EXIT_BOUND_MS = 5_000
+/** Fail-safe wait in finally for a leaked grandchild: fixed, because the test budget may already be spent there. */
 const HELPER_FAILSAFE_BOUND_MS = 5_000
 
 afterEach(async () => {
-  resetModelPreflightCacheForTests()
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
 
@@ -26,7 +34,10 @@ const candidates: MemoryModelChain = [
 
 function withExtensions(chain: MemoryModelChain): MemoryModelChain {
   const [first, ...rest] = chain
-  return [{ ...first, loadExtensions: true }, ...rest.map((candidate) => ({ ...candidate, loadExtensions: true as const }))]
+  return [
+    { ...first, loadExtensions: true },
+    ...rest.map((candidate) => ({ ...candidate, loadExtensions: true as const })),
+  ]
 }
 
 async function fixture(body: string): Promise<{
@@ -56,6 +67,35 @@ function closeControlChannel(control: Server, connections: Set<Socket>): void {
 }
 
 describe("preflightMemoryModels", () => {
+  test("#given a previously seen config fingerprint #when it returns after an edit #then both catalogs are probed again", async () => {
+    const item = await fixture(`
+import { appendFileSync } from "node:fs"
+appendFileSync(process.env.PROBE_LOG, process.argv.includes("--no-extensions") ? "core\\n" : "extensions\\n")
+process.stdout.write("builtin/fallback\\n")
+`)
+    const probeLog = join(item.root, "probes.log")
+    const input = {
+      candidates,
+      launch: item.launch,
+      env: { PATH: process.env.PATH, PROBE_LOG: probeLog },
+      configSources: [{ path: item.config, exists: true }],
+      now: () => 1_000,
+    }
+    for (const mtime of [100, 101, 100]) {
+      await utimes(item.config, mtime, mtime)
+      expect((await preflightMemoryModels(input)).kind).toBe("filtered")
+      expect((await preflightMemoryModels(input)).kind).toBe("filtered")
+    }
+    expect((await Bun.file(probeLog).text()).trim().split("\n")).toEqual([
+      "core",
+      "extensions",
+      "core",
+      "extensions",
+      "core",
+      "extensions",
+    ])
+  })
+
   test("#given a clean child catalog #when candidates are preflighted #then only child-visible candidates remain in order", async () => {
     // given
     const item = await fixture('process.stdout.write("builtin/fallback\\nother/model\\n")')
@@ -208,6 +248,7 @@ process.stdout.write("builtin/fallback\\n")
   })
 
   test("#given a launcher whose grandchild holds the output pipes #when the probe times out #then it degrades without waiting for the grandchild", async () => {
+    useTestTimeout(30_000)
     // given: wrapper and grandchild park on a control socket owned by THIS test process, so both
     // die when that socket closes - through teardown or through this process dying outright.
     // The grandchild keeps holding the inherited output pipes even after the launcher itself is
@@ -218,7 +259,9 @@ process.stdout.write("builtin/fallback\\n")
     const wrapperPidPath = join(item.root, "wrapper.pid")
     const grandchildPidPath = join(item.root, "grandchild.pid")
     const grandchildConnectedPath = join(item.root, "grandchild.connected")
-    await writeFile(wrapper, `
+    await writeFile(
+      wrapper,
+      `
 import { spawn } from "node:child_process"
 import { connect } from "node:net"
 import { writeFileSync } from "node:fs"
@@ -228,8 +271,12 @@ writeFileSync(process.env.GRANDCHILD_PID_PATH, String(child.pid))
 const control = connect({ host: "127.0.0.1", port: Number(process.env.CONTROL_PORT) })
 control.once("close", () => process.exit(0))
 control.once("error", () => process.exit(0))
-`, "utf8")
-    await writeFile(grandchildScript, `
+`,
+      "utf8",
+    )
+    await writeFile(
+      grandchildScript,
+      `
 import { connect } from "node:net"
 import { writeFileSync } from "node:fs"
 writeFileSync(process.env.GRANDCHILD_PID_PATH, String(process.pid))
@@ -237,7 +284,9 @@ const control = connect({ host: "127.0.0.1", port: Number(process.env.CONTROL_PO
 control.once("connect", () => writeFileSync(process.env.GRANDCHILD_CONNECTED_PATH, "connected\\n"))
 control.once("close", () => process.exit(0))
 control.once("error", () => process.exit(0))
-`, "utf8")
+`,
+      "utf8",
+    )
     const control = createServer()
     const connections = new Set<Socket>()
     control.on("connection", (socket) => connections.add(socket))
@@ -285,7 +334,7 @@ control.once("error", () => process.exit(0))
 
       // and then: the ORIGINAL wrapper is observed through its own pid file - production must
       // have killed the launcher rather than merely abandoning it.
-      const wrapperPid = await readPidFileWhenWritten(wrapperPidPath, HELPER_EXIT_BOUND_MS)
+      const wrapperPid = await readPidFileWhenWritten(wrapperPidPath, remainingTestTime())
       expect(pidAlive(wrapperPid)).toBe(false)
 
       // and then (POSIX only): the grandchild outlives the killed launcher while still holding the
@@ -295,25 +344,32 @@ control.once("error", () => process.exit(0))
       // suite tree-kills there instead of asserting survival), so the surviving-grandchild
       // premise cannot be staged on that platform at all.
       if (process.platform !== "win32") {
-        const grandchildIdentity = await readPidWhenWritten(grandchildPidPath, HELPER_EXIT_BOUND_MS, "grandchild.mjs")
+        const grandchildIdentity = await readPidWhenWritten(grandchildPidPath, remainingTestTime(), "grandchild.mjs")
         grandchildIdentityForCleanup = grandchildIdentity
         expect(identityMatches(grandchildIdentity) && pidAlive(grandchildIdentity.pid)).toBe(true)
         // The grandchild writes its pid file BEFORE connect(); awaiting its explicit connected
         // marker guarantees the control snapshot below contains its socket on every runner.
-        expect(await waitForFileToExist(grandchildConnectedPath, HELPER_EXIT_BOUND_MS)).toBe(true)
-        const helperClosures = [...connections].map((socket) => new Promise<void>((resolve) => {
-          if (socket.destroyed) return resolve()
-          socket.once("close", () => resolve())
-        }))
+        expect({
+          "grandchild connected marker written": await waitForFileToExist(grandchildConnectedPath, remainingTestTime()),
+        }).toEqual({ "grandchild connected marker written": true })
+        const helperClosures = [...connections].map(
+          (socket) =>
+            new Promise<void>((resolve) => {
+              if (socket.destroyed) return resolve()
+              socket.once("close", () => resolve())
+            }),
+        )
         closeControlChannel(control, connections)
         await Promise.all(helperClosures)
-        expect(await pidTerminalWithin(grandchildIdentity, HELPER_EXIT_BOUND_MS)).toBe(true)
+        expect({ "grandchild exited": await pidTerminalWithin(grandchildIdentity, remainingTestTime()) }).toEqual({
+          "grandchild exited": true,
+        })
       }
     } finally {
       // Fail-safe: even when an assertion above failed - or when the win32 branch never captured an
       // identity at all - nothing this test spawned may survive it.
       closeControlChannel(control, connections)
-      const leaked = grandchildIdentityForCleanup ?? await readPidOnce(grandchildPidPath, "grandchild.mjs")
+      const leaked = grandchildIdentityForCleanup ?? (await readPidOnce(grandchildPidPath, "grandchild.mjs"))
       if (leaked !== null) {
         killIfAlive(leaked)
         await pidTerminalWithin(leaked, HELPER_FAILSAFE_BOUND_MS)
@@ -415,5 +471,4 @@ control.once("error", () => process.exit(0))
     // then
     expect(result).toEqual({ kind: "filtered", candidates: headerless, rejected: [] })
   })
-
 })

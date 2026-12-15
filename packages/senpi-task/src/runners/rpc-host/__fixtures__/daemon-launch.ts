@@ -4,9 +4,10 @@ import type { DaemonLaunchSpec } from "../launch-spec"
 /**
  * The ONE expectation fixture for `daemonLaunchOptions`.
  *
- * `omo daemon run` (packages/omo-native) and a child-triggered `ensureTaskDaemon` must produce a
- * byte-identical daemon launch, so both test suites import THIS module instead of writing their own
- * expected argv. A change here is a change to the daemon's launch contract and fails both suites.
+ * `omo daemon run` (packages/omo-native) and a child-triggered `ensureTaskDaemon` must produce the
+ * same daemon launch from the shipped spec, so both test suites import THIS module instead of writing
+ * their own expected argv. A change here is a change to the daemon's launch contract and fails both
+ * suites. The one difference is `taskHostArgs`: a task host runs without extension discovery (#8975).
  *
  * The spec below mirrors `packages/omo-senpi/plugin/daemon-launch-spec.json`; the launch-spec suite
  * proves the shipped file parses, this fixture proves what the shipped shape turns into.
@@ -41,6 +42,8 @@ export const DAEMON_LAUNCH_PARENT_ENV_FIXTURE: Readonly<Record<string, string | 
   SENPI_TASK_TEAM_CONFIG: "{}",
   OMO_WORKPOOL_STATE_DIR: "/tmp/workpool",
   OMO_WORKPOOL_TASK_ID: "t-2",
+  // A session of a pinned operator host (`omo daemon run --pinned`) carries this; a task host must not.
+  SENPI_RPC_HOST_COLD_START: "persistent",
   SENPI_RPC_SESSION_IDLE_EVICTION_MS: "60000",
 }
 
@@ -64,6 +67,7 @@ export const DAEMON_LAUNCH_FIXTURE = {
       OMO_SENPI_TASK_DEPTH: null,
       OMO_SENPI_TASK_ROOT_SESSION_ID: null,
       SENPI_CODING_AGENT_SESSION_DIR: null,
+      SENPI_RPC_HOST_COLD_START: null,
       SENPI_TASK_MEMBER: null,
       SENPI_TASK_MEMBER_TASK_ID: null,
       SENPI_TASK_TEAM_CONFIG: null,
@@ -74,4 +78,13 @@ export const DAEMON_LAUNCH_FIXTURE = {
     policy: { coldStart: "transient", idleExitMs: 900_000 },
     upgrade: "if-engine-differs",
   },
+  taskHostArgs: [
+    "--session-runtime",
+    "in-process",
+    "--extension",
+    SPEC_DIR,
+    "--extension",
+    join(SPEC_DIR, "extensions", "omo-member.js"),
+    "--no-extensions",
+  ],
 } as const

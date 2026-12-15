@@ -1,7 +1,13 @@
 import { join, resolve } from "node:path"
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
-import { installCachedPlugin, linkCachedPluginBins, linkRootRuntimeBin, pruneMarketplaceCache, pruneMarketplacePluginCaches } from "./codex-cache"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import {
+  installCachedPlugin,
+  linkCachedPluginBins,
+  linkRootRuntimeBin,
+  pruneMarketplaceCache,
+  pruneMarketplacePluginCaches,
+} from "./codex-cache"
 import { writeCachedMarketplaceManifest } from "./codex-cached-marketplace-manifest"
 import { shouldBuildSourcePackages } from "./codex-package-layout"
 import { updateCodexConfig } from "./codex-config-toml"
@@ -10,13 +16,19 @@ import { prepareGitBashForInstall, resolveGitBashForCurrentProcess } from "./git
 import { linkInstalledPluginAgents } from "./install-codex-agents"
 import { readMarketplace, readPluginManifest, resolvePluginSource, validatePathSegment } from "./codex-marketplace"
 import type { MarketplaceSnapshotPluginSource } from "./codex-marketplace-snapshot"
-import { readDistributionManifest, resolveLazyCodexPluginVersion, stampLazyCodexPluginVersion, writeLazyCodexInstallSnapshot } from "./lazycodex-version-stamp"
+import {
+  readDistributionManifest,
+  resolveLazyCodexPluginVersion,
+  stampLazyCodexPluginVersion,
+  writeLazyCodexInstallSnapshot,
+} from "./lazycodex-version-stamp"
 import { defaultRunCommand } from "./codex-process"
 import { repairProjectLocalCodexArtifactsBestEffort } from "./codex-project-local-cleanup-best-effort"
 import { reapLspDaemons } from "./lsp-daemon-reaper"
 import { resolveCodexInstallerBinDir } from "./codex-installer-bin-dir"
 import { writeInstalledCodexBinDir } from "./codex-installed-bin-dir"
 import { removeGitBashHooksOffWindows } from "./codex-git-bash-hooks"
+import { pinWindowsPowerShellInHooks } from "./codex-windows-powershell"
 import { installAstGrepForCodex } from "./install-ast-grep-sg"
 import { trackCodexInstallTelemetry } from "./codex-install-telemetry"
 import type { CodexInstallOptions, CodexInstallResult, CodexMarketplaceSource, InstalledPlugin } from "./types"
@@ -27,7 +39,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
   const repoRoot = resolve(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }))
-  const codexHome = resolve(options.codexHome ?? env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(options.codexHome ?? env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const projectDirectory = resolve(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd())
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env })
   const runCommand = options.runCommand ?? defaultRunCommand
@@ -38,9 +50,10 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
   const gitBashResolution = await prepareGitBashForInstall({
     platform,
     env,
-    resolveGitBash: platform === "win32"
-      ? (options.gitBashResolver ?? (() => resolveGitBashForCurrentProcess({ platform, env })))
-      : undefined,
+    resolveGitBash:
+      platform === "win32"
+        ? (options.gitBashResolver ?? (() => resolveGitBashForCurrentProcess({ platform, env })))
+        : undefined,
   })
   if (!gitBashResolution.found) {
     throw new Error(gitBashResolution.installHint)
@@ -50,7 +63,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
   const marketplace = await readMarketplace(repoRoot, {
     marketplacePath: join(codexPackageRoot, "marketplace.json"),
   })
-  const distributionManifest = await readDistributionManifest(repoRoot)
+  const distributionManifest = await readDistributionManifest(repoRoot, env)
 
   const installed: InstalledPlugin[] = []
   const pluginSources: MarketplaceSnapshotPluginSource[] = []
@@ -90,6 +103,12 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
       // location from the environment later; record it while it is known.
       await writeInstalledCodexBinDir({ pluginRoot: plugin.path, binDir })
       await removeGitBashHooksOffWindows({ platform, pluginRoot: plugin.path })
+      await pinWindowsPowerShellInHooks({
+        env,
+        platform,
+        pluginRoot: plugin.path,
+        ...(options.windowsPathFacts === undefined ? {} : { facts: options.windowsPathFacts }),
+      })
     }
 
     const links = await linkCachedPluginBins({ binDir, pluginRoot: plugin.path, platform })
@@ -198,7 +217,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     log(`Found project-local legacy artifact ${artifact.path}; left in place`)
   }
 
-  await trackCodexInstallTelemetry()
+  await trackCodexInstallTelemetry(env)
 
   return {
     marketplaceName: marketplace.name,
@@ -216,17 +235,22 @@ function legacyCacheMarketplaces(marketplaceName: string): readonly string[] {
   return marketplaceName === "sisyphuslabs" ? SISYPHUS_LEGACY_CACHE_MARKETPLACES : []
 }
 
+// oh-my-openagent carried the plugin tree before it became a thin wrapper over oh-my-opencode, which carries it now.
+const CODEX_PLUGIN_CARRIER_PACKAGES = ["oh-my-openagent", "oh-my-opencode"] as const
+
 export function findRepoRootFromImporter(importerDir: string): string {
   let current = importerDir
   for (let depth = 0; depth <= 7; depth += 1) {
     if (isRepoRootWithCodexPlugin(current)) return current
-    for (const wrapperPackageRoot of [join(current, "node_modules", "oh-my-openagent"), join(current, "oh-my-openagent")]) {
-      if (isRepoRootWithCodexPlugin(wrapperPackageRoot)) return wrapperPackageRoot
+    for (const packageName of CODEX_PLUGIN_CARRIER_PACKAGES) {
+      for (const packageRoot of [join(current, "node_modules", packageName), join(current, packageName)]) {
+        if (isRepoRootWithCodexPlugin(packageRoot)) return packageRoot
+      }
     }
     current = resolve(current, "..")
   }
   throw new Error(
-    "Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or sibling oh-my-openagent package within 7 parent levels",
+    "Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or a sibling oh-my-openagent or oh-my-opencode package within 7 parent levels",
   )
 }
 

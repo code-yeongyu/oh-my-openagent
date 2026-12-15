@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { realpathSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -7,21 +7,12 @@ import { PROJECTION_PIN_ENTRY_TYPE } from "./projection-pin"
 import { rmEfaultTolerant } from "./teardown.test-support"
 
 import { buildIdentityPaths, GitMemoryRepo, resolveMemoryIdentity } from "@oh-my-opencode/memory-core"
-import type { MemoryIdentityRuntime } from "./identity-runtime"
+import type { MemoryIdentityRuntime, MemoryIdentityRuntimeDeps } from "./identity-runtime"
 
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { createMemoryComponent, ensureIdentityRuntimeDirs } from "./index"
-import {
-  MemoryFakeExtensionAPI,
-  componentContext,
-  loadedMemoryConfig,
-  memorySettings,
-} from "./memory.test-support"
-import {
-  MEMORY_STATUS_KEY,
-  type MemoryStatusResult,
-  type RefreshMemoryStatusInput,
-} from "./status"
+import { MemoryFakeExtensionAPI, componentContext, loadedMemoryConfig, memorySettings } from "./memory.test-support"
+import { MEMORY_STATUS_KEY, type MemoryStatusResult, type RefreshMemoryStatusInput } from "./status"
 import { withinMs } from "./kibitzer/sidecar.test-support"
 import { MEMORY_NOTICE_CUSTOM_TYPE, MEMORY_PRESSURE_METADATA_TOKEN } from "./prompt"
 import { RECALL_CUSTOM_TYPE } from "./recall-wiring"
@@ -29,6 +20,8 @@ import { SESSION_SHUTDOWN_DRAIN_BUDGET_MS } from "./shutdown-drain"
 import { createMemoryWiring } from "./wiring"
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import type { SenpiModelPort } from "@oh-my-opencode/senpi-task"
+import { remainingTestTime, useTestTimeout } from "../../../../../test-support/test-deadline"
+import * as durability from "../../../../memory-core/src/journal/fsync"
 const roots: string[] = []
 
 // afterBind starts background git pipelines it never exposes a drain handle for
@@ -77,7 +70,10 @@ describe("memory pressure compile wiring", () => {
     })
     const pi = new MemoryFakeExtensionAPI()
     createMemoryWiring({
-      sessions: new Map([["session-pressure", { context }], ["session-pressure-next", { context }]]),
+      sessions: new Map([
+        ["session-pressure", { context }],
+        ["session-pressure-next", { context }],
+      ]),
       loadConfig: () => loadedMemoryConfig(memorySettings({ compile_warn_tokens: 100 })),
       cwd: () => root,
       env: {},
@@ -147,13 +143,19 @@ describe("memory recall wiring", () => {
       "before_agent_start",
       { type: "before_agent_start", prompt: "continue", systemPrompt: "BASE" },
       sessionContext("session-recall", undefined, [
-        { type: "message", id: "m1", message: { role: "user", content: [{ type: "text", text: "how do we handle kubernetes rollouts" }] } },
+        {
+          type: "message",
+          id: "m1",
+          message: { role: "user", content: [{ type: "text", text: "how do we handle kubernetes rollouts" }] },
+        },
       ]),
     )
 
     // then
-    const messages = results
-      .filter((result): result is { message?: { customType?: string; display?: boolean }; systemPrompt?: string } => result !== undefined)
+    const messages = results.filter(
+      (result): result is { message?: { customType?: string; display?: boolean }; systemPrompt?: string } =>
+        result !== undefined,
+    )
     const recall = messages.find((result) => result.message?.customType === RECALL_CUSTOM_TYPE)
     const notice = messages.find((result) => result.message?.customType === MEMORY_NOTICE_CUSTOM_TYPE)
     const projection = messages.find((result) => result.systemPrompt !== undefined)
@@ -162,7 +164,11 @@ describe("memory recall wiring", () => {
     expect(notice).toBeUndefined()
     // The kibitzer prompt trigger may append its gate observability entry and the projection records its
     // session pin; nothing else may land.
-    expect(pi.entries.filter((entry) => entry.customType !== "omo-kibitzer:gate" && entry.customType !== PROJECTION_PIN_ENTRY_TYPE)).toEqual([])
+    expect(
+      pi.entries.filter(
+        (entry) => entry.customType !== "omo-kibitzer:gate" && entry.customType !== PROJECTION_PIN_ENTRY_TYPE,
+      ),
+    ).toEqual([])
     expect(projection?.systemPrompt).toContain("persona")
   }, 30_000)
 })
@@ -227,20 +233,13 @@ describe("memory footer wiring", () => {
     const pi = new MemoryFakeExtensionAPI()
     const statusCalls: Array<{ key: string; text: string | undefined }> = []
     const wiring = createMemoryWiring({
-      sessions: new Map([[
-        fixture.sessionId,
-        { context: fixture.context, memoryStatusAttempted: false },
-      ]]),
+      sessions: new Map([[fixture.sessionId, { context: fixture.context, memoryStatusAttempted: false }]]),
       loadConfig: () => loadedMemoryConfig(memorySettings()),
       cwd: () => fixture.cwd,
       env: fixture.env,
       refreshStatus: fakeRefreshMemoryStatus,
     })
-    const eventCtx = sessionContext(
-      fixture.sessionId,
-      statusCalls,
-      [{ type: "custom" }],
-    )
+    const eventCtx = sessionContext(fixture.sessionId, statusCalls, [{ type: "custom" }])
 
     wiring.clearStatus(eventCtx)
     const bindCompletion = wiring.afterBind(pi, fixture.sessionId, fixture.context, eventCtx)
@@ -299,9 +298,7 @@ async function createFixture(): Promise<{
   return { cwd, env, context, identity: identity.id, sessionId }
 }
 
-async function fakeRefreshMemoryStatus(
-  input: RefreshMemoryStatusInput,
-): Promise<MemoryStatusResult> {
+async function fakeRefreshMemoryStatus(input: RefreshMemoryStatusInput): Promise<MemoryStatusResult> {
   if (input.showFooter === false) {
     return { notified: false, footerShown: false }
   }
@@ -323,11 +320,12 @@ function sessionContext(
   sessionId: string,
   statusCalls?: Array<{ key: string; text: string | undefined }>,
   entries: readonly unknown[] = [],
-): unknown {
+) {
   return {
     sessionManager: {
-      getBranch: () => entries,
-      getEntries: () => entries,
+      getBranch: async () => entries,
+      getEntryCount: () => entries.length,
+      getEntries: async () => entries,
       getSessionId: () => sessionId,
     },
     ui: {
@@ -343,10 +341,7 @@ function sessionContext(
   }
 }
 
-function expectRelativeStatus(
-  call: { key: string; text: string | undefined } | undefined,
-  identity: string,
-): void {
+function expectRelativeStatus(call: { key: string; text: string | undefined } | undefined, identity: string): void {
   expect(call?.key).toBe("memory")
   expect(call?.text).toMatch(new RegExp(`^mem:${identity} (?:just now|[1-9]\\d*[mhd] ago)$`))
 }
@@ -377,76 +372,175 @@ async function reflectionFixture(settings: ReturnType<typeof memorySettings> | u
   const pi = new MemoryFakeExtensionAPI()
   createMemoryWiring({
     sessions,
-    loadConfig: () => settings === undefined
-      ? { config: {}, diagnostics: [], layers: [], sources: [] }
-      : loadedMemoryConfig(settings),
+    loadConfig: () =>
+      settings === undefined ? { config: {}, diagnostics: [], layers: [], sources: [] } : loadedMemoryConfig(settings),
     cwd: () => root,
     env: {},
     createRuntime: () => runtime,
   }).registerStatic(pi, componentContext())
-  await pi.dispatch("input", { type: "input", source: "rpc", inputId: "first-real-input", text: "Work on this." }, eventCtx)
-  await pi.dispatch("input_disposition", { type: "input_disposition", inputId: "first-real-input", disposition: "started" }, eventCtx)
+  await pi.dispatch(
+    "input",
+    { type: "input", source: "rpc", inputId: "first-real-input", text: "Work on this." },
+    eventCtx,
+  )
+  await pi.dispatch(
+    "input_disposition",
+    { type: "input_disposition", inputId: "first-real-input", disposition: "started" },
+    eventCtx,
+  )
   return { pi, evaluations }
 }
 
 const eventCtx = {
   sessionManager: {
     getSessionId: () => "session-1",
-    getEntries: () => [],
+    getEntryCount: () => [].length,
+    getEntries: async () => [],
   },
 }
 
-for (const assertion of ["bounded", "attributed"] as const) {
-  test(`#given a never-resolving reflection reconcile #when the composed memory subscriber settles #then it is ${assertion}`, async () => {
-    // given: the real memory wiring reaches its injected runtime, not a substitute settle handler.
-    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-settle-")))
-    roots.push(root)
-    const identity = createMemoryIdentityContext({
-      identity: "settle-agent",
-      identityPaths: buildIdentityPaths(root, "settle-agent"),
-      binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
-    })
-    const entered = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<void>()
-    const runtime = { reconcile: () => { entered.resolve(); return release.promise } } as unknown as MemoryIdentityRuntime
-    const pi = new MemoryFakeExtensionAPI()
-    const context = componentContext()
-    await composeOmoSenpiExtension([{
-      name: "memory",
-      register(api, ctx) {
-        createMemoryWiring({
-          sessions: new Map([["session-1", { context: identity }]]),
-          loadConfig: () => loadedMemoryConfig(memorySettings()),
-          cwd: () => root,
-          env: {},
-          logger: ctx.logger,
-          createRuntime: () => runtime,
-        }).registerStatic(api, ctx)
+test("#given a never-resolving reflection reconcile #when two turns settle #then neither waits on it, cancels it or starts another pass, and none starts after it finishes (#12355)", async () => {
+  useTestTimeout(15_000)
+  // given: the real memory wiring reaches its injected runtime, not a substitute settle handler.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-settle-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "settle-agent",
+    identityPaths: buildIdentityPaths(root, "settle-agent"),
+    binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
+  })
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const passSignals: Array<AbortSignal | undefined> = []
+  const passOptions: unknown[] = []
+  const runtime = {
+    // Ignores its abort: only the settle path itself may decide whether the turn end waits.
+    reconcile: (signal?: AbortSignal, options?: unknown) => {
+      passSignals.push(signal)
+      passOptions.push(options)
+      entered.resolve(undefined)
+      return release.promise
+    },
+  } as unknown as MemoryIdentityRuntime
+  const pi = new MemoryFakeExtensionAPI()
+  const context = componentContext()
+  await composeOmoSenpiExtension(
+    [
+      {
+        name: "memory",
+        register(api, ctx) {
+          createMemoryWiring({
+            sessions: new Map([["session-1", { context: identity }]]),
+            loadConfig: () => loadedMemoryConfig(memorySettings()),
+            cwd: () => root,
+            env: {},
+            logger: ctx.logger,
+            createRuntime: () => runtime,
+          }).registerStatic(api, ctx)
+        },
       },
-    }], { logger: context.logger })(pi)
-    await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
-    await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
-    const settled = pi.dispatch("agent_settled", {}, eventCtx)
-    try {
-      await withinMs(entered.promise, "memory reconciliation entered", 5_000)
-      // when: this watchdog bounds the assertion, never supplies the completion under test.
-      const completed = await withinMs(settled, "bounded memory settle", 4_000).then(() => true, () => false)
-      // then
-      if (assertion === "bounded") expect(completed).toBe(true)
-      else expect(context.logs).toContainEqual(expect.objectContaining({
-        message: "extension_handler_stalled",
-        details: expect.objectContaining({
-          component: "memory", hook: "onSettled.reflection.reconcile",
-          handlerEvent: "agent_settled", stage: "timeout", sessionId: "session-1",
-        }),
-      }))
-    } finally {
-      release.resolve()
-      await settled
-      await pi.dispatch("session_shutdown", {})
-    }
-  }, 15_000)
-}
+    ],
+    { logger: context.logger },
+  )(pi)
+  await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
+  await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
+  let settled: Promise<unknown> = pi.dispatch("agent_settled", {}, eventCtx)
+  try {
+    // when: the watchdogs bound the assertions, never supply the completion under test.
+    await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
+    await withinMs(settled, "first memory settle", remainingTestTime())
+    await pi.dispatch("input", { source: "rpc", inputId: "accepted-2", text: "More." }, eventCtx)
+    await pi.dispatch("input_disposition", { inputId: "accepted-2", disposition: "started" }, eventCtx)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "second memory settle", remainingTestTime())
+
+    // then: no turn end stalled on the pass, the pass outlived both settles, and it was started once.
+    expect(context.logs).not.toContainEqual(expect.objectContaining({ message: "extension_handler_stalled" }))
+    expect(passSignals).toHaveLength(1)
+    expect(passSignals[0]?.aborted).toBe(false)
+    // The session pass is the incremental one: a turn with no run directory or reservation change returns at once.
+    expect(passOptions).toEqual([expect.objectContaining({ skipUnchanged: true })])
+
+    // when: the pass finishes, a later turn finds the session reconciled
+    release.resolve(undefined)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "third memory settle", remainingTestTime())
+
+    // then
+    expect(passSignals).toHaveLength(1)
+  } finally {
+    release.resolve(undefined)
+    await settled
+    await pi.dispatch("session_shutdown", {})
+  }
+}, 15_000)
+
+test("#given the session's reflection reconcile never settles #when the session shuts down #then the drain waits on that retired pass in its own reconcile-settle step (#12355)", async () => {
+  // given: a pass started by the turn end that never finishes, so the drain's budget names the step that waits on it.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-shutdown-reconcile-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "shutdown-agent",
+    identityPaths: buildIdentityPaths(root, "shutdown-agent"),
+    binding: { identity: "shutdown-agent", repoPathHash: "hash", boundAt: 1 },
+  })
+  const entered = Promise.withResolvers<undefined>()
+  const passSignals: AbortSignal[] = []
+  const runtime = {
+    reconcile: (signal: AbortSignal) => {
+      passSignals.push(signal)
+      entered.resolve(undefined)
+      return new Promise<void>(() => undefined)
+    },
+  } as unknown as MemoryIdentityRuntime
+  const pi = new MemoryFakeExtensionAPI()
+  const context = componentContext()
+  let wiring: ReturnType<typeof createMemoryWiring> | undefined
+  await composeOmoSenpiExtension(
+    [
+      {
+        name: "memory",
+        register(api, ctx) {
+          wiring = createMemoryWiring({
+            sessions: new Map([["session-1", { context: identity }]]),
+            loadConfig: () => loadedMemoryConfig(memorySettings()),
+            cwd: () => root,
+            env: {},
+            logger: ctx.logger,
+            createRuntime: () => runtime,
+          })
+          wiring.registerStatic(api, ctx)
+        },
+      },
+    ],
+    { logger: context.logger },
+  )(pi)
+  await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
+  await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
+  await withinMs(pi.dispatch("agent_settled", {}, eventCtx), "memory settle", remainingTestTime())
+  await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
+
+  // when: the component's session_shutdown handler calls this with the drain's own deadline.
+  await withinMs(
+    wiring?.onSessionShutdown({
+      eventCtx,
+      reason: "quit",
+      sessionId: "session-1",
+      deadlineAt: Date.now() + SESSION_SHUTDOWN_DRAIN_BUDGET_MS,
+    }) ?? Promise.reject(new Error("the memory wiring was never registered")),
+    "memory shutdown",
+    remainingTestTime(),
+  )
+
+  // then: shutdown cancelled the pass and spent the drain budget waiting on it in reconcile-settle, before any later
+  // step; a drain that no longer awaits the retired pass would only reach it in memory-work-settle.
+  expect(passSignals).toHaveLength(1)
+  expect(passSignals[0]?.aborted).toBe(true)
+  const budgetSteps = context.logs
+    .filter((log) => log.message === "memory shutdown drain hit its budget")
+    .map((log) => (log.details as { step?: string } | undefined)?.step)
+  expect(budgetSteps[0]).toBe("reconcile-settle")
+})
 
 describe("memory wiring reflection completion delivery", () => {
   describe("#given a pending completion and a bound session with a real UI callback", () => {
@@ -462,20 +556,23 @@ describe("memory wiring reflection completion delivery", () => {
         })
         const completionsDir = join(identity.identityPaths.reflection, "completions")
         await mkdir(completionsDir, { recursive: true })
-        await writeFile(join(completionsDir, "run-notify.json"), `${JSON.stringify({
-          schemaVersion: 1,
-          runId: "run-notify",
-          identity: "agent-notify",
-          category: "quick",
-          conversationIds: ["past-session"],
-          trigger: "manual",
-          outcome: "failed",
-          reason: "child_exit",
-          detail: "fixture failure",
-          startedAt: "2026-08-12T00:00:00.000Z",
-          finishedAt: new Date().toISOString(),
-          delivery: { status: "pending" },
-        })}\n`)
+        await writeFile(
+          join(completionsDir, "run-notify.json"),
+          `${JSON.stringify({
+            schemaVersion: 1,
+            runId: "run-notify",
+            identity: "agent-notify",
+            category: "quick",
+            conversationIds: ["past-session"],
+            trigger: "manual",
+            outcome: "failed",
+            reason: "child_exit",
+            detail: "fixture failure",
+            startedAt: "2026-08-12T00:00:00.000Z",
+            finishedAt: new Date().toISOString(),
+            delivery: { status: "pending" },
+          })}\n`,
+        )
         const sessionId = "current-session"
         const notifications: Array<{ message: string; level: string }> = []
         const runtime = {
@@ -492,7 +589,8 @@ describe("memory wiring reflection completion delivery", () => {
         const bindContext = {
           sessionManager: {
             getSessionId: () => sessionId,
-            getEntries: () => [],
+            getEntryCount: () => [].length,
+            getEntries: async () => [],
           },
           ui: {
             setStatus: () => {},
@@ -562,7 +660,7 @@ async function liveFooterHarness(): Promise<{
       handles.set(handle, callback)
       return handle
     },
-    clear(handle: number | ReturnType<typeof setInterval>) {
+    clear(handle: number | ReturnType<typeof setTimeout>) {
       handles.delete(handle as number)
     },
   }
@@ -600,19 +698,129 @@ async function liveFooterHarness(): Promise<{
     liveTimers: () => handles.size,
     advanceFrames(ticks) {
       for (let tick = 0; tick < ticks; tick += 1) {
-        for (const callback of [...handles.values()]) callback()
+        for (const [handle, callback] of [...handles]) {
+          if (handles.delete(handle)) callback()
+        }
       }
     },
     async startReflection() {
-      await pi.dispatch("input", { type: "input", source: "rpc", inputId: "first-real-input", text: "Work on this." }, eventCtx)
-      await pi.dispatch("input_disposition", { type: "input_disposition", inputId: "first-real-input", disposition: "started" }, eventCtx)
+      await pi.dispatch(
+        "input",
+        { type: "input", source: "rpc", inputId: "first-real-input", text: "Work on this." },
+        eventCtx,
+      )
+      await pi.dispatch(
+        "input_disposition",
+        { type: "input_disposition", inputId: "first-real-input", disposition: "started" },
+        eventCtx,
+      )
       await pi.dispatch("agent_end", { aborted: false, willRetry: false }, eventCtx)
       await pi.dispatch("agent_settled", {}, eventCtx)
     },
   }
 }
 
+describe("print-mode shutdown context (#7114)", () => {
+  test.each(["none", "same id", "different id"])("replacement bind: %s", async (replacement) => {
+    const root = await mkdtemp(join(tmpdir(), "omo-7114-"))
+    roots.push(root)
+    const identity = createMemoryIdentityContext({
+      identity: "agent",
+      identityPaths: buildIdentityPaths(root, "agent"),
+      binding: { identity: "agent", repoPathHash: "hash", boundAt: 1 },
+    })
+    const id = "retiring"
+    const next = replacement === "different id" ? "next" : id
+    let deps: MemoryIdentityRuntimeDeps | undefined
+    const wiring = createMemoryWiring({
+      sessions: new Map([
+        [id, { context: identity }],
+        [next, { context: identity }],
+      ]),
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      env: {},
+      createRuntime: (_, runtimeDeps) => {
+        deps = runtimeDeps
+        return {
+          store: { evaluate: async () => undefined },
+          reconcile: async () => {},
+          settled: async () => {},
+        } as unknown as MemoryIdentityRuntime
+      },
+    })
+    const successor = new MemoryFakeExtensionAPI()
+    const registry = { find: () => undefined, getProviderAuth: () => undefined }
+    const nextRegistry = { ...registry }
+    const bound = new MemoryFakeExtensionAPI()
+    const ctx = sessionContext(id)
+    wiring.registerStatic(bound, componentContext())
+    await wiring.afterBind(bound, id, identity, ctx)
+    await bound.dispatch("input", { source: "rpc", inputId: "turn", text: "Continue." }, ctx)
+    await bound.dispatch("input_disposition", { inputId: "turn", disposition: "started" }, ctx)
+    await bound.dispatch("agent_settled", {}, ctx)
+    expect(deps).toBeDefined()
+    if (replacement !== "none") {
+      await wiring.afterBind(successor, next, identity, { ...sessionContext(next), modelRegistry: nextRegistry })
+    }
+    let observed: unknown
+    let live: boolean | undefined
+    wiring.registerShutdownEvaluator(() => {
+      observed = deps?.resolveModelRegistry()
+      const session = deps?.liveSession?.()
+      live = session !== undefined
+      session?.api.appendEntry("successor-probe", {})
+    })
+    const input = {
+      reason: "quit" as const,
+      sessionId: id,
+      deadlineAt: Date.now() + 30_000,
+      eventCtx: { ...sessionContext(id), modelRegistry: registry },
+    }
+    await wiring.onSessionShutdown(input)
+    expect(observed).toBe(replacement === "none" ? registry : nextRegistry)
+    expect(live).toBe(replacement !== "none")
+    if (replacement !== "none") expect(successor.entries).toContainEqual({ customType: "successor-probe", data: {} })
+  })
+})
+
 describe("facts shutdown wiring", () => {
+  for (const oneShot of [true, false]) {
+    test(`#given oneShot=${oneShot} #when a user turn settles #then the facts extractor launches ${oneShot ? "zero times" : "once"}`, async () => {
+      const fixture = await createFixture()
+      const context = createMemoryIdentityContext({ ...fixture.context, oneShot })
+      let launches = 0
+      const pi = new MemoryFakeExtensionAPI()
+      const wiring = createMemoryWiring({
+        sessions: new Map([[fixture.sessionId, { context }]]),
+        loadConfig: () => loadedMemoryConfig(memorySettings({ facts: { enabled: true, debounce_settles: 1 } })),
+        cwd: () => fixture.cwd,
+        env: fixture.env,
+        createFactsExtractor: () => ({
+          launchPending: async () => {
+            launches++
+          },
+          reconcilePending: async () => {},
+        }),
+      })
+      wiring.registerStatic(pi, componentContext())
+      const entry = { type: "message", message: { role: "user", content: "Remember this turn." } }
+      const eventCtx = sessionContext(fixture.sessionId, undefined, [entry])
+      await pi.dispatch(
+        "input",
+        { type: "input", source: "rpc", inputId: "turn", text: "Remember this turn." },
+        eventCtx,
+      )
+      await pi.dispatch(
+        "input_disposition",
+        { type: "input_disposition", inputId: "turn", disposition: "started" },
+        eventCtx,
+      )
+      await pi.dispatch("agent_settled", {}, eventCtx)
+      expect(launches).toBe(oneShot ? 0 : 1)
+    })
+  }
+
   const FIXED_NOW = 10_000
   const fixedClock = () => FIXED_NOW
 
@@ -631,14 +839,18 @@ describe("facts shutdown wiring", () => {
       loadConfig: () => loadedMemoryConfig(memorySettings()),
       cwd: () => root,
       env: {},
-      createRuntime: () => ({ reconcile: async () => {} } as unknown as MemoryIdentityRuntime),
+      createRuntime: () => ({ reconcile: async () => {} }) as unknown as MemoryIdentityRuntime,
       createFactsExtractor: () => ({
         launchPending: async () => undefined,
         reconcilePending: async () => undefined,
-        cancelActive: async () => { sequence.push("cancel") },
+        cancelActive: async () => {
+          sequence.push("cancel")
+        },
       }),
     })
-    wiring.registerShutdownEvaluator(async () => { sequence.push("drain") })
+    wiring.registerShutdownEvaluator(async () => {
+      sequence.push("drain")
+    })
     return { wiring, sessionId, sequence }
   }
 
@@ -680,7 +892,8 @@ describe("session shutdown pre-drain bounds", () => {
   const mockModel: SenpiModelPort = { provider: "omo-mock", id: "mock-1" }
   const mockRegistry = {
     getAvailable: () => [mockModel],
-    find: (provider: string, modelId: string) => (provider === mockModel.provider && modelId === mockModel.id ? mockModel : undefined),
+    find: (provider: string, modelId: string) =>
+      provider === mockModel.provider && modelId === mockModel.id ? mockModel : undefined,
     getProviderAuth: () => undefined,
   }
 
@@ -717,15 +930,20 @@ describe("session shutdown pre-drain bounds", () => {
     const memory = memorySettings()
     const wiring = createMemoryWiring({
       sessions: new Map([[sessionId, { context }]]),
-      loadConfig: () => ({ ...loadedMemoryConfig(memory), config: { memory, categories: { quick: { model: "omo-mock/mock-1" } } } }),
+      loadConfig: () => ({
+        ...loadedMemoryConfig(memory),
+        config: { memory, categories: { quick: { model: "omo-mock/mock-1" } } },
+      }),
       cwd: () => root,
       env: {},
       logger: {
         info: () => {},
-        warn: (message, details) => { warnings.push({ message, details }) },
+        warn: (message, details) => {
+          warnings.push({ message, details })
+        },
         error: () => {},
       },
-      createRuntime: () => ({ reconcile: async () => {} } as unknown as MemoryIdentityRuntime),
+      createRuntime: () => ({ reconcile: async () => {} }) as unknown as MemoryIdentityRuntime,
       ...overrides,
     })
     const pi = new MemoryFakeExtensionAPI()
@@ -737,7 +955,12 @@ describe("session shutdown pre-drain bounds", () => {
       sessionId,
       pi,
       eventCtx: {
-        sessionManager: { getSessionId: () => sessionId, getEntries: () => branch, getBranch: () => branch },
+        sessionManager: {
+          getSessionId: () => sessionId,
+          getEntryCount: () => branch.length,
+          getEntries: async () => branch,
+          getBranch: async () => branch,
+        },
         hasPendingMessages: () => false,
         isIdle: () => false,
         modelRegistry: mockRegistry,
@@ -745,7 +968,10 @@ describe("session shutdown pre-drain bounds", () => {
     }
   }
 
-  function budgetWarnings(warnings: readonly { readonly message: string; readonly details: unknown }[], step: string): unknown[] {
+  function budgetWarnings(
+    warnings: readonly { readonly message: string; readonly details: unknown }[],
+    step: string,
+  ): unknown[] {
     return warnings
       .filter((call) => call.message === "memory shutdown drain hit its budget")
       .map((call) => call.details)
@@ -755,30 +981,42 @@ describe("session shutdown pre-drain bounds", () => {
   test("#given a Kibitzer whose shutdown never resolves #when the session shuts down #then the handler returns at the drain deadline and the drain still runs", async () => {
     // given: the resident child start never returns, so the sidecar's shutdown is stuck behind the
     // per-session mutex exactly as a stalled startChild strands it in production.
-    const started = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<undefined>()
     const f = await boundedShutdownFixture({
       kibitzerChildStarter: {
         createRunner: () => ({
           start: async () => {
-            started.resolve()
+            started.resolve(undefined)
             return await new Promise<never>(() => {})
           },
         }),
       },
     })
-    await f.pi.dispatch("input", { type: "input", source: "rpc", inputId: "real-prompt", text: "Read the rollout guide." }, f.eventCtx)
-    await f.pi.dispatch("input_disposition", { type: "input_disposition", inputId: "real-prompt", disposition: "started" }, f.eventCtx)
+    await f.pi.dispatch(
+      "input",
+      { type: "input", source: "rpc", inputId: "real-prompt", text: "Read the rollout guide." },
+      f.eventCtx,
+    )
+    await f.pi.dispatch(
+      "input_disposition",
+      { type: "input_disposition", inputId: "real-prompt", disposition: "started" },
+      f.eventCtx,
+    )
     await f.pi.dispatch("tool_call", { toolName: "read", input: { path: ROLLOUTS } }, f.eventCtx)
-    await withinMs(started.promise, "the resident child start", 10_000)
+    await withinMs(started.promise, "the resident child start", remainingTestTime())
 
     // when
     const startedAt = Date.now()
-    await withinMs(f.wiring.onSessionShutdown({
-      reason: "quit",
-      sessionId: f.sessionId,
-      deadlineAt: Date.now() + 300,
-      now: () => Date.now(),
-    }), "the bounded session shutdown", 10_000)
+    await withinMs(
+      f.wiring.onSessionShutdown({
+        reason: "quit",
+        sessionId: f.sessionId,
+        deadlineAt: Date.now() + 300,
+        now: () => Date.now(),
+      }),
+      "the bounded session shutdown",
+      remainingTestTime(),
+    )
     const elapsed = Date.now() - startedAt
 
     // then
@@ -790,13 +1028,13 @@ describe("session shutdown pre-drain bounds", () => {
 
   test("#given facts cancellation that never resolves #when the session shuts down #then the handler returns at the drain deadline and the drain still runs", async () => {
     // given
-    const entered = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<undefined>()
     const f = await boundedShutdownFixture({
       createFactsExtractor: () => ({
         launchPending: async () => undefined,
         reconcilePending: async () => undefined,
         cancelActive: async () => {
-          entered.resolve()
+          entered.resolve(undefined)
           await new Promise<void>(() => {})
         },
       }),
@@ -804,16 +1042,20 @@ describe("session shutdown pre-drain bounds", () => {
 
     // when
     const startedAt = Date.now()
-    await withinMs(f.wiring.onSessionShutdown({
-      reason: "quit",
-      sessionId: f.sessionId,
-      deadlineAt: Date.now() + 300,
-      now: () => Date.now(),
-    }), "the bounded session shutdown", 10_000)
+    await withinMs(
+      f.wiring.onSessionShutdown({
+        reason: "quit",
+        sessionId: f.sessionId,
+        deadlineAt: Date.now() + 300,
+        now: () => Date.now(),
+      }),
+      "the bounded session shutdown",
+      remainingTestTime(),
+    )
     const elapsed = Date.now() - startedAt
 
     // then
-    await withinMs(entered.promise, "the facts cancellation", 10_000)
+    await withinMs(entered.promise, "the facts cancellation", remainingTestTime())
     expect(elapsed).toBeLessThan(5_000)
     expect(budgetWarnings(f.warnings, "facts-cancel")).toHaveLength(1)
     expect(budgetWarnings(f.warnings, "facts-enqueue")).toHaveLength(1)
@@ -846,17 +1088,21 @@ describe("session shutdown journal durability", () => {
         env: {},
         logger: {
           info: () => {},
-          warn: (message, details) => { budgetWarnings.push({ message, details }) },
+          warn: (message, details) => {
+            budgetWarnings.push({ message, details })
+          },
           error: () => {},
         },
-        createRuntime: () => ({ reconcile: async () => {} } as unknown as MemoryIdentityRuntime),
+        createRuntime: () => ({ reconcile: async () => {} }) as unknown as MemoryIdentityRuntime,
         // Pre-drain work stands in for every optional await the handler performs before the
         // drain: the facts cancellation burns the whole budget by advancing the clock past the
         // deadline fixed at handler entry.
         createFactsExtractor: () => ({
           launchPending: async () => undefined,
           reconcilePending: async () => undefined,
-          cancelActive: async () => { clock = 100_000 },
+          cancelActive: async () => {
+            clock = 100_000
+          },
         }),
       })
 
@@ -885,7 +1131,7 @@ describe("session shutdown journal durability", () => {
 })
 
 describe("memory footer live wiring", () => {
-  test("#given a spinner animating mid-session #when the footer is cleared #then the interval is released and nothing repaints", async () => {
+  test("#given a spinner animating mid-session #when the footer is cleared #then the timer is released and nothing repaints", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()
@@ -904,7 +1150,7 @@ describe("memory footer live wiring", () => {
     expect(harness.statusCalls.at(-1)).toEqual({ key: "memory", text: undefined })
   })
 
-  test("#given a spinner animating mid-session #when the session shuts down #then the animation interval is released", async () => {
+  test("#given a spinner animating mid-session #when the session shuts down #then the animation timer is released", async () => {
     const harness = await liveFooterHarness()
 
     await harness.startReflection()
@@ -923,5 +1169,62 @@ describe("memory footer live wiring", () => {
     expect(harness.liveTimers()).toBe(0)
     harness.advanceFrames(10)
     expect(harness.statusCalls).toHaveLength(afterShutdown)
+  })
+})
+
+describe("memory wiring notice warnings", () => {
+  test("#given a soul watermark publication whose directory sync fails #when a turn starts #then the warning reaches the component logger", async () => {
+    // given: a bound repo whose first watermark publication hits a post-rename directory-sync failure;
+    // wiring-static's onWarn sink is the only path from memory-core's warning to options.logger (#11353).
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-wiring-warn-")))
+    roots.push(root)
+    const identity = "wiring-warn-agent"
+    const paths = buildIdentityPaths(root, identity)
+    const repo = new GitMemoryRepo({ dir: paths.repo, agentId: identity })
+    await repo.init({
+      seedFiles: [{ relativePath: "system/persona.md", content: "---\ndescription: Persona\n---\npersona\n" }],
+    })
+    const context = createMemoryIdentityContext({
+      identity,
+      identityPaths: paths,
+      binding: { identity, repoPathHash: "hash", boundAt: 1 },
+    })
+    const warnings: { readonly message: string; readonly details: unknown }[] = []
+    const pi = new MemoryFakeExtensionAPI()
+    createMemoryWiring({
+      sessions: new Map([["session-warn", { context }]]),
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      env: {},
+      logger: {
+        info: () => {},
+        warn: (message, details) => {
+          warnings.push({ message, details })
+        },
+        error: () => {},
+      },
+    }).registerStatic(pi, componentContext())
+    const sync = durability.syncJournalDirectory
+    const intercepted = spyOn(durability, "syncJournalDirectory").mockImplementation(async (dir) => {
+      if (dir !== paths.notices) return sync(dir)
+      throw Object.assign(new Error("injected directory sync failure"), { code: "EIO" })
+    })
+    try {
+      // when
+      await pi.dispatch(
+        "before_agent_start",
+        { type: "before_agent_start", prompt: "continue", systemPrompt: "BASE" },
+        sessionContext("session-warn"),
+      )
+    } finally {
+      intercepted.mockRestore()
+    }
+
+    // then: both watermark publications publish under the failing directory sync, and each warning
+    // reaches the component logger through the wiring's onWarn sink.
+    expect(warnings).toHaveLength(2)
+    expect(warnings.some((call) => call.message.includes("soul watermark directory sync failed"))).toBe(true)
+    expect(warnings.some((call) => call.message.includes("agreements watermark directory sync failed"))).toBe(true)
+    expect(warnings.every((call) => call.details === "EIO")).toBe(true)
   })
 })

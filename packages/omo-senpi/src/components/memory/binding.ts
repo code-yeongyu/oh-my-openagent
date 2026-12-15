@@ -26,20 +26,23 @@ export function createMemoryBinding(input: {
   }
 }
 
-export function findLatestMemoryBinding(entries: readonly SessionEntryLike[]): MemorySessionBinding | undefined {
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (entry.type !== "custom" || entry.customType !== MEMORY_BINDING_CUSTOM_TYPE) continue
-    if (isMemorySessionBinding(entry.data)) return entry.data
-  }
-  return undefined
+/**
+ * The latest binding as an engine history fold: the session's history is read once per load and later reads fold only
+ * the entries appended since (#15434). Module-level, because the engine memoizes a fold per reducer object.
+ */
+export const latestMemoryBinding = {
+  initial: (): MemorySessionBinding | undefined => undefined,
+  add: (latest: MemorySessionBinding | undefined, entry: SessionEntryLike): MemorySessionBinding | undefined =>
+    entry.type === "custom" && entry.customType === MEMORY_BINDING_CUSTOM_TYPE && isMemorySessionBinding(entry.data)
+      ? entry.data
+      : latest,
 }
 
-function isMemorySessionBinding(value: unknown): value is MemorySessionBinding {
+export function isMemorySessionBinding(value: unknown): value is MemorySessionBinding {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false
   return (
-    typeof Reflect.get(value, "identity") === "string"
-    && typeof Reflect.get(value, "repoPathHash") === "string"
-    && typeof Reflect.get(value, "boundAt") === "number"
+    typeof Reflect.get(value, "identity") === "string" &&
+    typeof Reflect.get(value, "repoPathHash") === "string" &&
+    typeof Reflect.get(value, "boundAt") === "number"
   )
 }

@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto"
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path"
 
-import {
-  resolveUserOmoConfigDirectory,
-  type OmoConfigEnv,
-} from "@oh-my-opencode/omo-config-core"
+import { resolveUserOmoConfigDirectory, type OmoConfigEnv } from "@oh-my-opencode/omo-config-core"
 
 import { loadSenpiOmoConfig, type SenpiConfigDiagnostic } from "../config-resolution"
 
@@ -58,7 +55,9 @@ function isAttributableDiagnostic(
   changedPaths: readonly string[],
   userConfigDirectory: string,
 ): boolean {
-  if (diagnostic.path === MERGED_OMO_CONFIG_DIAGNOSTIC_PATH || diagnostic.kind === "model_catalog_cycle") return true
+  // A model-reference diagnostic names a config key (`agents.<name>.model`), not a file: it comes from the merged
+  // config, so any changed layer can have introduced it. The baseline still keeps pre-existing ones from rejecting.
+  if (diagnostic.path === MERGED_OMO_CONFIG_DIAGNOSTIC_PATH || !isAbsolute(diagnostic.path)) return true
 
   const diagnosticConfigDirectory = containingConfigDirectory(diagnostic.path, userConfigDirectory)
   return changedPaths.some((changedPath) => {
@@ -97,9 +96,10 @@ export function createOmoConfigValidator(options: CreateOmoConfigValidatorOption
   return {
     validate(changedPaths: readonly string[]): ConfigWatchValidation {
       const diagnostics = loadRejectableDiagnostics()
-      const fingerprintedDiagnostics = diagnostics.map(
-        (diagnostic): FingerprintedDiagnostic => ({ diagnostic, fingerprint: fingerprintDiagnostic(diagnostic) }),
-      )
+      const fingerprintedDiagnostics = diagnostics.map((diagnostic): FingerprintedDiagnostic => ({
+        diagnostic,
+        fingerprint: fingerprintDiagnostic(diagnostic),
+      }))
       const diagnosticsByFingerprint = new Map(
         fingerprintedDiagnostics.map((entry) => [entry.fingerprint, entry.diagnostic]),
       )

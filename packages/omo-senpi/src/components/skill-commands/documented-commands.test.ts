@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
+
+import { BUILTIN_EXTENSION_COMMAND_NAMES, BUILTIN_SLASH_COMMANDS } from "@code-yeongyu/senpi/extension-host"
 
 import { createOmoSenpiComponents } from "../../extension/component-list"
 import { readBundledSkillNames } from "./bare-skill-command"
@@ -11,15 +13,11 @@ import { readBundledSkillNames } from "./bare-skill-command"
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..")
 const repoRoot = join(packageRoot, "../..")
-const senpiDistDir = dirname(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
-// The engine's own builtin list, read as data: scraping the dist text broke when an entry
-// gained fields and wrapped onto several lines (senpi #2482).
-const { BUILTIN_SLASH_COMMANDS } = (await import(pathToFileURL(join(senpiDistDir, "core/slash-commands.js")).href)) as {
-  BUILTIN_SLASH_COMMANDS: ReadonlyArray<{ name: string }>
-}
 
 const NATIVE_SKILL_ROOTS = [join(packageRoot, "skills"), join(repoRoot, "packages/shared-skills/skills")]
-const NATIVE_GUIDES = ["docs/guide/overview.md", "docs/guide/orchestration.md", "README.md"].map((path) => join(repoRoot, path))
+const NATIVE_GUIDES = ["docs/guide/overview.md", "docs/guide/orchestration.md", "README.md"].map((path) =>
+  join(repoRoot, path),
+)
 
 // An opening inline-code span that starts with a command token: `/ulw-execute`, `/ulw-execute plan`.
 const DOCUMENTED_COMMAND = /(?:^|[\s(|"'>])`\/([a-z][a-z0-9-]*)(?=[\s`])/gm
@@ -46,11 +44,8 @@ function nativeSurfaceFiles(): string[] {
 }
 
 function engineCommandNames(): Set<string> {
-  const builtin = BUILTIN_SLASH_COMMANDS.map((command) => command.name)
-  const extensionCommands = walkFiles(join(senpiDistDir, "core/extensions/builtin"), (path) => path.endsWith(".js")).flatMap((path) =>
-    matchesOf(/registerCommand\("([a-z-]+)"/g, readFileSync(path, "utf8")),
-  )
-  return new Set([...builtin, ...extensionCommands])
+  // The engine's own builtin and builtin-extension command lists, read as data from its public entry.
+  return new Set([...BUILTIN_SLASH_COMMANDS.map((command) => command.name), ...BUILTIN_EXTENSION_COMMAND_NAMES])
 }
 
 function omoCommandNames(): Set<string> {
@@ -88,7 +83,16 @@ describe("documented slash commands on OmO Native", () => {
     const aliasIndex = names.indexOf("skill-commands")
 
     expect(aliasIndex).toBeGreaterThanOrEqual(0)
-    for (const reader of ["telemetry", "ultrawork", "skill-pointers", "ulw-execute-continuation", "ulw-loop", "fallback-architect", "task", "memory"]) {
+    for (const reader of [
+      "telemetry",
+      "ultrawork",
+      "skill-pointers",
+      "ulw-execute-continuation",
+      "ulw-loop",
+      "fallback-architect",
+      "task",
+      "memory",
+    ]) {
       expect({ reader, before: aliasIndex < names.indexOf(reader) }).toEqual({ reader, before: true })
     }
   })

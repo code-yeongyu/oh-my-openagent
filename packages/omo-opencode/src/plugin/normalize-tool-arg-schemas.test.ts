@@ -31,11 +31,12 @@ async function loadSeparateHostZodModule(): Promise<typeof import("zod")> {
   return await import(pathToFileURL(join(copiedZodDirectory, "index.js")).href)
 }
 
-function serializeWithHostZod(
-  hostZod: typeof import("zod"),
-  args: Record<string, object>,
-): Record<string, unknown> {
-  return hostZod.z.toJSONSchema(Reflect.apply(hostZod.z.object, hostZod.z, [args]))
+function serializeWithHostZod(hostZod: typeof import("zod"), args: Record<string, object>): Record<string, unknown> {
+  // Zod 4.6 shares its default registry across module copies in one realm.
+  // Give the host its own registry so the fixture still models an isolated plugin.
+  return hostZod.z.toJSONSchema(Reflect.apply(hostZod.z.object, hostZod.z, [args]), {
+    metadata: hostZod.z.registry(),
+  })
 }
 
 describe("normalizeToolArgSchemas", () => {

@@ -5,16 +5,16 @@ Codex has two useful surfaces:
 - `$CODEX_HOME/state_*.sqlite` stores thread metadata.
 - `$CODEX_HOME/sessions/**/rollout-*.jsonl` and archived rollout files store event transcripts.
 
-Use the broad finder for Codex discovery:
+Threads started by Codex app-server, `codex exec` or the Codex TUI (including omo-harness `codex` children) all land in these stores.
 
-```bash
-python3 -B scripts/find-agent-sessions.py list --platform codex --limit 10
-python3 -B scripts/find-agent-sessions.py search "deploy" --platform codex
-python3 -B scripts/find-agent-sessions.py search --query "deploy" --query "token usage" --platform codex --workers 32
-python3 -B scripts/find-agent-sessions.py get <session-id> --platform codex
+```js
+await cas.sessions.list({ source: ["codex"], since: "7d", limit: 10 })
+await cas.sessions.search({ source: ["codex"], query: ["deploy", "token usage"], since: "30d", limit: 5 })
+await cas.transcript.read({ source: ["codex"], session: "<thread id>", maxBytes: 8192 })
+await cas.sessions.get({ source: ["codex"], session: ["<thread id>"] }) // children under `subagents`
 ```
 
-Important filters: `--from`, `--to`, `--cwd`, `--model`, `--root`, `--limit`, and `--include-subagents`.
+Filters: `since`, `until`, `cwd`, `model`, `root`, `limit` and `includeSubagents`; `root` or `CODEX_HOME` for another store.
 
 ## Spawned (subagent) threads
 
@@ -27,4 +27,4 @@ Codex subagent threads are ordinary rows in `threads` with their own rollout fil
 
 `threads` also carries `agent_nickname`, `agent_role`, `model`, `first_user_message`, `tokens_used`. Without the SQLite DB, the same linkage is in each rollout file's first line: `type: "session_meta"` whose `payload` has `id`, `cwd`, `model_provider`, `forked_from_id`, and the same `source.subagent.thread_spawn` object.
 
-The finder maps these to `parent_id` and `agent = "nickname (role)"`; `get <parent-thread-id>` lists children under `subagents`, and `get <child-thread-id>` returns the child's rollout events.
+Rows map these to `parent_id` and `agent = "nickname (role)"`; `sessions.get` on the parent thread lists children under `subagents`, and on a child thread returns the child's rollout events.

@@ -44,14 +44,14 @@
   },
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {
     "@oh-my-opencode/memory-core": "workspace:*",
     "@oh-my-opencode/tmux-core": "workspace:*",
     "@oh-my-opencode/utils": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.6"
   },
   "sideEffects": false
 }

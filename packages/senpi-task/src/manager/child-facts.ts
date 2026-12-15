@@ -8,6 +8,7 @@ import { subscribeEffectiveModel } from "./observed-model"
 import { observeModelRefusals } from "./model-refusals"
 import { subscribeTranscriptLog } from "./transcript-log"
 import type { HostLivenessStatus } from "../runners/rpc-host/handle-heartbeat"
+import { hostLivenessText } from "../state/host-liveness"
 
 const MOTION_EVENTS: ReadonlySet<string> = new Set(["agent_start", "turn_start", "tool_execution_start"])
 const LIVENESS_NOTICE_DEBOUNCE_MS = 30_000
@@ -27,12 +28,18 @@ export function subscribeChildFacts(input: {
   readonly onExtensionEvent: (event: ChildExtensionEvent) => void
   readonly onLiveness: (status: HostLivenessStatus) => void
   readonly onLivenessNotice: (record: TaskRecord, status: HostLivenessStatus) => void
+  readonly onUsageLimitHop?: (provider: string, modelId: string, message: string) => void
 }): () => void {
   const { handle, taskId, now, runStats } = input
   const transcript = subscribeTranscriptLog(handle, input.store, taskId)
   runStats.set(taskId, createRunStatsTracker(now(), now, currentRunStartEpoch(input.store.load(taskId))))
   const effectiveModel = subscribeEffectiveModel(handle, { store: input.store, taskId, now })
-  const refusals = observeModelRefusals({ store: input.store, taskId, now })
+  const refusals = observeModelRefusals({
+    store: input.store,
+    taskId,
+    now,
+    ...(input.onUsageLimitHop === undefined ? {} : { onUsageLimitHop: input.onUsageLimitHop }),
+  })
   const stats = handle.subscribe((event) => {
     if (event.type === "retry_fallback_exhausted") input.fallbackExhaustions.add(handle)
     refusals(event)
@@ -44,37 +51,51 @@ export function subscribeChildFacts(input: {
     if (notice.kind === "adopted") {
       input.store.mutate(taskId, (fresh) => ({
         ...fresh,
-        ...(fresh.host_session === undefined ? {} : { host_session: { ...fresh.host_session, adopted_entry_id: notice.entryId } }),
+        ...(fresh.host_session === undefined
+          ? {}
+          : { host_session: { ...fresh.host_session, adopted_entry_id: notice.entryId } }),
       }))
     } else {
       const action = notice.kind === "interrupted" ? notice.action : undefined
       const needsAction = notice.kind === "idle_queued" || notice.deadline !== undefined || action !== undefined
       const reason = action === undefined ? notice.reason : `${notice.reason} Action: ${action}`
-      input.store.transition(taskId, { type: "interrupt", timestamp, ...(needsAction ? { error_message: reason } : {}) })
+      input.store.transition(taskId, {
+        type: "interrupt",
+        timestamp,
+        ...(needsAction ? { error_message: reason } : {}),
+      })
       if (notice.kind === "interrupted" && notice.deadline !== undefined) {
         input.store.mutate(taskId, (fresh) => ({ ...fresh, stop_reason: "deadline", deadline: notice.deadline }))
       }
     }
-    input.store.appendEvent(taskId, { type: notice.kind === "idle_queued" ? "idle_queued" : "host_turn_reconciled", payload: notice })
+    input.store.appendEvent(taskId, {
+      type: notice.kind === "idle_queued" ? "idle_queued" : "host_turn_reconciled",
+      payload: notice,
+    })
   })
   const extension = handle.subscribeExtensionEvents?.(input.onExtensionEvent)
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
-  let noticedState: HostLivenessStatus["state"] = "running"
+  // Deduped by rendered text, not state: the one-time terminal-pending escalation (#11347) keeps
+  // the same state but must reach the parent exactly once.
+  let noticedText = hostLivenessText({ state: "running" })
   const liveness = handle.onLiveness?.((status) => {
     const record = input.store.load(taskId)
     if (record === null || record.residency_state !== "resident") return
     input.store.appendEvent(taskId, { type: "host_liveness", payload: status })
     input.onLiveness(status)
     clearTimeout(noticeTimer)
-    if (status.state === noticedState) return
+    if (hostLivenessText(status) === noticedText) return
     const notify = (): void => {
       const current = input.store.load(taskId)
       if (current === null || current.residency_state !== "resident") return
       try {
         input.onLivenessNotice(current, status)
-        noticedState = status.state
+        noticedText = hostLivenessText(status)
       } catch (error) {
-        log("senpi-task host liveness notice failed", { taskId, error: error instanceof Error ? error.message : String(error) })
+        log("senpi-task host liveness notice failed", {
+          taskId,
+          error: error instanceof Error ? error.message : String(error),
+        })
       }
     }
     if (status.state === "terminal-pending") notify()
@@ -87,8 +108,9 @@ export function subscribeChildFacts(input: {
     // The resumed turn is the run the reopen is about to start (buildRevived's nextRunEpoch).
     const fresh = input.store.load(taskId)
     runStats.set(taskId, createRunStatsTracker(now(), now, fresh === null ? undefined : nextRunEpoch(fresh)))
-    void input.reopen().catch((error: unknown) =>
-      log("senpi-task self-resumed turn reopen failed", { taskId, error: String(error) }))
+    void input
+      .reopen()
+      .catch((error: unknown) => log("senpi-task self-resumed turn reopen failed", { taskId, error: String(error) }))
   })
   return () => {
     transcript()

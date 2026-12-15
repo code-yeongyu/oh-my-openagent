@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { rmSync } from "node:fs"
+import { rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { daemonReportLines, runDaemonCommand } from "../bin/lib/daemon.js"
+import { daemonFindings, runDaemonCommand } from "../bin/lib/daemon.js"
+import { renderFindings } from "../bin/lib/diagnostics-findings.js"
 import { capture, endpoint, scriptedEngine, workspace, writeJson } from "./daemon-test-support"
+
+// The doctor's daemon section as `omo doctor` prints it.
+const daemonReportLines = (options: Parameters<typeof daemonFindings>[0]) => renderFindings(daemonFindings(options))
 
 const roots: string[] = []
 
@@ -78,13 +82,82 @@ function fixture() {
 }
 
 describe("omo daemon multi-endpoint status", () => {
+  test.each([0, 3])(
+    "#given a configured device store #when host status exits %i #then text and JSON report its byte size (#16241)",
+    (exitCode) => {
+      const { root, pluginRoot, agentDir, endpoints } = fixture()
+      writeFileSync(join(root, "service.db"), Buffer.alloc(8192))
+      const engine = scriptedEngine(() => ({
+        exitCode,
+        stdout: JSON.stringify({ endpoints: exitCode === 0 ? endpoints : [] }),
+      }))
+      const status = (args: string[]) => {
+        const stdout = capture()
+        const code = runDaemonCommand(["status", ...args], {
+          engine,
+          pluginRoot,
+          agentDir,
+          env: { OMO_DEVICE_SERVICE_STATE_DIR: root },
+          stdout,
+          stderr: capture(),
+          platform: "linux",
+        })
+        expect(code).toBe(exitCode)
+        return stdout.text()
+      }
+      expect(JSON.parse(status(["--json"])).device_service_db_bytes).toBe(8192)
+      expect(status([])).toContain("service.db: 8192 bytes")
+    },
+  )
+
+  test.each([
+    ["handover_pending", undefined, "hands over to sha256:bbbbbbbbbbbb when idle"],
+    ["handover_blocked", "idle_wait_expired", "handover blocked (idle_wait_expired)"],
+  ])(
+    "#given a busy host holding a %s idle handover to the installed build #when status runs #then its row names the stale install (#14375)",
+    (state, reason, detail) => {
+      const { pluginRoot, agentDir } = fixture()
+      const daemon = {
+        ...endpoint(join(agentDir, "rpc", "rpc.sock"), { pid: 11, sessions: 1 }),
+        runtimeBuildId: `sha256:${"a".repeat(64)}`,
+        handover: { operationId: "op-1", state, targetRuntimeBuildId: `sha256:${"b".repeat(64)}`, reason },
+      }
+      const engine = scriptedEngine(() => ({ exitCode: 0, stdout: JSON.stringify({ endpoints: [daemon] }) }))
+      const stdout = capture()
+
+      runDaemonCommand(["status"], {
+        engine,
+        pluginRoot,
+        agentDir,
+        env: {},
+        stdout,
+        stderr: capture(),
+        platform: "darwin",
+      })
+
+      const row =
+        stdout
+          .text()
+          .split("\n")
+          .find((line) => line.startsWith("daemon:")) ?? ""
+      expect(row).toContain(`stale install: ${detail}`)
+      expect(daemonReportLines({ engine, pluginRoot, agentDir, env: {} }).join("\n")).toContain("stale install")
+    },
+  )
+
   test("#given every endpoint kind #when text status runs #then each row and generation contributes to the aggregate", () => {
     const { pluginRoot, agentDir, endpoints } = fixture()
     const engine = scriptedEngine(() => ({ exitCode: 0, stdout: JSON.stringify({ endpoints }) }))
     const stdout = capture()
 
     const exitCode = runDaemonCommand(["status"], {
-      engine, pluginRoot, agentDir, env: {}, stdout, stderr: capture(), platform: "darwin",
+      engine,
+      pluginRoot,
+      agentDir,
+      env: {},
+      stdout,
+      stderr: capture(),
+      platform: "darwin",
     })
 
     expect(exitCode).toBe(0)
@@ -97,7 +170,9 @@ describe("omo daemon multi-endpoint status", () => {
     expect(stdout.text()).toContain("gen 1 (draining) pid 20 · engine old · 1 session(s) · rss 12 MB (host 8 MB)")
     expect(stdout.text()).toContain("gen 2 (current) pid 21 · engine new · 2 session(s) · rss 30 MB (host 22 MB)")
     expect(stdout.text()).toContain("not running (retained state kept; run omo daemon gc)")
-    expect(stdout.text()).toContain("hosts: 4 live (1 shards, 1 threads) · 5 session(s) · rss 100 MB (host 70 MB) · crashes 2")
+    expect(stdout.text()).toContain(
+      "hosts: 4 live (1 shards, 1 threads) · 5 session(s) · rss 100 MB (host 70 MB) · crashes 2",
+    )
   })
 
   test("#given engine rows with memory fields #when json status runs #then fields remain unchanged and owners are joined", () => {
@@ -106,7 +181,13 @@ describe("omo daemon multi-endpoint status", () => {
     const stdout = capture()
 
     runDaemonCommand(["status", "--json"], {
-      engine, pluginRoot, agentDir, env: {}, stdout, stderr: capture(), platform: "darwin",
+      engine,
+      pluginRoot,
+      agentDir,
+      env: {},
+      stdout,
+      stderr: capture(),
+      platform: "darwin",
     })
 
     const payload = JSON.parse(stdout.text())
@@ -136,9 +217,9 @@ describe("omo daemon multi-endpoint status", () => {
 
   test("#given a pre-all engine #when doctor runs #then it preserves the single-daemon row and reports degradation", () => {
     const status = { pid: 42, instanceId: "legacy", engineVersion: "old", sessions: { total: 3 }, zombies: 0 }
-    const engine = scriptedEngine((args) => args.includes("--all")
-      ? { exitCode: 2, stderr: "usage" }
-      : { exitCode: 0, stdout: JSON.stringify(status) })
+    const engine = scriptedEngine((args) =>
+      args.includes("--all") ? { exitCode: 2, stderr: "usage" } : { exitCode: 0, stdout: JSON.stringify(status) },
+    )
 
     const lines = daemonReportLines({ engine, pluginRoot: "/p", agentDir: "/a", env: {}, platform: "darwin" })
 
@@ -152,7 +233,13 @@ describe("omo daemon multi-endpoint status", () => {
     const stdout = capture()
 
     const exitCode = runDaemonCommand(["status"], {
-      engine, pluginRoot, agentDir, env: {}, stdout, stderr: capture(), platform: "darwin",
+      engine,
+      pluginRoot,
+      agentDir,
+      env: {},
+      stdout,
+      stderr: capture(),
+      platform: "darwin",
     })
 
     expect(exitCode).toBe(3)

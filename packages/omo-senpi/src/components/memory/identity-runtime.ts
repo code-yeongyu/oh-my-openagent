@@ -1,5 +1,7 @@
 import { dirname, join } from "node:path"
 
+import { stat } from "@oh-my-opencode/memory-core/fs"
+
 import {
   ReflectionReservationStore,
   TranscriptJournal,
@@ -16,10 +18,7 @@ import { ensureIdentityRuntimeDirs, type MemoryIdentityContext } from "./context
 import { currentLaunchScope, withLaunchScope } from "./launch-facts"
 import { createReflectionRunIdFactory } from "./reflection-run-id"
 import { buildSandboxTransform, type SandboxPolicy, type SandboxTransform } from "./sandbox"
-import {
-  resolveAgentReflectionSettings,
-  resolveMemorySettings,
-} from "./reflection-settings"
+import { resolveAgentReflectionSettings, resolveMemorySettings } from "./reflection-settings"
 import { resolveReflectionTriggerConfig } from "./trigger-wiring"
 import {
   SenpiSubprocessRunner,
@@ -36,13 +35,24 @@ export interface MemoryIdentityRuntimeDeps {
   readonly cwd: () => string
   readonly resolveModelRegistry: () => SenpiModelRegistryPort<SenpiModelPort> | undefined
   readonly resolveSessionModel?: () => ReflectionSessionModel | undefined
-  readonly resolveParentContextTokens?: () => number | undefined
-  readonly resolveParentSessionFile?: () => string | undefined
-  readonly resolveParentCacheReusable?: () => boolean
   readonly liveSession?: () => ReflectionLiveSession | undefined
   readonly logger?: ComponentLogger
   /** Agent home resolved for the sandbox writable grant; defaults to resolveAgentHome on process.env. */
   readonly resolveAgentDir?: () => string
+}
+
+/**
+ * How one reconcile pass meets a held reflection-scheduler lock, and whether it may skip unchanged state.
+ * `onContention: "defer"` (the default) skips what the lock guards, so a pass on a turn's budget never waits on
+ * another holder; `wait` takes the lock's bounded wait instead, for a pass that runs beside the turn and would
+ * otherwise lose to the settle's own short reads (#12355). `skipUnchanged` returns at once when the last pass left
+ * every run directory reconciled and no run directory or reservation file changed since. `waitPolicy: "none"` (the
+ * per-turn pass) never waits on a run's deadline.
+ */
+export interface MemoryReconcileOptions {
+  readonly skipUnchanged?: boolean
+  readonly waitPolicy?: "deadline" | "none"
+  readonly onContention?: "defer" | "wait"
 }
 
 export interface MemoryIdentityRuntime {
@@ -51,7 +61,7 @@ export interface MemoryIdentityRuntime {
   readonly reservationPort: ReflectionReservationPort
   readonly runner: SenpiSubprocessRunner
   launch(run: ReservedRun): Promise<void>
-  reconcile(signal?: AbortSignal): Promise<void>
+  reconcile(signal?: AbortSignal, options?: MemoryReconcileOptions): Promise<void>
   /** Resolves once every launch started in this process has returned (a detached child may still be running). */
   settled(): Promise<void>
 }
@@ -79,6 +89,20 @@ export function createIdentityRuntime(
   })
 
   let sandboxState: { readonly transform: SandboxTransform; readonly agentDir: string } | undefined
+  // A deferred bwrap probe can degrade one spawn and not the next, so the state is reported per
+  // spawn, but only when it changes: degraded spawns log once per distinct warning (a new probe reason warns
+  // again), never once per spawn, and the first usable spawn after them logs the recovery.
+  let reportedSandboxWarning: string | undefined
+  const reportSandboxState = (transform: SandboxTransform, runId: string | undefined): void => {
+    const warning = transform.warning
+    if (warning === reportedSandboxWarning) return
+    if (warning !== undefined) {
+      deps.logger?.warn("memory reflection sandbox degraded", { identity: identity.identity, runId, warning })
+    } else {
+      deps.logger?.info("memory reflection sandbox restored", { identity: identity.identity, runId })
+    }
+    reportedSandboxWarning = warning
+  }
   const resolveAgentDir = deps.resolveAgentDir ?? (() => resolveAgentHome({ env: process.env }))
   const lazySandbox = async (spawnArgs: ReflectionSpawnArgs): Promise<ReflectionSpawnArgs> => {
     if (sandboxState === undefined) {
@@ -97,18 +121,12 @@ export function createIdentityRuntime(
         command: spawnArgs.command,
         env: spawnArgs.env,
       })
-      if (transform.warning !== undefined) {
-        deps.logger?.warn("memory reflection sandbox degraded", {
-          identity: identity.identity,
-          runId: spawnArgs.runId,
-          warning: transform.warning,
-        })
-      }
       // The grant and the pin below come from ONE resolution, so the directory the child locks
       // its credentials in can never drift away from the directory the sandbox granted.
       sandboxState = { transform, agentDir }
     }
     const transformed = await sandboxState.transform(spawnArgs)
+    reportSandboxState(sandboxState.transform, spawnArgs.runId)
     return { ...transformed, env: { ...transformed.env, ...pinnedAgentDirEnv(sandboxState.agentDir) } }
   }
 
@@ -119,9 +137,6 @@ export function createIdentityRuntime(
     logger: deps.logger,
     resolveModelRegistry: deps.resolveModelRegistry,
     ...(deps.resolveSessionModel === undefined ? {} : { resolveSessionModel: deps.resolveSessionModel }),
-    ...(deps.resolveParentContextTokens === undefined ? {} : { resolveParentContextTokens: deps.resolveParentContextTokens }),
-    ...(deps.resolveParentSessionFile === undefined ? {} : { resolveParentSessionFile: deps.resolveParentSessionFile }),
-    ...(deps.resolveParentCacheReusable === undefined ? {} : { resolveParentCacheReusable: deps.resolveParentCacheReusable }),
     loadConfig: (options) => deps.loadConfig(options ?? {}),
     cwd: deps.cwd(),
     sandbox: lazySandbox,
@@ -152,7 +167,9 @@ export function createIdentityRuntime(
   const launch = (run: ReservedRun): Promise<void> => {
     const scope = currentLaunchScope()
     const owned = scope !== undefined && sameConversations(scope.conversationIds, run.request.conversationIds)
-    return owned ? launchInScope(run) : withLaunchScope({ conversationIds: run.request.conversationIds }, () => launchInScope(run))
+    return owned
+      ? launchInScope(run)
+      : withLaunchScope({ conversationIds: run.request.conversationIds }, () => launchInScope(run))
   }
   const launchInScope = (run: ReservedRun): Promise<void> => {
     const tracked: Promise<void> = ensureRuntimeDirsOnce()
@@ -169,6 +186,39 @@ export function createIdentityRuntime(
   }
 
   let reconciliation: { readonly promise: Promise<void>; readonly signal: AbortSignal | undefined } | undefined
+  // Taken before a pass that then left nothing to reconcile and no reservation held. A reservation write
+  // replaces active.lock or pending.json, and adding or removing a run directory changes runs/, so an equal
+  // stamp means no state a new pass would act on has changed (#12355). The reflection directory's own mtime
+  // is not used: the scheduler lock is created and removed there by every pass.
+  let settledRunsStamp: string | undefined
+  const reflectionDir = identity.identityPaths.reflection
+  const runsDir = join(reflectionDir, "runs")
+  const reservationPaths = [join(reflectionDir, "active.lock"), join(reflectionDir, "pending.json")]
+  const runsStamp = async (): Promise<string> =>
+    (await Promise.all([runsDir, ...reservationPaths].map(modifiedAt))).join(":")
+  const startReconciliation = (
+    signal: AbortSignal | undefined,
+    onContention: MemoryReconcileOptions["onContention"],
+  ): Promise<void> => {
+    let pendingWork: number | undefined
+    return runsStamp().then(async (stamp) => {
+      settledRunsStamp = undefined
+      await reconcileReflectionRuns({
+        identity: asMemoryIdentity(identity),
+        reservation: store,
+        launch,
+        deferOnSchedulerContention: onContention !== "wait",
+        // A kept completion temporary is cleanup a later pass owes once it ages, and nothing it waits for touches
+        // runs/ or the reservation files, so it keeps the latch off like an unsettled run does.
+        onPassComplete: (state) => {
+          pendingWork = state.unsettledRuns + state.keptCompletionTemporaries
+        },
+        ...(signal === undefined ? {} : { signal }),
+      })
+      const reserved = (await Promise.all(reservationPaths.map(modifiedAt))).some((mtime) => mtime !== -1)
+      if (pendingWork === 0 && !reserved) settledRunsStamp = stamp
+    })
+  }
   const runtime: MemoryIdentityRuntime = {
     identity,
     store,
@@ -178,25 +228,50 @@ export function createIdentityRuntime(
     async settled(): Promise<void> {
       while (inFlight.size > 0) await Promise.all([...inFlight])
     },
-    async reconcile(signal?: AbortSignal): Promise<void> {
+    async reconcile(signal?: AbortSignal, options: MemoryReconcileOptions = {}): Promise<void> {
+      // The per-turn pass never waits on a run's deadline, so it does not join or start the shared flight.
+      if (options.waitPolicy === "none") {
+        await reconcileReflectionRuns({
+          identity: asMemoryIdentity(identity),
+          reservation: store,
+          launch,
+          deferOnSchedulerContention: true,
+          waitPolicy: "none",
+          ...(signal === undefined ? {} : { signal }),
+        })
+        return
+      }
+      if (options.skipUnchanged === true && settledRunsStamp !== undefined && (await runsStamp()) === settledRunsStamp)
+        return
       // One identity-wide pass, including any already-admitted durable transition. Its first
-      // observer owns cancellation; an independent caller retries a foreign abort once.
-      // Never clear the flight on timeout alone: a committed transition may still be finishing.
+      // observer owns cancellation; an independent caller retries a foreign abort once, and that
+      // retry always runs under the joiner's OWN signal (#11277): it waits for any flight a third
+      // caller opened meanwhile, then takes the shared slot itself, so a third caller's abort can
+      // never fail it. Never clear the flight on timeout alone: a committed transition may still
+      // be finishing. The caller that opens a flight decides how it meets a held scheduler lock; a joiner shares it.
+      const startFlight = (owner: AbortSignal | undefined) => {
+        const flight: { signal: AbortSignal | undefined; promise: Promise<void> } = {
+          signal: owner,
+          promise: Promise.resolve(),
+        }
+        flight.promise = startReconciliation(owner, options.onContention).finally(() => {
+          if (reconciliation === flight) reconciliation = undefined
+        })
+        return flight
+      }
       for (let attempt = 0; ; attempt += 1) {
         signal?.throwIfAborted()
-        const flight = reconciliation ??= {
-          signal,
-          promise: reconcileReflectionRuns({
-            identity: asMemoryIdentity(identity), reservation: store, launch,
-            deferOnSchedulerContention: true,
-            ...(signal === undefined ? {} : { signal }),
-          }).then(() => undefined).finally(() => { reconciliation = undefined }),
+        if (attempt > 0) {
+          while (reconciliation !== undefined) await reconciliation.promise.catch(() => {})
         }
+        signal?.throwIfAborted()
+        const flight = attempt === 0 ? (reconciliation ??= startFlight(signal)) : (reconciliation = startFlight(signal))
         try {
           await flight.promise
         } catch (error) {
           if (signal !== flight.signal) signal?.throwIfAborted()
-          if (attempt !== 0 || flight.signal === signal || !flight.signal?.aborted || error !== flight.signal.reason) throw error
+          if (attempt !== 0 || flight.signal === signal || !flight.signal?.aborted || error !== flight.signal.reason)
+            throw error
           continue
         }
         signal?.throwIfAborted()
@@ -216,6 +291,15 @@ export function createIdentityRuntime(
  */
 function pinnedAgentDirEnv(agentDir: string): NodeJS.ProcessEnv {
   return Object.fromEntries(AGENT_DIR_ENV_NAMES.map((name) => [name, agentDir]))
+}
+
+async function modifiedAt(path: string): Promise<number> {
+  try {
+    return (await stat(path)).mtimeMs
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return -1
+    throw error
+  }
 }
 
 function sameConversations(a: readonly string[], b: readonly string[]): boolean {

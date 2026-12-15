@@ -21,9 +21,64 @@ The former `omo` bin was removed from these packages in this major release. The 
 
 | Bin | Package | Channel | What it is |
 | --- | --- | --- | --- |
-| `omo` | `omo-ai` | bun (recommended): `bun add -g omo-ai`; npm fallback: `npm i -g omo-ai` | Launches the pinned senpi release with the full OMO extension loaded. Prerelease builds live on `omo-ai@beta`; see the [omo-ai publishing runbook](./omo-ai-publishing.md). |
+| `omo` | `omo-ai` | bun (recommended): `bun add -g --trust omo-ai`; npm fallback: `npm i -g omo-ai` | Launches the pinned senpi release with the full OMO extension loaded. Prerelease builds live on `omo-ai@beta`; see the [omo-ai publishing runbook](./omo-ai-publishing.md). |
 
 The `omo-agent-toolkit` npm bin stays with the wrapper packages above; `omo-ai` never declares it.
+
+### `omo login`, `omo logout`, `omo whoami` (OmO Native)
+
+`omo login` signs this computer in to OmO from the terminal with a device code. It is the route for a computer that has no OmO desktop app: a server, a container, or a machine you reach over SSH. Nothing has to open on that computer. You approve the sign-in in a browser on any other device.
+
+```bash
+omo login
+```
+
+```text
+Open <verification URL>
+User code: <code>
+Matching code: <code>
+```
+
+1. Open the URL on a phone or another computer and sign in to your OmO account there.
+2. Approve the sign-in on that page, using the codes the terminal printed.
+3. The terminal waits for the approval, then prints `Signed in to OmO as <email>.`
+
+The code expires. If it does, or the approval is denied, omo says so and you run `omo login` again for a new code. `Ctrl+C` cancels the wait.
+
+| Command | What it does |
+| --- | --- |
+| `omo login` | Device-code sign-in |
+| `omo login --device` | The same, stated explicitly |
+| `omo login --no-browser` | The same, and never opens a browser |
+| `omo login --replace` | Replace this computer's earlier device without asking (for scripts) |
+| `omo login --device --api <url>` | Use another OmO API origin. Setting `OMO_SERVICE_API_URL` does the same and also works with plain `omo login`. omo prints `OmO API: <url>` before any code when the origin is not the default |
+| `omo whoami [--api <url>]` | Print `Signed in to <api> as <email> (<device name>).` or `Not signed in.` |
+| `omo logout [--api <url>]` | Sign this computer's device out on the service and remove the stored credentials and device keys |
+
+While OmO accounts are not open to everyone, these are the only forms of `omo login`. Any other argument is refused with a message that names the device-code route. That includes `--api` without `--device` or `--no-browser`. The service's approval page decides who may sign in.
+
+**One computer is one device.** The device is registered under the machine's name (on macOS the local host name), without a trailing `.local`.
+
+- A computer that is already signed in is not registered twice. This covers a stored sign-in and a device held by the OmO desktop app on the same computer. `omo login` stops and tells you to run `omo logout` first.
+- If the service reports that this computer already has a device, an interactive terminal asks whether to replace it (default No). A script passes `--replace`. You approve the replacement on the service's page, which then signs the earlier device out, and omo prints its id.
+- If your account is at its device limit, an interactive terminal lets you choose a device to remove. A script is told to run `omo login` in an interactive terminal.
+- `omo logout` signs the whole computer out, including the OmO desktop app when it shares this sign-in.
+
+**Where the sign-in is stored.** The credential goes into the operating system's credential store and is never written to a file:
+
+| Platform | Store |
+| --- | --- |
+| macOS | Keychain |
+| Linux | Secret Service (libsecret with an unlocked keyring) |
+| Windows | Credential Manager |
+
+A Linux machine with no Secret Service keyring, or with a locked one, cannot store the sign-in: omo reports the store as unavailable or locked and saves nothing. A Mac whose login keychain stays locked can use OmO's own keychain; see [`omo account store`](#omo-account-store-macos-opt-in) below.
+
+If the credential store fails while `omo logout` reads it (a locked or stalled keyring), the command stops after that one store call: nothing is cleared, the message says the store could not be read, and the exit code is 9 (native storage failure), the same code `omo account` uses for a storage failure. Nothing else about the stored sign-in changes; run `omo logout` again once the keyring answers.
+
+Before it prints a code, `omo login` checks that the OmO service answers, so an unreachable service fails at once.
+
+When the sign-in completes, omo turns remote sessions on for this device. See [Set up a device](./remote-sessions.md#set-up-a-device).
 
 ### `omo account` (OmO Native)
 
@@ -45,10 +100,32 @@ diagnostics go to stderr.
 | 8 | Keychain unavailable: `{"keychain":"unavailable"}` |
 | 9 | Native storage failure or timeout: `{"error":"store-unavailable"}` |
 
+`omo account show` prints one JSON object and does not refresh the sign-in. A signed-in object includes `refreshState`:
+
+- `ok` means the stored sign-in has no refresh fence.
+- `uncertain` means a protocol-2 refresh attempt is still eligible on this boot: its deadline has not passed and the recovery clock still matches.
+- `expired` means the stored fence is `uncertain` and recovery can no longer be proved. That is no `refreshAttempt`, an attempt whose state is `exhausted`, or an attempt the recovery clock rejects because the deadline passed, the machine rebooted, or the clock itself is unavailable. `signedIn` stays true and the exit code stays 0. The keychain item is not rewritten.
+
+#### `omo account store` (macOS, opt-in)
+
+`omo account store status|enable|disable [--discard]` manages OmO's own keychain for a Mac whose login keychain stays locked. That happens when another macOS user holds the screen, or when nobody is signed in and omo runs over SSH or as a background service. The default stays the login keychain; nothing switches stores on its own.
+
+- `enable` creates `~/Library/Application Support/OmO/credential-keychain/`: a `0700` folder holding the keychain and its random key (`0600`), excluded from Time Machine. If the login keychain holds a sign-in omo can read without a dialog, it is copied, read back, the store is activated, and only then is the login copy removed. If the login keychain is locked, the store starts empty and `omo login` signs in to it.
+- `disable` copies the sign-in back to the login keychain, reads it back, deactivates the store and erases it. It refuses and changes nothing while the login keychain is locked. `--discard` erases the store without moving anything back, and only when signed out (`omo logout` first). A damaged store (one omo refuses) is turned off by `--discard` and its folder is left for you to delete.
+- `status` prints `{"store":"omo"|"login","state":"absent"|"inactive"|"active","path":...}`.
+
+While the store is active, the CLI, the desktop runtime and the device service use it for every read, write and refresh, with no keychain dialog. the sign-in never touches the login keychain, and omo never changes the keychain search list or the default keychain. A damaged store (wrong owner or mode, a symlink, a bad key) is refused by name and never falls back to the login keychain. `omo doctor` prints a `credential store` line when the store exists.
+
+Trade-off: the key sits beside the keychain with owner-only permissions. Other macOS users cannot read it. Anything running as you can, and a backup or disk image taken without FileVault exposes the sign-in; other backup tools copy the key and the keychain together. A restored Mac needs `omo login` again. An OmO desktop app older than this protocol keeps using the login keychain, so update it too.
+
 After a storage failure, the command reports that failure without another store
 read. Native operations are still awaited: there is no additional command
 deadline or forced process termination. A native timeout can therefore still
 take approximately 25 seconds, but the error handler does not repeat that wait.
+
+### `omo telemetry` (OmO Native)
+
+`omo telemetry off|on|status` reads and writes the one persisted telemetry switch: `telemetry.enabled` at the top level of `~/.omo/omo.jsonc` (`omo.json` when only that exists; a missing file is created with owner-only permissions). `off` turns telemetry off in every OmO product (the CLI, OmO Desktop and the engines it runs, the OpenCode plugin and the Codex adapter), and no project file, profile or consent answer turns it back on; `on` sets the key to `true`; `status` prints it. The edit changes only that value, so comments and the rest of the file stay as written. Exit codes: 0 done, 1 the file could not be parsed, read or written (it is left unchanged), 2 usage. It works offline and starts no engine.
 
 ## Basic Usage
 
@@ -122,6 +199,8 @@ Anonymous telemetry uses PostHog with a SHA-256 hash of a random install id crea
 
 - `omo_daily_active`: fired by the main plugin when it loads (`reason: "plugin_loaded"`) and by `oh-my-openagent run` (`reason: "run_started"`).
 - `omo_codex_daily_active`: fired by `omo-agent-toolkit install --platform=codex` or `--platform=both` (`reason: "install_completed"`) and by the Codex plugin's `SessionStart` hook on every Codex session (`reason: "session_start"`). Both sources share the same UTC-day deduplication, so daily/weekly/monthly active counts reflect real Codex usage, not just install events.
+
+The one persisted opt-out for every product is `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc` (`omo telemetry off` writes it); see [`omo telemetry`](#omo-telemetry-omo-native).
 
 Opt-out env vars:
 

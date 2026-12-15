@@ -10,14 +10,14 @@
 // reading it one `git show` per file from every live session was a machine-wide git storm.
 
 import type { CompiledBlockStoreModule } from "../compile/cache"
-import { join } from "node:path"
-
-import { readFile, realpathSync, stat } from "../fs/resilient"
+import { InFlightReads } from "../compile/in-flight-reads"
+import { realpathSync } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
 import { parseMemoryFile } from "../memfs"
 import { recallDocumentTerms } from "./bm25"
 import { onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
 import type { RecallTermIndex, RecallTermPersistence } from "./bm25-persist"
+import { headSignature } from "./head-signature"
 
 export interface RecallDocument {
   readonly path: string
@@ -183,11 +183,21 @@ export interface RecallMemoryFigures {
   readonly vocabularyTerms: number
 }
 
-export function recallMemoryFigures(): RecallMemoryFigures {
+/**
+ * The recall layer's figures in the on-demand memory report. Without `of`, every live cache in the
+ * process counts (the memory report's process-wide view). With `of`, only those caches - and the
+ * shared per-repository caches they keep alive - count, so an owner reading its own figures is
+ * unaffected by unrelated caches being created or collected around it (#12539).
+ */
+export function recallMemoryFigures(of?: ReadonlySet<RecallCorpusCache>): RecallMemoryFigures {
+  const scope = of === undefined ? undefined : withHeldCaches(of)
   const documents = new Set<RecallDocument>()
   let corpusCaches = 0
   for (const ref of liveCaches) {
-    const held = ref.deref()?.heldDocuments()
+    const cache = ref.deref()
+    if (cache === undefined) continue
+    if (scope !== undefined && !scope.has(cache)) continue
+    const held = cache.heldDocuments()
     if (held === undefined) continue
     corpusCaches += 1
     for (const document of held) documents.add(document)
@@ -199,42 +209,11 @@ export function recallMemoryFigures(): RecallMemoryFigures {
   return { corpusCaches, documents: documents.size, documentTextBytes, ...recallTermFigures(documents) }
 }
 
-const REF_NAME = /^refs\/[A-Za-z0-9._\-/]+$/
-
-/**
- * Filesystem fingerprint of what `git rev-parse --verify HEAD` would read: the HEAD file's content
- * plus (mtimeMs,size) of HEAD, of the branch ref HEAD points at, and of packed-refs. Absent ref
- * files are recorded as absent, so packing or unpacking a ref changes the fingerprint too.
- * `undefined` means "cannot be fingerprinted" and always falls open to the git call.
- */
-async function headSignature(dir: string): Promise<string | undefined> {
-  try {
-    const gitDir = join(dir, ".git")
-    // A worktree or submodule checkout has a `.git` FILE pointing elsewhere: not fingerprinted here.
-    if (!(await stat(gitDir)).isDirectory()) return undefined
-    const headPath = join(gitDir, "HEAD")
-    const headStat = await stat(headPath)
-    const head = (await readFile(headPath, "utf8")).trim()
-    const parts = [`head=${head}`, `head-stat=${headStat.mtimeMs}:${headStat.size}`]
-    if (head.startsWith("ref:")) {
-      const ref = head.slice("ref:".length).trim()
-      if (!REF_NAME.test(ref)) return undefined
-      parts.push(`ref=${await fileSignature(join(gitDir, ...ref.split("/")))}`)
-      parts.push(`packed=${await fileSignature(join(gitDir, "packed-refs"))}`)
-    }
-    return parts.join("|")
-  } catch {
-    return undefined
-  }
-}
-
-async function fileSignature(path: string): Promise<string> {
-  try {
-    const info = await stat(path)
-    return `${info.mtimeMs}:${info.size}`
-  } catch {
-    return "absent"
-  }
+/** A caller's own caches plus the shared per-repository caches they keep alive. */
+function withHeldCaches(of: ReadonlySet<RecallCorpusCache>): ReadonlySet<RecallCorpusCache> {
+  const all = new Set(of)
+  for (const cache of of) for (const held of cache.heldCaches()) all.add(held)
+  return all
 }
 
 /**
@@ -254,6 +233,7 @@ export class RecallCorpusCache {
   private readonly options: RecallCorpusCacheOptions
   /** Shared mode only: the process-wide caches this instance keeps alive, one per repository. */
   private readonly held = new Map<string, RecallCorpusCache>()
+  private readonly reads = new InFlightReads()
 
   constructor(options: RecallCorpusCacheOptions = {}) {
     this.options = options
@@ -269,8 +249,17 @@ export class RecallCorpusCache {
     return [...this.blobs.loaded.values()].flatMap((blob) => (blob.document === undefined ? [] : [blob.document]))
   }
 
-  async load(repo: GitMemoryRepo): Promise<RecallCorpus> {
+  /** The shared per-repository caches this cache keeps alive (memory-report scoping only). */
+  heldCaches(): Iterable<RecallCorpusCache> {
+    return this.held.values()
+  }
+
+  load(repo: GitMemoryRepo): Promise<RecallCorpus> {
     if (this.options.shared === true) return this.sharedFor(repo.dir).load(repo)
+    return this.reads.track(() => this.loadOwn(repo))
+  }
+
+  private async loadOwn(repo: GitMemoryRepo): Promise<RecallCorpus> {
     const signature = await headSignature(repo.dir)
     if (
       this.entry !== undefined &&
@@ -306,8 +295,13 @@ export class RecallCorpusCache {
     }
   }
 
-  /** Settles once no persisted-terms save started by this cache, or a shared cache it holds, is running. */
+  /**
+   * Settles once no corpus load (its HEAD read and git reads included) or persisted-terms save started by this cache,
+   * or a shared cache it holds, is running. A session shutdown waits on this before the identity directory may be
+   * removed (#11135).
+   */
   async settled(): Promise<void> {
+    await this.reads.settled()
     await Promise.all([
       ...[...this.attached].map((terms) => terms.settled()),
       ...[...this.held.values()].map((cache) => cache.settled()),

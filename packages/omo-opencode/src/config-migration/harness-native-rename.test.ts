@@ -28,10 +28,7 @@ describe("transformHarnessNativeRename", () => {
       },
       profiles: { opus: { "[native]": { model_profile: "opus" } } },
     })
-    expect(result.diagnostics).toEqual([
-      "[senpi] renamed to [native]",
-      "profiles.opus.[senpi] renamed to [native]",
-    ])
+    expect(result.diagnostics).toEqual(["[senpi] renamed to [native]", "profiles.opus.[senpi] renamed to [native]"])
   })
 
   test("#given both [native] and [senpi] #when transformed #then the canonical block survives and the drop is reported", () => {
@@ -52,7 +49,7 @@ describe("transformHarnessNativeRename", () => {
   test("#given a config that never named [senpi] #when transformed #then the document is unchanged with no diagnostics", () => {
     // given
     const document = {
-      categories: { "deep-low": { model: "openai/gpt-6-astra" } },
+      categories: { deep: { model: "openai/gpt-6-astra" } },
       "[native]": { telemetry: { enabled: false } },
       "[codex]": { model_profile: "codex" },
     }
