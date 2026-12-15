@@ -79,7 +79,7 @@
         "knip": "6.43.0",
         "libsodium-wrappers": "^0.8.4",
         "node-pty": "^1.1.0",
-        "omowright": "^0.3.20",
+        "omowright": "^0.5.1",
         "oxc-parser": "0.148.0",
         "oxlint": "1.89.0",
         "picocolors": "^1.1.1",
@@ -89,18 +89,18 @@
         "typescript": "^7.0.2",
       },
       "optionalDependencies": {
-        "oh-my-opencode-darwin-arm64": "5.1.120",
-        "oh-my-opencode-darwin-x64": "5.1.120",
-        "oh-my-opencode-darwin-x64-baseline": "5.1.120",
-        "oh-my-opencode-linux-arm64": "5.1.120",
-        "oh-my-opencode-linux-arm64-musl": "5.1.120",
-        "oh-my-opencode-linux-x64": "5.1.120",
-        "oh-my-opencode-linux-x64-baseline": "5.1.120",
-        "oh-my-opencode-linux-x64-musl": "5.1.120",
-        "oh-my-opencode-linux-x64-musl-baseline": "5.1.120",
-        "oh-my-opencode-windows-arm64": "5.1.120",
-        "oh-my-opencode-windows-x64": "5.1.120",
-        "oh-my-opencode-windows-x64-baseline": "5.1.120",
+        "oh-my-opencode-darwin-arm64": "5.1.124",
+        "oh-my-opencode-darwin-x64": "5.1.124",
+        "oh-my-opencode-darwin-x64-baseline": "5.1.124",
+        "oh-my-opencode-linux-arm64": "5.1.124",
+        "oh-my-opencode-linux-arm64-musl": "5.1.124",
+        "oh-my-opencode-linux-x64": "5.1.124",
+        "oh-my-opencode-linux-x64-baseline": "5.1.124",
+        "oh-my-opencode-linux-x64-musl": "5.1.124",
+        "oh-my-opencode-linux-x64-musl-baseline": "5.1.124",
+        "oh-my-opencode-windows-arm64": "5.1.124",
+        "oh-my-opencode-windows-x64": "5.1.124",
+        "oh-my-opencode-windows-x64-baseline": "5.1.124",
       },
     },
     "packages/account-core": {
@@ -246,7 +246,7 @@
     },
     "packages/omo-codex": {
       "name": "@oh-my-opencode/omo-codex",
-      "version": "5.1.120",
+      "version": "5.1.124",
       "dependencies": {
         "@oh-my-opencode/omo-config-core": "workspace:*",
         "@oh-my-opencode/shared-skills": "workspace:*",
@@ -346,7 +346,7 @@
     },
     "packages/omo-native": {
       "name": "omo-ai",
-      "version": "5.1.120",
+      "version": "5.1.124",
       "bin": {
         "omo": "bin/omo.js",
       },
@@ -394,7 +394,7 @@
     },
     "packages/omo-senpi": {
       "name": "@oh-my-opencode/omo-senpi",
-      "version": "5.1.120",
+      "version": "5.1.124",
       "dependencies": {
         "@code-yeongyu/lsp-daemon": "file:../lsp-daemon",
         "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.15",
@@ -1865,7 +1865,7 @@
 
     "omo-ai": ["omo-ai@workspace:packages/omo-native"],
 
-    "omowright": ["omowright@0.3.20", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-D18q0UzeZJN+APGFOi65X6lF8CKR13RgXNC9NUcuSIh80q7pJw2eeWRVgYGcf6CHe6iJxQqeHyPPnwwSrgLZUg=="],
+    "omowright": ["omowright@0.5.1", "", { "dependencies": { "ws": "^8.23.0", "zod": "^4.6.7" }, "bin": { "omowright-cloak": "dist/bin/omowright-cloak.js" } }, "sha512-DxkIM+Va3aewny+acdEtxlDZ/VLrT1vI+v1pUqygn2M0RMh/jv1zj3Ufh2tIw4BWRedxS3I/XSNoCCtZknxOqA=="],
 
     "on-finished": ["on-finished@2.4.1", "", { "dependencies": { "ee-first": "1.1.1" } }, "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg=="],
 

@@ -36,7 +36,7 @@ Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` fr
 | `build-schema.ts` + `build-schema-document.ts` | Zod schemas to both config JSON Schemas under `dist/`; `bun script/build-schema.ts assets` (the release stamp only, #13256) writes the committed `assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` |
 | `release-written-schemas.ts` | The changelog gate's rule that only the release-state PR (or a judged landing) may change those two files |
 | `json-schema-defaulted-optional.ts` | Drops Zod-defaulted fields from generated `required` so both config schemas accept configs that omit them (#6445) |
-| `build-model-capabilities.ts` | Refresh the generated model-capabilities artifact consumed by `packages/model-core/` |
+| `build-model-capabilities.ts` | Refresh the model-capabilities data snapshot consumed by `packages/model-core/` from models.dev. Not reproducible from the repository, so its check is the shape test `packages/model-core/src/model-capabilities-snapshot-schema.test.ts`, not a regenerate-and-compare (#16749) |
 | `patch-node-require-shim.ts` | Patches `dist/index.js` for Node/Electron require compatibility |
 | `publish.ts` | Local multi-package publish alternative (platform packages + npm) |
 | `generate-changelog.ts` | Release notes from git log, filters bot commits (imports `RELEASE_VERSION_PATTERN` from `release-latest-flag.ts`) |
