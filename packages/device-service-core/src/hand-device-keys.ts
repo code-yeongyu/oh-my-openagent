@@ -153,7 +153,7 @@ export const handDeviceKeys = async (options: {
     // keys are NOT the machine's device then; the caller must not treat them as adopted.
     if (answered.id !== options.credential.device.id) {
       options.log?.(
-        `OmO device service: it holds this computer's device ${answered.id} (${answered.name}) and kept it; the keys handed over were not adopted.`,
+        `OmO device service: it holds this computer's device ${JSON.stringify(answered.id)} (${JSON.stringify(answered.name)}) and kept it; the keys handed over were not adopted.`,
       )
       return "held_other"
     }

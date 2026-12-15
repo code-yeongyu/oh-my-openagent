@@ -38,8 +38,9 @@ export type KeyringFactory = (material: DeviceKeyMaterial) => Promise<DeviceKeyr
 /**
  * This machine's device service as the memory device session reaches it (design D r9 section 3, r7 N8r): `readopt`
  * re-sends device.adopt from the credential this session already read for its own sync work, only while the service
- * reports no adopted device, and answers whether a running service handled it (adopted, or already adopted); false
- * means no service was running, so the next resolve checks again. `forget` runs when the service ends this sign-in.
+ * reports no adopted device, and answers whether a running service handled it (adopted, already adopted, or held_other:
+ * the service kept another live device of the account and adopted nothing); false means no service was running, so the
+ * next resolve checks again. `forget` runs when the service ends this sign-in.
  * Neither reads the credential store.
  */
 export interface HeldCredentialRelay {
