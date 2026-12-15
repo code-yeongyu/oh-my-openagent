@@ -208,6 +208,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@actions/expressions": "^0.3.62",
     "@clack/prompts": "^1.8.1",
     "@code-yeongyu/senpi": "2026.12.14-5",
     "@modelcontextprotocol/sdk": "^1.30.0",
