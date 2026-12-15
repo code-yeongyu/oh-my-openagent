@@ -185,6 +185,7 @@ type World = {
   readonly senderStore: GatewayStore
   readonly process: (options?: {
     readonly reopen?: boolean
+    readonly beforeClaim?: () => Promise<void>
     readonly drain?: Pick<InboxDrainOptions, "_test">
   }) => Promise<Proc>
   readonly current: () => Proc | undefined
@@ -249,10 +250,20 @@ async function world(): Promise<World> {
     const control = new FakeSessionControl(runtime)
     const store = createGatewayStore({ agentDir, now })
     disposers.push(() => store.dispose())
+    const beforeClaim = options.beforeClaim
+    const receiver: GatewayStore = beforeClaim
+      ? {
+          ...store,
+          claim: async (request) => {
+            await beforeClaim()
+            return store.claim(request)
+          },
+        }
+      : store
     const registrant = createControlEndpointRegistrant({
       control,
       agentDir: () => agentDir,
-      _test: { store, drain: { now, ...(options.drain ?? {}) } },
+      _test: { store: receiver, drain: { now, ...(options.drain ?? {}) } },
     })
     const outcome = await registrant.start({
       durableId: "B",
@@ -399,6 +410,103 @@ describe("session inbox drain through the control endpoint registrant", () => {
     expect(deliveryAt).toBeGreaterThan(draftAt)
     expect(tokensOnDisk(w.sessionPath)).toEqual([id])
     expect(b.runtime.enqueueCount(id)).toBe(1)
+  })
+
+  test("a new draft between claim and admission keeps the delivery queued until submission", async () => {
+    const w = await world()
+    const b = await w.process({
+      drain: {
+        _test: {
+          afterClaim: (row) => {
+            if (row.attempt === 1) b.runtime.typeDraft()
+          },
+        },
+      },
+    })
+    b.runtime.beginUserTurn()
+    b.runtime.editorHold = "draft"
+    const id = okId(await send(w, "wait for input"))
+    b.runtime.editorHold = undefined
+    await b.control.wake("command")
+    await b.control.wake("inbox")
+    expect((await b.store.deliveryView(id))?.row).toMatchObject({ state: "queued", attempt: 1 })
+    expect(b.runtime.enqueueCalls).toEqual([])
+
+    b.control.submit()
+    await b.control.settled()
+    b.runtime.toolBoundary()
+    await b.control.settled()
+    expect(tokensOnDisk(w.sessionPath)).toEqual([id])
+    expect((await b.store.deliveryView(id))?.row).toMatchObject({ state: "applied", attempt: 2 })
+  })
+
+  test("a late wake cannot claim for a replaced registration even on the same socket", async () => {
+    const w = await world()
+    const first = await w.process({
+      beforeClaim: () =>
+        w.senderStore.registerIncarnation({
+          durable_id: "B",
+          incarnation: "replacement",
+          endpoint: { kind: "tui", socket: "fake:tui" },
+        }),
+    })
+    first.runtime.editorHold = "draft"
+    const id = okId(await send(w, "for the current owner"))
+    first.runtime.editorHold = undefined
+    await first.control.wake("submission")
+    expect((await first.store.sessionOwner("B"))?.incarnation).toBe("replacement")
+    expect((await first.store.deliveryView(id))?.row).toMatchObject({ state: "queued", attempt: 0 })
+    expect(markerExists(w, id)).toBe(true)
+    expect(first.runtime.enqueueCalls).toEqual([])
+
+    await first.registrant.stop()
+    const next = await w.process({ reopen: true })
+    expect(next.runtime.enqueueCount(id)).toBe(1)
+    expect(await stateOf(next.store, id)).toBe("applied")
+    expect(tokensOnDisk(w.sessionPath)).toEqual([id])
+  })
+
+  test("an opening at claim stops the batch, then hand-back admits both deliveries in order", async () => {
+    const w = await world()
+    const key = { durable_id: "B" }
+    let generation: number | undefined
+    let released = false
+    async function releaseOpening() {
+      if (generation === undefined) throw new Error("no opening to release")
+      expect((await w.senderStore.woken.end({ ...key, generation })).kind).toBe("ended")
+      released = true
+    }
+    const b = await w.process({
+      beforeClaim: async () => {
+        // If this pass tries the second row, the opening ends just in time for it to overtake the first.
+        if (released) return
+        if (generation !== undefined) return releaseOpening()
+        await w.senderStore.woken.request({ ...key, session_file: w.sessionPath })
+        const started = await w.senderStore.woken.start(key)
+        if (started.kind !== "started") throw new Error(started.kind)
+        generation = started.row.generation
+      },
+    })
+    b.runtime.beginUserTurn()
+    b.runtime.editorHold = "draft"
+    const ids = [okId(await send(w, "first")), okId(await send(w, "second"))]
+    await b.control.settled()
+    b.runtime.editorHold = undefined
+    const result = await b.control.wake("submission")
+    expect(b.runtime.enqueueCalls).toEqual([])
+    expect(result.admitted).toContainEqual({ delivery_id: ids[0], kind: "held_draft" })
+    expect(await b.store.woken.gated(key)).toBe(true)
+    for (const id of ids) {
+      expect((await b.store.deliveryView(id))?.row).toMatchObject({ state: "queued", attempt: 0 })
+      expect(markerExists(w, id)).toBe(true)
+    }
+
+    await releaseOpening()
+    await b.control.wake("inbox")
+    b.runtime.toolBoundary()
+    await b.control.settled()
+    expect(tokensOnDisk(w.sessionPath)).toEqual(ids)
+    for (const id of ids) expect((await b.store.deliveryView(id))?.row).toMatchObject({ state: "applied", attempt: 1 })
   })
 
   test("#given a turn is running #when a delivery arrives and three more wakes come before the turn ends #then it is admitted once into the follow-up queue and applied only once its entry is written", async () => {
