@@ -656,6 +656,30 @@
     {
       "job": "macos-start-watchdog",
       "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
+    },
+    {
+      "job": "web-doc-tests",
+      "reason": "Runs only for a web-only pull request (#16739); push runs never select it."
+    },
+    {
+      "job": "web-doc-guard",
+      "reason": "Diffs a pull request's changed root tests against its base (#16739); push runs have none."
+    },
+    {
+      "job": "test (ubuntu-latest, 1/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
+    },
+    {
+      "job": "test (ubuntu-latest, 2/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
     }
   ],
   "platformAdvisory": {
