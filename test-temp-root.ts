@@ -229,13 +229,20 @@ function removeRunRoot(): void {
  * hosts that write under the root: it then runs even when the hermetic home's own check throws.
  */
 export function runTestTempRootTeardown(): void {
+  try {
+    checkRunRootLeaks()
+  } finally {
+    removeRunRoot()
+  }
+}
+
+function checkRunRootLeaks(): void {
   removeRegisteredPaths()
   const leftovers = leftoverEntries()
   const known = leftovers.filter((entry) => reportOnlyOwner(entry) !== undefined)
   const unexpected = leftovers.filter((entry) => reportOnlyOwner(entry) === undefined)
   // Read before the root is renamed aside: the report names each leftover's writer by its history and contents.
   const reports = unexpected.map((entry) => [entry, ...leakHistory.describe(entry).map((line) => `  ${line}`)])
-  removeRunRoot()
   if (known.length > 0) reportKnownLeaks(known)
   if (unexpected.length === 0) return
   throw new Error(

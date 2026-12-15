@@ -35,8 +35,9 @@ export function boundedContents(path: string): string[] {
     let names: string[]
     try {
       names = readdirSync(dir).sort()
-    } catch {
-      return
+    } catch (error) {
+      if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return
+      throw error
     }
     for (const name of names) {
       const child = join(dir, name)
@@ -80,7 +81,12 @@ export function createTempLeakHistory(root: string, pid: number = process.pid): 
         if (history.removedIn !== undefined) lines.push(`gone when a test in ${history.removedIn} ended`)
         if (history.reappearedIn !== undefined) lines.push(`back when a test in ${history.reappearedIn} ended`)
       }
-      return [...lines, "contents:", ...boundedContents(join(root, entry)).map((line) => `  ${line}`)]
+      try {
+        return [...lines, "contents:", ...boundedContents(join(root, entry)).map((line) => `  ${line}`)]
+      } catch (error) {
+        const code = error instanceof Error && "code" in error ? error.code : "unknown"
+        return [...lines, `contents unavailable (${code})`]
+      }
     },
   }
 }
