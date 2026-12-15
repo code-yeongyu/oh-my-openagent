@@ -54,6 +54,19 @@ function rejectedErrors(validation: ReturnType<ReturnType<typeof createOmoConfig
 const validTaskConfig = '{"task":{"default_concurrency":3}}'
 
 describe("createOmoConfigValidator", () => {
+  it("#given an agent model written with its provider #when the edit drops the provider #then rejects the bare-model diagnostic", () => {
+    const fixture = createFixture()
+    const changedPath = configPath(fixture.projectDir)
+    writeConfig(changedPath, '{"agents":{"oracle":{"model":"anthropic/claude-opus-5-5"}}}')
+    const validator = createValidator(fixture)
+    writeConfig(changedPath, '{"agents":{"oracle":{"model":"claude-opus-5-5"}}}')
+
+    const validation = validator.validate([changedPath])
+
+    expect(validation.ok).toBe(false)
+    expect(rejectedErrors(validation).join("\n")).toContain("agents.oracle.model")
+  })
+
   it("#given invalid JSONC in a changed config file #when validating #then rejects with the parse diagnostic", () => {
     const fixture = createFixture()
     const changedPath = configPath(fixture.projectDir)

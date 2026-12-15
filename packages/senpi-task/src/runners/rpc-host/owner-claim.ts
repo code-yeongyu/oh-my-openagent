@@ -7,13 +7,20 @@ type EnsuredHost = Awaited<ReturnType<TaskDaemonHostPort["ensureHost"]>>
 
 const reportedSockets = new Set<string>()
 
+export function forgetOwnerClaimRefusal(socket: string): void {
+  reportedSockets.delete(socket)
+}
+
 /**
  * Ensures the host with an `owner: "caller"` claim, and attaches without one when senpi refuses the
  * claim on a host that is already running: one started by an engine before owner lifetimes, or one
  * another live process owns (the same session open in two terminals). That host keeps its own
  * idle policy, which is the pre-claim behaviour, so the task spawn still gets its endpoint.
  */
-export async function ensureHostClaimingOwner(host: TaskDaemonHostPort, request: EnsureHostInput): Promise<EnsuredHost> {
+export async function ensureHostClaimingOwner(
+  host: TaskDaemonHostPort,
+  request: EnsureHostInput,
+): Promise<EnsuredHost> {
   if (request.owner === undefined) return host.ensureHost(request)
   try {
     return await host.ensureHost(request)

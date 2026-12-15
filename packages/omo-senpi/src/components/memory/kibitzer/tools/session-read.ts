@@ -20,20 +20,20 @@ export const HIDDEN_SESSION_CUSTOM_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The parent-maintained branch snapshot. The parent refreshes it synchronously at every hook while
+ * The parent-maintained branch snapshot. The parent refreshes it inside every hook while
  * the ctx is alive (the host disposes the ctx when the handler returns); the sidecar tool reads only
  * this plain copy, never the live session manager.
  */
 export interface SessionBranchSnapshot {
-  refresh(eventCtx: unknown): void
+  refresh(eventCtx: unknown): Promise<void>
   entries(): readonly unknown[]
 }
 
 export function createSessionBranchSnapshot(): SessionBranchSnapshot {
   let entries: readonly unknown[] = []
   return {
-    refresh(eventCtx) {
-      const session = readSession(eventCtx)
+    async refresh(eventCtx) {
+      const session = await readSession(eventCtx)
       if (session === undefined) return
       entries = [...session.entries]
     },
@@ -61,7 +61,11 @@ export interface SessionEntriesPage {
 type SessionEntryCaps = Pick<KibitzerToolCaps, "sessionEntries" | "sessionEntryChars">
 
 /** Entries strictly after `since`, hidden types omitted, bounded to `sessionEntries` rows. */
-export function sessionEntriesSince(entries: readonly unknown[], since: number, caps: SessionEntryCaps): SessionEntriesPage {
+export function sessionEntriesSince(
+  entries: readonly unknown[],
+  since: number,
+  caps: SessionEntryCaps,
+): SessionEntriesPage {
   const rows: SessionEntryRow[] = []
   let hidden = 0
   let nextSince = since
@@ -116,7 +120,8 @@ function messageText(message: Record<string, unknown>): string {
       parts.push(`[tool ${name}] ${safeJson(block.arguments)}`)
     }
   }
-  if (message.role === "toolResult" && typeof message.toolName === "string") parts.unshift(`[result ${message.toolName}]`)
+  if (message.role === "toolResult" && typeof message.toolName === "string")
+    parts.unshift(`[result ${message.toolName}]`)
   return parts.join("\n")
 }
 
@@ -132,9 +137,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-export const KibitzerSessionEntriesParams = Type.Object({
-  since: Type.Optional(Type.Integer({ minimum: -1, description: "Cursor of the last entry already seen; -1 (default) starts from the beginning." })),
-}, { additionalProperties: false })
+export const KibitzerSessionEntriesParams = Type.Object(
+  {
+    since: Type.Optional(
+      Type.Integer({
+        minimum: -1,
+        description: "Cursor of the last entry already seen; -1 (default) starts from the beginning.",
+      }),
+    ),
+  },
+  { additionalProperties: false },
+)
 
 export interface KibitzerSessionEntriesToolInput {
   readonly session: Pick<SessionBranchSnapshot, "entries">
@@ -151,6 +164,7 @@ export function createKibitzerSessionEntriesTool(
     description: `Read the primary agent's session entries after a cursor (at most ${input.caps.sessionEntries} per call).`,
     parameters: KibitzerSessionEntriesParams,
     execute: budgeted(input.budget, async (params: Static<typeof KibitzerSessionEntriesParams>) =>
-      okJson(sessionEntriesSince(input.session.entries(), params.since ?? -1, input.caps))),
+      okJson(sessionEntriesSince(input.session.entries(), params.since ?? -1, input.caps)),
+    ),
   }
 }

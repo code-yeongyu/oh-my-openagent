@@ -1,5 +1,10 @@
 import { lstatSync, realpath, realpathSync } from "@oh-my-opencode/memory-core/fs"
-import { containedRelativePath, type PathContainmentOptions } from "@oh-my-opencode/utils/path-containment"
+import {
+  containedRelativePath,
+  isDarwinAutomountTriggerPath,
+  resolveSegmentwise,
+  type PathContainmentOptions,
+} from "@oh-my-opencode/utils/path-containment"
 import * as path from "node:path"
 
 import type { MemoryIdentityContext } from "./context"
@@ -22,7 +27,11 @@ export interface ProjectMemoryGrantOptions {
   readonly stillLive?: () => boolean
 }
 
-export async function grantProjectMemoryRead(context: MemoryIdentityContext, projectRepo: string, options: ProjectMemoryGrantOptions = {}): Promise<void> {
+export async function grantProjectMemoryRead(
+  context: MemoryIdentityContext,
+  projectRepo: string,
+  options: ProjectMemoryGrantOptions = {},
+): Promise<void> {
   const root = await (options.realPath ?? canonicalAsync)(projectRepo)
   if (root === undefined || options.stillLive?.() === false) return
   let roots = grants.get(context)
@@ -37,16 +46,42 @@ export function revokeProjectMemoryReads(context: MemoryIdentityContext): void {
   grants.delete(context)
 }
 
-export function isGrantedProjectMemoryRead(context: MemoryIdentityContext, target: string, options: PathContainmentOptions = {}): boolean {
+/** `lstat` answers on the same filesystem `realpath` resolves; tests that fake one fake both. */
+export interface ProjectMemoryReadCheckOptions extends PathContainmentOptions {
+  readonly lstat?: (path: string) => { isDirectory(): boolean }
+}
+
+export function isGrantedProjectMemoryRead(
+  context: MemoryIdentityContext,
+  target: string,
+  options: ProjectMemoryReadCheckOptions = {},
+): boolean {
   const roots = grants.get(context)
   if (roots === undefined || roots.size === 0) return false
   const windows = (options.platform ?? process.platform) === "win32"
   const paths = windows ? path.win32 : path.posix
   const canonicalPath = options.realpath ?? realpathSync.native
-  // A note that does not exist yet stays readable (the read reports it missing); only its existing
-  // ancestors are resolved, so a symlink on the way is still followed before the comparison.
-  const resolvedTarget = paths.resolve(target)
-  const resolve = (input: string) => input === resolvedTarget ? canonicalAllowingMissing(input, canonicalPath, paths) : canonicalPath(input)
+  const lstat = options.lstat ?? lstatSync
+  // A macOS automount trigger is never a granted repo note, and resolving it can park the host loop (#11545).
+  if (
+    !windows &&
+    isDarwinAutomountTriggerPath(paths.resolve(target), { platform: options.platform ?? process.platform })
+  )
+    return false
+  const resolve = (input: string) => {
+    if (input !== target) return canonicalPath(input)
+    // A note that does not exist yet stays readable (the read reports it missing). A dot-free opener is
+    // faithful through realpath alone; anything carrying `..` is walked segment by segment, because
+    // realpath collapses it before the kernel resolves a link first.
+    if (!windows && !input.split(paths.sep).includes("..")) {
+      try {
+        return canonicalPath(input)
+      } catch (error) {
+        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
+      }
+    }
+    return resolveSegmentwise(input, { platform: options.platform, realpath: canonicalPath, lstat })
+  }
   for (const root of roots) {
     try {
       // Roots are stored canonical; a root that now resolves elsewhere was replaced (for example by a
@@ -69,30 +104,6 @@ function samePath(left: string, right: string, paths: typeof path.posix, windows
   const a = paths.normalize(left)
   const b = paths.normalize(right)
   return windows ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-function canonicalAllowingMissing(input: string, canonicalPath: (path: string) => string, paths: typeof path.posix): string {
-  try {
-    return canonicalPath(input)
-  } catch (error) {
-    const parent = paths.dirname(input)
-    // A dangling link is an entry, not a missing note: its target could appear outside the repo later.
-    if (!isMissingPathError(error) || parent === input || isEntry(input)) throw error
-    return paths.join(canonicalAllowingMissing(parent, canonicalPath, paths), paths.basename(input))
-  }
-}
-
-function isEntry(input: string): boolean {
-  try {
-    lstatSync(input)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function isMissingPathError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")
 }
 
 async function canonicalAsync(path: string): Promise<string | undefined> {

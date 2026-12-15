@@ -58,7 +58,7 @@ function options(directory: string): ThreadToolSurfaceOptions {
   }
 }
 
-test("#given mixed live and degraded rows with known and unknown activity #when thread list returns them #then freshness agrees with the bounded reader and the public order is known-newest, null-last, id-ascending", () => {
+test("#given mixed live and degraded rows with known and unknown activity #when thread list returns them #then freshness agrees with the bounded reader and the public order is known-newest, null-last, id-ascending", async () => {
   const directory = scratch()
   const deadSocket = join(directory, "t-dead.sock")
   const partial = `{"type":"message","timestamp":"2026-09-30T02:00:00.000Z","message":"partial`
@@ -70,9 +70,30 @@ test("#given mixed live and degraded rows with known and unknown activity #when 
     unknownDead: sessionFile(directory, "unknown-dead", partial),
   }
   const sessions: ThreadHostSession[] = [
-    { sessionId: "unknown-live", durableSessionId: "unknown-live", cwd: directory, sessionPath: paths.unknownLive, status: "open", socket: "/tmp/live.sock" },
-    { sessionId: "z-known", durableSessionId: "z-known", cwd: directory, sessionPath: paths.zKnown, status: "open", socket: "/tmp/live.sock" },
-    { sessionId: "a-known", durableSessionId: "a-known", cwd: directory, sessionPath: paths.aKnown, status: "open", socket: "/tmp/live.sock" },
+    {
+      sessionId: "unknown-live",
+      durableSessionId: "unknown-live",
+      cwd: directory,
+      sessionPath: paths.unknownLive,
+      status: "open",
+      socket: "/tmp/live.sock",
+    },
+    {
+      sessionId: "z-known",
+      durableSessionId: "z-known",
+      cwd: directory,
+      sessionPath: paths.zKnown,
+      status: "open",
+      socket: "/tmp/live.sock",
+    },
+    {
+      sessionId: "a-known",
+      durableSessionId: "a-known",
+      cwd: directory,
+      sessionPath: paths.aKnown,
+      status: "open",
+      socket: "/tmp/live.sock",
+    },
   ]
   const dead = readDiskSession(paths.unknownDead, deadSocket)
   if (dead === null) throw new Error("dead session fixture did not parse")
@@ -80,15 +101,21 @@ test("#given mixed live and degraded rows with known and unknown activity #when 
     sessions,
     hosts: [
       { socket: "/tmp/live.sock", endpoint_kind: "rpc_host", alive: true, list_sessions: { sessions } },
-      { socket: deadSocket, endpoint_kind: "tui", alive: false, reason: "live_unresponsive", error: "live_unresponsive" },
+      {
+        socket: deadSocket,
+        endpoint_kind: "tui",
+        alive: false,
+        reason: "live_unresponsive",
+        error: "live_unresponsive",
+      },
     ],
     disk: [dead],
   }
 
-  const result = listThreads(options(directory), current, true)
+  const result = await listThreads(options(directory), current, true)
   if (result.kind === "error" || !("threads" in result)) throw new Error("thread list did not return rows")
 
-  expect(result.threads.map((row) => [row.thread_id, row.updated_at, row.status])).toEqual([
+  expect(result.threads.map((row) => [row.thread, row.updated_at, row.status])).toEqual([
     ["a-known", "2026-09-30T02:00:00.000Z", "live"],
     ["z-known", "2026-09-30T02:00:00.000Z", "live"],
     ["unknown-dead", null, "resumable"],

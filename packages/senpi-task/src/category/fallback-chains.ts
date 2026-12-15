@@ -8,8 +8,12 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 //     models.dev/opencode id); model-core carries "kimi-for-coding" only.
 //   - every rung names a thinking level senpi's model catalog accepts for that model (#9378). The
 //     quick lane's opencode-go minimax-m3 and minimax-m2.7 take no `max`, so they carry no variant and
-//     run at the model's default; unspecified-low's mimo-v2.6-pro, qwen3.8-max-preview and mimo-v2.5-pro
+//     run at the model's default; unspecified-low's mimo-v2.6-pro, qwen3.8-max and mimo-v2.5-pro
 //     stop at `high`. model-core keeps `max` on all five: OpenCode derives its own variants.
+//   - senpi's catalog retired "qwen3.8-max-preview" for the GA "qwen3.8-max" (senpi 2026.11.30-2), while
+//     models.dev, which model-core follows, still lists the preview id. The engine's two Qwen lanes take
+//     different levels for it: the Alibaba token plan accepts `high`, the Qwen token plan stops at
+//     low/medium/xhigh, so the rung is split per lane and each runs at its highest accepted level.
 //   - glm rungs use engine ids "zai" and "zai-coding-cn". model-core carries OpenCode's
 //     "zai-coding-plan"; `omo setup` imports that key as "zai" (#8799, #8824).
 //   - every claude-* rung is headed by "anthropic-subscription", senpi's Claude subscription lane
@@ -38,6 +42,11 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
     },
     {
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      model: "claude-fable-5-1",
+      variant: "max",
+    },
+    {
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
       variant: "max",
     },
@@ -45,43 +54,36 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
       variant: "max",
-    }
+    },
   ],
   architect: [
     {
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeFable,
-      variant: "max",
-    }
-  ],
-  ultrabrain: [
-    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "max" },
-    { providers: ["github-copilot"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "max" },
-    { providers: ["chatgpt-subscription", "openai", "opencode"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "max" },
-    { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol", variant: "max" },
-    { providers: ["github-copilot"], model: "gpt-5.6-sol", variant: "max" },
-    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-5.6-sol", variant: "max" }
-  ],
-  "deep-low": [
-    // GPT-6.1 Sol leads at the same medium effort: it matches GPT-6 Sol's price with near-Astra
-    // quality, but only the ChatGPT subscription and OpenAI lanes serve it (plain, then the Fast
-    // tier). GPT-5.6 Sol stays behind it so Copilot, OpenCode Zen and a registry without 6.1 still
-    // resolve the lane.
-    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
-    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
+      variant: "xhigh",
+    },
     {
-      providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-      model: "gpt-5.6-sol",
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      model: "claude-fable-5-1",
+      variant: "xhigh",
+    },
+  ],
+  // Exact matching excludes Fast tiers and does not substitute an older Astra for the latest rung.
+  ultrabrain: [
+    {
+      providers: ["chatgpt-subscription", "openai", "opencode"],
+      model: LATEST_MODEL_BY_FAMILY.gptAstra,
+      variant: "max",
+    },
+    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
+  ],
+  deep: [
+    {
+      providers: ["chatgpt-subscription", "openai", "opencode"],
+      model: LATEST_MODEL_BY_FAMILY.gptAstra,
       variant: "medium",
     },
-    { providers: ["chatgpt-subscription", "openai"], model: "gpt-5.6-sol-fast", variant: "medium" }
-  ],
-  "deep-high": [
-    {
-      providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.gptAstra,
-      variant: "high",
-    }
+    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
   ],
   artistry: [
     {
@@ -91,6 +93,11 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
     },
     {
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      model: "claude-fable-5-1",
+      variant: "max",
+    },
+    {
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
       variant: "max",
     },
@@ -98,7 +105,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
       variant: "max",
-    }
+    },
   ],
   quick: [
     { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptLunaFast, variant: "low" },
@@ -121,7 +128,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
     // thinking off (glm-5.3-flash maps `off` to null, mimo-v2.6-flash refuses disabled thinking), so
     // both run at the lowest effort they accept, like qwen3.6-flash.
     { providers: ["zai", "zai-coding-cn"], model: LATEST_MODEL_BY_FAMILY.glmFlash, variant: "low" },
-    { providers: ["xiaomi"], model: "mimo-v2.6-flash", variant: "low" }
+    { providers: ["xiaomi"], model: "mimo-v2.6-flash", variant: "low" },
   ],
   "unspecified-low": [
     {
@@ -133,9 +140,10 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
     { providers: ["xai", "github-copilot", "opencode-go"], model: "grok-4.7", variant: "xhigh" },
     // GLM 5.3 sits ahead of the GPT rungs so a Claude + Z.ai user does not fall from Sonnet to GPT (#10306).
     { providers: ["zai", "zai-coding-cn", "opencode-go"], model: LATEST_MODEL_BY_FAMILY.glm, variant: "high" },
-    // GPT-6.1 Sol is the current GPT default, served only by the OpenAI lanes; GPT-5.6 Sol stays
-    // behind it so Copilot, OpenCode Zen and a registry without 6.1 still resolve the lane (#9844).
+    // GPT-6.2 Sol is the current GPT default, served only by the OpenAI lanes; GPT-6.1 Sol and then
+    // GPT-5.6 Sol stay behind it so Copilot, OpenCode Zen and an older registry still resolve the lane (#9844).
     { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
+    { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol", variant: "medium" },
     {
       providers: ["chatgpt-subscription", "openai", "github-copilot", "opencode"],
       model: "gpt-5.6-sol",
@@ -146,13 +154,10 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       model: "claude-sonnet-5",
       variant: "low",
     },
-    {
-      providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-      model: "qwen3.8-max-preview",
-      variant: "high",
-    },
+    { providers: ["qwen-token-plan", "qwen-token-plan-cn"], model: "qwen3.8-max", variant: "xhigh" },
+    { providers: ["alibaba-token-plan", "alibaba-token-plan-cn"], model: "qwen3.8-max", variant: "high" },
     { providers: ["deepseek", "opencode-go"], model: "deepseek-v4-pro", variant: "max" },
-    { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" }
+    { providers: ["xiaomi", "opencode-go"], model: "mimo-v2.5-pro", variant: "high" },
   ],
   "unspecified-high": [
     {
@@ -165,7 +170,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
       variant: "max",
-    }
+    },
   ],
   writing: [
     // Argon at its lowest accepted thinking level leads (#10187, owner decision 2026-10-15):
@@ -182,6 +187,6 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: "claude-opus-4-6",
       variant: "max",
-    }
+    },
   ],
 }

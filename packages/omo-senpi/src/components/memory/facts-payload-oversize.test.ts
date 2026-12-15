@@ -60,11 +60,10 @@ function warnCollector() {
 async function queueFileNames(identity: MemoryIdentity): Promise<string[]> {
   const layout = factsQueuePaths(identity.paths)
   return (await readdir(layout.queueDir).catch(() => []))
-    .filter((name) =>
-      name.endsWith(".json") &&
-      name !== "consumed.json" &&
-      name !== "failures.json" &&
-      name !== "claims.json")
+    .filter(
+      (name) =>
+        name.endsWith(".json") && name !== "consumed.json" && name !== "failures.json" && name !== "claims.json",
+    )
     .sort()
 }
 
@@ -75,8 +74,9 @@ function launch(
   queue: FactsQueue,
   overrides: Partial<FactsExtractorRunnerOptions> = {},
 ) {
-  return new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact", { now: () => NOW, ...overrides }))
-    .launchPending()
+  return new FactsExtractorRunner(
+    runnerOptions(root, identity, queue, "fact", { now: () => NOW, ...overrides }),
+  ).launchPending()
 }
 
 describe("facts oversize payload classification", () => {
@@ -91,9 +91,7 @@ describe("facts oversize payload classification", () => {
 
     // then: the healthy conversation launched, the oversize one is parked in the REAL store.
     expect(result.status).toBe("committed")
-    const ledger = JSON.parse(
-      await readFile(join(await onlyRunDir(identity), "ledger.json"), "utf8"),
-    ) as FactsRunLedger
+    const ledger = JSON.parse(await readFile(join(await onlyRunDir(identity), "ledger.json"), "utf8")) as FactsRunLedger
     expect(ledger.queued.map((key) => key.conversationId)).toEqual(["session-1"])
     const state = await new FactsFailureStore({ identityPaths: identity.paths }).readFailures()
     expect(state.entries).toHaveLength(1)
@@ -122,17 +120,24 @@ describe("facts oversize payload classification", () => {
     expect((await store.readFailures()).entries).toMatchObject([{ conversationId: "session-2", state: "parked" }])
     await publish(queue, identity, "session-2", [message("m2", oversizeText()), message("m3", "Small tail.")])
     await enqueue(queue, identity, "session-3", "m4", "The project uses Bun.")
+    const runsBefore = new Set(await readdir(join(identity.paths.facts, "runs")))
 
     // when
     const result = await launch(root, identity, queue, { now: () => new Date(NOW.getTime() + 60_000) })
 
     // then: a parked predecessor no longer holds session-2's newer entry back; it stays queued itself.
     expect(result.status).toBe("committed")
-    const runs = (await readdir(join(identity.paths.facts, "runs"))).sort()
+    // Run dirs are named by a digest of their queue keys, so their sort order says nothing about which
+    // launch made them (#11143); the second launch's run is the one dir that was not there before it.
+    const newRuns = (await readdir(join(identity.paths.facts, "runs"))).filter((name) => !runsBefore.has(name))
+    expect(newRuns).toHaveLength(1)
     const latest = JSON.parse(
-      await readFile(join(identity.paths.facts, "runs", runs[runs.length - 1] ?? "missing", "ledger.json"), "utf8"),
+      await readFile(join(identity.paths.facts, "runs", newRuns[0] ?? "missing", "ledger.json"), "utf8"),
     ) as FactsRunLedger
-    expect(latest.queued.map((key) => `${key.conversationId}/${key.end_message_id}`).sort()).toEqual(["session-2/m3", "session-3/m4"])
+    expect(latest.queued.map((key) => `${key.conversationId}/${key.end_message_id}`).sort()).toEqual([
+      "session-2/m3",
+      "session-3/m4",
+    ])
     expect(await queue.listPending()).toEqual([])
     expect(await readdir(factsQueuePaths(identity.paths).parkedDir)).toHaveLength(1)
   }, 30_000)

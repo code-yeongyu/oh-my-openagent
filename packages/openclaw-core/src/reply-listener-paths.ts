@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync } from "fs"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "path"
 
 export const REPLY_LISTENER_SECURE_FILE_MODE = 0o600
 
 function resolveReplyListenerHomeDir(): string {
-  return process.env.HOME ?? process.env.USERPROFILE ?? homedir()
+  return process.env.HOME ?? process.env.USERPROFILE ?? userHomeDir()
 }
 
-export function getReplyListenerStateDir(): string {
+function getReplyListenerStateDir(): string {
   return join(resolveReplyListenerHomeDir(), ".omo", "openclaw", "state")
 }
 

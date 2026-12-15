@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 
 export type ProjectStateName = "senpi-task" | "thread-tools"
@@ -25,7 +25,7 @@ function agentDirectory(env: AgentDirEnv): string {
     const configured = env[name]?.trim()
     if (configured) return resolve(configured)
   }
-  return join(env.HOME ?? env.USERPROFILE ?? homedir(), ".omo", "agent")
+  return join(env.HOME ?? env.USERPROFILE ?? userHomeDir(), ".omo", "agent")
 }
 
 // Keyed by the real path: a project reached through a symlink (or macOS /var vs /private/var) must
@@ -35,7 +35,8 @@ function canonicalProjectPath(projectDir: string): string {
   try {
     return realpathSync.native(absolute)
   } catch (error) {
-    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return absolute
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"))
+      return absolute
     throw error
   }
 }
@@ -94,8 +95,12 @@ export function resolveProjectStateDirectory(
   name: ProjectStateName,
   options: ProjectStateDirectoryOptions = {},
 ): string {
-  const { env = process.env, exists = existsSync, hasRecords = holdsRecords, markAdopted = markInProjectStoreAdopted } =
-    options
+  const {
+    env = process.env,
+    exists = existsSync,
+    hasRecords = holdsRecords,
+    markAdopted = markInProjectStoreAdopted,
+  } = options
   const inProject = join(resolve(projectDir), ".omo", name)
   if (exists(inProject) && hasRecords(inProject)) {
     markAdopted(inProject)

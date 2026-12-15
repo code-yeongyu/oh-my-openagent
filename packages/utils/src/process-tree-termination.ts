@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { windowsTaskkillArgs } from "./windows-taskkill-args"
 
 export type ProcessTreeSignalTarget = "process" | "process-group" | "process-tree"
 export type ProcessTreeSignalOutcome = "denied" | "failed" | "missing" | "sent"
@@ -95,11 +96,9 @@ function attemptPosixSignal(
   }
 }
 
-function attemptWindowsTreeSignal(
-  pid: number,
-  signal: "SIGKILL" | "SIGTERM",
-): Promise<ProcessTreeSignalAttempt> {
-  const args = ["/PID", String(pid), "/T", ...(signal === "SIGKILL" ? ["/F"] : [])]
+async function attemptWindowsTreeSignal(pid: number, signal: "SIGKILL" | "SIGTERM"): Promise<ProcessTreeSignalAttempt> {
+  const args = await windowsTaskkillArgs(pid, signal === "SIGKILL")
+  if (args.length === 0) return { outcome: "missing", pid, signal, target: "process-tree" }
   return new Promise((resolvePromise) => {
     execFile("taskkill.exe", args, { timeout: 5_000, windowsHide: true }, (error) => {
       if (error === null) {
@@ -152,13 +151,18 @@ function parseProcessRows(output: string): readonly ProcessRow[] {
 
 function execFileText(command: string, args: readonly string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    execFile(command, [...args], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error !== null) {
-        reject(error)
-        return
-      }
-      resolvePromise(stdout)
-    })
+    execFile(
+      command,
+      [...args],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+      (error, stdout) => {
+        if (error !== null) {
+          reject(error)
+          return
+        }
+        resolvePromise(stdout)
+      },
+    )
   })
 }
 

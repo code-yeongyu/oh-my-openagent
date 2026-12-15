@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import type {
   EnsuredSenpiHost,
@@ -17,8 +17,10 @@ import {
   HostUnavailableError,
   resolveTaskHostSocket,
   TASK_DAEMON_REQUIRED_CAPABILITIES,
+  TASK_DAEMON_CACHE_TTL_MS,
   TASK_HOST_SOCKET_ENV_NAMES,
 } from "./daemon"
+import { shardSocketPath, shardKey } from "./shard-socket"
 
 const ENGINE_TEXT = "2026.9.18+1758000000.abc1234"
 
@@ -40,10 +42,12 @@ function protocolInfo(overrides: Partial<SenpiHostProtocolInfo> = {}): SenpiHost
  * that expects `fallback:engine_mismatch` only gets it when the host's engineVersion really differs
  * under policy `fallback`. The engine owns the authoritative table and its own test.
  */
-function fakeHostPort(options: {
-  readonly host?: SenpiHostProtocolInfo | undefined
-  readonly ensure?: (input: EnsureHostInput) => Promise<EnsuredSenpiHost>
-} = {}): TaskDaemonHostPort & { readonly probes: string[]; readonly ensured: EnsureHostInput[] } {
+function fakeHostPort(
+  options: {
+    readonly host?: SenpiHostProtocolInfo | undefined
+    readonly ensure?: (input: EnsureHostInput) => Promise<EnsuredSenpiHost>
+  } = {},
+): TaskDaemonHostPort & { readonly probes: string[]; readonly ensured: EnsureHostInput[] } {
   const probes: string[] = []
   const ensured: EnsureHostInput[] = []
   return {
@@ -108,12 +112,25 @@ function ensureInput(
 describe("resolveTaskHostSocket", () => {
   test("#given several socket overrides #when resolving #then the four names win in order and blanks are skipped", () => {
     // given / when / then
-    expect(TASK_HOST_SOCKET_ENV_NAMES).toEqual(["OMO_RPC_SOCKET", "SENPI_RPC_SOCKET", "PI_RPC_SOCKET", "OMO_RPC_SOCKET_PATH"])
+    expect(TASK_HOST_SOCKET_ENV_NAMES).toEqual([
+      "OMO_RPC_SOCKET",
+      "SENPI_RPC_SOCKET",
+      "PI_RPC_SOCKET",
+      "OMO_RPC_SOCKET_PATH",
+    ])
     const agentDir = join("/h", ".omo", "agent")
-    expect(resolveTaskHostSocket({ OMO_RPC_SOCKET: "/brand.sock", SENPI_RPC_SOCKET: "/legacy.sock" }, agentDir)).toBe("/brand.sock")
-    expect(resolveTaskHostSocket({ SENPI_RPC_SOCKET: "/legacy.sock", PI_RPC_SOCKET: "/pi.sock" }, agentDir)).toBe("/legacy.sock")
-    expect(resolveTaskHostSocket({ PI_RPC_SOCKET: "/pi.sock", OMO_RPC_SOCKET_PATH: "/desktop.sock" }, agentDir)).toBe("/pi.sock")
-    expect(resolveTaskHostSocket({ OMO_RPC_SOCKET: "  ", OMO_RPC_SOCKET_PATH: "/desktop.sock" }, agentDir)).toBe("/desktop.sock")
+    expect(resolveTaskHostSocket({ OMO_RPC_SOCKET: "/brand.sock", SENPI_RPC_SOCKET: "/legacy.sock" }, agentDir)).toBe(
+      "/brand.sock",
+    )
+    expect(resolveTaskHostSocket({ SENPI_RPC_SOCKET: "/legacy.sock", PI_RPC_SOCKET: "/pi.sock" }, agentDir)).toBe(
+      "/legacy.sock",
+    )
+    expect(resolveTaskHostSocket({ PI_RPC_SOCKET: "/pi.sock", OMO_RPC_SOCKET_PATH: "/desktop.sock" }, agentDir)).toBe(
+      "/pi.sock",
+    )
+    expect(resolveTaskHostSocket({ OMO_RPC_SOCKET: "  ", OMO_RPC_SOCKET_PATH: "/desktop.sock" }, agentDir)).toBe(
+      "/desktop.sock",
+    )
   })
 
   test("#given no socket override #when resolving #then the agent dir's public rpc socket is used", () => {
@@ -164,7 +181,39 @@ describe("daemonLaunchOptions", () => {
 })
 
 describe("ensureTaskDaemon", () => {
-  test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch and the upgrade marker", async () => {
+  test("#given distinct ensured endpoints #when their trust expires #then the cache releases every entry", async () => {
+    const host = fakeHostPort({ host: protocolInfo() })
+    const expiration = new Set<() => void>()
+    let clock = 1_000
+    const common = ensureInput(host, { now: () => clock })
+    const ensureOwner = (index: number) => {
+      const ownerSessionId = `owner-${index}`
+      return ensureTaskDaemon({
+        ...common,
+        socket: shardSocketPath(join(common.agentDir, "rpc", "shards"), "p", ownerSessionId),
+        owner: { kind: "p", key: shardKey("p", ownerSessionId), ownerSessionId },
+        ports: {
+          ...common.ports,
+          scheduleCacheExpiry(callback, delay) {
+            expect(delay).toBe(TASK_DAEMON_CACHE_TTL_MS)
+            expiration.add(callback)
+            return () => {
+              expiration.delete(callback)
+            }
+          },
+        },
+      })
+    }
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
+    expect(new Set(host.ensured.map((input) => input.socket)).size).toBe(20)
+    expect(expiration.size).toBe(20)
+    // The clock stays inside the trust window: only an evicted entry sends the next ensure to the host.
+    for (const expire of [...expiration]) expire()
+    for (let index = 0; index < 20; index += 1) await ensureOwner(index)
+    expect(host.ensured).toHaveLength(40)
+  })
+
+  test("#given a compatible running host #when ensuring #then the daemon is reused with the spec's launch without extension discovery and the upgrade marker", async () => {
     // given
     const host = fakeHostPort({ host: protocolInfo() })
     const input = ensureInput(host)
@@ -177,13 +226,16 @@ describe("ensureTaskDaemon", () => {
     expect(ensured.reused).toBe(true)
     expect(ensured.socket).toBe(join(input.agentDir, "rpc", "rpc.sock"))
     expect(host.ensured).toHaveLength(1)
-    expect(host.ensured[0]?.hostArgs).toEqual([...DAEMON_LAUNCH_FIXTURE.expected.hostArgs])
+    expect(host.ensured[0]?.hostArgs).toEqual([...DAEMON_LAUNCH_FIXTURE.taskHostArgs])
     expect(host.ensured[0]?.upgrade).toBe("if-engine-differs")
   })
 
   test("#given no host on the socket #when ensuring #then the daemon is started", async () => {
     // given
-    const host = fakeHostPort({ host: undefined, ensure: async (input) => ({ pid: 7, socket: input.socket, reused: false }) })
+    const host = fakeHostPort({
+      host: undefined,
+      ensure: async (input) => ({ pid: 7, socket: input.socket, reused: false }),
+    })
 
     // when
     const ensured = await ensureTaskDaemon(ensureInput(host))
@@ -227,7 +279,9 @@ describe("ensureTaskDaemon", () => {
     const equal = fakeHostPort({ host: protocolInfo() })
 
     // when
-    const failure = await ensureTaskDaemon(ensureInput(differing, { policy: "fallback" })).catch((error: unknown) => error)
+    const failure = await ensureTaskDaemon(ensureInput(differing, { policy: "fallback" })).catch(
+      (error: unknown) => error,
+    )
     const ensured = await ensureTaskDaemon(ensureInput(equal, { policy: "fallback" }))
 
     // then
@@ -255,11 +309,13 @@ describe("ensureTaskDaemon", () => {
 
   test("#given an ensure that cannot write the socket directory #when ensuring #then ensure_failed carries a sanitized cause", async () => {
     // given
-    const home = homedir()
+    const home = userHomeDir()
     const host = fakeHostPort({
       host: protocolInfo(),
       ensure: async () => {
-        throw new Error(`EACCES: permission denied, mkdir '${home}/.omo/agent/rpc'\n  at startHost (${home}/engine.js:1:1)`)
+        throw new Error(
+          `EACCES: permission denied, mkdir '${home}/.omo/agent/rpc'\n  at startHost (${home}/engine.js:1:1)`,
+        )
       },
     })
 
@@ -282,7 +338,9 @@ describe("ensureTaskDaemon", () => {
     const input = ensureInput(host)
 
     // when
-    const failure = await ensureTaskDaemon({ ...input, ports: { ...input.ports, platform: "win32" } }).catch((error: unknown) => error)
+    const failure = await ensureTaskDaemon({ ...input, ports: { ...input.ports, platform: "win32" } }).catch(
+      (error: unknown) => error,
+    )
 
     // then
     expect(failure).toBeInstanceOf(HostUnavailableError)
@@ -297,7 +355,9 @@ describe("ensureTaskDaemon", () => {
     const input = ensureInput(host)
 
     // when
-    const failure = await ensureTaskDaemon({ ...input, ports: { ...input.ports, bunRuntimeAvailable: false } }).catch((error: unknown) => error)
+    const failure = await ensureTaskDaemon({ ...input, ports: { ...input.ports, bunRuntimeAvailable: false } }).catch(
+      (error: unknown) => error,
+    )
 
     // then
     expect(failure).toBeInstanceOf(HostUnavailableError)
@@ -356,7 +416,6 @@ describe("ensureTaskDaemon", () => {
     // then
     expect(host.probes).toHaveLength(2)
   })
-
 })
 
 // What the ensured daemon can do decides `task.default_execution_mode: "auto"`, so the ensure hands
@@ -403,7 +462,10 @@ describe("ensureTaskDaemon capabilities", () => {
 
   test("#given a started daemon that answers no probe #when ensured #then the capabilities are absent instead of guessed", async () => {
     // given
-    const host = fakeHostPort({ host: undefined, ensure: async (input) => ({ pid: 7, socket: input.socket, reused: false }) })
+    const host = fakeHostPort({
+      host: undefined,
+      ensure: async (input) => ({ pid: 7, socket: input.socket, reused: false }),
+    })
 
     // when
     const ensured = await ensureTaskDaemon(ensureInput(host))
@@ -427,10 +489,13 @@ describe("ensureTaskDaemon attach hold", () => {
     // given
     const order: string[] = []
     let started = false
-    const base = fakeHostPort({ host: undefined, ensure: async (input) => {
-      started = true
-      return await heldEnsure(order, { reused: false })(input)
-    } })
+    const base = fakeHostPort({
+      host: undefined,
+      ensure: async (input) => {
+        started = true
+        return await heldEnsure(order, { reused: false })(input)
+      },
+    })
     const host: typeof base = {
       ...base,
       probeHost: async ({ socket }) => {
@@ -464,10 +529,13 @@ describe("ensureTaskDaemon attach hold", () => {
     // given
     const order: string[] = []
     let started = false
-    const base = fakeHostPort({ host: undefined, ensure: async (input) => {
-      started = true
-      return await heldEnsure(order, { reused: false })(input)
-    } })
+    const base = fakeHostPort({
+      host: undefined,
+      ensure: async (input) => {
+        started = true
+        return await heldEnsure(order, { reused: false })(input)
+      },
+    })
     const host: typeof base = {
       ...base,
       probeHost: async () => {
@@ -500,7 +568,10 @@ describe("ensureTaskDaemon attach hold", () => {
 
   test("#given an engine pin whose ensure carries no hold #when ensuring #then the ensure still succeeds", async () => {
     // given
-    const host = fakeHostPort({ host: protocolInfo(), ensure: async (input) => ({ pid: 1, socket: input.socket, reused: true }) })
+    const host = fakeHostPort({
+      host: protocolInfo(),
+      ensure: async (input) => ({ pid: 1, socket: input.socket, reused: true }),
+    })
 
     // when
     const ensured = await ensureTaskDaemon(ensureInput(host))

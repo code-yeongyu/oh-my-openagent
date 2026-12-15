@@ -4,6 +4,7 @@ import { isOmoTelemetryEnabled } from "@oh-my-opencode/omo-config-core"
 import { shouldDisableTelemetry } from "@oh-my-opencode/telemetry-core"
 
 import { loadSenpiOmoConfig } from "../config-resolution"
+import { isOmoNativeTelemetryEnabled } from "../telemetry/omo-native-session"
 import { getOmoNativeAttribution, hashSessionId } from "../telemetry/product-identity"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { blankConfigSecrets, engineLogText, transcriptText } from "./collect"
@@ -33,19 +34,41 @@ export interface HostCollection {
 
 const locale = (): string => Intl.DateTimeFormat().resolvedOptions().locale
 
-const telemetryAllowed = (facts: HostFacts, config: unknown): boolean =>
-  !shouldDisableTelemetry({ env: { ...facts.env }, productEnvPrefix: "OMO_NATIVE" }) &&
-  isOmoTelemetryEnabled(config as Parameters<typeof isOmoTelemetryEnabled>[0])
+/** What the identity-hash gate reads: the env and the session's cwd (its omo config scope). */
+export type IdentityHashConsentFacts = Pick<HostFacts, "env"> & { readonly session?: Pick<HostSessionView, "cwd"> }
 
-export function collectHostSections(facts: HostFacts): HostCollection {
-  const loaded = loadSenpiOmoConfig({
+const telemetryAllowed = (
+  facts: IdentityHashConsentFacts,
+  config: Parameters<typeof isOmoTelemetryEnabled>[0],
+): boolean =>
+  !shouldDisableTelemetry({ env: { ...facts.env }, productEnvPrefix: "OMO_NATIVE" }) &&
+  isOmoNativeTelemetryEnabled({ isConfigEnabled: () => isOmoTelemetryEnabled(config) }, facts.session, { ...facts.env })
+
+const loadConfig = (facts: IdentityHashConsentFacts) =>
+  loadSenpiOmoConfig({
     env: { ...facts.env },
     ...(facts.session?.cwd === undefined ? {} : { cwd: facts.session.cwd }),
   })
-  const hashesAllowed = loaded.diagnostics.length === 0 && telemetryAllowed(facts, loaded.config)
+
+const hashesAllowedFor = (facts: IdentityHashConsentFacts, loaded: ReturnType<typeof loadConfig>): boolean =>
+  loaded.diagnostics.length === 0 && telemetryAllowed(facts, loaded.config)
+
+/**
+ * The one gate for the install and session hashes, read fresh from the env and the omo config on disk. `prepare`
+ * collects the hashes through it and `submit` asks it again, so consent withdrawn in between is honored (#11638).
+ */
+export function identityHashesAllowed(facts: IdentityHashConsentFacts): boolean {
+  return hashesAllowedFor(facts, loadConfig(facts))
+}
+
+export function collectHostSections(facts: HostFacts): HostCollection {
+  const loaded = loadConfig(facts)
+  const hashesAllowed = hashesAllowedFor(facts, loaded)
   const installHash = hashesAllowed ? getOmoNativeAttribution({ env: { ...facts.env } }).install_hash : undefined
   const sessionHash =
-    hashesAllowed && facts.session?.sessionId !== undefined ? hashSessionId(facts.session.sessionId) : undefined
+    hashesAllowed && facts.session?.sessionId !== undefined
+      ? hashSessionId(facts.session.sessionId, facts.env)
+      : undefined
 
   const identity = [
     `device    ${hostname()}`,

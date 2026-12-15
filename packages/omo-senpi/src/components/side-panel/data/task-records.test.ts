@@ -19,16 +19,7 @@ describe("panelChildFromRecord", () => {
     const mapped = statuses.map((status) => panelChildFromRecord(record({ status })).status)
 
     // then
-    expect(mapped).toEqual([
-      "queued",
-      "running",
-      "finished",
-      "failed",
-      "failed",
-      "cancelled",
-      "cancelled",
-      "queued",
-    ])
+    expect(mapped).toEqual(["queued", "running", "finished", "failed", "failed", "cancelled", "cancelled", "queued"])
   })
 
   test("#given a summary, a description and a name #when mapped #then the summary wins", () => {
@@ -112,6 +103,44 @@ describe("panelChildFromRecord", () => {
 
     // then
     expect(child.cost).toBe(0.42)
+  })
+
+  test("#given a child that fell back off its planned model #when mapped #then the model is the one it actually runs on", () => {
+    // given
+    const input = record({
+      category: "unspecified-high",
+      model: "anthropic/claude-opus-5-5",
+      resolved_model: {
+        provider: "anthropic",
+        model_id: "claude-opus-5-5",
+        display: "claude-opus-5-5",
+        reasoning: "max",
+        source: "category",
+      },
+      effective_model: {
+        provider: "apitopia",
+        model_id: "glm-5.3",
+        display: "glm-5.3",
+        source: "fallback",
+      },
+    })
+
+    // when
+    const child = panelChildFromRecord(input)
+
+    // then
+    expect(child.category).toBe("unspecified-high")
+    expect(child.model).toBe("apitopia/glm-5.3")
+  })
+
+  test("#given only the planned model #when mapped #then the plan stands in, and no model means no field", () => {
+    // when
+    const planned = panelChildFromRecord(record({ model: "openai/gpt-6.2-sol" }))
+    const unknown = panelChildFromRecord(record({ category: "quick" }))
+
+    // then
+    expect(planned.model).toBe("openai/gpt-6.2-sol")
+    expect("model" in unknown).toBe(false)
   })
 })
 

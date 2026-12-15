@@ -4,10 +4,24 @@ import type {
   TelemetryTransport,
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
+import { createConsentGatedFetch } from "@oh-my-opencode/telemetry-core/injected"
+import { withOtlpTransport } from "./otlp-leg"
 
 type PostHogRuntime = { readonly createDefaultPostHogTransport: TelemetryTransportFactory }
+export type { PostHogRuntime }
 type LazyPostHogOptions = {
   readonly load?: () => Promise<PostHogRuntime>
+  readonly loadOtlp?: (message: TelemetryCaptureMessage) => Promise<TelemetryTransport | null>
+  /** Events the OTLP side can carry; others never start a load, so a null load is a final refusal. */
+  readonly isOtlpEvent?: (event: string) => boolean
+  readonly consent?: () => boolean
+  /**
+   * Fired once when the native PostHog transport is created, so the OTLP leg can mark the records that
+   * leg's own native twin already delivers to PostHog (#15811). Never fired when the load fails or
+   * the transport is never built, which keeps those sessions' collector copies relayed.
+   */
+  readonly onNativeTransportReady?: () => void
+  readonly timeoutMs?: number
   readonly diagnostics?: (input: TelemetryDiagnosticInput) => void
   readonly source?: string
   readonly now?: () => number
@@ -30,7 +44,10 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
   const now = input.now ?? Date.now
   const report = (event: TelemetryDiagnosticInput["event"], error?: unknown, count?: number): void => {
     input.diagnostics?.({
-      event, source: input.source ?? "omo-telemetry-posthog", error, count,
+      event,
+      source: input.source ?? "omo-telemetry-posthog",
+      error,
+      count,
       errorKind: error === undefined ? undefined : error instanceof Error ? "error" : "non_error",
     })
   }
@@ -40,20 +57,43 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
   const importRuntime = (): Promise<PostHogRuntime | undefined> => {
     if (loaded !== undefined) return Promise.resolve(loaded)
     if (now() < retryAt) return Promise.resolve(undefined)
-    importing ??= Promise.resolve().then(input.load ?? loadRuntime).then(module => {
-      loaded = module
-      return module
-    }).catch((error: unknown) => {
-      retryAt = now() + IMPORT_BACKOFF_MS
-      report("telemetry_posthog_import_failed", new Error(
-        "PostHog telemetry sidecar could not load; buffered events will retry after 60 seconds",
-        { cause: error },
-      ))
-      return undefined
-    }).finally(() => { importing = undefined })
+    importing ??= Promise.resolve()
+      .then(input.load ?? loadRuntime)
+      .then((module) => {
+        loaded = module
+        return module
+      })
+      .catch((error: unknown) => {
+        retryAt = now() + IMPORT_BACKOFF_MS
+        report(
+          "telemetry_posthog_import_failed",
+          new Error("PostHog telemetry sidecar could not load; buffered events will retry after 60 seconds", {
+            cause: error,
+          }),
+        )
+        return undefined
+      })
+      .finally(() => {
+        importing = undefined
+      })
     return importing
   }
   return (apiKey, options) => {
+    if (input.consent !== undefined) {
+      options = {
+        ...options,
+        fetch: createConsentGatedFetch({
+          isSendAllowed: input.consent,
+          onDropped: (count) =>
+            input.diagnostics?.({
+              event: "telemetry_events_dropped_by_consent",
+              source: input.source ?? "omo-telemetry",
+              count,
+            }),
+          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+        }),
+      }
+    }
     let transport: TelemetryTransport | undefined
     let loading: Promise<TelemetryTransport | undefined> | undefined
     const queued: TelemetryCaptureMessage[] = []
@@ -77,16 +117,19 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
         if (module === undefined) return undefined
         try {
           transport = module.createDefaultPostHogTransport(apiKey, options)
+          input.onNativeTransportReady?.()
         } catch (error) {
           report("telemetry_posthog_init_failed", error)
           return undefined
         }
         for (const message of queued.splice(0)) forward(transport, message)
         return transport
-      })().finally(() => { loading = undefined })
+      })().finally(() => {
+        loading = undefined
+      })
       return loading
     }
-    return {
+    const posthog: TelemetryTransport = {
       capture(message) {
         if (transport !== undefined) {
           forward(transport, message)
@@ -98,6 +141,13 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
         }
         queued.push(message)
         void load()
+      },
+      // An ack-gated event (session_summary) resolves only on the real transport's 2xx answer; with no
+      // transport (the sidecar did not load) it rejects, so its pending file stays for a later retry.
+      async captureImmediate(message) {
+        const target = await load()
+        if (target?.captureImmediate === undefined) throw new Error("PostHog telemetry sidecar is not loaded")
+        await target.captureImmediate(message)
       },
       async flush() {
         reportDropped()
@@ -112,5 +162,6 @@ export function createLazyPostHogTransportFactory(input: LazyPostHogOptions = {}
         await target?.shutdown()
       },
     }
+    return input.loadOtlp === undefined ? posthog : withOtlpTransport(posthog, { ...input, loadOtlp: input.loadOtlp })
   }
 }

@@ -1,5 +1,11 @@
 import { isGpt6AstraModel } from "@oh-my-opencode/model-core"
-import { ASTRA_DAG_VERIFICATION_DIRECTIVE, buildCompletionMessage, type ParentNotifier, type ParentNotifierMessage } from "@oh-my-opencode/senpi-task"
+import {
+  ASTRA_DAG_VERIFICATION_DIRECTIVE,
+  buildCompletionMessage,
+  type CompletionDetails,
+  type ParentNotifier,
+  type ParentNotifierMessage,
+} from "@oh-my-opencode/senpi-task"
 
 import { IdleInjectionRetiredError, type IdleInjectionCoordinator } from "../../extension/idle-injection-coordinator"
 import type { SenpiExtensionAPI } from "../../extension/types"
@@ -22,6 +28,10 @@ export const TASK_COMPLETION_MESSAGE_TYPE = "senpi-task.completion"
  * - throws. Both paths keep `notified_epoch` from being persisted for a completion the parent never
  * saw, which is what lets the post-reload `session_start` reconcile redeliver it instead of skipping
  * the record forever.
+ *
+ * `onDelivered` is the success side of that same receipt: it runs once per completion the parent actually received
+ * (the injection's `onFlushed`, or a direct steer that returned), never at enqueue, so a side effect such as the cmux
+ * notice can never announce a completion that is later rolled back.
  */
 export function createParentNotifier(
   pi: SenpiExtensionAPI,
@@ -29,29 +39,44 @@ export function createParentNotifier(
   isStreaming?: () => boolean,
   onDeliveryFailed?: (taskIds: readonly string[], error: unknown) => void,
   getReceiverModel?: () => string | undefined,
+  onDelivered?: (detail: CompletionDetails) => void,
 ): ParentNotifier {
   return {
     enqueue(message: ParentNotifierMessage): void {
-      const content = (): string => message.details.some((detail) => detail.dag !== undefined)
-        ? buildCompletionMessage(message.details, isGpt6AstraModel(getReceiverModel?.()) ? ASTRA_DAG_VERIFICATION_DIRECTIVE : undefined).content
-        : message.content
+      const content = (): string =>
+        message.details.some((detail) => detail.dag !== undefined)
+          ? buildCompletionMessage(
+              message.details,
+              isGpt6AstraModel(getReceiverModel?.()) ? ASTRA_DAG_VERIFICATION_DIRECTIVE : undefined,
+            ).content
+          : message.content
       if (coordinator !== undefined) {
-        const taskIds = message.details.map((detail) => detail.task_id)
-        const accepted = coordinator.enqueue({
-          key: injectionKey(message),
-          source: "task-completion",
-          customType: message.customType,
-          // The coordinator reads this at flush, after any model switch inside its batch window.
-          get content() { return content() },
-          display: message.display,
-          details: message.details,
-          ...(message.details.some((detail) => detail.dag !== undefined) ? { contextScoped: true } : {}),
-          onDeliveryFailed: (error) => onDeliveryFailed?.(taskIds, error),
-        })
-        // Refused: the coordinator retired with the session, so nothing is queued and no receipt is
-        // coming. A synchronous throw is the engine's failure signal - it stamps
-        // notification_failed_epoch and retries instead of recording a phantom delivery.
-        if (accepted === false) throw new IdleInjectionRetiredError()
+        for (const detail of message.details) {
+          const accepted = coordinator.enqueue({
+            key: `task-completion:${detail.task_id}`,
+            source: "task-completion",
+            runRef:
+              detail.runRef ??
+              (detail.dag === undefined
+                ? { kind: "task", id: detail.task_id }
+                : { kind: "dag", id: detail.dag.run_id }),
+            customType: message.customType,
+            get content() {
+              return message.details.length === 1 && detail.dag === undefined
+                ? message.content
+                : buildCompletionMessage(
+                    [detail],
+                    isGpt6AstraModel(getReceiverModel?.()) ? ASTRA_DAG_VERIFICATION_DIRECTIVE : undefined,
+                  ).content
+            },
+            display: message.display,
+            details: [detail],
+            ...(detail.dag === undefined ? {} : { contextScoped: true }),
+            ...(onDelivered === undefined ? {} : { onFlushed: () => onDelivered(detail) }),
+            onDeliveryFailed: (error) => onDeliveryFailed?.([detail.task_id], error),
+          })
+          if (accepted === false) throw new IdleInjectionRetiredError()
+        }
         // Mid-turn: collect in the batch window (the agent_end drain backstops a turn that ends first).
         // Idle: flush on the next microtask so same-tick completions batch but delivery is immediate.
         if (isStreaming?.() === true) coordinator.scheduleFlush()
@@ -67,11 +92,7 @@ export function createParentNotifier(
         },
         { triggerTurn: true, deliverAs: "steer" },
       )
+      for (const detail of message.details) onDelivered?.(detail)
     },
   }
-}
-
-function injectionKey(message: ParentNotifierMessage): string {
-  const ids = message.details.map((detail) => detail.task_id).join(",")
-  return ids.length > 0 ? `task-completion:${ids}` : "task-completion"
 }

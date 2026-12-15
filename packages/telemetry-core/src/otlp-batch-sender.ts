@@ -1,7 +1,15 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { maxSendMs, postWithRetry, type AttemptGate, type OtlpFetch } from "./otlp-http"
+import {
+  maxSendMs,
+  postWithRetry,
+  type AttemptGate,
+  type IngestKeySource,
+  type OtlpFetch,
+  type PostOutcome,
+} from "./otlp-http"
+import { createSpoolNotBefore } from "./otlp-spool-not-before"
 import {
   claimBatch,
   deleteFile,
@@ -15,11 +23,10 @@ import {
 import { spoolRequest } from "./otlp-spool-file"
 import type { TelemetryDiagnosticEvent } from "./types"
 
-
 export type BatchSenderInput = {
   readonly ctx: SpoolContext
   readonly endpoint: string
-  readonly ingestKey: string
+  readonly ingestKey: IngestKeySource
   readonly fetch: OtlpFetch
   readonly requestTimeoutMs: number
   readonly leaseRenewIntervalMs: number
@@ -33,11 +40,15 @@ export type BatchSenderInput = {
 /**
  * Sends sealed batches oldest first, one file per request, each under a renamed claim with a lease.
  * A file whose send must be retried later is skipped until the next flush, so an outage never spins.
+ * A pass ends at the first `key_pending`: without a key no other file can be sent either.
  */
+export type SendResult = PostOutcome["kind"] | "unauthorized" | "missing" | "failed"
 export class BatchSender {
   readonly #input: BatchSenderInput
   readonly #abort = new AbortController()
   readonly #deferred = new Set<string>()
+  /** Batches an acknowledged send owns; the pump never claims them while that send runs. */
+  readonly #reserved = new Set<string>()
   #pumping: Promise<void> | null = null
   #rerun = false
   #inFlight: string | undefined
@@ -50,6 +61,30 @@ export class BatchSender {
 
   newCycle(): void {
     this.#deferred.clear()
+  }
+
+  reserve(batchId: string): void {
+    this.#reserved.add(batchId)
+  }
+
+  /**
+   * Sends one reserved batch now and answers how it ended. Whatever the outcome, the reservation ends, so a
+   * batch that was not accepted stays spooled and the pump delivers it later like any other.
+   */
+  async sendNow(batchId: string): Promise<SendResult> {
+    try {
+      if (this.#stopped || !this.#input.consent()) return "missing"
+      const entry = oldestSealedBatches(this.#input.ctx.dir).find((batch) => batch.batchId === batchId)
+      if (entry === undefined) return "missing"
+      const claimed = await claimBatch(this.#input.ctx, entry)
+      if (claimed === null) return "missing"
+      return await this.#send(claimed)
+    } catch (error) {
+      this.#input.report("telemetry_otlp_send_failed", error)
+      return "failed"
+    } finally {
+      this.#reserved.delete(batchId)
+    }
   }
 
   pump(): Promise<void> {
@@ -78,7 +113,14 @@ export class BatchSender {
     const inFlight = this.#inFlight
     if (inFlight !== undefined) this.#release(inFlight)
     const claiming = this.#claiming
-    if (claiming !== undefined) await Promise.race([claiming.then(() => undefined, () => undefined), grace])
+    if (claiming !== undefined)
+      await Promise.race([
+        claiming.then(
+          () => undefined,
+          () => undefined,
+        ),
+        grace,
+      ])
   }
 
   #release(claimed: string): void {
@@ -97,7 +139,9 @@ export class BatchSender {
     while (!this.#stopped && this.#input.consent()) {
       if (pending.length === 0) {
         try {
-          pending = oldestSealedBatches(ctx.dir).filter((entry) => !this.#deferred.has(entry.batchId))
+          pending = oldestSealedBatches(ctx.dir).filter(
+            (entry) => !this.#deferred.has(entry.batchId) && !this.#reserved.has(entry.batchId),
+          )
         } catch (error) {
           this.#input.report("telemetry_spool_sweep_failed", error)
           return
@@ -123,7 +167,7 @@ export class BatchSender {
       } finally {
         this.#claiming = undefined
       }
-      if (claimed !== null) await this.#send(claimed)
+      if (claimed !== null && (await this.#send(claimed)) === "key_pending") return
     }
   }
 
@@ -141,7 +185,7 @@ export class BatchSender {
     return "send"
   }
 
-  async #send(claimed: string): Promise<void> {
+  async #send(claimed: string): Promise<SendResult> {
     const ctx = this.#input.ctx
     this.#inFlight = claimed
     // Past the longest possible send, the lease is left to expire so another process can take over.
@@ -162,18 +206,23 @@ export class BatchSender {
       const request = spoolRequest(new Uint8Array(await readFile(join(ctx.dir, claimed))))
       if (request.kind === "corrupt") {
         quarantineFile(ctx, claimed)
-        return
+        return "rejected"
       }
-      const outcome = await postWithRetry({
-        fetch: this.#input.fetch,
-        sleep: this.#input.sleep,
-        random: this.#input.random,
-        endpoint: this.#input.endpoint,
-        ingestKey: this.#input.ingestKey,
-        abort: this.#abort.signal,
-        requestTimeoutMs: this.#input.requestTimeoutMs,
-        beforeAttempt: () => this.#gate(),
-      }, request.signal, request.body)
+      const outcome = await postWithRetry(
+        {
+          fetch: this.#input.fetch,
+          sleep: this.#input.sleep,
+          random: this.#input.random,
+          endpoint: this.#input.endpoint,
+          ingestKey: this.#input.ingestKey,
+          abort: this.#abort.signal,
+          requestTimeoutMs: this.#input.requestTimeoutMs,
+          beforeAttempt: () => this.#gate(),
+          notBefore: createSpoolNotBefore(ctx.dir),
+        },
+        request.signal,
+        request.body,
+      )
       const current = this.#inFlight ?? claimed
       if (outcome.kind === "accepted") {
         deleteFile(ctx.dir, current)
@@ -185,17 +234,17 @@ export class BatchSender {
         dropFile(ctx, current, "rejected")
       } else if (outcome.kind === "withdrawn") {
         deleteFile(ctx.dir, current)
-      } else if (outcome.kind === "lost") {
-        return
-      } else if (!this.#stopped) {
+      } else if (outcome.kind !== "lost" && !this.#stopped) {
         releaseClaim(ctx, current)
         if (outcome.kind === "retry_later") this.#input.report("telemetry_otlp_send_failed")
       }
+      return outcome.kind === "rejected" && outcome.status === 401 ? "unauthorized" : outcome.kind
     } catch (error) {
       // After stop() the claim has already been released, so a read that lost the file is expected.
-      if (this.#stopped) return
+      if (this.#stopped) return "aborted"
       this.#input.report("telemetry_otlp_send_failed", error)
       this.#release(this.#inFlight ?? claimed)
+      return "failed"
     } finally {
       clearInterval(renew)
       this.#inFlight = undefined

@@ -1,7 +1,6 @@
 import { $ } from "bun"
 import { z } from "zod"
 import { NPM_PACKAGES } from "../packages/web/lib/npm-downloads"
-const POSTHOG_CAPTURE_URL = "https://us.i.posthog.com/capture/"
 const GITHUB_REPOSITORY = "code-yeongyu/oh-my-openagent"
 
 const NpmDownloadsSchema = z.object({
@@ -29,25 +28,9 @@ export type DownloadStat = {
   readonly source: DownloadSource
 }
 
-type PostHogDownloadEvent = {
-  readonly api_key: string
-  readonly event: "omo_download_stats"
-  readonly distinct_id: "download"
-  readonly properties: {
-    readonly $process_person_profile: false
-    readonly count: number
-    readonly package_name: string
-    readonly source: DownloadSource
-  }
-}
-
 type StatsDeps = {
   readonly fetchJson: (url: string) => Promise<unknown>
   readonly runGhApi: () => Promise<unknown>
-}
-
-function parseArgs(args: readonly string[]): { readonly dryRun: boolean } {
-  return { dryRun: args.includes("--dry-run") }
 }
 
 async function defaultFetchJson(url: string): Promise<unknown> {
@@ -77,8 +60,7 @@ async function fetchNpmStat(packageName: string, fetchJson: StatsDeps["fetchJson
 function readGitHubReleaseDownloadStat(releasesJson: unknown): DownloadStat {
   const releases = GitHubReleasesPayloadSchema.parse(releasesJson)
   const count = releases.reduce(
-    (total, release) =>
-      total + release.assets.reduce((assetTotal, asset) => assetTotal + asset.download_count, 0),
+    (total, release) => total + release.assets.reduce((assetTotal, asset) => assetTotal + asset.download_count, 0),
     0,
   )
   return {
@@ -89,65 +71,27 @@ function readGitHubReleaseDownloadStat(releasesJson: unknown): DownloadStat {
 }
 
 export async function collectDownloadStats(deps: StatsDeps): Promise<readonly DownloadStat[]> {
-  const npmStats = await Promise.all(
-    NPM_PACKAGES.map((packageName) => fetchNpmStat(packageName, deps.fetchJson)),
-  )
+  const npmStats = await Promise.all(NPM_PACKAGES.map((packageName) => fetchNpmStat(packageName, deps.fetchJson)))
   return [...npmStats, readGitHubReleaseDownloadStat(await deps.runGhApi())]
 }
 
-export function createPostHogDownloadEvents(
-  stats: readonly DownloadStat[],
-  apiKey: string,
-): readonly PostHogDownloadEvent[] {
-  return stats.map((stat) => ({
-    api_key: apiKey,
-    event: "omo_download_stats",
-    distinct_id: "download",
-    properties: {
-      $process_person_profile: false,
-      count: stat.count,
-      package_name: stat.packageName,
-      source: stat.source,
-    },
-  }))
+/**
+ * The weekly download counts as a Markdown table for the workflow's job summary. They are not sent to PostHog: product
+ * analytics reach PostHog only through the omo collector (#15976), and no PostHog insight read the former
+ * omo_download_stats event.
+ */
+export function downloadStatsTable(stats: readonly DownloadStat[]): string {
+  const rows = stats.map((stat) => `| ${stat.source} | ${stat.packageName} | ${stat.count} |`)
+  return ["| source | package | downloads |", "|---|---|---|", ...rows].join("\n")
 }
 
-async function sendPostHogEvent(event: PostHogDownloadEvent): Promise<void> {
-  const response = await fetch(POSTHOG_CAPTURE_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(event),
-  })
-  if (!response.ok) {
-    throw new Error(`PostHog capture failed: ${response.status}`)
-  }
-}
-
-export async function runStats(args: readonly string[], deps: StatsDeps): Promise<number> {
-  const { dryRun } = parseArgs(args)
-  const stats = await collectDownloadStats(deps)
-  const events = createPostHogDownloadEvents(stats, process.env.POSTHOG_KEY ?? "dry-run")
-
-  if (dryRun) {
-    console.log(JSON.stringify({ dryRun: true, events }, null, 2))
-    return 0
-  }
-
-  const apiKey = process.env.POSTHOG_KEY
-  if (!apiKey) {
-    console.log("POSTHOG_KEY is not set; skipping download stats upload")
-    return 0
-  }
-
-  for (const event of createPostHogDownloadEvents(stats, apiKey)) {
-    await sendPostHogEvent(event)
-  }
-  console.log(`Sent ${events.length} download stats events`)
+export async function runStats(deps: StatsDeps): Promise<number> {
+  console.log(downloadStatsTable(await collectDownloadStats(deps)))
   return 0
 }
 
 if (import.meta.main) {
-  const exitCode = await runStats(Bun.argv.slice(2), {
+  const exitCode = await runStats({
     fetchJson: defaultFetchJson,
     runGhApi: defaultRunGhApi,
   })

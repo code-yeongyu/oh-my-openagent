@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { startFakeHost, type FakeHost, type FakeHostOptions } from "./rpc-host/__fixtures__/fake-host"
+import { FAKE_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
 import type { EnsuredTaskDaemon } from "./rpc-host/daemon"
 import type { ShardResolution } from "./rpc-host/shard-socket"
 import { HostSessionClient } from "./rpc-host/session-client"
@@ -99,6 +100,7 @@ export function hostRunnerHarness(): HostRunnerHarness {
         ensureDaemon: () => Promise.resolve(ensuredDaemon(host.socketPath)),
         createClient: (socketPath) => {
           const client = new HostSessionClient({
+            keyRoot: FAKE_HOST_KEY_ROOT,
             socketPath,
             ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
           })
@@ -108,7 +110,11 @@ export function hostRunnerHarness(): HostRunnerHarness {
         ...overrides,
       }),
     runnerWithout: (overrides) =>
-      new RpcHostRunner({ ...baseOptions, ...testRouting("/tmp/dh-30-unreached.sock", ensureDir(agentDir)), ...overrides }),
+      new RpcHostRunner({
+        ...baseOptions,
+        ...testRouting("/tmp/dh-30-unreached.sock", ensureDir(agentDir)),
+        ...overrides,
+      }),
     release: async () => {
       for (const client of clients.splice(0)) await client.detach()
       for (const host of hosts.splice(0)) await host.stop()
@@ -187,7 +193,8 @@ export function stubChannel(sendFailure: Error | undefined): StubChannel {
       return calls
     },
     open: (request) => {
-      if (request.provider !== undefined && request.modelId !== undefined) openedModel = { provider: request.provider, id: request.modelId }
+      if (request.provider !== undefined && request.modelId !== undefined)
+        openedModel = { provider: request.provider, id: request.modelId }
       return record(
         "open",
         Promise.resolve({
@@ -200,13 +207,14 @@ export function stubChannel(sendFailure: Error | undefined): StubChannel {
     },
     send: (command) =>
       record(command.type, sendFailure === undefined ? Promise.resolve() : Promise.reject(sendFailure)),
-    getState: () => Promise.resolve({ sessionId: "durable-stub", ...(openedModel === undefined ? {} : { model: openedModel }) }),
+    getState: () =>
+      Promise.resolve({ sessionId: "durable-stub", ...(openedModel === undefined ? {} : { model: openedModel }) }),
     getEntries: () => Promise.resolve({ entries: [], leafId: null }),
     switchSession: () => record("switch_session", Promise.resolve({ cancelled: false })),
     onEvent: (_listener: (event: AgentSessionEvent) => void) => () => undefined,
     onParked: () => () => undefined,
     onClosed: () => () => undefined,
-    close: () => record("close", Promise.resolve()),
+    close: () => record("close", Promise.resolve(true)),
     detach: () => record("detach", Promise.resolve()),
   }
 }

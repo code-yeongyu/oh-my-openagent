@@ -17,11 +17,7 @@ import type { SenpiOmoConfigResult } from "../../config-resolution"
 import { resolveAgentReflectionSettings } from "../reflection-settings"
 import { createRunWorktree } from "./create-run-worktree"
 import { resolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
-import {
-  MemoryModelExhaustedError,
-  type MemoryModelChain,
-} from "./memory-model-attempts"
-import type { MemoryLaunchRoute } from "./fork-cost"
+import { MemoryModelExhaustedError, type MemoryModelChain } from "./memory-model-attempts"
 import { prepareReflectionCandidateSpawn } from "./reflection-spawn-input"
 import type { ReflectionModelResolution } from "./resolve-model"
 import { readRunJson } from "./run-artifacts"
@@ -36,7 +32,6 @@ import { runReflectionChild, SUPERVISOR_EXIT_PREFIX } from "./spawn"
 export async function executeReflectionRun(input: {
   readonly run: ReservedRun
   readonly resolution: Extract<ReflectionModelResolution, { readonly kind: "resolved" }>
-  readonly route?: MemoryLaunchRoute
   readonly loaded: SenpiOmoConfigResult
   readonly startedAt: string
   readonly options: SenpiSubprocessRunnerOptions
@@ -47,7 +42,12 @@ export async function executeReflectionRun(input: {
   const { run, resolution, loaded, options } = input
   const repo = new GitMemoryRepo({ dir: options.identity.paths.repo, agentId: options.identity.id })
   if (!existsSync(join(options.identity.paths.repo, ".git"))) {
-    await repo.init({ seedFiles: buildDefaultSeedFiles(), installHooks: (dir) => { installHooks(dir, { checker: memoryHookChecker() }) } })
+    await repo.init({
+      seedFiles: buildDefaultSeedFiles(),
+      installHooks: (dir) => {
+        installHooks(dir, { checker: memoryHookChecker() })
+      },
+    })
   }
   let worktree: ReflectionWorktree | undefined
   try {
@@ -56,7 +56,7 @@ export async function executeReflectionRun(input: {
     maybeKillAt("after-worktree")
     const activeWorktree = worktree
     const reflection = resolveAgentReflectionSettings(loaded.config.memory, options.identity.id)
-    const hardDeadlineAt = input.now() + (options.deadlineMs ?? reflection.timeout_minutes * 60_000)
+    let hardDeadlineAt = input.now() + (options.deadlineMs ?? reflection.timeout_minutes * 60_000)
     const candidates: MemoryModelChain = [
       {
         model: resolution.model,
@@ -76,12 +76,14 @@ export async function executeReflectionRun(input: {
       warn: (message, details) => options.logger?.warn(message, details),
       surfaceName: "reflection",
       attempt: async (candidate, attemptNumber, nextAttempt) => {
-        const parentSessionFile = input.route?.route === "fork" ? options.resolveParentSessionFile?.() : undefined
-        const parentCwd = input.route?.route === "fork" ? options.cwd : undefined
+        // Queue time is excluded, but previous model attempts still consume the SAME run budget.
+        if (attemptNumber > 1) {
+          const previous = parseReservationRunLedger(
+            await readRunJson<unknown>(join(options.identity.paths.reflection, "runs", run.runId, "ledger.json")),
+          )
+          hardDeadlineAt = previous.hardDeadlineAt
+        }
         const spawnArgs = await prepareReflectionCandidateSpawn({
-          ...(parentSessionFile === undefined
-            ? {}
-            : { fork: { parentSessionFile, ...(parentCwd === undefined ? {} : { parentCwd }) } }),
           run,
           worktree: activeWorktree,
           mergePolicy: reflection.merge,
@@ -89,6 +91,7 @@ export async function executeReflectionRun(input: {
           candidate,
           attempt: attemptNumber,
           hardDeadlineAt,
+          memoryRoot: options.memoryRoot,
           nextAttempt,
           config: loaded.config,
           identity: options.identity,
@@ -127,11 +130,12 @@ async function finalizeExecutionFailure(
   const runDir = join(input.options.identity.paths.reflection, "runs", input.run.runId)
   if (existsSync(join(runDir, "ledger.json"))) {
     const ledger = parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))
-    const finalized = error instanceof MemoryModelExhaustedError
-      ? await overrideFailedReservationRun(input.finalizationContext(), runDir, ledger, error.message)
-      : await failReservationRun(input.finalizationContext(), runDir, ledger, "failed", errorMessage(error), {
-        recoverWorktreeTip: isSupervisorDeathWithoutOutcome(error),
-      })
+    const finalized =
+      error instanceof MemoryModelExhaustedError
+        ? await overrideFailedReservationRun(input.finalizationContext(), runDir, ledger, error.message)
+        : await failReservationRun(input.finalizationContext(), runDir, ledger, "failed", errorMessage(error), {
+            recoverWorktreeTip: isSupervisorDeathWithoutOutcome(error),
+          })
     return requireFinalizedResult(finalized)
   }
   const discarded = worktree === undefined ? undefined : await discardWorktree(worktree)

@@ -1,3 +1,4 @@
+import type { TaskRoute } from "../../manager/task-route"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
 import type { AgentDefinition, SkillInvocationState } from "../../agents"
@@ -45,6 +46,7 @@ export type LoadedSkill = {
 // v1 load_skills contract: resolve named skills to SKILL.md content and expose a ready-to-prepend
 // block plus which names resolved vs went missing (missing names never fail the spawn).
 export type SkillResolution = {
+  readonly rejected?: readonly { readonly name: string; readonly reason: string }[]
   readonly prepend: string
   readonly resolved: readonly string[]
   readonly missing: readonly string[]
@@ -54,6 +56,7 @@ export type SkillResolution = {
 export type SkillLoader = (names: readonly string[], cwd: string) => SkillResolution
 
 export type TaskSkillSummary = {
+  readonly rejected?: readonly { readonly name: string; readonly reason: string }[]
   readonly requested: readonly string[]
   readonly resolved: readonly string[]
   readonly missing: readonly string[]
@@ -140,6 +143,7 @@ export type TaskToolItemDetail = {
   readonly subagent_type?: string
   readonly model?: string
   readonly resolved_model?: ResolvedModelRecord
+  readonly route?: TaskRoute
   readonly status: string
   readonly error_message?: string
   readonly failure_kind?: TaskStartFailureKind | "isolation_unavailable"
@@ -150,6 +154,7 @@ export type TaskToolItemDetail = {
 }
 
 export type TaskToolDetails = {
+  readonly pause_seq?: number
   readonly task_id: string
   readonly run_epoch?: number
   readonly status: string
@@ -161,6 +166,8 @@ export type TaskToolDetails = {
   readonly execution_mode?: string
   readonly model?: string
   readonly resolved_model?: ResolvedModelRecord
+  // The route the child was started on (omo#10378): provider, model, effort and gateway.
+  readonly route?: TaskRoute
   // The model the child actually started on, read from the child itself (#9722).
   readonly effective_model?: EffectiveModelRecord
   readonly fallback_attempts?: readonly ResolvedModelRecord[]

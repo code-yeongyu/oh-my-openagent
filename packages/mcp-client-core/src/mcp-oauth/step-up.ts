@@ -4,16 +4,39 @@ export interface StepUpInfo {
   errorDescription?: string
 }
 
-export function parseWwwAuthenticate(header: string): StepUpInfo | null {
-  const trimmed = header.trim()
-  const lowerHeader = trimmed.toLowerCase()
-  const bearerIndex = lowerHeader.indexOf("bearer")
-  if (bearerIndex === -1) {
-    return null
-  }
+/** The parts of a Bearer `WWW-Authenticate` challenge that drive discovery and scope selection. */
+export interface BearerChallenge {
+  resourceMetadataUrl?: string
+  scopes?: string[]
+  error?: string
+}
 
+function bearerParams(header: string): string | null {
+  const trimmed = header.trim()
+  const bearerIndex = trimmed.toLowerCase().indexOf("bearer")
+  if (bearerIndex === -1) return null
   const params = trimmed.slice(bearerIndex + "bearer".length).trim()
-  if (params.length === 0) {
+  return params.length === 0 ? null : params
+}
+
+export function parseBearerChallenge(header: string): BearerChallenge | null {
+  const params = bearerParams(header)
+  if (params === null) return null
+  const resourceMetadataUrl = extractParam(params, "resource_metadata")
+  const scopes = extractParam(params, "scope")
+    ?.split(/\s+/)
+    .filter((scope) => scope.length > 0)
+  const error = extractParam(params, "error")
+  return {
+    ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}),
+    ...(scopes && scopes.length > 0 ? { scopes } : {}),
+    ...(error ? { error } : {}),
+  }
+}
+
+export function parseWwwAuthenticate(header: string): StepUpInfo | null {
+  const params = bearerParams(header)
+  if (params === null) {
     return null
   }
 
@@ -22,9 +45,7 @@ export function parseWwwAuthenticate(header: string): StepUpInfo | null {
     return null
   }
 
-  const requiredScopes = scope
-    .split(/\s+/)
-    .filter((s) => s.length > 0)
+  const requiredScopes = scope.split(/\s+/).filter((s) => s.length > 0)
 
   if (requiredScopes.length === 0) {
     return null
@@ -46,13 +67,13 @@ export function parseWwwAuthenticate(header: string): StepUpInfo | null {
 }
 
 function extractParam(params: string, name: string): string | null {
-  const quotedPattern = new RegExp(`${name}="([^"]*)"`)
+  const quotedPattern = new RegExp(`(?:^|[\\s,])${name}="([^"]*)"`)
   const quotedMatch = quotedPattern.exec(params)
   if (quotedMatch) {
     return quotedMatch[1]
   }
 
-  const unquotedPattern = new RegExp(`${name}=([^\\s,]+)`)
+  const unquotedPattern = new RegExp(`(?:^|[\\s,])${name}=([^\\s,]+)`)
   const unquotedMatch = unquotedPattern.exec(params)
   return unquotedMatch?.[1] ?? null
 }

@@ -1,4 +1,4 @@
-import { GITHUB_REPOSITORY, githubHeaders } from "./github"
+import { GITHUB_REPOSITORY, fetchGitHub } from "./github"
 import {
   fetchInstallerDownloads,
   resetInstallerDownloadsCacheForTests,
@@ -139,18 +139,13 @@ function formatCount(num: number): string {
 
 const REVALIDATE_HOURLY = { next: { revalidate: 3600 } } as RequestInit
 
-async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
-  const res = await fetch(url, { ...init, ...REVALIDATE_HOURLY })
+async function fetchGitHubStats(): Promise<Pick<StatsData, "stars" | "description">> {
+  const url = `https://api.github.com/repos/${GITHUB_REPOSITORY}`
+  const res = await fetchGitHub(url, REVALIDATE_HOURLY)
   if (!res.ok) {
     throw new Error(`Upstream ${res.status} for ${url}`)
   }
-  return res.json()
-}
-
-async function fetchGitHubStats(): Promise<Pick<StatsData, "stars" | "description">> {
-  const data = await fetchJson(`https://api.github.com/repos/${GITHUB_REPOSITORY}`, {
-    headers: githubHeaders(),
-  })
+  const data: unknown = await res.json()
   if (typeof data !== "object" || data === null) {
     throw new Error("GitHub repo payload is not an object")
   }

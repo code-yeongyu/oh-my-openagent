@@ -3,6 +3,7 @@ import { unsafeTestValue } from "../../../../../test-support/unsafe-test-value"
 import { pollSyncSession } from "./sync-session-poller"
 import { __resetTimingConfig, __setTimingConfig } from "./timing"
 import type { OpencodeClient, ToolContextWithMetadata } from "./types"
+import { createVirtualClock } from "../../../../../test-support/virtual-clock"
 
 const ctx = unsafeTestValue<ToolContextWithMetadata>({
   sessionID: "parent",
@@ -32,12 +33,18 @@ describe("pollSyncSession transcript retention", () => {
       },
     })
 
-    const result = await pollSyncSession(ctx, client, {
-      sessionID: "child",
-      agentToUse: "explore",
-      toastManager: null,
-      taskId: undefined,
-    }, 15)
+    const result = await pollSyncSession(
+      ctx,
+      client,
+      {
+        sessionID: "child",
+        agentToUse: "explore",
+        ...createVirtualClock(),
+        toastManager: null,
+        taskId: undefined,
+      },
+      15,
+    )
 
     expect(result).toContain("Poll inactivity timeout reached")
     expect(messagesCalls).toBeGreaterThanOrEqual(1)
