@@ -1,0 +1,2 @@
+// omo:ZH_A8mYNNJTkOqV5Jt6Wv4Hf6XaHBnbekywCWwm0LAo:3geHAKHwp92I7BhisZLB9ho_DdowU_7sZqIbfSQw9tw
+import{M as r}from"./chunk-14rqvxsv-ErTrZ8WZrSP784fg.js";import{existsSync as t}from"node:fs";import{join as e,resolve as o}from"node:path";var n=["OMO_CODING_AGENT_DIR","SENPI_CODING_AGENT_DIR","PI_CODING_AGENT_DIR"],i="settings.json";function f(f){let{env:m,homeDir:s=r(),exists:_=t}=f;for(let r of n){let t=m[r]?.trim();if(t)return o(t)}let I=e(s,".omo"),D=e(I,"agent");return _(e(D,i))?D:_(e(I,i))?I:e(s,".senpi","agent")}export{f as Se};
