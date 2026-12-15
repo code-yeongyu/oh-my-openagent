@@ -114,7 +114,10 @@ describe("devices.revoke custody at the root (#15565)", () => {
       name: "a name two devices share",
       account: { devices: { "laptop-0001": "laptop", "studio-0001": "desk", "office-0001": "desk" } },
       input: { device: "desk", confirm_name: "desk" },
-      error: { code: "ambiguous_target", details: { candidates: [{ device: "studio-0001" }, { device: "office-0001" }] } },
+      error: {
+        code: "ambiguous_target",
+        details: { candidates: [{ device: "studio-0001" }, { device: "office-0001" }] },
+      },
       terminal: "refused ambiguous_target",
     },
     {
