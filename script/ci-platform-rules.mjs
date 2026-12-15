@@ -69,10 +69,6 @@ function reachThroughImports(path) {
 
 /** The reason each OS leg is needed for one changed path; an absent key means the path does not need that leg. */
 function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
-  // OS-neutral before global: the web app's own manifests (packages/web/bun.lock, package.json, bunfig, tsconfig) are
-  // read by no OS leg, and a web-only pull request runs no heavy legs, so selecting an OS here would demand tests the
-  // leg never runs (ci-leg-tests-guard.mjs fails it).
-  if (isOsNeutralPath(path)) return {}
   if (GLOBAL_PATHS.some((pattern) => pattern.test(path))) return both("global input")
   if (testPreloadClosure().has(path)) return both("test preload")
   const bundle = bundleVerdict(path, changedPaths, repoRoot)
@@ -80,6 +76,7 @@ function decidePath(path, changedPaths, readChangedFile, readChangedDiff) {
   if (bundle === "orphan") return both("bundle changed without any mapped source")
   if (bundle === "unmapped") return both("generated file no producer maps")
   if (OS_PATHS.some((pattern) => pattern.test(path))) return both("platform path")
+  if (isOsNeutralPath(path)) return {}
   if (toolConfigPath.test(path)) return both("tool configuration (fail open)")
   if (/\.mdx?$/i.test(path)) return both("markdown a skill or test may load (fail open)")
   if (!codeFile.test(path) && !dataFile.test(path)) return both("unmapped path (fail open)")
