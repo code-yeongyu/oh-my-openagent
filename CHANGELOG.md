@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.121] - 2026-12-15
+
+### Fixed
+
+- The GitHub skill's CI wait example now fits the monitor's 60-minute limit and explains how to keep waiting without restarting CI. ([#16869](https://github.com/code-yeongyu/oh-my-openagent/pull/16869))
+
 ## [5.1.120] - 2026-12-15
 
 ### Fixed
