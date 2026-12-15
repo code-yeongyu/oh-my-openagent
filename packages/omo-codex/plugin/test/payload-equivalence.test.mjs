@@ -60,7 +60,7 @@ test("payload-equivalence: #given telemetry-core and component shim #when sessio
 
     const deviceIdOverride = "5a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
     const componentClient = componentPostHog.__createPluginPostHogForTesting({
-      env: { POSTHOG_API_KEY: "test-api-key", OMO_TELEMETRY_DEVICE_ID: deviceIdOverride },
+      env: { HOME: stateDir, POSTHOG_API_KEY: "test-api-key", OMO_TELEMETRY_DEVICE_ID: deviceIdOverride },
       now: new Date("2026-06-12T01:02:03.000Z"),
       osProvider: createOsProvider(),
       stateDir,
