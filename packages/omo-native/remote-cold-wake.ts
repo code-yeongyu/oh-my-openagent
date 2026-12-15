@@ -125,6 +125,8 @@ function coldWakeNotice(outcome: ColdWakeOutcome): string | undefined {
       return "Cold wake is not set up: the OmO device service is not installed as a user service on this device."
     case "table_invalid":
       return `Cold wake is not set up: the device service's OMO_RELAYD_SERVICES table cannot be read (${outcome.reason}). Fix or remove it, then run omo remote bootstrap.`
+    case "service_replaced":
+      return "Cold wake is not in the state omo set: OmO Desktop reinstalled the device service while omo restarted it, and the reinstalled service's OMO_RELAYD_SERVICES table does not carry omo's change to the cold-wake entry. omo's own session host part is done. Quit or update OmO Desktop so it stops reinstalling the device service, then run omo remote bootstrap again."
     case "failed":
       return `Cold wake could not be set up (${outcome.step}: ${outcome.detail}). Messages to this device's sessions need a running omo until it is.`
   }

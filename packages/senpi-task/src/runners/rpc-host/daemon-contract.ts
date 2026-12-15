@@ -53,6 +53,8 @@ export type HostUnavailableReason =
   | "ensure_failed"
   | "host_busy"
   | "launch_spec_insecure"
+  // senpi#8586 / omo#8975: the host a nested child would attach to discovers extensions; the child runs isolated instead.
+  | "profile_isolation_unmet"
 
 export class HostUnavailableError extends Error {
   override readonly name = "HostUnavailableError"
@@ -101,6 +103,7 @@ export interface TaskDaemonPorts {
   readonly platform?: NodeJS.Platform
   readonly bunRuntimeAvailable?: boolean
   readonly now?: () => number
+  readonly scheduleCacheExpiry?: (callback: () => void, delay: number) => () => void
 }
 
 export interface EnsureTaskDaemonInput {

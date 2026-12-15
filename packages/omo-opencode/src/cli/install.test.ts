@@ -15,6 +15,8 @@ const mockConsoleError = mock(() => {})
 describe("install CLI - binary check behavior", () => {
   let tempDir: string
   let originalEnv: string | undefined
+  let originalHome: string | undefined
+  let originalCwd = ""
   let originalFetch: typeof globalThis.fetch
   let isOpenCodeInstalledSpy: ReturnType<typeof spyOn>
   let getOpenCodeVersionSpy: ReturnType<typeof spyOn>
@@ -27,6 +29,11 @@ describe("install CLI - binary check behavior", () => {
 
     originalEnv = process.env.OPENCODE_CONFIG_DIR
     process.env.OPENCODE_CONFIG_DIR = tempDir
+    // install writes ~/.omo/omo.jsonc and walks project layers from cwd: keep both inside the temp dir.
+    originalHome = process.env.HOME
+    process.env.HOME = tempDir
+    originalCwd = process.cwd()
+    process.chdir(tempDir)
 
     // Reset config context
     configManager.resetConfigContext()
@@ -40,6 +47,9 @@ describe("install CLI - binary check behavior", () => {
   })
 
   afterEach(() => {
+    process.chdir(originalCwd)
+    if (originalHome === undefined) delete process.env.HOME
+    else process.env.HOME = originalHome
     if (originalEnv !== undefined) {
       process.env.OPENCODE_CONFIG_DIR = originalEnv
     } else {
