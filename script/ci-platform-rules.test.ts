@@ -96,6 +96,10 @@ describe("R2/R3: global inputs and unmapped paths run every OS", () => {
     "changes/unreleased/16737.md",
     "docs/install.md",
     "packages/web/app/page.tsx",
+    "packages/web/bun.lock",
+    "packages/web/package.json",
+    "packages/web/bunfig.toml",
+    "packages/web/tsconfig.json",
     ".github/ISSUE_TEMPLATE/bug.yml",
     "packages/omo-opencode/src/fixtures/session.json",
   ])("#given the OS-neutral or plain-data path %s #then only the Linux legs run", (path) => {
