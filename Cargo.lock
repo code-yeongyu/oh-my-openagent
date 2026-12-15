@@ -2008,6 +2008,8 @@ version = "0.0.0"
 dependencies = [
  "omo-computer-core",
  "omo-computer-safety",
+ "uiautomation",
+ "windows 0.62.2",
 ]
 
 [[package]]

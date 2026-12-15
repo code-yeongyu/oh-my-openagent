@@ -116,6 +116,10 @@ impl Backend for FakeBackend {
         })
     }
 
+    fn self_chain(&self) -> Option<Vec<u32>> {
+        Some(self.self_set())
+    }
+
     fn host_consent(&self) -> Option<serde_json::Value> {
         self.scripted_host_consent()
     }
