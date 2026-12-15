@@ -702,7 +702,6 @@
               "name": "visual-engineering",
               "source": "builtin",
               "chain": [
-                "gemini-4-argon",
                 "claude-fable-5-2",
                 "claude-fable-5-1",
                 "claude-opus-5-5",
