@@ -11,8 +11,6 @@ import {
   safeNotify,
   type ReflectionLiveSession,
 } from "./completion"
-import { chooseMemoryLaunchRoute, type MemoryLaunchRoute, type MemoryLaunchSurface } from "./fork-cost"
-import { memoryLaunchRouteInput, reflectionPayloadTokens } from "./runner-launch-route"
 import {
   resolveReflectionModel,
   shouldWarnCategoryUnavailable,
@@ -90,12 +88,9 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
       )
     }
 
-    const route = this.chooseLaunchRoute(run, resolution, registry, sessionModel)
-
     const execution = await executeReflectionRun({
       run,
       resolution,
-      route,
       loaded,
       startedAt,
       options: this.options,
@@ -105,31 +100,6 @@ export class SenpiSubprocessRunner implements ReflectionRunner {
     })
     if ("runId" in execution) return this.deliverFinalized(execution)
     return this.settle(run, execution, startedAt, resolution, false)
-  }
-
-  // Fork-vs-quick is orthogonal to category resolution: even a user with a working quick chain
-  // should fork when the session model's cache reads are cheap and the job is short. The resolved
-  // quick candidate is compared against fork+inherit on measured per-turn cost; facts never forks.
-  private chooseLaunchRoute(
-    run: ReservedRun,
-    resolution: Extract<ReflectionModelResolution, { readonly kind: "resolved" }>,
-    registry: ReturnType<SenpiSubprocessRunnerOptions["resolveModelRegistry"]>,
-    sessionModel: ReflectionSessionModel | undefined,
-  ): MemoryLaunchRoute {
-    const surface: MemoryLaunchSurface = run.request.trigger === "dream" ? "dream" : "reflection"
-    const parentContextTokens = this.options.resolveParentContextTokens?.()
-    return chooseMemoryLaunchRoute(
-      memoryLaunchRouteInput({
-        surface,
-        quickModel: resolution.model,
-        ...(resolution.thinking === undefined ? {} : { quickThinking: resolution.thinking }),
-        registry,
-        ...(sessionModel === undefined ? {} : { sessionModel }),
-        ...(parentContextTokens === undefined ? {} : { parentContextTokens }),
-        payloadTokens: reflectionPayloadTokens(run.request.snapshots),
-        cacheHit: this.options.resolveParentCacheReusable?.() ?? false,
-      }),
-    )
   }
 
   private settle(

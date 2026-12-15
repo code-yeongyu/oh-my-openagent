@@ -60,6 +60,9 @@ const NOT_REPLAYED = new Map(
     "save-shard-timings": "merges timing artifacts uploaded by other jobs",
     "lazycodex-published-smoke": "tests the already published npm package, not this commit",
     "draft-release": "runs only for a release",
+    "web-doc-tests":
+      "runs only for a web-only pull request, which a whole run (runHeavy) never is; the test shards run those root tests",
+    "web-doc-guard": "diffs against the pull request's base sha and gates its steps on a step output (#16739)",
   }),
 )
 
