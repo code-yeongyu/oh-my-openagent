@@ -33,13 +33,17 @@ export function processPort(recorder: Recorder): FakeProcessPort {
 
 type Roots = { readonly home: string; readonly agentDir: string }
 
-const namedIn =
+// A recorded path is POSIX-shaped on every platform: on Windows the core joins with "\\", which would never match a
+// scenario's "~/.omo/omo.jsonc" (#15784).
+const posix = (path: string): string => path.replaceAll("\\", "/")
+
+export const namedIn =
   (roots: Roots) =>
   (path: string): string =>
     path.startsWith(roots.agentDir)
-      ? `/agent${path.slice(roots.agentDir.length)}`
+      ? `/agent${posix(path.slice(roots.agentDir.length))}`
       : path.startsWith(roots.home)
-        ? `~${path.slice(roots.home.length)}`
+        ? `~${posix(path.slice(roots.home.length))}`
         : path
 
 export function fsPort(recorder: Recorder, roots: Roots): FakeFsPort {
@@ -81,20 +85,23 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
       .replace(/(\/omo-sdk\/config-edits\/)[0-9a-f]{32}\.json$/, "$1<receipt>.json")
       .replace(/\.bak\.[0-9A-Za-z:.-]+$/, ".bak.<stamp>")
   const entries = new Map<string, FakeEntry | undefined>()
+  // A root goes back inside a JSON string, so its backslashes (a Windows root) are escaped as JSON escapes them.
+  const quoted = (root: string): string => JSON.stringify(root).slice(1, -1)
   const unnamed = (text: string): string =>
     text
-      .replaceAll('"~/', `"${roots.home}/`)
+      .replaceAll('"~/', `"${quoted(roots.home)}/`)
       .replaceAll('"~"', JSON.stringify(roots.home))
-      .replaceAll('"/agent/', `"${roots.agentDir}/`)
+      .replaceAll('"/agent/', `"${quoted(roots.agentDir)}/`)
   const directories = new Set<string>()
   let nextInode = 1000
   const seeded = (path: string): FakeEntry | undefined => {
-    if (!entries.has(path)) {
+    const key = posix(path)
+    if (!entries.has(key)) {
       const { result } = recorder.record("fs", "read", { path: named(path) })
       const marker = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {}
-      if (marker["directory"] === true) directories.add(path)
+      if (marker["directory"] === true) directories.add(key)
       entries.set(
-        path,
+        key,
         typeof result === "string"
           ? { kind: "file", bytes: new TextEncoder().encode(unnamed(result)), mode: 0o644, ino: "1" }
           : marker["symlink"] === true
@@ -102,10 +109,11 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
             : undefined,
       )
     }
-    return entries.get(path)
+    return entries.get(key)
   }
   const isDirectory = (path: string): boolean =>
-    directories.has(path) || [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${path}/`))
+    directories.has(posix(path)) ||
+    [...entries].some(([held, entry]) => entry !== undefined && held.startsWith(`${posix(path)}/`))
   const file = (path: string): Extract<FakeEntry, { kind: "file" }> => {
     const entry = seeded(path)
     if (entry?.kind !== "file") throw errno("ENOENT", named(path))
@@ -136,26 +144,27 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
     },
     makeDirectory: (path) => {
       for (
-        let current = path;
+        let current = posix(path);
         current !== "/" && current !== ".";
         current = current.slice(0, current.lastIndexOf("/")) || "/"
       )
         directories.add(current)
     },
     setMode: () => undefined,
+    secure: async () => undefined,
     createDurably: (path, content, mode) => {
       if (seeded(path) !== undefined) throw errno("EEXIST", named(path))
       recorder.record("fs", "write", { path: written(path) })
       const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content
-      entries.set(path, { kind: "file", bytes, mode: mode ?? 0o644, ino: String(nextInode++) })
+      entries.set(posix(path), { kind: "file", bytes, mode: mode ?? 0o644, ino: String(nextInode++) })
     },
     rename: (from, to) => {
       const entry = seeded(from)
       if (entry === undefined) throw errno("ENOENT", named(from))
       seeded(to)
       recorder.record("fs", "write", { path: written(to) })
-      entries.set(to, entry)
-      entries.set(from, undefined)
+      entries.set(posix(to), entry)
+      entries.set(posix(from), undefined)
     },
     remove: (path, options) => {
       if (seeded(path) === undefined) {
@@ -163,7 +172,7 @@ export function configFilesPort(recorder: Recorder, roots: Roots): Required<Conf
         throw errno("ENOENT", named(path))
       }
       recorder.record("fs", "remove", { path: written(path) })
-      entries.set(path, undefined)
+      entries.set(posix(path), undefined)
     },
     syncDirectory: () => undefined,
     lockSettings: async () => async () => undefined,

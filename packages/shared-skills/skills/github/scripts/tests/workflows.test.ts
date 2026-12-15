@@ -45,11 +45,13 @@ describe("workflows", () => {
   test("list hides disabled workflows unless all is set", async () => {
     const { gh } = fakeGitHub([list]);
     const ops = workflowOps(gh);
-    const active = await ops.list.invoke({});
+    const active = await ops.list.invoke({ limit: 2 });
     expect(active.items.map((w) => w.id)).toEqual([1, 3]);
+    expect(active.truncated).toBe(false);
     const every = await ops.list.invoke({ all: true, limit: 2 });
     expect(every).toEqual({
       repo: "acme/widgets",
+      truncated: true,
       items: [
         {
           id: 1,

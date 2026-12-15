@@ -21,6 +21,7 @@ import { SignInError } from "../../../packages/account-core/src/protocol"
 import { memoryRepoAt, type OwnershipPort, type SyncCorePorts } from "../../../packages/omo-native/sdk-sync-core"
 import type { EnableRun } from "../../../packages/omo-native/sdk-sync-enable"
 import type { RecoveryResult } from "../../../packages/omo-native/sdk-sync-recover"
+import type { ApproveOutcome } from "../../../packages/memory-core/src/sync/account/index.ts"
 import type { Admitted, Refused } from "../../../packages/omo-senpi/src/components/omo-sdk/terminal-check/check"
 import type { Recorder } from "./recorder"
 
@@ -148,6 +149,7 @@ function ownership(recorder: Recorder, memoryRoot: string): OwnershipPort {
 const ADMITTED = { admitted: true } as unknown as Admitted
 
 export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
+  let issued = false
   return {
     context: async () => {
       const { result } = recorder.record("credentialStore", "read")
@@ -171,6 +173,8 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
       recorder.record("host", "status")
       return { kind: "no_engine" }
     },
+    // The member read walks a chain from a real pin; parity scenarios carry neither, so every row's membership is unknown.
+    members: async () => null,
     ownership: ownership(recorder, join(home, ".omo", "memory")),
     cwd: home,
     // Retiring sets the account's pin aside (memory-core device-retire.ts, with its own tests): the pin leaves its place,
@@ -197,6 +201,26 @@ export function syncPorts(recorder: Recorder, home: string): SyncCorePorts {
     recovery: async () => {
       const { result } = recorder.record("session", "sync.recover")
       return { outcome: (result ?? { ok: true, state: "recovered", sync: "on" }) as RecoveryResult["outcome"] }
+    },
+    // The pairing ceremony is memory-core's (approveDevice, with its own two-device tests): answering the waiting device is
+    // session/sync.approve, whose result states a ceremony that ends before the code (expired, refused); otherwise the
+    // code is shown and the approval is appended, as session/sync.confirmApproval, only when the person accepts. The
+    // clock reads the session given's `now` against the request's 2099 expiry.
+    // The session given's `now` is the clock once a token exists (an approval answered after its expiry); before that the
+    // request is still open. A scenario ends with its call, so no expiry timer fires inside one.
+    approving: {
+      clock: { now: () => (issued ? Number(recorder.given("session")["now"] ?? 0) : 0) },
+      schedule: () => {
+        issued = true
+        return () => undefined
+      },
+      run: async (_context, pendingId, confirmCode) => {
+        const { result } = recorder.record("session", "sync.approve", { id: pendingId })
+        if (result !== undefined && result !== null) return result as ApproveOutcome
+        if (!(await confirmCode("123456"))) return { kind: "declined" }
+        recorder.record("session", "sync.confirmApproval", { id: pendingId })
+        return { kind: "approved", seq: 1 }
+      },
     },
   }
 }

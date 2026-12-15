@@ -1,14 +1,18 @@
 import { createAccountAccess } from "./access"
 import type { OmoSdk, OmoSdkOptions } from "./options"
+import { accountNamespace, fileCustodyLog, rootCustodyLog } from "./root/account"
+import { accountRuntime } from "./root/account-runtime-file"
+import { custodyRuntime } from "./root/custody-runtime-file"
+import type { InProcessSignIn } from "./root/account-sign-in"
 import type { OmoPrincipal } from "./contract"
 import { assembleRoot } from "./root/assemble"
-import { agentGates } from "./root/agent-gate"
+import { agentGates, connectorCreateGate } from "./root/agent-gate"
 import { agentMarkerSet } from "./terminal-check/agent-markers"
 import { boundaryRefusals } from "./root/authority"
 import { rootPrincipal } from "./root-principal"
 import { type CoreLoaders, LAUNCHER_NAMESPACES, type NamespaceServing } from "./root/members"
 import { rootStateDir, shippedNamespaces } from "./root/shipped"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import type { RuntimeFileLoaders } from "./root/runtime-file"
 import { threadsServing } from "./thread-assembly"
 
@@ -19,6 +23,8 @@ import { threadsServing } from "./thread-assembly"
  */
 export type OmoSdkAssembly = {
   readonly cores?: CoreLoaders
+  /** The sign-in run in this process with the launcher's own dependencies; absent, the shipped launcher child. */
+  readonly signIn?: InProcessSignIn
   /** The process environment the agent-session gate reads its markers from; a public entry passes its own. */
   readonly markerEnv?: Readonly<Record<string, string | undefined>>
 } & RuntimeFileLoaders
@@ -68,7 +74,7 @@ export function assembleOmoSdk(options: OmoSdkOptions, assembly: OmoSdkAssembly)
   // signed in through this root's own access (#15689); the surface itself is built in the thread runtime file.
   return assemble(options, assembly, ({ env, cwd, principal, access, stateDir }) => [
     threadsServing(options, env, cwd, principal, true, assembly, {
-      version: createOmoNativeProductConfig().packageVersion,
+      version: OMO_SENPI_VERSION,
       origin: access.origin,
       signedIn: access.signedIn,
       stateDir,
@@ -103,19 +109,28 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
   assertLauncherCores(cores)
   const principal = rootPrincipal(options)
   const access = createAccountAccess({ ...(options.api === undefined ? {} : { api: options.api }), env, cwd, ports })
+  // One loader of the account runtime file (design amendment 36) for the custody log, the account calls, whoami and B4.
+  const accountFile = accountRuntime(assembly.loadAccountRuntime, ports.onUnexpected)
+  const custody = ports.custody ?? rootCustodyLog(principal, fileCustodyLog(accountFile))
   const stateDir = rootStateDir(env, options.env !== undefined, options.home)
   const shipped = shippedNamespaces({
     access,
+    custody,
+    accountFile,
     env,
     stateDir,
     cwd,
     ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.agentDir === undefined ? {} : { agentDir: options.agentDir }),
     ...(ports.signInProcess === undefined ? {} : { signInProcess: ports.signInProcess }),
     ...(ports.deviceServiceStatus === undefined ? {} : { deviceServiceStatus: ports.deviceServiceStatus }),
     ...(ports.remoteTimers === undefined ? {} : { remoteTimers: ports.remoteTimers }),
     ...(ports.enroll === undefined ? {} : { enrollPorts: ports.enroll }),
     ...(assembly.loadEnrollRuntime === undefined ? {} : { loadEnrollRuntime: assembly.loadEnrollRuntime }),
+    ...(assembly.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: assembly.loadTopicsRuntime }),
     ...(ports.onUnexpected === undefined ? {} : { onUnexpected: ports.onUnexpected }),
+    principal,
+    ...(assembly.signIn === undefined ? {} : { signIn: assembly.signIn }),
     agentSession: { marked: agentMarkerSet(markerEnv), id: markerEnv["PI_SESSION_ID"] },
     ...(assembly.loadConfigRuntime === undefined ? {} : { loadConfigRuntime: assembly.loadConfigRuntime }),
     configPorts: {
@@ -125,8 +140,17 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       ...(ports.desktopLaunch === undefined ? {} : { desktopLaunch: ports.desktopLaunch }),
     },
   })
+  const account = accountNamespace({
+    access,
+    custody,
+    env,
+    cwd,
+    ...(ports.accountStore === undefined ? {} : { store: ports.accountStore }),
+    load: accountFile,
+    loadCustody: custodyRuntime(assembly.loadCustodyRuntime, ports.onUnexpected),
+  })
   const root = assembleRoot(
-    [shipped, ...more({ env, cwd, principal, access, stateDir })],
+    [shipped, account, ...more({ env, cwd, principal, access, stateDir })],
     cores,
     {
       env,
@@ -135,7 +159,11 @@ function assemble(options: OmoSdkOptions, assembly: OmoSdkAssembly, more: MoreSe
       principal,
     },
     boundaryRefusals(principal, originFacts(options)),
-    agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    connectorCreateGate(
+      principal,
+      ports.remote?.permissionPreset,
+      agentGates(markerEnv, { callerOrigin: callerOrigin(options, markerEnv) }),
+    ),
   )
   // The shipped serving placed the shipped API objects' own functions at these keys, so the tree is that surface too.
   return root as OmoSdk

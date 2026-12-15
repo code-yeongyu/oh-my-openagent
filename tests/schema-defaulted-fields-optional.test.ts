@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
-
-const ASSETS = join(import.meta.dir, "..", "assets")
+import { createOmoJsonSchema } from "../script/build-omo-schema-document"
+import { createOhMyOpenCodeJsonSchema } from "../script/build-schema-document"
 
 type JsonRecord = Record<string, unknown>
 
@@ -28,11 +26,15 @@ function requiredWithDefault(node: unknown, path: string, found: string[]): stri
   return found
 }
 
-describe("committed config schemas leave defaulted fields optional (#6445)", () => {
-  for (const file of ["omo.schema.json", "oh-my-opencode.schema.json"]) {
-    test(`#given assets/${file} #when every required name is checked #then none of them has a schema default`, () => {
+// The generators' output, not the committed assets/*.schema.json: those describe the last release (#13256).
+describe("generated config schemas leave defaulted fields optional (#6445)", () => {
+  for (const [file, generate] of [
+    ["omo.schema.json", createOmoJsonSchema],
+    ["oh-my-opencode.schema.json", createOhMyOpenCodeJsonSchema],
+  ] as const) {
+    test(`#given the generated ${file} #when every required name is checked #then none of them has a schema default`, () => {
       // given
-      const schema: unknown = JSON.parse(readFileSync(join(ASSETS, file), "utf-8"))
+      const schema: unknown = generate()
 
       // when
       const offenders = requiredWithDefault(schema, "", [])

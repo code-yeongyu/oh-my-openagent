@@ -66,6 +66,7 @@ const DISPATCH: Readonly<Record<string, Dispatch>> = {
   "packages/omo-native/remote-session-args.ts": "remote",
   "packages/omo-native/remote-verbs.ts": "remote",
   "packages/omo-native/remote-cli.ts": "remote",
+  "packages/omo-native/remote-topic.ts": "remote topic",
   "packages/omo-native/account-cli.ts": "account",
   "packages/omo-native/account-devices.ts": "account devices",
   "packages/omo-native/account-store.ts": "account store",

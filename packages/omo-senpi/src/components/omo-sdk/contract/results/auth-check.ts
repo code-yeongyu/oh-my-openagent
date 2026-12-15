@@ -1,9 +1,8 @@
 import { type Static, Type } from "typebox"
 
 // engine.auth.check's two answers (security design 4.3 at 137d6b9879), shaped as the engine exports them (slice E1a-s,
-// senpi#7463 at 56cddc3b81: AuthStatus, SessionAuthStatus, AUTH_ACCOUNT_CHECK_CODES, RESULT_FREE_FIELDS). omo cannot
-// import them until its engine pin carries them; script/sdk-parity/engine-snapshot/ holds that commit's copy and a test
-// maps it to these field by field.
+// senpi#7463: AuthStatus, SessionAuthStatus, AUTH_ACCOUNT_CHECK_CODES, RESULT_FREE_FIELDS).
+// script/sdk-parity/engine-contract-check.ts imports them from the pinned engine and maps them to these field by field.
 const closed = { additionalProperties: false } as const
 const Text = Type.String({ minLength: 1 })
 const Epoch = Type.Integer({ minimum: 0 })

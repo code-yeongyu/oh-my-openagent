@@ -262,6 +262,15 @@ Trust rules match the engine's own: a group- or world-writable spec, or one whos
 path contains `..`, is refused before anything is started. Edit the spec by
 rebuilding the plugin, not by hand.
 
+A task host (`p-*`) runs the same spec with `core.no_extensions: true`: it starts with
+`--no-extensions`, so a task child loads only the spec's extensions, exactly as an
+in-process or per-child-process child does, and never the agent-dir, project or settings
+extensions. The ensure asks the engine for that isolation, so a running task host that
+discovers extensions (one an older omo started) is refused `profile_isolation_unmet`
+instead of attached to; it exits on its idle window and the next ensure starts an isolated
+one. The shipped file itself keeps discovery on, because the operator host and Desktop
+thread hosts serve user sessions from it.
+
 ## Policy and configuration (`~/.omo/omo.jsonc`)
 
 `task.host_engine_policy` and `task.host_idle_exit_ms` are read through the omo config
@@ -293,6 +302,16 @@ socket, live sessions keep their transcripts (the same session path, more lines,
 never fewer) and the old process exits. Two builds whose ordinals cannot be
 compared — different launch profiles, or an ordinal the host does not report —
 never hand off; the newer side reuses or refuses, and says why.
+
+The `<calver>` is always the senpi engine's CalVer: the npm install, a release binary
+and an `omob` source build all report the engine they embed in `engineVersion` and
+`engineOrdinal`, while `serverVersion` keeps the omo release version. A source build orders
+against a release by that CalVer, and two builds of one CalVer by their build epoch.
+A host started by a binary built before this rule (a release binary or an `omob`)
+reports its omo release version instead, which names no engine, so a handoff from it
+is refused `older_engine` with exit 3. Move such a host once with
+`omo host handoff --allow-downgrade`: it is still a generation handoff, so its
+sessions stay open on the successor, and every later move is ordered normally.
 
 `omo daemon handoff` applies that same gate independently. The operator endpoint
 uses `host handoff`; every other discovered endpoint uses

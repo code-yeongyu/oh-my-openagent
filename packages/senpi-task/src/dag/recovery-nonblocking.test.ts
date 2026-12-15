@@ -37,6 +37,35 @@ function tempProject(): string {
   return directory
 }
 
+const THIS_HOST_PID = 101
+
+// A run that settled through a pre-attached reattachment, with one failed node; it still names the
+// fixture's previous lease holder, so each test decides whether that holder takes part.
+function settledReentryRecord(input: DagDefinition) {
+  return {
+    ...pausedRecord(input, {
+      reattached: {
+        state: "completed",
+        taskId: "task-reattached",
+        attempt: 1,
+        completedAt: "2026-08-25T00:00:02.000Z",
+      },
+      broken: { state: "failed", taskId: "task-broken", attempt: 1, completedAt: "2026-08-25T00:00:02.000Z" },
+    }),
+    status: "failed" as const,
+  }
+}
+
+const reentryInput: DagDefinition = {
+  key: "reentry-guard",
+  name: "reentry guard",
+  nodes: [node("reattached"), node("broken")],
+}
+
+// The fixture's recorded holder pid, reported alive: a real process that happens to own that pid.
+const fixtureHolderPid = settledReentryRecord(reentryInput).previousLeaseHolderPid
+const fixtureHolderAlive = (pid: number) => pid === fixtureHolderPid
+
 describe("DAG resume without blocking on a reattached child", () => {
   test("#given a paused run whose first node is still running #when the session resumes #then reuse and dag.run.resumed land while that child keeps running", async () => {
     // given - the production checkpoint shape: the still-running node is ordered FIRST, so the old
@@ -102,23 +131,8 @@ describe("DAG resume without blocking on a reattached child", () => {
     const projectDir = tempProject()
     const store = createDagFileStore(ownedTaskState(projectDir))
     const manager = new LongRunningTaskManager()
-    const input: DagDefinition = {
-      key: "reentry-guard",
-      name: "reentry guard",
-      nodes: [node("reattached"), node("broken")],
-    }
-    const initialRecord = {
-      ...pausedRecord(input, {
-        reattached: {
-          state: "completed",
-          taskId: "task-reattached",
-          attempt: 1,
-          completedAt: "2026-08-25T00:00:02.000Z",
-        },
-        broken: { state: "failed", taskId: "task-broken", attempt: 1, completedAt: "2026-08-25T00:00:02.000Z" },
-      }),
-      status: "failed" as const,
-    }
+    // with no previous holder, so a live process owning the fixture's pid cannot collide with it.
+    const { previousLeaseHolderPid: _previous, ...initialRecord } = settledReentryRecord(reentryInput)
     store.writeCheckpoint(runId, initialRecord)
     store.writeResult(runId, "reattached", "durable reattached output")
     manager.add(taskRecord(owner("reattached"), "completed", "task-reattached"))
@@ -127,6 +141,8 @@ describe("DAG resume without blocking on a reattached child", () => {
       store,
       taskManager: manager,
       initialRecord,
+      hostPid: THIS_HOST_PID,
+      isProcessAlive: fixtureHolderAlive,
       preAttachedTasks: new Map([["reattached" as DagNodeId, "task-reattached"]]),
     })
 
@@ -145,4 +161,35 @@ describe("DAG resume without blocking on a reattached child", () => {
       .events.filter((event) => event.type === "dag.node.transitioned" && event.nodeId === "reattached")
     expect(reattachedTransitions).toEqual([])
   }, 30_000)
+
+  test("#given the same settled run still naming a live previous lease holder #when a node is retried #then the lease guard refuses it and nothing is dispatched", () => {
+    // given - the record keeps the fixture's previous holder, and that pid is a live foreign process
+    const store = createDagFileStore(ownedTaskState(tempProject()))
+    const manager = new LongRunningTaskManager()
+    const initialRecord = settledReentryRecord(reentryInput)
+    store.writeCheckpoint(runId, initialRecord)
+    manager.add(taskRecord(owner("reattached"), "completed", "task-reattached"))
+
+    // when
+    let refusal: unknown
+    try {
+      createDagScheduler({
+        reservations: createDagRunReservations(),
+        store,
+        taskManager: manager,
+        initialRecord,
+        hostPid: THIS_HOST_PID,
+        isProcessAlive: fixtureHolderAlive,
+        preAttachedTasks: new Map([["reattached" as DagNodeId, "task-reattached"]]),
+      }).retryNode(runId, ["broken" as DagNodeId])
+    } catch (error) {
+      refusal = error
+    }
+
+    // then
+    expect(refusal).toEqual(
+      expect.objectContaining({ code: "run_not_owned", message: expect.stringContaining(String(fixtureHolderPid)) }),
+    )
+    expect(manager.startOwnedCalls).toEqual([])
+  })
 })

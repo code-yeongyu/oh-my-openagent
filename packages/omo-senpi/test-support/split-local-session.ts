@@ -107,7 +107,18 @@ async function openSession(placement: Placement, extension: ExtensionFactory): P
   const agentDir = join(root, "agent")
   const handAgentDir = join(root, "hand-agent")
   for (const dir of [cwd, agentDir, handAgentDir]) mkdirSync(dir, { recursive: true })
-  const cleanups: Array<() => Promise<void> | void> = [() => rmSync(root, { recursive: true, force: true })]
+  // Every session that builds its own model runtime (the brain here, each hand scope) starts a network model-catalog
+  // refresh in the background, and nothing awaits it on dispose: it rewrote the agent dirs' stores after close removed
+  // the root (senpi#8199). The harness runs offline, as `--offline` does for a CLI session, so no such refresh starts.
+  const offline = process.env.PI_OFFLINE
+  process.env.PI_OFFLINE = "1"
+  const cleanups: Array<() => Promise<void> | void> = [
+    () => {
+      if (offline === undefined) delete process.env.PI_OFFLINE
+      else process.env.PI_OFFLINE = offline
+    },
+    () => rmSync(root, { recursive: true, force: true }),
+  ]
   const faults: unknown[] = []
   let handToolCalls = 0
   const handProbe: ExtensionFactory = (pi) => {

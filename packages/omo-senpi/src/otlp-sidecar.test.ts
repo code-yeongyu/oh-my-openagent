@@ -21,9 +21,9 @@ for (const mode of [
     // A fresh runtime prevents the suite's other imports or mocks from hiding an eager exporter.
     const probe = `
 import { mock } from "bun:test"
-import * as os from "node:os"
+// The gate reads process.platform (otlp.ts), so the child's own process is the platform under test.
 if (${JSON.stringify(mode)} === "unsupported-platform") {
-  mock.module("node:os", () => ({ ...os, platform: () => "freebsd" }))
+  Object.defineProperty(process, "platform", { value: "freebsd", configurable: true })
 }
 let resolved = 0
 const captured = []

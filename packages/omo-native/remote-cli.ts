@@ -1,3 +1,9 @@
+import {
+  deviceServiceUnitNames,
+  queryWindowsRelayTask,
+  readPendingDeviceServiceUpdate,
+  windowsRelayTaskEnableCommand,
+} from "../omo-senpi/src/components/remote/admin"
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
 import { type BootstrapSetup, type DeviceLink, runBootstrapVerb, runEnableVerb } from "./remote-bootstrap"
@@ -19,6 +25,7 @@ import {
 } from "./remote-local"
 import { isHelpFlag, REMOTE_USAGE, verbUsage } from "./remote-usage"
 import { VERBS } from "./remote-verbs"
+import { runEndpointVerb } from "./remote-endpoints"
 
 export type { RemoteCommandDependencies } from "./remote-local"
 // `omo remote`: the sessions on this account's other devices, through this device's service. A thin CLI over the
@@ -39,6 +46,7 @@ export interface RemoteVerbDependencies extends RemoteCommandDependencies {
 export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: readonly string[]): Promise<number> {
   // Help is an answer, not a usage error: stdout and exit 0, before anything is parsed or contacted.
   const [first, ...afterFirst] = args
+  if (first === "endpoints") return runEndpointVerb(dependencies, afterFirst)
   if (first === "help" || isHelpFlag(first)) {
     dependencies.output(REMOTE_USAGE)
     return REMOTE_EXIT.ok
@@ -95,11 +103,17 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
     }
   }
   const localUnits = parsed.command === "status" ? await dependencies.coldWake.status() : undefined
+  // The task of the device service instance this command talks to (omo#16914).
+  const task = deviceServiceUnitNames(dependencies.stateDir).windowsRelayTask
   const code = await runLocalRemoteVerb(
     {
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
       ...(localUnits === undefined ? {} : { localUnits }),
+      // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
+      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask({ task })),
+      windowsTaskEnableCommand: windowsRelayTaskEnableCommand(task),
+      readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,
   )

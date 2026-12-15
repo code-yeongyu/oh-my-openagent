@@ -95,6 +95,25 @@ const KINDS: Readonly<Record<string, { readonly args: number; readonly check: Ki
         : "the outcomes differ outside error.next_action and error.details"
     },
   },
+  // A thread tool this pull request adds on a row it adds (LEAD ruling, omo#15883): the merge base has no such tool, so
+  // its run threw where the head answers or refuses as the tool's schema says. Nothing on the merge base answered, so
+  // there is no behaviour it could change.
+  tool_added: {
+    args: 0,
+    check: (_declaration, scenario, before, after, context) => {
+      if (scenario.surface !== "tool") return "the kind tool_added needs a tool scenario"
+      if (context.tools.base.some((tool) => tool.name === scenario.tool))
+        return `the merge base already has the tool ${scenario.tool}`
+      if (!context.tools.head.some((tool) => tool.name === scenario.tool))
+        return `the head has no tool ${scenario.tool}`
+      if (context.rows.base === undefined || context.rows.base.some((row) => row.id === scenario.capability))
+        return `${scenario.capability} is a row on the merge base`
+      if (!("threw" in before) || resultOf(before) !== undefined)
+        return "the merge base did not throw for the missing tool"
+      if (!answers(after) && !refuses(after)) return "the head neither answers nor refuses"
+      return undefined
+    },
+  },
 }
 
 export type DeclaredChange = {
@@ -151,7 +170,8 @@ function judgeDeclaration(
   const where = `SDK-Parity-Changed: ${declaration.scenario}`
   if (JSON.stringify(before) === JSON.stringify(after))
     return `${where}: its outcome is equal on the merge base and the head; there is nothing to declare`
-  if (refuses(before) !== refuses(after))
+  // tool_added compares a throw with the head's result, which its own check judges.
+  if (declaration.kind !== "tool_added" && refuses(before) !== refuses(after))
     return `${where}: it answers on one tree and refuses on the other, which is not admitted by a declaration; its route is the authority matrix`
   const problem = KINDS[declaration.kind]?.check(declaration, scenario, before, after, context)
   if (problem !== undefined) return `${where} ${declaration.kind}: ${problem}`

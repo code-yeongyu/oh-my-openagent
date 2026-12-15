@@ -98,7 +98,7 @@ function normalized(node: ts.Node, source: ts.SourceFile): string {
   const plain = (s: string): string =>
     s
       .replace(/\s+/g, " ")
-      .replace(/\(\s+/g, "(")
+      .replace(/([({])\s+/g, "$1")
       .replace(/,\s*([)}])/g, "$1")
       .replace(/\s+([)}])/g, "$1")
   let end = node.getStart(source),

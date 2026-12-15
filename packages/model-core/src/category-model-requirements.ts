@@ -4,10 +4,6 @@ import { LATEST_MODEL_BY_FAMILY } from "./latest-models"
 export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
   "visual-engineering": {
     fallbackChain: [
-      // Argon at its lowest accepted thinking level leads (#10187): off/minimal map to null for
-      // this model, so `low` is the floor; Copilot joins once code-yeongyu/senpi#3379 verifies its
-      // thinking control. The rung is unresolvable until the engine catalog carries the model.
-      { providers: ["google", "google-vertex", "opencode"], model: LATEST_MODEL_BY_FAMILY.geminiPro, variant: "low" },
       {
         providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.claudeFable,
@@ -31,10 +27,10 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
     ],
   },
-  // The three GPT deep lanes run one exact model each (#14155): no older GPT, no Fast tier and no other
-  // family behind it. The single rung lists every provider serving that exact id, in preference order;
-  // Copilot does not serve GPT-6.2 and GPT-6.2 Sol is served only on the two OpenAI lanes. A registry
-  // without the model leaves the lane unavailable instead of resolving another model.
+  // The two GPT lanes run one exact model each (#14155): no older GPT, no Fast tier and no other family
+  // behind it. The single rung lists every provider serving that exact id, in preference order; Copilot
+  // does not serve GPT-6.2. A registry without the model leaves the lane unavailable instead of resolving
+  // another model.
   ultrabrain: {
     requiresAnyModel: true,
     fallbackChain: [
@@ -45,19 +41,13 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       },
     ],
   },
-  "deep-low": {
-    requiresAnyModel: true,
-    fallbackChain: [
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
-    ],
-  },
-  "deep-high": {
+  deep: {
     requiresAnyModel: true,
     fallbackChain: [
       {
         providers: ["openai", "chatgpt-subscription", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.gptAstra,
-        variant: "high",
+        variant: "medium",
       },
     ],
   },

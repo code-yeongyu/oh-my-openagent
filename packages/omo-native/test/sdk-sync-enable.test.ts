@@ -52,6 +52,7 @@ async function enableWith(options: Options = {}) {
     terminal: async () =>
       terminal === "throws" ? unused() : classifyTerminal(terminalPorts(terminal), TERMINAL_HOSTS),
     recovery: unused,
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
     retiring: unused,
     enabling: async (_context, onCode) => {
       calls.enabling += 1

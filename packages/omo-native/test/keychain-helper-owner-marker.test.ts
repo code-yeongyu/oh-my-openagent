@@ -1,21 +1,28 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { createHarness, type Harness, isDarwin, userSearchList } from "./keychain-helper.test-support"
+import {
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+  userSearchList,
+} from "./keychain-helper.test-support"
 import { probeOwnerMarker } from "../../account-core/src/keychain-helper/owner-marker"
 
 const OWNED = "e".repeat(64)
 const FOREIGN = "f".repeat(64)
 
 describe.skipIf(!isDarwin)("owner-marker probe without the helper (#11262 addendum row 9b)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
   let searchListBefore = ""
 
   beforeAll(async () => {
     searchListBefore = await userSearchList()
-    harness = await createHarness()
-  })
+    harness = await lifecycle.setup()
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   afterAll(async () => {
-    await harness.dispose()
+    await lifecycle.dispose()
     expect(await userSearchList()).toBe(searchListBefore)
   })
 

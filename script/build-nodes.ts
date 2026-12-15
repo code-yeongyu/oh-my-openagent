@@ -5,12 +5,13 @@ export type BuildNode = {
   deps: string[]
 }
 
-const OPENTUI_EXTERNALS = ["@opentui/core", "@opentui/keymap", "@opentui/solid"]
+const OPENTUI_EXTERNALS = ["@opentui/core", "@opentui/keymap", "@opentui/solid", "solid-js"]
 
 export const BUILD_NODES: BuildNode[] = [
   { id: "service-auth", command: "bun", args: ["script/build-service-auth.ts"], deps: [] },
   { id: "remote-sdk", command: "bun", args: ["script/build-remote-sdk.ts"], deps: [] },
   { id: "reflection-lock", command: "bun", args: ["script/build-reflection-lock.ts"], deps: [] },
+  { id: "device-service-diagnostics", command: "bun", args: ["script/build-device-service-diagnostics.ts"], deps: [] },
   { id: "git-bash-mcp", command: "bun", args: ["run", "build:git-bash-mcp"], deps: [] },
   { id: "ast-grep-mcp", command: "bun", args: ["run", "build:ast-grep-mcp"], deps: [] },
   { id: "lsp-tools-mcp", command: "bun", args: ["run", "build:lsp-tools-mcp"], deps: [] },

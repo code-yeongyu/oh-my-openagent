@@ -1,6 +1,9 @@
 import { execFile } from "node:child_process"
 import { readFile } from "../fs/resilient"
 import { readDarwinProcessStartSeconds, readWin32ProcessCreationFiletime } from "./process-start-time"
+import { systemCommand } from "../git/win32-executable"
+
+export { systemCommand }
 
 function errorCode(error: unknown): string | undefined {
   if (!(error instanceof Error) || !("code" in error)) return undefined
@@ -47,7 +50,9 @@ async function readWin32StartIdentity(pid: number): Promise<string | null> {
   if (creationFiletime !== null) return `win32-creation-filetime:${creationFiletime}`
   // Only when kernel32 is unreachable through bun:ffi: PowerShell can resolve CreationDate for any
   // visible process, at the cost of one process spawn under a 2 s budget per probe.
-  const value = await execFileText("powershell.exe", [
+  const powershell = systemCommand("powershell.exe")
+  if (powershell === null) return null
+  const value = await execFileText(powershell, [
     "-NoProfile",
     "-Command",
     `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString('o')`,

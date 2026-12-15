@@ -170,7 +170,9 @@ describe("telemetry consent gate audit", () => {
   test("#given a win32 path api #when a scanned file has a backslash in its name #then the collected name still uses forward slashes", () => {
     const root = mkdtempSync(join(tmpdir(), "consent-gate-win32-"))
     try {
-      mkdirSync(join(root, "components"))
+      // On a win32 file system the backslash is a separator, so its parent must exist; on POSIX the name keeps the
+      // backslash and this directory stays empty (#15784).
+      mkdirSync(join(root, "components", "writer"), { recursive: true })
       writeFileSync(join(root, "components", "plain.ts"), "export const plain = 1\n")
       writeFileSync(join(root, "components", "writer\\name.ts"), "export const writer = 2\n")
       const names = telemetrySources(root, { relative: win32.relative, sep: win32.sep }).map((file) => file.name)

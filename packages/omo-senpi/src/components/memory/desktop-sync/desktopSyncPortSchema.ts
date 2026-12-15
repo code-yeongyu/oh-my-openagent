@@ -76,6 +76,9 @@ export const decodeSyncPending = (input: unknown) => {
 export const SyncDescriptor = z.object({
   genesis: z.enum(["supported", "unsupported"]),
   phraseGenesis: z.enum(["supported", "unsupported"]).optional(),
+  phraseRecover: z.enum(["supported", "unsupported"]).optional(),
+  // An unexpected value reads as absent: a garbled flag turns recovery off, never sync for this desktop.
+  ceremonyIntent: z.enum(["enforced"]).optional().catch(undefined),
   rpId: z.string().nullable(),
   userName: z.string().nullable(),
   serviceOrigin: z.string(),

@@ -7,6 +7,7 @@ import type { OutboundDelivery } from "../gateway/transport"
 import { B_ROW, createRemoteThreadFixture, ENGINE } from "../thread-remote-fixture"
 import type { RemoteSessionRow } from "../remote/ports"
 import { createRelayTransport } from "./relay-transport"
+import { provenanceOf } from "../refusal-texts"
 import { commandWaitMs, withCallDeadline } from "../../call-budget/call-deadline"
 
 const { account, cleanup } = createRemoteThreadFixture()
@@ -110,7 +111,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     }
     const { relay } = transport(remote)
     const sent = await withCallDeadline(Date.now() - 1, () => relay.deliver(delivery("held past budget", "k-h1")))
-    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(sent).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
     await admitted(a.sent, 2)
     expect(admitWaits.slice(1)).toEqual([45_000])
   })
@@ -122,7 +123,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(first).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
       deduplicated: false,
       effective_mode: "follow_up",
     })
@@ -142,7 +143,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(delivery("hold me", "k1"))).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 2 },
+      delivery: { kind: "follow_up", queue_position: 2 },
     })
     expect(admits(a.sent)).toHaveLength(3)
   })
@@ -164,7 +165,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(first).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "follow_up",
     })
     await admitted(a.sent, 2)
@@ -183,7 +184,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const { relay, log } = transport(a.remote)
     expect(await relay.deliver(delivery("still held", "k2"))).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     await admitted(a.sent, 4)
     expect(admits(a.sent)).toHaveLength(4)
@@ -195,7 +196,10 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const a = account({ heldDraft: 10, engine: { ...ENGINE, pending: 1 } })
     const { relay, waits, released } = transport(a.remote)
     released.value = false
-    expect(await relay.deliver(delivery("abandoned", "k3"))).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+    expect(await relay.deliver(delivery("abandoned", "k3"))).toMatchObject({
+      kind: "ok",
+      delivery: { kind: "follow_up" },
+    })
     await admitted(a.sent, 1)
     const deadline = Date.now() + 5_000
     while (waits.length === 0) {
@@ -236,7 +240,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
         kind: "ok",
         device: "b",
         deduplicated,
-        delivery: { kind: "queued", queue_position: 1 },
+        delivery: { kind: "follow_up", queue_position: 1 },
       })
       expect(admits(a.sent)).toHaveLength(1)
       relay.dispose()
@@ -272,7 +276,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(steer("s1"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "steer",
     })
     let breaker: ReturnType<typeof setTimeout> | undefined
@@ -300,14 +304,14 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     const { relay, log } = transport(a.remote)
     expect(await relay.deliver(steer("s2"))).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       effective_mode: "steer",
     })
     await admitted(a.sent, 2)
     expect(await relay.deliver(steer("s2"))).toMatchObject({
       kind: "ok",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     expect(log.filter((line) => line.startsWith("relay_delivery_failed:"))).toEqual([])
   })
@@ -327,7 +331,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       kind: "ok",
       device: "b",
       effective_mode: "follow_up",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -347,7 +351,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     expect(await relay.deliver(delivery("while b waits on a human", "k6"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "approval", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -364,7 +368,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       device: "b",
       delivery_id: deliveryId,
       effective_mode: "follow_up",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -377,7 +381,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
     })
     const { relay } = transport(a.remote)
     const sent = await relay.deliver({ ...delivery("after a lost state read", "k9"), mode: "follow_up" })
-    expect(sent).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "queued", queue_position: 1 } })
+    expect(sent).toMatchObject({ kind: "ok", device: "b", delivery: { kind: "follow_up", queue_position: 1 } })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
   })
@@ -400,7 +404,7 @@ describe("a delivery the receiver's open draft holds is queued at once, like a s
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 3 },
+      delivery: { kind: "follow_up", queue_position: 3 },
     })
   })
 })
@@ -459,7 +463,7 @@ describe("a steer admission the receiver answers turn_conflict or not_steerable,
         kind: "ok",
         device: "b",
         effective_mode: "follow_up",
-        delivery: { kind: "queued", queue_position: 1 },
+        delivery: { kind: "follow_up", queue_position: 1 },
       })
       expect(records.map((record) => [record["deliverAs"], record["expectedTurnId"] ?? null])).toEqual([
         ["steer", "3"],
@@ -531,7 +535,7 @@ describe("a held explicit steer whose background re-send is refused turn_conflic
     const steer: OutboundDelivery = { ...delivery("steer me", "s9"), mode: "steer", expected_turn_id: "3" }
     expect(await relay.deliver(steer)).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", queue_position: 1 },
+      delivery: { kind: "follow_up", queue_position: 1 },
       effective_mode: "steer",
     })
     let breaker: ReturnType<typeof setTimeout> | undefined
@@ -605,7 +609,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
     expect(await relay.deliver(delivery("to a held b", "k-held"))).toMatchObject({
       kind: "ok",
       device: "b",
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
     })
     expect(admits(a.sent)).toHaveLength(1)
     relay.dispose()
@@ -632,7 +636,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
       kind: "ok",
       device: "b",
       deduplicated: true,
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold", device: "b" } },
     })
     relay.dispose()
   })
@@ -655,7 +659,7 @@ describe("a receiver whose engine holds the delivery answers the hold, never an 
       kind: "ok",
       device: "b",
       delivery: {
-        kind: "queued",
+        kind: "follow_up",
         queue_position: 1,
         waiting_on: { kind: "engine_turn_cap", reason: "cap-per-resume-window", count: 8, device: "b" },
       },
@@ -712,26 +716,29 @@ describe("a listing row whose device left the roster is refused, never resolved 
 
 // #14358: b refuses the admission engine_capability_missing and names attach_required (the port already re-attached and
 // sent it once more): the send answers host_unavailable naming the cause, never "update omo and senpi".
+/** A relay whose b refuses every admission with `refusal`; every other record reaches the fixture. */
+function refusingAdmission(refusal: { readonly kind: "refused"; readonly reason: string; readonly detail?: string }) {
+  const a = account({ engine: { ...ENGINE, pending: 0 } })
+  const remote = {
+    ...a.remote,
+    sessions: {
+      ...a.remote.sessions,
+      sessionCommand: (...args: Parameters<typeof a.remote.sessions.sessionCommand>) =>
+        args[2]["type"] === "admit_external_message"
+          ? Promise.resolve(refusal)
+          : a.remote.sessions.sessionCommand(...args),
+    },
+  }
+  return transport(remote).relay
+}
+
 describe("an admission refused engine_capability_missing that names its cause", () => {
-  function refusing(detail: string | undefined) {
-    const a = account({ engine: { ...ENGINE, pending: 0 } })
-    const refusal = {
-      kind: "refused" as const,
+  const refusing = (detail: string | undefined) =>
+    refusingAdmission({
+      kind: "refused",
       reason: "engine_capability_missing",
       ...(detail === undefined ? {} : { detail }),
-    }
-    const remote = {
-      ...a.remote,
-      sessions: {
-        ...a.remote.sessions,
-        sessionCommand: (...args: Parameters<typeof a.remote.sessions.sessionCommand>) =>
-          args[2]["type"] === "admit_external_message"
-            ? Promise.resolve(refusal)
-            : a.remote.sessions.sessionCommand(...args),
-      },
-    }
-    return transport(remote).relay
-  }
+    })
 
   test("#given b refuses the admission naming attach_required #when a message is sent #then it answers host_unavailable naming the cause", async () => {
     const relay = refusing("attach_required")
@@ -753,4 +760,26 @@ describe("an admission refused engine_capability_missing that names its cause", 
     })
     relay.dispose()
   })
+})
+
+// #15887: b's engine refuses the admission for a reason that names no older build. A session with no model credential
+// there is answered with the sign-in remedy on that device, any other reason as b's own refusal; neither carries the
+// update remedy, which only a version or capability gap does.
+describe("an admission b's engine refuses for a reason that is not a version gap (#15887)", () => {
+  test.each([
+    ["provider_credentials_missing", "prompt_not_started", "relay.engine_no_credentials", "provider_sign_in"],
+    ["provider_credentials_expired", "prompt_not_started", "relay.engine_no_credentials", "provider_sign_in"],
+    ["admission_paused", "unsupported", "relay.engine_refused", undefined],
+  ] as const)(
+    "#given b refuses the admission %s #when a message is sent #then it answers %s from %s with remedy %s",
+    async (reason, code, template, remedy) => {
+      const relay = refusingAdmission({ kind: "refused", reason })
+      const sent = await relay.deliver(delivery("to a session b refuses", `nv-${reason}`))
+      expect(sent).toMatchObject({ kind: "error", error: { code, details: { device: "b", reason } } })
+      const error = sent.kind === "error" ? sent.error : undefined
+      expect(error?.details?.["remedy"]).toBe(remedy)
+      expect(error === undefined ? undefined : provenanceOf(error)?.id).toBe(template)
+      relay.dispose()
+    },
+  )
 })

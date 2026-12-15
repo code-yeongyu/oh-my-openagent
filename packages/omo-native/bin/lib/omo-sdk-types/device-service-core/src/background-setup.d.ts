@@ -13,6 +13,7 @@ declare const REASONS: {
     code_signature: 1;
     register_failed: 1;
     suppress_failed: 1;
+    newer_installed: 1;
 };
 /** A release refusal, one of install-service's outcome reasons, or `other` for any reason outside that closed set. */
 export type SetupFailureReason = keyof typeof REASONS | "other";
@@ -20,7 +21,7 @@ export type SetupFailureReason = keyof typeof REASONS | "other";
  * What the setup stopped on: the bootstrap's stop state, `internal_error` for a throw, or `unknown` for a code this omo
  * does not know (a record a newer omo wrote, or one edited by hand).
  */
-export type SetupFailureCode = "signed_out" | "keychain_locked" | "store_unavailable" | "service_degraded" | "not_published" | "account_unavailable" | "update_required" | "internal_error" | "unknown";
+export type SetupFailureCode = "signed_out" | "keychain_locked" | "store_unavailable" | "service_degraded" | "not_published" | "account_unavailable" | "update_required" | "newer_installed" | "internal_error" | "unknown";
 /** What a status read reports about the background setup; nothing when none is on record or it succeeded. */
 export type BackgroundSetup = {
     readonly state: "in_progress";

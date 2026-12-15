@@ -16,7 +16,7 @@ export type MemorySyncSelection =
   | { readonly kind: "desktop"; readonly channel: DesktopSyncEngineWire }
 /** The lazily loaded half: the claim (desktopClaim.ts) and the answer on each Worker's port (workerPort.ts). */
 export interface HostMemorySyncSidecar {
-  claimInheritedDesktopSync(): Promise<MemorySyncSelection>
+  claimInheritedDesktopSync(timer: BootstrapTimer): Promise<MemorySyncSelection>
   serveWorkerPort(selection: Promise<MemorySyncSelection>, port: MessagePort, closed: AbortSignal): void
 }
 /** One session Worker's memory-sync value for senpi provideSessionWorkerData: a private port, transferred. */
@@ -36,6 +36,23 @@ export const MEMORY_SYNC_CHANNEL = "memory-sync"
 export const MEMORY_SYNC_BOOTSTRAP_MS = 10_000
 export const MEMORY_SYNC_WORKER_DATA = "omo.memory-sync.v1"
 
+/**
+ * The clock every bootstrap bound runs on (#16040): `after` arms one bound and returns its cancel. The selection, the
+ * claim and the channel's bootstrap exchange all take it, so a test drives each bound on an observed event instead of
+ * racing real time; production passes nothing and gets `systemBootstrapTimer`.
+ */
+export interface BootstrapTimer {
+  after(ms: number, fire: () => void, options?: { readonly unref?: boolean }): () => void
+}
+
+export const systemBootstrapTimer: BootstrapTimer = {
+  after(ms, fire, options) {
+    const timer = setTimeout(fire, ms)
+    if (options?.unref === true) timer.unref()
+    return () => clearTimeout(timer)
+  },
+}
+
 const HOST_KEY = Symbol.for("omo.memory-sync.host-selection.v10")
 type HostGlobal = typeof globalThis & { [HOST_KEY]?: HostMemorySync }
 
@@ -45,6 +62,8 @@ export function selectHostMemorySyncSource(options: {
   readonly declared: () => boolean
   /** Loaded only for a declared launch's claim or a Worker's port; a failed load is selection_failed or a closed port. */
   readonly sidecar: () => Promise<HostMemorySyncSidecar>
+  /** The bootstrap bounds' clock, the sidecar's claim included; the default is `systemBootstrapTimer`. */
+  readonly timer?: BootstrapTimer
 }): HostMemorySync {
   const host = globalThis as HostGlobal
   if (host[HOST_KEY] !== undefined) return host[HOST_KEY]
@@ -71,21 +90,25 @@ export function selectHostMemorySyncSource(options: {
 async function select(options: Parameters<typeof selectHostMemorySyncSource>[0]): Promise<MemorySyncSelection> {
   try {
     if (!options.declared()) return { kind: "cli" }
-    return await withinBootstrap((async () => (await options.sidecar()).claimInheritedDesktopSync())())
+    const timer = options.timer ?? systemBootstrapTimer
+    return await withinBootstrap(timer, (async () => (await options.sidecar()).claimInheritedDesktopSync(timer))())
   } catch {
     return { kind: "unavailable", reason: "selection_failed" }
   }
 }
 
 /** The bound starts before the sidecar loads; a claim that lands after it is discarded and its channel closed. */
-async function withinBootstrap(claim: Promise<MemorySyncSelection>): Promise<MemorySyncSelection> {
+async function withinBootstrap(
+  timer: BootstrapTimer,
+  claim: Promise<MemorySyncSelection>,
+): Promise<MemorySyncSelection> {
   let expired = false
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel = () => {}
   const bound = new Promise<MemorySyncSelection>((resolve) => {
-    timer = setTimeout(() => {
+    cancel = timer.after(MEMORY_SYNC_BOOTSTRAP_MS, () => {
       expired = true
       resolve({ kind: "unavailable", reason: "private_channel_unavailable" })
-    }, MEMORY_SYNC_BOOTSTRAP_MS)
+    })
   })
   void claim.then(
     (late) => {
@@ -93,5 +116,5 @@ async function withinBootstrap(claim: Promise<MemorySyncSelection>): Promise<Mem
     },
     () => undefined,
   )
-  return await Promise.race([claim, bound]).finally(() => clearTimeout(timer))
+  return await Promise.race([claim, bound]).finally(() => cancel())
 }

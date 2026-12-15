@@ -26,8 +26,15 @@ export const AccountStoreEnable = None
 export const AccountStoreDisable = Type.Object({ discard: Type.Optional(Type.Boolean()) })
 
 export const DevicesList = None
-/** The name's bound is the one the sign-in applies (#14523, slice A1c); today the service decides. */
-export const DevicesRename = Type.Object({ id: Id, name: Id })
+/**
+ * The name's bound is the one `omo account sign-in` applies to a device name (#14523, slice A1c): trimmed first, then 1 to
+ * 128 characters, so surrounding whitespace never counts (the pattern bounds the text from its first to its last
+ * non-whitespace character); the member sends it trimmed, as the sign-in does.
+ */
+export const DevicesRename = Type.Object({
+  id: Id,
+  name: Type.String({ pattern: "^\\s*(?:\\S|\\S[\\s\\S]{0,126}\\S)\\s*$" }),
+})
 /** The target is a live object (a unibox box, a Doriterm machine, `sshTarget(...)`): any value, kept by identity. */
 export const DevicesEnroll = Type.Object({
   target: Type.Unsafe<EnrollTarget>({
@@ -54,6 +61,11 @@ export const DevicesRevoke = Type.Object({
 })
 
 export const DeviceServiceStatus = None
+export const DeviceServiceEndpoints = None
+export const DeviceServiceUnregisterEndpoint = Type.Object({
+  agentDir: Id,
+  force: Type.Optional(Type.Boolean()),
+})
 export const DeviceServiceInfo = None
 export const DeviceServiceEnable = None
 export const DeviceServiceDisable = None
@@ -63,6 +75,25 @@ export const DeviceServiceWake = None
 export const DeviceServiceSetWake = Type.Object({
   on: Type.Union([Type.Boolean(), Type.Null()], { description: "null removes the stored value; the default applies." }),
 })
+// #16192: application topics on the device service's inbox. The topic follows the service's own name rule.
+const Topic = Type.String({
+  minLength: 1,
+  maxLength: 64,
+  pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+  description: "1-64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
+})
+export const DeviceServiceTopicsSend = Type.Object({
+  device: Type.String({
+    minLength: 1,
+    description: "The target device: its id, here, its name or a unique id prefix.",
+  }),
+  topic: Topic,
+  body: Type.Unknown({ description: "Any JSON value; the target's service stores it as sent." }),
+})
+export const DeviceServiceTopicsSubscribe = Type.Object({
+  topic: Topic,
+  afterSeq: Type.Optional(Type.Integer({ minimum: 0, description: "Deliver only messages after this seq (resume)." })),
+})
 export const DeviceServiceBootstrap = Type.Object({
   account: Type.Optional(Type.Unsafe<AccountShowResult>({ type: "object" })),
   install: Type.Optional(Type.Boolean()),
@@ -71,9 +102,10 @@ export const DeviceServiceBootstrap = Type.Object({
 
 export const SyncStatus = None
 export const SyncDisable = None
-export const SyncApprove = Type.Object({
-  id: Type.Optional(Id),
-  confirmCode: Type.String({ minLength: 1, description: "The code the person compared on both screens." }),
+export const SyncApprove = Type.Object({ id: Type.Optional(Id) })
+export const SyncConfirmApproval = Type.Object({
+  token: Type.String({ minLength: 1, description: "The token sync.approve answered with the code." }),
+  accept: Type.Boolean({ description: "Whether the person saw the same code on both screens." }),
 })
 export const SyncRetirePin = Type.Object({ account: Id })
 const OwnershipRepo = Type.Optional(

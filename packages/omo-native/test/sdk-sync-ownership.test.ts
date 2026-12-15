@@ -89,6 +89,7 @@ function rootOver(
     ownership: deviceOwnership(memory.root),
     cwd: memory.root,
     terminal: () => classifyTerminal(terminalPorts(options.terminal ?? virtualConsoleWorld()), TERMINAL_HOSTS),
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
   }
   return assembleOmoSdk(
     {

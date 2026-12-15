@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
 import {
   applyEngineTrustRestore,
   buildTrustLaunchEnvironment,
@@ -77,7 +78,8 @@ function simulate(options: { refuseAdoptionAt?: number } = {}) {
       marker,
       run: async (_file: string, _argv: string[], spawnOptions: SpawnOptions) => spawn(pid, spawnOptions?.env ?? {}),
       propagate: () => {},
-      observe: async () => ({ launch_profile: { core: { extensions: ["/runtime/plugin"] } } }),
+      // The plugin root the launcher compares with is join(execDir, "plugin"), so it carries the host's separators.
+      observe: async () => ({ launch_profile: { core: { extensions: [join("/runtime", "plugin")] } } }),
     })
     return { status: answer.exitCode, stdout: answer.stdout }
   }

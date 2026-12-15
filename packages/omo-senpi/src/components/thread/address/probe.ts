@@ -49,11 +49,10 @@ export async function probeAcross(
   const answers = together.some(({ answer }) => answer.kind === "found")
     ? together
     : await askSilentAlone(remote.sessions, thread, together)
-  if (answers.some(({ answer }) => answer.kind === "unavailable")) return undefined
-  // Found over silent, by choice: a device that hangs must not block a thread another device can take (A4.3.5).
   const holders = answers.flatMap(({ device, answer }) =>
     answer.kind === "found" ? [{ device, key: answer.key }] : [],
   )
+  // Found over silent and unavailable, by choice: a device that hangs or lacks single-probe must not block a thread another device holds (A4.3.5, #16299).
   const [only] = holders
   if (holders.length === 1 && only !== undefined)
     return {
@@ -83,6 +82,7 @@ export async function probeAcross(
       candidates,
     }
   }
+  if (answers.some(({ answer }) => answer.kind === "unavailable")) return undefined
   const silent = answers.flatMap(({ device, answer }) =>
     answer.kind === "silent" ? [{ ...named(devices, device), reason: answer.reason }] : [],
   )
