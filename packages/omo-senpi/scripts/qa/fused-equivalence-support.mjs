@@ -177,16 +177,20 @@ export function maskRuntimeBuild(node, buildId) {
 }
 
 /**
- * The codemode tool description names the host's bun (`… · <n> cores · bun 1.4.5. Cells execute here.`). That is the
- * machine the goldens were recorded on, not plugin behavior: a recording with bun 1.4.5 failed every case on CI's bun
- * 1.4.4. Mask the version in that one sentence only.
+ * The codemode tool description names the host's bun twice (`… · <n> cores · bun 1.4.5. Cells execute here.` and
+ * `JS runs in-process on Bun 1.4.5:`). That is the machine the goldens were recorded on, not plugin behavior: a
+ * recording with bun 1.4.5 failed every case on CI's bun 1.4.4. Mask the version in those two sentences only.
  */
-const KERNEL_BUN = / · bun \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\. Cells execute here/g
+const BUN_VERSION = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`
+const KERNEL_BUN = new RegExp(` · bun ${BUN_VERSION}\\. Cells execute here`, "g")
 const KERNEL_BUN_TOKEN = " · <host:bun>. Cells execute here"
+const JS_KERNEL_BUN = new RegExp(`JS runs in-process on Bun ${BUN_VERSION}:`, "g")
+const JS_KERNEL_BUN_TOKEN = "JS runs in-process on <host:bun>:"
 
-/** Replace the codemode host line's bun version with `<host:bun>` in every key and string; other text is untouched. */
+/** Replace the codemode description's bun version with `<host:bun>` in every key and string; other text is untouched. */
 export function maskKernelBun(node) {
-  if (typeof node === "string") return node.replace(KERNEL_BUN, KERNEL_BUN_TOKEN)
+  if (typeof node === "string")
+    return node.replace(KERNEL_BUN, KERNEL_BUN_TOKEN).replace(JS_KERNEL_BUN, JS_KERNEL_BUN_TOKEN)
   if (Array.isArray(node)) return node.map(maskKernelBun)
   if (!node || typeof node !== "object") return node
   return Object.fromEntries(Object.entries(node).map(([key, value]) => [maskKernelBun(key), maskKernelBun(value)]))

@@ -163,7 +163,7 @@ describe("maskKernelBun", () => {
 
     expect(maskKernelBun(line("1.4.4"))).toEqual(maskKernelBun(line("1.4.5")))
     expect(maskKernelBun(line("1.4.5-canary.3")).description).toBe(
-      "<host:cpu-model> · <host:cores> cores · <host:bun>. Cells execute here. Run bun test.",
+      "<host:cpu-model> · <host:cores> cores · <host:bun>. Cells execute here. Run bun test.\nJS runs in-process on <host:bun>: top-level await",
     )
     expect(maskKernelBun({ note: "requires bun 1.4.5." })).toEqual({ note: "requires bun 1.4.5." })
   })
