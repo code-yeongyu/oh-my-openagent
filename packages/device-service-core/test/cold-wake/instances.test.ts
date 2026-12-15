@@ -61,7 +61,7 @@ describe("Linux: two device service instances of one user", () => {
       expect(steps.uninstall).toEqual(REMOVED)
       const after = snapshot(fake.unitDir)
       const own = [kept.units.relaydSystemdUnit, `${kept.units.relaydSystemdUnit}.d`, kept.units.sessionHostSystemdUnit]
-      const keptFiles = Object.keys(before).filter((path) => path.split("/").some((part) => own.includes(part)))
+      const keptFiles = Object.keys(before).filter((path) => path.split(/[\\/]/).some((part) => own.includes(part)))
       expect(keptFiles.length).toBe(3)
       for (const path of keptFiles) expect([path, after[path]]).toEqual([path, before[path]])
       expect(readFileSync(join(fake.unitDir, kept.units.relaydSystemdUnit), "utf8")).toContain(kept.api)

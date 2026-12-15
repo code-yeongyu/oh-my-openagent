@@ -66,7 +66,8 @@ for (const platform of ["linux", "darwin"] as const) {
   test(`#given a ${platform} second device service instance's unit for this agent dir #when its host start's env is built #then only that instance's env pins it`, () => {
     const home = scratch()
     const agentDir = join(home, "agent-b")
-    const stateDir = join(home, "instances", "b", "device-service")
+    // A POSIX-absolute dir is absolute on every host, so a Windows runner simulates this platform faithfully.
+    const stateDir = "/srv/omo-instances/b/device-service"
     installUnit(home, agentDir, platform, stateDir)
     const instanceEnv = { HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: stateDir }
     expect(withPinnedColdStart(instanceEnv, agentDir, platform).SENPI_RPC_HOST_COLD_START).toBe("persistent")
@@ -77,7 +78,7 @@ for (const platform of ["linux", "darwin"] as const) {
     const home = scratch()
     const agentDir = join(home, "agent")
     installUnit(home, agentDir, platform)
-    const instanceEnv = { HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: join(home, "instances", "b", "device-service") }
+    const instanceEnv = { HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: "/srv/omo-instances/b/device-service" }
     expect(withPinnedColdStart(instanceEnv, agentDir, platform)).toEqual(instanceEnv)
   })
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { posix, win32 } from "node:path"
+import { posix, resolve, win32 } from "node:path"
 
 import { DEVICE_SERVICE_STATE_DIR_ENV, defaultDeviceServiceStateDirs } from "./state-dir.ts"
 
@@ -51,11 +51,14 @@ export function deviceServiceUnitNames(
 ): DeviceServiceUnitNames {
   const platform = options.platform ?? process.platform
   const env = { ...(options.env ?? process.env), [DEVICE_SERVICE_STATE_DIR_ENV]: undefined }
-  const dir = normalized(platform, stateDir)
+  // The default dirs are joined with this host's path module (state-dir.ts: this host's filesystem opens them), so a
+  // match under this host's rules counts as well as one under the platform's; only the instance id hashes the platform's
+  // own spelling.
   const isDefault = defaultDeviceServiceStateDirs(platform, env, options.home).some(
-    (candidate) => normalized(platform, candidate) === dir,
+    (candidate) =>
+      resolve(candidate) === resolve(stateDir) || normalized(platform, candidate) === normalized(platform, stateDir),
   )
-  return namesFor(isDefault ? undefined : deviceServiceInstanceId(dir, platform))
+  return namesFor(isDefault ? undefined : deviceServiceInstanceId(stateDir, platform))
 }
 
 const SESSION_HOST_UNIT_FILE = {
