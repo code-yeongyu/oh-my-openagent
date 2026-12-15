@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -7,7 +7,7 @@ import { OmoTaskSettingsSchema } from "@oh-my-opencode/omo-config-core"
 import { createLiveHostChildren, RpcHostRunner, RpcProcessRunner } from "@oh-my-opencode/senpi-task"
 
 import { loadSenpiBarrel } from "../../../../senpi-task/src/lazy/senpi-barrel"
-import { DEFAULT_RUNNER_FACTORIES } from "./engine-runners"
+import { createInheritedExtensionsResolver, DEFAULT_RUNNER_FACTORIES } from "./engine-runners"
 import { TaskRuntimeContext } from "./runtime-context"
 import type { TaskHostRouting } from "./shard-routing"
 
@@ -76,7 +76,9 @@ describe("package extension inheritance", () => {
     const list = spyOn(DefaultPackageManager.prototype, "listConfiguredPackages")
     try {
       const runtime = new TaskRuntimeContext(cwd)
-      runtime.captureFrom({ loadedExtensionPaths: ["/installed/omo/plugin/extensions/omo.js", "/agent/extensions/local.ts"] })
+      runtime.captureFrom({
+        loadedExtensionPaths: ["/installed/omo/plugin/extensions/omo.js", "/agent/extensions/local.ts"],
+      })
       const runner = DEFAULT_RUNNER_FACTORIES.process({
         runtime,
         sharedParentTools: () => [],
@@ -95,7 +97,9 @@ describe("package extension inheritance", () => {
       await expect(runner.start(spec)).rejects.toBe(stopped)
       expect(list).toHaveBeenCalledTimes(1)
       expect(list.mock.results[0]?.value).toEqual([])
-      list.mockImplementation(() => { throw new Error("package discovery unavailable") })
+      list.mockImplementation(() => {
+        throw new Error("package discovery unavailable")
+      })
       await expect(runner.start(spec)).rejects.toBe(stopped)
       expect(list).toHaveBeenCalledTimes(2)
       expect(inherited).toEqual([["/installed/omo/plugin"], ["/installed/omo/plugin"]])
@@ -112,17 +116,23 @@ describe("package extension inheritance", () => {
     process.argv = ["bun", "omo", "-e", "/installed/omo/plugin", "-e", "/explicit.ts"]
     const stopped = new Error("stop before spawning")
     let inherited: readonly string[] = []
-    const start = spyOn(RpcProcessRunner.prototype, "start").mockImplementation(function (this: RpcProcessRunner, spec) {
+    const start = spyOn(RpcProcessRunner.prototype, "start").mockImplementation(function (
+      this: RpcProcessRunner,
+      spec,
+    ) {
       inherited = spec.extensions ?? this["inheritedExtensions"]
       return Promise.reject(stopped)
     })
     try {
       const runtime = new TaskRuntimeContext("/project")
-      const live = { loadedExtensionPaths: [
-        "/installed/omo/plugin/extensions/omo.js",
-        "/installed/provider/extensions/index.ts",
-        "/agent/extensions/local.ts",
-      ], cwd: "/project" }
+      const live = {
+        loadedExtensionPaths: [
+          "/installed/omo/plugin/extensions/omo.js",
+          "/installed/provider/extensions/index.ts",
+          "/agent/extensions/local.ts",
+        ],
+        cwd: "/project",
+      }
       runtime.captureFrom(live)
       const build = {
         runtime,
@@ -131,32 +141,76 @@ describe("package extension inheritance", () => {
         listInstalledPackageRoots: () => ["/installed/omo", "/installed/provider"],
       }
       const runner = DEFAULT_RUNNER_FACTORIES.process(build)
-      await expect(runner.start({
-        taskId: "st_package",
-        cwd: "/project",
-        stateDir: "/state",
-        prompt: "test",
-        depth: 1,
-        parentSessionId: "parent",
-        rootSessionId: "parent",
-      })).rejects.toBe(stopped)
-      expect(inherited).toEqual([
-        "/installed/omo/plugin",
-        "/explicit.ts",
-        "/installed/provider/extensions/index.ts",
-      ])
+      await expect(
+        runner.start({
+          taskId: "st_package",
+          cwd: "/project",
+          stateDir: "/state",
+          prompt: "test",
+          depth: 1,
+          parentSessionId: "parent",
+          rootSessionId: "parent",
+        }),
+      ).rejects.toBe(stopped)
+      expect(inherited).toEqual(["/installed/omo/plugin", "/explicit.ts", "/installed/provider/extensions/index.ts"])
     } finally {
       start.mockRestore()
       process.argv = originalArgv
     }
   })
 
+  // senpi#8334: a project's packages reach a process child only when the parent session trusted the project; an
+  // unknown decision is untrusted, never the engine's default.
+  for (const [parentTrust, inherits] of [
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ] as const) {
+    test(`#given a project package the parent loaded and parent trust ${String(parentTrust)} #when a child's extensions resolve #then the project package is ${inherits ? "" : "not "}inherited`, async () => {
+      const { CONFIG_DIR_NAME } = await loadSenpiBarrel()
+      const root = mkdtempSync(join(tmpdir(), "omo-package-trust-"))
+      const cwd = join(root, "project")
+      const pkg = join(root, "project-package")
+      const extension = join(pkg, "extensions", "index.ts")
+      mkdirSync(join(cwd, CONFIG_DIR_NAME), { recursive: true })
+      mkdirSync(join(pkg, "extensions"), { recursive: true })
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({ name: "project-package", pi: { extensions: ["./extensions"] } }),
+      )
+      writeFileSync(extension, "export default () => {}\n")
+      writeFileSync(join(cwd, CONFIG_DIR_NAME, "settings.json"), JSON.stringify({ packages: [pkg] }))
+      const originalArgv = process.argv
+      process.argv = ["bun", "omo"]
+      try {
+        const runtime = new TaskRuntimeContext(cwd)
+        runtime.captureFrom({
+          loadedExtensionPaths: [extension],
+          ...(parentTrust === undefined ? {} : { isProjectTrusted: () => parentTrust }),
+        })
+        const resolve = createInheritedExtensionsResolver({
+          runtime,
+          sharedParentTools: () => [],
+          settings: OmoTaskSettingsSchema.parse({ process_runner: "child-process" }),
+          agentDir: join(root, "agent"),
+        })
+        expect(await resolve()).toEqual(inherits ? [extension] : [])
+      } finally {
+        process.argv = originalArgv
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+  }
+
   test("#given runtime captured after registration #when a task starts #then package extensions reach the runner", async () => {
     const originalArgv = process.argv
     process.argv = ["bun", "omo", "-e", "/installed/omo/plugin"]
     const stopped = new Error("stop before spawning")
     let inherited: readonly string[] = []
-    const start = spyOn(RpcProcessRunner.prototype, "start").mockImplementation(function (this: RpcProcessRunner, spec) {
+    const start = spyOn(RpcProcessRunner.prototype, "start").mockImplementation(function (
+      this: RpcProcessRunner,
+      spec,
+    ) {
       inherited = spec.extensions ?? this["inheritedExtensions"]
       return Promise.reject(stopped)
     })
@@ -171,15 +225,17 @@ describe("package extension inheritance", () => {
       const runner = DEFAULT_RUNNER_FACTORIES.process(build)
       const live = { cwd: "/project", loadedExtensionPaths: ["/installed/provider/extensions/index.ts"] }
       runtime.captureFrom(live)
-      await expect(runner.start({
-        taskId: "st_package",
-        cwd: "/project",
-        stateDir: "/state",
-        prompt: "test",
-        depth: 1,
-        parentSessionId: "parent",
-        rootSessionId: "parent",
-      })).rejects.toBe(stopped)
+      await expect(
+        runner.start({
+          taskId: "st_package",
+          cwd: "/project",
+          stateDir: "/state",
+          prompt: "test",
+          depth: 1,
+          parentSessionId: "parent",
+          rootSessionId: "parent",
+        }),
+      ).rejects.toBe(stopped)
       expect(inherited).toEqual(["/installed/omo/plugin", "/installed/provider/extensions/index.ts"])
     } finally {
       start.mockRestore()
@@ -195,11 +251,15 @@ describe("package extension inheritance", () => {
       const instances = new Set<RpcHostRunner | RpcProcessRunner>()
       const inherited: (readonly string[])[] = []
       const prototype = processRunner === "host" ? RpcHostRunner.prototype : RpcProcessRunner.prototype
-      const start = spyOn(prototype, "start").mockImplementation(function (this: RpcHostRunner | RpcProcessRunner, spec) {
+      const start = spyOn(prototype, "start").mockImplementation(function (
+        this: RpcHostRunner | RpcProcessRunner,
+        spec,
+      ) {
         instances.add(this)
-        inherited.push(spec.extensions ?? (this instanceof RpcHostRunner
-          ? this["inheritedExtensions"]
-          : this["inheritedExtensions"]))
+        inherited.push(
+          spec.extensions ??
+            (this instanceof RpcHostRunner ? this["inheritedExtensions"] : this["inheritedExtensions"]),
+        )
         return Promise.reject(stopped)
       })
       try {

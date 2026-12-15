@@ -7,6 +7,7 @@ import type { DagDefinition, DagNodeInput } from "./graph"
 import { createDagManager, type DagRunRecordV1 } from "./manager"
 import { createDagFileStore } from "./store"
 import type { DagRunId, DagRunSnapshot } from "./types"
+import { noLiveHolder } from "./__fixtures__/reattached-run"
 
 const cleanupRoots: string[] = []
 const parentSessionId = "ses_parent"
@@ -85,7 +86,7 @@ describe("dag snapshot round-trip (#9992)", () => {
     completeAll(store, started.snapshot.runId)
     const rebuilt = definitionFromSnapshot(dag.snapshot(started.snapshot.runId, parentSessionId))
 
-    const amended = await dag.amend({ runId: started.snapshot.runId, definition: rebuilt, parentSessionId })
+    const amended = await dag.amend({ holder: noLiveHolder, runId: started.snapshot.runId, definition: rebuilt, parentSessionId })
 
     expect(amended.definitionFingerprint).toBe(started.snapshot.definitionFingerprint)
     expect(amended.nodes.map((node) => node.state)).toEqual(["completed", "completed"])

@@ -7,6 +7,8 @@ import { createDagManager } from "./manager"
 import { createDagScheduler, type DagScheduler } from "./scheduler"
 import { createDagFileStore } from "./store"
 import type { DagRunEvent } from "./types"
+import { createDagRunReservations } from "./run-reservations"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 // bunfig preloads test-setup.ts to raise the default timeout, but Bun honours a preload's
 // setDefaultTimeout only for the FIRST test file of a run; every later file silently reverts to
@@ -78,14 +80,19 @@ function whenEvent(scheduler: DagScheduler, match: (event: DagRunEvent) => boole
 
 describe("DAG scheduler wave spill-through", () => {
   test("#given a node whose primary lane is full #when a fallback lane has capacity #then the wave runs on the spilled model without stalling", async () => {
-    const { manager: taskManager, store, inProcess, project } = makeManager({
+    const {
+      manager: taskManager,
+      store,
+      inProcess,
+      project,
+    } = makeManager({
       planner: () => ({ kind: "resolved", plan: spillPlan() }),
       config: settings({ default_concurrency: 1, max_depth: 1 }),
     })
     const holder = await taskManager.start(baseSpec({ name: "holder" }))
     if (holder.kind !== "started") throw new Error("expected holder")
 
-    const dagStore = createDagFileStore({ project_dir: project })
+    const dagStore = createDagFileStore(ownedTaskState(project))
     const dagManager = createDagManager({ store: dagStore })
     const started = await dagManager.start({
       definition: definition(),
@@ -94,6 +101,7 @@ describe("DAG scheduler wave spill-through", () => {
     })
     const runId = started.snapshot.runId
     const scheduler = createDagScheduler({
+      reservations: createDagRunReservations(),
       store: dagStore,
       taskManager,
       initialRecord: dagManager.record(runId, parentSessionId),
@@ -135,9 +143,7 @@ describe("DAG scheduler wave spill-through", () => {
     await within(waveCompleted)
 
     expect(snapshot.status).toBe("completed")
-    expect(snapshot.nodes).toEqual([
-      expect.objectContaining({ id: "worker", state: "completed", taskId }),
-    ])
+    expect(snapshot.nodes).toEqual([expect.objectContaining({ id: "worker", state: "completed", taskId })])
     expect(store.load(taskId)).toMatchObject({
       model: fallback.display,
       requested_model: primary,

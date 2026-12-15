@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join } from "node:path"
 
 import { findCommentCheckerPackageBinary as findInstalledCommentChecker } from "@oh-my-opencode/comment-checker-core"
@@ -12,9 +12,7 @@ import { getCachedBinaryPath } from "../../../hooks/comment-checker/downloader"
 import { bunWhich } from "../../../shared/bun-which-shim"
 import { isModuleResolutionFailure } from "../../../shared/module-resolution-failure"
 
-type BinaryCheck =
-  | { exists: true; path: string }
-  | { exists: false; path: null }
+type BinaryCheck = { exists: true; path: string } | { exists: false; path: null }
 
 async function checkBinaryExists(binary: string): Promise<BinaryCheck> {
   try {
@@ -40,7 +38,7 @@ async function getBinaryVersion(binary: string): Promise<string | null> {
 }
 
 export async function checkAstGrepCli(): Promise<DependencyInfo> {
-  const runtimeDir = astGrepRuntimeDir(join(homedir(), ".omo"))
+  const runtimeDir = astGrepRuntimeDir(join(userHomeDir(), ".omo"))
   const sgPath = findSgBinarySync({ runtimeDir })
   if (sgPath === null) {
     return {
@@ -49,7 +47,8 @@ export async function checkAstGrepCli(): Promise<DependencyInfo> {
       installed: false,
       version: null,
       path: null,
-      installHint: "Provisioned automatically by the bundled ast-grep skill; reinstall or start a new OpenCode session to retry.",
+      installHint:
+        "Provisioned automatically by the bundled ast-grep skill; reinstall or start a new OpenCode session to retry.",
     }
   }
 
@@ -75,7 +74,8 @@ export function findCommentCheckerPackageBinary(
 ): string | null {
   const binaryName = process.platform === "win32" ? "comment-checker.exe" : "comment-checker"
   try {
-    const packageJsonPath = baseDirOverride === undefined ? resolvePackageJsonPath() : join(baseDirOverride, "package.json")
+    const packageJsonPath =
+      baseDirOverride === undefined ? resolvePackageJsonPath() : join(baseDirOverride, "package.json")
     return findInstalledCommentChecker({ packageJsonPath, binaryName, existsSync })
   } catch (error) {
     if (!(error instanceof Error) && !isModuleResolutionFailure(error)) throw error

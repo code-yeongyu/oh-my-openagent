@@ -1,0 +1,34 @@
+{
+  "rows": [
+    {
+      "verb": "remote send",
+      "scenarios": [
+        "native-remote-help",
+        "native-remote-unknown",
+        "native-remote-open-no-device"
+      ],
+      "changes": [
+        {
+          "before": "  send <session> <text> [--steer|--follow-up] [--no-wait]",
+          "after": "  send <session> <text|-> [--steer|--follow-up] [--no-wait]"
+        }
+      ],
+      "reason": "The existing text argument also takes - to read the message from stdin; the command and exit codes are unchanged."
+    },
+    {
+      "verb": "remote open",
+      "scenarios": [
+        "native-remote-help",
+        "native-remote-unknown",
+        "native-remote-open-no-device"
+      ],
+      "changes": [
+        {
+          "before": "  open <device> [--project P] [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]",
+          "after": "  open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]"
+        }
+      ],
+      "reason": "#14684: omo remote open requires the target project (it refuses without one), so the usage line shows --project as required; the other verbs, the layout and the exit codes are unchanged."
+    }
+  ]
+}

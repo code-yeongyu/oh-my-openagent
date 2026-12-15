@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
-import { countTransientMemoryIdentities, formatTransientMemoryLines } from "../bin/lib/doctor.js"
+import { countTransientMemoryIdentities, transientMemoryFindings } from "../bin/lib/memory-identities.js"
+import { renderFindings } from "../bin/lib/diagnostics-findings.js"
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
 const roots: string[] = []
@@ -44,11 +45,11 @@ describe("omo doctor transient memory identities", () => {
     })
 
     expect(counts).toBeUndefined()
-    expect(formatTransientMemoryLines(counts)).toEqual([])
+    expect(renderFindings(transientMemoryFindings(counts))).toEqual([])
   })
 
   test("#given a counted memory root #when formatted #then one INFO line reports the transient count", () => {
-    expect(formatTransientMemoryLines({ durable: 46, transient: 475, runs: 2 })).toEqual([
+    expect(renderFindings(transientMemoryFindings({ durable: 46, transient: 475, runs: 2 }))).toEqual([
       "INFO memory identities: 46 durable, 475 transient (no repo/); transient run roots: 2",
     ])
   })
@@ -59,28 +60,35 @@ describe("omo doctor transient memory identities", () => {
     const packageRoot = join(root, "app")
     mkdirSync(packageRoot, { recursive: true })
     cpSync(join(SOURCE_ROOT, "bin"), join(packageRoot, "bin"), { recursive: true })
-    writeFile(join(packageRoot, "package.json"), JSON.stringify({
-      name: "omo-ai",
-      version: "1.2.3-test.0",
-      type: "module",
-      dependencies: { "@code-yeongyu/senpi": "2026.8.9" },
-    }))
+    writeFile(
+      join(packageRoot, "package.json"),
+      JSON.stringify({
+        name: "omo-ai",
+        version: "1.2.3-test.0",
+        type: "module",
+        dependencies: { "@code-yeongyu/senpi": "2026.8.9" },
+      }),
+    )
     const senpiRoot = join(packageRoot, "node_modules", "@code-yeongyu", "senpi")
-    writeFile(join(senpiRoot, "package.json"), JSON.stringify({
-      name: "@code-yeongyu/senpi",
-      version: "2026.8.9",
-      type: "module",
-      exports: { ".": "./dist/index.js" },
-    }))
+    writeFile(
+      join(senpiRoot, "package.json"),
+      JSON.stringify({
+        name: "@code-yeongyu/senpi",
+        version: "2026.8.9",
+        type: "module",
+        exports: { ".": "./dist/index.js", "./runtime-manifest.json": "./dist/bundle/runtime-manifest.json" },
+      }),
+    )
     writeFile(join(senpiRoot, "dist", "index.js"), "export const fixture = true\n")
-    writeFile(join(senpiRoot, "dist", "cli.js"), "process.exit(0)\n")
-    writeFile(join(senpiRoot, "dist", "core", "brand.js"), "export {}\n")
+    writeFile(join(senpiRoot, "dist", "bundle", "cli.js"), "process.exit(0)\n")
+    writeFile(join(senpiRoot, "dist", "bundle", "runtime-manifest.json"), "{}\n")
     for (const artifact of [
       "plugin/package.json",
       "plugin/extensions/omo.js",
       "plugin/runtime/lsp-daemon/dist/cli.js",
       "plugin/runtime/agent-toolkit/cli.js",
-    ]) writeFile(join(packageRoot, artifact))
+    ])
+      writeFile(join(packageRoot, artifact))
 
     const memoryHome = join(root, "memory")
     writeFile(join(memoryHome, "agents", "durable-1", "repo", "system", "persona.md"))

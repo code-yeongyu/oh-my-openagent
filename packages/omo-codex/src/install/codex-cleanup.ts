@@ -1,6 +1,6 @@
 import { isPlainRecord } from "./codex-cache-fs"
 import { lstat, readFile, readdir, rm, rmdir } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { removeManagedCodexBins } from "./codex-cleanup-bins"
 import { cleanupCodexConfig, MANAGED_CODEX_AGENT_NAMES } from "./codex-cleanup-config"
@@ -37,7 +37,7 @@ export interface CodexCleanupResult {
 
 export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promise<CodexCleanupResult> {
   const env = input.env ?? process.env
-  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const configPath = join(codexHome, "config.toml")
 
   // Read before anything is removed: this record lives inside the managed trees that the
@@ -165,10 +165,7 @@ export interface RemoveManagedPathSeams {
 // may recreate state between the first removal and the re-check. If the
 // artifact reappears after the retry as well, the cleanup still exits 0 and a
 // second `lazycodex-ai uninstall` run clears it.
-export async function removeManagedPathBestEffort(
-  path: string,
-  seams: RemoveManagedPathSeams,
-): Promise<boolean> {
+export async function removeManagedPathBestEffort(path: string, seams: RemoveManagedPathSeams): Promise<boolean> {
   const skip = validateManagedCleanupTarget({ codexHome: seams.codexHome, path })
   if (skip !== null) {
     seams.onSkip?.(skip)
@@ -234,9 +231,9 @@ async function collectInstalledAgentPaths(codexHome: string, configPath: string)
 async function readManagedAgentPathsFromConfig(codexHome: string, configPath: string): Promise<readonly string[]> {
   if (!(await exists(configPath))) return []
   const config = await readFile(configPath, "utf8")
-  return MANAGED_CODEX_AGENT_NAMES
-    .filter((agentName) => config.includes(`config_file = ${JSON.stringify(`./agents/${agentName}.toml`)}`))
-    .map((agentName) => join(codexHome, "agents", `${agentName}.toml`))
+  return MANAGED_CODEX_AGENT_NAMES.filter((agentName) =>
+    config.includes(`config_file = ${JSON.stringify(`./agents/${agentName}.toml`)}`),
+  ).map((agentName) => join(codexHome, "agents", `${agentName}.toml`))
 }
 
 async function readInstalledAgentManifest(manifestPath: string): Promise<readonly string[]> {

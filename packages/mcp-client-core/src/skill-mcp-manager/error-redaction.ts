@@ -35,14 +35,3 @@ export function redactSensitiveData(input: string): string {
 
   return result
 }
-
-/**
- * Redacts sensitive data from an Error object, returning a new Error.
- * Preserves the stack trace but redacts the message.
- */
-export function redactErrorSensitiveData(error: Error): Error {
-  const redactedMessage = redactSensitiveData(error.message)
-  const redactedError = new Error(redactedMessage)
-  redactedError.stack = error.stack ? redactSensitiveData(error.stack) : undefined
-  return redactedError
-}

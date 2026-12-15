@@ -26,7 +26,11 @@ function toRunning(harness: SteeringHarness, record: TaskRecord): void {
 
 function toCompleted(harness: SteeringHarness, record: TaskRecord): void {
   toRunning(harness, record)
-  harness.store.transition(record.task_id, { type: "complete", timestamp: new Date().toISOString(), final_response: "first pass" })
+  harness.store.transition(record.task_id, {
+    type: "complete",
+    timestamp: new Date().toISOString(),
+    final_response: "first pass",
+  })
 }
 
 const flavors: RunnerFlavor[] = ["in-process", "rpc"]
@@ -41,7 +45,11 @@ describe.each(flavors)("steering engine over the %s runner fake", (flavor) => {
     harness.setLive(record.task_id, fake.handle)
 
     // when
-    const outcome = await harness.engine.sendToTask({ idOrName: record.task_id, message: "keep going", deliverAs: "steer" })
+    const outcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "keep going",
+      deliverAs: "steer",
+    })
 
     // then
     expect(outcome.kind).toBe("steered")
@@ -58,10 +66,61 @@ describe.each(flavors)("steering engine over the %s runner fake", (flavor) => {
     harness.setLive(record.task_id, fake.handle)
     harness.setEvicting(record.task_id, true)
 
-    const outcome = await harness.engine.sendToTask({ idOrName: record.task_id, message: "too late", deliverAs: "steer" })
+    const outcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "too late",
+      deliverAs: "steer",
+    })
 
     expect(outcome.kind).toBe("not_continuable")
     expect(fake.steerCalls).toEqual([])
+  })
+
+  test("#given a finished resident child whose host liveness is not running #when sent a steer #then the unresponsive reply depends on the liveness state", async () => {
+    // given a resident child past its run whose handle reports terminal-pending host liveness.
+    const harness = makeHarness()
+    const record = harness.seedRecord()
+    toCompleted(harness, record)
+    const closing = makeFakeHandle(record.task_id, flavor, {
+      liveness: () => ({ state: "terminal-pending", since: 0 }),
+    })
+    harness.setLive(record.task_id, closing.handle)
+
+    // when a send lands while the host session is already closing.
+    const closingOutcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "late",
+      deliverAs: "steer",
+    })
+
+    // then the reply never promises a retry-until-running for a state that cannot return.
+    expect(closingOutcome).toMatchObject({ kind: "unresponsive", retryable: true })
+    if (closingOutcome.kind !== "unresponsive") throw new Error("expected unresponsive")
+    expect(closingOutcome.reason).not.toContain("Retry when its host status")
+
+    // and a merely unresponsive session keeps the retry wording, so the two states read differently.
+    const unresponsive = makeFakeHandle(record.task_id, flavor, {
+      liveness: () => ({ state: "unresponsive", since: 0 }),
+    })
+    harness.setLive(record.task_id, unresponsive.handle)
+    const unresponsiveOutcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "late",
+      deliverAs: "steer",
+    })
+    if (unresponsiveOutcome.kind !== "unresponsive") throw new Error("expected unresponsive")
+    expect(unresponsiveOutcome.reason).toContain("returns to running")
+    expect(unresponsiveOutcome.reason).not.toBe(closingOutcome.reason)
+
+    // and a running liveness never takes the unresponsive branch.
+    const running = makeFakeHandle(record.task_id, flavor, { liveness: () => ({ state: "running" }) })
+    harness.setLive(record.task_id, running.handle)
+    const runningOutcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "late",
+      deliverAs: "steer",
+    })
+    expect(runningOutcome.kind).not.toBe("unresponsive")
   })
 
   test("#given terminal teardown already claimed eviction #when a revive arrives #then it is typed-refused without touching the disposing session", async () => {
@@ -84,18 +143,27 @@ describe.each(flavors)("steering engine over the %s runner fake", (flavor) => {
   test("#given two overlapping sends #when the first settles #then pending state remains true until the second settles", async () => {
     let releaseFirst!: () => void
     let releaseSecond!: () => void
-    const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve })
-    const secondGate = new Promise<void>((resolve) => { releaseSecond = resolve })
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve
+    })
     const harness = makeHarness()
     const record = harness.seedRecord()
     toRunning(harness, record)
     let started = 0
     let bothStarted!: () => void
-    const startedSignal = new Promise<void>((resolve) => { bothStarted = resolve })
-    const fake = makeFakeHandle(record.task_id, flavor, { followUpGates: [firstGate, secondGate], onFollowUpStart: () => {
-      started += 1
-      if (started === 2) bothStarted()
-    } })
+    const startedSignal = new Promise<void>((resolve) => {
+      bothStarted = resolve
+    })
+    const fake = makeFakeHandle(record.task_id, flavor, {
+      followUpGates: [firstGate, secondGate],
+      onFollowUpStart: () => {
+        started += 1
+        if (started === 2) bothStarted()
+      },
+    })
     harness.setLive(record.task_id, fake.handle)
     const first = harness.engine.sendToTask({ idOrName: record.task_id, message: "one" })
     const second = harness.engine.sendToTask({ idOrName: record.task_id, message: "two" })
@@ -243,7 +311,7 @@ describe.each(flavors)("steering engine over the %s runner fake", (flavor) => {
 })
 
 describe("steering engine scope + resolution guards", () => {
-  test("#given a task owned by another session #when sent without all_scope #then it is scope-denied naming the owning session", async () => {
+  test("#given a task owned by another session #when sent without all_scope #then it reads as not found", async () => {
     // given
     const harness = makeHarness()
     const record = harness.seedRecord({ parent_session_id: "parent-1", root_session_id: "parent-1" })
@@ -251,11 +319,14 @@ describe("steering engine scope + resolution guards", () => {
     harness.setLive(record.task_id, makeFakeHandle(record.task_id, "in-process").handle)
 
     // when
-    const outcome = await harness.engine.sendToTask({ idOrName: record.task_id, message: "hi", callerSessionId: "parent-2" })
+    const outcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "hi",
+      callerSessionId: "parent-2",
+    })
 
     // then
-    if (outcome.kind !== "scope_denied") throw new Error("expected scope_denied")
-    expect(outcome.owning_session_id).toBe("parent-1")
+    expect(outcome.kind).toBe("not_found")
   })
 
   test("#given a cross-session task #when sent with all_scope #then delivery is allowed", async () => {
@@ -267,7 +338,12 @@ describe("steering engine scope + resolution guards", () => {
     harness.setLive(record.task_id, fake.handle)
 
     // when
-    const outcome = await harness.engine.sendToTask({ idOrName: record.task_id, message: "hi", callerSessionId: "parent-2", allScope: true })
+    const outcome = await harness.engine.sendToTask({
+      idOrName: record.task_id,
+      message: "hi",
+      callerSessionId: "parent-2",
+      allScope: true,
+    })
 
     // then
     expect(outcome.kind).toBe("steered")

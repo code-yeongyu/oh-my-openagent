@@ -1,5 +1,5 @@
 import { mkdir, readdir, stat, chmod } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import path from "node:path"
 
 import type { TeamModeConfig } from "../config"
@@ -66,16 +66,16 @@ function resolveContainedPath(baseDir: string, pathSegments: readonly string[]):
 }
 
 export function resolveBaseDir(config: TeamModeConfig): string {
-  return expandHomeDirectory(config.base_dir ?? path.join(homedir(), ".omo"))
+  return expandHomeDirectory(config.base_dir ?? path.join(userHomeDir(), ".omo"))
 }
 
 function expandHomeDirectory(directoryPath: string): string {
   if (directoryPath === "~") {
-    return homedir()
+    return userHomeDir()
   }
 
   if (directoryPath.startsWith("~/") || directoryPath.startsWith("~\\")) {
-    return path.join(homedir(), directoryPath.slice(2))
+    return path.join(userHomeDir(), directoryPath.slice(2))
   }
 
   return directoryPath
@@ -219,10 +219,12 @@ export async function ensureBaseDirs(baseDir: string, deps: PathDeps = defaultPa
     await safeChmod(directoryPath, 0o700, deps)
   }
 
-  await Promise.all(directories.map(async (directoryPath) => {
-    const directoryStat = await deps.stat(directoryPath)
-    if ((directoryStat.mode & 0o777) !== 0o700) {
-      await safeChmod(directoryPath, 0o700, deps)
-    }
-  }))
+  await Promise.all(
+    directories.map(async (directoryPath) => {
+      const directoryStat = await deps.stat(directoryPath)
+      if ((directoryStat.mode & 0o777) !== 0o700) {
+        await safeChmod(directoryPath, 0o700, deps)
+      }
+    }),
+  )
 }

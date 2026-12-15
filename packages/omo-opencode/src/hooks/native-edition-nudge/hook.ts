@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import type { PluginInput } from "@opencode-ai/plugin"
@@ -18,8 +18,8 @@ export function nativeEditionStateDir(): string {
   return join(getUserConfigDir(), "oh-my-openagent")
 }
 
-export function detectNativeEdition(): boolean {
-  return existsSync(join(homedir(), ".omo", "agent"))
+function detectNativeEdition(): boolean {
+  return existsSync(join(userHomeDir(), ".omo", "agent"))
 }
 
 export function isInteractiveLaunch(env: NodeJS.ProcessEnv, stdoutIsTTY: boolean | undefined): boolean {
@@ -82,14 +82,16 @@ export function createNativeEditionNudgeHook(ctx: PluginInput, deps: NativeEditi
       // The SDK method reads `this._client`, so it is called with the tui receiver. It can also throw
       // synchronously when the client is gone; `.catch` only covers async rejections.
       try {
-        void tui?.showToast({
-          body: {
-            title: NATIVE_NUDGE_TOAST_TITLE,
-            message: NATIVE_NUDGE_TOAST_MESSAGE,
-            variant: "info" as const,
-            duration: 8000,
-          },
-        }).catch(() => {})
+        void tui
+          ?.showToast({
+            body: {
+              title: NATIVE_NUDGE_TOAST_TITLE,
+              message: NATIVE_NUDGE_TOAST_MESSAGE,
+              variant: "info" as const,
+              duration: 8000,
+            },
+          })
+          .catch(() => {})
       } catch {
         logFn("[native-edition-nudge] toast call threw synchronously")
       }

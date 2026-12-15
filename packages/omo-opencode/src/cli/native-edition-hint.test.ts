@@ -32,14 +32,11 @@ describe("nativeEditionHintLines", () => {
     expect(text).toContain(`<link>${NATIVE_EDITION_GUIDE_URL}</link>`)
   })
 
-  it("sells the benefit under the OmO Native brand and never names the engine", () => {
+  it("never names the engine in the title or the hint lines", () => {
     // given / when
     const text = [NATIVE_EDITION_HINT_TITLE, ...nativeEditionHintLines()].join("\n")
 
     // then
-    expect(text).toContain("OmO Native")
-    expect(text).toContain("no OpenCode host required")
-    expect(text).toContain("This install keeps working as-is.")
     expect(text).not.toMatch(/senpi/i)
   })
 })

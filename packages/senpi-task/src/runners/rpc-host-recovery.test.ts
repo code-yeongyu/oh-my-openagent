@@ -6,6 +6,7 @@ import { HostSessionClient } from "./rpc-host/session-client"
 import { isHostSessionHandle } from "./rpc-host"
 import { childSpec, fakeFallbackRunner, hostRunnerHarness } from "./rpc-host.test-support"
 import type { RpcRunnerSpec } from "./types"
+import { FAKE_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
 
 // omo#8563: the runner owns the two recoveries a daemon child needs. A lost transport is
 // re-ensured and the same session path reopened (bounded backoff), and a host that is above its
@@ -30,6 +31,7 @@ describe("RpcHostRunner transport recovery", () => {
 
     // when - registered before the trigger: the reattach can re-prompt before restart() resolves
     const continued = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     const continuation = await continued
 
@@ -54,7 +56,11 @@ describe("RpcHostRunner transport recovery", () => {
     const runner = runnerOver(host, {
       ...NO_WAIT,
       createClient: (socketPath) => {
-        const client = new HostSessionClient({ socketPath, ports: { probeProtocolInfo: () => host.probeProtocolInfo() } })
+        const client = new HostSessionClient({
+          keyRoot: FAKE_HOST_KEY_ROOT,
+          socketPath,
+          ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
+        })
         const calls: string[] = []
         const getEntries = client.getEntries.bind(client)
         const switchSession = client.switchSession.bind(client)
@@ -72,6 +78,7 @@ describe("RpcHostRunner transport recovery", () => {
     })
     const handle = await runner.start(childSpec())
     const reattached = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     await reattached
 
@@ -99,14 +106,16 @@ describe("RpcHostRunner transport recovery", () => {
       shardEvents: { onReattachOutcome: (info) => recoveryOutcomes.push(info.outcome) },
       ...NO_WAIT,
       createClient: (socketPath) => {
-        const client = new HostSessionClient({ socketPath, ports: { probeProtocolInfo: () => host.probeProtocolInfo() } })
+        const client = new HostSessionClient({
+          keyRoot: FAKE_HOST_KEY_ROOT,
+          socketPath,
+          ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
+        })
         created += 1
         if (created === 2) {
           const send = client.send.bind(client)
           client.send = (command) =>
-            command.type === "prompt"
-              ? Promise.reject(new Error(failureMessage))
-              : send(command)
+            command.type === "prompt" ? Promise.reject(new Error(failureMessage)) : send(command)
         }
         return client
       },
@@ -123,6 +132,7 @@ describe("RpcHostRunner transport recovery", () => {
       handle.onParked((event) => parked.resolve(event.reason))
 
       // when
+      host.crash()
       await host.restart()
       expect(await bounded(parked.promise)).toBe("daemon_unavailable")
       await handle.dispose()

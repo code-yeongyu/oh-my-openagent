@@ -1,5 +1,9 @@
 // allow: SIZE_OK - package-root public API barrel contains re-exports only and intentionally preserves one stable root import surface.
-export { CHILD_PERMISSION_EVENT, TASK_CHILD_EXTENSION_EVENT, parseChildExtensionEvent } from "./runners/child-extension-events"
+export {
+  CHILD_PERMISSION_EVENT,
+  TASK_CHILD_EXTENSION_EVENT,
+  parseChildExtensionEvent,
+} from "./runners/child-extension-events"
 export type { ChildExtensionEvent, ChildExtensionListener } from "./runners/child-extension-events"
 export { createWorkpoolTool, createWorkpoolWorkerTool, buildWorkpoolExecute } from "./tools/workpool"
 export { WorkpoolParams, WorkpoolYieldParams } from "./tools/workpool-schema"
@@ -26,7 +30,15 @@ export {
   type KernelToolInvokeScope,
   type KernelToolsCapability,
 } from "./kernel-tools"
-export type { PoolId, ItemId, WorkpoolRecord, WorkpoolCaller, WorkpoolCreate, WorkpoolEvent, WorkpoolErrorCode } from "./workpool/types"
+export type {
+  PoolId,
+  ItemId,
+  WorkpoolRecord,
+  WorkpoolCaller,
+  WorkpoolCreate,
+  WorkpoolEvent,
+  WorkpoolErrorCode,
+} from "./workpool/types"
 export {
   BACKGROUND_MODES,
   COST_REPORT_STATUSES,
@@ -74,7 +86,13 @@ export type {
   TaskTransitionResult,
   TokenCoverageStatus,
 } from "./state"
-export { TaskRecordCollisionError, createTaskRecordStore, projectStateKey, resolveProjectStateDirectory, resolveStateDir } from "./store"
+export {
+  TaskRecordCollisionError,
+  createTaskRecordStore,
+  projectStateKey,
+  resolveProjectStateDirectory,
+  resolveStateDir,
+} from "./store"
 export type {
   ListTaskRecordsResult,
   PersistedTaskEvent,
@@ -92,10 +110,17 @@ export {
   formatStatusTarget,
   formatTargetIdentity,
   formatTargetWithModel,
+  formatTaskModel,
   taskIdentityLabel,
   toolCountSuffix,
 } from "./status-line"
-export type { LiveStatsTokens, StatusLineInput, StatusLineStats, StatusTargetInput, TaskIdentityInput } from "./status-line"
+export type {
+  LiveStatsTokens,
+  StatusLineInput,
+  StatusLineStats,
+  StatusTargetInput,
+  TaskIdentityInput,
+} from "./status-line"
 export { TASK_SUMMARY_MAX_LENGTH, clampTaskSummary } from "./task-summary"
 export {
   assistantLastLine,
@@ -149,12 +174,21 @@ export {
   resolveCategory,
 } from "./category"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
-export { withoutExcludedModels } from "./model-exclusion"
+export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
+export {
+  refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
+  refuseCompactionWhenEngineCannotEnforce,
+  refuseUnlistedProviderRequest,
+  type EngineRefusalProbe,
+} from "./provider-request-gate"
+export { endpointHost, type ResolveRouteGateway, type TaskRoute } from "./manager/task-route"
 export { resolveTaskAgents } from "./agents/task-agents"
 export type {
   BuiltinCategoryDefinition,
   CategoryModelSelection,
   CategoryResolutionResult,
+  ModelSelectionSource,
   ResolvedChildSpec,
   SenpiModelPort,
   SenpiModelRegistryPort,
@@ -227,6 +261,16 @@ export {
   RpcProtocolClient,
   createLiveHostChildren,
   buildAutoUiResponse,
+  CANCELLED_CHILD_DIALOG,
+  createForegroundDialogOrigins,
+  sharedForegroundDialogOrigins,
+  type ChildDialogForwarder,
+  type ForegroundDialogOrigins,
+  type ForwardableDialog,
+  type ForwardedAnswer,
+  type ForwardedChild,
+  type ParentPermissionMode,
+  type RunInOrigin,
   buildChildArgs,
   buildRpcSpawn,
   OMO_SENPI_TASK_RPC_CHILD,
@@ -338,6 +382,8 @@ export type {
   TaskConcurrencyConfig,
   TaskManager,
   TaskManagerOptions,
+  OwnerResumeFence,
+  OwnerResumeVerdict,
   TrustedRespawnLaunch,
   TrustedRespawnLaunchResolver,
 } from "./manager"
@@ -481,7 +527,8 @@ export {
   linesComponent,
   listTaskAgents,
   listTaskCategories,
-  normalizeRendererText, recordSummary,
+  normalizeRendererText,
+  recordSummary,
   rendererVisibleWidth,
   statusThemeColor,
   taskCallLines,

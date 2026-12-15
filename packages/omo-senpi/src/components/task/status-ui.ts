@@ -10,15 +10,10 @@ import {
   type TaskRecord,
   type TaskRunStats,
 } from "@oh-my-opencode/senpi-task"
+import { delayToNextLoadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
 import type { CapturedUi } from "./runtime-context"
-import {
-  backgroundWidgetRows,
-  buildWidgetRows,
-  isSuspended,
-  isTerminal,
-  LIVE_STATUS_REFRESH_MS,
-} from "./status-row-format"
+import { backgroundWidgetRows, buildWidgetRows, isSuspended, isTerminal } from "./status-row-format"
 import { createTreeCostFeed } from "./subagent-cost-feed"
 import type { StoreMutation } from "./store-mutation-observer"
 
@@ -32,7 +27,6 @@ type TimerHandle = ReturnType<typeof setTimeout> | number
 export interface StatusUiManager {
   list(scope: ListScope): readonly ListedTask[]
   // The public live-handle seams. Optional preserves the narrow list-only seam used by legacy tests.
-  residentTaskIds?(): readonly string[]
   wasBackground?(taskId: string): boolean
   subscribeChild?(taskId: string, listener: (event: ManagedChildEvent) => void): () => void
   // In-flight turns/tools/tok-s for a live child; absent rows simply omit the stats tokens.
@@ -100,7 +94,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
 
   // Render runs from bare timer callbacks; an uncontained throw escapes as an uncaughtException
   // and kills the host process (the beta.20 pi-tui incident). Warn once per distinct fault so the
-  // 250ms/1s timers cannot spam the log.
+  // repaint timers cannot spam the log.
   function containRenderFault(run: () => void): void {
     try {
       run()
@@ -142,24 +136,28 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
       return
     }
     const records = cachedRecords
-    const background = deps.manager.wasBackground === undefined
-      ? []
-      : records.filter((record) => deps.manager.wasBackground?.(record.task_id) === true)
+    const background =
+      deps.manager.wasBackground === undefined
+        ? []
+        : records.filter((record) => deps.manager.wasBackground?.(record.task_id) === true)
     const renderedAt = now()
     const liveStats = deps.manager.runStatsSnapshot?.bind(deps.manager)
     const terminalWidth = deps.terminalWidth?.() ?? process.stdout.columns
-    const residentTaskIds = new Set(deps.manager.residentTaskIds?.() ?? [])
-    const rows = deps.manager.wasBackground === undefined
-      ? buildWidgetRows(records, residentTaskIds)
-      : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth, residentTaskIds)
+    const rows =
+      deps.manager.wasBackground === undefined
+        ? buildWidgetRows(records)
+        : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth)
     if (rows.length === 0) {
       clearLiveRefresh()
       ui.setWidget(UI_KEY, undefined)
       return
     }
     ui.setWidget(UI_KEY, rows, { placement: "belowEditor" })
-    // Only a live child needs the 250 ms repaint; a parked one renders a still row.
-    if (deps.manager.wasBackground !== undefined && background.some((record) => !isTerminal(record.status) && !isSuspended(record))) {
+    // Only a live child needs the repaint; a parked one renders a still row.
+    if (
+      deps.manager.wasBackground !== undefined &&
+      background.some((record) => !isTerminal(record.status) && !isSuspended(record))
+    ) {
       scheduleLiveRefresh()
     } else clearLiveRefresh()
   }
@@ -168,7 +166,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     // Store mutations happen synchronously before TaskManager starts the child. Attach here rather
     // than waiting for the debounced paint, otherwise a fast first tool_execution_start is lost.
     const recordsRefreshed = refreshCachedRecords()
-    // A live row already has a bounded 250ms repaint. Reuse it instead of adding a second timer
+    // A live row already has a bounded repaint. Reuse it instead of adding a second timer
     // for child events or store mutations; the next tick reads the latest records, activity, and stats.
     if (liveRefresh !== undefined) return
     if (pending !== undefined) timers.clear(pending)
@@ -196,12 +194,15 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     }
     for (const taskId of activeBackgroundIds) {
       if (subscriptions.has(taskId)) continue
-      subscriptions.set(taskId, deps.manager.subscribeChild(taskId, (event) => {
-        const activity = activityFromEvent(event)
-        if (activity === undefined) return
-        liveActivity.set(taskId, activity)
-        scheduleSync()
-      }))
+      subscriptions.set(
+        taskId,
+        deps.manager.subscribeChild(taskId, (event) => {
+          const activity = activityFromEvent(event)
+          if (activity === undefined) return
+          liveActivity.set(taskId, activity)
+          scheduleSync()
+        }),
+      )
     }
   }
 
@@ -212,7 +213,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
       if (liveRefresh !== handle) return
       liveRefresh = undefined
       containRenderFault(renderCachedRecords)
-    }, LIVE_STATUS_REFRESH_MS)
+    }, delayToNextLoadingSpinnerFrame(now()))
     liveRefresh = handle
   }
 
@@ -237,10 +238,11 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
 
   return {
     scheduleSync,
-    syncNow: () => containRenderFault(() => {
-      treeCost.ensureSeeded()
-      syncNow()
-    }),
+    syncNow: () =>
+      containRenderFault(() => {
+        treeCost.ensureSeeded()
+        syncNow()
+      }),
     observeRecord: (change) => containRenderFault(() => treeCost.observe(change)),
     dispose,
   }

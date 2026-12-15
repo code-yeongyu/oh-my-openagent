@@ -30,11 +30,18 @@ function toAgentDefinition(name: string, def: OmoAgentDef): AgentDefinition {
     name,
     ...(def.description === undefined ? {} : { description: def.description }),
     ...(def.prompt === undefined ? {} : { prompt: def.prompt }),
+    // A `file://` reference is resolved apart from the config (resolveAgentPromptAppends) and applied by the caller;
+    // here it would be appended as literal text.
+    ...(def.prompt_append === undefined || def.prompt_append.startsWith("file://")
+      ? {}
+      : { promptAppend: def.prompt_append }),
     ...(def.model === undefined ? {} : { model: def.model }),
     ...(def.models === undefined ? {} : { models: def.models }),
     ...(def.models_distribution === undefined ? {} : { models_distribution: def.models_distribution }),
     ...(def.variant === undefined ? {} : { variant: def.variant }),
-    ...(def.reasoning === undefined && def.reasoningEffort === undefined ? {} : { reasoningEffort: def.reasoning ?? def.reasoningEffort }),
+    ...(def.reasoning === undefined && def.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: def.reasoning ?? def.reasoningEffort }),
     ...(def.temperature === undefined ? {} : { temperature: def.temperature }),
     ...(tools === undefined ? {} : { tools }),
     ...(def.disable === undefined ? {} : { disable: def.disable }),

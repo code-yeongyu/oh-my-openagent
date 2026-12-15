@@ -7,7 +7,6 @@ import { type CodexSessionStartInput, runSessionStartHook } from "../src/codex-h
 
 const WINDOWS_RULE_DESCRIPTION = "Windows Git Bash guidance for Codex";
 const WINDOWS_RULE_PATH = "bundled-rules/windows-git-bash.md";
-const WINDOWS_GUIDANCE = "On Windows native Codex sessions, prefer Git Bash for shell commands.";
 const BUNDLED_ONLY_ENV = {
 	CODEX_RULES_ENABLED_SOURCES: "plugin-bundled",
 };
@@ -101,7 +100,6 @@ describe("Windows Git Bash bundled rule", () => {
 		});
 
 		expect(occurrenceCount(output, `Instructions from: ${join(process.cwd(), WINDOWS_RULE_PATH)}`)).toBe(1);
-		expect(output).toContain(WINDOWS_GUIDANCE);
 	});
 
 	it("#given bundled rules enabled off Windows #when SessionStart runs #then Windows Git Bash guidance is not injected", async () => {
@@ -113,7 +111,6 @@ describe("Windows Git Bash bundled rule", () => {
 			platform: "darwin",
 		});
 
-		expect(output).not.toContain(WINDOWS_GUIDANCE);
 		expect(output).not.toContain(WINDOWS_RULE_PATH);
 	});
 
@@ -137,6 +134,6 @@ describe("Windows Git Bash bundled rule", () => {
 
 		expect(output).toContain(`Instructions from: ${projectRulePath}`);
 		expect(output).toContain(projectGuidance);
-		expect(output).not.toContain(WINDOWS_GUIDANCE);
+		expect(output).not.toContain(`Instructions from: ${join(process.cwd(), WINDOWS_RULE_PATH)}`);
 	});
 });

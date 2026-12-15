@@ -3,7 +3,16 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { load } from "js-yaml"
@@ -22,11 +31,29 @@ const bashRuns = spawnSync("bash", ["-c", "exit 0"]).status === 0
 const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 const anyBashTest = test.skipIf(!bashRuns)
 
-const stepsSchema = z.array(z.object({ name: z.string().optional(), if: z.string().optional(), run: z.string().optional() }))
-const jobs = z.object({ jobs: z.object({
-  "desktop-engine": z.object({ steps: stepsSchema }),
-  build: z.object({ steps: stepsSchema }),
-}) }).parse(load(readFileSync(workflowPath, "utf8"))).jobs
+const stepsSchema = z.array(
+  z.object({
+    name: z.string().optional(),
+    if: z.string().optional(),
+    run: z.string().optional(),
+    with: z.record(z.string(), z.unknown()).optional(),
+  }),
+)
+const jobSchema = z.object({ needs: z.union([z.string(), z.array(z.string())]).optional(), steps: stepsSchema })
+// js-yaml resolves the anchors build-darwin and the sign jobs share, so each job reads as Actions runs it.
+const jobs = z
+  .object({
+    jobs: z.object({
+      "desktop-engine-darwin": jobSchema,
+      "sign-desktop-engine-darwin": jobSchema,
+      "build-darwin": jobSchema,
+      "sign-darwin": jobSchema,
+      "darwin-smoke": jobSchema,
+      publish: jobSchema,
+    }),
+  })
+  .parse(load(readFileSync(workflowPath, "utf8"))).jobs
+const needsOf = (job: z.infer<typeof jobSchema>) => [job.needs ?? []].flat()
 
 function stepIndex(steps: z.infer<typeof stepsSchema>, name: string): number {
   const index = steps.findIndex((step) => step.name === name)
@@ -43,7 +70,10 @@ function sandbox(): { root: string; calls: string; env: NodeJS.ProcessEnv } {
   const bin = join(root, "bin")
   mkdirSync(bin)
   const calls = join(root, "codesign-calls")
-  writeFileSync(join(bin, "codesign"), `#!/bin/bash\necho "$*" >> "${calls}"\nif [ "$1" = --force ]; then printf 'signature' >> "\${@: -1}"; fi\n`)
+  writeFileSync(
+    join(bin, "codesign"),
+    `#!/bin/bash\necho "$*" >> "${calls}"\nif [ "$1" = --force ]; then printf 'signature' >> "\${@: -1}"; fi\n`,
+  )
   chmodSync(join(bin, "codesign"), 0o755)
   const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
   for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
@@ -51,53 +81,92 @@ function sandbox(): { root: string; calls: string; env: NodeJS.ProcessEnv } {
 }
 
 describe("macOS signing in the platform publish workflow", () => {
-  test("signs each Darwin binary after it is built and before it is smoked or uploaded", () => {
-    const build = jobs.build.steps
-    const sign = stepIndex(build, "Sign and notarize Darwin release binary")
-    expect(stepIndex(build, "Build release binary")).toBeLessThan(sign)
-    expect(sign).toBeLessThan(stepIndex(build, "Smoke test release binary"))
-    expect(sign).toBeLessThan(stepIndex(build, "Upload release binary artifact"))
-    expect(build[sign]?.if).toContain("startsWith(matrix.platform, 'darwin-')")
+  test("signs each Darwin binary after it is built and before it is smoked, uploaded under its release name or published", () => {
+    const build = jobs["build-darwin"].steps
+    const upload = build[stepIndex(build, "Upload release binary artifact")]
+    expect(String(upload?.with?.name)).toStartWith("${{ startsWith(matrix.platform, 'darwin-') && 'unsigned-' || '' }}")
+    expect(build.some((step) => /sign-and-notarize/.test(step.run ?? ""))).toBe(false)
 
-    const engine = jobs["desktop-engine"].steps
-    const signEngine = stepIndex(engine, "Sign and notarize Darwin desktop engine")
-    expect(stepIndex(engine, "Stage desktop engine release asset")).toBeLessThan(signEngine)
-    expect(signEngine).toBeLessThan(stepIndex(engine, "Upload desktop engine artifact"))
-    expect(engine[signEngine]?.if).toContain("startsWith(matrix.host, 'darwin-')")
+    const sign = jobs["sign-darwin"]
+    expect(needsOf(sign)).toEqual(["build-darwin"])
+    const signs = stepIndex(sign.steps, "Sign and notarize darwin release binaries")
+    for (const platform of ["darwin-arm64", "darwin-x64", "darwin-x64-baseline"])
+      expect(signs).toBeLessThan(stepIndex(sign.steps, `Upload release-binary-${platform}`))
+    expect(needsOf(jobs["darwin-smoke"])).toContain("sign-darwin")
+    expect(needsOf(jobs.publish)).toContain("darwin-smoke")
+
+    const engine = jobs["desktop-engine-darwin"].steps
+    expect(engine.some((step) => /sign-and-notarize/.test(step.run ?? ""))).toBe(false)
+    const signEngine = jobs["sign-desktop-engine-darwin"]
+    expect(needsOf(signEngine)).toEqual(["desktop-engine-darwin"])
+    const signsEngine = stepIndex(signEngine.steps, "Sign engine trust helpers and sign and notarize engines")
+    expect(signsEngine).toBeLessThan(stepIndex(signEngine.steps, "Upload desktop-engine-darwin-arm64"))
+    expect(signsEngine).toBeLessThan(stepIndex(signEngine.steps, "Upload desktop-engine-darwin-x64"))
   })
 
-  test("builds, signs and verifies the Darwin engine trust helper before the engine artifact is uploaded", () => {
-    const engine = jobs["desktop-engine"].steps
-    const build = stepIndex(engine, "Build engine trust helper")
-    const sign = stepIndex(engine, "Sign Darwin engine trust helper")
-    const upload = stepIndex(engine, "Upload desktop engine artifact")
-
-    expect(build).toBeLessThan(sign)
-    expect(sign).toBeLessThan(upload)
-    expect(engine[sign]?.if).toBe("startsWith(matrix.host, 'darwin-')")
-    const run = engine[sign]?.run ?? ""
-    const signs = run.indexOf("bash .github/scripts/macos-sign-and-notarize.sh --sign-only")
-    expect(signs).toBeGreaterThanOrEqual(0)
-    expect(run.indexOf('codesign -dv --verbose=2 "$HELPER"')).toBeGreaterThan(signs)
+  test("builds the Darwin engine trust helper keyless and signs and verifies it before the engine artifact is uploaded", () => {
+    const engine = jobs["desktop-engine-darwin"].steps
+    expect(engine[stepIndex(engine, "Build Darwin desktop engines and engine trust helpers")]?.run).toContain(
+      "cargo build --release -p omo-engine-trust-helper",
+    )
+    const steps = jobs["sign-desktop-engine-darwin"].steps
+    const sign = stepIndex(steps, "Sign engine trust helpers and sign and notarize engines")
+    const verify = stepIndex(steps, "Verify engine signatures and notarization")
+    const run = steps[sign]?.run ?? ""
+    expect(run.indexOf('rcodesign-sign-and-notarize.sh" --sign-only')).toBeGreaterThanOrEqual(0)
+    expect(verify).toBeGreaterThan(sign)
+    expect(verify).toBeLessThan(stepIndex(steps, "Upload desktop-engine-darwin-arm64"))
   })
 
-  posixBashTest("the release digest describes the signed bytes, not the unsigned build output", () => {
-    const { root, env } = sandbox()
+  posixBashTest("the digest darwin-smoke checks describes the signed bytes, not the unsigned build output", () => {
+    const root = mkdtempSync(join(tmpdir(), "omo-rcodesign-digest-"))
     try {
+      mkdirSync(join(root, ".github", "scripts"), { recursive: true })
+      copyFileSync(
+        new URL("../.github/scripts/rcodesign-sign-and-notarize.sh", import.meta.url),
+        join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"),
+      )
+      copyFileSync(entitlements, join(root, ".github", "scripts", "omo-bun-executable.entitlements"))
+      const bin = join(root, "bin")
+      mkdirSync(bin)
+      // Ad-hoc mode (no material, not required): rcodesign appends bytes, like a real signature.
+      writeFileSync(
+        join(bin, "rcodesign"),
+        `#!/bin/bash
+if [ "$1" = sign ]; then printf 'signature' >> "\${@: -1}"; fi
+`,
+      )
+      chmodSync(join(bin, "rcodesign"), 0o755)
       const binaries = join(root, ".omo", "release-binaries")
       mkdirSync(binaries, { recursive: true })
       writeFileSync(join(binaries, "omo-darwin-arm64"), "unsigned build output")
-      writeFileSync(join(binaries, "SHA256SUMS"), "stale  omo-darwin-arm64\n")
+      const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
+      for (const name of [...signingMaterial, "MACOS_SIGNING_REQUIRED"]) delete env[name]
       const workflow = readFileSync(workflowPath, "utf8")
-      const step = runBlock(workflow, "      - name: Sign and notarize Darwin release binary\n", "      - name: Smoke test release binary\n")
+      const sign = runBlock(
+        workflow,
+        "      - name: Sign and notarize darwin release binaries\n",
+        "      - name: Verify darwin release binary signatures and notarization\n",
+      )
+      const digest = runBlock(
+        workflow,
+        "      - name: Record signed digests\n",
+        "      - name: Upload release-binary-darwin-arm64\n",
+      )
+      const output = join(root, "github-output")
 
-      const result = spawnSync("bash", ["-e", "-c", step], { cwd: root, env: { ...env, BINARY: "omo-darwin-arm64" }, encoding: "utf8" })
+      const result = spawnSync("bash", ["-e", "-c", `${sign}\n${digest}`], {
+        cwd: root,
+        env: { ...env, FILES: ".omo/release-binaries/omo-darwin-arm64", GITHUB_OUTPUT: output },
+        encoding: "utf8",
+      })
 
       expect(result.status, result.stderr).toBe(0)
       const signed = readFileSync(join(binaries, "omo-darwin-arm64"))
       expect(signed.toString()).toBe("unsigned build outputsignature")
-      const digest = createHash("sha256").update(signed).digest("hex")
-      expect(readFileSync(join(binaries, "SHA256SUMS"), "utf8")).toBe(`${digest}  omo-darwin-arm64\n`)
+      const sum = `${createHash("sha256").update(signed).digest("hex")}  omo-darwin-arm64\n`
+      expect(readFileSync(join(binaries, "SHA256SUMS"), "utf8")).toBe(sum)
+      expect(readFileSync(output, "utf8")).toBe(`sha256sums<<EOF\n${sum}EOF\n`)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -109,11 +178,15 @@ describe("macOS signing in the platform publish workflow", () => {
       const binary = join(root, "omo-darwin-arm64")
       writeFileSync(binary, "unsigned build output")
 
-      const result = spawnSync("bash", [join(root, ".github", "scripts", "macos-sign-and-notarize.sh"), "--identifier", "ai.sisyphuslabs.omo", binary], {
-        cwd: root,
-        env: { ...env, MACOS_SIGNING_REQUIRED: "true", CSC_LINK: "present" },
-        encoding: "utf8",
-      })
+      const result = spawnSync(
+        "bash",
+        [join(root, ".github", "scripts", "macos-sign-and-notarize.sh"), "--identifier", "ai.sisyphuslabs.omo", binary],
+        {
+          cwd: root,
+          env: { ...env, MACOS_SIGNING_REQUIRED: "true", CSC_LINK: "present" },
+          encoding: "utf8",
+        },
+      )
 
       expect(result.status).toBe(1)
       expect(result.stderr).toContain("CSC_KEY_PASSWORD")

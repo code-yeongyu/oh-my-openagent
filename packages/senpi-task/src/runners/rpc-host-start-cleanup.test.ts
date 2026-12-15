@@ -5,6 +5,7 @@ import { baseSpec, cleanupProjects, launchSettled, makeManager } from "../manage
 import { createRpcManagedRunner } from "../manager/runner"
 import { hostRunnerHarness } from "./rpc-host.test-support"
 import { HostSessionClient } from "./rpc-host/session-client"
+import { FAKE_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
 
 const harness = hostRunnerHarness()
 
@@ -26,6 +27,7 @@ describe("host first-prompt refusal cleanup", () => {
     const runner = harness.runnerOver(host, {
       createClient: (socketPath) => {
         const client = new HostSessionClient({
+          keyRoot: FAKE_HOST_KEY_ROOT,
           socketPath,
           ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
         })
@@ -46,7 +48,9 @@ describe("host first-prompt refusal cleanup", () => {
       await bounded(promptObserved)
       let shutdownDone = false
       // Shutdown starts before refusal registers cleanup, so its later snapshot must join it too.
-      const shutdown = manager.settleLaunchesForShutdown?.(2_000).then(() => { shutdownDone = true })
+      const shutdown = manager.settleLaunchesForShutdown?.(2_000).then(() => {
+        shutdownDone = true
+      })
       releasePrompt()
       await bounded(detaching.promise)
       const result = await bounded(starting)

@@ -39,7 +39,10 @@ function createFileSystem(): CrossDeviceBackupFileSystem {
   return fileSystem
 }
 
-function run(fileSystem: MemoryMigrationFileSystem, options: { readonly onBoundary?: (boundary: MigrationBoundary) => void } = {}) {
+function run(
+  fileSystem: MemoryMigrationFileSystem,
+  options: { readonly onBoundary?: (boundary: MigrationBoundary) => void } = {},
+) {
   return runOpenCodeStartupMigration({
     backupTimestamp: "2026-07-27T12-34-56-789Z",
     clock: { now: () => 1 },
@@ -79,8 +82,16 @@ describe("runOpenCodeStartupMigration", () => {
     })
     expect(fileSystem.existsSync(rootSourcePath)).toBe(false)
     expect(fileSystem.existsSync(configJsoncPath)).toBe(false)
-    expect(fileSystem.existsSync(`${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`)).toBe(true)
-    expect(fileSystem.existsSync(`${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.omo/config.jsonc`)).toBe(true)
+    expect(
+      fileSystem.existsSync(
+        `${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`,
+      ),
+    ).toBe(true)
+    expect(
+      fileSystem.existsSync(
+        `${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.omo/config.jsonc`,
+      ),
+    ).toBe(true)
   })
 
   test("#given a legacy source on another filesystem #when its backup rename throws EXDEV #then startup copies and removes the source", () => {
@@ -96,7 +107,11 @@ describe("runOpenCodeStartupMigration", () => {
     expect(result.error).toBeUndefined()
     expect(result.migratedFrom).toEqual([rootSourcePath])
     expect(fileSystem.existsSync(rootSourcePath)).toBe(false)
-    expect(fileSystem.existsSync(`${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`)).toBe(true)
+    expect(
+      fileSystem.existsSync(
+        `${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`,
+      ),
+    ).toBe(true)
     expect(fileSystem.existsSync(`${homeDir}/.omo/.migration-journal.json`)).toBe(false)
   })
 
@@ -112,7 +127,11 @@ describe("runOpenCodeStartupMigration", () => {
     // then
     expect(result.error).toContain("EACCES")
     expect(fileSystem.existsSync(rootSourcePath)).toBe(true)
-    expect(fileSystem.existsSync(`${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`)).toBe(false)
+    expect(
+      fileSystem.existsSync(
+        `${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`,
+      ),
+    ).toBe(false)
   })
 
   test("#given no legacy source #when startup migration runs #then it does not create a target or backups", () => {
@@ -141,6 +160,39 @@ describe("runOpenCodeStartupMigration", () => {
     expect(result.error).toContain("Migration validation failed")
     expect(fileSystem.existsSync(targetPath)).toBe(false)
     expect(fileSystem.existsSync(configJsoncPath)).toBe(true)
+  })
+
+  test("#given a legacy source with mapped and unmapped keys #when startup migration runs #then mapped keys land in the target and unmapped keys are reported once without values", () => {
+    // given
+    const fileSystem = createFileSystem()
+    fileSystem.files.set(
+      rootSourcePath,
+      JSON.stringify({
+        agents: { oracle: { model: "anthropic/legacy" } },
+        categories: { deep: { model: "anthropic/legacy" } },
+        disabled_hooks: ["comment-checker"],
+        git_master: { commit_footer: true, include_co_authored_by: false },
+      }),
+    )
+    const legacyBackupPath = `${homeDir}/.omo/migration-backup-2026-07-27T12-34-56-789Z-opencode-config/.config/opencode/oh-my-openagent.json`
+
+    // when
+    const result = run(fileSystem)
+
+    // then
+    expect(result.error).toBeUndefined()
+    expect(parseFile(fileSystem, targetPath)["[opencode]"]).toMatchObject({
+      disabled_hooks: ["comment-checker"],
+      git_master: { commit_footer: true, include_co_authored_by: false },
+    })
+    expect(result.notImportedKeys).toEqual(["agents", "categories"])
+    expect(result.legacyBackupPaths).toEqual([legacyBackupPath])
+    expect(fileSystem.existsSync(legacyBackupPath)).toBe(true)
+    const notImported = result.results.flatMap((entry) =>
+      entry.diagnostics.filter((diagnostic) => diagnostic.startsWith("not imported: ")),
+    )
+    expect(notImported).toEqual(["not imported: agents", "not imported: categories"])
+    for (const diagnostic of notImported) expect(diagnostic).toMatch(/^not imported: [a-z_]+$/)
   })
 
   test("#given a journal recorded the target write #when recovery crosses filesystems #then it copies the backup before evaluating migration sources", () => {

@@ -1,12 +1,9 @@
 import type { SenpiModelPort, SenpiModelRegistryPort } from "@oh-my-opencode/senpi-task"
 
-import type {
-  MemoryLaunchRouteInput,
-  MemoryLaunchSurface,
-  MemoryRouteCandidate,
-} from "./fork-cost"
+import type { MemoryLaunchRouteInput, MemoryLaunchSurface, MemoryRouteCandidate } from "./fork-cost"
 import { MEMORY_WORKLOAD_PROFILES } from "./fork-cost"
-import { readModelContextWindow, readModelPricing } from "./registry-fallback"
+import { registryModelCapabilities } from "./registry-capabilities"
+import { readModelPricing } from "./registry-fallback"
 import type { ReflectionSessionModel } from "./resolve-model"
 
 type Registry = SenpiModelRegistryPort<SenpiModelPort> | undefined
@@ -42,7 +39,7 @@ export function memoryLaunchRouteInput(input: {
 }): MemoryLaunchRouteInput {
   const quickEntry = findRegistryEntry(input.registry, input.quickModel)
   const quickCost = readModelPricing(quickEntry)
-  const quickWindow = readModelContextWindow(quickEntry)
+  const quickWindow = modelContextWindow(input.quickModel, quickEntry)
   const quick: MemoryRouteCandidate = {
     model: input.quickModel,
     ...(input.quickThinking === undefined ? {} : { thinking: input.quickThinking }),
@@ -50,11 +47,15 @@ export function memoryLaunchRouteInput(input: {
     ...(quickWindow === undefined ? {} : { contextWindow: quickWindow }),
   }
   const sessionModel = input.sessionModel
-  const sessionEntry = sessionModel === undefined || input.registry === undefined
-    ? undefined
-    : input.registry.find(sessionModel.provider, sessionModel.id)
+  const sessionEntry =
+    sessionModel === undefined || input.registry === undefined
+      ? undefined
+      : input.registry.find(sessionModel.provider, sessionModel.id)
   const sessionCost = readModelPricing(sessionEntry)
-  const sessionWindow = readModelContextWindow(sessionEntry)
+  const sessionWindow =
+    sessionModel === undefined
+      ? undefined
+      : registryModelCapabilities(sessionModel.provider, sessionModel.id, sessionEntry).contextWindow
   return {
     surface: input.surface,
     quick,
@@ -75,10 +76,15 @@ export function memoryLaunchRouteInput(input: {
   }
 }
 
+function modelContextWindow(model: string, entry: unknown): number | undefined {
+  const separator = model.indexOf("/")
+  if (separator <= 0) return undefined
+  return registryModelCapabilities(model.slice(0, separator), model.slice(separator + 1), entry).contextWindow
+}
+
 function findRegistryEntry(registry: Registry, model: string): unknown {
   if (registry === undefined) return undefined
   const separator = model.indexOf("/")
   if (separator <= 0) return undefined
   return registry.find(model.slice(0, separator), model.slice(separator + 1))
 }
-

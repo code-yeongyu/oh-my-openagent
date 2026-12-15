@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-  assertUtcDate,
-  composeReleaseBody,
-  extractReleaseNotes,
-  stampUnreleased,
-} from "./changelog-release-notes"
+import { assertUtcDate, composeReleaseBody, extractReleaseNotes, stampUnreleased } from "./changelog-release-notes"
 
 const CHANGELOG = [
   "# Changelog",
@@ -68,16 +63,45 @@ describe("extractReleaseNotes", () => {
   })
 })
 
+const URL = "https://example.invalid/CHANGELOG.md"
+
 describe("composeReleaseBody", () => {
   test("#given notes, contributors and a footer #when composed #then order is notes, contributors, footer", () => {
-    const body = composeReleaseBody("### Added\n\n- thing", "**Thanks:**\n- @someone", "\`\`\`bash\nnpm i -g omo-ai@beta\n\`\`\`")
+    const body = composeReleaseBody(
+      "### Added\n\n- thing",
+      "**Thanks:**\n- @someone",
+      "\`\`\`bash\nnpm i -g omo-ai@beta\n\`\`\`",
+      URL,
+    )
     expect(body.indexOf("- thing")).toBeLessThan(body.indexOf("@someone"))
     expect(body.indexOf("@someone")).toBeLessThan(body.indexOf("npm i -g"))
     expect(body.endsWith("\n")).toBe(true)
   })
 
   test("#given no contributors #when composed #then no blank block is inserted", () => {
-    expect(composeReleaseBody("notes", "", "footer")).toBe("notes\n\nfooter\n")
+    expect(composeReleaseBody("notes", "", "footer", URL)).toBe("notes\n\nfooter\n")
+  })
+
+  // Release contract: GitHub refuses a release body over 125,000 characters (HTTP 422), which failed 5.1.91's release.
+  test("#given a body over the limit #when composed #then the contributor block gives way to a link to the full notes", () => {
+    const notes = "### Fixed\n\n- one\n- two"
+    const body = composeReleaseBody(notes, "x".repeat(500), "footer", URL, 200)
+    expect(body.length).toBeLessThanOrEqual(200)
+    expect(body).toContain("- two")
+    expect(body).toContain(URL)
+    expect(body).not.toContain("xxxx")
+    expect(body.trimEnd().endsWith("footer")).toBe(true)
+  })
+
+  test("#given notes alone over the limit #when composed #then whole leading lines are kept, then the link and footer", () => {
+    const lines = Array.from({ length: 50 }, (_, index) => `- change ${index}`)
+    const body = composeReleaseBody(lines.join("\n"), "", "footer", URL, 300)
+    expect(body.length).toBeLessThanOrEqual(300)
+    expect(body).toContain("- change 0\n")
+    expect(body).not.toContain("- change 49")
+    for (const line of body.split("\n").filter((line) => line.startsWith("- change"))) expect(lines).toContain(line)
+    expect(body).toContain(URL)
+    expect(body.trimEnd().endsWith("footer")).toBe(true)
   })
 })
 

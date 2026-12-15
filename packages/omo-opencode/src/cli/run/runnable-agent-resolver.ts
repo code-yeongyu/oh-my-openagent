@@ -51,9 +51,7 @@ export async function resolveRunnableRunAgent(
       )
     }
     if (registered.length > 0) {
-      throw new UnknownRunAgentError(
-        `Unknown agent "${resolvedAgent}". Runnable agents: ${registered.join(", ")}.`,
-      )
+      throw new UnknownRunAgentError(`Unknown agent "${resolvedAgent}". Runnable agents: ${registered.join(", ")}.`)
     }
     return resolvedAgent
   } catch (error) {
@@ -65,6 +63,6 @@ export async function resolveRunnableRunAgent(
   }
 }
 
-export class UnknownRunAgentError extends Error {
+class UnknownRunAgentError extends Error {
   override readonly name = "UnknownRunAgentError"
 }

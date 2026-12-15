@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import { dirname, join, sep } from "node:path"
 import {
@@ -43,9 +43,8 @@ export {
 
 declare const OMO_SENPI_PACKAGE_VERSION: string
 
-const PACKAGE_VERSION = typeof OMO_SENPI_PACKAGE_VERSION === "string"
-  ? OMO_SENPI_PACKAGE_VERSION
-  : readPackageVersion()
+export const OMO_SENPI_VERSION =
+  typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
 const SALT_FILE_NAME = "session-id-salt"
 const SALT_LENGTH = 32
 const fallbackSalts = new Map<string, Buffer>()
@@ -57,7 +56,7 @@ export function createOmoNativeProductConfig(): TelemetryProductConfig {
     defaultHost: DEFAULT_POSTHOG_HOST,
     eventName: "daily_active",
     packageName: "@oh-my-opencode/omo-senpi",
-    packageVersion: PACKAGE_VERSION,
+    packageVersion: OMO_SENPI_VERSION,
     platform: "omo-senpi",
     productEnvPrefix: "OMO_SENPI",
     productName: "omo-native",
@@ -83,8 +82,9 @@ export function getBuiltinSkillsRoot(
   return fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../../../skills/" : "../skills/", import.meta.url))
 }
 
-export function hashSessionId(rawId: string): string {
-  const salt = readOrCreateSalt(join(getOmoNativeStateDir(), SALT_FILE_NAME))
+/** The salt lives under the agent home resolved from `env`, the same env the caller resolves its other state from (#11638). */
+export function hashSessionId(rawId: string, env: TelemetryEnv = process.env): string {
+  const salt = readOrCreateSalt(join(getOmoNativeStateDir(env), SALT_FILE_NAME))
   return createHash("sha256").update(salt).update(rawId).digest("hex")
 }
 
@@ -177,7 +177,7 @@ function readOrCreateSalt(path: string): Buffer {
 
   const salt = randomBytes(SALT_LENGTH)
   try {
-    mkdirSync(getOmoNativeStateDir(), { recursive: true })
+    mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, salt, { flag: "wx", mode: 0o600 })
     fallbackSalts.delete(path)
     return salt
@@ -211,7 +211,12 @@ function resolveUserInstallId(env: TelemetryEnv): string {
   const canonical = getOmoNativeInstallIdPath(env)
   // The legacy id is the one the user's own install wrote, so an orchestrator's agent-dir override is ignored here:
   // otherwise its first post-upgrade run would mint the permanent id instead of adopting the real one.
-  const legacy = join(resolveAgentHome({ env: withoutAgentDirOverrides(env), homeDir: userHome(env) }), "omo-senpi", "omo-native", INSTALL_ID_FILE_NAME)
+  const legacy = join(
+    resolveAgentHome({ env: withoutAgentDirOverrides(env), homeDir: userHome(env) }),
+    "omo-senpi",
+    "omo-native",
+    INSTALL_ID_FILE_NAME,
+  )
   if (legacy === canonical) return readOrCreateInstallId(canonical)
   const shared = readInstallId(canonical)
   if (shared !== undefined) return shared
@@ -233,7 +238,7 @@ function withoutAgentDirOverrides(env: TelemetryEnv): TelemetryEnv {
 
 function userHome(env: TelemetryEnv): string {
   const fromEnv = (process.platform === "win32" ? env["USERPROFILE"] : env["HOME"])?.trim()
-  return fromEnv ? fromEnv : homedir()
+  return fromEnv ? fromEnv : userHomeDir()
 }
 
 function readOrCreateInstallId(path: string): string {

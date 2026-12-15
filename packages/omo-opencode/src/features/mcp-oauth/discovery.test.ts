@@ -33,7 +33,7 @@ describe("discoverOAuthServerMetadata", () => {
             token_endpoint: "https://auth.example.com/token",
             registration_endpoint: "https://auth.example.com/register",
           }),
-          { status: 200 }
+          { status: 200 },
         )
       }
       return new Response("not found", { status: 404 })
@@ -73,7 +73,7 @@ describe("discoverOAuthServerMetadata", () => {
             authorization_endpoint: "https://mcp.example.com/authorize",
             token_endpoint: "https://mcp.example.com/token",
           }),
-          { status: 200 }
+          { status: 200 },
         )
       }
       return new Response("not found", { status: 404 })
@@ -98,16 +98,13 @@ describe("discoverOAuthServerMetadata", () => {
     // given — resource URL has a /mcp path (e.g. https://mcp.sentry.dev/mcp)
     const resource = "https://mcp.example.com/mcp"
     const prmUrl = new URL("/.well-known/oauth-protected-resource", resource).toString()
-    const pathSuffixedAsUrl = "https://mcp.example.com/.well-known/oauth-authorization-server/mcp"
+    const pathInsertedPrmUrl = "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
     const rootAsUrl = "https://mcp.example.com/.well-known/oauth-authorization-server"
     const calls: string[] = []
     const fetchMock = async (input: string | URL) => {
       const url = typeof input === "string" ? input : input.toString()
       calls.push(url)
-      if (url === prmUrl) {
-        return new Response("not found", { status: 404 })
-      }
-      if (url === pathSuffixedAsUrl) {
+      if (url === prmUrl || url === pathInsertedPrmUrl) {
         return new Response("not found", { status: 404 })
       }
       if (url === rootAsUrl) {
@@ -118,7 +115,7 @@ describe("discoverOAuthServerMetadata", () => {
             token_endpoint: "https://mcp.example.com/oauth/token",
             registration_endpoint: "https://mcp.example.com/oauth/register",
           }),
-          { status: 200 }
+          { status: 200 },
         )
       }
       return new Response("not found", { status: 404 })
@@ -135,7 +132,7 @@ describe("discoverOAuthServerMetadata", () => {
         registrationEndpoint: "https://mcp.example.com/oauth/register",
         resource,
       })
-      expect(calls).toEqual([prmUrl, pathSuffixedAsUrl, rootAsUrl])
+      expect(calls).toEqual([pathInsertedPrmUrl, prmUrl, rootAsUrl])
     })
   })
 
@@ -192,9 +189,12 @@ describe("discoverOAuthServerMetadata", () => {
         return new Response(JSON.stringify({ authorization_servers: [authServer] }), { status: 200 })
       }
       if (url === asUrl) {
-        return new Response(JSON.stringify({ issuer: authServer, authorization_endpoint: "https://auth.example.com/authorize" }), {
-          status: 200,
-        })
+        return new Response(
+          JSON.stringify({ issuer: authServer, authorization_endpoint: "https://auth.example.com/authorize" }),
+          {
+            status: 200,
+          },
+        )
       }
       return new Response("not found", { status: 404 })
     }
@@ -227,7 +227,7 @@ describe("discoverOAuthServerMetadata", () => {
             authorization_endpoint: "https://auth.example.com/authorize",
             token_endpoint: "https://auth.example.com/token",
           }),
-          { status: 200 }
+          { status: 200 },
         )
       }
       return new Response("not found", { status: 404 })

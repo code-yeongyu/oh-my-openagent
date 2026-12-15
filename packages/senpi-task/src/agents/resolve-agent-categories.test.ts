@@ -57,14 +57,14 @@ describe("resolveAgent category stage", () => {
   test("#given categories deep then unspecified-high #when both resolve #then the deep model wins and the later category extends the runtime chain", () => {
     // given
     const agents = categorizedAgent(["deep", "unspecified-high"])
-    const models = registry([model("openai", "gpt-5.6-sol"), model("anthropic", "claude-opus-5-5")])
+    const models = registry([model("openai", "gpt-6.2-astra"), model("anthropic", "claude-opus-5-5")])
 
     // when
     const result = expectResolved(resolveAgent("categorized", agents, models))
 
     // then
-    expect(result.model).toBe("openai/gpt-5.6-sol")
-    expect(result.resolved_model?.reasoning).toBe("high")
+    expect(result.model).toBe("openai/gpt-6.2-astra")
+    expect(result.resolved_model?.reasoning).toBe("medium")
     expect(result.fallback_models?.map((record) => record.display)).toContain("anthropic/claude-opus-5-5")
     for (const record of result.fallback_models ?? []) {
       expect(record.source).toBe("agent")
@@ -82,7 +82,7 @@ describe("resolveAgent category stage", () => {
 
     // then
     expect(result.model).toBe("anthropic/claude-opus-5-5")
-    expect(result.resolved_model?.reasoning).toBe("high")
+    expect(result.resolved_model?.reasoning).toBe("medium")
   })
 
   test("#given categories deep then unspecified-low #when only the low chain head is available #then it resolves at that chain head", () => {
@@ -95,7 +95,7 @@ describe("resolveAgent category stage", () => {
 
     // then
     expect(result.model).toBe("anthropic/claude-sonnet-5-5")
-    expect(result.resolved_model?.reasoning).toBe("high")
+    expect(result.resolved_model?.reasoning).toBe("medium")
   })
 
   test("#given a single unspecified-high category #when only its claude-opus-5-5 rung is available #then the agent runs on it", () => {
@@ -108,7 +108,7 @@ describe("resolveAgent category stage", () => {
 
     // then
     expect(result.model).toBe("anthropic/claude-opus-5-5")
-    expect(result.resolved_model?.reasoning).toBe("high")
+    expect(result.resolved_model?.reasoning).toBe("medium")
   })
 
   test("#given an omo.json deep category model override #when the agent resolves #then the user model reaches the agent", () => {
@@ -127,7 +127,7 @@ describe("resolveAgent category stage", () => {
   test("#given a category that carries a prompt append and tools #when the agent resolves through it #then the agent keeps its own prompt and allowlist", () => {
     // given
     const agents = categorizedAgent(["deep", "unspecified-high"])
-    const models = registry([model("openai", "gpt-5.6-sol")])
+    const models = registry([model("openai", "gpt-6.2-astra")])
 
     // when
     const result = expectResolved(resolveAgent("categorized", agents, models))
@@ -146,7 +146,7 @@ describe("resolveAgent category stage", () => {
     const result = expectUnavailable(resolveAgent("categorized", agents, models))
 
     // then
-    expect(result.attemptedModel).toBe("anthropic/claude-opus-5-5")
+    expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.3-astra")
   })
 
   test("#given a definition model alongside categories #when both are available #then the direct model wins", () => {
@@ -161,7 +161,7 @@ describe("resolveAgent category stage", () => {
     expect(result.model).toBe("acme/custom-1")
   })
 
-  test("#given no registry #when a categorized agent resolves #then the first category builtin model is the attempted model", () => {
+  test("#given no registry #when an agent naming a retired split category resolves #then the deep builtin model is the attempted model", () => {
     // given
     const agents = categorizedAgent(["deep-high"])
 
@@ -169,7 +169,7 @@ describe("resolveAgent category stage", () => {
     const result = expectUnavailable(resolveAgent("categorized", agents, undefined))
 
     // then
-    expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6-astra")
+    expect(result.attemptedModel).toBe("chatgpt-subscription/gpt-6.3-astra")
   })
 
   test("#given the ulw reviewer builtins #when reading their definitions #then each declares its ordered model-policy categories", () => {
@@ -183,9 +183,11 @@ describe("resolveAgent category stage", () => {
     // then
     expect(declared).toEqual({
       "omo-native-code-reviewer": ["unspecified-high"],
-      "omo-native-qa-executor": ["deep-low", "unspecified-low"],
-      "omo-native-gate-reviewer": ["deep-high", "unspecified-high"],
+      "omo-native-qa-executor": ["deep", "unspecified-low"],
+      "omo-native-gate-reviewer": ["deep", "unspecified-high"],
     })
+    expect(GATE_REVIEWER_AGENT.variant).toBe("high")
+    expect(QA_EXECUTOR_AGENT.variant).toBeUndefined()
   })
 
   test("#given a category whose head model is unavailable #when a later rung wins #then requested_model is the selected model, not the head", () => {

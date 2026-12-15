@@ -30,6 +30,7 @@ function fakeManager(overrides: Partial<TaskManager>): TaskManager {
     start: () => notImplemented("start"),
     startOwned: () => notImplemented("startOwned"),
     findOwnedTask: () => undefined,
+    findOwnedTasks: () => [],
     continueTask: () => notImplemented("continueTask"),
     sendToTask: () => notImplemented("sendToTask"),
     interruptTask: () => notImplemented("interruptTask"),
@@ -50,7 +51,11 @@ function fakeManager(overrides: Partial<TaskManager>): TaskManager {
 }
 
 function deps(manager: TaskManager): TaskToolDeps {
-  return { manager, omoConfig: OMO_CONFIG, agents: { "plan-reviewer": { name: "plan-reviewer", description: "Deep reasoning" } } }
+  return {
+    manager,
+    omoConfig: OMO_CONFIG,
+    agents: { "plan-reviewer": { name: "plan-reviewer", description: "Deep reasoning" } },
+  }
 }
 
 function renderedLines(component: unknown, width: number): string[] {

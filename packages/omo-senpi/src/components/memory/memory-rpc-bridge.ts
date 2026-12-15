@@ -1,4 +1,9 @@
-import { isCanonicalEntry, projectTranscriptEntries, type GitTreeSizedEntry, type TranscriptProjection } from "@oh-my-opencode/memory-core"
+import {
+  isCanonicalEntry,
+  projectTranscriptEntries,
+  type GitTreeSizedEntry,
+  type TranscriptProjection,
+} from "@oh-my-opencode/memory-core"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { MemoryIdentityContext } from "./context"
@@ -8,11 +13,7 @@ import { MEMORY_REFLECTIONS_RPC_METHOD, readMemoryReflections } from "./memory-r
 import type { MemoryRpcSync } from "./memory-rpc-sync"
 import type { SyncStatusReader } from "./sync-status-surface"
 export { MEMORY_REFLECTIONS_RPC_METHOD } from "./memory-rpc-reflections"
-import {
-  buildMemorySnapshot,
-  createMemoryRpcGitRepo,
-  type MemoryTreeStats,
-} from "./memory-rpc-snapshot-state"
+import { buildMemorySnapshot, createMemoryRpcGitRepo, type MemoryTreeStats } from "./memory-rpc-snapshot-state"
 
 /** Push channel: RPC clients receive `{type:"extension_event", name, data}` frames under this name. */
 export const MEMORY_UPDATED_RPC_EVENT = "omo.memory.updated"
@@ -101,7 +102,17 @@ export interface MemoryRpcBridgeDeps {
   readonly applyFacts?: MemoryFactsApplier
   /** The repository's sync status for the snapshot's `sync` field; absent omits the field. */
   readonly syncStatus?: SyncStatusReader
+  /** `omo.memory.reflections`' page reader; defaults to the completion-record walk. */
+  readonly readReflections?: typeof readMemoryReflections
+  /** How long a reflections read may take before it answers `unavailable`; defaults to MEMORY_REFLECTIONS_DEADLINE_MS. */
+  readonly reflectionsDeadlineMs?: number
 }
+
+/**
+ * An optional read must not hold a client: a cold engine walks every completion record, so a read still running at this
+ * deadline answers `unavailable` and the client may ask again (#12829).
+ */
+export const MEMORY_REFLECTIONS_DEADLINE_MS = 3_000
 
 export interface MemoryRpcBridge {
   /** Binds the bridge to a session; a later attach replaces the binding and clears the dedupe. */
@@ -126,10 +137,7 @@ interface MemoryPublication {
  * `omo.memory.status` pull. Snapshots are RPC-only - they are never appended to the transcript -
  * and every rpc touch is guarded, so a host without `pi.rpc` degrades to a silent no-op.
  */
-export function createMemoryRpcBridge(
-  pi: SenpiExtensionAPI,
-  deps: MemoryRpcBridgeDeps,
-): MemoryRpcBridge {
+export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBridgeDeps): MemoryRpcBridge {
   const createRepo = deps.createGitRepo ?? createMemoryRpcGitRepo
   const repos = new Map<string, MemoryRpcGitRepo>()
   /** Size reads walk the whole tree, so they are cached per commit, not per sync. */
@@ -187,7 +195,11 @@ export function createMemoryRpcBridge(
     return {
       snapshot: {
         ...previous,
-        reflection: { ...previous.reflection, backlogSteps: journal.backlogSteps, pendingCompaction: journal.pendingCompaction },
+        reflection: {
+          ...previous.reflection,
+          backlogSteps: journal.backlogSteps,
+          pendingCompaction: journal.pendingCompaction,
+        },
         journal: { ...previous.journal, totalSteps: journal.totalSteps, reflectedSteps: journal.reflectedSteps },
       },
       force: journal.transcriptReadFailed === true,
@@ -195,19 +207,37 @@ export function createMemoryRpcBridge(
   }
 
   registerStatusHandler(pi, buildSnapshot)
-  pi.rpc?.handle?.(MEMORY_REFLECTIONS_RPC_METHOD, async (request) => {
-    const boundSession = sessionId
-    const generation = bindingGeneration
-    const context = boundSession === undefined ? undefined : deps.resolveContext(boundSession)
-    if (disposed || boundSession === undefined || context === undefined) {
-      return { kind: "unavailable", reason: "No bound memory session." }
-    }
-    const page = await readMemoryReflections(context, boundSession, request)
-    if (disposed || generation !== bindingGeneration || context !== deps.resolveContext(boundSession)) {
-      return { kind: "unavailable", reason: "Memory session binding changed." }
-    }
-    return page
-  })
+  const readReflections = deps.readReflections ?? readMemoryReflections
+  const reflectionsDeadlineMs = deps.reflectionsDeadlineMs ?? MEMORY_REFLECTIONS_DEADLINE_MS
+  // A side-effect-free read of the bound session's state: `observe: "session"` lets `read_extension_state` reach it in
+  // the short observe class instead of an unbounded extension request (#12829).
+  pi.rpc?.handle?.(
+    MEMORY_REFLECTIONS_RPC_METHOD,
+    async (request) => {
+      const boundSession = sessionId
+      const generation = bindingGeneration
+      const context = boundSession === undefined ? undefined : deps.resolveContext(boundSession)
+      if (disposed || boundSession === undefined || context === undefined) {
+        return { kind: "unavailable", reason: "No bound memory session." }
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const deadline = new Promise<MemoryRpcUnavailable>((resolve) => {
+        timer = setTimeout(
+          () => resolve({ kind: "unavailable", reason: "Memory reflections are not ready yet." }),
+          reflectionsDeadlineMs,
+        )
+        timer.unref?.()
+      })
+      const page = await Promise.race([readReflections(context, boundSession, request), deadline]).finally(() =>
+        clearTimeout(timer),
+      )
+      if (disposed || generation !== bindingGeneration || context !== deps.resolveContext(boundSession)) {
+        return { kind: "unavailable", reason: "Memory session binding changed." }
+      }
+      return page
+    },
+    { observe: "session" },
+  )
 
   const applyFacts = deps.applyFacts
   if (applyFacts !== undefined) {
@@ -251,20 +281,24 @@ export function createMemoryRpcBridge(
       if (snapshot === undefined) return
       // Full work never occupies publication. A result joins only when ready; any journal
       // delivery that overtook its build remains authoritative for the journal fields.
-      await publishSnapshot(async () => {
-        if (revision === journalRevision || lastPublished === undefined) return { snapshot }
-        return {
-          snapshot: {
-            ...snapshot,
-            reflection: {
-              ...snapshot.reflection,
-              backlogSteps: lastPublished.reflection.backlogSteps,
-              pendingCompaction: lastPublished.reflection.pendingCompaction,
+      await publishSnapshot(
+        async () => {
+          if (revision === journalRevision || lastPublished === undefined) return { snapshot }
+          return {
+            snapshot: {
+              ...snapshot,
+              reflection: {
+                ...snapshot.reflection,
+                backlogSteps: lastPublished.reflection.backlogSteps,
+                pendingCompaction: lastPublished.reflection.pendingCompaction,
+              },
+              journal: lastPublished.journal,
             },
-            journal: lastPublished.journal,
-          },
-        }
-      }, generation, signal)
+          }
+        },
+        generation,
+        signal,
+      )
     })
     fullBuilds = current.catch(() => {})
     return current
@@ -314,10 +348,7 @@ export function createMemoryRpcBridge(
   }
 }
 
-function registerStatusHandler(
-  pi: SenpiExtensionAPI,
-  snapshot: () => Promise<MemoryRpcSnapshot | undefined>,
-): void {
+function registerStatusHandler(pi: SenpiExtensionAPI, snapshot: () => Promise<MemoryRpcSnapshot | undefined>): void {
   const handle = pi.rpc?.handle
   if (handle === undefined) return
   handle(MEMORY_STATUS_RPC_METHOD, async (): Promise<MemoryRpcSnapshot | MemoryRpcUnavailable> => {

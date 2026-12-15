@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, join, parse } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -60,7 +60,7 @@ export function updateTarget(
   root = packageRoot,
   platform = process.platform,
   version = installedVersion(root),
-  homeDir = process.env.HOME || process.env.USERPROFILE || homedir(),
+  homeDir = process.env.HOME || process.env.USERPROFILE || userHomeDir(),
   exists = existsSync,
   targetVersion = undefined,
 ) {
@@ -72,17 +72,20 @@ export function updateTarget(
   const bunInstall = normalizedRoot.endsWith(BUN_GLOBAL_PACKAGE_SUFFIX)
     ? normalizedRoot.slice(0, -BUN_GLOBAL_PACKAGE_SUFFIX.length)
     : undefined
-  const isLegacyBunGlobal = normalizedRoot === `${normalizedHome}/node_modules/omo-ai`
-    && (exists(join(homeDir, "bun.lock")) || exists(join(homeDir, "bun.lockb")))
+  const isLegacyBunGlobal =
+    normalizedRoot === `${normalizedHome}/node_modules/omo-ai` &&
+    (exists(join(homeDir, "bun.lock")) || exists(join(homeDir, "bun.lockb")))
   if (bunInstall !== undefined || isLegacyBunGlobal) {
     // `--cwd` into this package dir does not retarget `bun add -g`; bun still installs into
     // `$BUN_INSTALL/install/global` (or `~/.bun` when that env is unset). The prefix is the
     // ancestor of `/install/global/`, and the spawn overlays it so this install is the one that
     // moves. A legacy Bun home-root install must carry Bun's lockfile and keeps its ambient configuration.
+    // `--trust` lets omo-ai's postinstall run (bun blocks it by default) and records the trust for later
+    // installs: that postinstall is what lets the new `omo` start where node is not on PATH (#15865).
     return {
       manager: "bun",
-      command: `bun add -g ${spec}`,
-      argv: ["bun", "add", "-g", spec],
+      command: `bun add -g --trust ${spec}`,
+      argv: ["bun", "add", "-g", "--trust", spec],
       ...(bunInstall === undefined ? {} : { env: { BUN_INSTALL: bunInstall } }),
     }
   }
@@ -95,41 +98,38 @@ export function updateTarget(
 
 export function resolveSenpi(options = {}) {
   const {
-    resolveIndex = () => fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")),
+    resolveManifest = () => fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/runtime-manifest.json")),
     platform = process.platform,
   } = options
-  let indexPath
+  let manifestPath
   try {
-    indexPath = resolveIndex()
+    manifestPath = resolveManifest()
   } catch (error) {
-    throw new Error(`could not resolve @code-yeongyu/senpi; reinstall with: ${updateTarget().command} (${error.message})`)
+    throw new Error(
+      `could not resolve @code-yeongyu/senpi; reinstall with: ${updateTarget().command} (${error.message})`,
+    )
   }
 
-  const distDir = dirname(indexPath)
-  // A senpi that ships `dist/bundle/cli.js` hands the launcher one pre-linked esbuild bundle in
-  // place of the module graph `dist/cli.js` pulls in, so the engine boot skips every one of those
-  // resolutions. It is the engine's artifact, not this launcher's: an installed engine without it
-  // resolves exactly as it always did, and the pin can move in either direction without a
-  // launcher change.
-  const bundlePath = join(distDir, "bundle", "cli.js")
-  const unbundledPath = join(distDir, "cli.js")
-  const cliPath = existsSync(bundlePath) ? bundlePath : unbundledPath
+  // The engine's bundle manifest (`dist/bundle/runtime-manifest.json`, an exported subpath) exists only when the
+  // bundle was installed, and the bundle CLI is the `cli.js` beside it. Both are reached through senpi's exports,
+  // never its per-file tree, which senpi stops shipping. Interrupted upgrades leave partial trees in the wild (npm
+  // reify dies on a Windows-locked native module), so a missing manifest is one actionable line here instead of the
+  // engine's raw ERR_MODULE_NOT_FOUND stack.
+  if (!existsSync(manifestPath)) {
+    const windowsHint =
+      platform === "win32"
+        ? " (close every running omo/senpi process first: Windows locks loaded native modules, so npm fails with EBUSY mid-upgrade and leaves exactly this partial state)"
+        : ""
+    throw new Error(
+      `senpi engine files are incomplete: ${manifestPath} is missing, which usually means an interrupted or failed omo-ai upgrade; reinstall with: ${updateTarget().command}${windowsHint}`,
+    )
+  }
+  const cliPath = join(dirname(manifestPath), "cli.js")
   if (!existsSync(cliPath)) {
     throw new Error(`senpi CLI is missing at ${cliPath}; reinstall with: ${updateTarget().command}`)
   }
-  // The engine imports this module on every boot, and it is the file interrupted upgrades lose in
-  // the wild (npm reify dies on a Windows-locked native module and leaves a partial tree), so
-  // checking it here turns the engine's raw ERR_MODULE_NOT_FOUND stack into one actionable line.
-  const brandPath = join(distDir, "core", "brand.js")
-  if (!existsSync(brandPath)) {
-    const windowsHint = platform === "win32"
-      ? " (close every running omo/senpi process first: Windows locks loaded native modules, so npm fails with EBUSY mid-upgrade and leaves exactly this partial state)"
-      : ""
-    throw new Error(
-      `senpi engine files are incomplete: ${brandPath} is missing, which usually means an interrupted or failed omo-ai upgrade; reinstall with: ${updateTarget().command}${windowsHint}`,
-    )
-  }
-  return { cliPath, packageRoot: dirname(dirname(indexPath)) }
+  // <senpi>/dist/bundle/runtime-manifest.json
+  return { cliPath, packageRoot: dirname(dirname(dirname(manifestPath))) }
 }
 
 export function nearestNodeBin(startPath) {
@@ -137,10 +137,14 @@ export function nearestNodeBin(startPath) {
   // whose .bin is a sibling, not a child - starting the climb inside node_modules would walk to the
   // filesystem root and never find it. For unscoped packages begin at the package's parent; for
   // scoped packages (…/node_modules/@scope/package), begin at the parent of node_modules instead.
-  let current = basename(startPath) === "node_modules" ? dirname(startPath)
-    : basename(dirname(startPath)) === "node_modules" ? dirname(dirname(startPath))
-    : basename(dirname(dirname(startPath))) === "node_modules" ? dirname(dirname(dirname(startPath)))
-    : startPath
+  let current =
+    basename(startPath) === "node_modules"
+      ? dirname(startPath)
+      : basename(dirname(startPath)) === "node_modules"
+        ? dirname(dirname(startPath))
+        : basename(dirname(dirname(startPath))) === "node_modules"
+          ? dirname(dirname(dirname(startPath)))
+          : startPath
   const root = parse(current).root
   while (true) {
     const candidate = join(current, "node_modules", ".bin")
