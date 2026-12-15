@@ -10,7 +10,10 @@ export interface Producer {
   readonly outputs: readonly RegExp[]
   readonly regenerate?: readonly string[]
   readonly unreproducible?: string
+  readonly releaseTrainOnly?: boolean
 }
+
+export type Scope = "pr" | "push"
 
 export interface StaleOutput {
   readonly path: string
@@ -37,9 +40,11 @@ function changedPaths(root: string): string[] {
 export function regenerateGenerated(options: {
   readonly root: string
   readonly producers: readonly Producer[]
+  readonly scope?: Scope
 }): RegenerateResult {
+  const producers = options.producers.filter((producer) => options.scope !== "pr" || producer.releaseTrainOnly !== true)
   const failed: RegenerateResult["failed"][number][] = []
-  for (const producer of options.producers) {
+  for (const producer of producers) {
     if (producer.regenerate === undefined) continue
     const [command, ...args] = producer.regenerate
     if (command === undefined) continue
@@ -49,7 +54,7 @@ export function regenerateGenerated(options: {
   }
   const stale: StaleOutput[] = []
   for (const path of changedPaths(options.root)) {
-    const producer = options.producers.find(({ outputs }) => outputs.some((output) => output.test(path)))
+    const producer = producers.find(({ outputs }) => outputs.some((output) => output.test(path)))
     if (producer?.regenerate === undefined) continue
     stale.push({ path, producer: producer.name, command: producer.regenerate.join(" ") })
   }
@@ -66,7 +71,8 @@ function main(): number {
     }
     return 0
   }
-  const result = regenerateGenerated({ root, producers: GENERATED_PRODUCERS })
+  const scope: Scope = process.argv.includes("--scope=pr") ? "pr" : "push"
+  const result = regenerateGenerated({ root, producers: GENERATED_PRODUCERS, scope })
   for (const failure of result.failed) {
     console.error(`::error::producer failed (exit ${failure.status}): ${failure.command}`)
   }

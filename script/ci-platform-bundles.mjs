@@ -26,6 +26,7 @@ const BUNDLES = [
       "-c",
       "bun run build:senpi-plugin && git add -A packages/omo-senpi/plugin && bun run bundle-inputs",
     ],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/(?:omo-sdk|remote-sdk)\.generated\.(?:js|d\.ts)$/,
@@ -33,6 +34,7 @@ const BUNDLES = [
     sources: [/^script\/build-remote-sdk(?:-bundle)?\.ts$/, anyPackageSource],
     check: "script/build-remote-sdk.test.ts and `build-remote-sdk.ts --check` (test-linux)",
     regenerate: ["bun", "script/build-remote-sdk.ts"],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
@@ -40,6 +42,7 @@ const BUNDLES = [
     sources: [/^script\/build-service-auth\.ts$/, /^script\/service-auth-release-key\.ts$/, anyPackageSource],
     check: "script/build-service-auth.test.ts (test-linux)",
     regenerate: ["bun", "script/build-service-auth.ts"],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/reflection-lock\.generated\.js$/,
@@ -72,6 +75,7 @@ const BUNDLES = [
     sources: [/^script\/build-codex-install\.ts$/, /^packages\/omo-codex\/src\/install\//],
     check: "script/codex-install-bundle-freshness.test.ts (test-linux)",
     regenerate: ["bun", "script/build-codex-install.ts"],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^script\/sdk-parity\/goldens\.json$/,
@@ -117,13 +121,19 @@ const BUNDLES = [
   },
 ]
 
-/** Every producer, for script/regenerate-generated.ts: the paths it writes and how to run it. */
-export const GENERATED_PRODUCERS = BUNDLES.map(({ bundle, producer, regenerate, unreproducible }) => ({
-  name: producer,
-  outputs: [bundle],
-  regenerate,
-  unreproducible,
-}))
+/**
+ * Every producer, for script/regenerate-generated.ts: the paths it writes and how to run it. releaseTrainOnly marks the
+ * #9903 set a feature branch carries from dev; it is checked on dev pushes only until #13192 stops tracking it.
+ */
+export const GENERATED_PRODUCERS = BUNDLES.map(
+  ({ bundle, producer, regenerate, unreproducible, releaseTrainOnly }) => ({
+    name: producer,
+    outputs: [bundle],
+    regenerate,
+    unreproducible,
+    releaseTrainOnly: releaseTrainOnly === true,
+  }),
+)
 
 /**
  * The producer of a tracked path: null when the path is not generated, undefined when it is generated but no

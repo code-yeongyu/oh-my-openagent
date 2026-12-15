@@ -1831,8 +1831,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # A pull request skips the #9903 set a feature branch carries from dev; a dev push checks every artifact.
       - name: Regenerate every generated artifact and fail on any diff
-        run: bun script/regenerate-generated.ts
+        env:
+          SCOPE: ${{ github.event_name == 'pull_request' && 'pr' || 'push' }}
+        run: bun script/regenerate-generated.ts "--scope=${SCOPE}"
 
       - name: Write job summary
         if: always()
