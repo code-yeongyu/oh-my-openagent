@@ -52,6 +52,7 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
   let active = false
   let lastIds = ""
   let pending = Promise.resolve()
+  let refreshQueued = false
 
   function enqueue(operation: () => Promise<void> | void): Promise<void> {
     pending = pending.then(operation, operation)
@@ -122,13 +123,22 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
   }
 
   return {
-    emitIfChanged: () =>
-      enqueue(async () => {
+    // Coalesce bursts of store mutations into the one queued refresh: while a refresh is queued
+    // but has not started, its snapshot will list the current state when it runs, so later calls
+    // only await that same chain tail. The flag clears the moment a refresh starts building its
+    // snapshot, so a mutation arriving mid-snapshot schedules exactly one trailing refresh that
+    // observes it. Session start and shutdown stay unconditional and keep their chain order.
+    emitIfChanged: () => {
+      if (refreshQueued) return pending
+      refreshQueued = true
+      return enqueue(async () => {
+        refreshQueued = false
         if (!active) return
         const channels = await snapshot()
         if (idsOf(channels) === lastIds) return
         publish(channels)
-      }),
+      })
+    },
     emitSessionStart: () => {
       active = true
       return enqueue(async () => publish(await snapshot()))

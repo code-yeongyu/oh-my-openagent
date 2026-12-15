@@ -178,7 +178,6 @@
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "test-env.ts",
         "test-hermetic-home.ts",
