@@ -28,8 +28,9 @@ host, not a Bun-callable clone operation.
   grace period. A live creating owner survives regardless of age.
 - Process identity reuses memory-core's lazily loaded native functions without
   its subprocess fallback. Node returns null and uses PID-only liveness.
-- `sweepStaleIsolations(roots, { backends, probe })` stops the recorded backend
-  before removal. Without a matching backend implementation it reports a skip;
+- `sweepStaleIsolations(roots, { backends, probe, keep })` stops the recorded backend
+  before removal and never touches a clone whose resolved path is in `keep`
+  (the caller's clones still owed to unfinished work). Without a matching backend implementation it reports a skip;
   without a daemon probe it keeps host-session children as unknown.
 - `retainIsolation(handle, reason)` transfers the tree to a retained path and
   invalidates the old handle paths. Manual removal requires stopping its recorded

@@ -33,7 +33,7 @@ export type HostSessionProbe = {
   daemonAlive(hostSession: HostSessionIdentity): Promise<boolean>
   /** True only for a session the daemon listed; a failed listing reads false. */
   sessionLive(hostSession: HostSessionIdentity): Promise<boolean>
-  sessionLiveness(hostSession: HostSessionIdentity): Promise<HostSessionLiveness>
+  sessionLiveness(hostSession: Pick<HostSessionIdentity, "socket" | "session_path">): Promise<HostSessionLiveness>
   /** Refresh one recorded endpoint, or all snapshots when starting a reconcile/TTL pass. */
   refresh(socket?: string): void
 }
