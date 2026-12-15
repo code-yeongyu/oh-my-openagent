@@ -7,7 +7,7 @@
 import { appendFileSync } from "node:fs"
 import { type CiRun, type Commit, mergedPullRequest, selectCulprit } from "./auto-revert-culprit.ts"
 import { realGit, realGitHub, sh } from "./auto-revert-ports.ts"
-import { classifyCiMode } from "./ci-fast-path.mjs"
+import { classifyCiMode, diffReader } from "./ci-fast-path.mjs"
 
 export type Os = "macos" | "windows"
 
@@ -127,7 +127,7 @@ function realPorts(repo: string): CanaryPorts {
       return {
         paths,
         read: (path) => show(merge.sha, path),
-        diff: (path) => sh("git", ["diff", "--no-color", "-U3", parent, merge.sha, "--", path]),
+        diff: diffReader(parent, merge.sha),
       }
     },
   }

@@ -69,6 +69,13 @@ permissions:
   contents: read
   id-token: write
 
+env:
+  # A stalled git transfer fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout (dev push run 49275308210, #16412). npm's fetch timeout stays at its default here: it bounds a whole
+  # request, and an npm publish upload of a platform package must not be cut at 60 s (script/ci-job-timeouts.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+
 jobs:
 
   desktop-engine:
@@ -78,6 +85,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -932,12 +940,16 @@ jobs:
       needs.desktop-engine.result == 'success'
     # Linux legs run on InstaBox CI: a fresh Ubuntu 24.04 machine per job with Docker and the tools of GitHub's
     # ubuntu-24.04 image, deleted after it (https://instabox.sh/docs/use-cases/ci), so a release never waits in the shared
-    # hosted pool. Windows stays hosted: InstaBox has no Windows runner. No build leg holds a signing key (#16569); the
+    # hosted pool. Windows x64 stays hosted: InstaBox has no Windows runner. No build leg holds a signing key (#16569); the
     # darwin legs are build-darwin below, which reuses these steps.
     # The hosted npm publisher needs OIDC for provenance. Build legs must not inherit that permission.
     permissions:
       contents: read
-    runs-on: ${{ startsWith(matrix.platform, 'windows-') && 'windows-latest' || 'instabox-large' }}
+    # windows-arm64 is cross-compiled like the darwin legs (bun --compile --target=bun-windows-arm64; prebuilds come from
+    # npm pack) and has no runner that can exec it, so it builds on InstaBox too: it was the hosted tail of the run
+    # (8.2 min queue in dry run 49262690442, #16412). The x64 Windows legs exec their binary, so they stay hosted.
+    runs-on: ${{ (matrix.platform == 'windows-x64' || matrix.platform == 'windows-x64-baseline') && 'windows-latest' || 'instabox-large' }}
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -1376,8 +1388,13 @@ jobs:
           cd "$PACKAGE_DIR"
           
           if [[ "$PLATFORM" == windows-* ]]; then
-            # Windows: use 7z (pre-installed on windows-latest)
-            7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json
+            # Windows: a zip. 7z is pre-installed on windows-latest and on the Ubuntu 24.04 image InstaBox mirrors; zip is
+            # the fallback on a Linux builder without it (windows-arm64 builds on InstaBox).
+            if command -v 7z >/dev/null; then
+              7z a -tzip ../../binary-${PLATFORM}.zip bin/ package.json
+            else
+              zip -r ../../binary-${PLATFORM}.zip bin/ package.json
+            fi
           else
             # Unix: use tar.gz
             tar -czvf ../../binary-${PLATFORM}.tar.gz bin/ package.json
@@ -1444,6 +1461,7 @@ jobs:
     permissions:
       contents: read
     runs-on: instabox-large
+    timeout-minutes: 90
     # One output per leg (distinct keys, so matrix legs do not overwrite each other): the sha256 of the unsigned
     # release binary that sign-darwin must receive. Empty when the leg built none (the asset already exists).
     outputs:
@@ -1735,6 +1753,7 @@ jobs:
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent' && !inputs.dry_run
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9946.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       # Each matrix leg is an independent OIDC-provenance npm publish with no shared
@@ -1938,6 +1957,7 @@ jobs:
     # the arm64 publishes; a failed arm64 build still fails here (its artifact is missing).
     if: always() && !cancelled() && github.repository == 'code-yeongyu/oh-my-openagent'
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash

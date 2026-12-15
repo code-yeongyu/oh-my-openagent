@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "2e178b1490c1504751197c0f9d38523ec2c64a02ca327e2dbf4b73ee47e6816e",
+  "workflowSha256": "0ef7707badf9e0b57fc5d9b19046db5bdc5113a99fe2c2bb5f8e1b0df1b9a882",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -24,6 +24,7 @@
     "test-windows-2 (a)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -40,6 +41,7 @@
     "test-windows-2 (b)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -155,6 +157,11 @@
       "Verify root shard coverage",
       "Root tests that read docs and web files passed",
       "Changed root tests outside the web-only selection read no docs or web files",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if an InstaBox macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -645,6 +652,10 @@
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
     }
   ],
   "platformAdvisory": {
