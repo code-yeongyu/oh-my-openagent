@@ -17,7 +17,7 @@ import {
 } from "../packages/senpi-desktop-engine/src/release-assets"
 import { PLATFORMS } from "./build-binaries"
 import { DESKTOP_ENGINE_TARGETS } from "./release-desktop-engine-target"
-import { desktopEngineLegs, runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
+import { darwinChainEngineLegs, releaseEngineLegs, runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
 
 // These tests spawn bash or bun children. On 16 windows-latest runs the slowest passed in 2.6 s,
 // while cold runners went past Bun's 5 s default (#9386): the per-test budget absorbs those slow
@@ -43,12 +43,20 @@ describe("release and platform publish workflows", () => {
 
     const buildBinariesPlatforms = PLATFORMS.map((entry) => entry.platform).sort()
 
-    const matrixLists = [...publishPlatformWorkflow.matchAll(/^\s*platform: \[([^\]]+)\]/gm)].map((match) =>
-      match[1]
-        .split(",")
-        .map((value) => value.trim())
-        .sort(),
-    )
+    // The darwin build legs are their own job since #16569 (build-darwin), so build + build-darwin together are one list.
+    const platformJobs = z
+      .object({
+        jobs: z.record(
+          z.string(),
+          z
+            .object({ strategy: z.object({ matrix: z.object({ platform: z.array(z.string()) }).partial() }).partial() })
+            .partial(),
+        ),
+      })
+      .parse(load(publishPlatformWorkflow)).jobs
+    const platformsOf = (...names: string[]) =>
+      names.flatMap((name) => platformJobs[name]?.strategy?.matrix?.platform ?? []).sort()
+    const matrixLists = [platformsOf("build", "build-darwin"), platformsOf("publish")].filter((list) => list.length > 0)
 
     // The release stamp's version-bump loop lives in the stamp procedure publish.yml loads (#15513).
     const publishWorkflow =
@@ -122,15 +130,15 @@ describe("release binary asset lane in the platform publish workflow", () => {
         jobs: z.object({
           "desktop-engine": z.object({ steps: stepsSchema }),
           build: z.object({
-            // operator-darwin replaces keychain-helper and the darwin engine legs when operator artifacts are used.
-            needs: z.tuple([z.literal("desktop-engine"), z.literal("keychain-helper"), z.literal("operator-darwin")]),
+            // The darwin legs are build-darwin (#16569), which shares these steps; build itself needs only the engines.
+            needs: z.tuple([z.literal("desktop-engine")]),
             steps: stepsSchema,
           }),
         }),
       })
       .parse(load(readFileSync(publishPlatformWorkflowPath, "utf8")))
     const engine = workflow.jobs["desktop-engine"]
-    const legs = desktopEngineLegs(readFileSync(publishPlatformWorkflowPath, "utf8"))
+    const legs = releaseEngineLegs(readFileSync(publishPlatformWorkflowPath, "utf8"))
     const build = workflow.jobs.build
     const step = (steps: z.infer<typeof stepsSchema>, name: string) => {
       const index = steps.findIndex((candidate) => candidate.name === name)
@@ -180,13 +188,17 @@ describe("release binary asset lane in the platform publish workflow", () => {
   test("uploads one engine artifact per canonical host without baseline duplicates", () => {
     // Given the dedicated six-host build matrix.
     const workflow = readFileSync(publishPlatformWorkflowPath, "utf8")
-    const engineJob = sliceWorkflowSection(workflow, "  desktop-engine:\n", "  build:\n")
+    const engineJob = sliceWorkflowSection(workflow, "  desktop-engine:\n", "  instabox-start-watch:\n")
+    const signEngine = sliceWorkflowSection(workflow, "  sign-desktop-engine-darwin:\n", "  operator-darwin:\n")
 
     // When its host list is compared to the release asset contract, each asset has one producer.
-    const hosts = desktopEngineLegs(workflow).map((leg) => leg.host)
+    const hosts = releaseEngineLegs(workflow).map((leg) => leg.host)
     expect(hosts).toEqual([...DESKTOP_ENGINE_RELEASE_HOSTS])
     expect(new Set(hosts).size).toBe(6)
     expect(engineJob).toContain("name: desktop-engine-${{ matrix.host }}")
+    // The darwin engines reach the same artifact names only after signing.
+    for (const leg of darwinChainEngineLegs(workflow))
+      expect(signEngine).toContain(`name: desktop-engine-${leg.host}\n`)
   })
 
   test("runs the staged locator proof for changes to the release target fixture", () => {
