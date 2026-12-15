@@ -1,0 +1,44 @@
+import { expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { repoWithChange } from "./fixtures/ci-changed-tree"
+
+const classifier = fileURLToPath(new URL("./ci-fast-path.mjs", import.meta.url))
+const branch = 'export const isAix = process.platform === "aix"\n'
+
+function hostedMode(dir: string, head: string, paths: readonly string[]): unknown {
+  const stdout = execFileSync(
+    "node",
+    [classifier, "--event", "pull_request", "--message", "", "--diff-available", "true", "--merge-parents", "2"],
+    {
+      cwd: dir,
+      input: `${paths.join("\0")}\0`,
+      encoding: "utf8",
+      env: { ...process.env, BASE_SHA: `${head}^`, GITHUB_SHA: head, GITHUB_STEP_SUMMARY: "" },
+    },
+  )
+  return JSON.parse(stdout)
+}
+
+test.each([
+  [":(top)other.ts", "other.ts"],
+  [":(glob)src/**/x.ts", "src/q/x.ts"],
+])("hosted ci-mode reads the literal %s rather than the neutral file %s", (path, decoy) => {
+  const { dir, head } = repoWithChange(path, branch, decoy)
+  expect(hostedMode(dir, head, [path, decoy])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
+})
+
+test("hosted ci-mode sees a platform branch even when Git attributes mark the file binary", () => {
+  const { dir, head } = repoWithChange("module.ts", branch)
+  writeFileSync(join(dir, "module.ts"), branch)
+  writeFileSync(join(dir, ".gitattributes"), "*.ts -diff\n")
+  expect(hostedMode(dir, head, ["module.ts"])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
+})
+
+test("hosted ci-mode probes the checkout when a listed file yields no diff", () => {
+  const { dir, head } = repoWithChange("other.ts")
+  writeFileSync(join(dir, "module.ts"), branch)
+  expect(hostedMode(dir, head, ["module.ts"])).toMatchObject({ macosMatrix: true, windowsMatrix: true })
+})
