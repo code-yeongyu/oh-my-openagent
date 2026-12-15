@@ -287,13 +287,15 @@ export type ReconcileOutcome = {
 export type ClaimRequest = {
   readonly now: number
   readonly delivery_id: string
+  /** A registered drain must still own this endpoint when the store takes the claim. */
+  readonly incarnation?: string
   readonly self: ProcessIdentity
   readonly lane: EffectiveLane
 }
 
 export type ClaimOutcome =
   | { readonly kind: "claimed"; readonly row: DeliveryRow }
-  | { readonly kind: "lost"; readonly state: DeliveryState | null }
+  | { readonly kind: "lost"; readonly state: DeliveryState | null; readonly reason?: "opening" }
 
 export type OutcomeRecord =
   | {

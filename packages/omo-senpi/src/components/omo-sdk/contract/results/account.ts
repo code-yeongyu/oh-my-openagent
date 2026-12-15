@@ -54,7 +54,12 @@ export type { StoreDisabled, StoreEnabled, StoreStatus } from "@oh-my-opencode/a
  */
 export type AccountShown = CoreAccountShown & { readonly deviceServiceSetup?: BackgroundSetup }
 
-export type Revoked = { readonly revoked: true; readonly device: { readonly id: string; readonly name: string } }
+export type Revoked = {
+  readonly revoked: true
+  readonly device: { readonly id: string; readonly name: string }
+  /** A custody record could not be written (security design 8.2), as on account.signOut and account.forget. */
+  readonly audit_unavailable?: true
+}
 
 /**
  * `devices.enroll`: the new device as the account lists it, whether it was already enrolled, and each step's receipt.
