@@ -58,6 +58,7 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
     const findings = await deviceServiceDoctorFindings({
       read: () => ({
         stateDir: "/state",
+        task: "RelayDaemon",
         taskState: "disabled",
         enableCommand: 'schtasks /Change /TN "\\OmO\\RelayDaemon" /ENABLE',
         pendingUpdate: {
@@ -77,7 +78,13 @@ describe("device-service doctor findings (omo#16122, omo#16139)", () => {
 
   test("emits no findings when the task is enabled and nothing newer is staged", async () => {
     const findings = await deviceServiceDoctorFindings({
-      read: () => ({ stateDir: "/state", taskState: "enabled", enableCommand: "x", pendingUpdate: undefined }),
+      read: () => ({
+        stateDir: "/state",
+        task: "RelayDaemon",
+        taskState: "enabled",
+        enableCommand: "x",
+        pendingUpdate: undefined,
+      }),
     })
     expect(findings).toEqual([])
   })

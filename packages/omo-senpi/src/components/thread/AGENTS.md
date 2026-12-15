@@ -6,6 +6,8 @@ Assembly status: assembled and live. `tools.ts` (`registerThreadTools`) builds t
 
 ## Anatomy
 
+When `service_degraded` carries `detail.code: "streams_not_ready"`, `remoteReady` lets calls proceed with `heldHere` (#15128). Devices that reply still resolve. For missing replies, `address/refusals.ts` reports `local_relay_not_ready` on this device, and `remote/device-rows.ts` provides the corresponding `thread_list` recovery action. Other degraded states still block remote calls.
+
 | Path | Purpose |
 |------|---------|
 | `contracts/` | TypeBox param schemas for the thirteen tools (`params.ts`, fields in `fields.ts`), shared byte limits (`THREAD_MESSAGE_MAX_BYTES` 32 KiB, read default 128 KiB / cap 1 MiB), the discriminated result unions, and `parseThreadParams` (invalid input returns `invalid_arguments` as data, never throws; a top-level field the tool does not take is refused first, `details` `{ field, suggestion?, accepted }`; a tool that passes `refusal` (every `thread_*` tool) also gets `details.corrected_call` and a `next_action` naming the corrected call as it is written in an eval cell (#15073), while the thread SDK facade keeps the refusals it shipped (design 4.1), with the field most likely meant: `thread_create` `message` -> `prompt`, `thread_send` `prompt`/`text` -> `message`, `thread_id`/`session_id`/`target` -> `thread`, ...; a key set to undefined passes nothing and is not refused). Every receipted tool declares `idempotency_key`, which its wrapper honors. `thread_create` answers `prompt: null` when it was given no prompt. |
