@@ -1805,6 +1805,46 @@ jobs:
           JOB_SUMMARY_NEXT: Rebuild the stale artifact the first failing check names and commit it; `senpi-compatibility (ubuntu-latest)` reports this job's result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # Every committed generated artifact and golden, regenerated from its producer (script/ci-platform-bundles.mjs)
+  # and compared with what is committed: a stale one fails here by name with the command that fixes it.
+  generated-artifacts:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.run_heavy == 'true'
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Regenerate every generated artifact and fail on any diff
+        run: bun script/regenerate-generated.ts
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Generated artifacts (ubuntu-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs every producer in script/ci-platform-bundles.mjs and compares the result with the committed files.
+          JOB_SUMMARY_NEXT: Run the command each ::error names (or `bun script/regenerate-generated.ts`) and commit the result.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   senpi-eq:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_tests == 'true'
