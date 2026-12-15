@@ -61,7 +61,6 @@ for (const signal of ["SIGHUP", "SIGTERM", "SIGINT"])
       expect(lines[0]).toStartWith("BEFORE listeners=0,0,0 ")
       expect(lines[1]).toBe("OPEN listeners=1,1,1")
     },
-    40_000,
   )
 
 test.skipIf(process.platform === "win32")(
@@ -72,7 +71,6 @@ test.skipIf(process.platform === "win32")(
     expect(outcome.exit_code).toBe(0)
     expect(lines).toContain("AFTER_SIGNAL listeners=0,1,0")
   },
-  40_000,
 )
 
 test.skipIf(process.platform === "win32")(
@@ -85,5 +83,4 @@ test.skipIf(process.platform === "win32")(
     expect(lines).toContain("AFTER_CLOSE confirmed=false listeners=0,0,0")
     expect(lines.at(-1)).toBe(`EXIT descriptors=${before}`)
   },
-  40_000,
 )
