@@ -278,11 +278,6 @@ async function main() {
               edits: [{ oldText: "seed before fallback", newText: "seed before fallback\nfallback reflection merged" }],
             },
           },
-          {
-            type: "tool_call",
-            name: "bash",
-            arguments: { command: "git add system/facts.md && git commit -m 'qa: fallback reflection'" },
-          },
           { type: "text", text: "reflection complete" },
         ],
       },
