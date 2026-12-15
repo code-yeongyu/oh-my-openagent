@@ -145,7 +145,13 @@ export function createExtensionFacade(deps: FacadeDeps): ExtensionFacade {
     // No store yet means no declarations: answered without opening (and so creating) the store.
     sessionCallableOps: async () =>
       existsSync(gatewayDatabasePath(deps.agentDir)) ? await call("session_callable_ops") : [],
-    extensionSessionAwait: async <T>(name: string, op: string, args: unknown, caller: SessionCaller) => {
+    extensionSessionAwait: async <T>(
+      name: string,
+      op: string,
+      args: unknown,
+      caller: SessionCaller,
+      options: { readonly signal?: AbortSignal } = {},
+    ) => {
       const reply = await sessionRequest(name, op, "op", args, caller)
       const { result } = reply
       if (result.kind !== "ok" || reply.await === undefined) return result as StoreExtensionResult<T>
@@ -168,6 +174,7 @@ export function createExtensionFacade(deps: FacadeDeps): ExtensionFacade {
         timeoutMs: reply.await.timeout_ms,
         status: phase("status"),
         expire: phase("expire"),
+        ...(options.signal === undefined ? {} : { abort: options.signal }),
         ...(deps.onAwaitArmed === undefined ? {} : { onArmed: () => deps.onAwaitArmed?.(id) }),
       })) as StoreExtensionResult<T>
     },

@@ -12,6 +12,7 @@
 import { join } from "node:path"
 
 import { memoryGitEnvironment } from "../../git/exec-environment"
+import { spawnGitSync } from "../../git/git-sync-spawn"
 import { AUTO_AGENT_VALUE } from "../../identity/resolve"
 import type { BindingKey, Remote } from "./binding"
 import { ACCOUNT_DEFAULT_BINDING, namedBinding, parseBinding, repoBinding, spaceIdForBinding } from "./binding"
@@ -95,11 +96,10 @@ export class GitSpaceConfig implements SpaceConfigStore {
  * repository and git cannot fall through to a checkout above the memory root.
  */
 export function repoHasCommit(repoDir: string): boolean {
-  const r = Bun.spawnSync(
-    ["git", "--git-dir", join(repoDir, ".git"), "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-    { env: memoryGitEnvironment(process.env) },
-  )
-  return r.exitCode === 0
+  const r = spawnGitSync(["--git-dir", join(repoDir, ".git"), "rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
+    env: memoryGitEnvironment(process.env),
+  })
+  return r.status === 0
 }
 
 export function listRemotes(repoDir: string): Remote[] {
@@ -122,7 +122,7 @@ export function resolveSpaceInRepo(repoDir: string, opts: { readonly profile?: s
 function runGit(dir: string, args: readonly string[]): string | null {
   // Never the inherited environment as is: a GIT_DIR / GIT_WORK_TREE the host exported would read and
   // write another repository's config and list its remotes instead of `dir`'s (#12354).
-  const r = Bun.spawnSync(["git", "-C", dir, ...args], { env: memoryGitEnvironment(process.env) })
-  if (r.exitCode !== 0) return null
-  return r.stdout.toString()
+  const r = spawnGitSync(["-C", dir, ...args], { env: memoryGitEnvironment(process.env) })
+  if (r.status !== 0) return null
+  return r.stdout
 }

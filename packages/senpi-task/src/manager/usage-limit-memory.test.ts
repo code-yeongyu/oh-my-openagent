@@ -32,20 +32,17 @@ describe("createUsageLimitMemory (#11383)", () => {
     expect(memory.accountSpent("anthropic")).toBe(false)
   })
 
-  test.each(["500: upstream overloaded", "socket hang up", "request timed out"])(
-    "a failed probe has exactly thirty minutes of routing memory: %s",
-    (message) => {
-      expect(LIMIT_PROBE_FAILURE_MEMORY_MS).toBe(30 * 60_000)
-      const time = clock()
-      const memory = createUsageLimitMemory(time.now)
-      memory.beginProbe("failed", "anthropic", WEEKLY("2026-10-29T04:27:07Z"))
-      memory.settle("failed", "anthropic", "opus", message)
-      time.at(T0 + 30 * 60_000 - 1)
-      expect(memory.accountSpent("anthropic")).toBe(true)
-      time.at(T0 + 30 * 60_000)
-      expect(memory.accountSpent("anthropic")).toBe(false)
-    },
-  )
+  test("a silent probe timeout has exactly thirty minutes of routing memory", () => {
+    expect(LIMIT_PROBE_FAILURE_MEMORY_MS).toBe(30 * 60_000)
+    const time = clock()
+    const memory = createUsageLimitMemory(time.now)
+    memory.beginProbe("silent", "anthropic", WEEKLY("2026-10-29T04:27:07Z"))
+    memory.settle("silent", "anthropic", "opus", "opus gave no answer within 60 s", true)
+    time.at(T0 + 30 * 60_000 - 1)
+    expect(memory.accountSpent("anthropic")).toBe(true)
+    time.at(T0 + 30 * 60_000)
+    expect(memory.accountSpent("anthropic")).toBe(false)
+  })
 
   test("a synthetic timeout does not inherit the original limit reset embedded in its message", () => {
     const time = clock()
@@ -89,8 +86,9 @@ describe("createUsageLimitMemory (#11383)", () => {
   test.each([
     ["an ordinary provider error", "500: upstream overloaded"],
     ["a dropped connection", "socket hang up"],
+    ["a request timeout the provider reported", "request timed out"],
   ])(
-    "#given a probe rung that fails with %s #when it settles #then the provider's account counts as spent",
+    "#given a probe rung that fails with %s #when it settles #then no provider or family is remembered as spent (#12454)",
     (_label, failure) => {
       // given
       const memory = createUsageLimitMemory(clock().now)
@@ -100,7 +98,9 @@ describe("createUsageLimitMemory (#11383)", () => {
       memory.settle("t1", "anthropic", "claude-opus-5-5", failure)
 
       // then
-      expect(memory.accountSpent("anthropic")).toBe(true)
+      expect(memory.accountSpent("anthropic")).toBe(false)
+      expect(memory.familySpent("anthropic", "claude-opus-5-5")).toBe(false)
+      expect(memory.probeOf("t1")).toBeUndefined()
     },
   )
 

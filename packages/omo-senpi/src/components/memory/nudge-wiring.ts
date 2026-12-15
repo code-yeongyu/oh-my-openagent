@@ -131,6 +131,15 @@ export function createMemoryNudgeWiring(options: MemoryNudgeWiringOptions): Memo
         })
       })
 
+      pi.on("session_shutdown", (_payload, eventCtx) => {
+        const sessionId = readSessionId(eventCtx)
+        if (sessionId === undefined) return
+        sessions.delete(sessionId)
+        sessionStarts.delete(sessionId)
+        scans.delete(sessionId)
+        for (const [inputId, owner] of pendingInputs) if (owner === sessionId) pendingInputs.delete(inputId)
+      })
+
       pi.on("input", (payload, eventCtx) => {
         if (!isRecord(payload) || payload.type !== "input" || payload.source === "extension") return
         if (typeof payload.inputId !== "string" || payload.inputId.length === 0) return

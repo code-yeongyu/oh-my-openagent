@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { finding } from "./bin/lib/diagnostics-findings.js"
 import type { DiagnosticFinding } from "./bin/lib/diagnostics-contract"
-import { cachedExecutablePath } from "../omo-senpi/src/components/claude-code/acquire"
+import { cachedExecutablePath } from "../omo-senpi/src/components/claude-code/executable-path"
 import { findOnPath } from "../omo-senpi/src/components/claude-code/find-on-path"
 import { readClaudeCodePin } from "../omo-senpi/src/components/claude-code/index"
 

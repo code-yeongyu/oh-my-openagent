@@ -1,3 +1,4 @@
+import { checkThreadFold } from "./thread-fold/check"
 import { stopAtWrongHead } from "./head-check"
 import { execFileSync } from "node:child_process"
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -18,6 +19,7 @@ import { repoGitReader } from "../remote-import-guard-git-trees"
 import { ACCOUNT_CORE_MOVES, moveListProblems, moveTrees, offenderBaseGrowth } from "../remote-import-guard-moves"
 import { ADAPTER_OFFENDERS } from "../remote-import-guard-rules"
 import { conformanceProblems } from "./conformance"
+import { EDITION_GAPS, EDITION_GAPS_PATH, type EditionGap, editionGapAdditionProblems } from "./edition-gaps"
 import { loadScenarioRuns, PORT_CONTEXT, runEffectScenarios } from "./conformance-run"
 import { SCENARIOS } from "./scenarios"
 import { loadBaseScenarioTable } from "./declared-change"
@@ -145,9 +147,12 @@ try {
   const goldens = JSON.parse(readFileSync(join(REPO_ROOT, GOLDENS_PATH), "utf8")) as Record<string, Outcome>
   const baseGoldensText = baseInputs.goldensText
   const baseRowsText = baseInputs.presentationText
+  const head = { rows, tools: headSide.tools, outcomes: headSide.outcomes, unresolved: unresolved.entries }
+  const threadProjection = await checkThreadFold(REPO_ROOT, baseTree, base, head)
   const report = gateReport({
     base,
-    head: { rows, tools: headSide.tools, outcomes: headSide.outcomes, unresolved: unresolved.entries },
+    head,
+    ...(threadProjection ? { threadProjection } : {}),
     scenarios: SCENARIOS,
     closures,
     changedFiles,
@@ -178,6 +183,14 @@ try {
     ),
     // Required here, never skipped: this job has full history, so an absent move commit fails instead of passing silently.
     ...moveListProblems(ACCOUNT_CORE_MOVES, gitReader),
+    ...editionGapAdditionProblems(
+      EDITION_GAPS,
+      ((text) => (text === undefined ? [] : (JSON.parse(text) as { entries: EditionGap[] }).entries))(
+        show(mergeBase, EDITION_GAPS_PATH),
+      ),
+      new Set((base.unresolved ?? []).map((entry) => entry.id)),
+      new Set(unresolved.entries.map((entry) => entry.id)),
+    ),
   ]
   const baselineFailures = baselineProblems({
     rows,

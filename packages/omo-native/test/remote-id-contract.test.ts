@@ -63,6 +63,10 @@ async function owner(duplicate: false | "other" | "self" = false) {
             data: {
               models: [MODEL],
               ...MODEL,
+              // get_state's fields (#14939): the switch to MODEL is in effect.
+              model: MODEL,
+              thinkingLevel: "off",
+              pendingModelSwitch: null,
               isStreaming: false,
               disposition: "started",
               turnId: "turn-42",
@@ -130,7 +134,7 @@ describe("#13010 remote CLI session identity", () => {
   // session whose durable id differs from its attach key.
   test("open --model succeeds when its durable ID differs from its attach key", async () => {
     const fake = await owner()
-    const result = await run(["open", PEER, "--model", "test/model", "--json"], fake.stateDir)
+    const result = await run(["open", PEER, "--project", "/work/b", "--model", "test/model", "--json"], fake.stateDir)
     expect({ code: result.code, json: JSON.parse(result.out.join("")) }).toMatchObject({
       code: REMOTE_EXIT.ok,
       // --json prints the client's OpenResult: the thread as <device>/<listing key> and the model it opened on.

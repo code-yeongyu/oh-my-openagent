@@ -1,7 +1,118 @@
 {
   "domain": "deviceService",
-  "inert": {},
+  "inert": {
+    "deviceService.topics.subscribe.afterSeq": "afterSeq only filters which inbox lines are handed on; the inbox is read from the file, not through a request the fakes observe"
+  },
   "scenarios": [
+    {
+      "id": "deviceService.endpoints/cancelled",
+      "row": "deviceService.endpoints",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {},
+      "abort": { "after_ms": 0 },
+      "expect": [{ "port": "deviceService", "op": "endpoints.list", "count": 0 }]
+    },
+    {
+      "id": "deviceService.endpoints/timeout",
+      "row": "deviceService.endpoints",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": {},
+      "wait": { "deadline_ms": 1 },
+      "given": [{ "port": "deviceService", "state": { "advance_on_request_ms": 2 } }],
+      "expect": [{ "port": "deviceService", "op": "endpoints.list" }]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/cancelled",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": { "agentDir": "/fixture/profile" },
+      "abort": { "after_ms": 0 },
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list", "count": 0 },
+        { "port": "deviceService", "op": "endpoints.unregister", "count": 0 }
+      ]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/timeout",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": { "agentDir": "/fixture/profile" },
+      "wait": { "deadline_ms": 1 },
+      "given": [{ "port": "deviceService", "state": { "advance_on_request_ms": 2 } }],
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list" },
+        { "port": "deviceService", "op": "endpoints.unregister", "count": 0 }
+      ]
+    },
+    {
+      "id": "deviceService.endpoints/registered-directories",
+      "row": "deviceService.endpoints",
+      "kind": "effect",
+      "input": {},
+      "given": [{ "port": "deviceService", "state": { "endpoints": ["/fixture/profile"] } }],
+      "expect": [{ "port": "deviceService", "op": "endpoints.list" }]
+    },
+    {
+      "id": "deviceService.endpoints/service-absent",
+      "row": "deviceService.endpoints",
+      "kind": "refusal",
+      "refusal": "device_service_unavailable",
+      "input": {},
+      "given": [{ "port": "deviceService", "state": { "service": "absent" } }],
+      "expect": [{ "port": "deviceService", "op": "endpoints.list", "count": 0 }]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/listed-directory",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "effect",
+      "input": { "agentDir": "/fixture/profile/" },
+      "given": [{ "port": "deviceService", "state": { "endpoints": ["/fixture/profile"] } }],
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list" },
+        { "port": "deviceService", "op": "endpoints.unregister", "args": { "agentDir": "/fixture/profile" } }
+      ]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/own-directory",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": { "agentDir": "/fixture/own" },
+      "root": { "agentDir": "/fixture/own" },
+      "given": [{ "port": "deviceService", "state": { "endpoints": ["/fixture/own"] } }],
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list" },
+        { "port": "deviceService", "op": "endpoints.unregister", "count": 0 }
+      ]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/forced-own-directory",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "effect",
+      "input": { "agentDir": "/fixture/own", "force": true },
+      "root": { "agentDir": "/fixture/own" },
+      "given": [{ "port": "deviceService", "state": { "endpoints": ["/fixture/own"] } }],
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list" },
+        { "port": "deviceService", "op": "endpoints.unregister", "args": { "agentDir": "/fixture/own" } }
+      ]
+    },
+    {
+      "id": "deviceService.unregisterEndpoint/unlisted-directory",
+      "row": "deviceService.unregisterEndpoint",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": { "agentDir": "/fixture/missing" },
+      "given": [{ "port": "deviceService", "state": { "endpoints": ["/fixture/profile"] } }],
+      "expect": [
+        { "port": "deviceService", "op": "endpoints.list" },
+        { "port": "deviceService", "op": "endpoints.unregister", "count": 0 }
+      ]
+    },
     {
       "id": "deviceService.status/reads-service-state",
       "row": "deviceService.status",
@@ -541,6 +652,46 @@
           "count": 0
         }
       ]
+    },
+    {
+      "id": "deviceService.topics.send/appends-to-device-inbox",
+      "row": "deviceService.topics.send",
+      "kind": "effect",
+      "input": {
+        "device": "dev-peer-1",
+        "topic": "chat",
+        "body": {
+          "text": "hi"
+        }
+      },
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.send"
+        }
+      ]
+    },
+    {
+      "id": "deviceService.topics.subscribe/proves-service-then-registers",
+      "row": "deviceService.topics.subscribe",
+      "kind": "effect",
+      "input": {
+        "topic": "chat"
+      },
+      "expect": [
+        {
+          "port": "deviceService",
+          "op": "service.topics.subscribe"
+        },
+        {
+          "port": "deviceService",
+          "op": "service.topics.send",
+          "count": 0
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      }
     }
   ]
 }

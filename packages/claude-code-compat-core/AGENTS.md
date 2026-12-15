@@ -10,7 +10,7 @@ Harness-neutral Core that discovers and translates Claude Code plugins, commands
 
 Npm package: `@oh-my-opencode/claude-code-compat-core`. Barrel-exported from `src/index.ts`. Consumed by `omo-opencode` via thin shim re-exports under [`packages/omo-opencode/src/features/claude-code-*/`](../omo-opencode/src/features/).
 
-Type-check with `bun run typecheck` (tsgo). Tests are co-located as `*.test.ts` inside each feature dir.
+Type-check with `bun run typecheck` (`bun check`). Tests are co-located as `*.test.ts` inside each feature dir.
 
 ## LOADERS
 

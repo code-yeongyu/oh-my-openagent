@@ -98,17 +98,21 @@ export const resolveProject = async (
 export const collect = async (
   limit: number,
   page: (first: number, after: string | null) => Promise<unknown>,
-  keep: (node: unknown) => boolean = () => true,
-): Promise<unknown[]> => {
+  keep?: (node: unknown) => boolean,
+) => {
+  const want = keep === undefined ? limit : limit + 1;
   const out: unknown[] = [];
   let after: string | null = null;
-  while (out.length < limit) {
-    const conn = await page(Math.min(100, limit - out.length), after);
-    out.push(...nodes(conn).filter(keep));
+  let hasNextPage = false;
+  while (out.length < want) {
+    const conn = await page(Math.min(100, want - out.length), after);
+    const rows = nodes(conn);
+    out.push(...(keep === undefined ? rows : rows.filter(keep)));
     after = optStr(conn, "pageInfo", "endCursor");
-    if (!bool(conn, "pageInfo", "hasNextPage") || after === null) break;
+    hasNextPage = bool(conn, "pageInfo", "hasNextPage");
+    if (!hasNextPage || after === null) break;
   }
-  return out.slice(0, limit);
+  return { raw: out.slice(0, limit), truncated: out.length > limit || (keep === undefined && hasNextPage) };
 };
 
 export const mutate = async (

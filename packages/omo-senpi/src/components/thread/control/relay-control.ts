@@ -6,15 +6,24 @@ import { relayAddressEntry } from "../remote/address-book"
 import type { JsonObject, RemoteSessionRow, RemoteThreadSurface } from "../remote/ports"
 import { outcomeFailure } from "../remote/outcome"
 import { readContextTail } from "../remote/transcript-tail"
-import { selectEntryPage } from "../paged-reader"
+import { entryReadWindow, selectEntryPage } from "../paged-reader"
 import { replyData } from "../remote/remote-ops"
 import type { ModelChoice } from "../tools/model-match"
 import { REMOTE_GRACEFUL_MAX_WAIT_MS } from "../contracts/fields"
 import { closeLadder, SESSION_GONE, type RecordAnswer } from "./close-ladder"
 import { interruptOver } from "./interrupt"
-import { ControlRefusal, refuse, sessionModelState, SESSION_ONLY_THINKING_SCOPE, type SessionControl } from "./port"
+import { refusal } from "../refusal-texts"
+import {
+  ControlRefusal,
+  refuse,
+  refuseWith,
+  sessionModelState,
+  SESSION_ONLY_THINKING_SCOPE,
+  type SessionControl,
+} from "./port"
 import { waitForTurnEnd } from "./wait-settled"
 import { displayedThread } from "./relay-session-host"
+import type { ThreadToolSurfaceOptions } from "../tools/ports"
 import { threadRow } from "../tools/thread-row"
 
 const isObject = (value: unknown): value is JsonObject =>
@@ -42,6 +51,7 @@ const THINKING_LEVEL_UNSUPPORTED =
 export function createRelayControl(
   remote: RemoteThreadSurface,
   row: RemoteSessionRow,
+  waitTimers?: ThreadToolSurfaceOptions["waitTimers"],
 ): SessionControl & Required<Pick<SessionControl, "waitSettled" | "readEntryPage">> {
   const { device, session_id: sessionId } = row
   const commandOutcome = async (rpc: JsonObject, options?: { readonly fresh?: boolean }) => {
@@ -117,9 +127,16 @@ export function createRelayControl(
       return { models: modelsOf(replyData(outcome.response)["models"]), held: outcome.local === true }
     },
     getModelState: async () => sessionModelState(await command({ type: "get_state" }, { fresh: true })),
-    setModel: async (provider, id) => {
+    setModel: async (provider, id, options) => {
       // `scope: "session"` switches only this session; without it the engine persists the device's default model.
-      const reply = await command({ type: "set_model", provider, modelId: id, scope: "session" })
+      const effectId = options?.effectId
+      const reply = await command({
+        type: "set_model",
+        provider,
+        modelId: id,
+        scope: "session",
+        ...(effectId === undefined ? {} : { effectId }),
+      })
       const confirmedProvider = reply["provider"]
       const confirmedId = reply["id"]
       return {
@@ -139,12 +156,7 @@ export function createRelayControl(
         scope: SESSION_ONLY_THINKING_SCOPE,
       })
       if (outcome.kind === "refused" && THINKING_LEVEL_UNSUPPORTED.test(outcome.reason))
-        throw refuse(
-          "thinking_level_unsupported",
-          `Thinking level ${level} is not supported by the active model.`,
-          "Choose a level from the supported list and retry.",
-          { device, level },
-        )
+        throw refuseWith(refusal("control.thinking_level_unsupported_on_device", { level }, { device, level }))
       if (outcome.kind !== "ok") throw new ControlRefusal(outcomeFailure(outcome, device).error)
     },
     getMessages: async () => {
@@ -154,7 +166,7 @@ export function createRelayControl(
     readEntryPage: async (read) => {
       const project = await remote.loadProjector?.().catch(() => undefined)
       if (project === undefined) return { kind: "unsupported" }
-      const tail = await readContextTail(remote.sessions, device, sessionId, project)
+      const tail = await readContextTail(remote.sessions, device, sessionId, project, entryReadWindow(read))
       if (tail.kind === "unsupported") return tail
       if (tail.kind === "failed") return outcomeFailure(tail.outcome, device)
       return selectEntryPage(tail.tail, read)
@@ -166,6 +178,7 @@ export function createRelayControl(
         // omo#14130 review round 2 (M2): inside a tool call the wait leaves the transcript read after it its share.
         waitWithinCallBudget(timeoutMs),
         signal,
+        waitTimers,
       ),
     running: async () => row.state === "running" || (await command({ type: "get_state" }))["isStreaming"] === true,
     setArchived: async (archived) => {

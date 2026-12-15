@@ -36,7 +36,7 @@ export type RetentionSweep = {
  */
 export function deleteExpiredReceipt(
   ctx: StoreContext,
-  key: { readonly principal: string; readonly operation: string; readonly idempotency_key: string },
+  key: { readonly principal: string; readonly operation: string; readonly idempotency_key: string | Uint8Array },
   now: number,
 ): number {
   return write(

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
-import type { Retirement } from "./retired-failure"
+import { engineRetirementOf, type Retirement } from "./retired-failure"
 
 /**
  * A retired thread (2026-11-27): thread_close retires the thread it names, live or not, and a seat takeover closes the old
@@ -68,12 +68,36 @@ export function recordReopen(sessionsDirectory: string, durableId: string, at: n
 }
 
 /**
+ * The engine's own retirement of the session (omo#15268): a retirement another device asked this device's engine for
+ * (`retire_session`) lives only in the engine's store, `<agentDir>/retired-sessions/<durable id>.json` (senpi
+ * docs/rpc.md, "Session retirement"), beside `<agentDir>/sessions`.
+ */
+function engineRetirement(sessionsDirectory: string, durableId: string): Retirement | undefined {
+  let text: string
+  try {
+    text = readFileSync(
+      join(dirname(sessionsDirectory), "retired-sessions", `${encodeURIComponent(durableId)}.json`),
+      "utf8",
+    )
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+    throw error
+  }
+  try {
+    return engineRetirementOf(JSON.parse(text))
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Whether the thread is retired now: the newest of its mark and its transcript's close on request, unless an explicit
  * reopen came after it. `closedAt` is the holder's transcript record, absent anywhere else.
  */
 export function retirementOf(sessionsDirectory: string, durableId: string, closedAt?: number): Retirement | undefined {
   const mark = readRetiredMark(sessionsDirectory, durableId)
-  const retiredAt = Math.max(mark?.retired_at ?? -Infinity, closedAt ?? -Infinity)
+  const engine = engineRetirement(sessionsDirectory, durableId)
+  const retiredAt = Math.max(mark?.retired_at ?? -Infinity, closedAt ?? -Infinity, engine?.retired_at ?? -Infinity)
   if (retiredAt === -Infinity || retiredAt <= (mark?.reopened_at ?? -Infinity)) return undefined
   return {
     retired_at: retiredAt,

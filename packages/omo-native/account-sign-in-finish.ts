@@ -1,3 +1,4 @@
+import type { CustodyLog } from "../account-core/src/calls/custody-log"
 import type { PendingInviteKeys } from "../account-core/src/device-invite-redeem"
 import type { CredentialStore } from "../account-core/src/keystore"
 import type { DeviceServiceHandoff, Session } from "../account-core/src/session"
@@ -19,6 +20,8 @@ export interface SignInVerbDependencies {
   /** Where the invite route's keys wait between its two steps; the account home's owner-only file when absent. */
   readonly pendingInviteKeys?: PendingInviteKeys
   readonly home?: string
+  /** The custody log this run writes (security design 8.2), unless the program that started it records the call. */
+  readonly custody?: CustodyLog
 }
 
 /**

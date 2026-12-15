@@ -35,6 +35,8 @@ export type OwnerState = {
   attachHeldOnAdopt?: boolean
   /** Every device.adopt exactly as it arrived, before validation (the account field included when sent). */
   readonly adoptRequests: Record<string, unknown>[]
+  /** Every raw status.get as sent, so a test sees which optional fields went over the wire (omo#15863). */
+  readonly statusRequests: Record<string, unknown>[]
   readonly attaches: Map<string, WorldSession>
   readonly bindings: Map<string, { readonly target: string; readonly sha256: string }>
   readonly commands: CommandRpc[]

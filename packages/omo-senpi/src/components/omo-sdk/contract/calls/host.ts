@@ -10,6 +10,8 @@ export const HOST_CALLS = {
   "config.explain": instantCall<result.ConfigExplanation>()(input.ConfigExplain),
   "config.check": instantCall<result.PolicyCheck>()(input.ConfigCheck),
   "config.modelSwaps": instantCall<result.ModelSwaps>()(input.ConfigModelSwaps),
+  "config.edit": instantCall<result.EditResult>()(input.ConfigEditInput),
+  "config.revert": instantCall<result.RevertResult>()(input.ConfigRevert),
   "config.migrate": valueCall<ocResult.ConfigMigrated>()(input.ConfigMigrate),
   "config.modelCapabilities.refresh": valueCall<ocResult.ModelCapabilitiesRefreshed>()(
     input.ConfigModelCapabilitiesRefresh,

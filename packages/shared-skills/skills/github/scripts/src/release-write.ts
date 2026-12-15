@@ -10,7 +10,7 @@ import {
   tagField,
   uploadAll,
 } from "./release-assets.ts";
-import { findRelease, releaseDownloadOp } from "./release-download.ts";
+import { findRelease, releaseAssets, releaseDownloadOp } from "./release-download.ts";
 
 const settings = {
   title: s.optional(s.string()),
@@ -69,7 +69,7 @@ const checkTag = async (gh: GitHub, full: string, tag: string) => {
 export const releaseWriteOps = (gh: GitHub) => ({
   create: op({
     description:
-      "Create a release (or draft) for a tag, optionally with generated notes, then upload files as assets. Returns the tag, id, url and uploaded asset names. Replaces `gh release create`.",
+      "Create a release (or draft) for a tag, optionally with generated notes, and upload files as assets. With files it is created as a draft, the files uploaded, and only then published, so a failed upload never leaves a published release without its assets (the error names the draft's id and what uploaded). Returns the tag, id, url and uploaded asset names. Replaces `gh release create`.",
     input: s.object({
       repo: repoField,
       tag: tagField,
@@ -113,7 +113,7 @@ export const releaseWriteOps = (gh: GitHub) => ({
           target_commitish: input.target,
           name: title,
           body: notes,
-          draft: input.draft,
+          draft: files.length > 0 ? true : input.draft,
           prerelease: input.prerelease,
           make_latest: latestFlag(input.latest),
           discussion_category_name: input.discussionCategory,
@@ -121,7 +121,28 @@ export const releaseWriteOps = (gh: GitHub) => ({
             input.notesStartTag === undefined ? input.generateNotes : undefined,
         }),
       });
-      return { ...summary(r.full, x), assets: await uploadAll(gh, x, files) };
+      if (files.length === 0) return { ...summary(r.full, x), assets: [] };
+      const id = num(x, "id");
+      let assets: Awaited<ReturnType<typeof uploadAll>>;
+      try {
+        assets = await uploadAll(gh, x, files);
+      } catch (error) {
+        const done = releaseAssets(
+          await gh.rest("GET", `repos/${r.full}/releases/${id}`).catch(() => ({})),
+        ).map((a) => a.name);
+        throw new SurfaceError(
+          error instanceof SurfaceError ? error.kind : "error",
+          `release ${input.tag} (id ${id}) stays a draft: an asset upload failed (${error instanceof Error ? error.message : String(error)}); uploaded so far: ${done.join(", ") || "none"}`,
+          "fix the cause, upload the rest with release.upload, then publish with release.edit({ draft: false })",
+        );
+      }
+      const published =
+        input.draft === true
+          ? x
+          : await gh.rest("PATCH", `repos/${r.full}/releases/${id}`, {
+              body: defined({ draft: false, make_latest: latestFlag(input.latest) }),
+            });
+      return { ...summary(r.full, published), assets };
     },
   }),
   edit: op({

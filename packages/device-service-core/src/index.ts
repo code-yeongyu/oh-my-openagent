@@ -23,14 +23,19 @@ export {
   type ColdWakeStatus,
   ColdWakeUnitError,
   installColdWake,
-  installedSessionHostRuntimeVersion,
+  installedSessionHostRuntimeVersions,
+  LEGACY_PRIMARY_HOST_LABEL,
+  type LegacyAgentOutcome,
   readColdWake,
+  retireLegacyPrimaryHost,
   refreshColdWake,
+  SERVICE_API_URL_ENV,
   type UnitState,
   SessionHostLaunch,
   uninstallColdWake,
 } from "./cold-wake/index.ts"
 export { installDeviceService, runCommand } from "./install.ts"
+export { type DeviceServiceUnitNames, deviceServiceInstanceId, deviceServiceUnitNames } from "./instance-names.ts"
 export { DEVICE_SERVICE_VERSION } from "./pin.ts"
 export { type AgentDirRegistrant, type RegistrantEvent, startAgentDirRegistrant } from "./registrant.ts"
 export { realTimers, type Timers } from "./timers.ts"

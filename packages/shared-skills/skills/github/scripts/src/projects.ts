@@ -38,7 +38,7 @@ export const projectOps = (gh: GitHub) => ({
       const o = ownerRoot(owner);
       const query = `query${declare("$first: Int!", "$after: String", o.decl)} { owner: ${o.root} { login ... on ProjectV2Owner { projectsV2(first: $first, after: $after) { nodes { ${FIELDS} } ${pageInfo} } } } }`;
       let login = owner;
-      const raw = await collect(
+      const { raw, truncated } = await collect(
         limit ?? 30,
         async (first, after) => {
           const data = await projectGraphql(gh, query, {
@@ -50,9 +50,9 @@ export const projectOps = (gh: GitHub) => ({
           login = str(data, "owner", "login");
           return at(data, "owner", "projectsV2");
         },
-        (p) => closed === true || !bool(p, "closed"),
+        closed === true ? undefined : (p) => !bool(p, "closed"),
       );
-      return { owner: login, items: raw.map(project) };
+      return { owner: login, items: raw.map(project), truncated };
     },
   }),
   view: op({

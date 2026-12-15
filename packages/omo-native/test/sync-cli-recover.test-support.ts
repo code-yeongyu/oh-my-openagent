@@ -75,6 +75,7 @@ export const typing = (entries: ReadonlyArray<string>) => {
     opened += 1
     return {
       write: (text) => void written.push(text),
+      discardTyped: () => undefined,
       readLine: async () => (next < entries.length ? (entries[next++] ?? null) : null),
       close: () => undefined,
     }

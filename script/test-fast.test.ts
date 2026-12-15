@@ -18,6 +18,7 @@ import {
   testFastGroups,
   testFastQuarantineGroup,
   type TestFastGroup,
+  workerBudget,
 } from "./test-fast"
 import { POSIX_TEST_TIMEOUT_MS, ROOT_TEST_SERIAL_QUARANTINE_PATHS } from "./root-test-serial-quarantine.ts"
 
@@ -588,6 +589,51 @@ describe("runTestFast", () => {
     expect(testFastGroups().length).toBe(3)
     expect(order.indexOf("start:senpi")).toBeLessThan(order.indexOf("exit:opencode-memory"))
     expect(exit).toBe(0)
+  })
+
+  it("#given a heavy-run worker budget #when the groups run #then no more groups than the budget are in flight at once and every group still runs", async () => {
+    // given: each group stays in flight until it yields once, so an uncapped run overlaps all three
+    const runWithBudget = async (budget: number | undefined) => {
+      let inFlight = 0
+      let peak = 0
+      const ran: string[] = []
+      const spawnGroup = async (group: TestFastGroup) => {
+        inFlight += 1
+        peak = Math.max(peak, inFlight)
+        await Promise.resolve()
+        inFlight -= 1
+        ran.push(group.name)
+        return 0
+      }
+      const exit = await runTestFast(
+        spawnGroup,
+        capturingLogger([]),
+        () => {},
+        async () => 0,
+        budget,
+      )
+      return { exit, peak, ran: ran.sort() }
+    }
+
+    // when
+    const [one, two, uncapped] = await Promise.all([runWithBudget(1), runWithBudget(2), runWithBudget(undefined)])
+
+    // then
+    const everyGroup = testFastGroups()
+      .map((group) => group.name)
+      .sort()
+    expect(one).toEqual({ exit: 0, peak: 1, ran: everyGroup })
+    expect(two).toEqual({ exit: 0, peak: 2, ran: everyGroup })
+    expect(uncapped).toEqual({ exit: 0, peak: 3, ran: everyGroup })
+  })
+
+  it("#given HEAVY_RUN_WORKERS values #when the budget is read #then only a positive integer caps the run", () => {
+    // given
+    const budgetOf = (value: string | undefined) => workerBudget({ HEAVY_RUN_WORKERS: value })
+
+    // when / then
+    expect([budgetOf("4"), budgetOf(" 2 ")]).toEqual([4, 2])
+    for (const value of [undefined, "", "0", "-1", "1.5", "two"]) expect(budgetOf(value)).toBeUndefined()
   })
 
   it("#given one nonzero group exit #when the runner aggregates #then the combined exit is 1", async () => {

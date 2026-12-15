@@ -120,7 +120,11 @@ export function remoteClientOn(td: TwoDevices): ClientCore {
 }
 
 /** The thread SDK on this device's host (one rpc_host socket) and session files, over the same account. */
-export function sdkOn(td: TwoDevices, cleanups: Cleanups, here: { readonly runningTurn?: string } = {}): ThreadSdk {
+export function sdkOn(
+  td: TwoDevices,
+  cleanups: Cleanups,
+  here: { readonly runningTurn?: string; readonly onRename?: () => void } = {},
+): ThreadSdk {
   const agentDir = mkdtempSync(join(tmpdir(), "surfaces-sdk-"))
   const sessionsDir = join(agentDir, "sessions", "--fixture--")
   mkdirSync(sessionsDir, { recursive: true })
@@ -153,7 +157,10 @@ export function sdkOn(td: TwoDevices, cleanups: Cleanups, here: { readonly runni
       here.runningTurn === undefined ? { isStreaming: false } : { isStreaming: true, activeTurnId: here.runningTurn },
     prompt: unused,
     interrupt: async () => ({ turnId: "turn-here" }),
-    setSessionName: unused,
+    setSessionName: async () => {
+      here.onRename?.()
+      return unused()
+    },
     setModel: unused,
     getAvailableModels: unused,
     setThinkingLevel: unused,

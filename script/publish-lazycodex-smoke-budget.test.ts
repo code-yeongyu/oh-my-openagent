@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Executes the "Smoke test published lazycodex-ai" step of publish.yml with `npm`, `npx`, and
@@ -85,7 +86,7 @@ function runSmoke(readyAfterViews: number, attempts?: number): Outcome {
   }
 }
 
-describe("publish.yml post-publish-verify LazyCodex smoke readiness", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml post-publish-verify LazyCodex smoke readiness", () => {
   test("#given the registry needs ~5 minutes to expose the version #when the smoke polls #then it reaches the package instead of giving up", () => {
     const outcome = runSmoke(20)
     expect(outcome.npmViews).toBe(21)

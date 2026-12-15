@@ -6,17 +6,9 @@ import { basename, dirname, join } from "node:path"
 import type { ThreadDataError } from "../contracts"
 import { discardWorktree } from "./discard-worktree"
 import { errnoReason, folderFailure, gitFailureReason } from "./failures"
+import type { ThreadWorktree, WorktreeRequest } from "./worktree-types"
 
-export type WorktreeRequest = { readonly branch?: string; readonly base?: string }
-export type ThreadWorktree = {
-  readonly path: string
-  readonly branch: string
-  /** The commit the branch starts at. */
-  readonly base: string
-  readonly repository: string
-  /** Another device's short-lived worktree session that would not close (`remote-worktree.ts`); absent when it closed. */
-  readonly setup_session_left_open?: string
-}
+export type { ThreadWorktree, WorktreeRequest } from "./worktree-types"
 export type WorktreeOutcome = { readonly kind: "ok"; readonly worktree: ThreadWorktree } | ThreadDataError
 
 export type GitResult = {

@@ -14,6 +14,7 @@ export async function fireDream(input: {
     readonly deadlineAt?: number
   }
   readonly now: () => number
+  readonly isStopping?: () => boolean
   readonly warnLaunchFailure: (error: unknown) => void
   readonly loadConversations?: (transcriptsDir: string) => Promise<readonly LoadedConversation[]>
   /** The dream selection; it ships in the memory commands sidecar and loads only when a fire needs it. */
@@ -31,7 +32,9 @@ export async function fireDream(input: {
     loadedConversations ??= await loadConversations(session.identityPaths.transcripts)
     return loadedConversations
   }
-  const stopped = () => isAborted(request.signal) || (request.deadlineAt !== undefined && now() >= request.deadlineAt)
+  const expired = () => isAborted(request.signal) || (request.deadlineAt !== undefined && now() >= request.deadlineAt)
+  const stopped = () => expired() || input.isStopping?.() === true
+  if (stopped()) return { fired: false, rejection: "aborted" }
   const decision = await evaluateDreamGates(origin, settings, {
     nowMs: now(),
     lastDreamAtMs: () => readLastDreamAtMs(session.identityPaths.runtime),
@@ -108,10 +111,13 @@ export async function fireDream(input: {
     if (stopped()) return { fired: false, rejection: "aborted" }
     throw error
   }
-  if (stopped()) return { fired: false, rejection: "aborted" }
+  if (input.isStopping?.() === true) {
+    if (result.status === "active") await session.store.complete(result.run.runId, "failed", { deferPending: true })
+    return { fired: false, rejection: "aborted" }
+  }
+  if (expired()) return { fired: false, rejection: "aborted" }
   if (result.status === "parked") return { fired: false, rejection: "parked" }
   if (result.status === "active") {
-    if (stopped()) return { fired: false, rejection: "aborted" }
     try {
       session.launch(result.run)
     } catch (error: unknown) {
