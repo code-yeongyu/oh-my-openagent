@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "bun:test"
 
@@ -16,6 +19,40 @@ function onExit(child: ChildProcess): Promise<{ code: number | null; signal: Nod
 }
 
 describe("terminateRpcChild", () => {
+  test("#given an unavailable parent snapshot #when parking #then EOF releases the writer without taskkill", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rpc-park-no-snapshot-"))
+    const marker = join(root, "synthetic-owner")
+    const owner = fileURLToPath(new URL("./__fixtures__/park-owner.mjs", import.meta.url))
+    const child = spawn(process.execPath, [owner, marker], { stdio: "pipe", windowsHide: true })
+    const closed = once(child, "close")
+    let reads = 0
+    let forced = 0
+    try {
+      await once(child.stdout, "data")
+      expect(existsSync(marker)).toBe(true)
+      await terminateWindowsProcessTree(
+        child,
+        { park: true },
+        () => {
+          reads++
+          return null
+        },
+        () => {
+          forced++
+          throw new Error("taskkill attempted instead of EOF")
+        },
+      )
+      expect(reads).toBe(1)
+      expect(forced).toBe(0)
+      expect(child.exitCode).toBe(0)
+      expect(existsSync(marker)).toBe(false)
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) await terminateRpcChild(child)
+      await closed
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given an EOF-cooperating root #when parking #then its uncooperative descendant is gone", async () => {
     const sibling = spawn(process.execPath, [PROCESS_TREE_PATH, "descendant"], {
       stdio: ["ignore", "pipe", "ignore"],

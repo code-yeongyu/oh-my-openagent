@@ -80,7 +80,12 @@ async function waitForExitOrDelay(exited: Promise<void>, delay: number): Promise
 // Unlike SIGTERM on POSIX, taskkill /F can interrupt an owner between a
 // transcript append and unlock. An abort ACK only ends the turn. EOF lets
 // the stdio RPC host dispose its session before it exits (#16856).
-export async function terminateWindowsProcessTree(child: ChildProcess, options?: TerminateOptions): Promise<void> {
+export async function terminateWindowsProcessTree(
+  child: ChildProcess,
+  options?: TerminateOptions,
+  readParents?: () => Map<number, number> | null,
+  spawnTaskkill = spawn,
+): Promise<void> {
   const pid = child.pid
   if (pid === undefined || hasExited(child)) {
     return
@@ -89,11 +94,12 @@ export async function terminateWindowsProcessTree(child: ChildProcess, options?:
   let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const input = options?.park ? child.stdin : null
   if (input?.writable && !input.destroyed && !input.writableEnded) {
-    const tree = captureParkTree(pid)
+    const tree = captureParkTree(pid, readParents)
     try {
       // Spend half the existing observation window, not an extra timeout.
       const grace = observationMs / 2
-      if (tree && finishInput(input)) {
+      // A missing snapshot prevents signalling descendants, not closing our own pipe.
+      if (finishInput(input)) {
         observationMs -= grace
         await waitForExitOrDelay(exited, grace)
       }
@@ -105,7 +111,7 @@ export async function terminateWindowsProcessTree(child: ChildProcess, options?:
       tree?.close()
     }
   }
-  const taskkill = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
+  const taskkill = spawnTaskkill("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
     shell: false,
     stdio: "ignore",
     windowsHide: true,

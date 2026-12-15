@@ -37,12 +37,12 @@ export function parkDescendants(
   return descendants
 }
 
-export function captureParkTree(pid: number) {
+export function captureParkTree(pid: number, parents = readParentPids) {
   const born = readProcessStartTime(pid)
   if (born === null) return undefined
-  const before = readParentPids()
+  const before = parents()
   if (!before || before.get(pid) !== process.pid) return undefined
-  const owned = parkDescendants(pid, born, before, readProcessStartTime, readParentPids)
+  const owned = parkDescendants(pid, born, before, readProcessStartTime, parents)
   if (readProcessStartTime(pid) !== born) return undefined
   const root = process.platform === "win32" ? observeWindowsExit(pid, born) : undefined
   return {
@@ -52,9 +52,9 @@ export function captureParkTree(pid: number) {
       // Never walk a replacement root. The initial snapshot also covers
       // descendants that have been reparented since the original exit.
       const exited = root?.afterExit()
-      const after = exited ? readParentPids() : undefined
+      const after = exited ? parents() : undefined
       if (after && !after.has(pid)) {
-        const late = parkDescendants(pid, born, after, readProcessStartTime, readParentPids, exited)
+        const late = parkDescendants(pid, born, after, readProcessStartTime, parents, exited)
         for (const [child, stamp] of late) {
           if (!owned.has(child)) owned.set(child, stamp)
         }
