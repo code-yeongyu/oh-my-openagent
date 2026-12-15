@@ -204,6 +204,42 @@ describe("createTaskStatusUi.scheduleSync", () => {
     expect(active.size).toBe(1)
   })
 
+  it("does not reload background-flagged records during subscription sync but still consults wasBackground for the rest", () => {
+    const persisted = record({ task_id: "st_persisted", status: "running", notify_on_terminal: true })
+    const foreground = record({ task_id: "st_foreground", status: "running", notify_on_terminal: false })
+    const promotedInMemory = record({ task_id: "st_promoted", status: "running", notify_on_terminal: false })
+    const backgroundQueries: string[] = []
+    const subscribed: string[] = []
+    const statusUi = createTaskStatusUi({
+      manager: {
+        list: () => listed([persisted, foreground, promotedInMemory]),
+        wasBackground: (taskId) => {
+          backgroundQueries.push(taskId)
+          return taskId === promotedInMemory.task_id
+        },
+        subscribeChild: (taskId) => {
+          subscribed.push(taskId)
+          return () => undefined
+        },
+      },
+      runtime: runtimeOf(fakeUi()),
+      timers: {
+        set: () => 1,
+        clear: () => undefined,
+      },
+    })
+
+    try {
+      // scheduleSync refreshes records and syncs subscriptions synchronously; the paint timer
+      // never fires here, so every wasBackground call counted belongs to subscription sync.
+      statusUi.scheduleSync()
+      expect(backgroundQueries).toEqual([foreground.task_id, promotedInMemory.task_id])
+      expect(subscribed).toEqual([persisted.task_id, promotedInMemory.task_id])
+    } finally {
+      statusUi.dispose()
+    }
+  })
+
   it("#given several rapid schedule calls #when debounce fires #then syncNow runs once", () => {
     const active = new Map<number, () => void>()
     let nextHandle = 1
