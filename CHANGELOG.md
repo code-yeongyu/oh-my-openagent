@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.1.118] - 2026-12-14
+## [5.1.120] - 2026-12-15
+
+### Fixed
+
+- Closing a session now preserves messages saved by another writer. Pending configuration changes no longer disrupt later turn completion during a hot reload. ([#16832](https://github.com/code-yeongyu/oh-my-openagent/pull/16832), fixes #16830)
+
+## [5.1.119] - 2026-12-14
 
 ### Fixed
 
