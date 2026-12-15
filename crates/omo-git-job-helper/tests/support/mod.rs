@@ -8,6 +8,8 @@
 
 #[path = "../../testkit/token.rs"]
 pub mod token;
+#[path = "../../testkit/token_owner.rs"]
+pub mod token_owner;
 #[path = "../../testkit/win.rs"]
 pub mod win;
 
