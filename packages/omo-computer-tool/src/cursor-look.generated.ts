@@ -3,7 +3,7 @@
 
 /** The agent cursor's look: the arrow, the halo, the footprint, the session colours and the badges. */
 export const CURSOR_LOOK = {
-	"v": 1,
+	"v": 2,
 	"arrow": {
 		"viewBox": [
 			0,
@@ -39,6 +39,7 @@ export const CURSOR_LOOK = {
 		"text",
 		"key"
 	],
+	"runOpacity": 1,
 	"idleOpacity": 0.35,
 	"idleAfterMs": 700
 } as const

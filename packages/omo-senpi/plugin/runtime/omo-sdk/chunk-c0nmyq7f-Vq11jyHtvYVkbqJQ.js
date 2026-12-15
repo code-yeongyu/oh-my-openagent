@@ -1,2 +1,0 @@
-// omo:6gYEzBIqF3j-jq8IlucNRQZnC7OstS-bJ2kN_K9ThCA:7fDu961pHN0AT8Kiz0KW6uEnzRUPpCrHWGEZ7Mq4kmQ
-import{existsSync as o}from"node:fs";import{join as r}from"node:path";import{pathToFileURL as e}from"node:url";var t="gateway-store-worker.mjs";function m(t){return o(r(t,"gateway-store-worker.mjs"))?e(r(t,"omo.js")):void 0}export{t as $o,m as os};

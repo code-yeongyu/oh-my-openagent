@@ -19,8 +19,6 @@ import { writeSessionFile } from "./testing/fake-wake-host"
 import { engineHostEnsure } from "./host-ensure"
 import {
   launchdSessionHostPlist,
-  SESSION_HOST_LAUNCHD_LABEL,
-  SESSION_HOST_SYSTEMD_UNIT,
   SessionHostLaunch,
   systemdSessionHostUnit,
 } from "../../../../../device-service-core/src/cold-wake/session-host-unit.ts"
@@ -297,8 +295,11 @@ test("#given this agent dir's session host unit is installed #when the carrier's
   const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
   const [unit, text] =
     process.platform === "darwin"
-      ? [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]
-      : [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
+      ? [
+          join(home, "Library", "LaunchAgents", "ai.omo.session-host.plist"),
+          launchdSessionHostPlist(launch, "ai.omo.session-host"),
+        ]
+      : [join(home, ".config", "systemd", "user", "omo-session-host.service"), systemdSessionHostUnit(launch)]
   mkdirSync(dirname(unit), { recursive: true })
   writeFileSync(unit, text)
   const ensure = engineHostEnsure({

@@ -62,7 +62,7 @@ import { registerHelperCandidates } from "../account-core/src/keychain-helper/da
 import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
 import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
 import { runRemoteTopicCommand } from "./remote-topic"
-import { sessionHostRuntimeVersion } from "./remote-cold-wake"
+import { sessionHostRuntimeVersions } from "./remote-cold-wake"
 import { runtimeGate } from "./release-version"
 import { runSyncCommand } from "./sync-cli"
 import { spawnSync } from "node:child_process"
@@ -583,12 +583,13 @@ async function main(): Promise<void> {
     // Before the prune: a session host unit must never keep naming a runtime this launch is about to remove.
     const isOlder = runtimeGate(manifest.omoAiVersion)
     if (isOlder !== undefined) await refreshSessionHostUnit(isOlder)
-    // The refresh skips a unit that serves another agent dir (omo#15029), so the prune also keeps the runtime the
-    // installed unit still names (#15264 review M1). A unit that cannot be read skips the prune for this launch.
-    let unitRuntime: string | undefined
+    // The refresh skips a unit that serves another agent dir (omo#15029) or device service instance (omo#16914), so the
+    // prune also keeps every runtime an installed unit still names (#15264 review M1). A unit that cannot be read skips
+    // the prune for this launch.
+    let unitRuntimes: readonly string[] = []
     let unitKnown = true
     try {
-      unitRuntime = sessionHostRuntimeVersion()
+      unitRuntimes = sessionHostRuntimeVersions()
     } catch {
       unitKnown = false
     }
@@ -597,7 +598,7 @@ async function main(): Promise<void> {
         pruneProvisionedRuntimes({
           root: dirname(dirname(expected)),
           current: manifest.omoAiVersion,
-          keep: unitRuntime === undefined ? [] : [unitRuntime],
+          keep: unitRuntimes,
         }),
       )
     removeReplacedLauncher(launch.launcher)

@@ -40,7 +40,7 @@ fn error() -> u32 {
     unsafe { GetLastError() }
 }
 
-fn well_known(kind: i32) -> Result<Vec<u8>, u32> {
+pub fn well_known(kind: i32) -> Result<Vec<u8>, u32> {
     let mut sid = vec![0u8; usize::try_from(SECURITY_MAX_SID_SIZE).unwrap_or(68)];
     let mut size = SECURITY_MAX_SID_SIZE;
     // SAFETY: `sid` is writable for `size` bytes; no domain SID is needed for these builtin types.
@@ -102,6 +102,7 @@ pub fn restricted_medium_token() -> Result<Owned, String> {
     {
         return Err(format!("integrity {}", error()));
     }
+    super::token_owner::own_as_user(restricted.raw())?;
     Ok(restricted)
 }
 
