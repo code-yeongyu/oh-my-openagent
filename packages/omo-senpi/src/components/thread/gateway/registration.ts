@@ -269,10 +269,12 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         : { reserveTurnsThrough: control.reserveTurnsThrough, restoreTurnEpoch: control.restoreTurnEpoch }),
     }
     const gate = store
+    const incarnation = randomUUID()
     const drain = createInboxDrain({
       store,
       runtime,
       durableId: session.durableId,
+      incarnation,
       sessionPath: session.sessionPath,
       log,
       // A3.1.5: while a carrier is opening this session under a live lease, the session's own drain admits nothing.
@@ -311,7 +313,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         log(`thread gateway: the control endpoint for ${session.durableId} failed to register: ${reply.reason}`)
       return reply
     }
-    const incarnation = randomUUID()
     try {
       await store.registerIncarnation({
         durable_id: session.durableId,
