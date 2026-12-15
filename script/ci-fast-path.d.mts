@@ -13,10 +13,13 @@ export type CiMode = {
   /** The Linux test jobs run: false on a light dev push (#16412) and a web-only pull request. */
   readonly runTests: boolean
   readonly runtimeTouching: boolean
+  /** The root tests that read docs/** or packages/web/** run alone: a web-only pull request (#16739). */
+  readonly webDocTests: boolean
 }
 
 export function isRuntimePath(path: string): boolean
 export function isPlatformSensitivePath(path: string): boolean
+export function diffReader(baseSha: string, headSha: string, cwd?: string): (path: string) => string | undefined
 export function classifyCiMode(input: {
   readonly eventName: string
   readonly ref?: string
