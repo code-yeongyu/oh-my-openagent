@@ -33,6 +33,8 @@
         // run by path by auto-revert.yml's scope canary step (#16737)
         "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
+        "script/ci-web-doc-guard.ts",
+        "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
