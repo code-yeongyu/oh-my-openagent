@@ -2,9 +2,10 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import { removeTestRootBestEffort, skippedTestRoots } from "./test-support/held-test-root.mjs"
 import reportOnlyPrefixesByOwner from "./test-temp-leak-report-only.json"
+import { createTempLeakHistory } from "./test-temp-leak-history"
 import { isOsCreatedTempEntry, reportOnlyOwner as ownerIn } from "./test-temp-leak-match"
 
 // Every test process gets its own temp root, and the OS temp dir variables point at it for the rest
@@ -88,6 +89,13 @@ const infrastructureEntries = new Set<string>([OWNER_PID_FILE, "oh-my-opencode.l
 
 // A directory that lives for the whole process (a module-level fixture shared by every test file the
 // process runs) has no test or file to own its removal; it goes here and leaves with the root.
+const leakHistory = createTempLeakHistory(runRoot)
+
+/** Records which test file was running as run-root entries appear, go and come back; the preload calls it after each test. */
+export function observeTestTempEntries(): void {
+  leakHistory.observe(relative(process.cwd(), Bun.main).replaceAll("\\", "/"))
+}
+
 const processScopedDir = mkdtempSync(join(runRoot, "omo-test-process-"))
 infrastructureEntries.add(basename(processScopedDir))
 process.env.OMO_TEST_PROCESS_TMPDIR = processScopedDir
@@ -221,16 +229,28 @@ function removeRunRoot(): void {
  * hosts that write under the root: it then runs even when the hermetic home's own check throws.
  */
 export function runTestTempRootTeardown(): void {
+  try {
+    checkRunRootLeaks()
+  } finally {
+    removeRunRoot()
+  }
+}
+
+function checkRunRootLeaks(): void {
   removeRegisteredPaths()
   const leftovers = leftoverEntries()
-  removeRunRoot()
   const known = leftovers.filter((entry) => reportOnlyOwner(entry) !== undefined)
   const unexpected = leftovers.filter((entry) => reportOnlyOwner(entry) === undefined)
+  // Read before the root is renamed aside: the report names each leftover's writer by its history and contents.
+  const reports = unexpected.map((entry) => [entry, ...leakHistory.describe(entry).map((line) => `  ${line}`)])
   if (known.length > 0) reportKnownLeaks(known)
   if (unexpected.length === 0) return
   throw new Error(
     `Tests left ${unexpected.length} temp entr${unexpected.length === 1 ? "y" : "ies"} behind (#9766). ` +
       "Remove every temp dir a test creates in afterEach/afterAll, onTestFinished, or a finally block:\n" +
-      unexpected.map((entry) => `  ${entry}`).join("\n"),
+      reports
+        .flat()
+        .map((line) => `  ${line}`)
+        .join("\n"),
   )
 }
