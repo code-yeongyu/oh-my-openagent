@@ -81,6 +81,7 @@ describe("runtime fallback over a live daemon session", () => {
         registry: createManagerResidencyRegistry(() => manager),
         idleReclaimerScheduler: { setInterval: () => ({}), clearInterval: () => undefined },
         hostCloseTimeoutMs: 50,
+        fallbackHandoffCloseGraceMs: 50,
         // The production probe and closer reach the fake host, which publishes no launch key.
         hostKeyRoot: FAKE_HOST_KEY_ROOT,
       })
