@@ -189,12 +189,19 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     }, debounceMs)
   }
 
+  // Subscription sync runs synchronously on the records refreshCachedRecords just listed, so a
+  // persisted background flag on the record already answers for that record: reloading it through
+  // wasBackground would only repeat the store read list() just performed. A record without the
+  // flag still goes through wasBackground, preserving promotion (including a promotion another
+  // process persisted after this record was listed) and any in-memory-only background intent.
+  function recordIsBackground(record: TaskRecord): boolean {
+    return record.notify_on_terminal === true || deps.manager.wasBackground?.(record.task_id) === true
+  }
+
   function syncChildSubscriptions(records: readonly TaskRecord[]): void {
     if (deps.manager.subscribeChild === undefined || deps.manager.wasBackground === undefined) return
     const activeBackgroundIds = new Set(
-      records
-        .filter((record) => !isTerminal(record.status) && deps.manager.wasBackground?.(record.task_id) === true)
-        .map((record) => record.task_id),
+      records.filter((record) => !isTerminal(record.status) && recordIsBackground(record)).map((record) => record.task_id),
     )
     for (const [taskId, unsubscribe] of subscriptions) {
       if (activeBackgroundIds.has(taskId)) continue
