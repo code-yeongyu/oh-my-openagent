@@ -7,6 +7,9 @@ use super::super::look::{Action, CursorLook, LOOK_JSON};
 use super::super::units::{InvalidDisplay, PixelPoint, Points, RefreshRate, Scale};
 use super::{Display, MotionTable, Plan, Report, Travel, MOTION_JSON};
 
+#[path = "motion_sheet_test.rs"]
+mod sheet;
+
 const PACKAGE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../packages/omo-computer-tool"

@@ -10,8 +10,6 @@ import { trustedRunner } from "./ci-trusted-runner"
 const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "bot-merge.yml/merge",
   "cla.yml/cla",
-  "package-labels.yml/ensure-labels",
-  "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
 ]
 

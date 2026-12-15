@@ -62,14 +62,14 @@ function toResidentHandle(handle: ManagedChildHandle | undefined): ResidentHandl
     pid: handle.pid,
     abort: () => handle.abort(),
     dispose: () => handle.dispose(),
-    terminate: () => {
+    terminate: (options) => {
       // in-process: no OS process and no session. rpc: SIGTERM/SIGKILL. host-session: the handle's
       // terminate is `abort` + `close_session` - the ONLY way a daemon session ends.
       if (kind === "in-process") return Promise.resolve()
       if (handle.terminate === undefined) {
         return Promise.reject(new TypeError(`rpc resident ${handle.task_id} has no terminate port`))
       }
-      return handle.terminate()
+      return handle.terminate(options)
     },
   }
 }

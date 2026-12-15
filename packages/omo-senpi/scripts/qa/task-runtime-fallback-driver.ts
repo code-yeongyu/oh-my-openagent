@@ -31,6 +31,8 @@ export type FallbackDriverOptions = {
   readonly evidenceRoot: string
   readonly expected: readonly ExpectedScenario[]
   readonly timeoutMs: number
+  /** Test seam for signal zero only. Termination always uses the real process group. */
+  readonly probeLinuxGroup?: (target: number) => void
 }
 
 type DriverExit = {
@@ -138,6 +140,26 @@ function killTree(child: ChildProcess, startedAt: bigint): void {
   }
 }
 
+// Pipe EOF can precede the adopter reaping an orphan. Observe the original
+// detached group without signalling it again or starting a second grace period.
+async function waitForLinuxGroupExit(
+  pgid: number,
+  deadline: number,
+  probe: (target: number) => void = (target) => process.kill(target, 0),
+): Promise<void> {
+  for (;;) {
+    try {
+      probe(-pgid)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return
+      throw error
+    }
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) throw new Error(`driver process group ${pgid} still present after cleanup`)
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(25, remaining)))
+  }
+}
+
 async function runDriver(
   options: FallbackDriverOptions,
   env: NodeJS.ProcessEnv,
@@ -147,7 +169,7 @@ async function runDriver(
   let child: ChildProcess
   const startedAt = toFileTime(Date.now())
   try {
-    // A POSIX process group lets the deadline reap descendants that still hold the driver's pipes.
+    // A POSIX process group lets the deadline signal descendants that still hold the driver's pipes.
     child = spawn(options.command, [...options.args], {
       cwd: options.cwd,
       env,
@@ -179,9 +201,11 @@ async function runDriver(
   })
   const timers: ReturnType<typeof setTimeout>[] = []
   const after = (ms: number) => new Promise<false>((resolve) => timers.push(setTimeout(() => resolve(false), ms)))
+  let cleanupDeadline: number | undefined
   try {
     if (!(await Promise.race([closed, after(options.timeoutMs)]))) {
       exit.deadline = true
+      cleanupDeadline = performance.now() + CLOSE_AFTER_KILL_MS
       killTree(child, startedAt)
       if (!(await Promise.race([closed, after(CLOSE_AFTER_KILL_MS)]))) {
         exit.unclosed = true
@@ -193,7 +217,13 @@ async function runDriver(
   } finally {
     for (const timer of timers) clearTimeout(timer)
     try {
-      killTree(child, startedAt)
+      if (process.platform === "linux" && child.pid !== undefined && child.pid > 1) {
+        const deadline = cleanupDeadline ?? performance.now() + CLOSE_AFTER_KILL_MS
+        if (cleanupDeadline === undefined) killTree(child, startedAt)
+        await waitForLinuxGroupExit(child.pid, deadline, options.probeLinuxGroup)
+      } else {
+        killTree(child, startedAt)
+      }
     } catch (error) {
       exit.error = [exit.error, `process tree cleanup failed: ${String(error)}`].filter(Boolean).join("; ")
     }

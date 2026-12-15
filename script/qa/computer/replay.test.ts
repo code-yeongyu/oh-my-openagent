@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises
 import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { diagnoseHeldTestRoot } from "../../../test-support/windows-held-root.mts"
 import { isImported, scenarioOverride } from "./replay-case"
 
 const ROOT = resolve(import.meta.dir, "../../..")
@@ -216,7 +217,17 @@ beforeAll(async () => {
 }, 600_000)
 
 afterAll(async () => {
-  await rm(dir, { recursive: true, force: true })
+  try {
+    await rm(dir, { recursive: true, force: true })
+  } catch (error) {
+    if (process.platform === "win32" && error instanceof Error && "code" in error && error.code === "EBUSY") {
+      console.warn(
+        "REPLAY_HELD_TEST_ROOT",
+        JSON.stringify({ root: dir, code: error.code, ...diagnoseHeldTestRoot(dir) }),
+      )
+    }
+    throw error
+  }
 })
 
 describe("replay driver", () => {
