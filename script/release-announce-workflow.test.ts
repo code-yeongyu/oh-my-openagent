@@ -359,3 +359,17 @@ bun() { cat >/dev/null; printf '%s' '--latest'; }
     }
   },
 )
+
+test("#given the announce job holds the Discord webhook and installs nothing #when its script is read #then it imports only the runtime (#16569)", async () => {
+  // #given: the job's lack of install steps is pinned by the key-job guard in ci-runner-placement.test.ts; without an
+  // install, a package import would fail only at release time, so it is refused here.
+  const script = await Bun.file("script/release-announce.ts").text()
+
+  // #when
+  const specifiers = [
+    ...script.matchAll(/^\s*(?:import|export)\b[^"'\n]*?from\s+["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/gm),
+  ].map((match) => match[1] ?? match[2])
+
+  // #then
+  expect(specifiers.filter((specifier) => !/^(?:node:|bun(?::|$))/.test(String(specifier)))).toEqual([])
+})

@@ -279,9 +279,10 @@ export type ThreadDevice = {
    * On another device's `incomplete` row: why its listing did not finish this round (#15258). `slow`: the round ended
    * while the device was still sending rows; `no_answer`: nothing came from it; `row_cap`: the relay's page limit stopped
    * it; `listing_loop`: it repeated a page cursor; `undelivered`: the request never reached it; `skipped`: the relay did
-   * not ask it. `listing_next_action` says what to do about it.
+   * not ask it; `local_relay_not_ready` (#15128): THIS device's service holds other devices' answers for its relay
+   * stream pairs (`streams_not_ready`), so the device is not slow. `listing_next_action` says what to do about it.
    */
-  readonly listing_cause?: ListingCause
+  readonly listing_cause?: ListingCause | "local_relay_not_ready"
   readonly listing_next_action?: string
   readonly threads: number
   /** On this device's row: the inactive or archived threads this listing left out (`inactive_dropped`); absent when none were. */
@@ -580,24 +581,33 @@ export type ThreadHandOverResult =
 export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
-export type ThreadToolResult =
-  | import("../control/resume-types").ResumeAnswer
-  | ThreadHandOverResult
-  | ThreadSetMetadataResult
-  | ThreadCreateResult
-  | ThreadListResult
-  | ThreadReadResult
-  | ThreadReceiptResult
-  | ThreadSendResult
-  | ThreadInterruptResult
-  | ThreadRetractResult
-  | ThreadCloseResult
-  | ThreadHandoffResult
-  | ThreadRenameResult
-  | ThreadSetModelResult
-  | ThreadSetReasoningResult
-  | ThreadArchiveResult
-  | import("./harnesses").HarnessesResult
+/**
+ * When the receipt of a call made under the caller's own `idempotency_key` expires (ISO time): until then a repeat under
+ * that key answers this result again and acts no second time (control/receipts.ts `RECEIPT_HORIZON_MS`, #14951).
+ * Absent when the caller named no key.
+ */
+export type ReceiptExpiry = { readonly receipt_expires_at?: string }
+
+export type ThreadToolResult = ReceiptExpiry &
+  (
+    | import("../control/resume-types").ResumeAnswer
+    | ThreadHandOverResult
+    | ThreadSetMetadataResult
+    | ThreadCreateResult
+    | ThreadListResult
+    | ThreadReadResult
+    | ThreadReceiptResult
+    | ThreadSendResult
+    | ThreadInterruptResult
+    | ThreadRetractResult
+    | ThreadCloseResult
+    | ThreadHandoffResult
+    | ThreadRenameResult
+    | ThreadSetModelResult
+    | ThreadSetReasoningResult
+    | ThreadArchiveResult
+    | import("./harnesses").HarnessesResult
+  )
 
 /** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
 export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

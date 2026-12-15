@@ -7,7 +7,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/lazycodex-executor-verify/dist/cli.js\" hook subagent-stop",
 						"timeout": 10,
-						"statusMessage": "(OmO 5.1.110) Verifying LazyCodex Executor Evidence",
+						"statusMessage": "(OmO 5.1.127) Verifying LazyCodex Executor Evidence",
 						"commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"${PLUGIN_ROOT}\\components\\bootstrap\\scripts\\node-dispatch.ps1\" components\\lazycodex-executor-verify\\dist\\cli.js hook subagent-stop"
 					}
 				],
