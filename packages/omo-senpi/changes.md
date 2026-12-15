@@ -1,3 +1,7 @@
+## 2026-12-15 - Recheck input holds before claiming deliveries (#16855)
+
+The receiver checks the current input gate before and after device approval. It checks registration ownership and live openings when claiming a delivery, so a blocked message keeps its place in the queue.
+
 ## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
 
 Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
