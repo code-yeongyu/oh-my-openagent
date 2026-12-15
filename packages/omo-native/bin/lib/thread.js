@@ -7,6 +7,7 @@ import { integerOption, parseArgs, stateOption, THREAD_EXIT, validateThreadArgs 
 import { escapeForDisplay } from "./display-escape.js"
 import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
+import { agentDirUnexpectedLog } from "./thread-unexpected-log.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
 
@@ -176,6 +177,8 @@ export async function loadThreadSdk({
       user: who.user,
       env,
       ...(remote === undefined ? {} : { remote }),
+      // B8: an unexpected exception's text goes only to this owner-only file, which the fixed message names.
+      ...(typeof agentDir === "string" ? { onUnexpected: agentDirUnexpectedLog(agentDir) } : {}),
     }),
   }
 }
