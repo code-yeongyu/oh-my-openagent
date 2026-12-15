@@ -128,13 +128,11 @@ describe("runtime fallback whose failed-rung close is answered late (#16901)", (
           throw new Error(`the task ended (${record.status}) before the handoff waited for the late close`)
         }),
       ])
-      const nextOpened = host.waitForCommand("open_session")
+      const nextPrompted = host.waitForCommand("prompt")
       releaseClose()
-      await nextOpened
-      await launchSettled(manager, task.task_id)
-      const next = host.sessions().find((session) => session.sessionPath !== original.sessionPath)
-      if (next === undefined) throw new Error("expected the next rung's session")
-      host.completeTurn(next.routingId, "NEXT RUNG RESULT")
+      const prompt = await nextPrompted
+      if (prompt.sessionId === undefined) throw new Error("expected the next rung's prompt to name its session")
+      host.completeTurn(prompt.sessionId, "NEXT RUNG RESULT")
       const record = await settled
 
       // then
