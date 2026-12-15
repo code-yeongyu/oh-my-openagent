@@ -11,6 +11,7 @@ import {
   judgeReleaseStateLanding,
   parseLandedPr,
 } from "./release-state-landing.ts"
+import { matchesOverlappingRelease } from "./overlapping-release.ts"
 import { checkReleaseWrittenSchemas } from "./release-written-schemas.ts"
 
 function run(): number {
@@ -118,7 +119,10 @@ function run(): number {
       console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
       return 1
     }
-    if (landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head)) {
+    if (
+      landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head) &&
+      !(releaseTag && matchesOverlappingRelease(git, pin, publishedStamp, mergeBase, head, releaseTag))
+    ) {
       console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
       return 1
     }

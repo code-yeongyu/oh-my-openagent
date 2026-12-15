@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
 import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
+import { ancestryUnrecordedRefusal } from "../ancestry-refusal"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
 import { personaArgs } from "./persona-args"
 import {
@@ -86,7 +87,7 @@ export function resolveChildSessionDir(stateDir: string, taskId: string): string
  * the parent-only question tools, then ONLY the threaded `-e` extensions, then the
  * threaded `--model` so the separate process resolves the requested provider/modelId.
  */
-function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
+export function isDagOwnedChild(spec: RpcRunnerSpec): boolean {
   if (basename(dirname(spec.state_dir)) !== "children" || basename(spec.state_dir) !== spec.task_id) return false
   const stateDir = dirname(dirname(spec.state_dir))
   const record = JSON.parse(readFileSync(join(stateDir, "tasks", `${spec.task_id}.json`), "utf8")) as unknown
@@ -229,12 +230,19 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
   const { launcher, engineVersion } = resolveSenpiLaunchTarget(resolved)
   const accepts = engineAcceptsSpawnedBy(engineVersion)
   const ancestryArgs = accepts && spawnedBy !== undefined ? ["--spawned-by", JSON.stringify(spawnedBy)] : []
+  // A Windows npm shim launches Node with the Senpi CLI as its first argument: name the CLI, whose version this is.
+  const target = () => (launcher !== null ? (launcher.prefixArgs[0] ?? launcher.command) : resolved.resolveRpcEntry())
+  if (spec.requireAncestry === true && ancestryArgs.length === 0) {
+    throw ancestryUnrecordedRefusal(
+      spawnedBy === undefined
+        ? "the child has no parent session to record"
+        : `${target()} (engine version ${engineVersion ?? "unknown"}) does not accept --spawned-by`,
+    )
+  }
   // The host path logs its drop; this one names the launch target so a dropped ancestry is diagnosable (#11352).
   if (!accepts && spawnedBy !== undefined) {
-    // A Windows npm shim launches Node with the Senpi CLI as its first argument: name the CLI, whose version this is.
-    const target = launcher !== null ? (launcher.prefixArgs[0] ?? launcher.command) : resolved.resolveRpcEntry()
     resolved.onWarning?.(
-      `senpi-task: launching ${target} without --spawned-by: its engine version (${engineVersion ?? "unknown"}) does not accept it`,
+      `senpi-task: launching ${target()} without --spawned-by: its engine version (${engineVersion ?? "unknown"}) does not accept it`,
     )
   }
   if (launcher !== null) {
