@@ -87,7 +87,8 @@ describe("Linux: two device service instances of one user", () => {
       isOlder: () => true,
       agentDir: b.launch.env[0]?.[1] ?? "",
     })
-    expect(readFileSync(unit, "utf8")).toContain("binary-runtime/5.1.2/omo")
+    // The unit quotes the host-joined path, so a Windows host writes escaped backslashes.
+    expect(readFileSync(unit, "utf8")).toMatch(/binary-runtime[\\/]+5\.1\.2[\\/]+omo/)
     expectInstanceEnv()
   })
 
