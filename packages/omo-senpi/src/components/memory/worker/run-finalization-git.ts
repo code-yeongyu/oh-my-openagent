@@ -21,6 +21,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { estimateSystemTokens } from "../commands/tokens"
+import { commitReflectionChildEdits } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
 import { holdIntegration, type IntegrationHold } from "./run-integration-hold"
@@ -59,6 +60,17 @@ export async function resolveFinalizationDecision(
   const worktree = worktreeFromLedger(context.identity, ledger)
   let validated = validatedFromLedger(ledger)
   if (validated === undefined && existsSync(worktree.dir)) {
+    const committed = await commitReflectionChildEdits(worktree, {
+      runDir,
+      agentId: context.identity.id,
+      kind: ledger.kind === "dream" ? "dream" : "reflection",
+    })
+    if (committed.status === "failed") {
+      const decision = { outcome: "failed" as const, reason: "completion_validation", detail: committed.detail }
+      await checkpointDecision(ledgerPath, decision)
+      await cleanupAndRecord(context, ledger, runDir)
+      return decision
+    }
     await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
     const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec)
     const dropped = "dropped" in validation ? (validation.dropped ?? []) : []
