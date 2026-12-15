@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "bun:test"
 
 import { spawnFakeChild } from "./__fixtures__/spawn-fake"
-import { terminateRpcChild } from "./terminate"
+import { terminateRpcChild, terminateWindowsProcessTree } from "./terminate"
 
 const isWin32 = process.platform === "win32"
 const PROCESS_TREE_PATH = fileURLToPath(new URL("./__fixtures__/process-tree.mjs", import.meta.url))
@@ -16,6 +16,41 @@ function onExit(child: ChildProcess): Promise<{ code: number | null; signal: Nod
 }
 
 describe("terminateRpcChild", () => {
+  test("#given an EOF-cooperating root #when parking #then its uncooperative descendant is gone", async () => {
+    const sibling = spawn(process.execPath, [PROCESS_TREE_PATH, "descendant"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    const ready = once(sibling.stdout, "data")
+    const child = spawn(process.execPath, [PROCESS_TREE_PATH, "park"], {
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    let pid: number | undefined
+    try {
+      const [[chunk]] = await Promise.all([once(child.stdout, "data"), ready])
+      pid = Number.parseInt(String(chunk).trim(), 10)
+      expect(Number.isSafeInteger(pid) && pid > 0).toBe(true)
+      if (!sibling.pid) throw new Error("missing sibling pid")
+      expect(isRunning(pid)).toBe(true)
+      expect(isRunning(sibling.pid)).toBe(true)
+      const stop = isWin32 ? terminateRpcChild : terminateWindowsProcessTree
+      await stop(child, { park: true })
+      expect(child.exitCode).toBe(0)
+      await waitUntilStopped(pid)
+      expect(isRunning(pid)).toBe(false)
+      expect(isRunning(sibling.pid)).toBe(true)
+    } finally {
+      try {
+        if (child.exitCode === null && child.signalCode === null) await terminateRpcChild(child)
+        if (pid !== undefined && Number.isSafeInteger(pid) && pid > 0 && isRunning(pid)) process.kill(pid, "SIGKILL")
+      } finally {
+        await terminateRpcChild(sibling, { sigkillDelayMs: 150 })
+        if (sibling.pid) expect(isRunning(sibling.pid)).toBe(false)
+      }
+    }
+  })
+
   test.skipIf(isWin32)(
     "#given a cooperating child #when terminating #then SIGTERM ends it without escalation",
     async () => {

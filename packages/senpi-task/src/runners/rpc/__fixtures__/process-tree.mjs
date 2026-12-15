@@ -22,6 +22,10 @@ if (process.argv[2] === "descendant") {
     descendant.kill("SIGKILL")
     throw error
   }
+  if (process.argv[2] === "park") {
+    process.stdin.on("end", () => process.exit(0))
+    process.stdin.resume()
+  }
   process.stdout.write(`${descendant.pid}\n`)
   setInterval(() => {}, 60_000)
 }

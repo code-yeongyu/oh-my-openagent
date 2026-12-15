@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process"
 
 import type { TerminateOptions } from "../types"
+import { endWindowsDescendant, readProcessStartTime } from "../../platform/native-process"
+import { captureParkTree } from "./park-descendants"
 
 const DEFAULT_SIGKILL_DELAY_MS = 5_000
 const PROCESS_EXIT_OBSERVATION_TIMEOUT_MS = 2_000
@@ -87,13 +89,21 @@ export async function terminateWindowsProcessTree(child: ChildProcess, options?:
   let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const input = options?.park ? child.stdin : null
   if (input?.writable && !input.destroyed && !input.writableEnded) {
-    // Spend half the existing observation window, not an extra timeout.
-    const grace = observationMs / 2
-    if (finishInput(input)) {
-      observationMs -= grace
-      await waitForExitOrDelay(exited, grace)
+    const tree = captureParkTree(pid)
+    try {
+      // Spend half the existing observation window, not an extra timeout.
+      const grace = observationMs / 2
+      if (tree && finishInput(input)) {
+        observationMs -= grace
+        await waitForExitOrDelay(exited, grace)
+      }
+      if (hasExited(child)) {
+        if (tree) await reapParkedDescendants(tree.survivors())
+        return
+      }
+    } finally {
+      tree?.close()
     }
-    if (hasExited(child)) return
   }
   const taskkill = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
     shell: false,
@@ -131,6 +141,23 @@ export async function terminateWindowsProcessTree(child: ChildProcess, options?:
   // bound (hosted run 44169815547, job 134346049552). The POSIX path already races post-kill liveness
   // against an observation window; Windows now matches: bounded observation, never an open-ended wait.
   await waitForExitOrDelay(exited, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+}
+
+async function reapParkedDescendants(owned: [number, bigint][]): Promise<void> {
+  for (const [pid, born] of owned) {
+    if (process.platform === "win32") endWindowsDescendant(pid, born)
+    else if (readProcessStartTime(pid) === born) {
+      try {
+        process.kill(pid, "SIGKILL")
+      } catch (error) {
+        if (!isNoSuchProcess(error)) throw error
+      }
+    }
+  }
+  if (!owned.length) return
+  const alive = () => owned.some(([pid, born]) => readProcessStartTime(pid) === born)
+  await waitForCondition(alive, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+  if (alive()) throw new Error("An owned RPC descendant survived cooperative exit")
 }
 
 function finishInput(input: NonNullable<ChildProcess["stdin"]>): boolean {
